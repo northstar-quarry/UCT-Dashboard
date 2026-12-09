@@ -17,7 +17,7 @@ import { memHas as _memHasRaw, memPutMonotonic as _memPutMono, memPeek as _memPe
 import { seriesCacheTf, barsSessionQuery, barsGridQuery } from '../components/chart/barTime'
 import { setViewShowExtended } from './viewSession'
 import { isBarsSymbol } from './barsSymbol'
-import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
+import { noteServerDate, monoNow, serverNow, serverStampNow } from '../lib/serverClock'
 import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
@@ -310,7 +310,7 @@ async function _fillUrgent(url, sym, tf) {
   let have = null
   try { have = await _idbGetRaw(sym, k) } catch { /* IDB unavailable: fetch instead */ }
   if (have?.bars?.length && _memPromoteFresh(tf, have.lastT, have.savedAt, have.bars) && !_shortIntraday(sym, k, tf, have.bars)) { _promote(sym, k, have.bars, have.savedAt); return }
-  const startedAt = Date.now()
+  const startedAt = serverStampNow()
   const json = _noteWarmResult(await _warmLoad(url))
   // Merged into what is stored now — which also keeps a deeper daily history (the
   // stale-daily heal used to special-case that).
@@ -495,9 +495,9 @@ export async function prepareForDisplay(sym, tf) {
     // repair, the window when we have nothing. Same URLs the warmer uses, so
     // this shares its dedupe and its shed-ability rather than opening a door.
     const asked = (hasBars && typeof lastT === 'number'
-      && classifyIntradayTail(lastT, tf) !== 'gapped')
+      && classifyIntradayTail(lastT, tf, serverNow()) !== 'gapped')
     const url = asked ? _sinceUrl(sym, tf, lastT) : _url(sym, tf)
-    const startedAt = Date.now()
+    const startedAt = serverStampNow()
     const json = _noteWarmResult(await _warmLoad(url))
 
     // ⛔⛔ VERIFY THAT WE ACTUALLY HEARD FROM THE AUTHORITY BEFORE BELIEVING
@@ -830,7 +830,9 @@ export function _typedCachePaints(sym, tf, lastT, savedAt) {
   if (typeof lastT !== 'string' || lastT.length < 10) return false
   let hasSeed = false
   try { hasSeed = todayPackUsable() && !!getTodayBar(sym) } catch { hasSeed = false }
-  return dailyCachePaintVerdict(lastT, savedAt, { hasSeed }) === 'ok'
+  // (review of #4330) THE CHART'S CLOCK: the server's, as useBarSnapshotBars reads the same verdict with (the warm and the
+  // chart must agree on what will paint, or a warm skips the request the chart then waits for)
+  return dailyCachePaintVerdict(lastT, savedAt, { hasSeed }, serverNow()) === 'ok'
 }
 
 function _packStamped() {
@@ -857,7 +859,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     _typedLatest = null
   }
   const saved = memPeekSavedAt(S, tf)
-  if (memHas(S, tf) && Number.isFinite(saved) && Date.now() - saved < TYPED_REASK_MS) {
+  if (memHas(S, tf) && Number.isFinite(saved) && serverStampNow() - saved < TYPED_REASK_MS) {   // (the stamp's clock)
     tellSymbolWarmers([S], tf, { priority: true, typed: true })   // a known name, bars current: its companions may not be
     return null
   }
@@ -891,7 +893,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     // (a possible cold provider lookup each). Only a browser without the pack (a new member)
     // warms an uncached name.
     if (lastT == null && _packStamped()) return 'unknown'
-    const startedAt = Date.now()
+    const startedAt = serverStampNow()
     const json = await _warmLoad(url, ctl ? ((u) => _chartLaneFetch(u, ctl.signal)) : warmFetcher)
     if (!_isAuthoritativeAnswer(json, S, tf).ok || json.delta || !json.bars?.length) return false
     // NEWER WINS, through the ONE monotonic write path (barsMerge `mergeMonotonic`): a set
@@ -1078,7 +1080,7 @@ async function _idbWarmOne({ sym, tf, visible = false }) {
     // symbol is CURRENT", which is the only one the member can see.
     const behindIntraday = _INTRADAY_TFS.has(String(tf)) && have?.bars?.length
       && typeof have.lastT === 'number'
-      && classifyIntradayTail(have.lastT, tf) !== 'gapped'
+      && classifyIntradayTail(have.lastT, tf, serverNow()) !== 'gapped'
       && !_paintCurrent(have.lastT, tf, have.bars)
       && !_shortIntraday(sym, k, tf, have.bars)     // a short series gets the window, below
     if (behindIntraday) {
@@ -1086,7 +1088,7 @@ async function _idbWarmOne({ sym, tf, visible = false }) {
       if (!_repairCooldownOk(sym, tf)) return
       const rk = _repairKey(sym, tf)
       const at = _repairAt.get(rk)
-      const startedAt = Date.now()
+      const startedAt = serverStampNow()
       const tail = _noteWarmResult(
         await _warmLoad(_sinceUrl(sym, tf, have.lastT)))
       // No answer from the authority (503 shed, network/HTTP error): not a repair.
@@ -1104,7 +1106,7 @@ async function _idbWarmOne({ sym, tf, visible = false }) {
     // the bars in mem AND IDB: fetching them again under `&warm=1` downloads the same bars twice
     // (measured on production 2026-10-17: the first three rows of every screener open).
     if (_urgent.has(_url(sym, tf, false)) || _urgentRunning.has(`${sym}_${tf}`)) return
-    const startedAt = Date.now()
+    const startedAt = serverStampNow()
     const json = _noteWarmResult(await _warmLoad(_url(sym, tf)))
     // Merged into what is stored NOW (monotonic): a deeper history already in IDB is
     // kept and only the recent tail heals — a bare shallow put would truncate a
@@ -1198,7 +1200,7 @@ export function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immedia
 // screener's neighbour warm relies on this: a refused neighbour drew only after its
 // own /api/bars landed, 530-850 ms per ArrowDown (2026-10-16).
 function _dailyNeedsRefresh(lastT, savedAt) {
-  return isDailyTailStale(lastT) || isDailyTodayCloseProvisionalForPaint(lastT, savedAt)
+  return isDailyTailStale(lastT) || isDailyTodayCloseProvisionalForPaint(lastT, savedAt, serverNow())
 }
 // "Already warm" means the chart would PAINT what mem holds, not merely that mem
 // holds something: a refused daily entry must not make the warmers skip the repair.
@@ -1345,7 +1347,7 @@ async function _deepWarmOne(sym, tf) {
     // stalls in the HAR — never race the pack with it, and never pile it onto a
     // shedding server. Holds during pack-ingest OR while backed off (_holdBackgroundWarm).
     if (_holdBackgroundWarm()) return
-    const startedAt = Date.now()
+    const startedAt = serverStampNow()
     const json = _noteWarmResult(await _warmLoad(_deepUrl(sym, tf))) // dedupes + warms SWR + server
     if (json?.bars?.length && !json.delta && _gridOk(k, json)) await _land(sym, k, json.bars, { startedAt })   // durable: the click paints deep from IDB
   } catch { /* best-effort; the chart's own dwell-warm remains the fallback */ }
@@ -1417,7 +1419,7 @@ async function _warmIntentNow(sym, tf) {
       _promote(sym, k, have.bars, have.savedAt)
       return
     }
-    const startedAt = Date.now()
+    const startedAt = serverStampNow()
     const json = await _warmLoad(_url(sym, tf, false), fetcher) // intent warm: not shed, matches the chart's SWR key
     // Monotonic: deeper history kept, a newer chart write never rolled back.
     if (json?.bars?.length && !json.delta && _gridOk(k, json)) {

@@ -42,6 +42,15 @@ def _net(row: dict) -> float:
     return float(v or 0.0)
 
 
+def is_loss(net: Any, result: Any = None) -> bool:
+    """The one test of "a losing trade" for every discipline rule: the trade's STORED result is
+    "Loss" (journal_two.measures: a breakeven the member marked is not a loss, whatever its fees
+    made of the amount). Only a row with no stored result is read by the sign of its net."""
+    if result in ("Win", "Loss", "BE"):
+        return result == "Loss"
+    return float(net or 0.0) < 0
+
+
 def _ref(row: dict) -> str:
     """Stable annotation ref for a row (prefer the caller-supplied tradeRef)."""
     return str(row.get("tradeRef") or row.get("id"))
@@ -84,6 +93,7 @@ def detect(
             "entry_dt": entry_dt,
             "exit_dt": exit_dt,
             "net": _net(r),
+            "result": r.get("result"),
         })
     timed = len(timed_rows)
 
@@ -102,7 +112,7 @@ def detect(
                 continue
             if prev["symbol"] != cur["symbol"]:
                 continue
-            if prev["net"] >= 0:            # the prior trade must be a LOSS
+            if not is_loss(prev["net"], prev["result"]):   # the prior trade must be a LOSS
                 continue
             if prev["exit_dt"] > cur["entry_dt"]:  # must have closed first
                 continue

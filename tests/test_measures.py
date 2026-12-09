@@ -265,7 +265,7 @@ def test_nan_becomes_none():
 
 
 def test_every_measure_is_well_formed():
-    assert len(MEASURES) == 27
+    assert len(MEASURES) == 48
     for k, m in MEASURES.items():
         assert m.key == k and m.label and m.meaning
         assert m.theme in ("results", "winloss", "risk", "time", "process")

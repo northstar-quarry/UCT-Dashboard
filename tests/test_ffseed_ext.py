@@ -123,6 +123,7 @@ def test_the_absent_list_is_scoped_to_the_builds_universe_ext_symbols_included(m
     monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_5", "20")
     monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_15", "40")
     monkeypatch.setattr(ffseed_intraday, "_stored_last_ts", lambda sym, tf: None)
+    monkeypatch.setattr(ffseed_intraday, "serve_reach_days", lambda tf: 1)   # a reach inside the windows above
     whole = ["2026-10-01", ASOF.isoformat()]
     names = ("AAA", "SMALL1", "SMALL2", "XGONE", "MGONE", "ELSEWHERE")
     ffseed_intraday.save_absent({tf: {s: whole for s in names} for tf in ("5", "15")})

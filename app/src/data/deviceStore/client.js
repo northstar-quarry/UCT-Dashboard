@@ -101,16 +101,27 @@
 // has no localStorage), then every read, diagnostic and ingest ask says `ext: false`, so the leader looks only in the
 // main packs and asks for no ext pack (the files already held stay). Anything else, or no key: on.
 //
+// ⭐ THE FEED IS ASKED AT PAGE OPEN TOO (2026-12-08, workerCore FEED_AT_OPEN). The quiet-page gate above held the catch-up
+// for as long as a member who opened the page kept clicking: measured on production, the first ~33 s of switches missed
+// 60 ms with the device copy refused not-fresh. So start() also asks the leader once, at open and only while visible,
+// `{op:'live', atOpen: true}`: a leader whose held seed already serves starts the feed then (a first seed, or a seed that
+// does not serve, waits for the gate exactly as before; the gate's own report still goes after paint and idle). The
+// member's own reads stay first, task by task: an URGENT read is marked (`urgent: true`), and the leader's replay gives
+// the thread back every slice, never waiting on a read's I/O (workerCore FEED_AT_OPEN). `localStorage['uct.deviceStore.feedAtOpen'] = '0'` turns the at-open ask off in this
+// browser (an A/B: the gate alone, as before), read once per page load.
+//
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { getDesktopDiskSpace, hasDesktopFeature } from '../../lib/desktopBridge'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
+import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
@@ -121,6 +132,16 @@ export const DEVICE_SEED_MANIFEST_KEY = 'uct.deviceStore.manifest'
 export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 /** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
+/** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
+export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
+/** ⭐ THE PC'S FREE DISK RIDES ON THE INGEST ASK, WHERE THE HOST CAN TELL (2026-12-08, engine.js M5b). A web page cannot
+ *  see the disk; the desktop app can (its bridge's 'disk-space': lib/desktopBridge.getDesktopDiskSpace). There, each
+ *  ingest ask (the first, and every 30-minute re-check) first asks the shell, then sends `disk: {free, total}`, and the
+ *  leader's engine keeps its floor free. At most DISK_ASK_MS of waiting: a shell that does not answer in time, answers
+ *  null, or is older than the capability sends nothing = UNKNOWN = everything, as in every browser. In a browser the ask
+ *  goes out exactly as before (same message, same tick). */
+export const DISK_ASK_MS = 2000
+const _desktopDisk = () => (hasDesktopFeature('disk-space') ? getDesktopDiskSpace() : null)
 export const SYNC_CACHE_MAX = 96
 /** ⭐ ...AND A BYTE BOUND (2026-11-28, the full-depth daily pack). A full-depth D copy is up to ~12,600 rows (six Float64
  *  columns: ~0.6 MB), so 96 of them could hold ~58 MB of one page's heap. The least recently read go first once the
@@ -162,6 +183,11 @@ const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_K
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
+const _feedAtOpen = () => { try { return localStorage.getItem(FEED_AT_OPEN_KEY) !== '0' } catch { return true } }
+
+/** The page's navigation start, wall ms (the leader times its feed from it: workerCore liveTiming), or null. */
+const _openedAt = () => { try { const t = performance.timeOrigin; return Number.isFinite(t) ? Math.round(t) : null } catch { return null } }
+
 function _manifestUrl() {
   let u = DEVICE_SEED_MANIFEST
   try { u = localStorage.getItem(DEVICE_SEED_MANIFEST_KEY) || u } catch { /* default */ }
@@ -195,6 +221,11 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  feedAtOpen = _feedAtOpen,
+  openedAt = _openedAt,
+  diskSpace = _desktopDisk,
+  skew = serverSkewMs,
+  serverClock = serverNow,
 } = {}) {
   let worker = null
   let dead = false
@@ -212,6 +243,7 @@ export function createDeviceClient({
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
   let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
+  const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
   const cache = new Map()        // `${tf}|${SYM}` → {cols, at, bytes} (LRU: Map order)
   let cacheBytes = 0             // the columns' bytes the cache holds (SYNC_CACHE_MAX_BYTES)
@@ -355,6 +387,7 @@ export function createDeviceClient({
       dead = true
       for (const r of pending.values()) r(null)
       pending.clear()
+      sentOf.clear()
       try { worker.terminate() } catch { /* gone */ }
       worker = null
     }
@@ -369,18 +402,25 @@ export function createDeviceClient({
     const id = nextId++
     return new Promise((resolve) => {
       let timer = null
-      const done = (v) => { if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
+      const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
       pending.set(id, done)
+      sentOf.set(id, { op: msg?.op ?? null, sym: msg?.sym ?? null, tf: msg?.tf ?? null, at: now() })
       if (timeoutMs > 0) {
         timer = setTimer(() => {
           timer = null
           if (pending.get(id) !== done) return
           pending.delete(id)
+          sentOf.delete(id)
           readTimeouts++
           resolve(null)
         }, timeoutMs)
       }
-      try { w.postMessage({ ...msg, id }) } catch { pending.delete(id); done(null) }
+      // ⭐ (2026-12-08) THE SERVER'S CLOCK RIDES EVERY ASK (lib/serverClock.serverSkewMs: the server's time minus this
+      // member's clock, learned from this page's answers): the worker has no samples of its own, and its minute feed and
+      // ET day read the server's time with it (workerCore). Not known yet: nothing is sent and the worker keeps its own.
+      let k = null
+      try { k = skew() } catch { k = null }
+      try { w.postMessage({ ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }) } catch { pending.delete(id); done(null) }
     })
   }
 
@@ -438,7 +478,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      // (the urgent lane says so: only the member's own read pauses the leader's pack download, workerCore)
+      // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
+      // yields to it every slice and never waits on its I/O, workerCore)
       _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
@@ -463,7 +504,12 @@ export function createDeviceClient({
 
   const _visibleNow = () => { try { return visible() !== false } catch { return true } }
   /** Tell the leader whether this page is looked at (it starts the live feed on the first call). */
-  const _report = () => _call({ op: 'live', visible: _visibleNow() })
+  // (openedAt / sentAt: the leader's timing of its feed only, workerCore liveTiming)
+  const _report = () => {
+    let t0 = null
+    try { t0 = openedAt() } catch { t0 = null }
+    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+  }
 
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
   function _askIngest(recheck) {
@@ -471,7 +517,20 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT })
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT }
+    let ask = null
+    try { ask = diskSpace() } catch { ask = null }
+    if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
+    // the desktop app: the PC's free disk first (DISK_ASK_MS at most), then the same ask with `disk`
+    let timer = null
+    const late = new Promise((resolve) => { timer = setTimer(() => resolve(null), DISK_ASK_MS) })
+    return Promise.race([Promise.resolve(ask).catch(() => null), late]).then((d) => {
+      if (timer != null) clearTimer(timer)
+      const free = d?.free, total = d?.total
+      const ok = Number.isFinite(free) && Number.isFinite(total) && free >= 0 && total > 0
+      // `at` (the shell's statfs time): the engine applies a measure only if it is newer than the last one it applied
+      return _call(ok ? { ...msg, disk: { free, total, ...(Number.isFinite(d.at) ? { at: d.at } : {}) } } : msg)
+    })
   }
 
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
@@ -534,6 +593,14 @@ export function createDeviceClient({
         // this browser now runs the store: its worker may write files (removed later only for the member's '0', a
         // purge, or 30 days unused off by default: source.js); the stamp is the stale rule's clock
         try { noteFiles(now()) } catch { /* storage blocked */ }
+        // ⭐ THE FEED AT OPEN (see the header): one ask now, while visible; the leader starts a feed whose seed serves
+        let atOpen = false
+        try { atOpen = feedAtOpen() !== false && _visibleNow() } catch { atOpen = false }
+        if (atOpen) {
+          let t0 = null
+          try { t0 = openedAt() } catch { t0 = null }
+          _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+        }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins
@@ -605,12 +672,13 @@ export function createDeviceClient({
     isAbsent(sym, tf) {
       if (dead || !sym) return false
       const a = absent.get(String(tf))
+      // (`until` and each reason's end are the leader's, on the server's clock: workerCore `clock`; review of #4330)
       const S = String(sym).toUpperCase()
       if (!a) return false
       // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
       const r = a.why.get(S)
-      if (r) return now() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
-      return a.set.has(S) && now() < a.until
+      if (r) return serverClock() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
+      return a.set.has(S) && serverClock() < a.until
     },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
@@ -619,8 +687,26 @@ export function createDeviceClient({
       return absent.get(String(tf)).why?.get(String(sym).toUpperCase()) || null
     },
     info() { return _call({ op: 'info' }) },
+    /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
+     *  in phases, the overlay's `through` now), or null. */
+    liveTiming() { return _call({ op: 'liveTiming' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */
     inFlight() { return pending.size + askOf.size },
+    /** (diagnostics, 2026-12-09: the 12-09 miss ledger's 4 s hangs and switches with no record) WHAT THE WORKER STILL
+     *  OWES THIS PAGE, AND WHERE: `sent` the unanswered messages in the order sent (`pos` 0 = the oldest: what the worker
+     *  is most likely working on), each {op, sym, tf, ms since sent, pos}, at most `max`; `sentN` all of them; `waiting`
+     *  the background reads not sent yet (their asks, client TWO LANES). Read by the switch's record (useSymbolHandoff
+     *  noteDeviceFor), by nothing that decides. */
+    pendingOps(max = 8) {
+      const t = now()
+      const sent = []
+      let pos = 0
+      for (const o of sentOf.values()) {
+        if (sent.length < max) sent.push({ op: o.op, sym: o.sym, tf: o.tf, ms: Math.max(0, Math.round(t - o.at)), pos })
+        pos++
+      }
+      return { sent, sentN: sentOf.size, waiting: askOf.size }
+    },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
@@ -653,6 +739,7 @@ export function createDeviceClient({
       for (const w of left) w.drop()
       for (const r of pending.values()) r(null)
       pending.clear()
+      sentOf.clear()
       cache.clear()
       cacheBytes = 0
       absent = new Map()

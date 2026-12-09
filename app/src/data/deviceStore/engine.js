@@ -748,6 +748,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
       return false
     },
+    /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
+     *  what the leader compares with the build it expects (successor.js). */
+    heldAsof() {
+      let m = null
+      for (const [slot, L] of live) if (!isExtSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
+      return m
+    },
     /**
      * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
      * The usual morning: the copy is of the build before last night's (the member was away when it was published), so
@@ -777,14 +784,19 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Diagnostics: the M5 / M7 records (a copy). */
     ingestState() { return JSON.parse(JSON.stringify(state)) },
 
-    /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes), or null (unknown). A malformed
-     *  measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
+    /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes, and `at`: the host's measure time),
+     *  or null (unknown). A malformed measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
     setDisk(d) {
       // ⛔ a NUMBER or nothing (review of #4332): Number(null) / Number('') / Number(false) is 0, a "full disk" that would
       // evict every ext pack
       const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
       const free = num(d?.free), total = num(d?.total)
-      disk = free !== null && free >= 0 ? { free, total: total !== null && total > 0 ? total : null, at: now() } : null
+      // ⭐ (2026-12-08) `at`: when the HOST measured (the desktop shell's statfs time, ms). A measure no newer than the
+      // one applied (another window's cached answer, or an older one arriving late) is IGNORED: it predates bytes this
+      // engine already counted in `spent`, so applying it would hand that room out twice. No `at`: applied as before.
+      const measuredAt = num(d?.at)
+      if (measuredAt !== null && disk?.measuredAt != null && measuredAt <= disk.measuredAt) return
+      disk = free !== null && free >= 0 ? { free, total: total !== null && total > 0 ? total : null, at: now(), measuredAt } : null
       spent = 0
     },
     /** Diagnostics (workerCore `info`.space): what is held, the free-space verdict and the records that keep a pack away. */

@@ -28,6 +28,7 @@ import { routingV2Active } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
+import { notDoneLines } from './notDone'
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -244,7 +245,9 @@ export function resumedTurn(p, deps) {
   const stack = (deps?.undoRef?.current || []).map(e => e.id)
   const undoBefore = Array.isArray(p?.undoBefore) ? [...p.undoBefore] : stack.slice(0, Math.max(0, stack.length - 1))
   return { turnId: p?.turnId ?? null, refMap: {}, sources: {}, voice: false, chain: Promise.resolve(),
-    changeSteps: Math.max(1, Number(p?.changeSteps) || 0), undoBefore }
+    changeSteps: Math.max(1, Number(p?.changeSteps) || 0), undoBefore,
+    // VERIFIED COMPLETION: the paused turn's step log and board snapshot, so its approved card is still read back
+    ...(Array.isArray(p?.stepLog) ? { stepLog: p.stepLog, before: p.before ?? null } : {}) }
 }
 
 /** review #782 (1): the outcome of EACH op of a plan group. The executor may commit only part of a plan — a deferred op
@@ -253,6 +256,37 @@ export function resumedTurn(p, deps) {
  *  (`outcomeData.actions`, a multiset); an op no committed record names did not run and is told so. When the final
  *  outcome is not done (a card, a refusal, a failure), it is every member's — nothing of the plan ran. */
 const DONE_KINDS = new Set(['applied', 'noop', 'applied-unsaved'])
+// V2 TARGET CHECK: the most challenges one turn gets (each costs the model a round); past them every objected attempt is refused
+export const TARGET_CHALLENGES = 2
+/** V2 TARGET CHECK: the refusal the MODEL reads (fixed words; refs and labels only — never the member's words or a value). */
+export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = false } = {}) {
+  const back = {}
+  for (const [k, e] of Object.entries(refMap || {})) if (e?.ref != null && back[e.ref] == null) back[e.ref] = k
+  let labels = {}
+  try { labels = Object.fromEntries((host?.charts?.list?.() || []).map(c => [String(c.ref), String(c.label || '')])) } catch { labels = {} }
+  const name = (r) => `${back[r] || r}${labels[r] ? ` (${labels[r]})` : ''}`
+  const wrote = (v.wrote || []).map(name).join(', ') || 'this chart'
+  const cands = (v.candidates || []).map(name).join(', ')
+  if (capped) {
+    return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}, and this turn ` +
+      'has no more target retries: ask the member which chart (ask_member); this step will not run.'
+  }
+  if (v.tier === 'H' && v.why === 'unread') {
+    return 'Target check: UCT could not check which chart the member meant, so this step will not run. Ask them which chart (ask_member).'
+  }
+  if (v.tier === 'H' && v.why === 'unique-ticker') {
+    return `Target check: the member named ${cands || 'another chart'}, not ${wrote}. Aim the step at ${cands || 'the chart they named'} or ask ` +
+      `them (ask_member); it will not run on ${wrote}.`
+  }
+  if (v.tier === 'H') {
+    return `Target check: the member did not refer to the chart this step targets (${wrote}). Ask them which chart (ask_member)` +
+      `${cands ? `, or aim the step at ${cands}` : ''}; it will not run on ${wrote}.`
+  }
+  return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}. Call the step on ` +
+    'the chart they mean, or ask_member if it is unclear. ' +
+    (mode === 'apply' ? 'Calling this same step again runs it as is.' : 'Calling this same step again shows it to the member for approval first.')
+}
+
 export const NOT_RUN = 'UCT did not run this part of the plan (the reply above says why); the rest of the plan ran'
 export function groupOutcomes(bodies, ops, final) {
   if (ops.length <= 1 || final.status !== 'done') return ops.map(() => final)
@@ -327,7 +361,7 @@ export function createStepRunner() {
       if (!argProblem && active.stepRefs) { const b = bindInstanceRef(op, active.refMap); if (b.refusal) argProblem = b.refusal; else op = b.op }
       if (argProblem) {
         out.set(ev.id, { status: 'refused', refusal: argProblem })
-        if (active.stepRefs && !getCapability(ev.action)?.query) active.stepLog.push({ action: op.action, target: op.target, args: op.args || {}, refused: true })
+        if (active.stepLog && !getCapability(ev.action)?.query) active.stepLog.push({ action: op.action, target: op.target, args: op.args || {}, refused: true })
       } else run.push({ ev, op, al: aliasOf(op) })
     }
     if (run.length) {
@@ -349,7 +383,33 @@ export function createStepRunner() {
       } else {
         for (const n of screened.notes || []) deps.push?.({ role: 'agent', text: n })
       }
-      const mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
+      let mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
+      // ⭐ V2 TARGET CHECK (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): the chart this group writes, against the member's words
+      // (useAgent v2TargetCheckRef — v1's rails as verdicts). An objection goes back to the MODEL as this step's refusal (never a
+      // browser question): it may re-aim, ask the member (ask_member), or — a SOFT objection only — call the same step again, which
+      // then becomes an approval card ('card', the default) or runs as planned ('apply', an owner option). A HARD one (no chart
+      // referred to at all; a unique named ticker on another chart) never runs. ⛔ AUDIT-2 (12-08): after TARGET_CHALLENGES
+      // challenges in a turn, ANY further objected attempt is refused, never run.
+      const tcMode = !bodies && bound.length && typeof deps.targetCheckMode === 'function' ? deps.targetCheckMode() : null
+      if (tcMode && typeof deps.targetCheck === 'function') {
+        const v = await deps.targetCheck(bound, words)
+        if (v) {
+          const key = bound.map(o => `${o.action}|${o.target}`).join(';')
+          active.challenged = active.challenged || new Set()
+          active.challenges = active.challenges || 0
+          const insisted = active.challenged.has(key)
+          const capped = active.challenges >= TARGET_CHALLENGES
+          if (v.tier === 'H' || !insisted || capped) {
+            if (!insisted && !capped) { active.challenged.add(key); active.challenges += 1 }
+            bodies = [{ outcome: targetCheckSentence(v, active.refMap, host, { mode: tcMode, capped: capped && v.tier !== 'H' }), outcomeData: { kind: 'refused', target_check: v.tier, actions: ops.map(o => o.action) } }]
+            try { deps.mark?.('v2-target', `${v.tier}:${(v.rails || []).join('+')}`) } catch { /* observability only */ }
+          } else {
+            active.insisted = (active.insisted || 0) + 1
+            try { deps.mark?.('v2-target', `insisted:${tcMode}`) } catch { /* observability only */ }
+            if (tcMode === 'card') mode = 'propose'
+          }
+        }
+      }
       if (!bodies && !bound.length) bodies = [{ outcome: 'UCT dropped that step before it ran (see above)', outcomeData: { kind: 'refused', actions: ops.map(o => o.action) } }]
       const pre = active.stepRefs && !bodies ? snapshotInstances(host) : null
       if (!bodies) {
@@ -381,11 +441,14 @@ export function createStepRunner() {
         // the card waits: whatever the member does about it (approve / dismiss) is recorded for afterCard
         const al = run.map(r => r.al).filter(x => x?.kind).pop() || null
         paused = { turnId: last.ev.turnId, id: last.ev.id, memoryTurn: deps.memoryRef?.current?.currentTurn?.() ?? null, alias: al,
-          undoBefore: active.undoBefore, changeSteps: active.changeSteps }
+          undoBefore: active.undoBefore, changeSteps: active.changeSteps,
+          // VERIFIED COMPLETION: the turn's step log and its board snapshot ride the card, and the card's own steps wait in
+          // cardLog until the member decides — logged (so read back) only when the approved card ran
+          stepLog: active.stepLog || null, before: active.before || null, cardLog: [] }
         tapRef.current = []
       }
       const each = groupOutcomes(bodies, ops, res)
-      if (active.stepRefs) {
+      if (active.stepLog) {
         // each step from its OWN result (never the group's): ran = its own status is done; an explicit no-op is known only
         // for a step that was its group alone (a group's records do not say which op found nothing to do)
         const lastKind = String((bodies || []).filter(b => b?.outcomeData?.kind).pop()?.outcomeData?.kind || '')
@@ -393,6 +456,7 @@ export function createStepRunner() {
           if (getCapability(r.op.action)?.query) return
           const real = bound.length === run.length ? bound[i] : (translateRefs([r.op], active.refMap)[0] || r.op)
           const ran = each[i]?.status === 'done'
+          if (each[i]?.status === 'proposed' && paused?.cardLog) { paused.cardLog.push({ action: real.action, target: real.target, args: real.args || {} }); return }
           active.stepLog.push({ action: real.action, target: real.target, args: real.args || {}, ...(ran ? {} : { refused: true }), ...(ran && run.length === 1 && lastKind === 'noop' ? { noop: true } : {}) })
         })
       }
@@ -409,6 +473,9 @@ export function createStepRunner() {
     const groups = new Map()
     return (ev) => {
       if (ev?.t !== 'step' || !active) return
+      // CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): the server names the turn's chat on each step, so the receipts this step
+      // records land in it — on a new chat the id would otherwise arrive only with the final event, after the records
+      if (ev.conversationId && deps.conversationRef && ev.conversationId !== deps.conversationRef.current) deps.setConversationId?.(ev.conversationId)
       const g = ev.group
       if (g && Number(g.size) > 1) {
         // V2-G2: hold a group's steps until all of them have arrived (the server emits them back to back)
@@ -435,6 +502,14 @@ export function createStepRunner() {
     if (env.paused === true) return                      // the card above waits; afterCard continues this turn
     const turn = active
     active = null
+    // ⭐ VERIFIED COMPLETION (V2-FUNDAMENTALS-1208 gap 6): every step that ran is read back from the board (v1's NLM-1
+    // read-back, readBackStepPlan) BEFORE the reply is shown; a step whose change the board does not show is a Not-done line
+    let early = null
+    if (turn?.stepLog?.some(x => !x.refused)) {
+      try {
+        early = await readBackStepPlan({ steps: turn.stepLog.map((x, i) => ({ ...x, index: i, id: null, alias: null, chart: null })), before: turn.before }, deps.host, { reached: true })
+      } catch { early = null }                           // a read-back never breaks the panel; nothing is claimed either way
+    }
     const reply = String(env.reply || '').trim()
     if (reply && !BARE_ACK.test(reply)) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
     // V2 STRUCTURED ASK (UCT_AGENT_V2_ASK_ENABLED; the server's `ask_member`): a `clarify` is the model's question — shown as
@@ -451,11 +526,20 @@ export function createStepRunner() {
     // NLM-1: a turn of several changes is read back from the board (what is in place, what is not, what is not saved)
     if (turn?.stepRefs && turn.stepLog.length >= 2) {
       try {
-        const rb = await readBackStepPlan({ steps: turn.stepLog.map((x, i) => ({ ...x, index: i, id: null, alias: null, chart: null })), before: turn.before }, deps.host, { reached: true })
+        const rb = early || await readBackStepPlan({ steps: turn.stepLog.map((x, i) => ({ ...x, index: i, id: null, alias: null, chart: null })), before: turn.before }, deps.host, { reached: true })
         // (a turn whose steps all failed has nothing to read back: each refusal was said where it happened)
         for (const line of rb.lines) push({ role: 'outcome', text: line })
       } catch { /* a read-back never breaks the panel; nothing is claimed */ }
     }
+    // HONEST COMPLETION (V2-FUNDAMENTALS-1208 gap 6): what did not happen is said last, in UCT's own fixed words — the
+    // server's Not-done line per refused / failed / timed-out step (refusals the member never saw included), then v1's
+    // notDoneLines for the parts of the member's words no action covers (email, SMS, trading, printing, exporting)
+    const notDone = [...(Array.isArray(env.not_done) ? env.not_done.filter(t => typeof t === 'string' && t) : []),
+      // (as v1: only for a turn that planned something — an answer-only turn's reply speaks for itself)
+      ...(early?.missed || []).map(m => `Not done: ${m.title} — the board doesn't show it.`),
+      ...((env.steps || []).length ? notDoneLines(turn?.text || '', { actions: env.steps.map(s => s?.action) }) : [])]
+    for (const t of notDone) push({ role: 'refusal', text: t })
+    if (notDone.length) deps.record?.({ member: null, outcome: notDone.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice: !!turn?.voice } })
   }
 
   return {
@@ -484,7 +568,11 @@ export function createStepRunner() {
       }
       active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0,
         undoBefore: (deps.undoRef?.current || []).map(e => e.id) }
-      if (routingV2Active()) { active.stepRefs = true; active.stepLog = []; active.before = snapshotInstances(host) }
+      // VERIFIED COMPLETION: every v2 turn logs its steps and the board's indicators before it, so what ran is read back;
+      // NLM-1 step refs (indicator instances as refs) stay behind their own switch
+      active.stepLog = []
+      active.before = snapshotInstances(host)
+      if (routingV2Active()) active.stepRefs = true
       mark?.('turn:sent')
       const res = await agentTurnV2(body, onEvent(deps))
       mark?.('turn:received', res.ok ? 'ok' : res.status || 'error')
@@ -501,6 +589,9 @@ export function createStepRunner() {
       const status = res.status === 'done' ? 'done' : (res.status === 'failed' ? 'failed' : 'refused')
       if (!active) active = resumedTurn(p, deps)
       active.chain = Promise.resolve()
+      // VERIFIED COMPLETION: an APPROVED card's steps join the turn's step log, so finish reads them back from the board before
+      // any reply about them; a declined (or failed) card is never read back — its outcome is already on the member's screen
+      if (status === 'done' && active.stepLog && Array.isArray(p.cardLog)) active.stepLog.push(...p.cardLog)
       const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap) : []
       if (status === 'done') bindAlias(active, p.alias, added)      // the approved creator's alias names what it made
       const r = await agentResumeV2({ turnId: p.turnId, id: p.id, status, receipt: res.receipt || null, refusal: res.refusal || null,

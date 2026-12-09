@@ -249,9 +249,9 @@ def test_undercut_and_reclaim_needs_a_low_that_mattered():
 def test_kicker_needs_a_real_gap_and_volume():
     p = (100.6, 101.0, 99.4, 99.6)                         # red, body 1.0
     assert "bull_kick" in shapes_of(p, (102.0, 103.2, 101.9, 103.0, 1.2 * V))
-    assert "bull_kick" in shapes_of(p, (102.0, 103.2, 101.9, 103.0, 0.8 * V))      # v8: vm >= KICK_VM (0.75)
-    assert "bull_kick" not in shapes_of(p, (102.0, 103.2, 101.9, 103.0, 0.7 * V))
-    assert "bull_kick" not in shapes_of(p, (100.7, 102.0, 100.6, 101.8, 1.2 * V))  # a 1% gap is no kicker
+    assert "bull_kick" in shapes_of(p, (102.0, 103.2, 101.9, 103.0, 0.8 * V))
+    assert "bull_kick" in shapes_of(p, (102.0, 103.2, 101.9, 103.0, 0.7 * V))      # r13: the bull kicker reads no volume
+    assert "bull_kick" not in shapes_of(p, (100.7, 102.0, 100.6, 101.8, 1.2 * V))  # under 0.25 ATR over the red open
     q = (99.4, 100.6, 99.2, 100.4)                         # green, body 1.0
     assert "bear_kick" in shapes_of(q, (98.3, 98.4, 97.3, 97.5, 1.2 * V))
     assert "bear_kick" not in shapes_of(q, (98.3, 98.4, 97.3, 97.5, 0.7 * V))
@@ -265,7 +265,7 @@ def test_a_gap_must_also_be_three_quarters_of_an_atr():
     bars = dated(rows + [p, (102.5, 106.0, 102.3, 105.5, 1.6 * V)])
     B = CA.Chart(C.build(bars))
     assert B.a[B.n - 1] > 5.0
-    assert not {"gap_go", "gap_up", "bull_kick"} & set(keys(B, B.n - 1))
+    assert not {"gap_go", "gap_up"} & set(keys(B, B.n - 1))   # (r13: the team's kicker reads no gap size)
     bars = dated(rows + [p, (105.0, 111.0, 104.8, 110.5, 1.6 * V)])                    # +5%, 5 points
     assert "gap_go" in keys(CA.Chart(C.build(bars)), B.n - 1)
 
@@ -891,7 +891,7 @@ def test_a_kicker_holds_when_the_close_keeps_most_of_the_gap():
     the year; the kicker holds while the close keeps 65% of the gap."""
     p = (100.6, 101.0, 99.4, 99.6)                            # red, body 1.0
     assert "bull_kick" in shapes_of(p, (103.0, 103.4, 102.0, 102.7, 1.2 * V))      # closed under its open
-    assert "bull_kick" not in shapes_of(p, (103.0, 103.5, 101.0, 101.2, 1.2 * V))   # gave back most of the gap
+    assert "bull_kick" not in shapes_of(p, (103.0, 103.5, 100.2, 100.4, 1.2 * V))   # r13: closed back under the red open
 
 
 def test_a_gap_reversal_takes_back_a_real_share_of_the_gap():
@@ -1057,14 +1057,15 @@ def test_undercut_and_reclaim_over_several_sessions():
 
 
 def test_kicker_after_a_small_red_day_that_ends_a_pullback():
-    """OSCR 6/4/26: a 0.5-ATR red day closing a dip, then a gap over its open that held: the team's kicker."""
-    small_red = (90.1, 90.3, 89.6, 89.8)
-    kick = (92.0, 93.2, 91.9, 93.0)
-    B, k = chart(*decline(100.0, 4, 2.5), small_red, kick)
-    assert B.S.c[k - 3] - B.S.c[k - 1] >= CA.KICK_PULL_ATR * B.a[k]
+    """r13 (the team's kicker): a small red day, then an open 0.25 ATR over its open AND over the 10/20 EMA that holds.
+    The same two bars far under the EMAs (a dip that never got back over them) are no kicker."""
+    small_red = (100.4, 100.6, 99.8, 100.0)
+    kick = (101.0, 102.2, 100.9, 102.0)
+    B, k = chart(small_red, kick)
+    assert B.S.o[k] > max(B.S.e10[k - 1], B.S.e20[k - 1])
     assert "bull_kick" in keys(B, k)
-    B, k = chart(*flat(90.0, 4), small_red, kick, n=40)                    # no pullback into the small red day
-    assert "bull_kick" not in keys(B, k)
+    B, k = chart(*decline(100.0, 4, 2.5), (90.1, 90.3, 89.6, 89.8), (92.0, 93.2, 91.9, 93.0))
+    assert B.S.o[k] < B.S.e20[k - 1] and "bull_kick" not in keys(B, k)
 
 
 def test_engulfing_body_needs_only_to_match_the_prior_body():

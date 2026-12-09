@@ -128,3 +128,44 @@ def test_manual_create_rejects_non_hhmm_time():
              "entryTimeEt": "9:5"},
             SETTINGS, conn=conn,
         )
+
+
+# ── an imported trade takes the regime of ITS OWN day (Journal workspace 1d) ──
+
+def _import_rows(*exits):
+    return [{"symbol": f"S{i}", "side": "Long", "shares": 5, "entryPrice": 200,
+             "entryDate": x.replace("T15", "T14"), "exitPrice": 210, "exitDate": x,
+             "originalStop": 195, "setup": None, "notes": None} for i, x in enumerate(exits)]
+
+
+def test_a_csv_import_stamps_each_trade_with_its_own_days_regime_never_todays(monkeypatch):
+    from api.services.journal_two import regime_backfill
+    monkeypatch.setattr(regime_backfill.breadth_monitor, "get_history", lambda days=1200: [
+        {"date": "2026-07-08", "uct_exposure": 120}, {"date": "2026-07-06", "uct_exposure": 5}])
+    monkeypatch.setattr(trades_service.regime_service, "get_current_regime", lambda: {"regime": "amber"})
+    conn = _conn()
+    today = trades_service.compute_trading_day_et(trades_service.datetime.now(trades_service.timezone.utc).isoformat())
+    trades_service.bulk_insert_trades(
+        "u1", _import_rows("2026-07-08T15:00:00Z", "2026-07-06T15:00:00Z", "2026-07-07T15:00:00Z",
+                           f"{today}T15:00:00Z"),
+        SETTINGS, conn=conn, account_id="a1", source="csv")
+    got = {r["symbol"]: r["regime"] for r in conn.execute("SELECT symbol, regime FROM j2_trades")}
+    # its own day; a day the history lacks waits for the nightly fill; only today takes the current one
+    assert got == {"S0": "green", "S1": "red", "S2": None, "S3": "amber"}
+
+
+def test_a_broker_import_never_takes_the_current_regime_and_an_unreadable_history_fails_no_import(monkeypatch):
+    from api.services.journal_two import regime_backfill
+
+    def boom(days=1200):
+        raise RuntimeError("breadth store down")
+
+    monkeypatch.setattr(regime_backfill.breadth_monitor, "get_history", boom)
+    monkeypatch.setattr(trades_service.regime_service, "get_current_regime", lambda: {"regime": "amber"})
+    conn = _conn()
+    today = trades_service.compute_trading_day_et(trades_service.datetime.now(trades_service.timezone.utc).isoformat())
+    rows = _import_rows(f"{today}T15:00:00Z")
+    rows[0]["externalId"] = "bk:r1"
+    out = trades_service.bulk_insert_trades("u1", rows, SETTINGS, conn=conn, account_id="a1", source="broker")
+    assert out["imported"] == 1
+    assert conn.execute("SELECT regime FROM j2_trades").fetchone()["regime"] is None

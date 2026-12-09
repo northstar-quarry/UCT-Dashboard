@@ -8127,6 +8127,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (hopeless) {
       note('pine:request')
       throw new PineRefusal('pine:request', hopeless.message, at)
+        .withCause('request:symbol-unservable', hopeless.code || null)
     }
 
     // ⭐⭐ C35 — A TIMEFRAME BELOW THE CHART'S OWN IS THE HOST'S QUESTION, ASKED
@@ -18405,6 +18406,9 @@ function fail(e, diagnostics) {
       // cannot say WHERE is barely a refusal.
       ...position(e),
       ...(e.locationIsStatement ? { locationIsStatement: true } : {}),
+      // ⭐ CENSUS-CAUSE — the deciding site's cause code and subject, only when it set them.
+      ...(e && e.cause ? { cause: e.cause } : {}),
+      ...(e && e.subject ? { subject: e.subject } : {}),
     },
     diagnostics,
   }

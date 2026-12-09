@@ -146,3 +146,152 @@ projection reach is `compose.PROJ_MAX_BARS` = 10.
 - v7 (12/07): the word "EP" is gone from the vocabulary and refused by `C.check`; catalysts are `PEG`, `ER Gapper`,
   `ER gap down`, `HVE`. C4 is retired: every unfilled gap is drawn (Deepvue); an S/R band over a gap only names it in its
   hover. Confirmed earnings dates reach `ctx.opts["earnings"]` from `pipeline.earnings_dates` (calendar_dates.db).
+
+## r13 (v6.14, owner grade 5.3/10)
+
+- Focus (`compose.focus_marks`, client `focusMarks`) adds the top-priority trendline and one second support (structural
+  first, more than `FOCUS_SUPPORT2_ATR` from every drawn horizontal, within `FOCUS_SUPPORT2_DEPTH` of the close).
+- `compose.declutter`: a candle / cycle / pattern event marker shows at levels 1-3 only from the last
+  `DECLUTTER_SESSIONS` sessions and not older than the current base (Exhaustion ext., Inside day, the plan's trigger mark
+  and the latest catalyst within 40 sessions keep their own rules); the rest ships at level 4 / 5 inside the ladder.
+- `pattern.name_from_rails` names every two-rail pattern; `cycle_now.state` reads the leg as a state; the wedge drop is
+  a level-4 mark; a structure stop is always under the tight stop (`plan.find_structure`).
+
+## r15 hardening (v6.15, two 100-stock stress audits)
+
+- Bad data (H1): the pipeline runs `bars_sanitize.sanitize_daily_bars` on its read; `common.data_break` finds an
+  unadjusted split / reverse split, a run of missing sessions or a +300% day in the window; compose reads only the
+  sessions after it, `payload.notice` and the read line say so, and the plan is withheld.
+- Tapes: `common.pinned` (a month of sub-0.6% days in a narrow range: read says pinned, compose C16 drops the setups,
+  no plan) and `common.extreme` (ADR over 15% or under $3: `regime` reads the 10/20 EMA, levels only, no plan).
+  `regime`'s Uptrend also needs the close not under a falling (or overhead) 200-day.
+- States: `pattern.today_state` re-checks every breakout against today's close (buy zone only pivot..+5%, failed is
+  dated, a bear pattern "broke down" only under its level); in a downtrend a breakout is "broke out" with no buy zone.
+  A failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only.
+- Geometry: high tight flag pole +100%, double bottom undercut at most 5%, flat base at most 15% (`name_guard`),
+  ascending base pullbacks 10-20%, inverse H&S pivot capped at the higher neckline peak, no classic pattern across a
+  catalyst gap (`gap_inside`), one current shape per span (`same_span`), triangle names hold a day (`hold_name`,
+  pattern now USES_PREV).
+- Plan (`plan.withheld`): no long trigger on a data notice, pinned / extreme tape, downtrend, broken-down bear pattern,
+  failed bull pattern, the cycle's extension / bear / chop phases or its "too wide / no longs / no edge" words, or 2+
+  ATR over the 10 EMA; the cycle's "next buy is a pullback to X" is the trigger (source "pullback"); a stop within
+  max(0.25%, 0.2 ATR) is noise (next swing low, else `stop_note` and no size); a room under the risk is said.
+- Compose: the window's biggest gap event always shows at the default level (`biggest_event`); yields_to resolves only
+  against marks at the yielder's level or lower (raising a level never hides a mark); a trend line that disagrees with
+  a pattern rail from the same anchor goes (C17); S/R levels keep yesterday's id (`sr.hold_identity`); far S/R (50%+)
+  is level 4; ladders S/R 2/3/6/9/14, gap 1/2/3/6/50.
+
+## r17 STRUCTURES round (v6.16, the structure example library as a permanent eval)
+
+Every rule below was kept only after both lab gates (the v8 truth set and the structure library's train split: no
+structure's level-3 recall down by more than max(2 points, 1 example), no near-miss / confusable false-name rate up by
+more than 5 points) and only when it moved its target structure.
+- Bear side (`pattern._edge_bear_flag`, read()): a bear flag at the right edge (a 15%+ / 3.5 ATR drop within 5 weeks,
+  a 3-20 session bounce retracing <= 50% on a rising or flat floor, price under the 21 EMA or the 50-day) is "Bear flag"
+  (role bear); a rising wedge / H&S top is a second mark beside a bull base that has not broken out while price is weak
+  (a bearish second is not demoted by the same-span rule).
+- Double bottom (`_edge_double_bottom`): a W whose second low is in the last 5 weeks, price over its midpoint, beats a
+  falling wedge / descending triangle laid on the same lows; a W after a shallower advance counts near the 52w high.
+- Flags: a flag under 4 sessions (was 5) may lay its floor on the pole's last lows.
+- Cup with handle (`_cup_with_edge_handle`): an edge flag at the cup's rim, in its upper half, <= 15% deep is the handle.
+- Candles: the kicker outranks the other team words and a plain gap reading of its bar; a pattern setup marker never
+  takes a candle's label (C5).
+- Failed breakout: a dated "Failed breakout" marker (role bear) on the first close 3%+ under the pivot within 15
+  sessions of the breakout (FAIL_CUT 8% stays the base's own fail rule); a failure price has reclaimed is level 4.
+- PEG / ER Gapper: an inferred report gap prints its word when 2+ earlier reactions sit 63 +-4 sessions apart in a chain
+  before it (hover: inferred); the HVE word stays on its day; a rhythm-only PEG is no flag pole. Never "EP".
+- 3 weeks tight: a pattern line over 3 ISO-week closes within 1.5% after a 20%+ advance (uptrend); dropped on a pinned
+  tape (C16). Slingshot, Exhaustion gap and the gap-type words (Breakaway / Runaway gap, Island) are built and tested
+  but OFF (`SLINGSHOT_ON`, `EXHAUSTION_ON`, `gap.GAP_TYPES_ON`): their false names failed the gate; owner to rule.
+- Base ladder: a 20-22 session range <= 15% deep after an advance is a Flat base, not a flag.
+
+## r18 (v6.17, the weakest structures of the library)
+
+Same gates as r17 (truth set; structure library train split: no level-3 recall drop over max(2 points, 1 example), no
+false-name rate up over 5 points). Each rule has a switch in pattern.py and was switched on in its own gated commit.
+- Coarse swings (`_coarse_swings`): a percent zigzag at the classic-pattern scale (2.5x the median ATR% of 500
+  sessions, kept in 4-15%). The 1.5-ATR swings (`swings`) cut a 4-month wedge or a shoulder into several swings.
+- Rising wedge (`_rising_wedge`, `RW_ON`): regression lines through the highs and the lows of the last 6 coarse swings
+  from the lowest swing low in them (`RW_FROM_LOW`); top +3%+ (flatter is an ascending triangle), floor +4%+ and faster, converging under 75%, 90% of
+  closes within 0.5 ATR of the rails. Role bear, the floor is the breakdown level.
+- H&S top / inverse H&S (`_coarse_hs`, `HS2_ON`, `IHS2_ON`): five alternating coarse swings, the right shoulder in the
+  last 20 sessions, the head 3%+ beyond both shoulders, shoulders within 10% and 1/3-3x in time, a 12% move into it,
+  price at the neckline (top: at most 2% over it; inverse: at most 5% under). A right shoulder on lighter volume is
+  said in the hover.
+- Placement: a rising wedge or H&S top is the read when nothing else is, else a second mark (`WARN_SECOND`) ranked at
+  `WARN_PRIORITY` 74, under the setup, the words and a recent catalyst (at 88 it pushed 3 weeks tight to level 4). An
+  inverse H&S is the read when nothing else is, else a second (level 4 beside a bull read on the same span).
+- Pennant (`_lsq_pennant`, `PN_ON`): a 4+ session edge flag whose regression line through every high falls 0.03+ ATR a
+  session and through every low after the high rises 0.03+, converging under 60%, is a Pennant drawn on those rails.
+- Flat base name guard reads the reported depth (from the higher of the left high and the pivot) (`FLAT_GUARD_PIVOT`).
+- Measured and OFF: the bear-flag pole guard over the 200-day (`BF_UP_POLE` 0; at 3 it cut library bear flags 45.6 ->
+  37.8%).
+
+## r19 B1 (v6.18, facts on the chart)
+
+Facts, never a score: each is a check that passed or did not, a date, or a percentile of the chart's own history. One
+module, `v6/facts.py`, pure; the held RS reads reach it through `ctx.opts` (the pipeline computes them).
+- Breakout day (`facts.breakout`, item 1): on the current bull base's pivot (`detail.breakout`, the hover) and on the
+  Breakout setup marker: volume against the 50 sessions before it, where it closed in its range, whether it opened over
+  the pivot, and whether the RS line made a new 52-week high that day (`ctx.opts["rs"]["nh"]`: the dates
+  `relative_strength.compute_phase1_columns` marks rsNH; absent = not said). `detail.pivot_state` = active / extended /
+  failed / broke out (downtrend) with the day it began; the pivot's hover title carries the date when not active.
+- Fact row (`payload.facts`, contract OPTIONAL key, item 3/6/10): the 8 trend-template checks (`template`, ok True /
+  False / None; RS 70+ from `ctx.opts["rs_rating"]`, the nightly rating `context.read_rs_rating`; never a "k/8"), the
+  stage on the 30-week average of ISO-week closes with the week its run began (`stage`; 2 = over a rising 30-week, 4 =
+  under a falling one, 1 / 3 the flat stretch after a 4 / a 2; a one-week interruption does not restart it), and the
+  tightness: the last 5 sessions' range as a percentile of the past year's 5-session ranges (`tight`; a window holding a
+  gap day is left out of the reference, and a gap in the current window reads only the sessions after it, 3+, else none).
+  `facts.items` [{key, text}] is what the client lays out; the contract runs every text through `C.check`.
+- Short history (item 10): under 252 bars with no data break, `facts.history` says so, the 52-week / 200-day checks are
+  None and the stage needs 34 weeks. 192 short-history charts (every bars.db name under a year + 5 IPOs cut at 25-260
+  bars) build with no area error and a non-empty read.
+- 3 weeks tight is a plan trigger candidate (`plan.TWT_ADDON`): a move over the tight weeks' high joins the earliest
+  valid call rule as a setup (fail price: the tight weeks' low).
+- Ants (12+ up closes of the last 15, `facts.ants`) is a now-chip word only. Upside reversal, Outside day and Oops
+  reversal reach the now chip through `candle_now` (the candle area's own detectors). Slingshot, Exhaustion gap and the
+  gap-type words stay OFF.
+- The RS line in the context strip is `relative_strength.compute_phase1_columns` (rsNH / rsNHbeforePx); the v4 copy
+  (0.999 tolerance, 63-bar lookback) is gone. `context.adr_pct` reads `common.adr_pct_at`.
+
+## r19 B2 (v6.19, holding the stock + state over time)
+
+Dated facts for the trader who already owns the stock, never advice words ("sell", "exit" never appear).
+- Health marks (`v6/health.py`, item 2): cycle-area markers (role bear, over the bar, `detail.kind = "health"`), at most
+  one per family, its latest causal event inside 126 sessions. 50-day break (first close under the 50-day after 20+
+  closes over it, on the heaviest down-day volume of that run and 1.0x+ the 50-day average); 10-week break (a COMPLETED
+  week's close under the 10-week line after 6+ weeks over; the running week is never judged); Climax run (the largest
+  up day since the advance's low, at a 52-week high, 25%+ in 15 sessions after a 50%+ advance; the opening gap is a
+  number in the hover, the word "exhaustion" stays OFF with `EXHAUSTION_ON`); Largest down day (since the latest
+  breakout on the chart: the pattern area's `breakout_d`, one authority); Far over 200-day (first close of the run
+  70%+ over the 200-day, with the peak); Late-stage base (the pattern area's base count, 3+). A split-artefact bar
+  (sr's split rule) and averages reaching over one are never an event. Sensitivity: each family has a home level (the
+  50-day break 2, the rest 3); only the strongest LIVE mark (an event in the last 20 sessions, or a state that still
+  holds) shows at its home level, the next live ones at 4, the rest at 5. The cycle ladder holds at every level: where a
+  level is full, the oldest level-4/5 history steps up a level (off level 5 it is not shipped); nothing a level <= 3
+  shows moves. The strongest live fact is also the fact row's `health` item; `facts.health` lists every event. The
+  client draws them as a hollow bear diamond and never paints the cycle ribbon with them.
+- Base count (`pattern._stage`): a bear leg in the market (SPY's held closes, `ctx.opts["market"]["closes"]`, the
+  pipeline routes them in; a close 15%+ under its 252-session high close, `pattern.BEAR_DD`) after the prior base ended
+  and before this one ends restarts the count at 1. Without held market closes (lab bars-only runs) nothing changes.
+- Life stage (`facts.life`, item 8): forming (since the base start) -> actionable (closes within 5% under the pivot) ->
+  triggered (the breakout session and the next) -> working | extended (pivot_state's date) -> failed (pivot_state's
+  fail day) / expired (a past base that neither failed nor worked, the day it left the current read, 15 sessions
+  after its breakout). Built on `pivot_state` (one reading of the close against the pivot); on the pivot's and the
+  shape's `detail.life` as {stage, since, path: [{stage, d}]}. "A refit gets a new id" was built (the anchor bar in
+  the pivot id) and measured: +11 on-off-on flickers on each 100-stock rotation (fits that alternate between two
+  anchor bars day to day), so the id stays `pattern:pivot:<base start>` and the anchor bar is `detail.pivot_d`. The
+  alternating fit is the defect to fix (pattern hysteresis). After a breakout the pivot price is frozen where the
+  namer pins it (triangles and wedges at the breakout bar); a flag re-fits each day.
+- S/R touch count and recency (item 9): `detail.touches`, `reactions` (pivot turns among the touches), `last_touch`,
+  `last_ago` (sessions); the hover head says "Tested 4 times since Mar 3, last 41 sessions ago". Ranking: the level
+  strength already counts recency-weighted touches (`_w`) and subtracts the age of the last touch (`AGE_PEN`); an extra
+  `RECENT_REACT_BONUS` for a reaction in the last 63 sessions measured -1.7 truth objects on the Focus S/R row at 0.4,
+  so it ships at 0.0 (the knob stays for the lab).
+- Request cost (B1 follow-ups): the RS columns are computed once in the pipeline and handed to the context strip
+  (`context.build(rs_cols=...)`); SPY's bars come from a 5-minute per-session cache (`pipeline._spy_daily`) instead of
+  a 1260-bar read per chart; `common.avg_volume` is O(1) over prefix sums kept on the Series (it was ~300k 50-bar
+  slices per chart, the largest single cost).
+- Bars: `common.clean` drops any bar whose open / high / low / close is not a finite number and zeroes a non-finite
+  volume before v5's cleaner (a NaN price passed its truthiness test, reached the payload, and the route's JSON
+  encoder refuses NaN: a 500).

@@ -139,28 +139,34 @@ describe('⛔ the shapes the reader still refuses, BY NAME', () => {
     // corpus is written, and how the acceptance script is — the name IS bound,
     // the tree path is reachable, and this is the only shape that can tell the
     // fix from its absence.
-    const t = T('var a = array.new<float>(4, 1.0)\n'
+    // ⭐ CENSUS-ARRAYS (2026-12-08) — A COUNTER PICK OF A PLAN-TIME VECTOR IS NOW SERVED PER PASS
+    // (`loopWindowGetOf` → `{v:'wget'}`): one slot per row, never a per-bar tree reused down the
+    // rows. The fixture's slots differ, so a tree standing in for the pick would be caught.
+    const t = T('var a = array.from(1.0, 2.0, 3.0, 4.0)\n'
       + 'var t = table.new(position.top_right, 1, 5)\n'
       + 'if barstate.islast\n'
       + '    for r = 0 to 3\n'
       + '        v = array.get(a, r)\n'
       + '        table.cell(t, 0, r + 1, str.tostring(v))\n')
     const d = t.objectDiagnostics || {}
-    expect(d.loopValuesUnresolved, 'the counter dependence was not seen through '
-      + 'the block-local name — this cell will hold one bar\'s value repeated '
-      + 'down every row').toBeGreaterThan(0)
     expect(d.unboundLocals || 0, 'the fixture refused for the WRONG reason — '
       + '`v` was unbound, so this case cannot see the counter check at all')
       .toBe(0)
-    expect(loopOf(t), 'the loop survived with a per-bar value standing in for a '
-      + 'per-row one, which is worse than not drawing it').toBeUndefined()
+    const loop = loopOf(t)
+    expect(loop, 'the loop was dropped').toBeDefined()
+    const text = JSON.stringify(loop.body[0].props.text)
+    expect(text, 'the cell reads a per-bar tree for a per-row value').toMatch(/"v":"wget"/)
+    expect(text).not.toMatch(/"t":"num"/)
   })
-
   it('⛔⛔ a COUNTER-DEPENDENT VALUE is refused, never served from a tree', () => {
     // `array.get(vals, i)` is a value per ITERATION. The tree path would answer
     // it once per BAR and reuse that for every row — forty rows of the same
-    // number, which a member reads as data. The cell is dropped and counted.
+    // number, which a member reads as data. ⭐ CENSUS-ARRAYS — a vector whose slots
+    // are known is read per pass (above); one written where this lane does not model
+    // (inside a block) still cannot be said, so the cell is dropped and counted.
     const t = T('var a = array.new<float>(4, 1.0)\n'
+      + 'if close > open\n'
+      + '    array.set(a, 0, close)\n'
       + 'var t = table.new(position.top_right, 1, 5)\n'
       + 'for r = 0 to 3\n'
       + '    table.cell(t, 0, r + 1, str.tostring(array.get(a, r)))\n')
@@ -168,8 +174,6 @@ describe('⛔ the shapes the reader still refuses, BY NAME', () => {
     expect(d.loopValuesUnresolved, 'a counter-dependent value was resolved to '
       + 'something — check it is not a per-bar tree standing in for a per-row '
       + 'value').toBeGreaterThan(0)
-    // The address was fine; it is the CONTENT that could not be said, so the
-    // cell is dropped by the existing `cell:text` rule rather than drawn blank.
     expect((d.dropReasons || {})['cell:text']).toBeGreaterThan(0)
   })
 })

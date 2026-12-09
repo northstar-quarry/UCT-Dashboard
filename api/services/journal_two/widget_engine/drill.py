@@ -133,6 +133,17 @@ def _point_hits(rows: list[dict], plan: dict, cell: dict) -> list[dict]:
     return out
 
 
+def _rolling_hits(rows: list[dict], plan: dict, src: Any, cell: dict, fields: dict) -> list[dict]:
+    """A rolling line's point: the trades its number was measured over (`aggregate.rolling_windows`
+    over the non-flagged rows, the ones `evaluate` counted), newest first."""
+    counted = [r for r in rows if not r.get("flagged")]
+    day = next((str(r.get("day"))[:10] for r in counted if _matches(r, plan, src, cell, fields)), None)
+    if day is None:
+        return []
+    win = waggregate.rolling_windows(counted, waggregate.rolling_of(plan)).get(day, [])
+    return list(reversed(win))
+
+
 def _matches(row: dict, plan: dict, src: Any, cell: dict, fields: dict) -> bool:
     if not cell:
         return True
@@ -265,6 +276,8 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                     rows = [r for r in rows if r.get("_tid") in mine]
                 if "d" in want:
                     hits = _point_hits(rows, merged, want)
+                elif want and waggregate.rolling_of(merged):
+                    hits = _rolling_hits(rows, merged, src, want, fields)
                 else:
                     hits = [r for r in rows if _matches(r, merged, src, want, fields)]
                 if src.key == "notes":

@@ -136,3 +136,62 @@ def test_list_skips_stale_flag(env):
     conn.execute("DELETE FROM j2_trades WHERE id='manual1'")
     conn.commit(); conn.close()
     assert dedup.list_flags("u1") == []
+
+
+# ── the scan after a hand entry or a file import (Journal workspace 1d) ───────
+
+def test_a_dismissed_pair_is_not_flagged_again_and_only_the_same_symbol_and_side_is_scored(env, monkeypatch):
+    _ins("m1"); _ins("b1", source="broker")
+    _ins("m2", symbol="MSFT"); _ins("b2", symbol="MSFT", source="broker")
+    _ins("b3", symbol="NVDA", source="broker"); _ins("b4", side="Short", source="broker")
+    scored = []
+    real = dedup.confidence
+    monkeypatch.setattr(dedup, "confidence", lambda m, b: scored.append((m["id"], b["id"])) or real(m, b))
+    assert dedup.scan_for_duplicates("u1")["flagged"] == 2
+    assert sorted(scored) == [("m1", "b1"), ("m2", "b2")]            # 2 scores, not 2 x 4
+    flag = [f for f in dedup.list_flags("u1") if f["manual"]["id"] == "m1"][0]
+    dedup.resolve_flag("u1", flag["id"], "dismiss")
+    assert dedup.scan_for_duplicates("u1")["flagged"] == 0
+    assert _flag_count() == 1 and _flag_count(status="dismissed") == 1
+
+
+def test_scan_soon_runs_off_the_request_once_at_a_time_and_once_more_if_asked_meanwhile():
+    runs, started = [], []
+
+    def scan(uid):
+        runs.append(uid)
+        if len(runs) == 1:
+            # a second entry arrives while the first scan runs: not a second thread, one more pass
+            assert dedup.scan_soon(uid, scan=scan, start=started.append) is False
+        if len(runs) == 2:
+            raise RuntimeError("db locked")                         # a failed pass leaks nothing
+
+    assert dedup.scan_soon("u9", scan=scan, start=lambda th: (started.append(th), th.run())) is True
+    assert runs == ["u9", "u9"] and len(started) == 1
+    assert started[0].daemon is True
+    assert "u9" not in dedup._scanning
+    # and the next entry starts a fresh one
+    assert dedup.scan_soon("u9", scan=lambda uid: runs.append("again"), start=lambda th: th.run()) is True
+    assert runs[-1] == "again"
+
+
+def test_a_hand_entry_a_close_and_a_file_import_each_ask_for_the_scan(monkeypatch):
+    from api.routers import journal_two as r
+    asked = []
+    monkeypatch.setattr(dedup, "scan_soon", lambda uid: asked.append(uid))
+    monkeypatch.setattr(r.accounts_service, "get_or_migrate_default_account", lambda uid: {"id": "a1"})
+    monkeypatch.setattr(r.accounts_service, "get_account_settings", lambda uid, aid: {})
+    monkeypatch.setattr(r.trades_service, "create_trade_manual", lambda uid, p, s: {"id": "t1"})
+    assert r.create_trade_manual(payload={"symbol": "AAPL"}, user={"id": "u1"}) == {"id": "t1"}
+    monkeypatch.setattr(r.positions_service, "get_position", lambda uid, pid: {"accountId": "a1"})
+    monkeypatch.setattr(r.trades_service, "close_position", lambda **k: {"id": "t2"})
+    assert r.close_position("p1", payload={}, user={"id": "u2"}) == {"id": "t2"}
+    monkeypatch.setattr(r.trades_service, "assign_csv_external_ids", lambda t: None)
+    monkeypatch.setattr(r.trades_service, "bulk_insert_trades", lambda *a, **k: {"imported": 1, "skipped": 0})
+    row = {"symbol": "AAPL", "side": "Long", "shares": 1, "entryPrice": 1, "entryDate": "2026-04-01",
+           "exitPrice": 2, "exitDate": "2026-04-02"}
+    assert r.import_confirm(payload={"trades": [row], "accountId": "a1"}, user={"id": "u3"})["imported"] == 1
+    assert asked == ["u1", "u2", "u3"]
+    # a scan that cannot even start never fails the entry
+    monkeypatch.setattr(dedup, "scan_soon", lambda uid: (_ for _ in ()).throw(RuntimeError("no threads")))
+    assert r.create_trade_manual(payload={"symbol": "AAPL"}, user={"id": "u1"}) == {"id": "t1"}

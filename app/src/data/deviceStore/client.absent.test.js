@@ -21,11 +21,11 @@ function fakeWorker() {
   return w
 }
 const ops = (w, op) => w.posted.filter((m) => m.op === op)
-function harness() {
+function harness({ slowMs = 0 } = {}) {   // `clock.t` is the SERVER's time; the member's clock runs `slowMs` behind it
   const w = fakeWorker()
   const clock = { t: T0 }
   const c = createDeviceClient({
-    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => URL_, now: () => clock.t,
+    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => URL_, now: () => clock.t - slowMs, serverClock: () => clock.t,
     visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 77, clearIntervalFn: () => {},
   })
   /** The worker answers the k-th `absent` question (0-based) with `res`. */
@@ -146,5 +146,16 @@ describe('the absent list on the page', () => {
       await h.answer(k++, { tfs: { '5': { asof, until: h.clock.t + 3_600_000, symbols: ['NOBARS'] } } })
       expect(h.c.isAbsent('NOBARS', '5'), String(asof)).toBe(false)
     }
+  })
+
+  it("CA7 (second merge of #4330) the list's end is read on the server's clock: a PC 48 s slow claims nothing past it", async () => {
+    const h = harness({ slowMs: 48_000 })
+    h.c.start()
+    await h.answer(0, listOf(h.clock))
+    const until = h.clock.t + 3_600_000
+    h.clock.t = until - 1
+    expect(h.c.isAbsent('NOBARS', '5'), 'CONTROL: before the end').toBe(true)
+    h.clock.t = until + 10_000                                      // the member's clock still reads 38 s before it
+    expect(h.c.isAbsent('NOBARS', '5')).toBe(false)
   })
 })

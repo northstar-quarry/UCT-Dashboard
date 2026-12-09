@@ -248,6 +248,17 @@ LIVE_LATE_S = float(os.environ.get("BARS_LIVE_LATE_S", "30"))
 #: tf ("1" / "5") -> sym -> the start (unix s) of the newest row this tier wrote whole for it (`_write_rows`).
 _own_last: dict[str, dict[str, int]] = {"1": {}, "5": {}}
 _late = {"rows": 0, "refused_tickers": 0, "unnamed_batches": 0}
+#: (2026-12-08, the switch-on read for the stream's no-trade watermark) HOW late, past the LIVE_LATE_S margin, each
+#: `late_rows` row was (its bucket's end + LIVE_LATE_S -> the write), per tf: "<=15" .. ">300" seconds.
+LATE_PAST_EDGES_S = (15, 30, 60, 120, 300)
+_late_past = {tf: {k: 0 for k in [f"<={e}" for e in LATE_PAST_EDGES_S] + [f">{LATE_PAST_EDGES_S[-1]}"]} for tf in ("1", "5")}
+
+
+def _late_past_key(past_s: float) -> str:
+    for e in LATE_PAST_EDGES_S:
+        if past_s <= e:
+            return f"<={e}"
+    return f">{LATE_PAST_EDGES_S[-1]}"
 
 
 def _now_wall() -> float:
@@ -284,6 +295,7 @@ def _note_written(tf: str, rows: list, skip=frozenset()) -> None:
                 # last ten minutes: a repair's history is not lateness): the proof had already vouched for it
                 if sym in covered and now - 600 <= ts + step < floor:
                     _late["rows"] += 1
+                    _late_past[tf][_late_past_key(floor - (ts + step))] += 1
 
 
 def proven_through_s(ticker: str, tf: str = "5") -> Optional[int]:
@@ -3438,6 +3450,7 @@ def status() -> dict:
                             member_empty_refused=_member_guard["empty_refused"])
         s["checkpoint"] = {k: v for k, v in _ckpt.items() if k != "last_mono"}
         s["late_rows"] = _late["rows"]
+        s["late_rows_past_s"] = {tf: dict(h) for tf, h in _late_past.items()}
         s["proof_refused_tickers"] = _late["refused_tickers"]
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
@@ -3506,6 +3519,9 @@ def _reset_for_tests() -> None:
                         started_at=None, finished_at=None, dry=None)
         _member_guard.update(empty_refused=0)
         _late.update(rows=0, refused_tickers=0, unnamed_batches=0)
+        for _h in _late_past.values():
+            for _k in _h:
+                _h[_k] = 0
         _settle_bucket.update(tokens=None, at=None)
         _settle.update(done_ymd=None, running=False, tickers=0, changed_tickers=0, rows_replaced=0, rows_immaterial=0,
                        seals_touched=0,

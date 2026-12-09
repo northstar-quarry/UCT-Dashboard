@@ -305,6 +305,18 @@
  *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
  *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
  *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
+/** NUMBER PENDING = (pinecov; census-wave2-str-split) `str.split` OF A TEXT FIXED BEFORE BAR 0 IS AN ARRAY OF ITS PIECES
+ *  (`s = input.string("SPY,QQQ")` / `parts = str.split(s, ",")` / `for i = 0 to array.size(parts) - 1` /
+ *  `table.cell(tb, 0, i, array.get(parts, i))`): both arguments fold through `Resolver.formatTextOf` (literals, text
+ *  inputs at the value this translation holds, names and joins of those) and split by the static folder's own rule
+ *  (`splitPieces`). A text read per bar, an empty separator or an empty piece is refused by name. Cells that dropped
+ *  now draw; re-keys translation caches. Rail: __tests__/objectSplitArray.test.js (object-runtime replays). */
+/** NUMBER PENDING = (pinecov; census-wave2-fn-array) A USER FUNCTION THAT BUILDS AN ARRAY AND RETURNS IT IS READ BY THE
+ *  CALLER (`f(x) =>` / `a = array.new_float(0)` / `array.push(a, x)` / `a`, then `r = f(close)` read by a loop): the
+ *  body's fold makes `a` a vector (the block-local reading), and a top-level `r = f(args)` is a fresh copy of it with
+ *  each parameter bound to its argument as written at the call. Positional arguments, one per parameter; any other
+ *  write in the body keeps its refusal. Labels and cells that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectFnArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; pinecov/guarded-var-self-history) A GUARDED `var` REASSIGNMENT READING ITS OWN `x[1]`
  *  IS THE RECURRENCE'S PREVIOUS BAR: `if b` / `hi := high > hi[1] ? high : hi[1]` after an earlier `if a` / `hi := high`
  *  read `hi[1]` as the whole accumulator offset, re-entered its own build to `pine:timeout`, and dropped every drawing
@@ -325,6 +337,28 @@
  *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
  *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-wave2-block-arrays) A NON-`var` ARRAY MADE AND PUSHED INSIDE A BLOCK IS READ IN THAT
+ *  BLOCK (`if barstate.islast` / `v = array.new_string(0)` or `v = array.from(…)` / `array.push(v, …)` / `for i = 0 to
+ *  array.size(v) - 1` / `table.cell(tb, 0, i, array.get(v, i))`): the object lane's block harvest binds the declaration
+ *  as a vector and each sibling push rebinds it with one more slot, in statement order; the object reader takes a push
+ *  as a new binding of the name. Only where every later mention is a read or a sibling push; a nested push, any other
+ *  write, a history-keeping call under a varying guard keep their refusal. Re-keys translation caches. Rail:
+ *  __tests__/objectBlockArray.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-wave2-var-isfirst) A `var` ARRAY FILLED ONCE ON THE FIRST BAR IS READ ON EVERY BAR
+ *  BELOW THE FILL (`var a = array.new_string(0)` / `if barstate.isfirst` / `array.push(a, "x")` / `array.push(a, len)` /
+ *  `for i = 0 to array.size(a) - 1` / `table.cell(tb, 0, i, array.get(a, i))`): a body of only pushes of bar-invariant
+ *  values (literals, inputs, names built from them) rebinds the array with those slots. A value that varies by bar, any
+ *  other statement in the body, a guard other than `barstate.isfirst`, a read above the fill and any later write keep
+ *  their refusal. Cells and labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectFirstBarArray.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-per-bar-arrays) A NON-`var` ARRAY REBUILT EACH BAR IS READ PER BAR
+ *  (`vals = array.new_string(0)` / top-level `array.push(vals, …)` / `for i = 0 to array.size(vals) - 1` /
+ *  `table.cell(tb, 0, i, array.get(vals, i))`): each top-level push rebinds the array with one more per-bar slot
+ *  (a read above a later push sees the shorter array), `array.new_string` creates a text array, a counted loop reads a
+ *  settled array by its counter per pass (`{v:'wget'}`, a text pick), and a top-level `for` body's own locals are bound.
+ *  At most 64 per-bar slots (`MAX_PER_BAR_SLOTS`), refused by name past it; a `var` array's or a block's push keeps its
+ *  refusal. Cells and labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectPerBarArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; feat/census-cause-reassign-chain) A BLOCK-LOCAL NAME AN `if` CHAIN REASSIGNS IS READ AFTER
  *  THE CHAIN (`if barstate.islast` / `t = "a"` / `if c` `t := "b"` `else` `t := "c"` / `table.cell(tb, 0, 0, t)`):
  *  the harvest's fold records the chain's merged value at each of the chain's statements, so `scopeFor` no longer

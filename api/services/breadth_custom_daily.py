@@ -34,14 +34,16 @@ RETRY_FAILED_S = 6 * 3600
 DAILY_FIELDS = frozenset({
     "price", "day_open", "day_high", "day_low", "volume", "prev_close", "avg_volume_20d", "ema_20", "high_52w",
     "low_52w", "high_20d", "low_20d", "rsi_14", "atr_14", "atr_pct", "adr_pct", "prev_high", "prev_low",
-    *{f"sma_{w}" for w in bc.SMA_WINDOWS}, *{f"close_{b}d_ago" for b in bc.BACK_BARS},
+    *{f"sma_{w}" for w in bc.SMA_WINDOWS}, *{f"close_{b}d_ago" for b in bc.BACK_BARS + bc.bcl.MORE_BACK},
+    "up_days", "down_days", "days_since_52w_high", "avg_volume_50d",
 })
 
 
 def history_support(rule: dict) -> tuple:
     """(True, None) when every part of the rule has a daily history, else (False, a plain reason)."""
-    if rule.get("within"):
-        return False, "A list or scan has no past membership, so this column starts today."
+    if (rule.get("within") or {}).get("list"):
+        return False, "A watchlist has no past membership, so this column starts today."
+    # (owner 2026-12-09) a saved scan is re-run on every past day from the scanner's daily archive (the runner)
     if (rule.get("universe") or "uct") not in HISTORY_UNIVERSES:
         return False, "This index has no point-in-time membership yet, so this column starts today."
     for c in bc._conds(rule):
@@ -208,6 +210,20 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
 
     rsi: dict = {}
     windows: dict = {}
+    hist: dict = {}                              # (owner 2026-12-09, step 3) one series per block, shared
+
+    def hist_row(k):
+        """The state as of the session before each day (breadth_custom_levels: the live read keeps its last one)."""
+        if k not in hist:
+            from api.services import breadth_custom_levels as bcl
+            if k in ("up_streak", "down_streak"):
+                up, down = bcl.streaks(c)
+                hist["up_streak"], hist["down_streak"] = _shift(up, 1), _shift(down, 1)
+            elif k == "since_max52":
+                hist[k] = _shift(bcl.since_high(c), 1)
+            elif k == "vol_avg50":
+                hist[k] = _shift(bcl.vol_avg(A("v")), 1)
+        return hist[k][:, sl]
 
     def win(a_key, width, how):
         """One rolling window per (field, width, reducer) per block: an SMA's sum and its "complete" flag share it."""
@@ -252,6 +268,8 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
             import pandas as pd
             df = pd.DataFrame(rng.T).rolling(20, min_periods=10).mean().to_numpy().T
             return _shift(df, 1)[:, sl]
+        if k in ("up_streak", "down_streak", "since_max52", "vol_avg50"):
+            return hist_row(k)
         if k.startswith("in_"):
             m = members.get(k[3:])
             return m[:, sl].astype(float) if m is not None else np.zeros(shape)
@@ -266,7 +284,7 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
 
 # ── the measure, one value per day ─────────────────────────────────────────────────────────────────
 
-def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None) -> list:
+def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None, tickers: Optional[list] = None) -> list:
     """The rule on every day of a block: [value or None per day]. The same masks as the live engine; the measure is
     taken down each day's column."""
     ctx = bc.Ctx(vocab=vocab or {})
@@ -279,6 +297,12 @@ def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None) -> list
         ctx.pop = have
         of = have.sum(axis=0)
         m = rule["measure"]
+        if m in bc.PICKS:                        # (owner 2026-12-09) a name per day: "the top theme"
+            names = bc.pick(rule, fr, lv, ctx, have, tickers=tickers)
+            return [x if o_ else None for x, o_ in zip(names, of)]
+        if m == "groups":                        # (owner 2026-12-09, step 4) breadth of groups, per day
+            got = bc.group_breadth(rule, fr, lv, ctx, have)
+            return [x if o_ else None for x, o_ in zip(got, of)]
         if m in bc.STATS:
             sel = have & bc._mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
             vals = np.broadcast_to(bc._term(rule["of"], fr, lv, ctx), have.shape).astype(np.float64)
@@ -377,7 +401,7 @@ def drill_put(rule_key: str, date: str, body: dict) -> bool:
 def listable(rule: dict) -> bool:
     """A rule whose value counts stocks meeting a condition (count, %, net, ratio): its day has a list. A median /
     mean of a field has no "stocks that meet it"."""
-    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS
+    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS + bc.PICKS + ("groups",)
 
 
 def day_items(rule: dict, fr, lv, names: list, vocab: Optional[dict] = None, limit: int = 2000) -> dict:
@@ -481,6 +505,8 @@ def set_status(rule_key: str, rule: dict, state: str, reason: Optional[str] = No
 
 def request_history(rule: dict) -> dict:
     """Queue a rule's backfill (once). A rule with intraday-only parts is marked `today` with its reason."""
+    if rule.get("measure") == "formula":         # read off the Monitor's own history: nothing to build
+        return {"state": "done"}
     key = bc.rule_key(rule)
     st = status(key)
     if st.get("state"):
@@ -567,7 +593,7 @@ def record_closes(now_et=None) -> int:
             except Exception:                    # noqa: BLE001 - one rule never stops the rest
                 continue
             if last.get("value") is not None:
-                done += put(key, [(d, float(last["value"]))], "close")
+                done += put(key, [(d, last["value"] if isinstance(last["value"], str) else float(last["value"]))], "close")
     return done
 
 

@@ -22,6 +22,7 @@ import UIcon from '../../components/ui/UIcon'
 import { useIsPaid } from '../../context/AuthContext'
 import useRovingTabIndex from '../../hooks/useRovingTabIndex'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
+import { useJournalWorkspace, withBoards } from './board/workspaceFlag'
 import styles from './JournalMobileNav.module.css'
 
 // Same 6 surfaces + icons as JournalLayout's PRIMARY_NAV. Kept as its own list
@@ -39,6 +40,7 @@ const MOBILE_NAV = [
 /** `compact`: the phone Notebook (Tier 2): labels only, 44 px, with room at the end for the folded tools ⋯. */
 export default function JournalMobileNav({ compact = false } = {}) {
   const isPaid = useIsPaid()
+  const nav = withBoards(MOBILE_NAV, useJournalWorkspace())
 
   // Wave 13 (13Q-4): the same roving-tabindex treatment as the desktop rail
   // in JournalLayout.jsx (one Tab stop, Arrow/Home/End move focus) — this
@@ -55,7 +57,7 @@ export default function JournalMobileNav({ compact = false } = {}) {
       aria-label="Journal sections (mobile)"
       {...mobileNavRovingProps}
     >
-      {MOBILE_NAV.map((item) => {
+      {nav.map((item) => {
         const locked = item.paidOnly && !isPaid
         if (locked) {
           // Compass while unpaid — a present-but-disabled teaser (never hidden),
