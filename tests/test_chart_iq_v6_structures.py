@@ -371,6 +371,17 @@ def test_s8_a_gap_with_two_earlier_quarterly_reactions_prints_its_word():
     assert pm, "the pattern area's catalyst marker reads the same rule"
 
 
+def test_s8_the_hve_word_stays_on_its_day():
+    bars = _quarterly({100, 163, 226})
+    bars[226]["v"] = 9e6                                              # the report gap is also the highest volume
+    S, ctx, ev = _events_of(bars)
+    m = next(x for x in ev if x["d0"] == S.t(226))
+    assert m["detail"]["event"] == "HVE"
+    bars = _quarterly({100, 163, 226})
+    S, ctx, ev = _events_of(bars)
+    assert next(x for x in ev if x["d0"] == S.t(226))["detail"]["event"] in ("PEG", "ER Gapper")
+
+
 def test_s8_one_earlier_reaction_or_an_off_rhythm_chain_prints_nothing():
     _, _, ev = _events_of(_quarterly({163, 226}))
     assert not [m for m in ev if m["detail"]["event"] in ("PEG", "ER Gapper")]

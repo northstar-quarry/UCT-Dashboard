@@ -127,10 +127,10 @@ SPIKE_RANGE = 1.4
 SUSPECT_MOVE, SUSPECT_VM = 0.15, 1.0
 
 # r17 S8: an INFERRED report session prints its word when the quarterly rhythm is proved by the bars: 2+ earlier
-# reaction sessions (big volume, the local volume high, a real move), each about one quarter (63 +-6 sessions) before
+# reaction sessions (big volume, the local volume high, a real move), each about one quarter (63 +-4 sessions) before
 # the next (structure library: PEG / ER Gapper gaps were found 78-81% of the time but named 23-31%: the stale calendar
 # left most report gaps "inferred", never printed). The hover says the date is inferred.
-RHYTHM_SESSIONS, RHYTHM_TOL, RHYTHM_EARLIER = 63, 6, 2
+RHYTHM_SESSIONS, RHYTHM_TOL, RHYTHM_EARLIER = 63, 4, 2    # r17 S8 gate: +-4 (6 named 2 more calendar-less gaps)
 
 EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
 ER_DOWN = "ER gap down"      # r15 H10: an earnings gap DOWN is never an "ER Gapper" (in this school a gapper gaps up)
@@ -416,7 +416,7 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
         if big and not covered(earnings, ords[k]) and real_er_gap(S, k):
             if spikes is None:
                 spikes = spike_sessions(S)
-            if quarterly_rhythm(spikes, k):
+            if quarterly_rhythm(spikes, k) and not g.hve:      # the HVE word stays on its day
                 er, printed = "inferred", True          # r17 S8: the rhythm is proved: print the word, say inferred
         if er:
             g.er_source = er

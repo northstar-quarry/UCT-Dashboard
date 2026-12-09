@@ -2004,7 +2004,7 @@ def _events(S, ctx) -> list:
         gap = S.o[k] / S.c[k - 1] - 1
         vm = G.volume_mult(S, k)
         er = cal.get(k)
-        if er is None and 100 * abs(gap) >= G.ER_OPEN_PCT and vm >= G.ER_VM and G.real_er_gap(S, k) and                 not G.covered((getattr(ctx, "opts", None) or {}).get("earnings"), G._date(S.t(k)).toordinal()):
+        if er is None and k != hve_k and 100 * abs(gap) >= G.ER_OPEN_PCT and vm >= G.ER_VM and G.real_er_gap(S, k) and                 not G.covered((getattr(ctx, "opts", None) or {}).get("earnings"), G._date(S.t(k)).toordinal()):
             if spikes is None:
                 spikes = [j for j in G.spike_sessions(S) if j not in sus]
             if G.quarterly_rhythm(spikes, k):
@@ -2013,7 +2013,8 @@ def _events(S, ctx) -> list:
             er = None               # r16 N4: the word only on a real gap (the gap area's one rule)
         if er == "inferred" and not (100 * abs(gap) >= G.ER_OPEN_PCT and vm >= EV_VOL):
             er = None               # an inferred report is drawn only when it GAPPED on big volume
-        if er == "rhythm":
+        rhythm = er == "rhythm"
+        if rhythm:
             er = "inferred"
         elif er == "inferred" and not _quarter_partner(S, cal, k):
             er = None               # ... and sits one fiscal quarter from another report session (v8 U 9/3/2024: a lone
@@ -2032,7 +2033,7 @@ def _events(S, ctx) -> list:
         held = all(S.c[j] >= S.l[k] for j in range(k, n)) if gap >= 0 else \
             all(S.c[j] <= S.h[k] for j in range(k, n))
         out.append({"k": k, "gap": gap, "vm": vm, "kind": kind, "earnings": er, "hve": k == hve_k, "upper": upper,
-                    "held": held})
+                    "held": held, "rhythm": rhythm})
     return out
 
 
@@ -2249,7 +2250,8 @@ def read(S, ctx) -> dict:
     ipo = S.n < C.N_BARS and S.n < 600          # the data starts at the listing (a loader short of N_BARS)
     events = _events(S, ctx)
     # a PEG is a flag's pole while its gap-day low held for the next two weeks (a later breakdown does not undo the flag)
-    pegs = [e["k"] for e in events if e["kind"] == "PEG"
+    pegs = [e["k"] for e in events if e["kind"] == "PEG" and not e.get("rhythm")    # r17 S8: a rhythm-only PEG
+                                                                                     # is no flag pole (HTF stays)
             and all(S.c[j] >= S.l[e["k"]] for j in range(e["k"], min(S.n, e["k"] + PEG_HOLD + 1)))]
     cx = _Ctx(S, sw, ipo, pegs)
     pats = _segments(cx)
