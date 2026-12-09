@@ -19,8 +19,8 @@
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerTextInspector.test.jsx", "expectRed": "failed"},
     {"id": "MT-4", "mutant": "the writer refuses marker text",
      "file": "app/src/components/chart/engine/instanceControls.js",
-     "from": "'valueFormat', 'markerText'].includes(field)",
-     "to": "'valueFormat'].includes(field)",
+     "from": "  markerText: { ok: (v) => isMarkerText(v),",
+     "to": "  markerText: { ok: (v) => false,",
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerTextInspector.test.jsx", "expectRed": "failed"}
   ]
 }
