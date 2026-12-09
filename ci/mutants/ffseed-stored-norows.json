@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The pack universe holds every symbol the server holds rows for, and the known no-rows list names only delisted symbols the server answers with no rows at every intraday timeframe, dropping one at the next pack once the store holds a row of it. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FSN-1",
+   "mutant": "the store-only symbols leave the ext universe",
+   "file": "api/services/ffseed.py",
+   "from": "return sorted(listing), sorted(set(stored_symbols()) - listing - have)",
+   "to": "return sorted(listing), []",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_a_symbol_only_the_store_holds_is_an_ext_and_fill_symbol",
+   "expectRed": "test_a_symbol_only_the_store_holds_is_an_ext_and_fill_symbol"
+  },
+  {
+   "id": "FSN-2",
+   "mutant": "one timeframe's verdict proves all four",
+   "file": "api/services/ffseed_norows.py",
+   "from": "    for tf in PROOF_TFS:\n        try:\n            v = verdict(sym, tf)",
+   "to": "    for tf in PROOF_TFS[:1]:\n        try:\n            v = verdict(sym, tf)",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_only_a_symbol_the_server_answers_with_no_rows_at_every_timeframe_is_named",
+   "expectRed": "test_only_a_symbol_the_server_answers_with_no_rows_at_every_timeframe_is_named"
+  },
+  {
+   "id": "FSN-3",
+   "mutant": "a ledger symbol the store now holds rows of stays named",
+   "file": "api/services/ffseed_norows.py",
+   "from": "        if s not in cset or not eligible(s):",
+   "to": "        if s not in cset:",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_a_symbol_that_gains_rows_leaves_the_next_pack",
+   "expectRed": "test_a_symbol_that_gains_rows_leaves_the_next_pack"
+  },
+  {
+   "id": "FSN-4",
+   "mutant": "a symbol another claim or pack speaks for is named twice",
+   "file": "api/services/ffseed.py",
+   "from": "        mine = sorted({str(s).upper() for s in (got or ()) if s} - taken)",
+   "to": "        mine = sorted({str(s).upper() for s in (got or ()) if s})",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_the_claim_joins_the_servers_reason_once_and_never_all_session",
+   "expectRed": "test_the_claim_joins_the_servers_reason_once_and_never_all_session"
+  }
+ ]
+}

@@ -75,6 +75,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -765,12 +766,53 @@ def ext_enabled() -> bool:
 
 
 def ext_universe(main: Optional[Iterable[str]] = None) -> List[str]:
-    """The barspack universe minus the device packs' symbols (sorted). Empty unless FFSEED_EXT=1."""
-    if not ext_enabled():
+    """The barspack universe, plus every symbol the store holds rows for (`stored_symbols`), minus the device packs'
+    symbols (sorted). Empty unless FFSEED_EXT=1."""
+    listing, stored = ext_universe_parts(main)
+    return sorted(set(listing) | set(stored))
+
+
+#: (2026-12-09) A store key the ext universe takes as it is: a plain ticker spelling. A key of another shape (an index
+#: `I:SPX`, `^VIX`, a `$` or `/` key) is written by its own routed path, and the fill passes must never ask the stock
+#: provider for it and write that answer under its key.
+_STORED_KEY = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,15}")
+
+
+def stored_enabled() -> bool:
+    return os.environ.get("FFSEED_STORED", "1").strip() != "0"
+
+
+def stored_symbols(keys: Optional[Callable[[], Iterable[str]]] = None) -> List[str]:
+    """(2026-12-09) EVERY SYMBOL THE SERVER HOLDS ROWS FOR, whatever its type (sorted; [] when off or unreadable): each
+    ticker of the store's `ohlcv` (`bars_sqlite.iter_tickers`: one index seek per ticker) with a plain spelling.
+    WHY: the universe was the reference feed's ACTIVE stocks listing plus the cap list and the themes. A ticker the
+    server serves rows for that the listing does not name (an OTC name, a delisted one the store still holds, a listing
+    the snapshot predates) was in NO pack, so every switch to it went to the network (54 slow typed records on
+    2026-12-09; an edge answer is 65-107 ms at p50, never under 60). In the ext universe it is packed by the same gates as
+    every ext symbol: the fill passes prove it, and a pack holds it only where it is proven."""
+    if not stored_enabled():
         return []
+    try:
+        if keys is None:
+            from api.services import bars_sqlite
+            got = bars_sqlite.iter_tickers(bars_sqlite._conn())
+        else:
+            got = keys()
+        return sorted({k for k in got if isinstance(k, str) and _STORED_KEY.fullmatch(k)})
+    except Exception:  # noqa: BLE001 - the store unreadable: the listing alone, as before
+        log.exception("[ffseed] the store's tickers could not be read (the ext universe is the listing alone)")
+        return []
+
+
+def ext_universe_parts(main: Optional[Iterable[str]] = None) -> Tuple[List[str], List[str]]:
+    """(the listing's ext symbols, the ext symbols ONLY the store names), both sorted and minus the device packs'
+    symbols. Both empty unless FFSEED_EXT=1. The second part's pack cost is logged on its own (`build_tf` `tally`)."""
+    if not ext_enabled():
+        return [], []
     from api.services.barspack import _universe
     have = {str(s).upper() for s in (main if main is not None else universe())}
-    return sorted({str(s).upper() for s in _universe() if s} - have)
+    listing = {str(s).upper() for s in _universe() if s} - have
+    return sorted(listing), sorted(set(stored_symbols()) - listing - have)
 
 
 def fill_universe() -> List[str]:
@@ -822,8 +864,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              complete_1m: Optional[Callable[[str], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
-             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
+             thin: Optional[Callable[[str], bool]] = None,
+             tally: Optional[frozenset] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
+
+    `tally` (2026-12-09): a set of symbols whose share of the pack is counted on its own, `stats["tally"]` = {symbols,
+    bars, bytes (their compressed records), read_s}: the cost of the store-only ext symbols (`ext_universe_parts`).
+    Counting only: no symbol is packed or left out by it.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
     session is proven complete (default: the post-close pass's ledger, so a store nobody completed packs
@@ -884,6 +931,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     # formatter (`read`), the pack encoder (`encode`), the trailer and compression (`finish`). The build took 1h45m to
     # 3h42m for the same work on four nights (12-06..12-09), published 00:53 ET on 12-09: these say which step grew.
     t_read = t_enc = 0.0
+    tal = {"symbols": 0, "bars": 0, "bytes": 0, "read_s": 0.0} if tally is not None else None
     for sym in symbols:
         if gate is not None:
             try:
@@ -916,6 +964,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             continue
         finally:
             t_read += time.perf_counter() - _r0
+            if tal is not None and sym in tally:
+                tal["read_s"] += time.perf_counter() - _r0
         # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
         bars, clipped = clip_pre_epoch(bars, tf)
         if clipped:
@@ -963,6 +1013,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         finally:
             t_enc += time.perf_counter() - _e0
         stats["bars"] += facts["bars"]
+        if tal is not None and sym in tally:
+            tal["symbols"] += 1
+            tal["bars"] += facts["bars"]
+            tal["bytes"] += pb.record_bytes(sym)
         if packed is not None:
             packed.add(str(sym).upper())             # (2026-12-06) `build`: the `absent` list never names one of these
         if full and not whole:
@@ -992,6 +1046,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     _f0 = time.perf_counter()
     data = pb.finish()
     stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}
+    if tal is not None:
+        tal["read_s"] = round(tal["read_s"], 1)
+        stats["tally"] = tal
     return data, stats
 
 
@@ -1247,7 +1304,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           trades_after: Optional[Callable[[str], bool]] = None,
           no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
           reference: Optional[Callable[[], Optional[dict]]] = None,
-          workers: Optional[int] = None) -> dict:
+          workers: Optional[int] = None,
+          no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1261,7 +1319,16 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     path only (`ffseed_parallel.nightly_packs`) and builds serially everywhere else. Either way the packs are consumed
     here in the order below, so the manifest, the refusals and every hand-over are the serial build's."""
     symbols = list(symbols) if symbols is not None else universe()
-    ext_syms = list(ext_symbols) if ext_symbols is not None else ext_universe(symbols)
+    stored_only: Optional[frozenset] = None
+    if ext_symbols is not None:
+        ext_syms = list(ext_symbols)
+    else:
+        listing, stored = ext_universe_parts(symbols)
+        ext_syms = sorted(set(listing) | set(stored))
+        stored_only = frozenset(stored)
+        if ext_syms:
+            log.info("[ffseed] ext universe: %d symbols (%d the listing names, %d more only the store holds rows for)",
+                     len(ext_syms), len(listing), len(stored))
     asof = asof or last_closed_session(now.astimezone(ET) if now else None)
     bid = build_id(now)
     manifest = {
@@ -1326,7 +1393,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         claim = tf in GATED_TFS                # the `absent` claim covers these timeframes and no other
         specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
         if ext_syms:
-            specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid), dict(kw_tf), claim)
+            specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid),
+                                        dict(kw_tf, **({"tally": stored_only} if stored_only else {})), claim)
     # the audit always rebuilds every symbol a split list of this build names (ffseed_parallel.audit_sample)
     named = set((sp or {}).get("symbols") or {}) | set(wm_list or ())
     pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
@@ -1336,7 +1404,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     finally:
         pool.finish()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
-                dead)
+                dead, no_rows)
     return {"manifest": manifest, "packs": packs}
 
 
@@ -1413,16 +1481,65 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 packed |= xadd
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
-                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s", tf, xstats["symbols"],
-                         xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"))
+                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s%s", tf, xstats["symbols"],
+                         xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"),
+                         f" (store-only: {xstats['tally']})" if xstats.get("tally") else "")
                 if on_ext:
                     on_ext(tf, xdata, xe)
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
 
 
+def _once(fn: Callable[[], Optional[dict]]) -> Callable[[], Optional[dict]]:
+    """`fn` called at most once; its answer (or its exception) every time after."""
+    box: list = []
+
+    def call() -> Optional[dict]:
+        if not box:
+            try:
+                box.append((True, fn()))
+            except Exception as e:  # noqa: BLE001 - raised again to every caller, as the first one saw it
+                box.append((False, e))
+        ok, v = box[0]
+        if not ok:
+            raise v
+        return v
+    return call
+
+
+def _no_rows_claim(absent: dict, symbols: List[str], ext_syms: List[str], packed: set, asof: date,
+                   ref: Callable[[], Optional[dict]],
+                   no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> None:
+    """(2026-12-09) THE KNOWN NO-ROWS LIST (`ffseed_norows`): delisted names the server answers with no rows, each one
+    proved by the server's own verdict, added to `absent.reasons.no_provider_data` (the reason that answer carries). Never
+    a symbol of this build's universe or packs, of the plain list or of another reason (one claim per symbol), and never
+    under `allSession`: a named symbol's claim ends at the next session's open, as the plain list's does. Withdrawn with
+    the index list (`FFSEED_ABSENT_NPD=0` publishes that reason empty). Any error: nothing of it."""
+    from api.services.bars_fetch import NO_PROVIDER_DATA_REASON as npd
+    if not absent_npd_enabled():
+        return
+    try:
+        reasons = absent.get("reasons") or {}
+        taken = ({str(s).upper() for s in list(symbols) + list(ext_syms) if s} | set(packed)
+                 | {str(s).upper() for s in absent.get("symbols") or ()}
+                 | {s for r, v in reasons.items() if r != npd for s in v})
+        try:
+            r = ref()
+        except Exception:  # noqa: BLE001
+            r = None
+        if no_rows is None:
+            from api.services import ffseed_norows
+            no_rows = ffseed_norows.proved
+        got = no_rows(asof, r, set(taken))
+        mine = sorted({str(s).upper() for s in (got or ()) if s} - taken)
+        if mine:
+            absent.setdefault("reasons", {})[npd] = sorted(set(reasons.get(npd) or ()) | set(mine))
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the no-rows list could not be read (the absent list is published without it)")
+
+
 def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
-                dead) -> None:
+                dead, no_rows=None) -> None:
     """`build` after its packs: the `absent` list, the universe counts, the refusals."""
     # ABSENT (2026-12-06): the symbols of this build's universe PROVEN to have no intraday bars
     # (`ffseed_intraday.proved_absent`), so a device can say "no data" for one at once instead of waiting on the
@@ -1442,11 +1559,14 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
         log.exception("[ffseed] the absent list could not be read (published without it)")
         manifest.pop("absent", None)
     if "absent" in manifest:
+        ref_once = _once(reference or _fresh_reference)       # ONE whole reference read for every claim below
         by_reason = _absent_reasons(delisted, symbols, ext_syms, packed, no_provider_data, asof,
-                                    manifest["absent"]["symbols"], reference,
+                                    manifest["absent"]["symbols"], ref_once,
                                     served_dead=frozenset(dead))
         if by_reason:
             manifest["absent"].update(by_reason)
+        if ext_syms or no_rows is not None:
+            _no_rows_claim(manifest["absent"], symbols, ext_syms, packed, asof, ref_once, no_rows)
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
     if refused:
