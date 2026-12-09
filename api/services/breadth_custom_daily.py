@@ -34,7 +34,8 @@ RETRY_FAILED_S = 6 * 3600
 DAILY_FIELDS = frozenset({
     "price", "day_open", "day_high", "day_low", "volume", "prev_close", "avg_volume_20d", "ema_20", "high_52w",
     "low_52w", "high_20d", "low_20d", "rsi_14", "atr_14", "atr_pct", "adr_pct", "prev_high", "prev_low",
-    *{f"sma_{w}" for w in bc.SMA_WINDOWS}, *{f"close_{b}d_ago" for b in bc.BACK_BARS},
+    *{f"sma_{w}" for w in bc.SMA_WINDOWS}, *{f"close_{b}d_ago" for b in bc.BACK_BARS + bc.bcl.MORE_BACK},
+    "up_days", "down_days", "days_since_52w_high", "avg_volume_50d",
 })
 
 
@@ -208,6 +209,20 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
 
     rsi: dict = {}
     windows: dict = {}
+    hist: dict = {}                              # (owner 2026-12-09, step 3) one series per block, shared
+
+    def hist_row(k):
+        """The state as of the session before each day (breadth_custom_levels: the live read keeps its last one)."""
+        if k not in hist:
+            from api.services import breadth_custom_levels as bcl
+            if k in ("up_streak", "down_streak"):
+                up, down = bcl.streaks(c)
+                hist["up_streak"], hist["down_streak"] = _shift(up, 1), _shift(down, 1)
+            elif k == "since_max52":
+                hist[k] = _shift(bcl.since_high(c), 1)
+            elif k == "vol_avg50":
+                hist[k] = _shift(bcl.vol_avg(A("v")), 1)
+        return hist[k][:, sl]
 
     def win(a_key, width, how):
         """One rolling window per (field, width, reducer) per block: an SMA's sum and its "complete" flag share it."""
@@ -252,6 +267,8 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
             import pandas as pd
             df = pd.DataFrame(rng.T).rolling(20, min_periods=10).mean().to_numpy().T
             return _shift(df, 1)[:, sl]
+        if k in ("up_streak", "down_streak", "since_max52", "vol_avg50"):
+            return hist_row(k)
         if k.startswith("in_"):
             m = members.get(k[3:])
             return m[:, sl].astype(float) if m is not None else np.zeros(shape)

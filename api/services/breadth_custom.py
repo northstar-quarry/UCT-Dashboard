@@ -39,6 +39,8 @@ from typing import Optional
 
 import numpy as np
 
+from api.services import breadth_custom_levels as bcl
+
 _log = logging.getLogger(__name__)
 
 # ── the store ─────────────────────────────────────────────────────────────────────────────────────
@@ -155,8 +157,11 @@ def _unpack(blob: bytes, rows: int, n: Optional[int] = None) -> np.ndarray:
 _EXTRA_LEVELS = ("rsi_ag14", "rsi_al14", "market_cap", "sector_code", "industry_code", "theme_code", "atr14",
                  "adr_pct20", "earn_ord", "ipo_ord") + tuple(
     f"in_{u}" for u in UNIVERSES)
+#: (owner 2026-12-09, step 3) a stock's own multi-day history. ⛔ APPENDED: a stored minute's levels are read by row
+#: position, and a block written before these rows existed reads them as NaN (`_unpack`).
+_HISTORY_LEVELS = tuple(f"back_{b}" for b in bcl.MORE_BACK) + ("up_streak", "down_streak", "since_max52", "vol_avg50")
 _LEVEL_ROWS = (list(LEVEL_KEYS) + [f"sma_sum_{w}" for w in SMA_WINDOWS] + [f"sma_ok_{w}" for w in SMA_WINDOWS]
-               + [f"back_{b}" for b in BACK_BARS] + list(_EXTRA_LEVELS))
+               + [f"back_{b}" for b in BACK_BARS] + list(_EXTRA_LEVELS) + list(_HISTORY_LEVELS))
 
 
 def _level_arrays(levels: dict) -> list:
@@ -177,6 +182,9 @@ def _level_arrays(levels: dict) -> list:
     back = levels.get("back") or {}
     out += [back.get(b, nan) for b in BACK_BARS]
     out += [nan if levels.get(k) is None else levels[k] for k in _EXTRA_LEVELS]
+    more = levels.get("back_more") or {}
+    out += [more.get(b, nan) for b in bcl.MORE_BACK]
+    out += [nan if levels.get(k) is None else levels[k] for k in _HISTORY_LEVELS[len(bcl.MORE_BACK):]]
     return out
 
 
@@ -463,8 +471,13 @@ def _field_specs() -> dict:
     }
     for w in SMA_WINDOWS:
         f[f"sma_{w}"] = (f"the {w}-day average", "price")
-    for b in BACK_BARS:
+    for b in sorted(BACK_BARS + bcl.MORE_BACK):
         f[f"close_{b}d_ago"] = (f"the close {b} trading days ago", "price")
+    # (owner 2026-12-09, step 3) a stock's own run of days
+    f["up_days"] = ("days in a row it has closed up (today counts once it is up)", "days")
+    f["down_days"] = ("days in a row it has closed down (today counts once it is down)", "days")
+    f["days_since_52w_high"] = ("trading days since its last 52-week closing high (0 = at one now)", "days")
+    f["avg_volume_50d"] = ("the 50-day average volume", "volume")
     # (owner 2026-12-06)
     f["vwap"] = ("today's VWAP", "price")
     f["rsi_14"] = ("the 14-day RSI", "index")
@@ -740,6 +753,19 @@ def _field(name: str, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> np.
     if name in ("low_52w", "low_20d"):
         prior = lv[_LI["min52" if name == "low_52w" else "min20"]].astype(np.float64)
         return np.where(np.isnan(prior), np.nan, np.fmin(prior, np.fmin(lo, px)))
+    if name in ("up_days", "down_days"):
+        run = lv[_LI["up_streak" if name == "up_days" else "down_streak"]].astype(np.float64)
+        prev = lv[_LI["prev_close"]].astype(np.float64)
+        with np.errstate(invalid="ignore"):
+            moved = px > prev if name == "up_days" else px < prev
+        return np.where(np.isnan(px) | np.isnan(prev), np.nan, np.where(moved, np.nan_to_num(run) + 1.0, 0.0))
+    if name == "days_since_52w_high":
+        since = lv[_LI["since_max52"]].astype(np.float64)
+        prior = lv[_LI["max52"]].astype(np.float64)
+        with np.errstate(invalid="ignore"):
+            return np.where(np.isnan(px), np.nan, np.where(px >= prior, 0.0, since + 1.0))
+    if name == "avg_volume_50d":
+        return lv[_LI["vol_avg50"]].astype(np.float64)
     if name.startswith("close_") and name.endswith("d_ago"):
         return lv[_LI[f"back_{int(name[6:-5])}"]].astype(np.float64)
     raise ValueError(f"unknown field {name}")
@@ -2269,6 +2295,12 @@ or_high_45; 1 hour = or_high_60).
 Time: price_Nm_ago / high_Nm_ago / low_Nm_ago = the price / the day's high / the day's low N minutes ago (N 1-390);
 price_at_HHMM / high_at_HHMM / low_at_HHMM = the price at / the day's high as of a time today, 24-hour ET, 0931-1600
 (price_at_1000, high_at_1400).
+Multi-day: close_Nd_ago for N in 2, 3, 5, 10, 21, 42, 65, 126, 252 ("up 30% in 3 months" = change_pct close_65d_ago→price
+>= 30; 6 months = 126, 1 year = 252). up_days / down_days = closes in a row up / down including today ("up 3 days in
+a row" = up_days >= 3). days_since_52w_high ("hit a 52-week high in the last 10 days" = days_since_52w_high <= 10).
+Relative strength among stocks = rank of a change_pct ("RS 90+ over 6 months" = rank of change_pct close_126d_ago→price
+>= 90). "Inside day" = day_high < prev_high and day_low > prev_low. "Outside day" = day_high > prev_high and day_low <
+prev_low. "Volume dry-up" = volume < times avg_volume_50d 0.5.
 
 Grammar:
   rule := {"measure": M, "when": cond, "minus": cond (net / ratio), "of": term (median / mean),
