@@ -237,8 +237,10 @@ def _reference_universe_syms() -> set:
     cut list saved as the snapshot would drop thousands of names for the snapshot's whole TTL.
     ⛔ (2026-12-09) ONLY A MARKET THE VENDOR LISTS (`REFERENCE_MARKETS`). The reference endpoint's `market` is one of
     stocks / crypto / fx / otc / indices; an ETF is `type: ETF` under `stocks`. This read asked `market=etf` too, which
-    the vendor does not list, and since the read became whole-or-nothing that market's failed answer emptied the whole
-    listing EVERY night: the snapshot was never refreshed, and a symbol listed after it never joined the packs."""
+    the vendor does not list. `list_reference_tickers_complete` answers None for an HTTP error or a body without
+    `status: OK` (and [] only for an OK answer with no results), so IF the vendor refuses that market, the whole-or-
+    nothing read would empty the listing every night and the snapshot would never refresh. Not verified against
+    production: the market is simply not asked."""
     out: set = set()
     try:
         from api.services import massive

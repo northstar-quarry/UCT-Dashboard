@@ -434,8 +434,8 @@ def test_the_universe_reads_the_whole_listing_or_none(tmp_path, monkeypatch):
 
 def test_a_market_the_vendor_does_not_list_never_blocks_the_refresh(tmp_path, monkeypatch):
     # (2026-12-09) the reference endpoint lists stocks / crypto / fx / otc / indices, ETFs under `stocks`. The universe
-    # asked `market=etf` too; once the read was whole-or-nothing, the vendor's refusal of that market emptied the listing
-    # every night, so the snapshot was never refreshed and a symbol listed after it never joined the packs.
+    # asked `market=etf` too, which the vendor does not list; IF the vendor refuses it (None), the whole-or-nothing read
+    # would never refresh the snapshot. A vendor that refuses every unlisted market must not block the refresh.
     asked = []
     from api.services import massive
 
