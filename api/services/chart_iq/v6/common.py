@@ -45,6 +45,91 @@ def latest_day():
     return pipeline.latest_day()
 
 
+# ------------------------------------------------------------------------------------------------- bad-data guard (H1)
+# r15 H1 (stress audit 12/08): an unadjusted split, a run of missing sessions or a one-day move over +300% inside the
+# window read as real price action (a resistance at 22x the price, a gap box under the whole chart, a "3093% run").
+# The pipeline runs bars_sanitize first (it heals the splits it knows); this is the guard for what it cannot fix. The
+# engine reads only the bars AFTER the latest break in the visible window and says so; the plan is withheld.
+SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50)   # a split or a reverse split (1:R / R:1)
+SPLIT_TOL = 0.03              # the close ratio within 3% of 1/R (or R) ...
+SPLIT_OPEN_TOL = 0.06         # ... and the open ratio within 6% of it (the whole session is on the new basis) ...
+SPLIT_VOL = 0.4               # ... and the volume moves the other way: x R (at least 0.4 R) after a split, under 2.5 / R
+SPLIT_VOL_REV = 2.5           #     after a reverse split; no volume (zeros) = not judged by the split rule
+SPLIT_VOL_BARS = 10           # sessions averaged on each side for that volume test
+BREAK_MOVE = 4.0              # a one-day close ratio of 4x (+300%) or 1/4 is a break whatever its cause
+BREAK_GAP_DAYS = 10           # more than this many calendar days between two sessions: a run of missing sessions
+DATA_CHECK = "Data check"
+
+
+def _ordinal(t: str) -> int:
+    import datetime as _d
+    return _d.date.fromisoformat(str(t)[:10]).toordinal()
+
+
+def _mean_v(bars: list, a: int, b: int) -> float:
+    xs = [float(x.get("v") or 0) for x in bars[max(0, a):max(0, b)]]
+    return sum(xs) / len(xs) if xs else 0.0
+
+
+def data_break(bars: list, look: int = WINDOW) -> Optional[dict]:
+    """The latest bad-data break among the last `look` sessions, or None. Pure, never raises on a well-formed list.
+
+    {"k": index of the first bar AFTER the break, "kind": split | reverse split | move | missing, "d": its date,
+     "ratio": close ratio, "missing": sessions missing (kind missing), "read": <= 90-char read line, "notice": sentence}"""
+    n = len(bars)
+    found = None
+    try:
+        for k in range(max(1, n - look), n):
+            a, b = bars[k - 1], bars[k]
+            pc = float(a.get("c") or 0)
+            c = float(b.get("c") or 0)
+            if pc <= 0 or c <= 0:
+                continue
+            r = c / pc
+            ro = float(b.get("o") or c) / pc
+            kind, ratio = None, None
+            v0 = _mean_v(bars, k - SPLIT_VOL_BARS, k)
+            v1 = _mean_v(bars, k, k + SPLIT_VOL_BARS)
+            for R in SPLIT_RATIOS:
+                if abs(r * R - 1) <= SPLIT_TOL and abs(ro * R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and v1 >= SPLIT_VOL * R * v0:
+                    kind, ratio = "split", R
+                    break
+                if abs(r / R - 1) <= SPLIT_TOL and abs(ro / R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and v1 * R <= SPLIT_VOL_REV * v0:
+                    kind, ratio = "reverse split", R
+                    break
+            if kind is None and (r >= BREAK_MOVE or r <= 1.0 / BREAK_MOVE):
+                kind = "move"
+            miss = 0
+            days = _ordinal(b["t"]) - _ordinal(a["t"])
+            if kind is None and days > BREAK_GAP_DAYS:
+                kind = "missing"
+                miss = max(1, int(round(days * 5 / 7.0)) - 1)
+            if kind is not None:
+                found = {"k": k, "kind": kind, "d": b["t"], "ratio": round(r, 4), "split": ratio, "missing": miss}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if found is None:
+        return None
+    when = md(found["d"])
+    if found["kind"] == "split":
+        what = "an unadjusted %d:1 split on %s" % (found["split"], when)
+        short = "unadjusted %d:1 split %s" % (found["split"], when)
+    elif found["kind"] == "reverse split":
+        what = "an unadjusted 1:%d reverse split on %s" % (found["split"], when)
+        short = "unadjusted 1:%d reverse split %s" % (found["split"], when)
+    elif found["kind"] == "move":
+        pct = 100 * (found["ratio"] - 1)
+        what = "a one-day move of %+.0f%% on %s" % (pct, when)
+        short = "one-day move %+.0f%% %s" % (pct, when)
+    else:
+        what = "about %d missing sessions before %s" % (found["missing"], when)
+        short = "%d missing sessions before %s" % (found["missing"], when)
+    found["read"] = ("%s: %s; read starts there, no plan" % (DATA_CHECK, short))[:90]
+    found["notice"] = "%s: the price history has %s. Chart IQ reads only the sessions from %s on and shows no plan." % (
+        DATA_CHECK, what, when)
+    return found
+
+
 def load_bars(ticker: str, asof: Optional[str] = None, n: int = N_BARS) -> list:
     """Daily bars for one ticker up to and including `asof` (latest session when None), cleaned. Reads bars.db read-only
     through the engine's own loader (pipeline._daily; CHART_IQ_BARS_DB overrides the path)."""

@@ -1380,11 +1380,23 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     confirmed earnings dates: {"earnings": [...]}). Returns {"error": ...} only when there are no bars at all."""
     t0 = time.time()
     ticker = ticker.upper().strip()
+    if bars is not None:
+        # a fixture or the pipeline's read: sessions in date order, one bar per session (the later one wins)
+        byday = {}
+        for b in bars:
+            if isinstance(b, dict) and isinstance(b.get("t"), str):
+                byday[b["t"]] = b
+        bars = [byday[t] for t in sorted(byday)]
     raw = C.load_bars(ticker, asof) if bars is None else C.cut(C.clean(bars), asof)
     if not raw:
         return {"error": "%s: no daily bars%s" % (ticker, " as of %s" % asof if asof else "")}
+    brk = C.data_break(raw)                   # H1: read only the sessions after a bad-data break in the window
+    if brk is not None:
+        raw = raw[brk["k"]:]
     if len(raw) < C.MIN_BARS:
-        out = _empty(ticker, raw, C.SHORT_HISTORY_NOTICE)
+        out = _empty(ticker, raw, brk["read"] if brk else C.SHORT_HISTORY_NOTICE)
+        if brk:
+            out["notice"] = brk["notice"]
         out["validated"] = True
         out["validated"] = not K.validate(out)
         return out
@@ -1441,7 +1453,10 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     }
     if asof and asof != ctx.asof:
         payload["requested"] = asof
-    pl = build_plan(payload, dbg)            # the plan reads the default level's marks only
+    if brk is not None:
+        payload["notice"] = brk["notice"]
+        payload["read_line"] = brk["read"]
+    pl = build_plan(payload, dbg)           # the plan reads the default level's marks only
     if pl is not None:
         payload["plan"] = pl
     extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)

@@ -300,6 +300,17 @@ def anatomy(payload: dict, bars: list) -> Optional[dict]:
     return out
 
 
+# ---------------------------------------------------------------------------------------------------- withheld (r15)
+
+def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[str]:
+    """Why the chart gets NO long trigger at all (r15 hardening), else None. Checked before any candidate is gathered:
+    a trigger that the rest of the payload contradicts is worse than none.
+      H1  a data notice (an unadjusted split, missing sessions, a +300% day in the window): the bars are not one series."""
+    if payload.get("notice"):
+        return "data check: the price history has a break"
+    return None
+
+
 # -------------------------------------------------------------------------------------------------------------- build
 
 def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
@@ -316,6 +327,10 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
            "max_risk_pct": MAX_RISK_PCT, "max_position_pct": MAX_POSITION_PCT, "close": C.rp(close),
            "atr": C.rp(atr) if atr > 0 else None, "atr_pct": round(100 * atr / close, 2) if close else None,
            "adr_pct": adr_pct(bars), "anatomy": anatomy(payload, bars), "education": EDUCATION}
+    why = withheld(payload, bars, atr, close)
+    if why:
+        out["note"] = "no trigger (%s)" % why
+        return out
     t = find_trigger(payload, bars, atr, downtrend)
     if t is None:
         if downtrend:
