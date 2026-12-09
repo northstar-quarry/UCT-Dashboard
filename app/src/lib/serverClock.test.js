@@ -2,7 +2,7 @@
 // bounded, on the page's monotonic clock, never from an answer a cache could have served, and never backwards once learned.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
-  noteServerDate, serverNow, serverClockOffset, cacheableAnswer, __resetServerClockForTests,
+  noteServerDate, serverNow, serverClockOffset, cacheableAnswer, __resetServerClockForTests, serverSkewMs, serverStampNow,
   SAMPLES_KEPT, OFFSET_MAX_MS, SAMPLE_RTT_MIN_MS, CLOCK_JUMP_MS,
 } from './serverClock'
 
@@ -104,25 +104,29 @@ describe('(review of #2733) the wall clock jumping (an NTP resync) moves nothing
     expect(Math.abs(serverNow() - (a + 1000))).toBeLessThanOrEqual(5)
   })
 
-  it("a forward jump after learning (the PC clock corrected, today's case): the corrected wall answers, never backwards", () => {
+  it("a forward jump after learning (the PC clock corrected, today's case): never backwards, AHEAD until the next sample", () => {
     for (let i = 0; i < 3; i++) sample(wall + 6200)
     const a = serverNow()
     wall += 6200                               // the resync: the wall is now the server's time (ambiguous with a sleep: see below)
     tick(500)
-    expect(Math.abs(serverNow() - wall)).toBeLessThanOrEqual(5)
+    // (review of #4330) it cannot be told from a sleep: the wall plus the last known error answers, AHEAD by the step
+    // (a copy reads older than it is: refused, never painted stale), and only until the next answer
+    expect(Math.abs(serverNow() - (wall + 6200))).toBeLessThanOrEqual(520)
     expect(serverNow()).toBeGreaterThanOrEqual(a)
-    // and new samples, now against a correct wall, keep the same server time
+    // and new samples, now against a correct wall, give the server time again once the hold has run out
     for (let i = 0; i < SAMPLES_KEPT; i++) sample(wall)
+    tick(7000)
     expect(Math.abs(serverNow() - wall)).toBeLessThanOrEqual(520)
   })
 })
 
 describe('(review of #2733, round 2) a sleep: the monotonic clock paused while the wall ran on', () => {
-  it('after an hour asleep serverNow is the wall clock, not an hour behind; new samples take over again', () => {
+  it('after an hour asleep serverNow is the wall clock plus its last known error, not an hour behind; new samples take over', () => {
     for (let i = 0; i < 3; i++) sample(wall + 6200)
     const a = serverNow()
     wall += 3_600_000                          // macOS / Linux: performance.now() stood still for the whole sleep
-    expect(Math.abs(serverNow() - wall)).toBeLessThanOrEqual(5)
+    // (review of #4330) the wall clock's own error (6.2 s slow) is still the best estimate: kept until the next answer
+    expect(Math.abs(serverNow() - (wall + 6200))).toBeLessThanOrEqual(520)
     expect(serverNow()).toBeGreaterThan(a)
     expect(serverClockOffset()).toBe(0)        // every pre-sleep sample dropped
     expect(sample(wall + 6200)).toBe(true)     // the next answer after the wake re-learns it
@@ -169,5 +173,34 @@ describe('the answers that sample it', () => {
     await _chartLaneFetch('/api/bars/AAA?tf=1')
     expect(Math.abs(clock.serverClockOffset() - 6200)).toBeLessThanOrEqual(600)
     vi.unstubAllGlobals()
+  })
+})
+
+describe('(review of #4330) the skew the worker is told, and the stamp clock', () => {
+  it('serverSkewMs is the RAW estimate: a fresh tab on a PC 48 s fast posts ~-48 s at once, never the hold sliding from 0', () => {
+    expect(serverSkewMs()).toBeNull()
+    const held = serverNow()                   // read before the first sample: serverNow is held at the member clock
+    for (let i = 0; i < 3; i++) { sample(wall - 48_000); tick(300) }
+    expect(serverNow()).toBe(held)             // the page's own hold (never backwards) stands
+    expect(Math.abs(serverSkewMs() + 48_000)).toBeLessThanOrEqual(520)
+    tick(10_000)
+    expect(Math.abs(serverSkewMs() + 48_000)).toBeLessThanOrEqual(520)
+  })
+
+  it('a stamp is the raw estimate too: during the hold it is never dated in the future', () => {
+    serverNow()
+    for (let i = 0; i < 3; i++) { sample(wall - 48_000); tick(300) }
+    expect(serverNow() - (wall - 48_000)).toBeGreaterThan(40_000)          // the hold: ~48 s ahead
+    expect(Math.abs(serverStampNow() - (wall - 48_000))).toBeLessThanOrEqual(520)
+  })
+
+  it('after a wake the last known skew is kept, for the page and for the worker; a new sample replaces it', () => {
+    for (let i = 0; i < 3; i++) sample(wall + 48_000)                     // a PC 48 s SLOW
+    wall += 3_600_000                                                        // asleep an hour: the monotonic clock stood still
+    expect(Math.abs(serverSkewMs() - 48_000)).toBeLessThanOrEqual(520)
+    expect(Math.abs(serverNow() - (wall + 48_000))).toBeLessThanOrEqual(520)
+    expect(Math.abs(serverStampNow() - (wall + 48_000))).toBeLessThanOrEqual(520)
+    expect(sample(wall + 47_000)).toBe(true)
+    expect(Math.abs(serverSkewMs() - 47_000)).toBeLessThanOrEqual(520)
   })
 })

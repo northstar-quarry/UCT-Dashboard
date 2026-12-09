@@ -226,7 +226,8 @@ import SourceField from './SourceField'
 // VITE_INDICATOR_TEMPLATES_ENABLED=1; see IndicatorTemplatesBar.jsx).
 import IndicatorTemplatesBar from './IndicatorTemplatesBar'
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
-  plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES } from './engine/presentation'
+  plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
+  plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
 // about a symbol that may now come from either catalogue, so asking the breadth-only
@@ -3491,6 +3492,41 @@ export default function ChartSettingsIndicators({
         : null
       return [styleRow, strokeRow, widthRow, opacityRow].filter(Boolean)
     })
+    // ⭐ visual step 9 — EACH MARKER OUTPUT's own Shape and Location (every glyph the chart
+    // draws), through `setInstancePlotLook`; "As drawn" keeps the author's.
+    const SHAPE_WORDS = { circle: 'Circle', square: 'Square', arrowUp: 'Arrow up', arrowDown: 'Arrow down',
+      triangleUp: 'Triangle up', triangleDown: 'Triangle down', diamond: 'Diamond', cross: 'Cross', xcross: 'X',
+      flag: 'Flag', labelUp: 'Label up', labelDown: 'Label down' }
+    const POSITION_WORDS = { aboveBar: 'Above bar', belowBar: 'Below bar', inBar: 'On the bar' }
+    const markTitles = plotTitlesOf(def)
+    for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
+      const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
+      const nm = markTitles.get(plot.key) || plot.label || 'Marker'
+      for (const [field, word, choices, words] of [
+        ['markerShape', 'shape', MARKER_SHAPE_CHOICES, SHAPE_WORDS],
+        ['markerPosition', 'location', MARKER_POSITION_CHOICES, POSITION_WORDS],
+      ]) {
+        rows.push(
+          <div className={styles.insField} data-field={`__${field}__:${plot.key}`} data-measure="medium" key={`${field}-${plot.key}`}>
+            <span className={styles.insFieldLabel}>{`${nm} ${word}`}</span>
+            <span className={styles.insFieldCtl}>
+              <select
+                className={styles.indSelect}
+                value={choices.includes(entry[field]) ? entry[field] : ''}
+                aria-label={`${row.label} ${nm} ${word}`}
+                onChange={(e) => {
+                  const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, e.target.value || null, registry)
+                  if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+                }}
+              >
+                <option value="">As drawn</option>
+                {choices.map((c) => <option key={c} value={c}>{words[c]}</option>)}
+              </select>
+            </span>
+          </div>,
+        )
+      }
+    }
     if (dots.length) {
       // ⭐ U8 #11 (2026-11-07): "Mixed" while a per-dot size disagrees with the
       // instance level; the writer deletes per-dot sizes on any word chosen.

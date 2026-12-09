@@ -112,6 +112,7 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
+import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
@@ -205,6 +206,8 @@ export function createDeviceClient({
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
   diskSpace = _desktopDisk,
+  skew = serverSkewMs,
+  serverClock = serverNow,
 } = {}) {
   let worker = null
   let dead = false
@@ -390,7 +393,12 @@ export function createDeviceClient({
           resolve(null)
         }, timeoutMs)
       }
-      try { w.postMessage({ ...msg, id }) } catch { pending.delete(id); done(null) }
+      // ⭐ (2026-12-08) THE SERVER'S CLOCK RIDES EVERY ASK (lib/serverClock.serverSkewMs: the server's time minus this
+      // member's clock, learned from this page's answers): the worker has no samples of its own, and its minute feed and
+      // ET day read the server's time with it (workerCore). Not known yet: nothing is sent and the worker keeps its own.
+      let k = null
+      try { k = skew() } catch { k = null }
+      try { w.postMessage({ ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }) } catch { pending.delete(id); done(null) }
     })
   }
 
@@ -628,12 +636,13 @@ export function createDeviceClient({
     isAbsent(sym, tf) {
       if (dead || !sym) return false
       const a = absent.get(String(tf))
+      // (`until` and each reason's end are the leader's, on the server's clock: workerCore `clock`; review of #4330)
       const S = String(sym).toUpperCase()
       if (!a) return false
       // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
       const r = a.why.get(S)
-      if (r) return now() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
-      return a.set.has(S) && now() < a.until
+      if (r) return serverClock() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
+      return a.set.has(S) && serverClock() < a.until
     },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */

@@ -42,6 +42,7 @@ import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { inRegularSession } from '../data/deviceStore/fresh'
+import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
@@ -81,7 +82,8 @@ if (DIAG) exposeDeviceDiag()
 // press-to-frame times into fixed buckets, for every member, and is read by no decision here.
 observeGroupSwitches(switchObserver)
 onChartPaint(chartPainted)
-setSwitchEnv({ store: DEVICE, rth: inRegularSession })
+// (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()) })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -122,7 +124,7 @@ function seriesDisplayable(bars, tf) {
   if (!INTRADAY.has(String(tf))) return true
   const lastT = bars[bars.length - 1]?.t
   if (typeof lastT !== 'number') return false
-  return isCurrentEnoughForPaint(lastT, tf)
+  return isCurrentEnoughForPaint(lastT, tf, { nowMs: serverNow() })   // (the server's clock: review of #4330)
 }
 
 /** SYNCHRONOUS readiness — the fast path. A neighbour the warmer already

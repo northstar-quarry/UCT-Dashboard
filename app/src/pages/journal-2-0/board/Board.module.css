@@ -1,0 +1,106 @@
+/* The Journal workspace, in UCT Signature style (docs/uct-signature-style.md): graphite panels,
+   #1a1b1f cards with hairline rows, grey text, colour only on signed numbers, and gold ONLY on what
+   is current or chosen (the open board's tab, a ticked option). Sentence case everywhere. */
+.page { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: #ededed; }
+.top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 320px; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 14px; font-weight: 600;
+  padding: 8px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 36px;
+}
+.tab:hover { color: #ededed; }
+.tab[aria-selected='true'] { color: #ededed; border-bottom-color: var(--ut-gold); }
+.tab:focus-visible, .btn:focus-visible, .wBtn:focus-visible, .row:focus-visible, .wBar:focus-visible, .input:focus-visible {
+  outline: 2px solid var(--ut-gold); outline-offset: 2px;
+}
+.actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.btn {
+  appearance: none; border: 1px solid rgba(255, 255, 255, 0.08); background: #1a1b1f; color: #ededed; font: inherit;
+  font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; min-height: 32px; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: #222329; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn[aria-pressed='true'] { border-color: var(--ut-gold); }
+.bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.barLabel { color: #a9a59b; font-size: 12.5px; }
+.barNote { color: #a9a59b; font-size: 12.5px; margin-left: auto; }
+.input {
+  border: 1px solid rgba(255, 255, 255, 0.08); background: #1a1b1f; color: #ededed; font: inherit; font-size: 13px;
+  padding: 6px 10px; border-radius: 8px; min-height: 32px; width: 110px;
+}
+.input::placeholder { color: #7d7a72; }
+
+.board { min-width: 0; }
+.grid { min-height: 60px; }
+.cell { min-width: 0; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.stackItem { display: flex; min-width: 0; }
+.stackItem > .w { flex: 1; }
+.empty { background: #111214; border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 40px 16px; text-align: center; color: #a9a59b; }
+.empty p { margin: 0 0 4px; }
+
+.w { height: 100%; display: flex; flex-direction: column; min-width: 0; background: #1a1b1f; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; overflow: hidden; }
+.board[data-edit] .w { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
+.wHead { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; min-width: 0; }
+.wBar { cursor: grab; }
+.wBar:active { cursor: grabbing; }
+.wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
+.wTitle { margin: 0; font-size: 13.5px; font-weight: 600; color: #ededed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wTag { color: #a9a59b; font-size: 12px; white-space: nowrap; }
+.wSpace { flex: 1; }
+.wBtn {
+  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 16px; line-height: 1;
+  width: 26px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 0; flex: none;
+}
+.w:hover .wBtn, .w:focus-within .wBtn, .board[data-edit] .wBtn, .stack .wBtn { opacity: 1; }
+.wBtn:hover { background: rgba(255, 255, 255, 0.07); color: #ededed; }
+.wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; }
+.wInner { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 100%; }
+.part { min-width: 0; container-type: inline-size; }
+/* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
+.part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
+.wNote { margin: 0; color: #a9a59b; font-size: 13px; padding: 8px 0; }
+.wSmall { margin: 0; color: #a9a59b; font-size: 12px; }
+.wLink { color: #ededed; text-decoration: underline; }
+
+/* The picker and the settings windows: one graphite panel, cards of hairline rows. */
+.panel {
+  position: fixed; z-index: 60; top: 72px; right: 16px; width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 96px);
+  display: flex; flex-direction: column; background: #111214; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); color: #ededed; overflow: hidden;
+}
+.panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+.panelTitle { margin: 0; font-size: 14px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panelBody { overflow: auto; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+.panelFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.group { margin: 6px 4px 0; color: #a9a59b; font-size: 12px; }
+.card { background: #1a1b1f; border-radius: 10px; overflow: hidden; }
+.row {
+  appearance: none; border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%;
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 40px; cursor: pointer;
+}
+.row + .row, .field + .field { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.row:hover { background: rgba(255, 255, 255, 0.04); }
+.rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rowName { font-size: 13.5px; }
+.rowHint { color: #a9a59b; font-size: 12px; }
+.rowCount { color: #a9a59b; font-size: 12px; }
+.field { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 44px; }
+.fieldText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.tick {
+  width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center;
+  justify-content: center; font-size: 12px; color: transparent; flex: none;
+}
+.row[aria-checked='true'] .tick { border-color: var(--ut-gold); color: var(--ut-gold); }
+.search { margin: 0 4px; width: auto; }
+.quiet { appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
+.quiet:hover { color: #ededed; }
+.said { color: #a9a59b; font-size: 12.5px; margin: 0; padding: 0 14px 8px; }
+
+@media (max-width: 640px) {
+  .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; }
+  .btn, .tab, .input { min-height: 44px; }
+  .wBtn { width: 44px; height: 44px; opacity: 1; }
+  .row, .field { min-height: 48px; }
+}

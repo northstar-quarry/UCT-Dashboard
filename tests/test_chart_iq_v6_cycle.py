@@ -578,7 +578,8 @@ def test_composer_carries_the_area_and_the_payload_validates():
     mine = _find(S)["marks"]
     # the default level is the area's own read (v6.13: the sens 4-5 extras come from its "extra" list)
     assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] <= 3} <= {m["id"] for m in mine}
-    assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] > 3} <= {m["id"] for m in _find(S).get("extra") or []}
+    # levels 4-5: the area's extras (r13: its wedge drops among them) or its own marks compose's declutter moved there
+    assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] > 3} <=         {m["id"] for m in (_find(S).get("extra") or []) + mine}
     assert p["cycle_now"]["phase"] == _find(S)["now"]["phase"]
     short = compose.analyze("TEST", bars=b[:59])
     assert short["areas"]["cycle"] == [] and short["validated"] is True
