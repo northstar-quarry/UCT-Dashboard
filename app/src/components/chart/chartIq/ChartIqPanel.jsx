@@ -7,12 +7,11 @@
 // "Was this read right? Yes · Partly · No" row, and one line "Education only, not advice." Nothing else: the style picker,
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import Switch from '../../ui/Switch'
-import sw from './ChartIqSwitch.module.css'
 import { mutate } from 'swr'
-import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
+import { AREAS, STYLE, SENS_LEVELS, levelOf, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
-import ChartIqContextStrip from './ChartIqContextStrip'
+import ChartIqContextStrip, { contextItems } from './ChartIqContextStrip'
+import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
@@ -148,31 +147,106 @@ export const KEY = [
   'Green triangle under a bar: a bullish candle. Red over a bar: a bearish one. White outline: the latest candle.',
   'Grey lines: the 10 and 20 EMAs. Arrows: the turns in the cycle.',
   'Grey band: an unfilled gap. It shrinks as price fills it.',
+  // r17 STRUCTURES (v6.16): the new words
+  'Bear flag: a weak bounce after a sharp drop (red, its lower line is the breakdown level). Failed breakout: the first close 3%+ back under a pivot within 3 weeks of the breakout.',
+  '3 weeks tight: three weekly closes within 1.5% after an advance. PEG / ER Gapper may be inferred from the quarterly rhythm of earlier reactions (said in its card).',
+  // r18 (v6.17): the classic shapes now drawn
+  'Rising wedge: both lines rise, the lower one faster (red, a warning beside the main read; its lower line is the breakdown level). H&S top / Inverse H&S: three peaks or troughs with the middle one furthest out, and the neckline drawn.',
+  'Pennant: after a sharp run, falling highs and rising lows that close in on each other.',
+  // r19 B1 (v6.18): facts on the chart
+  "Pivot and Breakout cards: the breakout day's volume against its 50-day average, where it closed in the day's range, whether it opened over the pivot, whether the RS line made a new high that day, and the pivot's state (active, extended, failed) with the day it began.",
+  'Fact row under the read: the 8 trend-template checks as ticks (✓ passes, ✗ misses, – no data yet: a 200-day needs 200 sessions, RS 70+ needs the nightly RS rating), the stage on the 30-week average with the week it began, and how tight the last 5 sessions are: their range as a percentile of the past year (0 = the tightest; a window holding a gap day is left out).',
+  'Under a year of bars the fact row says "Short history" and the 52-week and 200-day checks are not judged; the first base can be an IPO base. Ants (12+ up days of the last 15) is said in the now chip.',
 ]
+
+const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
+
+/** The words on the level control: Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
+export const LEVEL_WORDS = ['Off', ...Array.from({ length: SENS_LEVELS }, (_, i) => String(i + 1))]
+
+/** One area's level: a segmented Off | 1 | 2 | 3 | 4 | 5 radio group (44 px targets in the phone sheet). Arrow keys
+ * step the level. */
+export function SensControl({ id, label, level, onPick, sheet = false, labelId }) {
+  const h = sheet ? 44 : 24
+  const step = (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const v = Math.max(0, Math.min(SENS_LEVELS, level + d))
+    if (v !== level) onPick(v)
+  }
+  return (
+    <div role="radiogroup" aria-labelledby={labelId} data-area={id} data-level={level} onKeyDown={step}
+      style={{ display: 'flex', gap: 2, width: '100%', boxSizing: 'border-box' }}>
+      {LEVEL_WORDS.map((w, v) => {
+        const on = v === level
+        return (
+          <button key={w} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-level={v}
+            aria-label={v ? `${label}, level ${v}` : `${label}, off`} onClick={() => onPick(v)}
+            style={{ flex: v ? '1 1 0' : '1.4 1 0', minWidth: sheet ? 44 : 0, minHeight: h, padding: 0, fontSize: sheet ? 13 : 11,
+              cursor: 'pointer', borderRadius: 4, fontWeight: on ? 700 : 400,
+              border: `1px solid ${on ? gold : 'var(--border, #2a2f36)'}`,
+              background: on ? 'rgba(227, 179, 65, 0.18)' : 'none', color: on ? gold : 'inherit' }}>
+            {w}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// r19 B1 (owner: "the Chart IQ panel overlaps the plan card when open"): the switches popover hangs from the read line and
+// is taller than a board pane, so it covered the plan card docked at the foot of the same chart. It now ends above the
+// dock (scrolling inside that room); with too little room above the dock it ends at the chart's foot instead, still
+// scrolling. Measured in the same chart only (the host is the nearest ancestor that holds a plan dock).
+export const SWITCHES_MIN_PX = 160
+export function switchesRoom(popTop, dockTop, hostBottom, gap = 6) {
+  if (popTop == null) return null
+  if (dockTop != null && dockTop - popTop - gap >= SWITCHES_MIN_PX) return Math.floor(dockTop - popTop - gap)
+  if (hostBottom != null) return Math.max(SWITCHES_MIN_PX, Math.floor(hostBottom - popTop - gap))
+  return null
+}
+function useSwitchesRoom(ref, on) {
+  const [room, setRoom] = useState(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!on || !el) return
+    let host = el.parentElement
+    while (host && !(host.querySelector && host.querySelector('[data-testid="chart-iq-plan-dock"]'))) host = host.parentElement
+    if (!host) { if (room !== null) setRoom(null); return }
+    const dock = host.querySelector('[data-testid="chart-iq-plan-dock"]')
+    const next = switchesRoom(el.getBoundingClientRect().top, dock ? dock.getBoundingClientRect().top : null,
+      host.getBoundingClientRect().bottom)
+    if (next !== room) setRoom(next)
+  })
+  return room
+}
 
 export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
   const [key, setKey] = useState(false)
   const uid = useId()
-  const flip = (id, on) => {
-    onLayer?.(id, on)
-    saveAreas({ ...(layers || {}), [id]: on })
+  const pick = (id, level) => {
+    onLayer?.(id, level)
+    saveAreas({ ...(layers || {}), [id]: level })
   }
   const ids = data && data.areas ? visibleIds(data, layers, { weekly }) : []
-  const row = sheet ? 44 : 32
+  const popRef = useRef(null)
+  const popMax = useSwitchesRoom(popRef, !sheet)
   const body = (
     <>
       <ChartIqViewToggle layers={layers} onLayer={onLayer} sheet={sheet} />
+      <div style={{ ...sub, padding: '2px 4px 4px' }} data-testid="chart-iq-levels-hint">Level 1 shows only the strongest marks; 5 shows everything Chart IQ finds.</div>
       {AREAS.map((a) => {
-        const on = !!(layers && layers[a.id])
+        const level = levelOf(layers, a.id)
         return (
-          <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: row, padding: '0 4px' }}>
-            <Switch id={`${uid}-${a.id}`} checked={on} onClick={() => flip(a.id, !on)} data-area={a.id}
-              className={sw.track} checkedClassName={sw.on} knobClassName={sw.knob} style={{ minHeight: row }} />
-            <label htmlFor={`${uid}-${a.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, fontSize: 12,
-              cursor: 'pointer', minHeight: row }}>
+          <div key={a.id} data-testid="chart-iq-area" style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%',
+            padding: '3px 4px', boxSizing: 'border-box' }}>
+            <div id={`${uid}-${a.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
               <AreaGlyph id={a.id} />
               <span>{a.label}</span>
-            </label>
+            </div>
+            <SensControl id={a.id} label={a.label} level={level} sheet={sheet} labelId={`${uid}-${a.id}`}
+              onPick={(v) => pick(a.id, v)} />
           </div>
         )
       })}
@@ -206,8 +280,9 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     )
   }
   return (
-    <div role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches"
+    <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches"
       style={{ position: 'absolute', top: '100%', right: 0, marginTop: 4, width: 240, boxSizing: 'border-box', padding: 6, zIndex: 7,
+        ...(popMax != null ? { maxHeight: popMax, overflowY: 'auto', overscrollBehavior: 'contain' } : null),
         background: 'var(--bg-elevated, #161a1f)', border: '1px solid var(--border, #2a2f36)', borderRadius: 6,
         color: 'var(--text, #c9d1d9)', boxShadow: '0 4px 16px rgba(0,0,0,0.35)' }}>
       {body}
@@ -300,10 +375,13 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
       {closeBtn}
       {/* the context strip (RS, group, ER clock, ADR, stretch, $ volume) hangs one line under the read; the switches
           popover takes that spot while it is open */}
-      {v6 && !open ? (
-        <ChartIqContextStrip data={data} style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
-          maxWidth: 'min(640px, calc(100vw - 96px))', padding: '1px 8px', borderRadius: 4,
-          background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }} />
+      {v6 && !open && (contextItems(data).length || factItems(data).length) ? (
+        <div data-testid="chart-iq-under" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
+          maxWidth: 'min(640px, calc(100vw - 96px))', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+          <ChartIqContextStrip data={data} style={UNDER_ROW} />
+          {/* r19 B1: the fact row (trend template ticks, stage, tightness, short history) */}
+          <ChartIqFactsRow data={data} style={UNDER_ROW} />
+        </div>
       ) : null}
       {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)}
         onPickSymbol={onPickSymbol ? (s) => { setOpen(false); onPickSymbol(s) } : null} /> : null}

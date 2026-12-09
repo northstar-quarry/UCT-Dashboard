@@ -253,6 +253,37 @@ export function resumedTurn(p, deps) {
  *  (`outcomeData.actions`, a multiset); an op no committed record names did not run and is told so. When the final
  *  outcome is not done (a card, a refusal, a failure), it is every member's — nothing of the plan ran. */
 const DONE_KINDS = new Set(['applied', 'noop', 'applied-unsaved'])
+// V2 TARGET CHECK: the most challenges one turn gets (each costs the model a round); past them every objected attempt is refused
+export const TARGET_CHALLENGES = 2
+/** V2 TARGET CHECK: the refusal the MODEL reads (fixed words; refs and labels only — never the member's words or a value). */
+export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = false } = {}) {
+  const back = {}
+  for (const [k, e] of Object.entries(refMap || {})) if (e?.ref != null && back[e.ref] == null) back[e.ref] = k
+  let labels = {}
+  try { labels = Object.fromEntries((host?.charts?.list?.() || []).map(c => [String(c.ref), String(c.label || '')])) } catch { labels = {} }
+  const name = (r) => `${back[r] || r}${labels[r] ? ` (${labels[r]})` : ''}`
+  const wrote = (v.wrote || []).map(name).join(', ') || 'this chart'
+  const cands = (v.candidates || []).map(name).join(', ')
+  if (capped) {
+    return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}, and this turn ` +
+      'has no more target retries: ask the member which chart (ask_member); this step will not run.'
+  }
+  if (v.tier === 'H' && v.why === 'unread') {
+    return 'Target check: UCT could not check which chart the member meant, so this step will not run. Ask them which chart (ask_member).'
+  }
+  if (v.tier === 'H' && v.why === 'unique-ticker') {
+    return `Target check: the member named ${cands || 'another chart'}, not ${wrote}. Aim the step at ${cands || 'the chart they named'} or ask ` +
+      `them (ask_member); it will not run on ${wrote}.`
+  }
+  if (v.tier === 'H') {
+    return `Target check: the member did not refer to the chart this step targets (${wrote}). Ask them which chart (ask_member)` +
+      `${cands ? `, or aim the step at ${cands}` : ''}; it will not run on ${wrote}.`
+  }
+  return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}. Call the step on ` +
+    'the chart they mean, or ask_member if it is unclear. ' +
+    (mode === 'apply' ? 'Calling this same step again runs it as is.' : 'Calling this same step again shows it to the member for approval first.')
+}
+
 export const NOT_RUN = 'UCT did not run this part of the plan (the reply above says why); the rest of the plan ran'
 export function groupOutcomes(bodies, ops, final) {
   if (ops.length <= 1 || final.status !== 'done') return ops.map(() => final)
@@ -349,7 +380,33 @@ export function createStepRunner() {
       } else {
         for (const n of screened.notes || []) deps.push?.({ role: 'agent', text: n })
       }
-      const mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
+      let mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
+      // ⭐ V2 TARGET CHECK (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): the chart this group writes, against the member's words
+      // (useAgent v2TargetCheckRef — v1's rails as verdicts). An objection goes back to the MODEL as this step's refusal (never a
+      // browser question): it may re-aim, ask the member (ask_member), or — a SOFT objection only — call the same step again, which
+      // then becomes an approval card ('card', the default) or runs as planned ('apply', an owner option). A HARD one (no chart
+      // referred to at all; a unique named ticker on another chart) never runs. ⛔ AUDIT-2 (12-08): after TARGET_CHALLENGES
+      // challenges in a turn, ANY further objected attempt is refused, never run.
+      const tcMode = !bodies && bound.length && typeof deps.targetCheckMode === 'function' ? deps.targetCheckMode() : null
+      if (tcMode && typeof deps.targetCheck === 'function') {
+        const v = await deps.targetCheck(bound, words)
+        if (v) {
+          const key = bound.map(o => `${o.action}|${o.target}`).join(';')
+          active.challenged = active.challenged || new Set()
+          active.challenges = active.challenges || 0
+          const insisted = active.challenged.has(key)
+          const capped = active.challenges >= TARGET_CHALLENGES
+          if (v.tier === 'H' || !insisted || capped) {
+            if (!insisted && !capped) { active.challenged.add(key); active.challenges += 1 }
+            bodies = [{ outcome: targetCheckSentence(v, active.refMap, host, { mode: tcMode, capped: capped && v.tier !== 'H' }), outcomeData: { kind: 'refused', target_check: v.tier, actions: ops.map(o => o.action) } }]
+            try { deps.mark?.('v2-target', `${v.tier}:${(v.rails || []).join('+')}`) } catch { /* observability only */ }
+          } else {
+            active.insisted = (active.insisted || 0) + 1
+            try { deps.mark?.('v2-target', `insisted:${tcMode}`) } catch { /* observability only */ }
+            if (tcMode === 'card') mode = 'propose'
+          }
+        }
+      }
       if (!bodies && !bound.length) bodies = [{ outcome: 'UCT dropped that step before it ran (see above)', outcomeData: { kind: 'refused', actions: ops.map(o => o.action) } }]
       const pre = active.stepRefs && !bodies ? snapshotInstances(host) : null
       if (!bodies) {

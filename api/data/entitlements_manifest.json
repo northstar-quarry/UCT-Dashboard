@@ -103,6 +103,7 @@
         "api/routers/admin_llm_usage.py",
         "api/routers/admin_patterns.py",
         "api/routers/admin_purge.py",
+        "api/routers/admin_stream_health.py",
         "api/routers/admin_twitter.py",
         "api/routers/ai_search.py",
         "api/routers/alert_taxonomy.py",
@@ -166,6 +167,7 @@
         "api/services/wisdom/publish/adapters/routes.py"
       ],
       "is_paid_user": [
+        "api/chart_edge_token.py",
         "api/flow_explain.py",
         "api/flow_exposure_history.py",
         "api/live_chain_stream.py",

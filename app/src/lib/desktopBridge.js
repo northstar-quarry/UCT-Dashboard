@@ -11,6 +11,7 @@ const FEATURE_METHODS = {
   'before-quit': ['onBeforeQuit', 'ackBeforeQuit'],
   'site-events': ['reportEvent'],
   'app-update': ['getAppUpdate', 'onAppUpdate', 'restartToUpdate'],
+  'disk-space': ['getDiskSpace'],
 }
 
 const noop = () => {}
@@ -92,6 +93,26 @@ export function onAppUpdate(cb) { return subscribe('app-update', (b) => b.onAppU
 export function restartToUpdate() {
   if (!hasDesktopFeature('app-update')) return
   try { getBridge().restartToUpdate() } catch { /* the shell installs on the next quit anyway */ }
+}
+
+const asDisk = (d) => {
+  const free = d?.free, total = d?.total
+  return typeof free === 'number' && typeof total === 'number' && Number.isFinite(free) && Number.isFinite(total) &&
+    free >= 0 && total > 0 && free <= total ? { free, total, ...(Number.isFinite(d.at) ? { at: d.at } : {}) } : null
+}
+
+/**
+ * The PC's free disk where the app keeps the site's storage ({ free, total } bytes, measured by the shell at most once a
+ * minute, and `at`: when the shell measured it, ms; a cached answer repeats its `at`), or null: outside the app, on a shell without 'disk-space', or on any failure. Null means UNKNOWN, never
+ * "full": the device store then keeps no free-disk floor (deviceStore/engine.js M5b), exactly as in a browser.
+ */
+export async function getDesktopDiskSpace() {
+  if (!hasDesktopFeature('disk-space')) return null
+  try {
+    return asDisk(await getBridge().getDiskSpace())
+  } catch {
+    return null
+  }
 }
 
 /** { appVersion, platform }, or null outside the app or if the shell cannot answer. */

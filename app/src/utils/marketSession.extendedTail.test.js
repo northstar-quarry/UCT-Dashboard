@@ -44,8 +44,15 @@ describe('overnight 02:00 ET — no extended expectation', () => {
   it('the server saying unverified is never overridden', () => {
     expect(isCurrentnessSettled(ext(at('2026-11-10 19:59'), { serverStatus: 'unverified' }))).toBe(false)
   })
-  it('the server saying verified settles a thin name', () => {
-    expect(ext(at('2026-11-10 16:53'), { serverStatus: 'verified' })).toBe(CURRENTNESS.NO_EXPECTATION)
+  // ⛔ (2026-12-08, the second review of #4348) its `verified` judgement with its PROOF through the extended close: the
+  // judgement alone (a thin name's tail verified at 17:00) settled a copy short of 20:00 all night
+  it('the server saying verified, with its proof through the extended close, settles a thin name; without it, not', () => {
+    // (2026-12-09, second review of #4378) ...that LANDED after the close's lag window (proofLandedAfterClose, the switch's
+    // rule too): an unknown landing is the proof's own time, and one stamped AT the close was built inside it
+    expect(ext(at('2026-11-10 16:53'), { serverStatus: 'verified', verifiedThrough: at('2026-11-10 20:00'), verifiedAt: at('2026-11-10 20:01') * 1000 })).toBe(CURRENTNESS.NO_EXPECTATION)
+    expect(ext(at('2026-11-10 16:53'), { serverStatus: 'verified', verifiedThrough: at('2026-11-10 20:00') })).toBe(CURRENTNESS.UPDATING)
+    expect(isCurrentnessSettled(ext(at('2026-11-10 16:53'), { serverStatus: 'verified' }))).toBe(false)
+    expect(isCurrentnessSettled(ext(at('2026-11-10 16:53'), { serverStatus: 'verified', verifiedThrough: at('2026-11-10 17:00') }))).toBe(false)
   })
   it('CONTROL: an RTH chart is unchanged (16:00 close is its close)', () => {
     expect(intradayBarCurrentness({ tf: '1', tailT: at('2026-11-10 15:59'), session: 'rth' }))

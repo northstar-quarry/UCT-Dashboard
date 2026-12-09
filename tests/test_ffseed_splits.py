@@ -103,6 +103,43 @@ def test_the_default_sources_are_massive_strict_and_the_fmp_cache(monkeypatch):
     assert seen == ["AAPL"]                                    # TSLA is already named
 
 
+# (2026-12-09, F3) a split first prices on the next session whatever calendar day the vendor dates it: the window is
+# (the session before it, it]. An exact-date match missed a row dated on the weekend or holiday just before it.
+@pytest.mark.parametrize("session, window", [
+    ("2026-11-19", ("2026-11-19", "2026-11-19")),       # Thu after Wed: the day itself
+    ("2026-11-23", ("2026-11-21", "2026-11-23")),       # Mon: Sat, Sun, Mon
+    ("2026-11-27", ("2026-11-26", "2026-11-27")),       # Fri after Thanksgiving: the holiday too
+    ("2026-12-28", ("2026-12-25", "2026-12-28")),       # Mon after Christmas Friday
+])
+def test_the_split_window_is_the_days_after_the_previous_session(session, window):
+    assert ffseed._split_window(session) == window
+
+
+def test_a_weekend_or_holiday_dated_row_is_named_for_the_next_session():
+    sp = ffseed.next_session_splits(date(2026, 11, 20), ["SAT", "SUN", "MON", "FRI", "TUE"],
+                                    massive_rows=lambda s: _rows(("SAT", "2026-11-21", 1, 2), ("SUN", "2026-11-22", 10, 1),
+                                                                 ("MON", "2026-11-23", 1, 3), ("FRI", "2026-11-20", 1, 4),
+                                                                 ("TUE", "2026-11-24", 1, 5)),
+                                    fmp_cached=_no_fmp)
+    # FRI executed on the as-of session (the seed is already on its basis); TUE is a later session's
+    assert sp == {"session": "2026-11-23", "symbols": {"MON": 3.0, "SAT": 2.0, "SUN": 0.1}}
+    tg = ffseed.next_session_splits(date(2026, 11, 25), ["HOL"], massive_rows=lambda s: _rows(("HOL", "2026-11-26", 1, 2)),
+                                    fmp_cached=_no_fmp)
+    assert tg == {"session": "2026-11-27", "symbols": {"HOL": 2.0}}
+    fmp = ffseed.next_session_splits(date(2026, 11, 20), ["AAPL"], massive_rows=lambda s: [],
+                                     fmp_cached=lambda sym: [("2026-11-22", 4.0)])
+    assert fmp["symbols"] == {"AAPL": 4.0}                     # the FMP supplement reads the same window
+
+
+def test_the_default_reader_asks_massive_for_the_window(monkeypatch):
+    client = _FakeClient([{"results": _rows(("TSLA", "2026-11-21", 1, 3))}])
+    monkeypatch.setattr(massive, "_get_client", lambda: client)
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", _no_fmp)
+    sp = ffseed.next_session_splits(date(2026, 11, 20), ["TSLA"])
+    assert sp == {"session": "2026-11-23", "symbols": {"TSLA": 3.0}}
+    assert "execution_date.gte=2026-11-21" in client.urls[0] and "execution_date.lte=2026-11-23" in client.urls[0]
+
+
 def test_the_fmp_supplement_never_calls_the_vendor(monkeypatch):
     from api.services import bars_sanitize
     calls = []

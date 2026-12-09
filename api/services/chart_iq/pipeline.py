@@ -189,6 +189,36 @@ def _daily(ticker, asof, n=520):
     return [{"t": _ymd(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5] or 0} for r in rows if r[1] and r[4]]
 
 
+def sanitized(ticker, bars):
+    """r15 H1: the served-bars normalisation (api/services/bars_sanitize.sanitize_daily_bars: the corrections ledger, the
+    recycled-ticker cutoff, the missing-split heal, the lone-wick clamp, the no-trade filler drop) over the engine's raw
+    SQL read, which skipped it. Cache-only and never raising by its own contract; guarded here too, so a missing module
+    (the lab's engine copy carries only api/services/chart_iq) or any failure leaves the raw read. What it cannot fix
+    the engine's own guard (v6/common.data_break) reports. Returns bars in the engine's shape ({t, o, h, l, c, v})."""
+    if not bars:
+        return bars
+    try:
+        import importlib
+        BS = importlib.import_module("api.services.bars_sanitize")
+    except Exception:  # noqa: BLE001  not installed here: the raw read stands
+        return bars
+    try:
+        out = BS.sanitize_daily_bars(ticker, [dict(b) for b in bars], "D")
+    except Exception:  # noqa: BLE001  never blank a chart
+        logger.exception("chart_iq v6 sanitize failed for %s", ticker)
+        return bars
+    if not isinstance(out, list) or not out:
+        return bars
+    clean = []
+    for b in out:
+        try:
+            clean.append({"t": str(b["t"])[:10], "o": float(b["o"]), "h": float(b["h"]), "l": float(b["l"]),
+                          "c": float(b["c"]), "v": float(b.get("v") or 0)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return clean or bars
+
+
 def _analyze_v5(ticker, asof, opts):
     from .v5 import read as V5
     t0 = time.time()
@@ -232,7 +262,7 @@ def _analyze_v6(ticker, asof, opts):
     asof = asof or latest_day()
     if not asof:
         return {"error": "no daily bars available"}
-    bars = _daily(ticker, asof, V6.C.N_BARS)
+    bars = sanitized(ticker, _daily(ticker, asof, V6.C.N_BARS))
     if not bars:
         return {"error": "%s: no daily bars as of %s" % (ticker, asof)}
     last = bars[-1]["t"]
@@ -246,10 +276,26 @@ def _analyze_v6(ticker, asof, opts):
         cal = earnings_calendar(ticker, last)
         if cal["past"]:
             opts["earnings"] = cal["past"]
+    # r19 B1: the held RS reads the engine quotes (breakout day's RS new high, the trend template's RS 70+): the ONE RS
+    # line (relative_strength.compute_phase1_columns over SPY's bars from the same bars.db) and the nightly rating
+    spy = None
+    rs_cols = None
+    if opts.get("context", True):
+        try:
+            spy = _daily("SPY", last, V6.C.N_BARS) if ticker != "SPY" else None
+            from .v6 import context as CX
+            rs_cols = CX.rs_columns(bars, spy_bars=spy)
+        except Exception:  # noqa: BLE001  a missing benchmark leaves the RS facts unsaid
+            logger.exception("chart_iq v6 rs columns failed for %s %s", ticker, last)
+        if rs_cols is not None and "rs" not in opts:
+            opts["rs"] = {"nh": [b["t"] for b, x in zip(bars, rs_cols["rsNH"]) if x == 1.0]}
+        if "rs_rating" not in opts:
+            from .v6 import context as CX
+            opts["rs_rating"] = CX.read_rs_rating(ticker, last)
     out = V6.analyze(ticker, asof=asof, bars=bars, opts=opts)
     if isinstance(out, dict) and "error" not in out and opts.get("context", True):
         try:
-            ctx = _v6_context(ticker, last, latest, bars, cal)
+            ctx = _v6_context(ticker, last, latest, bars, cal, spy=spy, rs_rating=opts.get("rs_rating"))
         except Exception:  # noqa: BLE001  the strip is an extra: a failure leaves the read whole
             logger.exception("chart_iq v6 context failed for %s %s", ticker, last)
             ctx = None
@@ -258,14 +304,17 @@ def _analyze_v6(ticker, asof, opts):
     return out
 
 
-def _v6_context(ticker, last, latest, bars, cal):
-    """The context strip (v6/context.py) from HELD reads only: the bars already read, SPY's bars from the same bars.db,
-    the nightly RS rating table, GRPS's held group rank (latest session only) and the earnings calendar."""
+def _v6_context(ticker, last, latest, bars, cal, spy=None, rs_rating=None):
+    """The context strip (v6/context.py) from HELD reads only: the bars already read, the RS line columns (one RS
+    authority: relative_strength), the nightly RS rating table, GRPS's held group rank (latest session only) and the
+    earnings calendar."""
     from .v6 import context as CX
-    bench = {b["t"]: b["c"] for b in _daily("SPY", last, 300)} if ticker != "SPY" else None
     if cal is None:
         cal = earnings_calendar(ticker, last)
-    return CX.build(bars, ticker, last, bench=bench, rs_rating=CX.read_rs_rating(ticker, last),
+    if spy is None and ticker != "SPY":
+        spy = _daily("SPY", last, 300)
+    return CX.build(bars, ticker, last, spy_bars=spy,
+                    rs_rating=rs_rating if rs_rating is not None else CX.read_rs_rating(ticker, last),
                     group=CX.read_group(ticker, last, latest), earnings_next=cal.get("next"))
 
 

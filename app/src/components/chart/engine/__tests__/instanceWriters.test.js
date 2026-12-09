@@ -462,8 +462,10 @@ describe('⛔ the writer census (2a-12)', () => {
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
       'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceHidden', 'setInstanceInput',
-      'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotStyle', 'setInstanceVisibility',
+      'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
     ])
+    // setInstancePlotLineStyle (visual step 7, 2026-12-08): one output's own Line style in the settings panel,
+    // railed in plotLineStyle.test.js.
     // setInstancePinScale (#2828, 2026-11-27): the legend's "Pin to scale" (TradingView's Right / Left / No scale),
     // a deliberate new per-instance writer, railed in its own tests.
   })

@@ -37,7 +37,7 @@ import { LIVE1M_PREFIX, handleLive1m } from "./live1m.js";
 import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
-import { referenceRouteOf, handleReference } from "./reference.js";
+import { referenceRouteOf, handleReference, GATE_PAID } from "./reference.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
 
@@ -434,7 +434,7 @@ function b64uToBytes(text) {
  * ⛔ SIGNATURE BEFORE PARSE. The payload is attacker-controlled until the HMAC
  * says otherwise, so nothing reads it until then.
  */
-export async function classifyToken(token, secret, nowSeconds, expectEnt = ENTITLEMENT_BARS) {
+export async function classifyToken(token, secret, nowSeconds, expectEnt = ENTITLEMENT_BARS, out = null) {
   if (!token) return MISSING;
   if (!secret) return INVALID;      // token present, no key to judge it with
 
@@ -473,6 +473,8 @@ export async function classifyToken(token, secret, nowSeconds, expectEnt = ENTIT
   // ⛔ The entitlement must be the one the CALLER asked for — this is what stops
   // a render capability being replayed as a member session, and vice versa.
   if (payload.ent !== expectEnt) return INVALID;
+  // the VERIFIED payload, for a caller that reads a signed claim beyond the entitlement (the gate class)
+  if (out && typeof out === "object") out.payload = payload;
   return VALID;
 }
 
@@ -495,12 +497,18 @@ export async function classifyToken(token, secret, nowSeconds, expectEnt = ENTIT
  * the shadow logs say which trust path is breaking rather than collapsing both
  * into one number.
  */
-export async function classifyRequest(request, secret, nowSeconds) {
+export async function classifyRequest(request, secret, nowSeconds, out = null) {
   const cookieTok = readCookie(request.headers.get("cookie"), COOKIE_NAME);
   const serviceTok = request.headers.get(SERVICE_HEADER);
 
-  const memberCls = await classifyToken(cookieTok, secret, nowSeconds, ENTITLEMENT_BARS);
-  if (memberCls === VALID) return VALID;
+  const seen = {};
+  const memberCls = await classifyToken(cookieTok, secret, nowSeconds, ENTITLEMENT_BARS, seen);
+  if (memberCls === VALID) {
+    // ⭐ (2026-12-08) the member's GATE CLASS, a signed claim of the same token (api/chart_edge_token.py `gate_class`):
+    // "paid" only when the token says so; a token without it (comped, or minted before the claim) has none.
+    if (out && typeof out === "object") out.gate = memberGateOf(seen.payload);
+    return VALID;
+  }
 
   const serviceCls = await classifyToken(serviceTok, secret, nowSeconds, ENTITLEMENT_SERVICE);
   if (serviceCls === VALID) return SERVICE_VALID;
@@ -508,6 +516,11 @@ export async function classifyRequest(request, secret, nowSeconds) {
   if (serviceTok) return serviceCls === EXPIRED ? SERVICE_EXPIRED : SERVICE_INVALID;
   if (cookieTok) return memberCls === EXPIRED ? EXPIRED : INVALID;
   return MISSING;
+}
+
+/** The gate class a VERIFIED member payload states: "paid" when its `g` claim says exactly that, otherwise null. */
+export function memberGateOf(payload) {
+  return payload && typeof payload === "object" && payload.g === GATE_PAID ? GATE_PAID : null;
 }
 
 /** A best-effort prefetch: a GET/HEAD of /api/bars/<sym> carrying `warm=1`. */
@@ -576,9 +589,12 @@ export default {
     // A path reaches this Worker only once its Cloudflare route exists (README, owner step).
     if (referenceRouteOf(url.pathname)) {
       return handleReference(request, {
+        // { entitled, gate }: a gated route (delisted, the ETF family) meets the copy only with gate "paid", which only a
+        // member token's signed claim can state (a service header has no gate class)
         classify: async (req) => {
-          const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET);
-          return cls === VALID || cls === SERVICE_VALID ? "entitled" : "not-entitled";
+          const seen = {};
+          const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET, undefined, seen);
+          return { entitled: cls === VALID || cls === SERVICE_VALID, gate: cls === VALID ? (seen.gate || null) : null };
         },
         strip: (h) => {
           const kept = stripEdgeCookie(h.get("cookie"));

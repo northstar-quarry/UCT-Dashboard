@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "`tostring` / `str.tostring` of a bare string literal with no format is that literal (census sole blocker `pine:text-value`). Broken, the v4 fixtures must turn red.",
+ "mutants": [
+  {
+   "id": "TT-1",
+   "mutant": "a string literal goes to the numeric reader again (the pre-fix state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (arg0 && arg0.type === 'string' && node.args.length === 1) return { t: 'lit', s: String(arg0.value) }",
+   "to": "      if (false && arg0 && arg0.type === 'string' && node.args.length === 1) return { t: 'lit', s: String(arg0.value) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTostringOfText.test.js",
+   "expectRed": "v4 inline, concatenated"
+  },
+  {
+   "id": "TT-2",
+   "mutant": "the literal's text is not carried (an empty text)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "node.args.length === 1) return { t: 'lit', s: String(arg0.value) }",
+   "to": "node.args.length === 1) return { t: 'lit', s: '' }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTostringOfText.test.js",
+   "expectRed": "bound to a block local"
+  }
+ ]
+}

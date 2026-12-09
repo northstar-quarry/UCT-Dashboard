@@ -164,6 +164,10 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
       await waitFor(`!!document.querySelector('${MENU}')`, 60000)
     }
     await waitFor(`location.origin === '${BASE}' && document.readyState !== 'loading'`, 60000)
+    // (2026-12-08) mark this browser as automated BEFORE any switch: the members' field numbers (GET
+    // /api/admin/perf/field-switches) keep its switch and interaction counts apart (app/src/lib/perfBeacon.js
+    // isAutomatedBrowser, interactionSpeed RUM_RIG_KEY). Read when a report is built, so it covers this page too.
+    await run(`localStorage.setItem('uct.rum.rig', '1')`)
     if (signIn) {
       const email = process.env.PROOF_EMAIL || process.env.BENCH_EMAIL
       const password = process.env.PROOF_PASSWORD || process.env.BENCH_PASSWORD

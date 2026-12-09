@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, searchWidgets, widgetTitle } from './widgetRegistry'
+import { COLS, MAX_ID } from './boardModel'
+import { BOARD_DATA_KEY } from './useBoardData'
+import { isJournalDataKey } from '../lib/invalidateJournal'
+
+describe('the journal widget list', () => {
+  it('holds real widgets, each one of a kind and each in a known group', () => {
+    expect(WIDGET_LIST.length).toBeGreaterThanOrEqual(40)
+    expect(new Set(WIDGET_LIST.map(w => w.id)).size).toBe(WIDGET_LIST.length)
+    for (const w of WIDGET_LIST) {
+      expect(GROUPS).toContain(w.group)
+      expect(w.id.length).toBeLessThanOrEqual(MAX_ID)
+      expect(TYPES[w.id].w).toBeLessThanOrEqual(COLS)
+      expect(Boolean(w.plan?.source) !== Boolean(w.part), w.id).toBe(true)
+    }
+  })
+  it('finds a widget by name, group or a word from its description', () => {
+    expect(searchWidgets('win rate').map(w => w.id)).toContain('win-rate')
+    expect(searchWidgets('RISK').every(w => /risk/i.test(`${w.name} ${w.group} ${w.blurb}`))).toBe(true)
+    expect(searchWidgets('zzzz')).toEqual([])
+    expect(searchWidgets('  ')).toBe(WIDGET_LIST)
+  })
+  it('names a widget by its own title first', () => {
+    expect(widgetTitle({ type: 'win-rate' })).toBe('Win rate')
+    expect(widgetTitle({ type: 'win-rate', title: 'Mine' })).toBe('Mine')
+    expect(widgetTitle({ type: 'from-the-future' })).toBe('Widget')
+  })
+})
+
+describe('what a widget asks the engine for', () => {
+  const board = { range: 'last_30d', accountId: 'acc-1', scope: { sides: ['Long'] } }
+  it('follows the board\'s range, account and filter bar', () => {
+    expect(cardFor({ id: 'w-1', type: 'net-pnl' }, board)).toEqual({
+      key: 'w-1', def: expect.objectContaining({ source: 'closed_trades' }),
+      settings: { range: { token: 'last_30d' }, accountId: 'acc-1', scope: { sides: ['Long'] } },
+    })
+  })
+  it('keeps a range of its own when the widget is set to one', () => {
+    expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: 'ytd' } }, board).settings.range).toEqual({ token: 'ytd' })
+    expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: 'nonsense' } }, board).settings.range).toEqual({ token: 'last_30d' })
+  })
+  it('never sends the board\'s range to a widget that has none of its own to follow', () => {
+    const own = WIDGET_LIST.filter(w => w.ownRange)
+    expect(own.length).toBeGreaterThan(0)
+    for (const w of own.filter(o => o.plan)) expect('range' in cardFor({ id: 'w-1', type: w.id }, board).settings).toBe(false)
+  })
+  it('sends nothing it was not given, and no card for a type it does not know', () => {
+    expect(cardFor({ id: 'w-1', type: 'net-pnl' }, { range: 'bad', scope: {} }).settings).toEqual({})
+    expect(cardFor({ id: 'w-1', type: 'from-the-future' }, board)).toBeNull()
+  })
+  it('offers only ranges the catalogue itself uses or the engine names', () => {
+    for (const w of WIDGET_LIST.filter(o => o.plan)) expect(RANGE_KEYS).toContain(w.plan.range.token)
+  })
+})
+
+describe('a board and the journal change signal', () => {
+  it('reloads when the journal changes: its key is one the signal refreshes', () => {
+    expect(isJournalDataKey([BOARD_DATA_KEY, '[]'])).toBe(true)
+  })
+})

@@ -736,6 +736,28 @@ def _terminal_board_tabs_flag(is_admin: bool = False) -> dict:
     return out
 
 
+#: The Journal as a workspace of boards (2026-12-08). The same three-value grammar through the same
+#: parse: unset/0 = off, 1 = every member who has the Journal, admin = admins only. Read PER REQUEST.
+#: A `*_FLAGS` table so the flag ledger's derivation sees the gate by name.
+JOURNAL_WORKSPACE_FLAGS = {
+    "JOURNAL_WORKSPACE_ENABLED": False,       # enablement: the Journal's boards of widgets
+}
+
+
+def _journal_workspace_flag(is_admin: bool = False) -> dict:
+    """`journal_workspace_enabled: True` while the Journal workspace is on for THIS viewer.
+
+    The key is present only when on: unset, off, or a value the parse does not know => `{}`, so
+    the payload is what it was before this flag existed and the client (`=== true`) draws today's
+    Journal. `is_admin` defaults False so a caller that forgets the role fails CLOSED."""
+    out = {}
+    for env_name, default_on in JOURNAL_WORKSPACE_FLAGS.items():
+        scope = _breadth_dc_scope(env_name, default_on)
+        if scope == _SCOPE_ALL or (scope == _ADMIN_ONLY and bool(is_admin)):
+            out[env_name.lower()] = True
+    return out
+
+
 def _preview_payload_keys() -> frozenset:
     """TERM-039: the payload keys whose live value is a RESTRICTED rollout right now.
 
@@ -989,6 +1011,7 @@ def _access_payload(user: dict, plan: str) -> dict:
         **_breadth_dc_flags(is_admin=is_admin),
         **_screener_flags(is_admin=is_admin),
         **_terminal_board_tabs_flag(is_admin=is_admin),
+        **_journal_workspace_flag(is_admin=is_admin),
         # ── TERM-077 — watchlist "copy or link, chosen at import" ──────────
         # Same request-time read and ENABLEMENT polarity as the gates above.
         # ⛔ THE KEY IS PRESENT ONLY WHEN ON. Its ticket's own rail is "flag
@@ -3070,6 +3093,11 @@ _PREFERENCE_KEYS = {
     # P4a (2026-10-17): a member's Today / trade page panel layout, written by Customize layout.
     # Named schema: the SHAPE is checked (`_validate_page_layout`), never the panel ids (R-P4-7).
     "journal_page_layout": "journal_page_layout",
+    # Journal workspace (2026-12-08): a member's boards (which widgets, where, with what settings),
+    # written by journal-2-0/board/useJournalBoards.js; a tablet keeps its own. Named schema: the
+    # SHAPE and the sizes are checked (`_validate_journal_boards`), never the widget types.
+    "journal_boards": "journal_boards",
+    "journal_boards_tablet": "journal_boards",
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,
@@ -3464,6 +3492,19 @@ def _validate_page_layout(raw) -> None:
         check_list(blob["trade"])
 
 
+# ── journal_boards (Journal workspace) ────────────────────────────────────────────
+# The rule and its ceilings live in `api/services/journal_two/board_prefs.py`; this is the door.
+def _validate_journal_boards(raw) -> None:
+    """Raise HTTPException(400), with the one sentence, unless `raw` is a boards state the client
+    could have saved (`board_prefs.check`)."""
+    from api.services.journal_two import board_prefs
+
+    try:
+        board_prefs.check(raw)
+    except board_prefs.BoardsRefused:
+        raise HTTPException(status_code=400, detail=board_prefs.REFUSAL)
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -3579,6 +3620,8 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_indicator_templates(value)
     elif schema == "journal_page_layout":
         _validate_page_layout(value)
+    elif schema == "journal_boards":
+        _validate_journal_boards(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":
@@ -3728,7 +3771,9 @@ def _set_chart_edge_cookie(response: Response, user: dict, plan: str):
     """
     try:
         entitled = chart_edge_token.is_entitled(user, plan)
-        token = chart_edge_token.mint() if entitled else None
+        # the paid per-symbol reads' gate class rides the same token (chart_edge_token.gate_class: the origin's own
+        # `is_paid_user`), so the edge can serve their shared copy to exactly the members the origin would answer
+        token = chart_edge_token.mint(gate=chart_edge_token.gate_class(user, plan)) if entitled else None
     except Exception:  # noqa: BLE001
         # ⛔ AN OPTIMISATION MUST NEVER COST A LOGIN. Anything wrong here means
         # no edge token — invisible in Phase 1, one denial later, never a failed

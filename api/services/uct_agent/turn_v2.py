@@ -62,6 +62,13 @@ TOOLS_ENV = "UCT_AGENT_V2_TOOLS"
 #: call ALONE in its response ends the turn as a `clarify` envelope with {text, choices}, which the browser shows as a question
 #: with choices (steps.js). Off (default): the tool is not offered and every v2 request is byte for byte what it was.
 ASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"
+#: V2 TARGET CHECK (2026-12-08, C:/w/pl-notes/V2-WRONG-CHART-SAFETY-1208.md): exactly "1" turns on the browser's per-step chart
+#: target check for planner v2 (steps.js): an objection goes back to the MODEL as a refused step (a tool error), never a browser
+#: ask; a soft one may be insisted on once. The browser reads it from /api/agent/config `v2_target_check` (ABSENT while off).
+TARGET_CHECK_ENV = "UCT_AGENT_V2_TARGET_CHECK_ENABLED"
+#: what a soft objection the model INSISTS on becomes: "card" (DEFAULT, AUDIT-2 12-08: an approval card, v1-equivalent safety) or
+#: exactly "apply" (it runs as planned) — apply is an owner decision, never the default
+TARGET_CHECK_INSIST_ENV = "UCT_AGENT_V2_TARGET_CHECK_INSIST"
 ASK_TOOL = "ask_member"
 MAX_ASK_CHARS = 600
 MAX_ASK_CHOICES = 12                         # the browser's MAX_CHOICES (useAgent.js)
@@ -152,6 +159,13 @@ def turn_usd() -> float:
     """The same switch, default and parsing as v1's per-request cap (budget.turn_cap_usd)."""
     from api.services.uct_agent import budget
     return budget.turn_cap_usd()
+
+
+def target_check_mode() -> str | None:
+    """None (off) | "card" (default) | "apply": the v2 target check, and what an insisted soft objection becomes."""
+    if os.environ.get(TARGET_CHECK_ENV, "") != "1":
+        return None
+    return "apply" if os.environ.get(TARGET_CHECK_INSIST_ENV, "") == "apply" else "card"
 
 
 def ask_enabled() -> bool:

@@ -42,6 +42,7 @@ import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { inRegularSession } from '../data/deviceStore/fresh'
+import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
@@ -74,14 +75,15 @@ const deviceWhy = (sym, tf) => { const src = deviceSource(); return src ? src.wh
 // ⭐ DIAGNOSTICS FOR A TESTER ONLY (review of #2537, L2: diag.deviceDiagOn): a record costs a worker lookup per switch
 // the device did not paint, which no member on the default should pay. Read once per page load, like DEVICE.
 const DIAG = DEVICE && deviceDiagOn()
-if (DIAG) exposeDeviceDiag()
+if (DIAG) exposeDeviceDiag({ liveTiming: () => deviceSource()?.liveTiming?.() ?? null })
 // ⭐ THE FIELD INSTRUMENT FOR SWITCH SPEED (lib/switchSpeed.js, 2026-11-23), wired once per page load: it is told
 // of each key press by the group (handoffGroups.beginGroupSwitch), of each member chart's paint record
 // (chart/paintLog), and of this page's two facts (the device store's one answer, the regular session). It counts
 // press-to-frame times into fixed buckets, for every member, and is read by no decision here.
 observeGroupSwitches(switchObserver)
 onChartPaint(chartPainted)
-setSwitchEnv({ store: DEVICE, rth: inRegularSession })
+// (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()) })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -122,7 +124,7 @@ function seriesDisplayable(bars, tf) {
   if (!INTRADAY.has(String(tf))) return true
   const lastT = bars[bars.length - 1]?.t
   if (typeof lastT !== 'number') return false
-  return isCurrentEnoughForPaint(lastT, tf)
+  return isCurrentEnoughForPaint(lastT, tf, { nowMs: serverNow() })   // (the server's clock: review of #4330)
 }
 
 /** SYNCHRONOUS readiness — the fast path. A neighbour the warmer already
@@ -205,12 +207,21 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
   // view, like any other copy. A copy short of the view waits for the rows that cover it (the prepare: the answer, the
   // lake's join, bounded by LAKE_JOIN_WAIT_MS), unless nothing more is coming: the lake settled and the server answered
   // this life (a young listing paints what there is).
+  // ⛔ (2026-12-09) ...AND "NOTHING MORE IS COMING" IS PROVED, never read off a lake that is merely not due (a FAILED lake is
+  // not due): the store holds the name's whole series (prefetch.holdsWholeSeries: the server's stated oldest row
+  // reached, `series_from`, saved with the copy, or the lake's complete join). A saved copy topped up by a delta, its lake
+  // failed, painted short; the prepare now asks that copy's full read, and the switch commits on it. The proof stands in
+  // for "the server answered this life": a thin name proved whole and reloaded paints at once, with no request.
   const rows = BARSTORE ? (storePrefetch.heldRows?.(sym, ftf, { ...sess, upTo: need }) ?? 0) : 0
   // (a displayable key always holds rows in the store: a count of zero is a source that cannot count them, so the rule
   // before this one decides, unchanged)
   if (!rows) return !(lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
   if (rows >= need) return true
-  return !lakeDue(sym, ftf, sess) && covers(sym, ftf, { ...sess, answered: true }, 1)
+  return !lakeDue(sym, ftf, sess) && holdsWholeSeries(sym, ftf, sess)
+}
+/** (paintsWholeNow) the store's proof that it holds the name's whole series for the key; false for a source without it */
+function holdsWholeSeries(sym, tf, sess) {
+  try { return storePrefetch.holdsWholeSeries?.(sym, tf, sess) === true } catch { return false }
 }
 
 /**
@@ -287,7 +298,21 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
     // `gate` (2026-11-23): the key handler's decision for this chart: null = it could show it in the key task;
     // 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
     // earlier chart of the group failed first, so this one was not asked
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate })
+    // (2026-12-08) an 'error' names the prepare's reason, 'error:<reason>' (prefetch.prepareErrorWhy): the record said only
+    // 'error' for 22 production switches whose every bars read answered 200 (the request was aborted under the prepare)
+    let out = outcome
+    if (outcome === 'error') {
+      let why = null
+      try { why = storePrefetch.prepareErrorWhy?.(sym, vtf, intraday ? sess : {}) ?? null } catch { why = null }
+      out = `error:${why ?? 'unknown'}`
+    }
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome: out, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null })
+    // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
+    const wall = Date.now()
+    try {
+      const lt = deviceSource()?.liveTiming?.()
+      if (lt && typeof lt.then === 'function') lt.then((o) => { if (o && Number.isFinite(o.through)) rec.lag = Math.round(wall / 1000 - o.through) }, () => {})
+    } catch { /* diagnostics only */ }
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
     else deviceWhy(sym, vtf).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })

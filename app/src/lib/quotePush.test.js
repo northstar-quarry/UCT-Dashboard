@@ -48,7 +48,8 @@ afterEach(() => {
 const settle = () => vi.advanceTimersByTime(qp.SET_DEBOUNCE_MS + 5)
 
 describe('the flag', () => {
-  it('is OFF by default: no connection is opened', () => {
+  it('the kill switch turns it OFF: no connection is opened (ON by default since 2026-12-08, quotePushGate.js)', () => {
+    localStorage.setItem('uct.quotePush.disabled', '1')
     qp.setTickers('rest', ['AAPL'])
     settle()
     expect(FakeEventSource.instances).toHaveLength(0)

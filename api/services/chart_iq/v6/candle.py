@@ -151,6 +151,17 @@ ENGULF_BODY = 1.0          # an engulfing body is at least the prior body (Nison
 KICK_PULL_ATR = 1.0        # a kicker after a small red day needs a pullback of this much over the prior 3 sessions
 KICK_OPEN_TOL = 0.1        # ... and may open this close under the red day's open
 KICK_VM = 0.75             # a kicker is a price event first; a posted-intraday kicker often prints under-average volume
+                           # (r13: the BULL kicker no longer reads volume at all; the bear one keeps this floor)
+# r13 fix 8 (the team's kicker, ledger slice 30% vs 12.5% random): a red day, then an open at least KICK_OVER_ATR over
+# its body (its open) and over the 10 and 20 EMA, and a close that holds over the red day's open. No gap-size rule: 34 of
+# 40 called kickers failed the old 2% / 0.75-ATR gap test.
+KICK_OVER_ATR = 0.25
+# r13 fix 8 (hammer): the team's loose hammer, lower wick >= HAM_LOOSE_WICK of the range and the close in the top
+# HAM_LOOSE_CP, read only AT a level: the low within HAM_AT_ATR of the 20 EMA or the 50-day, or a 10-day low
+HAM_LOOSE_WICK = 0.45
+HAM_LOOSE_CP = 0.60
+HAM_AT_ATR = 0.3
+HAM_LOW_BARS = 10
 UNR_MULTI_BARS = 5         # an undercut may stay under the low for up to this many sessions before the reclaim
 # fix round (judge 12/07, "the bar the trader acts on"): setup-bar reads on the LAST bar, in an uptrend, with the trigger
 # price. Red day: a quiet red day ending a pullback into the 10 / 20 EMA or the 50-day (ORCL 4/30/26 "Red day", line at its
@@ -171,6 +182,12 @@ WATCH_SCORE = 3.6          # a setup read only fills an empty now slot: any real
 # a shape the team names beats the library's name for the same bar (ZM 1/23/25 hammer, BROS 5/22/25 engulfing: both
 # read Key reversal); the score stays the better of the two
 TEAM_WORDS = ("hammer", "star", "bull_engulf", "bear_engulf", "oops", "unr", "bull_kick", "bear_kick")
+# r17 S6: when several of the team's words fire on ONE bar, the kicker outranks the others (and a gap & go / gap
+# reading of its bar); the rest go by score. Gate: the ledger-frequency order (oops 427 > engulfing 133 > hammer 106
+# calls) only traded drawn engulfings for oops on the same bars (oops +4.4 pts, engulfing -3.4)
+TEAM_RANK = {"bull_kick": 0, "bear_kick": 0, "oops": 1, "unr": 1, "bull_engulf": 1, "bear_engulf": 1, "hammer": 1,
+             "star": 1}
+KICK_OVER = ("gap_go", "gap_up", "gap_down")        # a kicker's bar is a kicker before it is a plain gap
 LIBRARY_WORDS = ("bull_kr", "bear_kr", "bull_outside", "bear_outside", "up_rev", "down_rev", "tweezer_bot", "tweezer_top",
                  "piercing", "dark_cloud", "bull_gaprev")   # a bull gap reversal that is an oops reads "red to green"
                                                                      # (LWLG 3/19/26, CRCL 6/2/26: "oops / red-to-green")
@@ -199,7 +216,7 @@ LIB = {
     "evening_star": ("Evening star", 0, "rev", 2.6, "a long green day, a small stalled day, then a red day under the first's middle"),
     "tweezer_bot": ("Tweezer bottom", 1, "rev", 1.7, "two sessions held the same low; that price was defended"),
     "tweezer_top": ("Tweezer top", 0, "rev", 1.7, "two sessions topped at the same high; that price was sold"),
-    "bull_kick": ("Kicker", 1, "rev", 3.0, "a red day, then a gap up over its open that held; sentiment flipped overnight"),
+    "bull_kick": ("Kicker", 1, "rev", 3.0, "a red day, then an open over its open and the 10/20 EMA that held; sentiment flipped overnight"),
     "bear_kick": ("Kicker", 0, "rev", 3.0, "a green day, then a gap down under its open that held; sentiment flipped overnight"),
     "bull_gaprev": ("Gap reversal", 1, "rev", 3.0, "gapped down on heavy volume and closed near the high; the sellers were absorbed"),
     "bear_gaprev": ("Gap reversal", 0, "rev", 3.0, "gapped up on heavy volume and closed near the low; the buyers were absorbed"),
@@ -471,10 +488,10 @@ def shapes(B: Chart, k: int) -> list:
     # 4.4x; requiring c >= o missed the biggest candle of the year)
     # v8 (the team's kicker): the red day may be small when it ends a pullback (OSCR 6/4/26: a 0.5-ATR red day closing a
     # 2.5-ATR dip under the 20 EMA, then +8.5% over its open); the open may sit a hair under the red open (PURR 10/5/26)
-    pull_dn = S.c[k - 3] - pc >= KICK_PULL_ATR * a
     pull_up = pc - S.c[k - 3] >= KICK_PULL_ATR * a
-    if (pc < po and (pbody >= 0.4 * a or pull_dn) and o >= po - KICK_OPEN_TOL * a and gap >= GAP_MIN
-            and o - pc >= GAP_ATR * a and vm >= KICK_VM and c > po and c >= o - 0.35 * (o - pc) and cp >= 0.4):
+    e10p, e20p = S.e10[k - 1], S.e20[k - 1]
+    if (pc < po and o >= po + KICK_OVER_ATR * a and e10p is not None and e20p is not None and o > max(e10p, e20p)
+            and c > po):
         add(("bull_kick", 2))
     if (pc > po and (pbody >= 0.4 * a or pull_up) and o <= po + KICK_OPEN_TOL * a and gap <= -GAP_MIN
             and pc - o >= GAP_ATR * a and vm >= KICK_VM and c < po and c <= o + 0.35 * (pc - o) and cp <= 0.6):
@@ -524,6 +541,10 @@ def shapes(B: Chart, k: int) -> list:
     # --- one-bar shapes (side resolved by context)
     if rng >= MIN_RANGE_ATR * a and body > 0.1 * rng and lw >= 2 * body and lw >= 0.55 * rng and uw <= 0.25 * rng:
         add(("hammer_sh", 1))
+    elif rng >= MIN_RANGE_ATR * a and lw >= HAM_LOOSE_WICK * rng and cp >= HAM_LOOSE_CP and k >= HAM_LOW_BARS:
+        at = [x for x in (S.e20[k - 1], S.s50[k - 1]) if x is not None]
+        if any(abs(l - x) <= HAM_AT_ATR * a for x in at) or l <= min(S.l[k - HAM_LOW_BARS:k]):
+            add(("hammer", 1))                     # r13 fix 8: the team's loose hammer, at a level
     if rng >= MIN_RANGE_ATR * a and body > 0.1 * rng and uw >= 2 * body and uw >= 0.55 * rng and lw <= 0.25 * rng:
         add(("star_sh", 1))
     if body <= 0.1 * rng and rng >= DOJI_RANGE_ATR * a:
@@ -1161,10 +1182,13 @@ def candidates(B: Chart, first: int) -> list:
                 judged.append(c)
             if c and (best is None or _better(c, best)):
                 best = c
-        if best and best["name"] in LIBRARY_WORDS:
+        if best and (best["name"] in LIBRARY_WORDS or FAMILY[best["name"]] in ("weak", "thrust")
+                     or best["name"] in TEAM_WORDS or best["name"] in KICK_OVER):
             team = [c for c in judged if c["name"] in TEAM_WORDS and c["bull"] == best["bull"]]
+            if best["name"] in KICK_OVER:
+                team = [c for c in team if c["name"] in ("bull_kick", "bear_kick")]
             if team:
-                t = max(team, key=lambda c: c["score"])
+                t = min(team, key=lambda c: (TEAM_RANK[c["name"]], -c["score"]))     # r17 S6: kicker first
                 best = dict(t, score=max(t["score"], best["score"]), major=t["major"] or best["major"])
         if best and best["name"] == "unr" and best["nb"] == 1:
             # a one-session sweep and reclaim that closed as a hammer: the eye sees the hammer (ZM 1/23/25, "swept
@@ -1233,13 +1257,20 @@ def _pullback_bear(B: Chart, c: dict) -> bool:
     return uptrend(B, k) and S.c[k] >= S.e20[k] - 0.25 * B.a[k]
 
 
-def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set) -> tuple:
+def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set, relax: Optional[dict] = None) -> tuple:
     """(picked, faded): the now candle (at most 1) and the history marks (at most CAP_HISTORY), by the spacing and
     one-turn rules; `faded` is a fresh candle a later close already took back (no arrow, a sentence only).
     `left` is the first bar of the CHART (the window start): a history mark needs SWING bars of chart on its left.
 
     MAJOR bars (2x volume, 2 ATR) are placed first, by rank: a small shape candle never takes a slot, a spacing fight
-    or a turn from one (judge 12/07: AAPL's 7/29 -0.6% Shooting star held the slot over the 7/31 -7.4% gap on 2.3x)."""
+    or a turn from one (judge 12/07: AAPL's 7/29 -0.6% Shooting star held the slot over the 7/31 -7.4% gap on 2.3x).
+
+    `relax` (v6.13 sensitivity, SENS_RELAX): the history caps, spacing and age loosened for levels 4-5; None is the
+    default read, unchanged."""
+    r_ = relax or {}
+    cap_history, cap_total = r_.get("cap_history", CAP_HISTORY), r_.get("cap_total", CAP_TOTAL)
+    cap_gap_history, spacing = r_.get("cap_gap_history", CAP_GAP_HISTORY), r_.get("spacing", SPACING)
+    same_label_gap, age_max = r_.get("same_label_gap", SAME_LABEL_GAP), r_.get("age_max", HIST_AGE_MAX)
     # an inside day is narrow and quiet by nature: only a really thin session (a half day) is refused for it
     now = [c for c in cands if c["recent"] and c["score"] >= NOW_MIN_SCORE and not (
         B.half_day(c["k"]) and (c["name"] != "inside" or (B.vm[c["k"]] or 0.0) < INSIDE_HALF_DAY_VM))]
@@ -1263,20 +1294,20 @@ def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set) -> tuple:
         return r + (PREV_BONUS if mark_id(c["t"]) in prev_ids else 0.0)
 
     hist = [c for c in cands if not c["recent"] and _first(c) >= left + SWING
-            and (B.n - 1 - c["k"] <= HIST_AGE_MAX or (c["name"] in LANDMARKS and c["state"] != "broken"))]
+            and (B.n - 1 - c["k"] <= age_max or (c["name"] in LANDMARKS and c["state"] != "broken"))]
     # majors first; a broken HVE (given back) keeps its place in the rank but never jumps the queue
     hist.sort(key=lambda c: (not (c.get("major") and c.get("state") != "broken"), -rank(c), -c["k"]))
     picked = list(now)
 
     def fits(c):
         if c["name"] in PLAIN_GAPS and sum(p["name"] in PLAIN_GAPS and not p["recent"]
-                                           for p in picked) >= CAP_GAP_HISTORY:
+                                           for p in picked) >= cap_gap_history:
             return False
         if c["name"] == "shakeout" and sum(p["name"] == "shakeout" for p in picked) >= CAP_SHAKEOUT:
             return False
-        if any(abs(c["k"] - p["k"]) < SPACING for p in picked):
+        if any(abs(c["k"] - p["k"]) < spacing for p in picked):
             return False
-        if any(LABEL[c["name"]] == LABEL[p["name"]] and abs(c["k"] - p["k"]) < SAME_LABEL_GAP for p in picked):
+        if any(LABEL[c["name"]] == LABEL[p["name"]] and abs(c["k"] - p["k"]) < same_label_gap for p in picked):
             return False
         # one mark per turn (the now candle is exempt), the turn measured at each mark's extreme: TSLA's 11/11/26
         # Shakeout (the 11/5 flush) and 11/23 Kicker (the 11/20 low) are two turns 11 sessions apart
@@ -1286,11 +1317,11 @@ def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set) -> tuple:
         return True
 
     for c in hist:
-        if len(picked) - len(now) >= CAP_HISTORY:
+        if len(picked) - len(now) >= cap_history:
             break
         if fits(c):
             picked.append(c)
-    return sorted(picked[:CAP_TOTAL], key=lambda c: c["k"]), faded
+    return sorted(picked[:cap_total], key=lambda c: c["k"]), faded
 
 
 def levels(B: Chart, c: dict):
@@ -1442,7 +1473,8 @@ def find(S: C.Series, ctx: C.Ctx, prev: Optional[list] = None) -> dict:
     B = Chart(S, ctx.asof)
     B.events = event_map(S, ctx)
     first = max(FIRST_BAR, ctx.w0)
-    picked, faded = select(B, candidates(B, first), ctx.w0, ctx.asof, C.prev_ids(prev))
+    cands = candidates(B, first)
+    picked, faded = select(B, cands, ctx.w0, ctx.asof, C.prev_ids(prev))
     hist = [c for c in picked if not c["recent"]]
 
     prio = {id(c): max(40, PRIORITY_TOP - 2 * i) for i, c in enumerate(sorted(hist, key=lambda c: -_rank(c, ctx.asof)))}
@@ -1455,7 +1487,43 @@ def find(S: C.Series, ctx: C.Ctx, prev: Optional[list] = None) -> dict:
         marks.append(m)
     if now is None and faded is not None:
         now = {"text": faded_text(B, faded), "id": None, "confirm": None, "cancel": None}
-    return {"marks": marks, "note": None, "card": None, "now": now}
+    extra = []
+    if SENS_EXTRAS:
+        try:
+            extra = sens_extras(B, cands, ctx, prev, picked)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            extra = []
+    return {"marks": marks, "note": None, "card": None, "now": now, "extra": extra}
+
+
+# v6.13 sensitivity (owner 12/08): the candles a member sees at levels 4-5 of the candle control. The same judged
+# candidates (every rule in judge() still holds: HIST_MIN_SCORE, the swing-extreme test, follow-through) through select()
+# with the history cap, the per-gap cap, the spacing and the age loosened. Never the now candle (it is already drawn).
+SENS_EXTRAS = True
+SENS_RELAX = {
+    4: {"cap_history": 7, "cap_total": 8, "age_max": 60},                                     # 3 months back
+    5: {"cap_history": 13, "cap_total": 14, "age_max": 126, "cap_gap_history": 4, "spacing": 3,
+        "same_label_gap": 10},                                                                # the 6-month frame
+}
+SENS_PRIORITY = {4: 36, 5: 26}     # under every drawn candle's priority (history floors at 40)
+
+
+def sens_extras(B: Chart, cands: list, ctx: C.Ctx, prev: Optional[list], picked: list) -> list:
+    """The level 4-5 candle marks: the history picks select() makes under SENS_RELAX[4] then [5] that the default read
+    did not draw."""
+    have = {c["k"] for c in picked}
+    out, seen = [], set()
+    for lvl in (4, 5):
+        more, _ = select(B, cands, ctx.w0, ctx.asof, C.prev_ids(prev), relax=SENS_RELAX[lvl])
+        new = sorted((c for c in more if not c["recent"] and c["k"] not in have and c["k"] not in seen),
+                     key=lambda c: -_rank(c, ctx.asof))
+        for i, c in enumerate(new):
+            m = to_mark(B, dict(c), max(5, SENS_PRIORITY[lvl] - i))
+            m.pop("_now", None)
+            m["sens"] = lvl
+            seen.add(c["k"])
+            out.append(m)
+    return out
 
 
 def faded_text(B: Chart, c: dict) -> str:
@@ -1481,9 +1549,9 @@ def event_map(S: C.Series, ctx: C.Ctx) -> dict:
         G.classify(S, gaps, (ctx.opts or {}).get("earnings"))
         for g in gaps:
             if g.event:
-                out[g.k] = (G.EVENT_WORD[g.event], "hve" if g.event == "hve" else (g.er_source or "confirmed"))
+                out[g.k] = (G.word_of(g.event, g.up), "hve" if g.event == "hve" else (g.er_source or "confirmed"))
             elif g.er_guess:
-                out[g.k] = (G.EVENT_WORD[g.er_guess], "inferred")
+                out[g.k] = (G.word_of(g.er_guess, g.up), "inferred")
     except Exception:                                   # noqa: BLE001 - a neighbour's bug must not take this area down
         pass
     try:

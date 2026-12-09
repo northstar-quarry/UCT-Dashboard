@@ -266,7 +266,7 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
 
 # ── the measure, one value per day ─────────────────────────────────────────────────────────────────
 
-def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None) -> list:
+def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None, tickers: Optional[list] = None) -> list:
     """The rule on every day of a block: [value or None per day]. The same masks as the live engine; the measure is
     taken down each day's column."""
     ctx = bc.Ctx(vocab=vocab or {})
@@ -279,6 +279,9 @@ def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None) -> list
         ctx.pop = have
         of = have.sum(axis=0)
         m = rule["measure"]
+        if m in bc.PICKS:                        # (owner 2026-12-09) a name per day: "the top theme"
+            names = bc.pick(rule, fr, lv, ctx, have, tickers=tickers)
+            return [x if o_ else None for x, o_ in zip(names, of)]
         if m in bc.STATS:
             sel = have & bc._mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
             vals = np.broadcast_to(bc._term(rule["of"], fr, lv, ctx), have.shape).astype(np.float64)
@@ -377,7 +380,7 @@ def drill_put(rule_key: str, date: str, body: dict) -> bool:
 def listable(rule: dict) -> bool:
     """A rule whose value counts stocks meeting a condition (count, %, net, ratio): its day has a list. A median /
     mean of a field has no "stocks that meet it"."""
-    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS
+    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS + bc.PICKS
 
 
 def day_items(rule: dict, fr, lv, names: list, vocab: Optional[dict] = None, limit: int = 2000) -> dict:
@@ -481,6 +484,8 @@ def set_status(rule_key: str, rule: dict, state: str, reason: Optional[str] = No
 
 def request_history(rule: dict) -> dict:
     """Queue a rule's backfill (once). A rule with intraday-only parts is marked `today` with its reason."""
+    if rule.get("measure") == "formula":         # read off the Monitor's own history: nothing to build
+        return {"state": "done"}
     key = bc.rule_key(rule)
     st = status(key)
     if st.get("state"):
@@ -567,7 +572,7 @@ def record_closes(now_et=None) -> int:
             except Exception:                    # noqa: BLE001 - one rule never stops the rest
                 continue
             if last.get("value") is not None:
-                done += put(key, [(d, float(last["value"]))], "close")
+                done += put(key, [(d, last["value"] if isinstance(last["value"], str) else float(last["value"]))], "close")
     return done
 
 

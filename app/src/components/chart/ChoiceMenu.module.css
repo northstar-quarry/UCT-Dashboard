@@ -29,3 +29,5 @@
 .item:disabled { opacity: 0.45; cursor: default; }
 .label { flex: 1 1 auto; }
 .check { color: var(--ut-gold); font-size: 12px; } /* gold mix: the chosen ✓ */
+/* optional group label above the options (UCT Signature: grey label, sentence case, no divider) */
+.heading { padding: 5px 10px 3px; font: 600 11px var(--font-sans, inherit); color: #93939a; white-space: nowrap; }

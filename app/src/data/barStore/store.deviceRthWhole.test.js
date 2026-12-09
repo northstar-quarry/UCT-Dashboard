@@ -10,6 +10,12 @@
 //       first read of a thin ticker reaches ~30 days) removes none of the copy's older rows
 //   RW5 (red first) the 1h regular-session key (every row of it is a regular-session row): a named copy of 14 rows
 //       covers the view; not named, its 14 rows (desktop run 2026-12-07: thin typed tickers waited on the network at 1h)
+//   RW6 (red first) THE NAME IS READ IN THE WAKE THE COPY'S LANDING GIVES (typed-gap, 2026-12-09). The switch's waiter
+//       (prefetch.watch, hooks/useSymbolHandoff) asks paintsWholeNow INSIDE the dispatch that lands the device copy, the
+//       only wake it gets before the server answers. The name was written after that dispatch, so the waiter read the
+//       named copy as short and the switch waited on the network: 36 of the 192 typed misses of 2026-12-08 (abl runs,
+//       build 20261208T0213Z) were named-whole copies, 41-43% of the named-whole typed charts painted late against
+//       2-4% of the deep ones. In that wake the copy now covers the view, at 5m and at 1h.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -99,6 +105,29 @@ describe('a named short device copy covers a regular-hours view', () => {
       const held = b.store.peek(key).bars.length + (b.store.peek(key).developing ? 1 : 0)
       expect(held).toBe(14)
       expect(b.pf.heldRows('THIN', '60', { showExtended: false })).toBe(named ? COVER_ROWS : 14)
+    }
+  })
+
+  it('RW6 (red first) the waiter woken by the landing reads the named copy as covering the view, at 5m and 1h', async () => {
+    for (const [tf, rows] of [['5', 78], ['60', 14]]) {
+      for (const named of [true, false]) {
+        memClear(); fakeDb._clear()
+        const b = boot(fakeDevice({ named }))
+        const key = keyOf({ sym: 'THIN', tf })
+        const seen = []
+        // the switch's own waiter: woken inside the dispatch that lands the copy (prefetch.watch)
+        const off = b.pf.watch('THIN', tf, { showExtended: false }, () => {
+          if (b.store.peek(key)?.source === 'device') seen.push(b.pf.heldRows('THIN', tf, { showExtended: false }))
+        })
+        expect(off).toBeTypeOf('function')
+        await b.pf.deviceWarm('THIN', tf)
+        await vi.advanceTimersByTimeAsync(20)
+        off()
+        expect(b.store.peek(key)?.source).toBe('device')
+        // the FIRST wake on the device copy is the one that decides (nothing else wakes it before the server answers)
+        expect(seen.length).toBeGreaterThan(0)
+        expect(seen[0]).toBe(named ? COVER_ROWS : rows)
+      }
     }
   })
 })
