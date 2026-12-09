@@ -85,6 +85,19 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 
+/**
+ * ⭐ (2026-12-08, owner: "users have all of it ideally, but make sure they have the space and can handle it on their PCs")
+ * DEFAULT = EVERYTHING: every browser takes the main packs and every ext pack. A slow link only spreads the download out
+ * (one file at a time, `priority: 'low'`, paused while the member reads charts, resumed across page loads); it never
+ * takes a pack away. SAVE_DATA: the member's own Data Saver (`navigator.connection.saveData`, read in this worker at
+ * EVERY ingest: Chromium browsers and the desktop app expose it, Firefox and Safari do not) asks for the main packs
+ * only: no ext pack is downloaded (nor removed: one already held keeps serving). Data Saver off again: the next ingest (a
+ * page load, or the 30 min re-check) brings the rest. `info`.space.extOff says 'save-data' meanwhile. Main is never
+ * held back. DOWNLOAD_QUIET_MS: a pack download pauses while a chart read was asked this recently (engine.js `busy`); the
+ * worker entry passes it, a core made without it (the tests' fakes) never pauses.
+ */
+export const DOWNLOAD_QUIET_MS = 1500
+
 /** The transferable buffers of a read answer (each distinct ArrayBuffer once). */
 export function transferablesOf(res) {
   const out = new Set()
@@ -118,7 +131,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, jitterMs = 0, random = Math.random,
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
-  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null) } = {}) {
   let engine = null
   let ready = null
   let made = null            // resolves once the engine exists (a read then waits only for its timeframe's open)
@@ -131,6 +145,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
+  let extOff = null          // why the last ingest asked for no ext pack: 'save-data' | 'page' (the page's switch) | null
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
 
   /** Tell every page of the site that a minute file is in the browser's cache (lib/minuteFrames/applied.js): only for
@@ -200,6 +215,16 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
   }
 
+  /** ⭐ (2026-12-08) WHY IS A PACK NOT HERE: what is held (packs, bytes), the free-space verdict (engine.space: the PC's
+   *  free disk where the host measured it, `diskKnown` false in every browser) and, per file the last ingest did not
+   *  bring, why (its status: 'no-room' with `why` 'headroom' | 'write' | 'disk-floor' | 'main', 'backoff', 'error', ...),
+   *  and `extOff` when the ingest asked for no ext pack at all ('save-data': the member's Data Saver; 'page'). */
+  function _space() {
+    const missing = (lastIngest || []).filter((r) => r && r.status !== 'ingested' && r.status !== 'current')
+      .map((r) => ({ tf: r.tf ?? null, ext: r.ext === true, status: r.status, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}), ...(r.error ? { error: r.error } : {}) }))
+    return { ...engine.space(), extOff, missing }
+  }
+
   function _withBuild(cols, tf) {
     if (!cols) return null
     cols.build = engine.buildOf(tf, cols.ext === true)
@@ -216,7 +241,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
     firstWant = new Set(named)
-    const useExt = ext !== false   // this ingest may ask for EXT packs (the asking page's switch)
+    // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
+    let saveData = false
+    try { saveData = connection()?.saveData === true } catch { saveData = false }
+    const useExt = ext !== false && !saveData
+    extOff = ext === false ? 'page' : saveData ? 'save-data' : null
     ingesting = (async () => {
       const r = await fetchFn(manifestUrl, { credentials: 'same-origin', cache: 'no-cache' })
       if (!r.ok) return [{ status: 'error', error: `manifest ${r.status}` }]
@@ -321,8 +350,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     await ready
     if (!engine || !req) return null
     switch (req.op) {
-      case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs } }
-      case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
+      case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
+      // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
+      case 'ingest': if (req.disk) engine.setDisk(req.disk); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
       case 'live': return _live(req.visible)
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
@@ -340,7 +370,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         const io = await makeIO()
         if (!io) { post({ type: 'status', role: 'leader', supported: false }); return }
         engine = createDeviceEngine({
-          io, fetchFn, ...engineOpts,
+          io, fetchFn,
+          // a pack download pauses while a chart read was asked within downloadQuietMs (engine.js; 0: never)
+          busy: downloadQuietMs > 0 ? () => quietClock() - lastReadAt < downloadQuietMs : null,
+          ...engineOpts,
           onEvent: (ev) => { xt.broadcast(ev); post({ type: 'event', event: ev }) },
         })
       })()
@@ -363,7 +396,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}) })
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

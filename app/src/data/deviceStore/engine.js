@@ -55,6 +55,24 @@
 //       then this browser is asked nothing (the leader does not even fetch the manifest, workerCore). One attempt per
 //       period, never a loop on a browser that cannot hold the seed (a private window, a tiny quota, a full disk).
 //       Any other write failure removes the partial too, without the marker.
+//       ⭐ MAIN WINS ON A REFUSED WRITE TOO (2026-12-08): a main pack (or its delta) whose write the disk refuses first
+//       removes the ext packs (_evictExt) and tries once more; only a second refusal records "no room". In a browser
+//       that is the real full-disk signal: Chrome's estimate() is not the disk (M5b).
+//   M5b THE PC'S OWN FREE DISK (2026-12-08, owner: "make sure they have the space and can handle it on their PCs").
+//       ⛔ estimate().quota IS NOT THE DISK'S FREE SPACE. Chrome reports usage + 10 GiB to every page (the static
+//       reported quota, chromium storage/browser/quota/quota_manager_impl.cc CalculateReportedQuota, feature
+//       kStaticStorageQuota, on by default); before that it was 60% of the disk's TOTAL size. Firefox (min(10% of the
+//       disk's total, 10 GiB)) and Safari (~60% of the total) also count the total, on purpose (fingerprinting). So M5
+//       guards the origin's quota and never the PC. Where the real free bytes ARE known (`setDisk`, the desktop app),
+//       no download (nor delta) may leave fewer than diskFloorOf(total) free: Chrome's own "should remain available",
+//       min(2 GiB, 10% of the disk) (chromium storage/browser/quota/quota_settings.cc + quota_features.cc), below
+//       which Chrome starts evicting sites' data (quota_temporary_storage_evictor.cc `diskspace_shortage`). An ext pack
+//       needs EXT_FLOOR_EXTRA_BYTES more, so it never takes the room the main packs' next generation needs, and held ext
+//       packs go (_evictExt) once the free disk is under the main floor. A floor refusal records NOTHING: the measure
+//       costs nothing, so every next ingest asks again, and the full set comes back as soon as the room does.
+//       Unknown free disk (every browser) changes nothing: the PC is then guarded by the browser's own eviction of
+//       best-effort data (the store asks persist() only for a member who set it ON by hand: client.js) and by the
+//       refused write above.
 //   M7  A PACK THAT FAILS ITS CHECKS (sha256, size, trailer, build, the probe record) is discarded whole, as before,
 //       and recorded with its build: tried again after BAD_PACK_RETRY_MS[0], then [1], then never again for that
 //       build + sha256 (BAD_PACK_MAX_TRIES). A new build clears it. A bad object at the edge costs a member at most
@@ -111,6 +129,21 @@ export const HEADROOM_MARGIN_BYTES = 256 * 1024 * 1024
 /** M5: how long a "no room" stands before this browser tries once more. A wrong "no room" costs a member the speed
  *  feature for a few days; a wrong retry costs up to a whole pack of download and disk churn: at most ~10 a month. */
 export const NO_ROOM_RETRY_MS = 3 * 24 * 3_600_000
+/** M5b: the free disk a download must leave, where it is known: Chrome's own `should_remain_available` (2 GiB, or 10%
+ *  of a disk smaller than 20 GiB). EXT_FLOOR_EXTRA_BYTES more for an ext pack: main matters most. */
+export const DISK_FLOOR_BYTES = 2 * 1024 ** 3
+export const DISK_FLOOR_RATIO = 0.1
+export const EXT_FLOOR_EXTRA_BYTES = 1024 ** 3
+/** M5b: the floor for a disk of `total` bytes (unknown: the fixed 2 GiB), for a main pack or (`ext`) an ext pack. */
+export function diskFloorOf(total, ext = false) {
+  const t = Number(total)
+  const base = Number.isFinite(t) && t > 0 ? Math.min(DISK_FLOOR_BYTES, Math.floor(t * DISK_FLOOR_RATIO)) : DISK_FLOOR_BYTES
+  return base + (ext ? EXT_FLOOR_EXTRA_BYTES : 0)
+}
+/** A pack download stops reading its body while the worker's page is busy (`busy()`, a chart read just asked): at most
+ *  this long per pause, then at least one chunk before the next one (it always finishes). */
+export const DOWNLOAD_PAUSE_MAX_MS = 10_000
+export const DOWNLOAD_PAUSE_STEP_MS = 100
 /** M7: wait after the 1st and the 2nd failure of a pack (same build + sha256); the 3rd is the last try for that build. */
 export const BAD_PACK_RETRY_MS = Object.freeze([3_600_000, 6 * 3_600_000])
 export const BAD_PACK_MAX_TRIES = 3
@@ -241,10 +274,17 @@ function _absentOf(m) {
 
 /** `codeId`: the client code running this engine (deviceStore.worker.js passes its own chunk's path; '' unknown). */
 export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEvent = null, flushEvery = 8 << 20, now = () => Date.now(), deltaSliceMs = DELTA_SLICE_MS,
-  estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '' } = {}) {
+  estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '',
+  busy = null, pauseMaxMs = DOWNLOAD_PAUSE_MAX_MS, pauseStepMs = DOWNLOAD_PAUSE_STEP_MS, pauseWait = (ms) => _sleep(ms) } = {}) {
   if (!io) throw new Error('device engine: no io')
   /** M5 / M7 records (INGEST_STATE_FILE), read at open(). */
   let state = _emptyState()
+  /** M5b: the PC's real free disk where the host can tell (setDisk: {free, total, at}), less what downloads since then
+   *  were allowed to write (`spent`); null: unknown (every browser). */
+  let disk = null
+  let spent = 0
+  /** Diagnostics: the last room verdict ({at, slot, verdict: 'ok' | 'headroom' | 'disk-floor', ...}). */
+  let lastRoom = null
   /** ⭐ THE SPLIT GUARD (review of #2189). The seed is split-adjusted AS OF its session (`asof`); a split
    *  executing on a LATER session puts the server (and today's raw minutes) on another basis than the
    *  seed, and a joined copy would paint a fake cliff the server's answer then resets. The manifest names
@@ -703,6 +743,31 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Diagnostics: the M5 / M7 records (a copy). */
     ingestState() { return JSON.parse(JSON.stringify(state)) },
 
+    /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes), or null (unknown). A malformed
+     *  measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
+    setDisk(d) {
+      const free = Number(d?.free), total = Number(d?.total)
+      disk = Number.isFinite(free) && free >= 0 ? { free, total: Number.isFinite(total) && total > 0 ? total : null, at: now() } : null
+      spent = 0
+    },
+    /** Diagnostics (workerCore `info`.space): what is held, the free-space verdict and the records that keep a pack away. */
+    space() {
+      const held = { main: {}, ext: {} }
+      let bytes = 0
+      let packs = 0
+      for (const [slot, L] of live) { (isExtSlot(slot) ? held.ext : held.main)[tfOfSlot(slot)] = L.bytes; bytes += Number(L.bytes) || 0; packs++ }
+      const d = _diskNow()
+      return {
+        packs, bytes, held,
+        disk: d ? { free: d.free, total: d.total, floor: diskFloorOf(d.total), extFloor: diskFloorOf(d.total, true), at: d.at } : null,
+        // ⛔ a browser never tells a page the disk's free space (M5b): `disk` null says exactly that
+        diskKnown: !!d,
+        lastRoom: lastRoom ? { ...lastRoom } : null,
+        noRoom: state.noRoom ? { ...state.noRoom } : null,
+        packNoRoom: JSON.parse(JSON.stringify(state.packNoRoom || {})),
+      }
+    },
+
     /** Attach (or detach, null) today's overlay (live.js), read by every read() after this. */
     attachLive(o) { overlay = o || null },
     /** The name a held file uses for `sym` ('BRK-B' or 'BRK.B' spelling), or null when none holds it. */
@@ -771,6 +836,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       await api.open()
       const blocked = api.ingestBlocked()
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
+      // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
+      const d = _diskNow()
+      if (d && d.free < diskFloorOf(d.total)) await _evictExt('disk')
       await api.setSplits(manifest)
       await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
       const out = []
@@ -829,7 +897,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   /** ⛔ IF BOTH DO NOT FIT, MAIN WINS: a main pack found no room, so every ext pack (held or partly downloaded) goes, each
    *  with its own "no room" record (no ext download for NO_ROOM_RETRY_MS: never a nightly download-and-evict loop).
-   *  True when something was removed (the caller asks the room again). */
+   *  True when something was removed (the caller asks the room again). `forTf` 'disk': the PC's free disk fell under
+   *  the main floor (M5b). The records expire on the usual schedule, and the next ingest after that asks again: the
+   *  full set comes back once there is room (never a one-way downgrade). */
   async function _evictExt(forTf) {
     let all
     try { all = _scan(await io.list()) } catch { return false }
@@ -837,6 +907,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const at = now()
     for (const slot of SLOTS) {
       if (!isExtSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
+      spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
       state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
       any = true
@@ -888,15 +959,37 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     await _saveState()
     return { tf, status: 'no-room', why, until: state.noRoom.until, ...extra }
   }
-  /** M5: is there room for `bytes` more plus the margin? `ok` when the browser cannot tell. */
-  async function _room(bytes) {
+  /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictExt). */
+  function _clearNoRoom(tf) {
+    if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
+  }
+  const _isBusy = () => { try { return busy() === true } catch { return false } }
+  /** M5b: the PC's free disk now, as far as this engine knows it (the host's measure less what it let downloads write). */
+  function _diskNow() {
+    return disk ? { free: Math.max(0, disk.free - spent), total: disk.total, at: disk.at } : null
+  }
+  /** M5: is there room for `bytes` more plus the margin? `ok` when the browser cannot tell. M5b: and, where the PC's free
+   *  disk is known, do `bytes` more leave its floor free (diskFloorOf; an ext slot's is higher)? `why` 'headroom' |
+   *  'disk-floor' when not. */
+  async function _room(bytes, slot = null) {
     let est = null
     try { est = await estimate() } catch { est = null }
     const quota = Number(est?.quota), usage = Number(est?.usage)
-    if (!Number.isFinite(quota) || !Number.isFinite(usage)) return { ok: true, free: null, need: null }
-    const free = quota - usage
-    const need = bytes + headroomBytes
-    return { ok: free >= need, free, need }
+    let out
+    if (!Number.isFinite(quota) || !Number.isFinite(usage)) out = { ok: true, free: null, need: null }
+    else {
+      const free = quota - usage
+      const need = bytes + headroomBytes
+      out = free >= need ? { ok: true, free, need } : { ok: false, why: 'headroom', free, need }
+    }
+    const d = _diskNow()
+    if (out.ok && d) {
+      const floor = diskFloorOf(d.total, isExtSlot(slot))
+      if (d.free - bytes < floor) out = { ok: false, why: 'disk-floor', free: d.free, need: bytes + floor, floor }
+    }
+    lastRoom = { at: now(), slot, bytes, verdict: out.ok ? 'ok' : out.why, quotaFree: Number.isFinite(quota - usage) ? quota - usage : null,
+      ...(d ? { diskFree: d.free, floor: diskFloorOf(d.total, isExtSlot(slot)) } : {}) }
+    return out
   }
   /** M5 (review of #2563, LOW-4): the bytes of THIS build's resumable partial download of `tf` already on disk (its
    *  .prog names exactly this entry), so the room check asks only for the rest. 0 for none, and for a gzip pack (it
@@ -947,7 +1040,18 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     await _saveState()
   }
 
+  /** ⭐ MAIN WINS ON A REFUSED WRITE TOO (M5, 2026-12-08): a main pack whose write the disk refused takes the ext packs'
+   *  room (_evictExt) and tries ONCE more; only the second refusal stands as "no room". */
   async function _ingestAny(entry, opts = {}) {
+    const r = await _ingestOnce(entry, opts)
+    const tf = String(entry?.tf)
+    if (r?.status !== 'no-room' || r.why !== 'write' || isExtSlot(tf) || !(await _evictExt(tf))) return r
+    _clearNoRoom(tf)
+    await _saveState()
+    return _ingestOnce(entry, opts)
+  }
+
+  async function _ingestOnce(entry, opts = {}) {
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
@@ -962,16 +1066,23 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // needs only the rest of it (LOW-4 of the review of #2563)
     const deltaFirst = entry.delta != null && !_deltaRefusal(entry, cur)
     const want = entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry))
-    let room = await _room(want)
+    let room = await _room(want, tf)
     // a MAIN pack short of room takes the ext packs' (_evictExt), then asks once more
-    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want)
-    if (!room.ok) { await _dropUncommitted(tf); return _noRoom(tf, 'headroom', { need: room.need, free: room.free }) }
+    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want, tf)
+    if (!room.ok) {
+      await _dropUncommitted(tf)
+      // M5b: under the PC's free-disk floor: nothing recorded, the next ingest measures again
+      if (room.why === 'disk-floor') return { tf, status: 'no-room', why: 'disk-floor', need: room.need, free: room.free, floor: room.floor }
+      return _noRoom(tf, 'headroom', { need: room.need, free: room.free })
+    }
+    spent += want   // M5b: the disk this download may take (given back below once the old generation goes)
+    const gaveBack = (r) => { if (r?.status === 'ingested' && cur) spent -= Number(cur.bytes) || 0; return r }
     let why = null
     if (entry.delta != null) {
       why = _deltaRefusal(entry, cur)
       if (!why) {
         try {
-          const r = await _ingestDelta(tf, entry, cur, opts)
+          const r = gaveBack(await _ingestDelta(tf, entry, cur, opts))
           await _clearBad(tf)
           return r
         } catch (e) {
@@ -982,7 +1093,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
     }
     let r
-    try { r = await _ingest(entry, opts) } catch (e) {
+    try { r = gaveBack(await _ingest(entry, opts)) } catch (e) {
       // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop
       if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
       throw e
@@ -1187,6 +1298,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         let sliceT0 = _clock()
         try {
           for (;;) {
+            // ⭐ (2026-12-08) A CHART READ PAUSES THE DOWNLOAD: while the page is busy (`busy`, a chart read just asked)
+            // the body is not read, so the browser stops pulling it (stream backpressure) and the member's own bars and
+            // stream requests have the connection. At most pauseMaxMs a pause, then one chunk: it always finishes, and
+            // what arrived stays on disk for the resume (.prog).
+            if (busy) for (let k = 0; k * pauseStepMs < pauseMaxMs && _isBusy(); k++) await pauseWait(pauseStepMs)
             const { value, done } = await reader.read()
             if (done) break
             if (signal?.aborted) throw new IngestError('ingest: aborted')
