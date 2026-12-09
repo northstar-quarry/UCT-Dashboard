@@ -795,6 +795,27 @@ export function createPrefetch(o = {}) {
       const first = _firstMissingUnix(tailT, s, p.tf, ext)
       if (Number.isFinite(first) && live.since <= first * 1000 && !(Number.isFinite(live.lastBarT) && live.lastBarT >= first * 1000)) return 0
     }
+    // ⭐ ...OR THE SERVER SAYS SO ON THE STREAM (2026-12-08, the no-trade watermark: lib/barsStreamManager `proof`, stream.py
+    // `event: through`). The same sentence, with the server's own word for "delivered without a break" instead of a recent
+    // frame: every frame of this pair from `since` through `through` went out on this connection within one unbroken vendor
+    // epoch (the server's quiet-name proof, `verified_through`'s, delivered by the stream). So a QUIET name (no frame for
+    // minutes, never `delivering`) is current without asking, when: the statement started at or before the first bucket the
+    // copy lacks (a copy older than it still asks), it reaches the newest closed bucket's end (`through` >= the roll: the
+    // server makes it only LIVE_LATE_S after a minute closes), and no frame came for that bucket or later. RULE_A_MARGIN_MS
+    // holds here too.
+    // "The first bucket the copy lacks" is read as the reducer reads it (liveGapStart): a bucket the copy's own server proof
+    // (`verifiedThrough`) vouched for is proven EMPTY, not missing. ⛔ Only TAIL_LAG_WINDOW_MS short of that proof (the
+    // server can stamp it just past a roll before the closed bucket is stored: _ownGrace), never with a tail the server
+    // marked `unverified`, and the bucket the shortened proof ends inside is still missing.
+    if (now() - _rollMs(p.tf) >= RULE_A_MARGIN_MS) {
+      const pr = _pushProof(key, showExtended)
+      if (pr && pr.through >= _rollMs(p.tf)) {
+        let first = _firstMissingUnix(tailT, s, p.tf, ext)
+        const vt = s.tailStatus !== 'unverified' && Number.isFinite(s.verifiedThrough) ? s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000 : NaN
+        if (Number.isFinite(first) && Number.isFinite(vt) && vt > first) first = bucketStartUnix(Math.floor(vt), p.tf)
+        if (Number.isFinite(first) && pr.since <= first * 1000 && !(Number.isFinite(pr.lastBarT) && pr.lastBarT >= first * 1000)) return 0
+      }
+    }
     return n
   }
   /** The start (unix s) of the first bucket a copy whose newest row is `tailT` lacks: the bucket after it, or, for a copy
@@ -830,6 +851,13 @@ export function createPrefetch(o = {}) {
   /** The close (unix s) of the trading session before the one that opened at `opened` (16:00, the half-day 13:00, or the
    *  extended 20:00), or null when none is found within ten days. */
   function _prevSessionCloseUnix(opened, ext) { return prevSessionCloseUnix(opened, ext) }
+  /** The server's no-trade watermark for `key` on its push stream: { since, through, lastBarT } (liveFeed pushProof), else null. */
+  function _pushProof(key, showExtended) {
+    try {
+      const pr = S().live?.pushProof?.(key, session(showExtended)) ?? null
+      return pr && Number.isFinite(pr.since) && Number.isFinite(pr.through) ? pr : null
+    } catch { return null }
+  }
   /** `key`'s push stream while it delivers without a break: { since, lastBarT } (liveFeed pushState), else null. */
   function _pushState(key, showExtended) {
     try {

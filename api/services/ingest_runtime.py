@@ -107,6 +107,42 @@ CONNECT_GRACE_S = float(os.environ.get("INGEST_CONNECT_GRACE_S", "45"))
 #: live flow, so they get more pending-bar room than feed_protocol's default.
 BUFFER_LIMITS = fp.BufferLimits(max_pending_bars=65536)
 
+# ⭐ THE NO-TRADE WATERMARK (2026-12-08, perf/stream-no-trade-watermark). The server's `verified_through` for a quiet
+# name (bars_live_store.proven_through_s: through `now - LIVE_LATE_S`, never past the market's watermark, within one
+# vendor epoch) reached the browser only in an /api/bars answer, so a warm click on a quiet name always asked
+# (40-90 ms). This is the SAME statement delivered on the bars stream instead: per client, per chart key,
+#     "every AM the vendor socket delivered for SYM since `since` has been routed into your buffer, and the vendor
+#      epoch `e` has been unbroken since; nothing newer than `m` is claimed"
+# with m = the minute boundary at or before min(the market watermark's minute end, now - WM_LATE_S). It rides
+# `ext.wm` (feed_protocol's opaque extension: no deploy order) and stream-edge turns it into the SSE `through` event.
+# WHY IT HOLDS: an AM for `sym` reaches the broadcaster only while `sym` is in bar_stream._active (ingest_core: the
+# universe wildcard forwards only active symbols), the broadcaster routes it synchronously, on this loop, to every
+# client whose view holds the key (_publish), and every AM is a FINAL frame of its bucket. So a key's stamp exists only
+# while (sym, key) holds a sink here, sym is active and the client's view holds the key; it is taken at the first
+# watermark computation where all three hold (never earlier than the truth) and dropped AT ONCE when any stops
+# (a removed key, a cleared symbol, a superseded or gone client), and every stamp of an older vendor epoch is void.
+# `n` echoes how many desired messages this connection has applied, so the edge can refuse a stamp the ingest took
+# before it applied the edge's latest re-add of that key (feed_client / remote_broadcaster: no cross-pod clock compare).
+# OFF unless INGEST_NO_TRADE_WATERMARK=1 (and only with the universe AM.* feed): off, no batch carries `ext.wm`.
+WM_ENV = "INGEST_NO_TRADE_WATERMARK"
+#: The quiet-name margin: bars_live_store.LIVE_LATE_S (same variable, same default; a rail pins the two), never below 30 s.
+WM_LATE_S = max(30.0, float(os.environ.get("BARS_LIVE_LATE_S", "30")))
+#: How often a client's watermark is recomputed (and sent when it changed).
+WM_EVERY_S = 1.0
+
+
+def watermark_enabled() -> bool:
+    return os.environ.get(WM_ENV, "0").strip() == "1"
+
+
+def wm_through_ms(watermark_ms: int, now_ms: int, late_s: float = WM_LATE_S) -> Optional[int]:
+    """The `m` a watermark may claim: the minute boundary at or before the EARLIER of the market watermark's minute end
+    (`watermark_ms` is the newest AM minute's START) and now - late_s. None without a watermark."""
+    if not watermark_ms or watermark_ms <= 0:
+        return None
+    bound = min(int(watermark_ms) + 60_000, int(now_ms) - int(late_s * 1000))
+    return bound // 60_000 * 60_000
+
 
 _stallwatch_started = False
 
@@ -193,6 +229,10 @@ class IngestRuntime:
         self._tape_attempts: dict = {}           # sym -> quick re-asks while the tape lags B
         self._reader: Optional[asyncio.Task] = None
         self._grace_until: Optional[float] = None
+        # the no-trade watermark (WM_ENV): (cid, sym, key) -> (vendor epoch ms, since ms); cid -> (mono s, n, sig)
+        self._wm_since: dict = {}
+        self._wm_last: dict = {}
+        self.wm_counters = {"sent": 0, "stamps": 0, "dropped": 0, "voided_epoch": 0, "voided_down": 0}
         self.counters = {"bars_routed": 0, "bars_unrouted": 0, "bars_superseded": 0,
                          "prices_offered": 0, "snapshot_bars": 0, "snapshots": 0,
                          "forgets": 0, "seeds_started": 0, "seeds_applied": 0,
@@ -237,6 +277,7 @@ class IngestRuntime:
                 continue
             tf, sess = fp.KEY_SPEC[key]
             self._keys.discard((sym, key))
+            self._wm_forget(lambda c, s, k: s == sym and k == key)
             self.bc.unsubscribe(sym, tf, self.sink, sess)
         for sym in sorted(delta.unsubscribe):
             self._upstream(sym, chans.get(sym))
@@ -272,6 +313,7 @@ class IngestRuntime:
     def _symbol_cleared(self, sym: str) -> None:
         """BarBroadcaster dropped `sym` (minute map + hwm): finality starts over."""
         self.counters["forgets"] += 1
+        self._wm_forget(lambda c, s, k: s == sym)
         self._seed_attempts.pop(sym, None)
         self._tape_attempts.pop(sym, None)
         self._flow_events.pop(sym, None)
@@ -293,10 +335,15 @@ class IngestRuntime:
         if fresh:
             self._routes[cid] = client
             self._client_view[cid] = (frozenset(), frozenset())   # a fresh buffer
+            self._wm_forget(lambda c, s, k: c == cid)
+            self._wm_last.pop(cid, None)
             for k in [k for k in self._price_sent if k[0] == cid]:
                 del self._price_sent[k]
         old_keys, old_syms = self._client_view[cid]
         self._client_view[cid] = (keys, syms)
+        gone_keys = old_keys - keys
+        if gone_keys:
+            self._wm_forget(lambda c, s, k: c == cid and (s, k) in gone_keys)
         for sym in old_syms - syms:
             self._price_sent.pop((cid, sym), None)
         self._reindex()
@@ -323,6 +370,8 @@ class IngestRuntime:
         if self._routes.get(cid) is client:
             del self._routes[cid]
             self._client_view.pop(cid, None)
+            self._wm_forget(lambda c, s, k: c == cid)
+            self._wm_last.pop(cid, None)
             for k in [k for k in self._price_sent if k[0] == cid]:
                 del self._price_sent[k]
             self._reindex()
@@ -400,6 +449,82 @@ class IngestRuntime:
         for sym in dirty:
             for client in self._sym_routes.get(sym, ()):
                 self._offer_price(client, sym)
+
+    # ── the no-trade watermark (WM_ENV; see the module constants) ────────────
+
+    def _wm_forget(self, pred) -> None:
+        """Drop every stamp (cid, sym, key) `pred` matches: its continuity ended."""
+        if not self._wm_since:
+            return
+        gone = [k for k in self._wm_since if pred(*k)]
+        for k in gone:
+            del self._wm_since[k]
+        self.wm_counters["dropped"] += len(gone)
+
+    @staticmethod
+    def _wm_market() -> tuple:
+        """(vendor epoch ms, newest AM minute start ms) of the universe feed, or (None, 0) when it is off."""
+        if not bar_stream._universe_stream_enabled():
+            return None, 0
+        from api.services import bars_live_ingest as bli
+        return bli._epoch_ms, int(bli._watermark_ms or 0)
+
+    def watermark_ext(self, client, force: bool = False) -> Optional[dict]:
+        """`ext.wm` for `client`'s next batch, or None (off, nothing to state, or unchanged since the last one sent).
+        Called by the feed server BEFORE it drains the client's buffer, on the loop that routes every bar, so every AM
+        this statement covers is already in that buffer."""
+        if not watermark_enabled():
+            return None
+        cid = client.client_id
+        if self._routes.get(cid) is not client:
+            return None
+        epoch, wm_ms = self._wm_market()
+        if epoch is None or not self.vendor_connected:
+            # no live socket (or no epoch): nothing from before can stand; the next epoch starts over
+            if self._wm_since:
+                self.wm_counters["voided_down"] += 1
+                self._wm_since.clear()
+            self._wm_last.pop(cid, None)
+            return None
+        now_mono = self._now()
+        last = self._wm_last.get(cid)
+        n = int(getattr(client, "desired_n", 0))
+        if not force and last is not None and last[1] == n and now_mono - last[0] < WM_EVERY_S:
+            return None
+        now_ms = int(self.bc._clock_ms())
+        m = wm_through_ms(wm_ms, now_ms)
+        if m is None:
+            return None
+        keys, _syms = self._client_view.get(cid, (frozenset(), frozenset()))
+        active = bar_stream._active
+        since: dict = {}
+        for sym, key in keys:
+            k3 = (cid, sym, key)
+            st = self._wm_since.get(k3)
+            if st is not None and st[0] != epoch:
+                del self._wm_since[k3]
+                self.wm_counters["voided_epoch"] += 1
+                st = None
+            if (sym, key) not in self._keys or sym not in active:
+                if st is not None:
+                    del self._wm_since[k3]
+                    self.wm_counters["dropped"] += 1
+                continue
+            if st is None:
+                st = (epoch, now_ms)
+                self._wm_since[k3] = st
+                self.wm_counters["stamps"] += 1
+            since[f"{sym}|{key}"] = st[1]
+        sig = (epoch, m, n, tuple(sorted(since.items())))
+        self._wm_last[cid] = (now_mono, n, sig)
+        if not force and last is not None and last[2] == sig:
+            return None
+        self.wm_counters["sent"] += 1
+        return {"e": int(epoch), "m": int(m), "n": n, "s": since}
+
+    def watermark_unsent(self, client) -> None:
+        """The batch that was to carry `client`'s watermark was never sent (nothing to drain): compute it again next time."""
+        self._wm_last.pop(client.client_id, None)
 
     def _offer_price(self, client, sym: str) -> None:
         lp = self.bc.get_last_price(sym)
@@ -772,6 +897,8 @@ class IngestRuntime:
             "routing": {"clients": len(self._routes), "keys": len(self._key_routes),
                         "symbols": len(self._sym_routes)},
             "seeding": self.seeding,
+            "no_trade_watermark": {"enabled": watermark_enabled(), "stamps_held": len(self._wm_since),
+                                   **self.wm_counters},
             "side_feeds": self.side.status(),
             "counters": dict(self.counters),
         }
