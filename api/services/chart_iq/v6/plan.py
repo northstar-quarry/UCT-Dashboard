@@ -86,7 +86,16 @@ def adr_pct(bars: list, n: int = ADR_BARS) -> Optional[float]:
 
 
 def _marks(payload: dict, area: str) -> list:
-    return [m for m in ((payload.get("areas") or {}).get(area) or []) if isinstance(m, dict)]
+    """The area's marks at the default sensitivity level (v6.13: the sens 4-5 extras never move the plan)."""
+    out = []
+    for m in (payload.get("areas") or {}).get(area) or []:
+        if not isinstance(m, dict):
+            continue
+        sv = m.get("sens")
+        if isinstance(sv, int) and not isinstance(sv, bool) and sv > C.SENS_DEFAULT:
+            continue
+        out.append(m)
+    return out
 
 
 def _current_shape(payload: dict) -> Optional[dict]:

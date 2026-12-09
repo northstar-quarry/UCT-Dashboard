@@ -94,10 +94,23 @@ if close > open
     expect(ys.slice(1)).toEqual([11, 12])
   })
 
-  it('⛔ a getter INSIDE arithmetic stays refused, by name', () => {
+  // ⭐ (2026-12-08, census update:props) — WAS "a getter INSIDE arithmetic stays refused": a
+  // PRICE now reads getter arithmetic as the value operators the runtime evaluates where the op
+  // stands (`pine.js::valueRef`, `stateNumber`); an `na` getter marks the y unknown
+  // (`objectRuntime.js::unsaidProps`), never drawn. `pine.updatePropsShapes.test.js` replays it.
+  it('⭐ a getter inside arithmetic, as a price, is read as the value operators', () => {
     const t = tr(`var line l = na
 if close > open
     label.new(bar_index, line.get_y1(l) + 1)
+    l := line.new(bar_index, high, bar_index + 1, high)`)
+    const lb = opsOf(t).find((o) => o.k === 'create' && o.family === 'label')
+    expect(lb && lb.props.y).toEqual({ v: 'op', op: '+', args: [{ v: 'get', target: lb.props.y.args[0].target, prop: 'y1' }, { v: 'const', value: 1 }] })
+    expect(t.objectDiagnostics.dropReasons['create:label']).toBeUndefined()
+  })
+  it('⛔ a getter under an operator this grammar does not carry stays refused, by name', () => {
+    const t = tr(`var line l = na
+if close > open
+    label.new(bar_index, math.log(line.get_y1(l)))
     l := line.new(bar_index, high, bar_index + 1, high)`)
     expect(opsOf(t).some((o) => o.k === 'create' && o.family === 'label')).toBe(false)
     expect(t.objectDiagnostics.getters).toContain('line.get_y1')
@@ -308,6 +321,9 @@ if close > open
     const num = { v: 'num', id: 'n0' }
     const base = { nums: [{ id: 'n0', init: null }] }
     expect(() => assertObjectProgram(P({ ...base, ops: [{ k: 'loop', id: 'i', from: { v: 'const', value: 0 }, to: { v: 'const', value: 1 }, body: [{ k: 'setnum', num: 'n0', value: GET, when: null }] }] }))).toThrow(/bad setnum/)
-    expect(() => assertObjectProgram(P({ ...base, ops: [{ ...mk(), props: { x: { v: 'bar' }, y: { v: 'op', op: '+', args: [num, { v: 'const', value: 1 }] } } }] }))).toThrow(/legal only in a guard/)
+    // ⭐ (2026-12-08) — a PRICE may read a scalar under the value operators (census update:props);
+    // a scalar read where no op's own props or guard stand (a loop body's create) still throws.
+    expect(() => assertObjectProgram(P({ ...base, ops: [{ ...mk(), props: { x: { v: 'bar' }, y: { v: 'op', op: '+', args: [num, { v: 'const', value: 1 }] } } }] }))).not.toThrow()
+    expect(() => assertObjectProgram(P({ ...base, ops: [{ k: 'loop', id: 'i', from: { v: 'const', value: 0 }, to: { v: 'const', value: 1 }, body: [{ ...mk(), props: { x: { v: 'bar' }, y: { v: 'op', op: '+', args: [num, { v: 'const', value: 1 }] } } }] }] }))).toThrow(/legal only in a guard/)
   })
 })

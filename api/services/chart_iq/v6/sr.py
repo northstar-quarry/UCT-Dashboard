@@ -980,7 +980,7 @@ def _draw(x: Level, close: float, k: int) -> float:
     return v
 
 
-def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> list:
+def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None, relax: Optional[dict] = None) -> list:
     """Rule 6: what is shown. Returns the drawn levels, nearest first per side.
 
     1. ANCHORS: the latest swing low / high, the base floor / top (structure), the just-broken pivot, the ATH or
@@ -989,20 +989,29 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
     3. The ATH anywhere in view (overhead supply on a stock far below its high).
     4. The rest by strength, discounted by distance; at most FAR_MAX a side farther than FAR_DIST.
     5. At most one level beyond the window per side.
-    Then shelves of one structure on one side are joined into one zone (_merge)."""
+    Then shelves of one structure on one side are joined into one zone (_merge).
+
+    `relax` (v6.13 sensitivity, SENS_RELAX): the soft gates loosened for the level 4-5 run (the trim, the per-side
+    and far counts, the score floors, the distance cap); None is the default read, unchanged."""
     k = env.k
     close = S.c[k]
     cap = cap or C.BUDGET["desktop"]["sr"]
+    r = relax or {}
+    min_score, min_near = r.get("min_score", MIN_SCORE), r.get("min_near", MIN_NEAR)
+    max_dist, max_side = r.get("max_dist", MAX_DIST), r.get("max_per_side", MAX_PER_SIDE)
+    far_max, near_n, far_pick = r.get("far_max", FAR_MAX), r.get("near_n", NEAR_N), r.get("far_pick", FAR_PICK)
+    near_dist, strength_dist = r.get("near_dist", NEAR_DIST), r.get("strength_dist", STRENGTH_DIST)
+    trim, side_trim = r.get("trim", TRIM), r.get("side_trim", SIDE_TRIM)
     sep = _sep(env)
     a = env.a
     pool = []
     beyond = {"R": [], "S": []}
     for lv in cands:
         lv.role = _side(lv, S, k)
-        if lv.score < MIN_NEAR and not any(t in lv.tags for t in ("ath", "52w-high", "hve", "gap-low", "gap-high",
+        if lv.score < min_near and not any(t in lv.tags for t in ("ath", "52w-high", "hve", "gap-low", "gap-high",
                                                                    "step-top", "step-low", "shelf-top", "shelf-low")):
             continue
-        if abs(lv.price - close) / close > MAX_DIST and "ath" not in lv.tags:
+        if abs(lv.price - close) / close > max_dist and "ath" not in lv.tags:
             continue                    # nobody draws a support 70% under price (IREN's 9.77 from a year before the run)
         if _in_view(lv, env):
             pool.append(lv)
@@ -1019,9 +1028,9 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
 
     def room(lv):
         mine = [u for u in kept if u.role == lv.role]
-        if len(kept) >= cap or len(mine) >= MAX_PER_SIDE:
+        if len(kept) >= cap or len(mine) >= max_side:
             return False
-        if dist(lv) > FAR_DIST and sum(1 for u in mine if dist(u) > FAR_DIST) >= FAR_MAX:
+        if dist(lv) > FAR_DIST and sum(1 for u in mine if dist(u) > FAR_DIST) >= far_max:
             return False
         return True
 
@@ -1063,23 +1072,23 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
             base = (b_lo, b_hi)
     if base:
         pool = [x for x in pool if x in kept or not (base[0] < x.price < base[1])]
-    # 2. the NEAR_N nearest per side; the very nearest may be a little weaker (MIN_NEAR)
+    # 2. the near_n nearest per side; the very nearest may be a little weaker (min_near)
     for side in ("S", "R"):
         mine = sorted((x for x in pool if x.role == side and x.chop < CHOP_MAX), key=dist)
         got = 0
         for x in mine:
-            if got >= NEAR_N:
+            if got >= near_n:
                 break
             if x in kept:
                 got += 1
                 continue
-            if dist(x) > NEAR_DIST:
+            if dist(x) > near_dist:
                 break
-            if got and x.score < MIN_SCORE:
+            if got and x.score < min_score:
                 continue
             # a much stronger clashing neighbour takes the slot
             rivals = [y for y in mine if y is not x and y not in kept and _clash(x, y, sep, a)
-                      and y.score >= NEAR_LOSES * x.score and y.score >= MIN_SCORE and free(y)]
+                      and y.score >= NEAR_LOSES * x.score and y.score >= min_score and free(y)]
             if (rivals and take(max(rivals, key=lambda y: y.score), "near")) or take(x, "near"):
                 got += 1
     # 3. the all-time high anywhere in view (else the 52-week high: CRWV's 138.25 when the ATH is off the chart)
@@ -1091,15 +1100,15 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
     for lv in sorted(pool, key=lambda x: -(x.score - DIST_PEN * max(0.0, dist(x) - DIST_FREE))):
         if len(kept) >= cap:
             break
-        if lv.score < MIN_SCORE or lv.chop >= CHOP_MAX or dist(lv) > STRENGTH_DIST:
+        if lv.score < min_score or lv.chop >= CHOP_MAX or dist(lv) > strength_dist:
             continue
         take(lv, "strength")
     for side in ("S", "R"):
         got = 0
-        for lv in sorted((x for x in pool if x.role == side and dist(x) > STRENGTH_DIST), key=lambda x: -_far_key(x, k)):
-            if got >= FAR_PICK or len(kept) >= cap:
+        for lv in sorted((x for x in pool if x.role == side and dist(x) > strength_dist), key=lambda x: -_far_key(x, k)):
+            if got >= far_pick or len(kept) >= cap:
                 break
-            if lv.score < MIN_SCORE or lv.chop >= CHOP_MAX:
+            if lv.score < min_score or lv.chop >= CHOP_MAX:
                 continue
             if take(lv, "far"):
                 got += 1
@@ -1108,21 +1117,21 @@ def select(cands: list, S: C.Series, env: Env, cap: Optional[int] = None) -> lis
         for lv in sorted(beyond[side], key=lambda x: -x.score):
             if take(lv, "beyond"):
                 break
-    if TRIM and len(kept) > TRIM:
+    if trim and len(kept) > trim:
         # over the trim the least drawable go, but the strongest historical level (the multi-year shelf: XLE's 47.26
-        # breakout, eight months back) keeps its place; at most SIDE_TRIM a side (fix round 12/07)
-        far = [x for x in kept if dist(x) > STRENGTH_DIST and x.score >= FAR_KEEP]
+        # breakout, eight months back) keeps its place; at most side_trim a side (fix round 12/07)
+        far = [x for x in kept if dist(x) > strength_dist and x.score >= FAR_KEEP]
         keep = [max(far, key=lambda x: x.score)] if far else []
         rest = sorted((x for x in kept if x not in keep), key=lambda x: -_draw(x, close, k))
         out = list(keep)
         for x in rest:
-            if len(out) >= TRIM:
+            if len(out) >= trim:
                 break
-            if sum(1 for u in out if u.role == x.role) < SIDE_TRIM[x.role]:
+            if sum(1 for u in out if u.role == x.role) < side_trim[x.role]:
                 out.append(x)
         kept = out
-    elif SIDE_TRIM:
-        kept = _side_trim(kept, close, k)
+    elif side_trim:
+        kept = _side_trim(kept, close, k, side_trim)
     kept.sort(key=lambda x: abs(x.price - close))
     return kept
 
@@ -1137,14 +1146,14 @@ def _far_key(x: Level, k: int) -> float:
     return x.score + (FAR_SHELF if shelf else 0.0) + (FAR_BASE if base else 0.0) - FAR_AGE * age
 
 
-def _side_trim(kept: list, close: float, k: int) -> list:
+def _side_trim(kept: list, close: float, k: int, side_trim: Optional[dict] = None) -> list:
     """Fix round 12/07 (the owner-proxy judge, D6/D7): a trader draws one or two lines a side, not three stacked
     within 25%. At most SIDE_TRIM a side, the most drawable first; the best level a side within SIDE_MIN_DIST always
     stays, so a chart far above its lows still shows the support under it (NVDA's November low)."""
     out = []
     for side in ("S", "R"):
         mine = sorted((x for x in kept if x.role == side), key=lambda x: -_draw(x, close, k))
-        out += mine[:SIDE_TRIM[side]]
+        out += mine[:(side_trim or SIDE_TRIM)[side]]
     return out
 
 
@@ -1457,6 +1466,49 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
                 m["priority"] = PRIORITIES[min(i, len(PRIORITIES) - 1)]
             uniq = [m for m in uniq if m["role"] == "support"] + res
     out["marks"] = uniq
+    if SENS_EXTRAS:
+        try:
+            out["extra"] = sens_extras(S, prev, k, uniq)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            out["extra"] = []
+    return out
+
+
+# v6.13 sensitivity (owner 12/08): the levels a member sees at levels 4-5 of the S/R control. The same candidates and the
+# same select() with the soft gates loosened; every level is still a real cluster of touches (rules 1-5 untouched).
+SENS_EXTRAS = True
+SENS_RELAX = {
+    # 4: the trims lifted (TRIM / SIDE_TRIM cut real levels to make room) and one more far level a side
+    4: {"trim": 0, "side_trim": {"R": 4, "S": 4}, "far_max": 3, "far_pick": 2},
+    # 5: everything over the near floor (MIN_NEAR instead of MIN_SCORE), farther from price, more a side
+    5: {"trim": 0, "side_trim": {"R": 7, "S": 7}, "far_max": 4, "far_pick": 3, "near_n": 5, "max_per_side": 7,
+        "min_score": MIN_NEAR, "min_near": 2.0, "max_dist": 0.55, "near_dist": 0.18, "strength_dist": 0.25},
+}
+SENS_CAP = {4: 10, 5: 14}         # the relaxed select's own cap (compose's ladder then decides what ships)
+SENS_PRIORITY = {4: 50, 5: 40}    # under every drawn level's priority (PRIORITIES ends at 55)
+SENS_DUP_ATR = 0.5                # an extra this near a drawn level is that level (compose C14d's LEVEL_DUP_ATR)
+
+
+def sens_extras(S: C.Series, prev: Optional[list], k: int, drawn: list) -> list:
+    """The level 4-5 S/R marks: what select() keeps with SENS_RELAX[4] then [5], minus anything at a drawn price.
+    Each mark carries `sens` 4 or 5 (compose re-stamps within the ladder)."""
+    close = S.c[k]
+    a = S.atr[k] or 1e-9
+    held = [float(m[x]) for m in drawn for x in ("price", "lo", "hi") if m.get(x) is not None]
+    seen = {m["id"] for m in drawn}
+    out = []
+    for lvl in (4, 5):
+        cands, env = candidates(S, k, prev)          # fresh: select() joins levels in place
+        kept = select(cands, S, env, cap=SENS_CAP[lvl], relax=SENS_RELAX[lvl])
+        for i, x in enumerate(sorted(kept, key=lambda x: abs(x.price - close))):
+            m = to_mark(x, S, k, env.start, max(30, SENS_PRIORITY[lvl] - 2 * i))
+            p = m.get("price") if m.get("price") is not None else m.get("lo")
+            if m["id"] in seen or p is None or any(abs(float(p) - q) <= SENS_DUP_ATR * a for q in held):
+                continue
+            m["sens"] = lvl
+            seen.add(m["id"])
+            held.append(float(p))
+            out.append(m)
     return out
 
 

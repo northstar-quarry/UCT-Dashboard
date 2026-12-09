@@ -1117,7 +1117,7 @@ def read(S, first: Optional[int] = None) -> dict:
         if len(shown) + len(fm) > SHOW_MAX:
             shown = shown[len(shown) + len(fm) - SHOW_MAX:]
     return {"phases": W["phases"], "events": W["events"], "shown": shown, "forming": fm, "pending": W["pending"],
-            "failed": W["failed"], "now": nw, "legs": legs(S, W, first, nw[2])}
+            "failed": W["failed"], "now": nw, "legs": legs(S, W, first, nw[2]), "deduped": deduped}
 
 
 def _to_mark(S, ev: Ev, asof: str, events: list, n_shown: int, i: int, status: Optional[str] = None) -> dict:
@@ -1156,4 +1156,33 @@ def find(S, ctx, prev=None) -> dict:
     n = len(shown) + len(r["forming"])
     out = [_to_mark(S, ev, ctx.asof, r["events"], n, i) for i, ev in enumerate(shown)]
     out += [_to_mark(S, ev, ctx.asof, r["events"], n, n - 1, status=st) for ev, st in r["forming"]]
-    return {"marks": out, "note": None, "card": None, "now": nw}
+    extra = []
+    if SENS_EXTRAS:
+        try:
+            extra = sens_extras(S, ctx, r, out)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            extra = []
+    return {"marks": out, "note": None, "card": None, "now": nw, "extra": extra}
+
+
+# v6.13 sensitivity (owner 12/08): the stages a member sees at levels 4-5 of the cycle control. Every printed stage in
+# the window (select's one-per-bar dedupe, the same walk and the same confirmation rules) that the sparse read left out
+# (the live leg and the one before it, SHOW_MAX, SEC_MAX, HIST_BARS): within SENS_RECENT_4 sessions level 4, else 5.
+SENS_EXTRAS = True
+SENS_RECENT_4 = 126           # sessions: the default frame (compose.DEFAULT_VIEW_BARS)
+SENS_PRIORITY = {4: 30, 5: 20}  # under every drawn stage's priority (those start at 40)
+
+
+def sens_extras(S, ctx, r: dict, drawn: list) -> list:
+    """The level 4-5 cycle marks: deduped printed stages not drawn, newest first."""
+    k = S.n - 1
+    have = {m["d0"] for m in drawn}
+    out = []
+    evs = sorted((e for e in r.get("deduped") or [] if S.t(e.k) not in have), key=lambda e: -e.k)
+    for i, ev in enumerate(evs):
+        lvl = 4 if k - ev.k <= SENS_RECENT_4 else 5
+        m = _to_mark(S, ev, ctx.asof, r["events"], 1, 0)
+        m["priority"] = max(1, SENS_PRIORITY[lvl] - i // 2)
+        m["sens"] = lvl
+        out.append(m)
+    return out
