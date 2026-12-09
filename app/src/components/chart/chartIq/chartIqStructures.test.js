@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { KEY } from './ChartIqPanel'
 
-const WORDS = ['Bear flag', 'Failed breakout', '3 weeks tight', 'inferred']
+const WORDS = ['Bear flag', 'Failed breakout', '3 weeks tight', 'inferred', 'Rising wedge', 'H&S top', 'Inverse H&S', 'Pennant']   // + r18 (v6.17)
 
 describe('r17 structures legend', () => {
   it('names every new word', () => {
