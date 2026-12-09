@@ -8,6 +8,8 @@ from a capped 15m slice (`_eth_src_count`), and the store serves what it holds w
   S4 controls: a delta, a daily answer: no stamp
   S5 through the contract stamp only for a full read (`asked`), and the edge's two halves carry it (strip_after / stitch)
   S6 the serve passes `asked` only for a full read
+  S7 the key never collides with the pack trailer's `whole`
+  S8 an admin wipe in one process, a stale memory marker in another, a shallow refill: no stamp (third review)
 """
 from fastapi.responses import JSONResponse
 import orjson
@@ -15,6 +17,7 @@ import orjson
 from api.routers import bars as br
 from api.services import bars_sqlite as bs
 from api.services import bars_tail_split as split
+from tests.test_intraday_split_heal_basis import store  # noqa: F401 -- fixture
 
 ROWS = [{"t": 1_765_000_000 + i * 300, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(14)]
 FIRST = ROWS[0]["t"]
@@ -27,6 +30,8 @@ def _world(monkeypatch, depth, first=FIRST, seen=None):
         return depth is not None and (bars is None or depth >= int(bars))
     monkeypatch.setattr(br._bars_fetch, "_history_complete", hc)
     monkeypatch.setattr(bs, "get_first_ts", lambda t, tf: first)
+    from api.services import histfull_marker as hfm
+    monkeypatch.setattr(hfm, "recorded_first", lambda t, tf: first)
 
 
 def test_S1_a_full_fetch_that_deep_states_the_first_row(monkeypatch):
@@ -107,3 +112,36 @@ def test_S7_the_stamp_never_collides_with_the_pack_trailers_whole(monkeypatch):
                       for f in ("ffseed.py", "ffseed_format.py", "ffseed_delta.py"))
     assert 'tr["whole"]' in trailer, "NON-VACUITY: the trailer's own key is where this rail says"
     assert "series_from" not in trailer
+
+
+def test_S8_a_wipe_elsewhere_and_a_shallow_refill_never_stamp_the_new_first_row(store, monkeypatch):
+    """(third review of #4378) An admin wipe (routers/bars.py, bars wipe) clears the memory markers of the ONE process that
+    handled it; another bars-api process keeps its own for up to 6 h, and a memory marker never reads the persisted
+    marker's "still starts at its first row" check. The store refills shallow: its new first row is NOT the series'."""
+    from api.services import histfull_marker as hfm
+    from api.services.cache import cache
+    monkeypatch.setenv("BARS_HISTFULL_PERSIST", "1")
+    T, deep = "SFWIPE", 1_765_204_200                   # Mon 2025-12-08 09:30 ET, on the 5m grid
+    key = f"histfull_{T}_5"
+    rows = lambda t0, n: [{"t": t0 + i * 300, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(n)]
+    try:
+        bs.put_bars(T, "5", rows(deep, 40))
+        hfm.record(T, "5", 1152)                              # the full fetch: the store started at `deep`
+        cache.set(key, 1152, ttl=21600)                       # process B's memory marker
+        p = {"bars": rows(deep, 40)}
+        br._stamp_series_from(p, T, "5", "rth", 1152)
+        assert p.get("series_from") == deep, "NON-VACUITY: before the wipe it is stamped"
+        bs.delete_bars(ticker=T, tf="5")                      # process A's wipe (its own memory markers only)
+        assert bs.get_first_ts(T, "5") is None
+        bs.put_bars(T, "5", rows(deep + 300 * 30, 10))        # the shallow refill
+        assert br._bars_fetch._history_complete(T, "5", 1152), "NON-VACUITY: B's stale memory marker still vouches"
+        p = {"bars": rows(deep + 300 * 30, 10)}
+        br._stamp_series_from(p, T, "5", "rth", 1152)
+        assert "series_from" not in p
+        hfm.record(T, "5", 1152)                              # a new full fetch records the new first row: stamped again
+        p = {"bars": rows(deep + 300 * 30, 10)}
+        br._stamp_series_from(p, T, "5", "rth", 1152)
+        assert p.get("series_from") == deep + 300 * 30
+    finally:
+        cache.delete_prefix(f"histfull_{T}_")
+        bs.delete_bars(ticker=T, tf="5")
