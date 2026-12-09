@@ -67,7 +67,8 @@ series is complete all the same when the provider SAYS the day was quiet, which 
     (so it is this symbol's answer and the provider knows the range: an answer with no bar at all proves nothing,
     as before, and neither does a request for the as-of day alone);
   * the answer holds no bar of the as-of day;
-  * every provider timeframe was answered in this pass or was already proven (a failed read is not a record); and
+  * every provider timeframe was answered in this pass or was already proven (a failed read is not a record; nor is
+    an empty list, unless it is the provider's clean and complete "nothing", `CleanEmpty`: see `answered`); and
   * NO RECORD shows a trade on the as-of day: not the stored 1m (the 1m pass's own read), not the stored 5m / 15m /
     30m / 60m, not the other timeframe's answer.
 Such a series is written and proven like any other (`quiet` counts them); the pack then holds a symbol whose
@@ -958,12 +959,27 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             if t is not None:
                 records.append((f"the {tf}m answer", t))
         checked_base: Optional[float] = None
+
+        def answered(tf: str) -> bool:
+            """Is provider timeframe `tf` a record the quiet / thin rules may read: proven earlier, or answered in this
+            pass with rows, or with the provider's clean and complete "nothing" (`CleanEmpty`: one page, status OK, a
+            count of zero), which says no bar of `tf` lies anywhere in the range asked, the as-of day included.
+            (review of #3950) A failed read, and an empty list WITHOUT that statement, are no record.
+            WHY (2026-12-09): on the 2026-12-08 pass 231 symbols' 5m and 70 symbols' 15m were answered with rows and no
+            bar of the as-of day, and were turned down before any other clause because the OTHER timeframe's answer
+            was empty (`other-timeframe-unanswered`); every one of that night's 398 empty answers with nothing stored
+            was the clean statement (`absent` 398). The timeframe being proven still needs its own rows holding the
+            seam day (`quiet` below), and every other record still counts."""
+            if state.get(tf) == "current":
+                return True
+            rows = answers[tf][0] if tf in answers else None
+            return bool(rows) or isinstance(rows, CleanEmpty)
+
         # a QUIET session (module doc): nothing anywhere shows a trade on the as-of day, and every provider
-        # timeframe has an answer of this pass or an earlier proof behind it
-        # (review of #3950) an EMPTY answer is not an answer, and the stored DAILY is a record too: a daily bar of the
-        # as-of day is a trade that day, whatever the intraday answers say
-        no_trade = not records and all((tf in answers and answers[tf][0]) or state.get(tf) == "current"
-                                       for tf in base_tfs)
+        # timeframe has an answer of this pass or an earlier proof behind it (`answered`)
+        # (review of #3950) the stored DAILY is a record too: a daily bar of the as-of day is a trade that day,
+        # whatever the intraday answers say
+        no_trade = not records and all(answered(tf) for tf in base_tfs)
         if no_trade:
             try:
                 d_ymd = daily_ymd(sym)
@@ -974,8 +990,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         # A THIN DAY (module doc): records of the as-of day there are, and none of them carries a share of volume
         # beyond the daily's odd lots. Read only for a symbol the quiet rule has just turned down.
         thin = False
-        if (not no_trade and answers
-                and all((tf in answers and answers[tf][0]) or state.get(tf) == "current" for tf in base_tfs)):
+        if not no_trade and answers and all(answered(tf) for tf in base_tfs):
             try:
                 thin = bool(is_thin(sym)
                             and not any(day_volume_of(a[0], asof) >= 1.0 for a in answers.values())
@@ -990,7 +1005,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 return "no-rows" if tail is not None else "no-rows-nothing-stored"
             if no_trade or thin:
                 return "no-bar-of-the-stored-tails-day"     # the rules held; the answer does not hold the seam day
-            if not all((t in answers and answers[t][0]) or state.get(t) == "current" for t in base_tfs):
+            if not all(answered(t) for t in base_tfs):
                 return "other-timeframe-unanswered"
             try:
                 if not is_thin(sym):
