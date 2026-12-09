@@ -576,7 +576,9 @@ def test_composer_carries_the_area_and_the_payload_validates():
     assert not [e for e in p["debug"].get("errors", []) if e.startswith("cycle")]
     S = C.build(C.clean(b))
     mine = _find(S)["marks"]
-    assert {m["id"] for m in p["areas"]["cycle"]} <= {m["id"] for m in mine}
+    # the default level is the area's own read (v6.13: the sens 4-5 extras come from its "extra" list)
+    assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] <= 3} <= {m["id"] for m in mine}
+    assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] > 3} <= {m["id"] for m in _find(S).get("extra") or []}
     assert p["cycle_now"]["phase"] == _find(S)["now"]["phase"]
     short = compose.analyze("TEST", bars=b[:59])
     assert short["areas"]["cycle"] == [] and short["validated"] is True

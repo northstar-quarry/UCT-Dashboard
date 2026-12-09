@@ -82,7 +82,7 @@ import {
 import { severInfoValuesTo, stampLegacyInfoValueLines } from './infoValues'
 import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSize,
          CANDLE_COLOR_KEYS, LINE_WIDTH_CHOICES, LINE_STYLE_CHOICES,
-         DEFAULT_LINE_WIDTH_CHOICE, DEFAULT_LINE_STYLE_CHOICE } from './presentation'
+         DEFAULT_LINE_WIDTH_CHOICE, DEFAULT_LINE_STYLE_CHOICE, plotLineStyleEditable } from './presentation'
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
@@ -1435,6 +1435,53 @@ export function setInstancePlotStyle(cs, instanceId, style, registry, plotKey) {
     })()
   })
   return withInstances(cs, next, registry)
+}
+
+/**
+ * Set ONE output's own line style (solid / dashed / dotted), or clear it with
+ * `null` / `''` ("As drawn": the output draws the style its author declared).
+ *
+ * ⭐ visual step 7 — the per-output "Line style" of the settings panel. Stored at
+ * `presentation.plots[plotKey].lineStyle`, beside that output's `style` and
+ * `dotSize`, and drawn by `presentation.lineLookPatch`. Clearing deletes the key
+ * (and an emptied entry / `plots` / `presentation`), so a chart that set it and
+ * cleared it is byte-identical to one that never touched it. A no-op is identity.
+ * ⛔ Refused for an output whose line style something else owns
+ * (`plotLineStyleEditable`), and for an unknown output.
+ */
+export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, registry) {
+  if (!cs || typeof cs !== 'object') return cs
+  if (typeof plotKey !== 'string' || !plotKey) return cs
+  const clear = lineStyle === null || lineStyle === '' || lineStyle === undefined
+  if (!clear && !LINE_STYLE_CHOICES.includes(lineStyle)) return cs
+  const inst = findInstance(cs, instanceId)
+  if (!inst) return cs
+  const def = resolveRegistry(registry)(inst.defId)
+  const plot = def && Array.isArray(def.plots) ? def.plots.find((p) => p && p.key === plotKey) : null
+  if (!plot || !plotLineStyleEditable(def, plot)) return cs
+  let changed = false
+  const next = cs.indicatorInstances.map((i) => {
+    if (!i || i.instanceId !== instanceId) return i
+    const presentation = { ...(i.presentation || {}) }
+    const plots = { ...(presentation.plots || {}) }
+    const entry = { ...(plots[plotKey] || {}) }
+    if (clear) {
+      if (!Object.prototype.hasOwnProperty.call(entry, 'lineStyle')) return i
+      delete entry.lineStyle
+    } else {
+      if (entry.lineStyle === lineStyle) return i
+      entry.lineStyle = lineStyle
+    }
+    changed = true
+    if (Object.keys(entry).length) plots[plotKey] = entry
+    else delete plots[plotKey]
+    if (Object.keys(plots).length) presentation.plots = plots
+    else delete presentation.plots
+    if (Object.keys(presentation).length) return { ...i, presentation }
+    const { presentation: _drop, ...rest } = i
+    return rest
+  })
+  return changed ? withInstances(cs, next, registry) : cs
 }
 
 /**

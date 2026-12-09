@@ -213,10 +213,14 @@ describe('C43 — a getter in arithmetic is a BAR coordinate, and nothing wider'
     expect(sets[1].props.x.args[0].op).toBe('/')
   })
 
-  it('⛔ a PRICE read off a getter in arithmetic stays refused, by name', () => {
+  // ⭐ (2026-12-09, census update:props shape B) a PRICE is a float: no int rounding question, so getter arithmetic
+  // in a price slot is read (the census's getter-fed price setters). A price the grammar has no op for stays refused.
+  it('⭐ a PRICE read off a getter in arithmetic is read; one with no op in the grammar stays refused, by name', () => {
     const t = tr([...HEAD, 'if bar_index > 5', '    l.set_y2(l.get_y1() + 1)'])
-    expect(ops(t).some((o) => o.k === 'update' && o.props && o.props.y2 && !o.propWithhold)).toBe(false)
-    expect(t.objectDiagnostics.dropReasons['update:props']).toBe(1)
+    expect(ops(t).some((o) => o.k === 'update' && o.props && o.props.y2 && !o.propWithhold)).toBe(true)
+    expect(t.objectDiagnostics.dropReasons['update:props'] || 0).toBe(0)
+    const u = tr([...HEAD, 'if bar_index > 5', '    l.set_y2(math.log(l.get_y1()))'])
+    expect(u.objectDiagnostics.dropReasons['update:props']).toBe(1)
   })
 
   it('⛔ `*` over a getter, and a getter\'s own arithmetic inside a loop body, stay refused', () => {
@@ -226,7 +230,7 @@ describe('C43 — a getter in arithmetic is a BAR coordinate, and nothing wider'
     expect(JSON.stringify(ops(u))).not.toContain('"trunc"')
   })
 
-  it('⛔ the validator: state arithmetic is legal in a bar coordinate only, and never in a loop body', () => {
+  it('⛔ the validator: state arithmetic is legal in a bar or price coordinate, and never in a loop body', () => {
     const GET = { v: 'get', target: { r: 'reg', id: 'r0' }, prop: 'x1' }
     const arith = { v: 'op', op: 'trunc', args: [{ v: 'op', op: '+', args: [GET, { v: 'const', value: 1 }] }] }
     const P = (opList) => ({
@@ -236,7 +240,7 @@ describe('C43 — a getter in arithmetic is a BAR coordinate, and nothing wider'
       props: { x1: { v: 'bar' }, y1: { v: 'const', value: 1 }, x2: { v: 'bar' }, y2: { v: 'const', value: 1 } } }
     const upd = (props) => ({ k: 'update', target: { r: 'reg', id: 'r0' }, when: null, props })
     expect(() => assertObjectProgram(P([create, upd({ x2: arith })]))).not.toThrow()
-    expect(() => assertObjectProgram(P([create, upd({ y2: arith })]))).toThrow(/legal only in a guard/)
+    expect(() => assertObjectProgram(P([create, upd({ y2: arith })]))).not.toThrow()
     const loop = { k: 'loop', id: 'i', from: { v: 'const', value: 0 }, to: { v: 'const', value: 1 }, body: [upd({ x2: arith })] }
     expect(() => assertObjectProgram(P([create, loop]))).toThrow()
     // an unknown one-argument operator is still refused

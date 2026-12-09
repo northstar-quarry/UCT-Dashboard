@@ -1480,8 +1480,69 @@ def find(S, ctx, prev=None) -> dict:
             marks.append(_flag_mark(V, x, rails[1], pr))
         else:
             marks.append(_channel_mark(V, x, pr) if kind == "channel" else _line_mark(V, x, pr))
-    return {"marks": geometry_filter(marks, [b["t"] for b in S.bars], S.h, S.l, S.c, V.A),
-            "note": None, "card": None, "now": None}
+    kept = geometry_filter(marks, [b["t"] for b in S.bars], S.h, S.l, S.c, V.A)
+    out = {"marks": kept, "note": None, "card": None, "now": None}
+    if SENS_EXTRAS:
+        try:
+            out["extra"] = sens_extras(S, ctx, kept)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            out["extra"] = []
+    return out
+
+
+# v6.13 sensitivity (owner 12/08): the lines a member sees at levels 4-5 of the trend control. The candidate pool (every
+# swing-pair line no close cuts between its anchors, pool_pick: the lab's pool the hand rules draw 1-2 lines from)
+# through the SAME line_geometry proof every drawn line passes; a line the hand rules already draw is dropped by
+# compose (C14a, same side and price at the right edge). 3+ touches: level 4; a 2-touch line proved by its span: 5.
+SENS_EXTRAS = True
+SENS_POOL_CAP = 12             # pool lines considered (pool_pick's own order: the named categories first)
+SENS_TOUCHES_4 = 3             # touches for a level-4 line
+SENS_PRIORITY = {4: 40, 5: 30}  # under every drawn line's priority (PRIORITY ends at 48)
+SENS_DUP_ATR = 1.0             # an extra this near a drawn line today (same side) is that line (compose DUP_LINE_ATR)
+
+
+def sens_extras(S, ctx, drawn: list) -> list:
+    """The level 4-5 trend lines: pool_pick() lines that pass line_geometry, not at a drawn line's price today."""
+    k = S.n - 1
+    A = S.atr[k] or 1e-9
+    dates = [b["t"] for b in S.bars]
+    ref = S.t(k)
+    near_drawn = []
+    for m in drawn:
+        d = m.get("detail") or {}
+        for key in ("now", "upper_now", "lower_now"):
+            if isinstance(d.get(key), (int, float)):
+                near_drawn.append(float(d[key]))
+    out, seen = [], set()
+    for x in pool_pick(S, k, SENS_POOL_CAP):
+        side = x["side"]
+        flat = abs(x["slope"]) < POOL_FLAT * A
+        if flat:
+            label = "Support line" if side == "support" else "Resistance line"
+        elif side == "support":
+            label = "Uptrend line" if x["slope"] > 0 else "Support line"
+        else:
+            label = "Downtrend line" if x["slope"] < 0 else "Resistance line"
+        if any(abs(x["now"] - q) <= SENS_DUP_ATR * A for q in near_drawn):
+            continue
+        a_d, b_d = S.t(x["a"]), S.t(x["b"])
+        word = "lows" if side == "support" else "highs"
+        lvl = 4 if x["touch"] >= SENS_TOUCHES_4 else 5
+        text = "Line through the %s and %s %s: %d touches. Now near %s; a close %s it breaks it." % (
+            C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], C.px(x["now"]), "under" if side == "support" else "over")
+        m = K.mark(AREA, "line", side, label, anchors=(a_d, b_d, side), priority=SENS_PRIORITY[lvl], status="active",
+                   hover_title=label, hover_text=text, pts=[(a_d, x["pa"]), (b_d, x["pb"])], d1=None, dash=False,
+                   ext_to=None,
+                   detail={"scale": "linear", "side": side, "trend": ("up" if x["slope"] > 0 else "down"),
+                           "tier": "pool", "touches": x["touch"], "now": C.rp(x["now"]),
+                           "slope": round(x["slope"], 6), "broken": None, "extend_bars": EXTEND_BARS})
+        if m["id"] in seen or not line_geometry(m, dates, S.h, S.l, S.c, A)["ok"]:
+            continue
+        m["sens"] = lvl
+        seen.add(m["id"])
+        near_drawn.append(float(x["now"]))
+        out.append(m)
+    return out
 
 
 # ------------------------------------------------------------------------------------------- v11 line geometry

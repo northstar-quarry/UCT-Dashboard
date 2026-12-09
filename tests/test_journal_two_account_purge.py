@@ -163,8 +163,12 @@ def _insert_minimal_row(conn, table: str, user_id: str, tag: str) -> None:
         else:
             values[name] = f"{table}_{name}_{tag}"
     col_names = list(values.keys())
+    # `j2_data_version` is the one table a member's row can ALREADY be in by the time the
+    # filler reaches it: the triggers in journal_two/data_version.py write it when a trade,
+    # position, strategy, day note, account or excursion row is seeded above.
+    verb = "INSERT OR REPLACE" if table == "j2_data_version" else "INSERT"
     sql = (
-        f'INSERT INTO "{table}" ({",".join(col_names)}) '
+        f'{verb} INTO "{table}" ({",".join(col_names)}) '
         f'VALUES ({",".join("?" for _ in col_names)})'
     )
     conn.execute(sql, tuple(values[c] for c in col_names))

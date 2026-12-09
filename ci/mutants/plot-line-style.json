@@ -1,0 +1,31 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Per-output Line style in the indicator settings panel (visual step 7, 2026-12-08). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "PLS-1", "mutant": "the resolver stops drawing one output's own line style",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "    if (own) put('lineStyle', own)\n",
+     "to": "    if (false) put('lineStyle', own)\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/plotLineStyle.test.js", "expectRed": "failed"},
+    {"id": "PLS-2", "mutant": "the instance-level line style outranks the per-output one",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "    if (LINE_STYLE_CHOICES.includes(pres.lineStyle)) put('lineStyle', pres.lineStyle)\n    // ⭐ visual step 7",
+     "to": "    // ⭐ visual step 7",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/plotLineStyle.test.js", "expectRed": "failed"},
+    {"id": "PLS-3", "mutant": "a stroke a setting owns is offered a second control",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (plot.$refs && plot.$refs.lineStyle) return false\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/plotLineStyle.test.js", "expectRed": "failed"},
+    {"id": "PLS-4", "mutant": "\"As drawn\" stops clearing the stored style",
+     "file": "app/src/components/chart/engine/instanceControls.js",
+     "from": "      delete entry.lineStyle\n    } else {\n      if (entry.lineStyle === lineStyle) return i",
+     "to": "    } else {\n      if (entry.lineStyle === lineStyle) return i",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/plotLineStyle.test.js", "expectRed": "failed"},
+    {"id": "PLS-5", "mutant": "the settings panel writes every output, not the one picked",
+     "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+     "from": "setInstancePlotLineStyle(settings, row.instanceId, plot.key, e.target.value || null, registry)",
+     "to": "setInstancePlotLineStyle(settings, row.instanceId, restyleable[0].key, e.target.value || null, registry)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/plotLineStyleInspector.test.jsx", "expectRed": "failed"}
+  ]
+}

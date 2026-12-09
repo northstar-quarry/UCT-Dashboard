@@ -656,6 +656,7 @@ def test_the_all_view_draws_key_gaps_only_and_the_gaps_view_the_full_deepvue_set
     assert sorted(m["id"] for m, _, _ in compose.select_view(p, ("gap",))) == every
     for m in p["areas"]["gap"]:                               # an older payload without the field keeps them all
         m["detail"].pop("key")
+        m.pop("sens")                                         # (and, before v6.13, without sens)
     assert sorted(m["id"] for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS) if m["area"] == "gap") == every
 
 
