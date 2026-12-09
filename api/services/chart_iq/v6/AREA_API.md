@@ -389,3 +389,6 @@ every other detected shape away at every level.
   dr_buyback, stalling (level 4+). `OFF` / `CONCEPTS_ON` are the engine switches; the client's `layers.off` (saved with
   the levels under `uct.chartIq.sens`) hides a kind per member, one tick box per kind the chart has.
 - Every hover passes the contract's banned words (a launch pad that said "ATR" was dropped whole before v6.22).
+- Round 2: slingshot_setup (live state, trigger = the 4-EMA of the highs), delayed_er (confirmed report dates only),
+  rubber_band, capitulation, rs_new_high (the RS line from the held SPY closes). `MIN_LEVEL` demotes a concept that fires
+  on too many charts: higher_low shows at level 4+ (lab control: recall 42% vs 35% on uncalled dates).

@@ -164,3 +164,15 @@ def test_each_detector_is_quiet_on_too_short_a_history(fn):
     S = _S(_bars([100 + i * 0.1 for i in range(30)]))
     f = getattr(CX, fn)
     assert not (f(S, S.n - 1) if fn != "stage1" else f(S, S.n - 1))
+
+
+def test_higher_low_never_shows_at_the_default_level():
+    """A chart one day after a higher low: without the demotion it is a level-3 mark (so this is not vacuous)."""
+    S = _S(_bars(_path((200, 200), (184, 8), (206, 12), (193, 6), (199, 2), start=80), wiggle=0))
+    ctx = _ctx(S)
+    res = CX.find(S, ctx, None)
+    hl = [m for m in _all(res) if m["detail"]["kind"] == "higher_low"]
+    assert [m["label"] for m in hl] == ["Higher low d1"]
+    assert all(m["sens"] >= 4 for m in res["extra"] if m["detail"]["kind"] == "higher_low")
+    assert not any(m["detail"]["kind"] == "higher_low" for m in res["marks"])
+    assert CX.MIN_LEVEL["higher_low"] == 4

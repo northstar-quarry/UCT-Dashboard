@@ -59,6 +59,9 @@ PT_LOW_DAYS, PT_CROSS_DAYS = 10, 5
 SO3_PCT, SO3_WITHIN, SO3_LOOK = 0.07, 15, 40
 SO3_UNDER, SO3_BOX = 0.05, 0.35       # a shallow undercut of a base's low (the range within 35%)
 DR_BACK = 3
+# concept_null.py 12/09 (half A): Higher low d1/d2 recall 42% vs 35% on uncalled dates (lift 1.2): it fires on most
+# uptrend charts, so it never shows at the default level (demoted, never deleted)
+MIN_LEVEL = {"higher_low": 4}
 SL_UNDER, SL_NEAR = 3, 0.90       # slingshot setup: 3+ closes under the 4-EMA of the highs, the close within 10% of it
 DER_MIN, DER_MAX = 2, 10          # delayed ER: 2-10 sessions after the reaction session
 RB_ATR, RB_50 = 3.5, 0.20         # rubber band: 3.5+ ATR under the 21 EMA and 20%+ under the 50-day
@@ -341,7 +344,10 @@ def find(S, ctx, prev=None) -> dict:
     def add(kind, j, label, role, text):
         if kind in OFF:
             return
-        out.setdefault(kind, []).append(_marker(S, ctx, j, label, role, text, _level(k, j), kind))
+        lvl = _level(k, j)
+        if kind in MIN_LEVEL:
+            lvl = max(lvl, MIN_LEVEL[kind])
+        out.setdefault(kind, []).append(_marker(S, ctx, j, label, role, text, lvl, kind))
 
     try:
         from . import gap as G
