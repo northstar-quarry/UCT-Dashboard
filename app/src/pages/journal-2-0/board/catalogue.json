@@ -3880,6 +3880,131 @@
      "rolling": 20
     }
    }
+  },
+  {
+   "id": "next-100",
+   "name": "The next 100 trades",
+   "group": "Risk",
+   "blurb": "Your own trades replayed at random: the chance of a losing 100, and the drawdown to be ready for.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     },
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "drawdown-ahead",
+   "name": "Drawdown to expect",
+   "group": "Risk",
+   "blurb": "The drop a typical 100 trades holds, and the one a bad stretch holds, replaying your own trades.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "next-100-setup",
+   "name": "The next 100 trades by setup",
+   "group": "Risk",
+   "blurb": "Which setups could carry a long losing stretch: each one replayed on its own trades.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     },
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "loss-chance-side",
+   "name": "Chance of a losing 100 by side",
+   "group": "Risk",
+   "blurb": "Longs against shorts: how often 100 trades of each end in a loss.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "side"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "ownRange": true
   }
  ]
 }

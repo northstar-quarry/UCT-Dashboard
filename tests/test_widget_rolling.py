@@ -55,10 +55,8 @@ def test_each_point_is_the_last_ten_trades_up_to_its_day(conn):
     _seed(conn)
     _, res = scan_and_evaluate(conn, _rolling())
     by = {g.key[:10]: g for g in res.groups}
-    # nine days pass before ten trades exist: those days have no point, never a number on fewer
-    for d in range(1, 10):
-        g = by[f"2026-10-{d:02d}"]
-        assert [c.value for c in g.values.cells] == [None, None] and g.values.n == 0
+    # nine days pass before ten trades exist: the line starts on day 10, never a number on fewer
+    assert sorted(by) == ["2026-10-10", "2026-10-11", "2026-10-12"]
     # day 10 ends on trade 11: trades 2..11 = six wins, four losses
     assert [c.value for c in by["2026-10-10"].values.cells] == [pytest.approx(0.6), pytest.approx(80.0)]
     # day 11: trades 3..12 = five wins, five losses
@@ -68,6 +66,16 @@ def test_each_point_is_the_last_ten_trades_up_to_its_day(conn):
     assert by["2026-10-12"].values.n == 10
     # the total under the line is still every trade the widget read
     assert res.count == 13 and res.total.cells[1].value == pytest.approx(120.0)
+
+
+def test_too_few_trades_is_said_in_a_sentence_never_drawn_as_an_empty_chart(conn):
+    for i in range(4):
+        add_trade(conn, UID, day=f"2026-10-0{i + 1}", pnl=10, commit=False)
+    conn.commit()
+    _, res = scan_and_evaluate(conn, _rolling())
+    assert res.groups == [] and res.empty == "This line needs 10 trades to start. There are 4 here so far."
+    _, none = scan_and_evaluate(conn, _rolling(range={"from": "2020-01-01", "to": "2020-01-31"}))
+    assert none.empty is None                # no trades at all: the card's own empty state
 
 
 def test_the_window_follows_the_widgets_own_filter(conn):
@@ -103,8 +111,8 @@ def test_a_point_opens_the_trades_it_measured(conn):
     out = wdrill.drill(UID, _rolling(), {}, {"label": label}, now=NOW)
     assert sorted(r["symbol"] for r in out["rows"]) == [f"T{i:02d}" for i in range(3, 13)]
     assert out["count"] == 10 and out["rows"][0]["symbol"] == "T12"       # newest first
-    early = next(g.label for g in res.groups if g.key[:10] == "2026-10-05")
-    assert wdrill.drill(UID, _rolling(), {}, {"label": early}, now=NOW)["rows"] == []
+    # a day before the line starts is not a point: asking for it opens nothing
+    assert wdrill.drill(UID, _rolling(), {}, {"label": "2026-10-05"}, now=NOW)["rows"] == []
     # the whole widget still opens every trade
     assert wdrill.drill(UID, _rolling(), {}, {}, now=NOW)["count"] == 13
 
@@ -112,9 +120,15 @@ def test_a_point_opens_the_trades_it_measured(conn):
 def test_the_card_says_what_a_point_covers(conn):
     _seed(conn)
     out = wrun.run_plan(UID, _rolling(), {}, lane="run", now=NOW)
-    assert "Each point covers your last 10 trades up to that day." in out["footnotes"]
+    assert "Each point covers your last 10 trades up to that day. The line starts once you have 10." \
+        in out["footnotes"]
+    assert [r["label"] for r in out["series"]] == ["2026-10-10", "2026-10-11", "2026-10-12"]
+    assert out["title"] == "Win rate and Net P&L over the last 10 trades, all time"
+    assert "over the last 10 trades at each day" in out["summary"] and "split by" not in out["summary"]
     plain = raw_plan(measures=("win_rate",), split={"by": "day"}, view={"type": "line"})
-    assert not any("Each point" in f for f in wrun.run_plan(UID, plain, {}, lane="run", now=NOW)["footnotes"])
+    was = wrun.run_plan(UID, plain, {}, lane="run", now=NOW)
+    assert not any("Each point" in f for f in was["footnotes"])
+    assert was["title"] == "Win rate by day, all time" and "split by day" in was["summary"]
 
 
 @pytest.mark.parametrize("change, sentence", [

@@ -22,6 +22,7 @@ Pure: no I/O, no clock.
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import dataclass
 from typing import Callable, Iterable, Literal, NamedTuple
 
@@ -241,6 +242,54 @@ def _expectancy_end(sign):
         sd = math.sqrt(sum((x - mean) ** 2 for x in nets) / (n - 1))
         return _mv(mean + sign * Z95 * sd / math.sqrt(n), n)
     return fn
+
+
+#: The "what could the next stretch look like" measures replay your own closed trades: SIM_RUNS
+#: runs of SIM_TRADES trades, each trade drawn at random (with replacement) from the ones read.
+#: Under SIM_MIN trades there is too little to draw from and the measure is blank.
+SIM_TRADES = 100
+SIM_RUNS = 400
+SIM_MIN = 20
+
+
+def _sim_runs(nets):
+    """(total, deepest drop from a running high) of each replayed run. The draw is seeded from the
+    trades themselves, so the same trades always give the same answer."""
+    nets = sorted(nets)                 # the answer never depends on the order they were read in
+    rng = random.Random(f"{len(nets)}|{sum(nets):.2f}")
+    out = []
+    for _ in range(SIM_RUNS):
+        total = peak = drop = 0.0
+        for x in rng.choices(nets, k=SIM_TRADES):
+            total += x
+            if total > peak:
+                peak = total
+            elif peak - total > drop:
+                drop = peak - total
+        out.append((total, drop))
+    return out
+
+
+def _sim(pick):
+    def fn(rows):
+        n = len(rows)
+        if n < SIM_MIN or _poisoned(rows, ("net",)):
+            return _mv(None, n)
+        return _mv(pick(_sim_runs([_f(r.get("net")) for r in rows])), n)
+    return fn
+
+
+def _sim_loss_chance(runs):
+    return sum(1 for total, _d in runs if total < 0) / len(runs)
+
+
+def _sim_drop_at(q):
+    """The drop that `q` of the runs stayed within (0.5: the typical run; 0.95: a bad one), as a
+    negative amount, the way Max drawdown is written."""
+    def pick(runs):
+        drops = sorted(d for _t, d in runs)
+        return -drops[min(len(drops) - 1, int(q * len(drops)))] or 0.0
+    return pick
 
 
 def _days_traded(rows):
@@ -625,6 +674,15 @@ MEASURES: dict[str, Measure] = {m.key: m for m in [
     _m("expectancy_high", "Expectancy, high end", "results",
        "The high end of the range your true average per trade likely sits in (95 in 100).",
        "trades", "average", _expectancy_end(1)),
+    _m("sim_loss_chance", "Chance of a losing 100 trades", "risk",
+       "Replaying your own trades at random: how often the next 100 trades end in a loss.",
+       "trades", "rate", _sim(_sim_loss_chance)),
+    _m("sim_drawdown", "Drawdown to expect", "risk",
+       "Replaying your own trades at random: the drop from a high that a typical 100 trades holds.",
+       "trades", "extreme", _sim(_sim_drop_at(0.5))),
+    _m("sim_drawdown_bad", "Drawdown in a bad stretch", "risk",
+       "Replaying your own trades at random: the drop that only 1 run in 20 goes beyond in 100 trades.",
+       "trades", "extreme", _sim(_sim_drop_at(0.95))),
     _m("day_spread", "Day-to-day swing", "risk",
        "How much the net P&L of your trading days varies (standard deviation).",
        "days", "extreme", _day_spread),

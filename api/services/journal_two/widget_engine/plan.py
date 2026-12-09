@@ -1242,7 +1242,10 @@ def summary(plan: dict, catalog: Catalog, count: int | None, unit: str, names: A
     `_measure_label`."""
     parts = []
     split = plan.get("split")
-    if split:
+    roll = (plan.get("display") or {}).get(ROLLING_KEY)
+    if split and roll:
+        parts.append(f"over the last {roll} trades at each day")
+    elif split:
         s = f"split by {_field_label(plan, catalog, split['by'])}"
         if split.get("then"):
             s += f" then {_field_label(plan, catalog, split['then'])}"
@@ -1282,7 +1285,10 @@ def default_name(plan: dict, catalog: Catalog, names: Any = None, cut: bool = Tr
     it whole (a public copy numbers property names first and cuts after, W10-R74)."""
     name = _measure_labels(plan, catalog, names)
     split = plan.get("split")
-    if split:
+    roll = (plan.get("display") or {}).get(ROLLING_KEY)
+    if split and roll:
+        name += f" over the last {roll} trades"
+    elif split:
         by = [_field_label(plan, catalog, split["by"])]
         if split.get("then"):
             by.append(_field_label(plan, catalog, split["then"]))

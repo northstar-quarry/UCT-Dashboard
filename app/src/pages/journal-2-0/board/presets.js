@@ -113,6 +113,7 @@ export const PRESETS = Object.freeze([
       W('streaks', 0, 10, 6, 4), W('result-split', 6, 10, 6, 4),
       W('my-rules', 0, 14, 6, 6), W('checklist-today', 6, 14, 6, 6),
       W('equity-curve', 0, 20, 12, 6),
+      W('next-100', 0, 26, 6, 3), W('drawdown-ahead', 6, 26, 6, 3),
     ] },
   { id: 'essentials', name: 'New trader essentials', blurb: 'Four numbers, your rules and what your mistakes cost.',
     widgets: [
@@ -136,7 +137,8 @@ export const PRESETS = Object.freeze([
       W('drawdown-months', 0, 4, 6, 6), W('r-distribution', 6, 4, 6, 6),
       W('size-expectancy', 0, 10, 6, 6), W('size-win-rate', 6, 10, 6, 6),
       W('regime-net', 0, 16, 6, 6), W('stop-use', 6, 16, 6, 6),
-      W('open-book', 0, 22, 12, 10),
+      W('next-100', 0, 22, 6, 3), W('drawdown-ahead', 6, 22, 6, 3),
+      W('open-book', 0, 25, 12, 10),
     ] },
   { id: 'discipline', name: 'Discipline coach', blurb: 'Rules, feelings and what your habits do to your results.',
     widgets: [
@@ -160,6 +162,8 @@ export const PRESETS = Object.freeze([
       W('monthly-expectancy', 0, 3, 6, 7), W('monthly-win-rate', 6, 3, 6, 7),
       W('setup-expectancy', 0, 10, 6, 6), W('regime-expectancy', 6, 10, 6, 6),
       W('hour-expectancy', 0, 16, 6, 7), W('r-curve', 6, 16, 6, 7),
+      W('rolling-expectancy', 0, 23, 6, 6), W('rolling-win-rate', 6, 23, 6, 6),
+      W('expectancy-range', 0, 29, 6, 3), W('next-100', 6, 29, 6, 3),
     ] },
   { id: 'numbers', name: 'Just the numbers', blurb: 'A quiet board: headline stats and the curve.',
     widgets: [

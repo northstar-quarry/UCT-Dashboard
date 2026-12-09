@@ -80,7 +80,7 @@ S_CAPPED_NOTICE_NOW = "Based on your newest {n:,} {unit}."
 S_CAPPED_RANGE = "From {day}, newest {n:,} {unit}"
 S_CAPPED_RANGE_NO_DAY = "Newest {n:,} {unit}"
 S_WITHIN_NEWEST = "{label}: within your newest {n:,} {unit}."
-S_ROLLING = "Each point covers your last {n} trades up to that day."
+S_ROLLING = "Each point covers your last {n} trades up to that day. The line starts once you have {n}."
 S_YOU_HAVE = "{label} (you have {n:,})"
 
 #: Measures whose value depends on the ORDER of the rows read, so a capped scan changes their meaning.
@@ -116,6 +116,7 @@ MEASURE_FMT: dict[str, str] = {
     "avg_exit_efficiency": "pct", "breakeven_win_rate": "pct", "kelly": "pct", "top_win_share": "pct",
     "avg_adherence": "number", "avg_return_pct": "number", "sqn": "ratio", "recovery_factor": "ratio",
     "expectancy_low": "money", "expectancy_high": "money",
+    "sim_loss_chance": "pct", "sim_drawdown": "money", "sim_drawdown_bad": "money",
     "day_spread": "money", "day_sharpe": "ratio", "day_sortino": "ratio", "risk_variation": "pct",
     # wave 9: routines (a rate is a fraction) and trackers (the tracker's own number)
     "routine_consistency": "pct", "routine_completion_pct": "pct",
