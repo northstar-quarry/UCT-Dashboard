@@ -49,7 +49,7 @@ import { registerCapability, registerTargetKind, registerContextProvider, regist
 import { encodeSpec } from '../../pages/screener/shell/specUrl'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 import { matchName } from '../nl/match'
-import { serverServesScan, serverDataKinds, activeConversationId } from '../agentClient'
+import { serverServesScan, serverDataKinds, activeConversationId, serverProprietaryMention } from '../agentClient'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
 import { WIDGET_REGISTRY } from '../../widgets/registry'
@@ -1417,6 +1417,10 @@ export function registerScreenerCapabilities() {
         // ⛔ SC-1 §2d (owner F-16 ruling): "strongest" in UCT's vocabulary IS the RS Rank ranking, a proprietary
         // rating. The phrase stays claimed so it never reaches the planner, and answer() refuses it with the §2d
         // sentence: 0 model calls, no screen, nothing substituted (never a return sort in its place).
+        // (PROPRIETARY MENTION, owner 12-09, flag on: a word that does not NAME a proprietary field — "strongest" — never becomes
+        // a refused proprietary sort; with no public mapping fixed here, the request is the planner's, and an actual use of a
+        // hidden field in its plan is still refused at the field level. "RS leaders" / "highest RS rank" name it: claimed as before)
+        if (serverProprietaryMention() && !hiddenPhraseIn(lower)) return null
         return { filters: [], sort_field: 'rs_rank', sort_dir: 'desc', mode: 'new', show: null, as: null, within: null }
       }
       // ⛔ the same refusal for an explicit request to RANK by RS ("rank them by RS", "sort by relative strength").
@@ -1436,7 +1440,8 @@ export function registerScreenerCapabilities() {
       // saved screen by its own name; the planner / its fast path keep it)
       const hp = hiddenPhraseIn(lower)
       const flowHere = !!hp && namesFlowWidgetHere(lower, hp.phrase, hp.key, host)
-      if (hp && hiddenScreenRequest(lower) && !namesSavedScreen(lower) && !(flowHere && asksAFlowChip(typed))) {
+      // (PROPRIETARY MENTION, owner 12-09, flag on: a mention is not claimed — the planner plans; an actual use is refused by buildSpec)
+      if (hp && hiddenScreenRequest(lower) && !namesSavedScreen(lower) && !(flowHere && asksAFlowChip(typed)) && !serverProprietaryMention()) {
         return { filters: [{ field: hp.key, op: 'gte', value: 0, max: null, values: null }], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null }
       }
       if (!cache.meta) return null

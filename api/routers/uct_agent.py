@@ -277,7 +277,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
-            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # proprietary mention (UCT_AGENT_PROPRIETARY_MENTION_ENABLED, default OFF; turn.proprietary_mention_enabled): ABSENT
+            # while off, so the browser's fast path keeps master's word-level claim
+            **({"proprietary_mention": True} if turn.proprietary_mention_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

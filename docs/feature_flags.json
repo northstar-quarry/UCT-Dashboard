@@ -72,6 +72,16 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn.py::proprietary_mention_enabled (via agent_config `proprietary_mention`; exactly '1' is on)",
+      "kind": "config",
+      "status": "pending",
+      "where": [],
+      "since": "2026-12-09",
+      "default": "unset (off)",
+      "note": "Owner decision 2026-12-09 (proprietary ratings such as RS Rank): 'Distinguish discussion or incidental mention from actual unauthorized data access or usage. Do not refuse an entire otherwise permissible request merely because it mentions a proprietary field. Preserve all licensing restrictions.' When '1': (server, planner v1) a member's words naming a hidden screener field no longer replace the whole plan with the licensing sentence; only a planned screener op that USES a hidden field (filter, compare, sort, rank, at any depth; embedded or compact args) or a public look-alike of the field the words name (same first name token, or UCT's offered public alternative: a silent substitution) is removed, with the licensing sentence for that part; every other op runs. A screen-shaped request the model answered in prose is still refused. (Browser) the screener fast path no longer claims such a request as a screen on the hidden field; the planner plans. Unchanged, flag on or off: every field-level, server-side and data-access restriction (scan/hidden.py, spec.validate and the gateway's pre-admission refusal, the browser's buildSpec / hiddenRefusal, the study scan op's criteria check). Unset or any other value: the config key is ABSENT and both halves are master's. PENDING: built dark; licensing-sensitive (T3 for both AUDITs). Rails: tests/test_uct_agent_proprietary_mention.py, app/src/agent/agentProprietaryMention.test.jsx. ARM: set UCT_AGENT_PROPRIETARY_MENTION_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_V2_ASK_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn_v2.py::ask_enabled (exactly '1' is on)",

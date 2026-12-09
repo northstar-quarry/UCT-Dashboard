@@ -249,6 +249,16 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+#: PROPRIETARY MENTION (owner decision 2026-12-09: "Distinguish discussion or incidental mention from actual unauthorized data
+#: access or usage. Do not refuse an entire otherwise permissible request merely because it mentions a proprietary field.
+#: Preserve all licensing restrictions."). Exactly "1": a member's words that NAME a hidden screener field no longer refuse the
+#: whole request; only a planned screen that USES a hidden field, or a public look-alike of the field the words name (a silent
+#: substitution), is refused, with the licensing sentence for that part. Off: the W1.1 R-05 word-level refusal, as before.
+PROPRIETARY_MENTION_ENV = "UCT_AGENT_PROPRIETARY_MENTION_ENABLED"
+
+
+def proprietary_mention_enabled() -> bool:
+    return os.environ.get(PROPRIETARY_MENTION_ENV, "") == "1"
 
 
 def choose_lines_enabled() -> bool:
@@ -1688,6 +1698,76 @@ def plans_only_flow_chips(message: str, env: dict, context: dict | None) -> bool
 plans_only_flow_calls_chip = plans_only_flow_chips
 
 
+def _op_args(o: Any) -> Any:
+    """An op's args, embedded or compact (`args_json`)."""
+    if not isinstance(o, dict):
+        return None
+    if isinstance(o.get("args"), dict):
+        return o["args"]
+    try:
+        return json.loads(o.get("args_json") or "null")
+    except (TypeError, ValueError):
+        return None
+
+
+_FIELD_ARGS = ("field", "other", "sort_field", "key", "by")
+
+
+def _screen_fields(o: Any) -> set:
+    """Every field name a screener op's args reference (filters, compares, sort, rank, logic leaves), at any depth."""
+    out: set = set()
+
+    def walk(v: Any) -> None:
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k in _FIELD_ARGS and isinstance(x, str) and x:
+                    out.add(x)
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    walk(_op_args(o))
+    return out
+
+
+def hidden_look_alikes(key: str) -> frozenset:
+    """PROPRIETARY MENTION: the PUBLIC fields a plan could silently put in the place of the hidden `key` the member named —
+    every public catalog field sharing its first name token (rs_rank -> rs_line_trend, rs_rating_3m, ...) and the public
+    alternative UCT itself offers for it (scan/refine.public_alternative). Structural (field names), never member words."""
+    hid = scan_refine.hidden_keys()
+    head = str(key or "").split("_", 1)[0]
+    try:
+        from api.services.screener import filters as _f
+        cat = [f["key"] for f in _f.field_catalog() if isinstance(f, dict) and isinstance(f.get("key"), str)]
+    except Exception:                       # no catalog: only UCT's own offered alternative counts
+        cat = []
+    same = {k for k in cat if k not in hid and head and k.split("_", 1)[0] == head}
+    return frozenset(same | {scan_refine.public_alternative(key)["key"]})
+
+
+def hidden_use_split(env: dict, message: str) -> tuple:
+    """PROPRIETARY MENTION (flag on): (env with every screener op that USES a hidden field, or a public look-alike of the
+    hidden field the member's words name, removed; the licensing sentence for what was removed, or None). Every other op
+    is kept as planned. Field-level, server-side and data-access checks are untouched (spec.validate still refuses any
+    hidden field on its own)."""
+    hit = hidden.hidden_phrase_in(message)
+    named = hit[0] if hit else None
+    look = hidden_look_alikes(named) if named else frozenset()
+    hid = scan_refine.hidden_keys()
+    kept, why = [], None
+    for o in env.get("ops") or []:
+        is_screen = isinstance(o, dict) and str(o.get("action") or "").startswith("screener.")
+        used = _screen_fields(o) if is_screen else set()
+        bad = sorted(k for k in used if k in hid) or sorted(k for k in used if k in look)
+        if bad:
+            why = why or scan_refine.refusal_for([k for k in bad if k in hid] or [named])
+            continue
+        kept.append(o)
+    if why is None:
+        return env, None
+    return {**env, "ops": kept}, why
+
+
 def hidden_screen_request(message: str) -> bool:
     """A screen (or a refinement) over a universe, as far as words can tell — never one stock's figure ("show me the
     composite rating for NVDA"), a question or a chart control."""
@@ -2205,7 +2285,7 @@ def _announces_lookup(reply: str) -> bool:
 NOTHING_LOOKED_UP = ("I didn't look that up — no lookup was planned, so nothing was read and there is no result to show. "
                      "Ask again a little more specifically.")
 NOTHING_DONE = ("I didn't do that — no action was planned, so nothing in UCT changed. "
-                "Ask again a little more specifically (for example, “screen for the highest RS Rank stocks”).")
+                "Ask again a little more specifically (for example, “screen for stocks above their 50-day moving average”).")
 NOTHING_YET = "Nothing in UCT has changed yet."
 _CLAUSE = re.compile(r"[.!;]\s+|\s+[—–]\s+|\s+-\s+")
 
@@ -3257,9 +3337,28 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             hidden_why = scan_refine.refusal_for_text(msg)
             plans_screen = any(isinstance(o, dict) and str(o.get("action") or "").startswith("screener.") for o in env.get("ops") or [])
             if hidden_why and (plans_screen or hidden_screen_request(msg)) and not plans_only_flow_chips(msg, env, context):
-                usage["hidden_phrase"] = True
-                env = {**env, "disposition": "answer", "reply": f"I didn't run it: {hidden_why}", "ops": [], "question": None,
-                       "research": None, "need_groups": None}
+                if not proprietary_mention_enabled():
+                    usage["hidden_phrase"] = True
+                    env = {**env, "disposition": "answer", "reply": f"I didn't run it: {hidden_why}", "ops": [], "question": None,
+                           "research": None, "need_groups": None}
+                elif plans_screen:
+                    # PROPRIETARY MENTION (owner 12-09): a mention is not a use — only a screen op that USES a hidden field
+                    # or a public look-alike of the one named is refused; every other op runs as planned
+                    env2, use_why = hidden_use_split(env, msg)
+                    usage["hidden_mention"] = True
+                    if use_why:
+                        usage["hidden_phrase"] = True
+                        said = f"I didn't run the screen: {use_why}"
+                        env = ({**env2, "disposition": "answer", "reply": said, "ops": [], "question": None, "research": None,
+                                "need_groups": None} if not env2.get("ops") else {**env2, "reply": said})
+                elif env.get("disposition") == "answer":
+                    # a screen-shaped request on a hidden field that the model ANSWERED IN PROSE (no screen planned): its
+                    # words could only be about rated names it never read — refused as before (no substitution in prose)
+                    usage["hidden_phrase"] = True
+                    env = {**env, "reply": f"I didn't run it: {hidden_why}", "ops": [], "question": None,
+                           "research": None, "need_groups": None}
+                else:
+                    usage["hidden_mention"] = True
         # ⛔ W1.1 R-04 (live LT-4): a reply that says an action family is unavailable while the family is in the
         # manifest gets ONE repair round (legacy and NL-1 alike), mirroring NL-1's plan repair; whatever comes back is
         # checked like a first answer (sanitize_envelope converts a repeated claim into a clarify, never the claim).
