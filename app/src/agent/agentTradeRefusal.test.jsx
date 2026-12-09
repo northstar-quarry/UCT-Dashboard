@@ -77,6 +77,36 @@ describe('planner v1', () => {
     expect(out).toContain('Which account do you mean?')
     expect(out).not.toContain('Not done:')
   }, 60000)
+
+  // AUDIT-2 HOLD on #4414 (pin 2): the words of the request a model QUESTION was about stay with its answer (askedFor), so a
+  // part named only in the FIRST message is still said when the answer turn ends in words
+  it('the request\'s words carry through the model\'s question: "email me the chart" → "which chart?" → "the left one" → an answer still gets the email line, recorded', async () => {
+    p.st.envelopes.push({ disposition: 'clarify', reply: '', question: { text: 'Which chart do you mean?', choices: [] }, ops: [], unsupported_category: null })
+    p.st.envelopes.push({ disposition: 'answer', reply: 'Here is the chart you picked.', question: null, ops: [], unsupported_category: null })
+    const m = p.mount(...TWO())
+    const out1 = await m.say('email me the chart')
+    expect(out1).toContain('Which chart do you mean?')
+    expect(out1).not.toContain('Not done:')
+    const out2 = await m.say('the left one')
+    expect(p.turns()).toBe(2)
+    expect(out2).toContain('Here is the chart you picked.')
+    expect(out2).toMatch(/Not done: I can.t send email/)
+    expect(records().filter(r => r.outcomeData?.kind === 'not-done').map(r => r.outcome)).toEqual([expect.stringMatching(/I can.t send email/)])
+  }, 60000)
+
+  it('control: a NEW request that sets the question aside does not carry its words — no email line', async () => {
+    p.st.envelopes.push({ disposition: 'clarify', reply: '', question: { text: 'Which chart do you mean?', choices: [] }, ops: [], unsupported_category: null })
+    p.st.envelopes.push({ disposition: 'answer', reply: 'Scans run from the Screener.', question: null, ops: [], unsupported_category: null })
+    const m = p.mount(...TWO())
+    await m.say('email me the chart')
+    // (a complete request of its OWN — an action verb with its own object, naming nothing the question asked about — sets the
+    // question aside: useAgent isNewRequest / pendingTask replyRelation → 'new', so its words are not carried)
+    const out2 = await m.say('run a scan for tight setups')
+    expect(p.turns()).toBe(2)
+    expect(out2).toContain('Scans run from the Screener.')
+    expect(out2).not.toContain('Not done:')
+    expect(records().filter(r => r.outcomeData?.kind === 'not-done')).toEqual([])
+  }, 60000)
 })
 
 describe('planner v2', () => {
@@ -167,11 +197,12 @@ const PARITY = [
   // (3) how-to questions that mention a part without asking for it — no line today
   ['how do I export my watchlist?', null, true],
   ['can you explain how email alerts work?', null, false],
-  // ⚠ KNOWN WORD-RULE DEFECT (today's behaviour, pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): the
-  // trading rule needs "N shares/contracts" or a symbol right after the verb, so a bare "buy 100 AAPL" gets NO line
+  // ⚠ KNOWN WORD-RULE DEFECT (pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): the trading rule needs
+  // "N shares/contracts" or a symbol right after the verb, so a bare "buy 100 AAPL" gets NO line
   ['buy 100 AAPL', null, false],
-  // ⚠ KNOWN WORD-RULE DEFECT (today's behaviour, pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): a how-to
-  // QUESTION that names a part is read as the request itself, so the answer gets a "Not done" line appended. (The words
+  // ⚠ KNOWN WORD-RULE DEFECT, NEW WITH THIS CHANGE (pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): a
+  // how-to QUESTION that names a part is read as the request itself, so its answer now gets a true but unrequested "Not done"
+  // line appended — on master an answer in words got no line on either planner. (The words
   // "how do I export my watchlist to Excel?" would get one too — notDoneLines returns the export line — but UCT answers them
   // locally before any planner, so that row is LOCAL here.)
   ['how do I export my watchlist to Excel?', null, true],
