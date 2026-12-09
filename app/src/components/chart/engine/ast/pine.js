@@ -11588,6 +11588,34 @@ export class Resolver {
     }
   }
 
+  /** ⭐⭐ CENSUS-WAVE2 — a `str.split` array (`vectorFromRhs`): its pieces, one string slot each, or the
+   *  refusal by name when the text or the separator is not fixed before bar 0, or the split is not pinned. */
+  foldSplitVector(vec) {
+    const prevEnv = this.env
+    this.env = vec.env || this.env
+    let texts = null
+    try {
+      texts = vec.splitNodes.map((n) => {
+        const f = this.formatTextOf(n)
+        return f && typeof f.text === 'string' ? f.text : null
+      })
+    } catch { texts = null } finally { this.env = prevEnv }
+    const pieces = texts && texts.every((t) => t !== null) ? splitPieces(texts[0], texts[1]) : null
+    if (!pieces) {
+      throw new PineRefusal('pine:collection',
+        `${REFUSALS['pine:collection']} — \`${vec.arrayName}\` splits a text this engine does not hold before the`
+        + ' chart runs (a text read per bar, an empty separator, or an empty piece)', vec.at)
+    }
+    if (pieces.length > VEC.MAX_VECTOR_SLOTS) {
+      throw new PineRefusal('pine:collection',
+        `${REFUSALS['pine:collection']} — \`${vec.arrayName}\` splits into ${pieces.length} pieces and`
+        + ` this engine unrolls at most ${VEC.MAX_VECTOR_SLOTS}`, vec.at)
+    }
+    vec.slots = pieces.map((t) => exprBinding({ type: 'string', value: t, tok: null }, vec.env, vec.at))
+    vec.sizeFolded = true
+    return pieces.length
+  }
+
   /** ⭐⭐ THE ONE PLACE A VECTOR'S SIZE IS SETTLED. Returns the slot count, or throws
    *  the foreclosure by name.
    *
@@ -11596,6 +11624,7 @@ export class Resolver {
    *  defect this engine keeps paying for, and the two callers must never be able to
    *  disagree about whether a size is settleable. */
   foldVectorSize(vec) {
+    if (vec.splitNodes) return this.foldSplitVector(vec)
     const prevEnv = this.env
     this.env = vec.env || this.env
     let n = null
@@ -12346,7 +12375,7 @@ export class Resolver {
 
     // The size folds through the ONE folder, with the whole environment in hand.
     let size = vec.slots.length
-    if (vec.sizeNode && !vec.sizeFolded) size = this.foldVectorSize(vec)
+    if ((vec.sizeNode || vec.splitNodes) && !vec.sizeFolded) size = this.foldVectorSize(vec)
 
     // ⭐⭐ a3 — APPLY EVERY PENDING UNROLL BEFORE ANY SLOT IS READ.
     if (vec.pending && vec.pending.length) this.applyUnrolls(vec)
@@ -21834,7 +21863,7 @@ function firstBarPushesOf(stmt, env, invariant) {
  *  (`perBarPushOf`). ⛔ Anything else (a push in a nested block or loop, a `set`, a `clear`, a
  *  reassignment, the array handed to a function that might write it) → false: the declaration
  *  keeps the reading it had, and the shape keeps its refusal. */
-function blockVectorReadsOnly(list, i, name) {
+function blockVectorReadsOnly(list, i, name, returns = false) {
   const READS = new Set(['array.get', 'array.size'])
   const isPush = (st) => {
     const h = st.header || []
@@ -21845,6 +21874,9 @@ function blockVectorReadsOnly(list, i, name) {
   for (let k = i + 1; k < list.length; k += 1) {
     const st = list[k]
     if (isPush(st)) continue
+    // ⭐ a function body's LAST statement, the bare name: the body returns the array (`fnReturnedVector`)
+    if (returns && k === list.length - 1 && !(st.sub && st.sub.length) && (st.header || []).length === 1
+        && st.header[0].kind === 'ident' && st.header[0].value === name) continue
     const toks = stmtTokens([st])
     for (let j = 0; j < toks.length; j += 1) {
       const t = toks[j]
@@ -21863,9 +21895,73 @@ function blockVectorReadsOnly(list, i, name) {
   return true
 }
 
+/** ⭐ THE ONE RULE FOR `str.split` OF A FIXED TEXT (the static folder's and a split array's): the pieces,
+ *  or null where Pine's answer is not pinned — an empty separator, or an empty piece (two separators
+ *  together, one at an end). */
+function splitPieces(text, sep) {
+  if (typeof text !== 'string' || typeof sep !== 'string' || sep === '') return null
+  const parts = text.split(sep)
+  return parts.some((p) => p === '') ? null : parts
+}
+
+/** ⭐⭐ CENSUS-WAVE2 — `r = f(args)` AT THE TOP LEVEL, where the script's function `f` builds an array in its
+ *  own body and returns it by name (`a = array.new_float(0)` / `array.push(a, …)` / `a`): the body's fold made
+ *  `a` a vector (`fnArrays`, the block-local reading), and the call is THAT vector with each parameter bound to
+ *  its argument as written at the call (a fresh copy per call, nothing shared). → a vector, or null (the shape
+ *  keeps the reading it had). ⛔ Positional arguments only, exactly one per parameter; a body value that is not
+ *  a bare name of such a vector, a window, or a pending unroll: null. */
+function fnReturnedVector(rhs, env) {
+  if (!rhs || rhs.length < 3 || rhs[0].kind !== 'ident' || !isPunct(rhs[1], '(') || matchBracket(rhs, 1) !== rhs.length - 1) return null
+  const fn = env.get(String(rhs[0].value))
+  if (!fn || fn.kind !== 'fn' || !Array.isArray(fn.params) || !fn.value || fn.value.kind !== 'expr') return null
+  const ret = fn.value.node
+  if (!ret || ret.type !== 'name' || !fn.value.env) return null
+  const v = fn.value.env.get(ret.name)
+  if (!v || v.kind !== 'vector' || !v.blockVector || v.window || (v.pending && v.pending.length)) return null
+  let call = null
+  try { call = parseWholeExpression(rhs) } catch { return null }
+  if (!call || call.type !== 'call' || (call.args || []).some((a) => a.name) || (call.args || []).length !== fn.params.length) return null
+  const callerEnv = new Map(env)
+  const bind = (e) => {
+    const m = new Map(e)
+    fn.params.forEach((p, k) => {
+      const b = m.get(p)
+      if (b && b.kind === 'param') m.set(p, { kind: 'expr', node: call.args[k].value, env: callerEnv })
+    })
+    return m
+  }
+  return {
+    ...v,
+    env: bind(v.env),
+    slots: [],
+    sizeFolded: false,
+    tailApplied: false,
+    tail: (v.tail || []).map((t) => ({ ...t, env: bind(t.env) })),
+  }
+}
+
 function vectorFromRhs(rhs, nameTok, isVar, env, notes, markOpaque) {
   if (!rhs || !rhs.length || !nameTok) return null
   const head = rhs[0]
+  // ⭐⭐ CENSUS-WAVE2 — `parts = str.split(text, sep)` IS AN ARRAY OF TEXT whose pieces are settled where its
+  // size is (`Resolver.foldVectorSize`): both arguments must be texts fixed before bar 0 (`formatTextOf`: a
+  // literal, a text input at the value this translation holds, names and joins of those), split by
+  // `splitPieces`. Anything else is refused there by name, never guessed.
+  if (head && head.kind === 'ident' && head.value === 'str.split' && isPunct(rhs[1], '(')
+      && matchBracket(rhs, 1) === rhs.length - 1) {
+    const parts = splitTopLevel(rhs.slice(2, rhs.length - 1), ',')
+    if (parts.length !== 2 || parts.some((p) => !p.length)) return null
+    let splitNodes = null
+    try { splitNodes = parts.map((p) => parseWholeExpression(p)) } catch { return null }
+    const at = locate(nameTok)
+    notes.push(noteOf('pine:vector',
+      `\`${nameTok.value}\` is an array this engine reads as a PLAN-TIME VECTOR of \`string\` slots, the pieces of`
+      + ' a text fixed before the chart runs', nameTok))
+    return {
+      ...VEC.makeVector({ size: 0, elemType: 'string', persists: !!isVar, at, line: at && at.line, env: new Map(env) }),
+      sizeNode: null, initNode: null, elementNodes: null, splitNodes, member: 'split', arrayName: nameTok.value,
+    }
+  }
   // ⚠️ MEASURED: the tokeniser gives `array.new` as ONE ident, not three tokens.
   if (!head || head.kind !== 'ident' || !String(head.value).startsWith('array.')) return null
   const member = String(head.value).slice('array.'.length)
@@ -22222,7 +22318,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     // object lane's harvest only (`ctx.loopStepOver`); a value whose call keeps its own history
     // under a guard that does not run every bar (`condCallMark`) is not modelled: the vector is
     // then refused by name where it is read.
-    if (ctx && ctx.loopStepOver && !(st.sub && st.sub.length)) {
+    if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !(st.sub && st.sub.length)) {
       const pb = perBarPushOf(toks, env, false)
       const prior = pb && env.get(pb.name)
       if (prior && prior.blockVector) {
@@ -22688,10 +22784,11 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       // the same block (`blockVectorReadsOnly`). The object lane's harvest binds it as the vector
       // the top level would (`vectorFromRhs`); its pushes rebind it above. ⛔ Harvest only, no
       // history-keeping call under a varying guard (`mark`), and nothing else may write it.
-      if (ctx && ctx.loopStepOver && !mark && first.value !== 'var'
-          && blockVectorReadsOnly(stmts, i, nameTok.value)) {
+      if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !mark && first.value !== 'var'
+          && blockVectorReadsOnly(stmts, i, nameTok.value, !!(ctx.fnArrays && declarationIsValue))) {
         const vec = vectorFromRhs(rhs, nameTok, false, env, [], () => {})
-        if (vec) {
+        // ⛔ a `str.split` array is the top level's alone: in a block or a body its text is not fixed
+        if (vec && !vec.splitNodes) {
           env.set(nameTok.value, { ...vec, writers: [], blockVector: true })
           record(st, nameTok.value)
           i += 1
@@ -23104,10 +23201,9 @@ function staticBuiltin(name, v) {
       return { s: S(0).slice(0, at) + S(2) + S(0).slice(at + S(1).length) }
     }
     case 'str.split': {
-      if (v.length !== 2 || S(0) === null || S(1) === null || S(1) === '') return null
-      const parts = S(0).split(S(1))
-      // ⛔ an empty piece (two separators together, one at an end) is not pinned: not folded
-      return parts.some((p) => p === '') ? null : { arr: parts.map((s) => ({ s })) }
+      if (v.length !== 2 || S(0) === null || S(1) === null) return null
+      const parts = splitPieces(S(0), S(1))
+      return parts ? { arr: parts.map((s) => ({ s })) } : null
     }
     case 'str.tostring':
       // ⛔ only what needs no number format: a string, or a whole number
@@ -26178,6 +26274,11 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
         return staticEnumValue(b.node, b.env || scope, sub, depth + 1)
       }
       if (b.kind === 'switch') return staticSwitch(b, sub, depth + 1)
+      // ⭐ CENSUS-WAVE2 — a `str.split` array (`vectorFromRhs`; a written one is a `mutableNames` name, above) is the split it was made by
+      if (b.kind === 'vector' && b.splitNodes) {
+        const vals = b.splitNodes.map((n) => staticEnumValue(n, b.env || scope, sub, depth + 1))
+        return vals.every(Boolean) ? staticBuiltin('str.split', vals) : null
+      }
       // a top-level `var x = switch [s]` (its switch hung on the binding, `varSwitch`)
       if (!local && b.varSwitch && neverReassigned(node.name)) return staticSwitch(b.varSwitch, null, depth + 1)
       // a `var` NOTHING reassigns holds its initializer on every bar (enumWordOf's rule)
@@ -31806,7 +31907,7 @@ function translatePineResult(source, opts = {}) {
         const beforeFn = new Map(fnEnv)
         const bodyTrace = {}
         let value = arrow === toks.length - 1
-          ? foldStatements(stmt.sub, { ...ctx, condAware: guardVariesIn(nameTok.value, params) }, fnEnv, bodyTrace, { declarationIsValue: true })
+          ? foldStatements(stmt.sub, { ...ctx, condAware: guardVariesIn(nameTok.value, params), fnArrays: true }, fnEnv, bodyTrace, { declarationIsValue: true })
           : exprBinding(parseWholeExpression(toks.slice(arrow + 1)), fnEnv, locate(toks[arrow]))
         // ⭐ A BODY WHOSE LAST STATEMENT IS A DECLARATION RETURNS WHAT IT DECLARES
         // — see `trailingDeclarationName`. The binding read here is the one the
@@ -32102,7 +32203,7 @@ function translatePineResult(source, opts = {}) {
       // over the same tokens, which is the rule this engine keeps paying for.
       // ⭐⭐ WAVE 2 (a) — a non-`var` `name = array.new…(n)` becomes a vector.
       {
-        const vec = vectorFromRhs(rhs, nameTok, false, env, notes, markOpaque)
+        const vec = vectorFromRhs(rhs, nameTok, false, env, notes, markOpaque) || fnReturnedVector(rhs, env)
         if (vec) {
           env.set(nameTok.value, withWriters(vec, nameTok.value))
           recordTop(stmt, nameTok.value)

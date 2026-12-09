@@ -214,6 +214,7 @@ export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDe
 /** ⭐ PHASE 4 — the "Your indicators" tab (`discoveryCatalog.tabOf` files a member's
  *  own formula under `formulas`, which `resultsForTab` already answers). */
 const YOUR_INDICATORS_TAB = Object.freeze({ key: 'formulas', label: 'Your indicators' })
+const VALUE_FORMAT_LABEL = Object.freeze({ price: 'Price', volume: 'Volume (K/M/B)', percent: 'Percent' })
 /** ⭐ MEMBERS (2026-11-16) — what other members published, shown here instead of only on a
  *  page of its own (`IndicatorMembersTab`). Not a catalogue category: its rows are not in
  *  `results`, so a universal search does not list them; the tab filters by the same box. */
@@ -229,7 +230,8 @@ import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instan
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
-  plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES } from './engine/presentation'
+  plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
+  plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
 // about a symbol that may now come from either catalogue, so asking the breadth-only
@@ -3475,7 +3477,8 @@ export default function ChartSettingsIndicators({
               value={value === null ? '' : String(value)}
               aria-label={`${row.label} ${single ? labelWord.toLowerCase() : `${spoken.get(plot.key)} ${labelWord.toLowerCase()}`}`}
               onChange={(e) => {
-                const v = e.target.value === '' ? null : Number(e.target.value)
+                const raw = e.target.value
+                const v = raw === '' ? null : (field === 'valueFormat' ? raw : Number(raw))
                 const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, v, registry)
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
@@ -3514,7 +3517,12 @@ export default function ChartSettingsIndicators({
       const precisionRow = plotOpacityEditable(def, plot)
         ? lookRow('precision', 'Decimals', plotPrecisionOverride(inst, plot), PLOT_PRECISION_CHOICES.map((n) => [n, String(n)]))
         : null
-      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow].filter(Boolean)
+      // ⭐ visual step 12 — the output's value format (price / volume K-M-B / percent)
+      const formatRow = plotOpacityEditable(def, plot)
+        ? lookRow('valueFormat', 'Format', plotValueFormatOverride(inst, plot),
+          PLOT_VALUE_FORMAT_CHOICES.map((f) => [f, VALUE_FORMAT_LABEL[f]]))
+        : null
+      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow, formatRow].filter(Boolean)
     })
     // ⭐ visual step 10 — A WHOLE LOOK IN ONE PICK (the plain-words presets), written through the
     // one authority over each property (`instanceStylePreset.js`); one write, one Undo step.
@@ -3573,6 +3581,26 @@ export default function ChartSettingsIndicators({
           </div>,
         )
       }
+      // ⭐ visual step 13 — the marker's own text; written on blur / Enter (one Undo step),
+      // empty = the author's text
+      const authorText = (plot.marker && typeof plot.marker.text === 'string') ? plot.marker.text : ''
+      const stored = typeof entry.markerText === 'string' ? entry.markerText : ''
+      const commitText = (el) => {
+        const v = el.value.slice(0, 24)
+        const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'markerText', v === '' || v === authorText ? null : v, registry)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      rows.push(
+        <div className={styles.insField} data-field={`__markerText__:${plot.key}`} data-measure="medium" key={`markerText-${plot.key}-${stored}`}>
+          <span className={styles.insFieldLabel}>{`${nm} text`}</span>
+          <span className={styles.insFieldCtl}>
+            <input type="text" className={styles.insText} maxLength={24} defaultValue={stored}
+              placeholder={authorText || 'No text'} aria-label={`${row.label} ${nm} text`}
+              onBlur={(e) => commitText(e.target)}
+              onKeyDown={(e) => { if (e.key === 'Enter') commitText(e.target) }} />
+          </span>
+        </div>,
+      )
     }
     if (dots.length) {
       // ⭐ U8 #11 (2026-11-07): "Mixed" while a per-dot size disagrees with the

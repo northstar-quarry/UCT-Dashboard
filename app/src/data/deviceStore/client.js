@@ -101,6 +101,15 @@
 // has no localStorage), then every read, diagnostic and ingest ask says `ext: false`, so the leader looks only in the
 // main packs and asks for no ext pack (the files already held stay). Anything else, or no key: on.
 //
+// ⭐ THE FEED IS ASKED AT PAGE OPEN TOO (2026-12-08, workerCore FEED_AT_OPEN). The quiet-page gate above held the catch-up
+// for as long as a member who opened the page kept clicking: measured on production, the first ~33 s of switches missed
+// 60 ms with the device copy refused not-fresh. So start() also asks the leader once, at open and only while visible,
+// `{op:'live', atOpen: true}`: a leader whose held seed already serves starts the feed then (a first seed, or a seed that
+// does not serve, waits for the gate exactly as before; the gate's own report still goes after paint and idle). The
+// member's own reads stay first, task by task: an URGENT read is marked (`urgent: true`), and the leader's replay gives
+// the thread back every slice, never waiting on a read's I/O (workerCore FEED_AT_OPEN). `localStorage['uct.deviceStore.feedAtOpen'] = '0'` turns the at-open ask off in this
+// browser (an A/B: the gate alone, as before), read once per page load.
+//
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
@@ -123,6 +132,8 @@ export const DEVICE_SEED_MANIFEST_KEY = 'uct.deviceStore.manifest'
 export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 /** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
+/** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
+export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
 /** ⭐ THE PC'S FREE DISK RIDES ON THE INGEST ASK, WHERE THE HOST CAN TELL (2026-12-08, engine.js M5b). A web page cannot
  *  see the disk; the desktop app can (its bridge's 'disk-space': lib/desktopBridge.getDesktopDiskSpace). There, each
  *  ingest ask (the first, and every 30-minute re-check) first asks the shell, then sends `disk: {free, total}`, and the
@@ -174,6 +185,11 @@ const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_K
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
+const _feedAtOpen = () => { try { return localStorage.getItem(FEED_AT_OPEN_KEY) !== '0' } catch { return true } }
+
+/** The page's navigation start, wall ms (the leader times its feed from it: workerCore liveTiming), or null. */
+const _openedAt = () => { try { const t = performance.timeOrigin; return Number.isFinite(t) ? Math.round(t) : null } catch { return null } }
+
 function _manifestUrl() {
   let u = DEVICE_SEED_MANIFEST
   try { u = localStorage.getItem(DEVICE_SEED_MANIFEST_KEY) || u } catch { /* default */ }
@@ -207,6 +223,8 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  feedAtOpen = _feedAtOpen,
+  openedAt = _openedAt,
   diskSpace = _desktopDisk,
   skew = serverSkewMs,
   serverClock = serverNow,
@@ -477,7 +495,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      // (the urgent lane says so: only the member's own read pauses the leader's pack download, workerCore)
+      // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
+      // yields to it every slice and never waits on its I/O, workerCore)
       _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
@@ -502,7 +521,12 @@ export function createDeviceClient({
 
   const _visibleNow = () => { try { return visible() !== false } catch { return true } }
   /** Tell the leader whether this page is looked at (it starts the live feed on the first call). */
-  const _report = () => _call({ op: 'live', visible: _visibleNow() })
+  // (openedAt / sentAt: the leader's timing of its feed only, workerCore liveTiming)
+  const _report = () => {
+    let t0 = null
+    try { t0 = openedAt() } catch { t0 = null }
+    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+  }
 
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
   function _askIngest(recheck) {
@@ -587,6 +611,14 @@ export function createDeviceClient({
         // this browser now runs the store: its worker may write files (removed later only for the member's '0', a
         // purge, or 30 days unused off by default: source.js); the stamp is the stale rule's clock
         try { noteFiles(now()) } catch { /* storage blocked */ }
+        // ⭐ THE FEED AT OPEN (see the header): one ask now, while visible; the leader starts a feed whose seed serves
+        let atOpen = false
+        try { atOpen = feedAtOpen() !== false && _visibleNow() } catch { atOpen = false }
+        if (atOpen) {
+          let t0 = null
+          try { t0 = openedAt() } catch { t0 = null }
+          _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+        }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins
@@ -694,6 +726,9 @@ export function createDeviceClient({
       if (!f.held.has(T)) return f.noRoom.has(T) ? 'no-quota' : 'seeding'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
+    /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
+     *  in phases, the overlay's `through` now), or null. */
+    liveTiming() { return _call({ op: 'liveTiming' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */
     inFlight() { return pending.size + askOf.size },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */

@@ -253,3 +253,45 @@ module, `v6/facts.py`, pure; the held RS reads reach it through `ctx.opts` (the 
   gap-type words stay OFF.
 - The RS line in the context strip is `relative_strength.compute_phase1_columns` (rsNH / rsNHbeforePx); the v4 copy
   (0.999 tolerance, 63-bar lookback) is gone. `context.adr_pct` reads `common.adr_pct_at`.
+
+## r19 B2 (v6.19, holding the stock + state over time)
+
+Dated facts for the trader who already owns the stock, never advice words ("sell", "exit" never appear).
+- Health marks (`v6/health.py`, item 2): cycle-area markers (role bear, over the bar, `detail.kind = "health"`), at most
+  one per family, its latest causal event inside 126 sessions. 50-day break (first close under the 50-day after 20+
+  closes over it, on the heaviest down-day volume of that run and 1.0x+ the 50-day average); 10-week break (a COMPLETED
+  week's close under the 10-week line after 6+ weeks over; the running week is never judged); Climax run (the largest
+  up day since the advance's low, at a 52-week high, 25%+ in 15 sessions after a 50%+ advance; the opening gap is a
+  number in the hover, the word "exhaustion" stays OFF with `EXHAUSTION_ON`); Largest down day (since the latest
+  breakout on the chart: the pattern area's `breakout_d`, one authority); Far over 200-day (first close of the run
+  70%+ over the 200-day, with the peak); Late-stage base (the pattern area's base count, 3+). A split-artefact bar
+  (sr's split rule) and averages reaching over one are never an event. Sensitivity: each family has a home level (the
+  50-day break 2, the rest 3); only the strongest LIVE mark (an event in the last 20 sessions, or a state that still
+  holds) shows at its home level, the next live ones at 4, the rest at 5. The cycle ladder holds at every level: where a
+  level is full, the oldest level-4/5 history steps up a level (off level 5 it is not shipped); nothing a level <= 3
+  shows moves. The strongest live fact is also the fact row's `health` item; `facts.health` lists every event. The
+  client draws them as a hollow bear diamond and never paints the cycle ribbon with them.
+- Base count (`pattern._stage`): a bear leg in the market (SPY's held closes, `ctx.opts["market"]["closes"]`, the
+  pipeline routes them in; a close 15%+ under its 252-session high close, `pattern.BEAR_DD`) after the prior base ended
+  and before this one ends restarts the count at 1. Without held market closes (lab bars-only runs) nothing changes.
+- Life stage (`facts.life`, item 8): forming (since the base start) -> actionable (closes within 5% under the pivot) ->
+  triggered (the breakout session and the next) -> working | extended (pivot_state's date) -> failed (pivot_state's
+  fail day) / expired (a past base that neither failed nor worked, the day it left the current read, 15 sessions
+  after its breakout). Built on `pivot_state` (one reading of the close against the pivot); on the pivot's and the
+  shape's `detail.life` as {stage, since, path: [{stage, d}]}. "A refit gets a new id" was built (the anchor bar in
+  the pivot id) and measured: +11 on-off-on flickers on each 100-stock rotation (fits that alternate between two
+  anchor bars day to day), so the id stays `pattern:pivot:<base start>` and the anchor bar is `detail.pivot_d`. The
+  alternating fit is the defect to fix (pattern hysteresis). After a breakout the pivot price is frozen where the
+  namer pins it (triangles and wedges at the breakout bar); a flag re-fits each day.
+- S/R touch count and recency (item 9): `detail.touches`, `reactions` (pivot turns among the touches), `last_touch`,
+  `last_ago` (sessions); the hover head says "Tested 4 times since Mar 3, last 41 sessions ago". Ranking: the level
+  strength already counts recency-weighted touches (`_w`) and subtracts the age of the last touch (`AGE_PEN`); an extra
+  `RECENT_REACT_BONUS` for a reaction in the last 63 sessions measured -1.7 truth objects on the Focus S/R row at 0.4,
+  so it ships at 0.0 (the knob stays for the lab).
+- Request cost (B1 follow-ups): the RS columns are computed once in the pipeline and handed to the context strip
+  (`context.build(rs_cols=...)`); SPY's bars come from a 5-minute per-session cache (`pipeline._spy_daily`) instead of
+  a 1260-bar read per chart; `common.avg_volume` is O(1) over prefix sums kept on the Series (it was ~300k 50-bar
+  slices per chart, the largest single cost).
+- Bars: `common.clean` drops any bar whose open / high / low / close is not a finite number and zeroes a non-finite
+  volume before v5's cleaner (a NaN price passed its truthiness test, reached the payload, and the route's JSON
+  encoder refuses NaN: a 500).

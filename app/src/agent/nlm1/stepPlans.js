@@ -19,10 +19,80 @@
 // Everything still goes through the ordinary executor, approval policy, protected-layout checks, receipts and grouped Undo.
 // Pure but for host reads; never throws (a surprise → a refusal of the plan, or a read-back that says "not verified").
 
-import { getCapability } from '../capabilities'
+import { getCapability, getTargetKind } from '../capabilities'
 import { indicatorEditsRef, chartOfIndicatorEdits, indicatorRowsOf } from '../capabilities/indicatorEdits'
 
 export const STEP_REF = /^\$([A-Za-z][\w-]*)\.([a-z]+)$/
+const TF_RELATIVE = new Set(['next', 'previous'])
+
+// ⭐ READ-BACK COVERAGE (12-08, C:/w/pl-notes/V2-FUNDAMENTALS-1208.md): more change steps read back from what the board
+// ALREADY holds — each target kind's own read(host, ref), never a fetch. true = the board shows the step's change, false = it
+// does not, null = no verdict (said as nothing: never a false "not done"). A reader that throws is null too.
+//   chart.setScale / setType / setSetting / setSession / compare (add, remove): the capability's OWN apply on the chart as it
+//     is NOW returns the very same state when the change is already there (the executor's no-op convention)
+//   indicator.remove   the instance id is no longer among the chart's indicators
+//   watchlist.add      every ticker is in the list (a non-ticker word or a screen reference: no verdict)
+//   drawing.addLevel   a horizontal line at that price is among the symbol's drawings
+//   chartGrid.set      every named ticker is shown by a chart (and on the step's timeframe, when it set one)
+//   widget.addCharts   the same, on charts this turn CREATED (not in `before`, the board's charts when the turn began)
+export const REAPPLY_ACTIONS = new Set(['chart.setScale', 'chart.setType', 'chart.setSetting', 'chart.setSession', 'chart.compare'])
+const TICKER = /^[A-Z][A-Z0-9.^-]{0,9}$/
+/** every (distinct) ticker shown by some chart among `refs` (and on `tf`, when one is given) — the board's own chart reads.
+ *  A chart shows ONE symbol, so distinct tickers are necessarily on distinct charts. */
+function chartsShowing(host, refs, syms, tf) {
+  const shown = refs.map(r => { const c = host.charts.read(r); return c ? { sym: String(c.symbol || '').toUpperCase(), tf: String(c.tf ?? '') } : null }).filter(Boolean)
+  return syms.every(x => shown.some(p => p.sym === x && (tf == null || p.tf === String(tf))))
+}
+export function boardVerdict(host, s, ref, before = null) {
+  try {
+    const cap = getCapability(s?.action)
+    const kind = cap ? getTargetKind(cap.target) : null
+    if (!kind?.read) return null
+    const args = s.args || {}
+    if (REAPPLY_ACTIONS.has(s.action)) {
+      if (s.action === 'chart.compare' && args.clear) return null      // a clear re-applies as a fresh state: no verdict
+      const snap = ref ? kind.read(host, ref) : null
+      if (!snap) return null
+      const st = kind.stateOf(snap)
+      return cap.apply(st, args, { target: snap, peer: () => null }) === st
+    }
+    if (s.action === 'indicator.remove') {
+      const id = typeof args.instance === 'string' && args.instance ? args.instance : null
+      const snap = id ? kind.read(host, s.target) : null
+      if (!snap || !Array.isArray(snap.rows)) return null
+      return !snap.rows.some(r => r?.instanceId === id)
+    }
+    if (s.action === 'watchlist.add') {
+      if (!Array.isArray(args.symbols) || !args.symbols.length) return null
+      const syms = args.symbols.map(x => String(x ?? '').trim().toUpperCase())
+      if (!syms.every(x => TICKER.test(x))) return null
+      const snap = kind.read(host, s.target)
+      if (!snap || !Array.isArray(snap.symbols)) return null
+      const have = new Set(snap.symbols.map(x => String(x).toUpperCase()))
+      return syms.every(x => have.has(x))
+    }
+    if (s.action === 'chartGrid.set' || s.action === 'widget.addCharts') {
+      if (!Array.isArray(args.symbols) || !args.symbols.length) return null        // a {from, top} reference: no verdict
+      const syms = [...new Set(args.symbols.map(x => String(x ?? '').trim().toUpperCase()))]
+      if (!syms.every(x => TICKER.test(x))) return null
+      const all = listCharts(host).map(c => String(c?.ref))
+      let refs = all
+      if (s.action === 'widget.addCharts') {
+        if (!(before instanceof Map)) return null
+        refs = all.filter(r => !before.has(r))
+      }
+      return chartsShowing(host, refs, syms, args.timeframe ?? null)
+    }
+    if (s.action === 'drawing.addLevel') {
+      const price = Number(args.price)
+      if (args.price == null || !Number.isFinite(price)) return null
+      const snap = kind.read(host, s.target)
+      if (!snap || !Array.isArray(snap.drawings)) return null
+      return snap.drawings.some(d => d?.type === 'horizontal' && Math.abs(Number(d.points?.[0]?.price) - price) <= Math.abs(price) * 1e-9)
+    }
+    return null
+  } catch { return null }
+}
 export const STEP_PLAN_VERSION = 1
 
 // ── (a) what a capability produces ────────────────────────────────────────────────────────────────────────────
@@ -190,6 +260,7 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
   for (const s of plan.steps) if (!s.alias && s.chart && plan.steps.some(x => x.alias === s.chart)) s.chartRef = plan.steps.find(x => x.alias === s.chart).aliasRef
   const realChart = (s) => (s.alias ? s.aliasRef : (s.chartRef || (plan.steps.some(x => x.alias === s.target) ? plan.steps.find(x => x.alias === s.target).aliasRef : (s.chart || chartOfIndicatorEdits(s.target) || s.target))))
   const missing = []
+  const missed = []                                // the same misses, structured: { index, action, title } (planner v2's not_done)
   let checked = 0
   let ok = 0
   const touched = new Set()
@@ -203,7 +274,8 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
     try {
       if (s.alias) verdict = !!s.aliasRef
       else if (s.action === 'chart.setSymbol') verdict = !!ref && String(host.charts.read(ref)?.symbol || '').toUpperCase() === String(s.args?.symbol || '').toUpperCase()
-      else if (s.action === 'chart.setTimeframe') verdict = !!ref && String(host.charts.read(ref)?.tf || '') === String(s.args?.timeframe || '')
+      // (a RELATIVE step — next / previous rung — names no timeframe to compare with: no verdict, never a false miss)
+      else if (s.action === 'chart.setTimeframe') verdict = TF_RELATIVE.has(String(s.args?.timeframe || '')) ? null : !!ref && String(host.charts.read(ref)?.tf || '') === String(s.args?.timeframe || '')
       // the postcondition is the instance THIS step added on its chart. Only a step whose OWN result was an explicit no-op
       // ("already on the chart, nothing to add": s.noop) is checked by presence — and reported as already there, not added
       else if (s.action === 'indicator.add') {
@@ -211,10 +283,14 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
         else if (s.noop && hasInstanceLike(host, s, ref)) { verdict = true; already.push(`step ${n} (${getCapability(s.action)?.title || s.action})`) }
         else verdict = false
       }
+      else verdict = boardVerdict(host, s, ref, plan.before)
     } catch { verdict = false }
     if (verdict == null) return
     checked++
-    if (verdict) { ok++; if (ref) touched.add(String(ref).split('~')[0]) } else missing.push(`step ${n} (${getCapability(s.action)?.title || s.action})`)
+    if (verdict) { ok++; if (ref) touched.add(String(ref).split('~')[0]) } else {
+      missing.push(`step ${n} (${getCapability(s.action)?.title || s.action})`)
+      missed.push({ index: n - 1, action: s.action, title: getCapability(s.action)?.title || s.action })
+    }
   })
   const notSaved = []
   if (typeof host?.widgetInSync === 'function') {
@@ -234,5 +310,5 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
     .map(s => `step ${s.index + 1} (${getCapability(s.action)?.title || s.action})`)
   if (notRun.length) lines.push(`I didn't run ${notRun.join(', ')}: ${notRun.length > 1 ? 'they change' : 'it changes'} what an earlier step adds, and that step did not take effect.`)
   if (notSaved.length) lines.push(`On your screen but not saved yet: ${notSaved.join(', ')}.`)
-  return { lines, inPlace: ok, total: checked, notSaved, notRun }
+  return { lines, inPlace: ok, total: checked, notSaved, notRun, missed }
 }

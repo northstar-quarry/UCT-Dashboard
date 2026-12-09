@@ -40,6 +40,10 @@ export function applyInstanceStylePreset(cs, instanceId, name, registry) {
         ? setInstanceInput(next, instanceId, refs.width, preset.width, registry)
         : setInstancePlotLook(next, instanceId, plot.key, 'lineWidth', preset.width, registry)
     }
+    // ⭐ visual step 15 — the neon Look glows (a capped shadow under the line); every other Look clears it
+    if (plot.style !== 'histogram') {
+      next = setInstancePlotLook(next, instanceId, plot.key, 'glow', preset.glow === true ? true : null, registry)
+    }
     if (plot.style !== 'histogram') {
       const ls = preset.lineStyles ? preset.lineStyles[n % preset.lineStyles.length] : 'solid'
       // a style the panel's vocabulary does not hold (`largeDashed`) reads as dashed
