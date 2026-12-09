@@ -69,7 +69,7 @@ import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../..
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, expectedBarsBehind, isHolidayISO, sessionCloseMinuteOfUnix } from '../../utils/marketSession'
+import { isCacheCurrentForView, expectedBarsBehind, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -274,43 +274,9 @@ export function devWrittenStale(dev, s, nowMs) {
 }
 // ── THE CLOSED SESSION'S EDGE (2026-11-28, the cloud A/B's ACGLN M -> 1m presses: 125-252 ms, all of it the hold waiting on
 // a 570-byte `since=` delta answered with one row, on a Saturday) ────────────────────────────────────────────────────
-/** The close (unix s) of the last trading session that ENDED before the session that holds `fromSec` (16:00, the half
- *  day's 13:00, or the extended 20:00 / 17:00), or null when none is found within ten days. NYSE calendar (holidays). */
-export function prevSessionCloseUnix(fromSec, ext) {
-  for (let back = 1; back <= 10; back++) {
-    const probe = fromSec - back * 86400
-    const iso = etDateOf(probe)
-    const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
-    if (dow === 0 || dow === 6 || isHolidayISO(iso)) continue
-    const closeMin = sessionCloseMinuteOfUnix(probe, { extended: ext })   // (17:00 extended on a half day)
-    // ⛔ (2026-11-28) from the probe's MINUTE: a probe with seconds (the clock, not a session open) put them on the close
-    // (16:00:56), so a proof stamped at the close itself read short of it
-    let c = probe - (((probe % 60) + 60) % 60) - etMinuteOfDay(probe) * 60 + closeMin * 60
-    c += (closeMin - etMinuteOfDay(c)) * 60      // (a DST change in between)
-    return c
-  }
-  return null
-}
-/** Is the view's session (regular 09:30 to the close, extended 04:00 to the extended close; early closes, weekends and
- *  NYSE holidays) running at `sec`? */
-export function sessionRunningAt(sec, ext) {
-  const iso = etDateOf(sec)
-  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
-  const m = etMinuteOfDay(sec)
-  return !(dow === 0 || dow === 6 || isHolidayISO(iso)) && m >= (ext ? 240 : 570)
-    && m < sessionCloseMinuteOfUnix(sec, { extended: ext })
-}
-/** The close (unix s) of the view's last CLOSED session at `sec` while its session is not running: today's close once it
- *  has passed, else the previous trading session's. null while the session runs (or no close is found). */
-export function closedSessionCloseUnix(sec, ext) {
-  if (sessionRunningAt(sec, ext)) return null
-  const iso = etDateOf(sec)
-  const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
-  const m = etMinuteOfDay(sec)
-  const closeMin = sessionCloseMinuteOfUnix(sec, { extended: ext })
-  if (!(dow === 0 || dow === 6 || isHolidayISO(iso)) && m >= closeMin) return sec - (sec % 60) - m * 60 + closeMin * 60
-  return prevSessionCloseUnix(sec, ext)
-}
+// (the closed-session calendar, prevSessionCloseUnix / sessionRunningAt / closedSessionCloseUnix, lives in
+// utils/marketSession since 2026-12-08: the currentness rule there judges a copy against the same close. Re-exported.)
+export { prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix }
 /** Does snapshot `s` carry the SERVER'S PROOF that its rows are complete through the close `closeUnix`: `verified_through`
  *  (the provider asked after that close and nothing newer was published: server bars_fetch `_mark_tail_verified`) at or
  *  past it, its newest answer not `unverified`? Never rows alone: a thin name's last print is often not the session's last
@@ -773,16 +739,6 @@ export function createPrefetch(o = {}) {
     const live = _pushState(key, showExtended)
     if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p.tf) || (live && live.since <= _rollMs(p.tf)))) tailT = Math.max(tailT, dev.t)
     let n = expectedBarsBehind(tailT, p.tf, now(), { session: ext ? 'extended' : 'rth' })
-    // ⛔ (2026-12-08) WITH NO SESSION RUNNING THE FRONTIER IS THE LAST CLOSE, NOT "NO EXPECTATION". On a weekend, a holiday
-    // and before the open the clock expects no bucket of today (marketSession expectedLatestCompletedBar: null), and this
-    // count read 0: a copy warmed on Friday at 14:00 (its tail `verified` then) painted on Saturday, or at 02:00 on any
-    // weekday, without 14:00-16:00. The view's last closed session (the regular 16:00 or the half day's 13:00, the extended
-    // 20:00 / 17:00: _lastCloseUnix) is the frontier the copy must reach: its buckets are counted at that close, as the
-    // clock would have counted them then. The server's proof through that close is judged where it always is (_ownGrace).
-    if (n == null) {
-      const close = _lastCloseUnix(ext)
-      if (close != null) n = expectedBarsBehind(tailT, p.tf, close * 1000, { session: ext ? 'extended' : 'rth' })
-    }
     if (n == null || n < 1) {
       // ⭐ (2026-11-25, #2733) THE SESSION'S FIRST BUCKET. The count above walks CLOSED buckets only, so inside the session's
       // first bucket (09:30-09:45 on 15m; 5m, 30m and 60m alike) a copy ending yesterday read 0 behind and painted
@@ -881,9 +837,6 @@ export function createPrefetch(o = {}) {
    * evening is already the next day locally (utils/marketSession expectedLatestCompletedBar reads the local weekday).
    */
   function _proofRollMs(key, tf, showExtended) { return _proofRoll(key, tf, showExtended).ms }
-  /** The close (unix s) of the view's last CLOSED session now (`ext`: the extended view's), or null while it runs: the one
-   *  reader of the closed-hours frontier (_proofRoll, _bucketsBehind). */
-  function _lastCloseUnix(ext) { return closedSessionCloseUnix(Math.floor(now() / 1000), ext) }
   /** The proof roll (ms) and whether the view's session is over (`out`: its roll then stands still at the close). */
   function _proofRoll(key, tf, showExtended) {
     const clock = _rollMs(tf)
@@ -891,7 +844,7 @@ export function createPrefetch(o = {}) {
     const ext = p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
     const sec = Math.floor(now() / 1000)
     if (sessionRunningAt(sec, ext)) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
-    const close = (_lastCloseUnix(ext) ?? NaN) * 1000                     // (the one closed-session reader)
+    const close = (closedSessionCloseUnix(sec, ext) ?? NaN) * 1000       // (the one closed-session reader)
     return { ms: Number.isFinite(close) && close < clock ? close : clock, out: true }
   }
   /**
