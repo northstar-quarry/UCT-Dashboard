@@ -245,7 +245,8 @@ NOTE_DOWNTREND = "Downtrend: no long pattern"
 NOTE_STAGE4 = "Under the 200-day: no long base yet"
 NOTE_NONE = "No base a trader would act on right now"
 
-STATUS = {"forming": "forming", "buy zone": "confirmed", "extended": "confirmed", "retest": "active",
+DOWN_PIVOT_ATR = 1.0             # r16 N2: in a downtrend a forming bull pivot more than 1 ATR over the close is level 4
+STATUS = {"broke out": "confirmed", "forming": "forming", "buy zone": "confirmed", "extended": "confirmed", "retest": "active",
           "worked": "confirmed", "failed": "broken", "open": "confirmed", "broke down": "confirmed"}
 LONG_NAMES = ("Cup w/ handle", "Cup", "Saucer", "Double bottom", "Flat base", "Ascending base", "Base on base",
               "IPO base", "Consolidation", "VCP", "High tight flag", "Base")
@@ -2147,6 +2148,17 @@ def read(S, ctx) -> dict:
     for f in [cur, second] + pats + extra + inner:
         if f is not None:
             name_guard(f)                   # r15 H11: the name fits the drawn geometry
+    down_far = None
+    if downtrend:
+        # r16 N2: in a downtrend a bull pattern is never "in the buy zone" (a fact: it broke out), and one still
+        # forming with its pivot more than DOWN_PIVOT_ATR over the close is not the default read (level 4)
+        for f in (cur, second):
+            if f is not None and f.role == "bull" and f.bk is not None and f.state in ("buy zone", "extended", "retest"):
+                f.state = "broke out"
+        if cur is not None and cur.role == "bull" and cur.bk is None and S.c[k] < cur.pivot - DOWN_PIVOT_ATR * ctx.atr:
+            down_far, cur = cur, None
+            if second is not None and second.role == "bull" and second.bk is None:
+                second = None
     # the base history in view: every base (and PEG flag) that started in the visible window and broke out; named
     # shapes first, newest first (a Consolidation is drawn after the named ones)
     hist = [p for p in pats + extra if p is not cur and p.bk is not None and p.bk >= ctx.w0 + 5
@@ -2185,7 +2197,7 @@ def read(S, ctx) -> dict:
         before = [p for p in pats if p.long and p.bk is not None and p.bk <= cur.k0 and p is not cur]
         prior = before[-1] if before else None
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
-            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra}
+            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -2207,13 +2219,14 @@ def _md(S, k: int, ctx) -> str:
 
 
 def buy_zone(p: Pattern) -> Optional[list]:
-    if p.role != "bull":
+    if p.role != "bull" or p.state in ("broke out", "failed"):     # r16 N2 / H6: no buy zone in a downtrend or failed
         return None
     return [C.rp(p.pivot), C.rp(p.pivot * (1 + BUY_ZONE))]
 
 
 STATE_WORDS = {"forming": "forming", "buy zone": "in the buy zone", "extended": "extended past the buy zone",
-               "retest": "back under the pivot after a breakout", "broke down": "broke down"}
+               "retest": "back under the pivot after a breakout", "broke down": "broke down",
+               "broke out": "broke out, in a downtrend (no buy zone)", "failed": "failed"}
 
 
 def _fit(text: str, extra: list, cap: int = K.HOVER_TEXT_MAX) -> str:
@@ -2458,6 +2471,15 @@ def find(S, ctx, prev=None) -> dict:
         m["priority"] = max(10, min(m["priority"], SENS_PRIORITY) - 4 * i)
         m["sens"] = lvl
         extra.append(m)
+    if r.get("down_far") is not None:
+        # r16 N2: a bull pattern forming far under its pivot in a downtrend ships at level 4 only
+        for m in (_shape_mark(S, ctx, r["down_far"], True), _pivot_mark(S, ctx, r["down_far"], None)):
+            if m["id"] in seen:
+                continue
+            seen.add(m["id"])
+            m["priority"] = SENS_PRIORITY
+            m["sens"] = 4
+            extra.append(m)
     card = None
     if r["prior"] is not None and r["prior"].bk is not None:
         q = r["prior"]

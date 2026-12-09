@@ -14,6 +14,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   H7  a level 4-5 pool line price closed through is drawn as broken
   H9  (+ r16 R3) the window's biggest gap event always shows at the default level (gap key, catalyst kept, or a
       dated Gap up / Gap down marker)
+  N2  (r16) in a downtrend a bull pattern is never "in the buy zone", and one forming far under its pivot is level 4
+  N5  (r16) "Uptrend" needs more than a rising 50-day: not under a falling or overhead 200-day
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -530,3 +532,25 @@ def test_h9_a_small_gap_is_not_an_event():
     assert compose.window_event(S) is None
     p = compose.analyze("SYN", bars=bars)
     assert not [m for m in p["areas"]["pattern"] if (m.get("detail") or {}).get("kind") == "event"]
+
+
+# ------------------------------------------------------------------------------------------------------------ N2 / N5
+
+def test_n5_a_bounce_under_a_falling_200_day_is_not_an_uptrend():
+    up = [100.0 + 0.2 * i for i in range(260)]
+    S = C.build(closes(up))
+    assert C.regime(S)["label"] == "Uptrend"
+    down = [200.0 - 0.5 * i for i in range(230)] + [85.0 + 0.4 * i for i in range(40)]   # a long slide, then a bounce
+    S2 = C.build(closes(down))
+    k = S2.n - 1
+    assert S2.c[k] > S2.s50[k] and S2.c[k] < S2.s200[k]                  # over a rising 50, under the 200
+    assert C.regime(S2)["label"] != "Uptrend"
+
+
+def test_n2_a_downtrend_breakout_is_broke_out_without_a_buy_zone():
+    p = PA.Pattern(name="Falling wedge", k0=0, k1=10, top=100.0, pivot=100.0, pivot_k=5, low=90.0, low_k=8, long=False)
+    p.state = "broke out"
+    assert PA.buy_zone(p) is None and "downtrend" in PA.STATE_WORDS["broke out"]
+    p.state = "buy zone"
+    assert PA.buy_zone(p) == [100.0, 105.0]
+    assert PA.STATUS["broke out"] == "confirmed" and PA.DOWN_PIVOT_ATR == 1.0

@@ -301,7 +301,8 @@ def regime(S: Series, k: Optional[int] = None) -> dict:
     """The ONE trend-state authority (pattern's regime gate, the read line, cycle NOW).
 
     down      close under a 50-day that is not rising, and the 10 EMA under the 20 (pattern review)
-    up        close over a rising 50-day
+    up        close over a rising 50-day, and not under a 200-day that is falling or over the 50 (r16 N5: a -42% chart
+              bouncing under a falling 200-day read "Uptrend")
     sideways  anything else, and any chart under 50 bars
     stage4    close under a 200-day that is falling (or the 50-day under it); False under 200 bars (gate skipped)
     r15 H12: on an EXTREME tape (ADR over 15% or a close under $3) the 50-day is too slow to be honest (a name 30%
@@ -328,6 +329,8 @@ def regime(S: Series, k: Optional[int] = None) -> dict:
     up = bool(s50 is not None and c > s50 and rising)
     s200 = S.s200[k]
     s200p = S.s200[k - STAGE_LOOK] if k >= STAGE_LOOK else None
+    if up and s200 is not None and c < s200 and (s50 < s200 or (s200p is not None and s200 < s200p)):
+        up = False          # r16 N5: a bounce over a rising 50-day under a falling (or overhead) 200-day is no uptrend
     stage4 = bool(s200 and s200p and c < s200 and (s200 < s200p or (s50 or 0) < s200))
     state = "down" if downtrend else "up" if up else "sideways"
     return {"state": state, "label": TREND_LABEL[state], "tone": state, "downtrend": downtrend, "stage4": stage4,
