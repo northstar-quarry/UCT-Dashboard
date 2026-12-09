@@ -6,9 +6,10 @@ Industry/Thematic, Country/Region, Commodities, Bonds/Rates, Crypto, Factor/Smar
 list is filtered to tickers that actually traded (grouped-daily data present) and sorted by
 dollar volume so the most liquid appear first. Consumed by api/services/watchlist_prebuilt.
 
-Run: railway run --service web -- python tools/build_prebuilt_lists.py
-Re-apply only the registry-delisted drop to the committed file (no vendor calls, repo venv,
-DATA_DIR = a bars store): python tools/build_prebuilt_lists.py --prune
+Run (repo venv; DATA_DIR must hold a bars store, the delisted drop reads it):
+    railway run --service web -- python tools/build_prebuilt_lists.py
+Re-apply only the delisted drop to the committed file (no vendor calls):
+    python tools/build_prebuilt_lists.py --prune
 """
 import os
 import sys
@@ -170,19 +171,22 @@ def main():
         ticks = sorted(ticks, key=lambda t: dvol.get(t.upper(), 0), reverse=True)
         lists.append({"name": name, "desc": desc, "category": ic.CATEGORY, "tickers": ticks})
 
-    # A registry-delisted member is a chart that answers `no_data: delisted` (ROKU, EA, LC were
-    # shipped that way). The server's rule (bars_fetch.delisted_serve_record) lets a registry name
-    # back in only once it trades again; here the evidence of that is a print on the grouped day.
-    from api.services import delisted_registry as dr
-    drop_delisted(lists, lambda s: dr.resolve(s) is not None
-                  and s not in dvol and s.replace("-", ".") not in dvol)
+    drop_delisted(lists)
     _write(lists)
 
 
-def drop_delisted(lists, dead):
-    """Remove, in place, every member `dead(sym)` names, and print what went per list."""
+def drop_delisted(lists):
+    """Remove, in place, every member the bars endpoint answers as delisted, and print what went.
+
+    ONE rule for the build, `--prune`, the load filter and the tests: watchlist_prebuilt.served_delisted
+    (= bars_fetch.delisted_serve_record), so a reused ticker that trades again is KEPT. It reads the
+    bars store under DATA_DIR; with no store there is no trade evidence, so this refuses to run."""
+    from api.services import bars_sqlite
+    from api.services import watchlist_prebuilt as wp
+    if not os.path.exists(bars_sqlite._DB_PATH):
+        raise SystemExit(f"no bars store at {bars_sqlite._DB_PATH}: set DATA_DIR to a bars store")
     for l in lists:
-        gone = [t for t in l["tickers"] if dead(t.upper())]
+        gone = [t for t in l["tickers"] if wp.served_delisted(t.upper())]
         if gone:
             l["tickers"] = [t for t in l["tickers"] if t not in gone]
             print(f"  {l['name']}: dropped registry-delisted: {gone}")
@@ -199,13 +203,10 @@ def _write(lists):
 
 
 def prune_existing():
-    """`--prune`: no vendor calls. Re-apply the drop to the committed file with the SERVER's own
-    rule (watchlist_prebuilt._served_dead -> bars_fetch.delisted_serve_record) against the bars
-    store under DATA_DIR. Needs the repo's venv; the full rebuild does not."""
-    from api.services import watchlist_prebuilt as wp
+    """`--prune`: no vendor calls. Re-apply `drop_delisted` to the committed file."""
     with open(OUT, encoding="utf-8") as fh:
         lists = json.load(fh)
-    drop_delisted(lists, wp._served_dead)
+    drop_delisted(lists)
     _write(lists)
 
 
