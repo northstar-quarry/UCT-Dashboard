@@ -325,6 +325,10 @@
  *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
  *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; feat/census-cause-text-tostring) `tostring("…")` / `str.tostring("…")` OF A BARE STRING
+ *  LITERAL WITH NO FORMAT IS THAT LITERAL in a drawing's text (it went to the numeric reader and dropped
+ *  `pine:text-value`). Labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectTostringOfText.test.js (object-runtime replays, synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
