@@ -154,7 +154,7 @@ def _trades_in_range(
         f"""
         SELECT t.symbol, t.side, t.shares, t.entry_price, t.exit_price,
                t.entry_date, t.exit_date,
-               t.original_stop, t.setup, t.notes, t.pnl_dollar, t.pnl_percent,
+               t.original_stop, t.setup, t.notes, t.pnl_dollar, t.fees, t.pnl_percent,
                t.r_multiple, t.hold_days, t.result,
                t.mistake_tags, t.emotion_tags, t.regime, t.source,
                t.account_id, a.name AS account_name
@@ -184,7 +184,13 @@ def _trades_in_range(
             "original_stop": float(r["original_stop"]) if r["original_stop"] is not None else None,
             "setup": r["setup"],
             "notes": r["notes"],
-            "pnl_dollar": float(r["pnl_dollar"]) if r["pnl_dollar"] is not None else None,
+            # One definition (journal_two.measures): a trade's result is NET, what it made after
+            # its fees. Every reader of this row (the totals, the arcs, the coach's prompts) calls
+            # this figure the trade's P&L, so it is the net one; the gross is kept beside it.
+            "pnl_dollar": (float(r["pnl_dollar"]) - float(r["fees"] or 0))
+            if r["pnl_dollar"] is not None else None,
+            "gross_pnl_dollar": float(r["pnl_dollar"]) if r["pnl_dollar"] is not None else None,
+            "fees": float(r["fees"] or 0),
             "pnl_percent": float(r["pnl_percent"]) if r["pnl_percent"] is not None else None,
             "r_multiple": float(r["r_multiple"]) if r["r_multiple"] is not None else None,
             "hold_days": r["hold_days"],
@@ -231,9 +237,14 @@ def _aggregate_trades(trades: list[dict]) -> dict:
     net_pnl = sum(pnls) if pnls else 0.0
     pcts = [t["pnl_percent"] for t in trades if t["pnl_percent"] is not None]
     net_pct = sum(pcts) if pcts else 0.0
-    gross_wins = sum(p for p in pnls if p > 0)
-    gross_losses = abs(sum(p for p in pnls if p < 0))
-    profit_factor = (gross_wins / gross_losses) if gross_losses > 0 else None
+    # The one profit factor (measures._profit_factor): a win or a loss is the trade's STORED
+    # result (a breakeven is on neither side); capped at 5, and 5 with wins and no losses.
+    sum_wins = sum(p for p in (t["pnl_dollar"] or 0 for t in trades if t["result"] == "Win") if p > 0)
+    sum_losses = abs(sum(p for p in (t["pnl_dollar"] or 0 for t in trades if t["result"] == "Loss") if p < 0))
+    if sum_losses <= 1e-9:
+        profit_factor = 5.0 if sum_wins > 0 else None
+    else:
+        profit_factor = min(sum_wins / sum_losses, 5.0)
     return {
         "trade_count": len(trades),
         "wins": wins, "losses": losses, "bes": bes,
@@ -360,7 +371,7 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     rows = conn.execute(
         """
         SELECT shares, entry_price, original_stop, side, setup, result,
-               pnl_dollar, exit_date
+               pnl_dollar, fees, exit_date, trading_day_et
           FROM j2_trades
          WHERE user_id = ? AND account_id = ?
            AND exit_date >= ? AND exit_date < ?
@@ -398,12 +409,14 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
         if cooling_off_min is not None and (r["result"] or "") == "Loss":
             cooling_off_fires += 1
         # Day P&L bucket
+        # The ET trading day (filters._DAY: the stamped day, else the exit date) and the NET result,
+        # so a day here is the day the calendar shows.
         try:
-            d = r["exit_date"][:10]   # ISO date prefix
+            d = r["trading_day_et"] or r["exit_date"][:10]
         except Exception:
             d = None
         if d:
-            daily_pnl[d] = daily_pnl.get(d, 0.0) + float(r["pnl_dollar"] or 0)
+            daily_pnl[d] = daily_pnl.get(d, 0.0) + float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)
 
     daily_loss_lockouts = 0
     if daily_loss_pct is not None and account_size > 0:
