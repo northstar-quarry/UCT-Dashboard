@@ -305,9 +305,25 @@ def anatomy(payload: dict, bars: list) -> Optional[dict]:
 def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[str]:
     """Why the chart gets NO long trigger at all (r15 hardening), else None. Checked before any candidate is gathered:
     a trigger that the rest of the payload contradicts is worse than none.
-      H1  a data notice (an unadjusted split, missing sessions, a +300% day in the window): the bars are not one series."""
+      H1  a data notice (an unadjusted split, missing sessions, a +300% day in the window): the bars are not one series.
+      H6  a downtrend (no long of any source: a setup or candle call slipped through before), a current bearish pattern
+          that broke down, a current bull pattern that failed (a close under max(low, pivot - 8%) after its breakout)."""
     if payload.get("notice"):
         return "data check: the price history has a break"
+    if (payload.get("trend_state") or {}).get("tone") == "down":
+        return "downtrend: no long base trigger"
+    shape = _current_shape(payload)
+    if shape is not None:
+        sd = shape.get("detail") or {}
+        name = sd.get("name") or "pattern"
+        state = sd.get("state")
+        piv = sd.get("pivot")
+        if shape.get("role") == "bear" and state in ("broke down", "retest") and _num(piv):
+            return "the %s broke down under %s" % (name, C.px(piv))
+        if shape.get("role") != "bear" and state == "failed" and _num(piv):
+            fail = max(float(sd["low"]), piv * (1 - FAIL_CUT)) if _num(sd.get("low")) else piv * (1 - FAIL_CUT)
+            when = (" on %s" % C.md(sd["fail_d"])) if isinstance(sd.get("fail_d"), str) else ""
+            return "the %s failed: closed under %s%s" % (name, C.px(fail), when)
     return None
 
 
@@ -353,6 +369,11 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
         out["fails_below"] = {"price": C.rp(t["fail"]), "why": t["fail_why"]}
     elif st is not None:
         out["fails_below"] = {"price": C.rp(st["price"]), "why": "the structure stop"}
+    fb = (out["fails_below"] or {}).get("price")
+    if _num(fb) and close < fb:
+        # r15 H6: the setup already failed (the close is under the price that ends it): no live trigger
+        return dict(out, status=NO_TRIGGER, trigger=None, stops=[], fails_below=None, structure_note=None,
+                    note="no trigger (setup failed: the close %s is under %s)" % (C.px(close), C.px(fb)))
     room = find_room(payload, p, atr, t["mark_id"])
     if room is None:
         out["room_note"] = NO_ROOM

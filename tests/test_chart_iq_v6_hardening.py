@@ -183,3 +183,72 @@ def test_h6_a_bearish_pattern_broke_down_only_while_the_close_is_under_its_level
     PA.today_state(S, p)
     assert p.state == state
     assert (p.fail_k is not None) == (state == "failed")
+
+
+def pl_payload(bars, pattern=(), sr=(), tone="up", cycle_now=None, candle=(), candle_now=None):
+    return {"bars": bars, "trend_state": {"tone": tone, "label": C.TREND_LABEL[tone]}, "cycle_now": cycle_now,
+            "candle_now": candle_now,
+            "areas": {"sr": list(sr), "trend": [], "pattern": list(pattern), "candle": list(candle), "cycle": [], "gap": []}}
+
+
+def shape_mark(bars, k0, k1, pivot, low, name="Flat base", state="forming", role="bull", fail_d=None, breakout_d=None):
+    det = {"name": name, "state": state, "current": True, "start": bars[k0]["t"], "end": bars[k1]["t"], "pivot": pivot,
+           "low": low, "fail_d": fail_d, "breakout_d": breakout_d}
+    return K.mark("pattern", "box", role, C.pattern_label("Flat base", k1 - k0), anchors=("base", bars[k0]["t"]),
+                  pts=[(bars[k0]["t"], pivot), (bars[k1]["t"], pivot)], pts2=[(bars[k0]["t"], low), (bars[k1]["t"], low)],
+                  d0=bars[k0]["t"], d1=bars[k1]["t"], detail=det)
+
+
+def pivot_mark(bars, k, p, state="forming", role="bull"):
+    return K.mark("pattern", "pivot", "pivot", C.pivot_label(p), anchors=("pivot", bars[k]["t"]), price=p,
+                  d0=bars[k]["t"], detail={"state": state, "role": role})
+
+
+def setup_mark(bars, k, label, trigger, invalid):
+    return K.mark("pattern", "marker", "bull", label, anchors=("setup", bars[k]["t"]), d0=bars[k]["t"], at="low",
+                  detail={"trigger": trigger, "invalid": invalid, "p": bars[k]["l"]})
+
+
+def flat(n=120, close=100.0, rng=2.0, last=None):
+    bars = closes([close] * n)
+    for b in bars:
+        b.update(o=close, h=close + rng / 2, l=close - rng / 2)
+    if last:
+        bars[-1].update(last)
+    return bars
+
+
+def test_h6_a_failed_current_pattern_withdraws_the_trigger_and_says_when():
+    bars = flat(last={"c": 99.5, "h": 100.5, "l": 98.5})
+    failed = shape_mark(bars, 60, 110, 102.0, 95.0, state="failed", fail_d=bars[-3]["t"], breakout_d=bars[-8]["t"])
+    pl = PL.build(pl_payload(bars, pattern=[failed, pivot_mark(bars, 100, 102.0, "failed")]))
+    assert pl["status"] == "no trigger" and "failed" in pl["note"] and C.md(bars[-3]["t"]) in pl["note"]
+    assert K.validate_plan(pl) == []
+    live = shape_mark(bars, 60, 118, 102.0, 95.0, state="forming")
+    assert PL.build(pl_payload(bars, pattern=[live, pivot_mark(bars, 100, 102.0)]))["status"] == "trigger"
+
+
+def test_h6_a_bearish_pattern_that_broke_down_gives_no_long_and_a_reclaimed_one_does_not_block():
+    bars = flat()
+    top = shape_mark(bars, 60, 110, 103.0, 90.0, state="broke down", role="bear")
+    pl = PL.build(pl_payload(bars, pattern=[top]))
+    assert pl["status"] == "no trigger" and "broke down" in pl["note"]
+    reclaimed = shape_mark(bars, 60, 110, 97.0, 90.0, state="failed", role="bear")
+    assert PL.build(pl_payload(bars, pattern=[reclaimed]))["status"] == "trigger"
+
+
+def test_h6_no_long_of_any_source_in_a_downtrend():
+    bars = flat(last={"c": 99.5, "h": 100.5, "l": 98.5})
+    su = setup_mark(bars, len(bars) - 2, "UnR", 101.0, 98.0)
+    assert PL.build(pl_payload(bars, pattern=[su]))["trigger"]["source"] == "setup"
+    pl = PL.build(pl_payload(bars, pattern=[su], tone="down"))
+    assert pl["status"] == "no trigger" and "downtrend" in pl["note"]
+
+
+def test_h6_a_close_already_under_the_fails_below_price_is_no_trigger():
+    bars = flat(last={"c": 99.5, "h": 100.5, "l": 98.5})
+    su = setup_mark(bars, len(bars) - 2, "Inside day", 101.0, 99.8)        # its invalid price is over the close
+    pl = PL.build(pl_payload(bars, pattern=[su]))
+    assert pl["status"] == "no trigger" and "setup failed" in pl["note"] and K.validate_plan(pl) == []
+    ok = setup_mark(bars, len(bars) - 2, "Inside day", 101.0, 99.0)
+    assert PL.build(pl_payload(bars, pattern=[ok]))["status"] == "trigger"
