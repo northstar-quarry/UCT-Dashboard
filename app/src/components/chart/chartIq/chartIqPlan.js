@@ -37,8 +37,8 @@ export const BUDGET = Object.freeze({
   phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, global: 7 },
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
-    sr: [2, 4, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
-    cycle: [2, 4, 6, 9, 14], gap: [1, 3, 3, 12, 50],
+    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
+    cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
   },
 })
 
@@ -227,7 +227,7 @@ export function displayLabel(m) {
   const lab = String((m && m.label) || '')
   if (lab === 'EP' || /episodic/i.test(lab)) {
     const ev = m.detail && (m.detail.tag_text || m.detail.kind)
-    return ['PEG', 'ER Gapper', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
+    return ['PEG', 'ER Gapper', 'ER gap down', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
   }
   return lab
 }
@@ -324,8 +324,9 @@ export function focusMarks(payload, areas = defaultAreas()) {
   const plan = (payload && payload.plan) || null
   const atr = (plan && fx(plan.atr) > 0 ? plan.atr : wilderAtr(bars)) || 1e-9
   // v6.13 (compose.default_areas): Focus reads the default level's marks; the gaps keep their own 2 ATR rule over all
+  // r15 H8: a level held over from yesterday (detail.held) is Full-view continuity, not a Focus pick (compose agrees)
   const list = (a) => (Array.isArray(A[a]) ? A[a] : []).filter((m) => m && typeof m === 'object' && m.id
-    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT))
+    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT) && !(a === 'sr' && m.detail && m.detail.held))
   const pool = new Map()
   for (const a of AREA_IDS) if (on.has(a)) for (const m of list(a)) pool.set(m.id, m)
   const items = [], used = new Set(), prices = []
@@ -467,7 +468,13 @@ export function globalCap(marks, cap, close) {
   return marks.filter((m) => !drop.has(m.id))
 }
 
+// r15 H7: `visible` a Set of ids, or a Map id -> sens; with a Map a mark yields only to a mark at its own or a lower
+// level, so raising a level never hides what a lower level shows (compose._yields agrees)
 function yieldsTo(m, visible) {
+  if (visible instanceof Map) {
+    const mine = sensOf(m)
+    return (m.yields_to || []).some((id) => id !== m.id && visible.has(id) && visible.get(id) <= mine)
+  }
   return (m.yields_to || []).some((id) => id !== m.id && visible.has(id))
 }
 
@@ -532,15 +539,15 @@ export function selectMarks(payload, areas = defaultAreas(), { weekly = false, p
     chosen.push(...capArea(area, ms, levelCap(full, area, lv, phone)))
   }
   // C3 first pass: a catalyst marker whose gap band is drawn is hidden whole, so it does not take a slot under the global cap
-  let ids = new Set(chosen.map((m) => m.id))
+  let ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   const whole = chosen.filter((m) => isWhole(m) && yieldsTo(m, ids))
   chosen = chosen.filter((m) => !whole.includes(m))
   const cap = globalCapAt(full, areas, phone)
   chosen = globalCap(chosen, cap, lastClose(payload))
-  ids = new Set(chosen.map((m) => m.id))
+  ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   // a winner the global cap dropped hands its hidden catalyst marker back (room permitting)
   for (const m of whole) {
-    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.add(m.id) }
+    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.set(m.id, sensOf(m)) }
   }
   const order = new Map(AREA_IDS.map((a, i) => [a, i]))
   chosen.sort((a, b) => order.get(a.area) - order.get(b.area))
@@ -932,10 +939,15 @@ export function planRows(plan, riskPct = RISK_DEFAULT) {
     out.rows.push({ k: tight ? 'Size (tight)' : 'Size (structure)',
       v: `${pos.pct.toFixed(1)}% of the account`, note: `at ${clampRisk(riskPct)}% risk${pos.capped ? `, capped at ${POSITION_MAX}%` : ''}` })
   }
+  // r15 H4: a trigger whose nearest low is within noise of it and has no structural low under it: no stop, no size
+  if (plan.stop_note) out.rows.push({ k: 'Stop', v: '—', note: plan.stop_note, warn: 'no size without a valid stop' })
   if (plan.structure_note) out.rows.push({ k: 'Structure stop', v: '—', note: plan.structure_note })
   if (plan.room) {
+    // r15 H13: a room smaller than the risk is said, never left as a bare number
+    const short = plan.room.warn === true || (plan.room.vs_stop != null && plan.room.vs_stop < 1)
     out.rows.push({ k: 'Room', v: pct1(plan.room.pct),
-      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}` })
+      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}`,
+      warn: short ? (plan.room_note || 'the room is smaller than the risk') : null })
   } else if (plan.room_note) {
     out.rows.push({ k: 'Room', v: '—', note: plan.room_note })
   }

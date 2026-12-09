@@ -1540,9 +1540,9 @@ def event_map(S: C.Series, ctx: C.Ctx) -> dict:
         G.classify(S, gaps, (ctx.opts or {}).get("earnings"))
         for g in gaps:
             if g.event:
-                out[g.k] = (G.EVENT_WORD[g.event], "hve" if g.event == "hve" else (g.er_source or "confirmed"))
+                out[g.k] = (G.word_of(g.event, g.up), "hve" if g.event == "hve" else (g.er_source or "confirmed"))
             elif g.er_guess:
-                out[g.k] = (G.EVENT_WORD[g.er_guess], "inferred")
+                out[g.k] = (G.word_of(g.er_guess, g.up), "inferred")
     except Exception:                                   # noqa: BLE001 - a neighbour's bug must not take this area down
         pass
     try:

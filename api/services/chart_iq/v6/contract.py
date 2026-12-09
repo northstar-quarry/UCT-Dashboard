@@ -329,7 +329,7 @@ def validate(payload) -> list:
 # appear: it is a separate card, never mark text. Odds, win rates, scores, targets, "EP" and persona names stay banned.
 PLAN_ALLOWED = ("stop", "size", "position", "ATR", "R multiple")
 PLAN_STATUSES = ("trigger", "no trigger")
-PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle")
+PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle", "pullback")   # pullback: r15 H3
 PLAN_STOP_KINDS = ("tight", "structure")
 PLAN_RISK_MAX = 2.0           # UCT: never more than 2% of the account on one trade
 
@@ -360,8 +360,8 @@ def validate_plan(plan) -> list:
     if plan.get("status") == "trigger":
         if not (isinstance(t, dict) and _num(t.get("price")) and t["price"] > 0 and t.get("source") in PLAN_SOURCES):
             p.append("trigger %r" % (t,))
-        elif not any(isinstance(s, dict) and s.get("kind") == "tight" for s in stops):
-            p.append("a trigger needs its tight stop")
+        elif not any(isinstance(s, dict) and s.get("kind") == "tight" for s in stops) and not plan.get("stop_note"):
+            p.append("a trigger needs its tight stop (or a stop_note saying why there is none)")
     elif t is not None or stops:
         p.append("no trigger: trigger and stops must be empty (never invent one)")
     for s in stops:
