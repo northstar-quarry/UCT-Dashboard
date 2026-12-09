@@ -225,6 +225,24 @@ def _expectancy(rows):
     return _mv(_div(sum(_f(r.get("net")) for r in rows), len(rows)), len(rows))
 
 
+#: The two-sided 95% point of the normal curve: the expectancy range is mean +/- Z95 standard errors.
+Z95 = 1.96
+
+
+def _expectancy_end(sign):
+    """One end of the 95% range around expectancy: the average net per trade, plus or minus
+    Z95 x (sample standard deviation / sqrt(trades)). None under two trades."""
+    def fn(rows):
+        n = len(rows)
+        if n < 2 or _poisoned(rows, ("net",)):
+            return _mv(None, n)
+        nets = [_f(r.get("net")) for r in rows]
+        mean = sum(nets) / n
+        sd = math.sqrt(sum((x - mean) ** 2 for x in nets) / (n - 1))
+        return _mv(mean + sign * Z95 * sd / math.sqrt(n), n)
+    return fn
+
+
 def _days_traded(rows):
     d = _daily(rows)
     return _mv(float(len(d)), len(d))
@@ -601,6 +619,12 @@ MEASURES: dict[str, Measure] = {m.key: m for m in [
     _m("green_day_pct", "Green day %", "time",
        "Share of days with trades that ended green.",
        "days", "rate", _profitable_days_pct, sources=_DAYS_SOURCE),
+    _m("expectancy_low", "Expectancy, low end", "results",
+       "The low end of the range your true average per trade likely sits in (95 in 100).",
+       "trades", "average", _expectancy_end(-1)),
+    _m("expectancy_high", "Expectancy, high end", "results",
+       "The high end of the range your true average per trade likely sits in (95 in 100).",
+       "trades", "average", _expectancy_end(1)),
     _m("day_spread", "Day-to-day swing", "risk",
        "How much the net P&L of your trading days varies (standard deviation).",
        "days", "extreme", _day_spread),

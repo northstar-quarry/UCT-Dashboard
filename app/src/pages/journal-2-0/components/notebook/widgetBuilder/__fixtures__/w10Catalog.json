@@ -615,6 +615,30 @@
       "unit": "days"
     },
     {
+      "key": "expectancy_low",
+      "kind": "average",
+      "label": "Expectancy, low end",
+      "meaning": "The low end of the range your true average per trade likely sits in (95 in 100).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "expectancy_high",
+      "kind": "average",
+      "label": "Expectancy, high end",
+      "meaning": "The high end of the range your true average per trade likely sits in (95 in 100).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
       "key": "day_spread",
       "kind": "extreme",
       "label": "Day-to-day swing",
@@ -1665,6 +1689,8 @@
         "day_spread",
         "days_traded",
         "expectancy",
+        "expectancy_high",
+        "expectancy_low",
         "expectancy_r",
         "fees",
         "gross_pnl",

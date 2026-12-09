@@ -3629,6 +3629,71 @@
      "type": "table"
     }
    }
+  },
+  {
+   "id": "expectancy-range",
+   "name": "Expectancy range",
+   "group": "Edge",
+   "blurb": "How sure your average trade is: the low end, the average and the high end.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_low"
+     },
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_high"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "expectancy-range-setup",
+   "name": "Expectancy range by setup",
+   "group": "Edge",
+   "blurb": "Which setups have an edge you can trust: a range wholly above zero.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_low"
+     },
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_high"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
   }
  ]
 }

@@ -109,3 +109,14 @@ def test_risk_variation_is_the_spread_of_risk_over_its_average():
     assert v("risk_variation").value == pytest.approx(100 / 150)
     assert v("risk_variation", [dict(BOOK[0]), {k: x for k, x in BOOK[1].items() if k != "risk_dollars"}]).value is None
 
+
+def test_the_expectancy_range_on_the_hand_worked_book():
+    # Nets 200, -100, 400, -100: mean 100, sample sd sqrt(60000), standard error sd / 2.
+    half = 1.96 * math.sqrt(60000) / 2
+    assert v("expectancy_low").value == pytest.approx(100 - half)
+    assert v("expectancy_high").value == pytest.approx(100 + half)
+    assert v("expectancy_low").value < v("expectancy").value < v("expectancy_high").value
+    assert v("expectancy_low", BOOK[:1]).value is None          # one trade has no range
+    same = [_t(1, 50, 1.0), _t(2, 50, 1.0)]
+    assert v("expectancy_low", same).value == v("expectancy_high", same).value == pytest.approx(50)
+

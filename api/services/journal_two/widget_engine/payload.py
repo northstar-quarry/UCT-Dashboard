@@ -114,6 +114,7 @@ MEASURE_FMT: dict[str, str] = {
     "avg_mfe_r": "r", "avg_mae_r": "r", "r_spread": "r", "avg_risk": "money",
     "avg_exit_efficiency": "pct", "breakeven_win_rate": "pct", "kelly": "pct", "top_win_share": "pct",
     "avg_adherence": "number", "avg_return_pct": "number", "sqn": "ratio", "recovery_factor": "ratio",
+    "expectancy_low": "money", "expectancy_high": "money",
     "day_spread": "money", "day_sharpe": "ratio", "day_sortino": "ratio", "risk_variation": "pct",
     # wave 9: routines (a rate is a fraction) and trackers (the tracker's own number)
     "routine_consistency": "pct", "routine_completion_pct": "pct",
