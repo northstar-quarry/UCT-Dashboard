@@ -624,8 +624,12 @@ export function createDeviceClient({
 }
 
 let _default = null
-/** The page's one client. */
+/** The page's one client. ⭐ (2026-12-08) `window.__uctDeviceSpace()` in DevTools: why a pack is not on this computer
+ *  (workerCore `info`.space: the packs and bytes held, the free-space verdict, Data Saver, each missing file's reason). */
 export function getDeviceClient() {
-  if (!_default) _default = createDeviceClient()
+  if (!_default) {
+    _default = createDeviceClient()
+    try { if (typeof window !== 'undefined') window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null) } catch { /* locked-down host */ }
+  }
   return _default
 }

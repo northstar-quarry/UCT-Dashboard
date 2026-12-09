@@ -224,9 +224,9 @@ describe('a pack download yields the connection to the charts', () => {
 
   it('every file of a whole first visit: one download at a time, each `priority: low`, `cache: no-store`', async () => {
     const B = buildOf('b1', 1)
-    const D = seedPackOf({ AAA: synthBars(300, { step: 86400, seed: 3 }) }, { tf: 'D', build: 'b1' })
-    const edge = edgeOf(B.files, { 'b1/D': D })
-    const manifest = { ...B.manifest, tfs: { ...B.manifest.tfs, D: { url: 'b1/D', bytes: D.length, sha256: sha(D) } } }
+    const F = seedPackOf({ AAA: synthBars(300, { step: 900, seed: 3, t0: 1_793_999_700 }) }, { tf: '15', build: 'b1' })
+    const edge = edgeOf(B.files, { 'b1/15': F })
+    const manifest = { ...B.manifest, tfs: { ...B.manifest.tfs, 15: { url: 'b1/15', bytes: F.length, sha256: sha(F) } } }
     const eng = createDeviceEngine({ now: () => T0, io: memoryIO(new Map()), fetchFn: edge, estimate: big })
     expect((await eng.ingestAll(manifest)).map((r) => r.status)).toEqual(['ingested', 'ingested', 'ingested'])
     expect(edge.inFlight.max).toBe(1)
