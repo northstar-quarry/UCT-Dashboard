@@ -6864,6 +6864,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     'color.new': Object.freeze(['color', 'transp']),
     'color.rgb': Object.freeze(['red', 'green', 'blue', 'transp']),
     'color.from_gradient': Object.freeze(['value', 'bottom_value', 'top_value', 'bottom_color', 'top_color']),
+    // ⭐ CENSUS-RT-ARRAYS — the reference's `array.push(id, value)`, `array.unshift(id, value)`,
+    // `array.set(id, index, value)`, `array.insert(id, index, value)`
+    'array.push': Object.freeze(['id', 'value']),
+    'array.unshift': Object.freeze(['id', 'value']),
+    'array.set': Object.freeze(['id', 'index', 'value']),
+    'array.insert': Object.freeze(['id', 'index', 'value']),
   })
   const ARRAY_NEW_PARAM_NAMES = Object.freeze(['size', 'initial_value'])
   const referenceParamNames = (name) => (
