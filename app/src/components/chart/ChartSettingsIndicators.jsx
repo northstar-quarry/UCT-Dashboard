@@ -228,7 +228,8 @@ import IndicatorTemplatesBar from './IndicatorTemplatesBar'
 import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instanceStylePreset'
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
-  plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES } from './engine/presentation'
+  plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
+  plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
 // about a symbol that may now come from either catalogue, so asking the breadth-only
@@ -3491,11 +3492,33 @@ export default function ChartSettingsIndicators({
       const opacityRow = plotOpacityEditable(def, plot)
         ? lookRow('opacity', 'Opacity', plotOpacityOverride(inst, plot), PLOT_OPACITY_CHOICES.map((o) => [o, `${Math.round(o * 100)}%`]))
         : null
-      return [styleRow, strokeRow, widthRow, opacityRow].filter(Boolean)
+      // ⭐ visual step 11 — the output shown or not, and its own decimals (axis, crosshair, chip)
+      const shown = !plotHiddenByMember(inst, plot)
+      const visibleRow = restyleable.length > 1 ? (
+        <div className={styles.insField} data-field={`__plotVisible__:${plot.key}`} data-measure="compact"
+          key={`visible-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{`${nameOf(plot)} shown`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={shown} aria-label={`${row.label} ${spoken.get(plot.key)} shown`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'hidden', shown ? true : null, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>
+      ) : null
+      // (not for a definition with its own appearance panel, the Moving Average, as Opacity)
+      const precisionRow = plotOpacityEditable(def, plot)
+        ? lookRow('precision', 'Decimals', plotPrecisionOverride(inst, plot), PLOT_PRECISION_CHOICES.map((n) => [n, String(n)]))
+        : null
+      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow].filter(Boolean)
     })
     // ⭐ visual step 10 — A WHOLE LOOK IN ONE PICK (the plain-words presets), written through the
     // one authority over each property (`instanceStylePreset.js`); one write, one Undo step.
-    if (presetOutputsOf(def).length) {
+    if (presetOutputsOf(def).length && presetOutputsOf(def).every((p) => plotOpacityEditable(def, p))) {
       rows.unshift(
         <div className={styles.insField} data-field="__lookPreset__" data-measure="medium" key="look-preset">
           <span className={styles.insFieldLabel}>Look</span>

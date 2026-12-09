@@ -483,11 +483,17 @@ export function presentedPlot(plot, instance, ctx) {
   // (a style preset applied in the settings panel writes it; a setting-owned colour is written
   // to its setting instead, `instanceStylePreset.js`)
   const ownColor = plotColorOverride(instance, plot)
+  // ⭐ visual step 11 — ONE output's own decimals: the axis / crosshair (`precision`) and its chip
+  const ownPrecision = plotPrecisionOverride(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
-    && ownColor === null) return plot
+    && ownColor === null && ownPrecision === null) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
+  if (ownPrecision !== null) {
+    next.precision = ownPrecision
+    next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
+  }
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
   // scale would show Commercials alone; each of the three reads its own net
@@ -620,6 +626,30 @@ export function plotColorOverride(instance, plot) {
   const pres = instance && instance.presentation
   const e = pres && pres.plots && pres.plots[plot.key]
   return e && isPlotColor(e.color) ? e.color : null
+}
+
+/** The decimals a member may choose for one output. */
+export const PLOT_PRECISION_CHOICES = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
+
+const entryFor = (instance, plot) => {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const e = pres.plots[key]
+  return e && typeof e === 'object' ? e : null
+}
+
+/** The decimals a member stored for ONE output, or `null`. */
+export function plotPrecisionOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  return e && PLOT_PRECISION_CHOICES.includes(e.precision) ? e.precision : null
+}
+
+/** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still
+ *  computes (alerts, scans and the other outputs read it); only its ink is not planned. */
+export function plotHiddenByMember(instance, plot) {
+  const e = entryFor(instance, plot)
+  return !!(e && e.hidden === true)
 }
 
 /** The opacities a member may choose for one output (a multiplier on its colour). */

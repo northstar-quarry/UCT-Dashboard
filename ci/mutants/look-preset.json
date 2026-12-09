@@ -19,7 +19,7 @@
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/lookPresetInspector.test.jsx", "expectRed": "failed"},
     {"id": "LP-4", "mutant": "the panel offers no Look",
      "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
-     "from": "    if (presetOutputsOf(def).length) {\n",
+     "from": "    if (presetOutputsOf(def).length && presetOutputsOf(def).every((p) => plotOpacityEditable(def, p))) {\n",
      "to": "    if (false) {\n",
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/lookPresetInspector.test.jsx", "expectRed": "failed"}
   ]
