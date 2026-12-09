@@ -61,11 +61,13 @@ def rs_columns(bars: list, bench: Optional[dict] = None, spy_bars: Optional[list
     return RS.compute_phase1_columns(bars, spy_bars)
 
 
-def rs_line(bars: list, bench: Optional[dict] = None, spy_bars: Optional[list] = None) -> Optional[dict]:
+def rs_line(bars: list, bench: Optional[dict] = None, spy_bars: Optional[list] = None,
+            cols: Optional[dict] = None) -> Optional[dict]:
     """The RS line facts from the ONE RS authority (r19 B1: this replaced a v4 copy with its own 0.999 tolerance and
     63-bar lookback): at a 52-week new high (rsNH), and "before price" (rsNHbeforePx: an RS new high while price is
     not within 2% of its own). None with fewer than RS_LINE_MIN shared sessions or no benchmark."""
-    cols = rs_columns(bars, bench, spy_bars)
+    if cols is None or len(cols.get("rsLine") or []) != len(bars):
+        cols = rs_columns(bars, bench, spy_bars)       # r19 B2: the pipeline's columns when they align, else compute
     if not cols:
         return None
     v = [x for x in cols["rsLine"] if x is not None]
@@ -188,7 +190,7 @@ def strip(ctx: dict) -> list:
 
 def build(bars: list, ticker: str, asof: Optional[str] = None, *, bench: Optional[dict] = None,
           spy_bars: Optional[list] = None, rs_rating: Optional[dict] = None, group: Optional[dict] = None,
-          earnings_next=None) -> Optional[dict]:
+          earnings_next=None, rs_cols: Optional[dict] = None) -> Optional[dict]:
     """The context block for one chart as of one day. `bars` are the pipeline's daily bars (cleaned and cut at `asof`
     here, as compose does); the rest are the held reads (None = not held, the fact is left out). None when there
     are no bars."""
@@ -200,7 +202,7 @@ def build(bars: list, ticker: str, asof: Optional[str] = None, *, bench: Optiona
     ctx = {
         "asof": day,
         "rs_rating": rs_rating if isinstance(rs_rating, dict) and rs_rating.get("rating") is not None else None,
-        "rs_line": rs_line(raw, bench, spy_bars) if ticker.upper() != "SPY" else None,
+        "rs_line": rs_line(raw, bench, spy_bars, cols=rs_cols) if ticker.upper() != "SPY" else None,
         "group": group if isinstance(group, dict) and group.get("rank") else None,
         "earnings": earnings_clock(day, earnings_next) if earnings_next else None,
         "adr_pct": adr_pct(S),
