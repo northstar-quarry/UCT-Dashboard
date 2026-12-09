@@ -150,7 +150,7 @@ def test_run_loads_a_named_staging_target_but_refuses_a_production_stream_target
     syms.write_text("AAPL,MSFT,NVDA,AMZN")
     rc = ml.main(["run", "--target", "https://web-staging.up.railway.app", "--allow-host", "web-staging.up.railway.app",
                   "--stream-target", "https://stream-edge-production.up.railway.app",
-                  "--allow-host", "stream-edge-production.up.railway.app",
+                  "--allow-host", "stream-edge-production.up.railway.app", "--steps", "1",
                   "--tokens", str(tokens), "--symbols", str(syms), "--out", str(tmp_path / "o.json")])
     assert rc == 2
     assert not (tmp_path / "o.json").exists()
