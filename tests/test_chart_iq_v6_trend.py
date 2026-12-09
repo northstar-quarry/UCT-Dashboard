@@ -718,7 +718,8 @@ def test_the_composer_draws_the_trend_area(monkeypatch):
     bars, line, troughs = wave()
     pay = compose.analyze("TEST", bars=bars, debug=True)
     assert pay["validated"] is True and K.validate(pay) == []
-    assert [m["label"] for m in pay["areas"]["trend"]] == ["Uptrend line"]
+    assert [m["label"] for m in pay["areas"]["trend"] if m["sens"] <= 3] == ["Uptrend line"]   # the default level
+    assert all(m["sens"] in (4, 5) for m in pay["areas"]["trend"][1:])                       # v6.13 extras behind it
     assert not pay["debug"].get("errors") and not pay["debug"].get("dropped")
 
 

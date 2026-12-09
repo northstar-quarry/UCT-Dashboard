@@ -115,7 +115,7 @@ def row_from_payload(p: dict) -> Optional[dict]:
     if not isinstance(p, dict) or "error" in p or not p.get("bars"):
         return None
     from api.services.chart_iq.v6 import compose as K
-    areas = p.get("areas") or {}
+    areas = K.default_areas(p.get("areas"))       # v6.13: the default sensitivity level's marks (every gap, as before)
     plan = p.get("plan") or {}
     ctx = p.get("context") or {}
     bars = p["bars"]
