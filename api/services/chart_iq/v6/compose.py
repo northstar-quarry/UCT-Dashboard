@@ -898,6 +898,8 @@ def merge_extras(capped: dict, base: dict, extras_raw: dict, S, ctx, dates: set,
 DECLUTTER_SESSIONS = 3
 DECLUTTER_KEEP = ("Exhaustion ext.", "Inside day")
 DECLUTTER_SENS4_SESSIONS = 20   # a demoted marker this recent shows at level 4, an older one at 5
+DECLUTTER_CATALYST_SESSIONS = 40  # the latest catalyst (PEG / ER Gapper / ER gap down / HVE) this recent stays: the move's
+                                  # cause, not history (one marker at most)
 
 
 def _event_marker(m: dict) -> bool:
@@ -911,13 +913,17 @@ def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
     shape = _shape({"pattern": [m for m in areas.get("pattern") or [] if (m.get("detail") or {}).get("current", True)
                                 and m.get("type") in SHAPES]})
     start = (shape.get("detail") or {}).get("start") if shape is not None else None
-    keep_id = ((plan or {}).get("trigger") or {}).get("mark_id")
+    keep = {((plan or {}).get("trigger") or {}).get("mark_id")}
+    cats = [m for a in ("candle", "pattern") for m in areas.get(a) or [] if _event_marker(m) and m.get("label") in CATALYSTS
+            and m.get("d0") in idx and k - idx[m["d0"]] <= DECLUTTER_CATALYST_SESSIONS]
+    if cats:
+        keep.add(max(cats, key=lambda m: (m["d0"], m["priority"]))["id"])
     out = {a: [] for a in C.AREAS}
     for a in ("candle", "cycle", "pattern"):
         kept = []
         for m in areas.get(a) or []:
             d0 = m.get("d0")
-            if (not _event_marker(m) or m.get("label") in DECLUTTER_KEEP or m["id"] == keep_id or d0 not in idx
+            if (not _event_marker(m) or m.get("label") in DECLUTTER_KEEP or m["id"] in keep or d0 not in idx
                     or k - idx[d0] <= DECLUTTER_SESSIONS or (isinstance(start, str) and d0 >= start)):
                 kept.append(m)
                 continue
