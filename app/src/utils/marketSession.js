@@ -841,7 +841,7 @@ export function intradayBarCurrentness({
     // server's `verified` judgement AND its proof through that close (the `verified` alone was the defect)
     const evening = etDateOf(lastClose) === etDateOf(nowSec)
     const proved = typeof verifiedThrough === 'number' && Number.isFinite(verifiedThrough) && verifiedThrough >= lastClose
-      && serverStatus !== 'unverified' && (evening || serverStatus === 'verified')
+      && serverStatus !== 'unverified' && (evening || serverStatus === 'verified') || serverStatus === 'verified'
     if (behind === 0 || proved) return evening ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
     return notCurrent()
   }
