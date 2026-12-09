@@ -529,39 +529,39 @@
    the widget card, hairlines between rows, two greys of text, colour only on signed numbers, no gold. ── */
 :global([data-jboard]) .numbers {
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  gap: 10px 0;
+  gap: var(--jb-s-10) 0;
 }
 :global([data-jboard]) .metric {
-  gap: 3px;
-  padding: 2px 14px 2px 0;
+  gap: var(--jb-s-3);
+  padding: 2px var(--jb-s-14) 2px 0;
   border: 0;
   border-radius: 0;
 }
 :global([data-jboard]) .metric + .metric {
-  padding-left: 14px;
+  padding-left: var(--jb-s-14);
   border-left: 1px solid #26282c;
 }
 :global([data-jboard]) .metricLabel {
-  color: #93939a;
-  font-size: 11.5px;
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
   font-weight: 600;
 }
 /* Each figure sizes to its own column, so a long dollar amount shrinks instead of breaking across two lines.
    The figure's colour is inherited (bright), so a signed one keeps its up or down tone. */
 :global([data-jboard]) .metric {
   container-type: inline-size;
-  color: #f8f7f3;
+  color: var(--text-bright);
 }
 :global([data-jboard]) .metricValue {
   overflow-wrap: normal;
   white-space: nowrap;
-  font-size: clamp(16px, 15cqi, 26px);
+  font-size: clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px));
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
 :global([data-jboard]) .metricHidden {
-  color: #a9a59b;
+  color: var(--text-muted);
   white-space: normal;
   font-size: 13px;
   font-weight: 500;
@@ -571,22 +571,22 @@
 :global([data-jboard]) .metricCount,
 :global([data-jboard]) .metricNote,
 :global([data-jboard]) .progressNotice {
-  color: #93939a;
-  font-size: 11.5px;
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
 }
 :global([data-jboard]) .badge {
-  padding: 1px 6px;
+  padding: var(--jb-s-1) var(--jb-s-6);
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--jb-r-5);
   background: rgba(248, 247, 243, 0.06);
-  color: #a9a59b;
+  color: var(--text-muted);
   letter-spacing: 0;
 }
 :global([data-jboard]) .drillable {
-  margin: -3px -6px;
-  padding: 3px 6px;
-  border-radius: 7px;
-  transition: background 0.12s ease;
+  margin: calc(var(--jb-s-3) * -1) calc(var(--jb-s-6) * -1);
+  padding: var(--jb-s-3) var(--jb-s-6);
+  border-radius: var(--jb-r-7);
+  transition: background var(--duration-fast) ease;
 }
 :global([data-jboard]) .drillable:hover,
 :global([data-jboard]) .drillRow:hover {
@@ -595,7 +595,7 @@
 :global([data-jboard]) .drillable:focus-visible,
 :global([data-jboard]) .drillRow:focus-visible,
 :global([data-jboard]) .listRow:focus-visible {
-  outline: 2px solid rgba(248, 247, 243, 0.5);
+  outline: 2px solid var(--text-muted);
 }
 /* charts */
 :global([data-jboard]) .axis,
@@ -623,7 +623,7 @@
 }
 :global([data-jboard]) .hit {
   rx: 6px;
-  transition: fill 0.12s ease;
+  transition: fill var(--duration-fast) ease;
 }
 :global([data-jboard]) .mark[data-built-cell]:hover .hit {
   fill: rgba(248, 247, 243, 0.05);
@@ -653,17 +653,17 @@
   stroke: #93939a;
 }
 :global([data-jboard]) .readout {
-  padding: 6px 10px;
+  padding: var(--jb-s-6) var(--jb-s-10);
   border: 1px solid #383b41;
-  border-radius: 7px;
-  background: #111214;
-  color: #ededed;
+  border-radius: var(--jb-r-7);
+  /* its background is the view's own token (--bg-elevated): a board gives that token the menu's graphite */
+  color: var(--text);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 :global([data-jboard]) .legend,
 :global([data-jboard]) .caption {
-  color: #93939a;
-  font-size: 11.5px;
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
 }
 :global([data-jboard]) .track,
 :global([data-jboard]) .heatZero,
@@ -672,8 +672,8 @@
 }
 /* lists and notes */
 :global([data-jboard]) .listRow {
-  gap: 10px;
-  padding: 7px 6px;
+  gap: var(--jb-s-10);
+  padding: var(--jb-s-7) var(--jb-s-6);
   border-bottom: 1px solid #26282c;
   border-radius: 0;
   font-size: 13px;
@@ -682,7 +682,7 @@
   border-bottom: 0;
 }
 :global([data-jboard]) .listSub {
-  color: #93939a;
+  color: var(--text-dim);
 }
 :global([data-jboard]) .listValue {
   min-width: 64px;
@@ -690,7 +690,7 @@
   font-weight: 600;
 }
 :global([data-jboard]) .valueDimText {
-  color: #93939a;
+  color: var(--text-dim);
   font-weight: 500;
 }
 :global([data-jboard]) .listBar rect {
@@ -700,22 +700,21 @@
 :global([data-jboard]) .footnotes {
   padding-left: 0;
   list-style: none;
-  color: #93939a;
-  font-size: 11.5px;
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
   line-height: 1.5;
 }
 :global([data-jboard]) .compareLine {
-  color: #93939a;
+  color: var(--text-dim);
 }
 :global([data-jboard]) .compareThen {
-  color: #ededed;
+  color: var(--text);
 }
 /* the trades behind a number: a floating menu */
 :global([data-jboard]) .drillPanel {
-  padding: 10px 12px;
+  padding: var(--jb-s-10) 12px;
   border: 1px solid #383b41;
-  border-radius: 10px;
-  background: #111214;
+  border-radius: var(--jb-r-10);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
@@ -724,18 +723,18 @@
   fill: #c9c6be;
   rx: 3px;
 }
-:global([data-jboard]) .numbers[data-fig='s'] .metricValue { font-size: 18px; }
+:global([data-jboard]) .numbers[data-fig='s'] .metricValue { font-size: var(--jb-fs-18, 17px); }
 :global([data-jboard]) .numbers[data-fig='m'] .metricValue { font-size: 24px; }
-:global([data-jboard]) .numbers[data-fig='l'] .metricValue { font-size: clamp(22px, 24cqi, 40px); }
+:global([data-jboard]) .numbers[data-fig='l'] .metricValue { font-size: clamp(var(--jb-fs-22, 20px), 24cqi, var(--jb-fs-40, 36px)); }
 :global([data-jboard]) .numbers[data-fig] .metricHidden { font-size: 13px; }
 :global([data-jboard]) .numbers[data-align='center'] .metric {
   align-items: center;
-  padding-right: 14px;
+  padding-right: var(--jb-s-14);
   text-align: center;
 }
 :global([data-jboard]) .numbers[data-align='center'] .metricBody { align-items: center; }
 /* "Mark each period" off: the points rest invisible and show under the pointer, on focus and when selected. */
-:global([data-jboard]) [data-dots='off'] circle { opacity: 0; transition: opacity 0.12s ease; }
+:global([data-jboard]) [data-dots='off'] circle { opacity: 0; transition: opacity var(--duration-fast) ease; }
 :global([data-jboard]) [data-dots='off'] .mark[data-active] circle,
 :global([data-jboard]) [data-dots='off'] .mark:focus-visible circle { opacity: 1; }
-:global([data-jboard]) .list[data-dense] .listRow { padding: 3px 6px; font-size: 12.5px; }
+:global([data-jboard]) .list[data-dense] .listRow { padding: var(--jb-s-3) var(--jb-s-6); font-size: var(--jb-fs-12_5, 12px); }

@@ -2,6 +2,17 @@
    #1a1b1f cards with hairline rows, grey text, colour only on signed numbers, and gold ONLY on what
    is current or chosen (the open board's tab, a ticked option). Sentence case everywhere. */
 .page { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: #ededed; }
+/* The Signature text tones as the app's own text tokens, for everything on a board. The shared Notebook views are
+   restyled for a board in THEIR stylesheets, which may name tokens only (a11y/notebookContrast.test.js): this is
+   where those tokens get the board's values (docs/uct-signature-style.md: text, bright, dim, faint). */
+.page { --text: #ededed; --text-bright: #f8f7f3; --text-muted: #a9a59b; --text-dim: #93939a; --text-faint: #93939a; }
+/* What floats over a widget (a chart's readout, the trades behind a number) is a menu: the panel graphite. */
+.wInner { --bg-elevated: #111214; }
+/* The board's own sizes for the shared Notebook views (their board rules are in builtViews.module.css and
+   SnapshotFrame.module.css). A note's widget stays on the Notebook's scale (styles/notebookTokens.lint.test.js);
+   on a board the same views take the Signature sizes, and those are the board's to define: here, by value
+   (fs = font size, r = corner radius, s = spacing, each named for its px). */
+.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-40: 40px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
 .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 320px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
