@@ -316,3 +316,23 @@ def test_the_edge_score_profit_factor_counts_a_loss_by_its_stored_result(conn):
     edge = analytics.get_analytics(UID, conn=conn)["edgeScore"]["components"]
     # the breakeven that lost 2 and its fees is on neither side
     assert edge["profitFactor"] == pytest.approx(pf, abs=1e-3)        # the score rounds to 3 places
+
+
+def test_the_public_track_record_lists_no_trade_the_member_left_out(conn):
+    from api.services.journal_two import public_profile
+    add_trade(conn, UID, day="2026-10-01", pnl=200, fees=4.0, symbol="KEPT")
+    add_trade(conn, UID, day="2026-10-02", pnl=9000, fees=4.0, symbol="LEFTOUT", excluded=1)
+    token = public_profile.create_or_rotate(UID, conn=conn)["token"]
+    out = public_profile.track_record(token, conn=conn)
+    assert [t["symbol"] for t in out["recentTrades"]] == ["KEPT"]
+    assert out["recentTrades"][0]["netPnl"] == pytest.approx(196.0)
+    assert out["stats"]["tradeCount"] == 1 and out["stats"]["totalPnl"] == pytest.approx(196.0)
+
+
+def test_the_metrics_page_day_spread_is_the_widgets_day_spread(book):
+    from api.services.journal_two.filters import FilterSpec
+    from api.services.journal_two.metrics_registry import compute_metrics
+    old = compute_metrics(UID, ["consistency"], spec=FilterSpec(), conn=book)["metrics"]["consistency"]
+    assert old["dailyStdev"] == pytest.approx(_total(book, "day_spread")[0], abs=0.01)
+    # hand-worked: day nets 92, -2, 396, -258, 296, -54, 4 -> mean 67.714, sample spread 219.96 (203.65 if divided by n)
+    assert old["dailyStdev"] == pytest.approx(219.96, abs=0.01)
