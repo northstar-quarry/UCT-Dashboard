@@ -489,8 +489,12 @@ export function presentedPlot(plot, instance, ctx) {
   const ownFormat = plotValueFormatOverride(instance, plot)
   // ⭐ visual step 15 — the neon Look's glow (drawn under the line, never a value)
   const ownGlow = plotGlowByMember(instance, plot)
+  // ⭐ visual step 17 — per-bar colours off (one colour) and a member's gradient fill
+  const oneColour = plotPerBarColorOff(instance, plot)
+  const ownGradient = plotFillGradientOverride(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
-    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow) return plot
+    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow
+    && !oneColour && !ownGradient) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
@@ -499,6 +503,8 @@ export function presentedPlot(plot, instance, ctx) {
     next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
   }
   if (ownGlow) next.glow = true
+  if (oneColour) delete next.colorMode
+  if (ownGradient) next.fill = { ...plot.fill, gradient: ownGradient }
   if (ownFormat !== null) {
     next.valueFormat = ownFormat
     const lg = { ...(next.legend && typeof next.legend === 'object' ? next.legend : {}) }
@@ -681,6 +687,64 @@ export function plotValueFormatOverride(instance, plot) {
 export function plotGlowByMember(instance, plot) {
   const e = entryFor(instance, plot)
   return !!(e && e.glow === true)
+}
+
+/** ⭐ visual step 17 — does ONE output colour itself bar by bar (a colour column: Pine's
+ *  per-bar `color =`, a palette, a gradient, a run-computed colour)? Then a member may turn the
+ *  per-bar colours off and draw it in its one colour. */
+export function plotPerBarColorEditable(def, plot) {
+  return !!(plot && typeof plot.key === 'string' && plot.key && typeof plot.colorMode === 'string'
+    && plot.colorMode.startsWith('column:'))
+}
+
+/** Did the member turn ONE output's per-bar colours off (`presentation.plots[key].perBarColor === false`)? */
+export function plotPerBarColorOff(instance, plot) {
+  if (!plotPerBarColorEditable(null, plot)) return false
+  const e = entryFor(instance, plot)
+  return !!(e && e.perBarColor === false)
+}
+
+/** ⭐ visual step 17 — does ONE output fill to another with ONE static colour (so a member may
+ *  turn it into a vertical gradient, top colour to bottom colour)? A band coloured bar by bar,
+ *  or one its author already drew as a gradient, keeps its own. */
+export function plotFillGradientEditable(def, plot) {
+  const f = plot && plot.fill
+  return !!(plot && typeof plot.key === 'string' && plot.key && f && typeof f === 'object'
+    && typeof f.with === 'string' && f.with && f.with !== plot.key
+    && typeof f.colorMode !== 'string' && f.gradient === undefined)
+}
+
+/** Is `v` a member's gradient fill: `{top, bottom}`, two `#rrggbb` / `#rrggbbaa` colours? */
+export function isFillGradientChoice(v) {
+  return !!(v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 2
+    && isPlotColor(v.top) && isPlotColor(v.bottom))
+}
+
+/** The gradient a member stored for ONE output's fill, as the fill primitive reads it
+ *  (`{auto: true, topColor, bottomColor}`: top colour at the band's highest edge in view of
+ *  its data, bottom colour at its lowest), or `null` (the band as its author drew it). */
+export function plotFillGradientOverride(instance, plot) {
+  if (!plotFillGradientEditable(null, plot)) return null
+  const e = entryFor(instance, plot)
+  const g = e && e.fillGradient
+  return isFillGradientChoice(g) ? { auto: true, topColor: g.top, bottomColor: g.bottom } : null
+}
+
+/** ⭐ visual step 17 — a script's `bgcolor` / `barcolor` paints, per instance
+ *  (`presentation.paints[kind] = {hidden?: true, opacity?: n}`). */
+export const PAINT_LOOK_KINDS = Object.freeze(['bgcolor', 'barcolor'])
+export const PAINT_OPACITY_CHOICES = Object.freeze([0.75, 0.5, 0.25])
+
+/** The member's look for one paint kind of an instance — `{hidden, opacity}` — or `null`
+ *  (drawn exactly as the script paints it). */
+export function paintLookOf(instance, kind) {
+  if (!PAINT_LOOK_KINDS.includes(kind)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.paints && pres.paints[kind]
+  if (!e || typeof e !== 'object') return null
+  const hidden = e.hidden === true
+  const opacity = PAINT_OPACITY_CHOICES.includes(e.opacity) ? e.opacity : null
+  return hidden || opacity !== null ? { hidden, opacity } : null
 }
 
 /** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still
