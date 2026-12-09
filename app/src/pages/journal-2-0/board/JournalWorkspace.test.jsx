@@ -16,6 +16,15 @@ vi.mock('react-grid-layout', () => {
 })
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
 const session = vi.hoisted(() => ({ now: 'postclose' }))
+const builder = vi.hoisted(() => ({ opens: [], fail: false }))
+vi.mock('../components/notebook/widgetBuilder/openWidgetBuilder.js', () => ({
+  openWidgetBuilder: (opts) => {
+    if (builder.fail) throw new Error('no')
+    builder.opens.push(opts)
+    const host = document.createElement('div'); host.setAttribute('data-widget-builder-root', ''); document.body.appendChild(host)
+    return () => host.remove()
+  },
+}))
 vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
 vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
 
@@ -44,6 +53,7 @@ function fakeServer() {
       posts.push(body)
       return new Response(JSON.stringify({ cards: body.cards.map(c => ({ key: c.key, payload: number('Net P&L', 1234) })) }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
+    if (u.endsWith('/def-7/archive')) return json({ id: 'def-7', archived: false })
     if (u.endsWith('/widget-definitions/ask')) { asks.push(body); return askAnswer(body) }
     if (u.endsWith('/api/j2/widget-definitions') && init.method === 'POST') {
       creates.push({ body, key: init.headers['Idempotency-Key'] })
@@ -324,11 +334,54 @@ describe('the Journal workspace', () => {
     expect(screen.queryByTestId('ask-bar')).toBeNull()
   })
 
+  it('"Build your own" opens the builder in place, and the widget it saves is added to this board', async () => {
+    builder.opens.length = 0
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    fireEvent.click(await screen.findByTestId('build-your-own'))
+    await waitFor(() => expect(builder.opens.length).toBe(1))
+    expect(builder.opens[0]).toMatchObject({ editor: null, start: 'examples' })
+    expect(typeof builder.opens[0].navigate).toBe('function')
+    const before = screen.getAllByTestId('board-widget').length
+    // the builder edits a widget the member already had: nothing is added for that
+    const { postJson } = await import('../lib/builtWidgets')
+    await postJson('/def-7/archive', {})
+    await new Promise(r => setTimeout(r, 30))
+    expect(screen.getAllByTestId('board-widget').length).toBe(before)
+    // then it saves a new one
+    myWidgets = [...myWidgets, { id: 'def-built', name: 'Gap fades by hour' }]
+    await postJson('', { name: 'Gap fades by hour', plan: ASKED_PLAN })
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-built')).toBe(true))
+    expect(screen.getAllByTestId('board-widget').length).toBe(before + 1)
+    expect(screen.getByText(/^Gap fades by hour added to /)).toBeTruthy()
+    // the picker's own list shows it without being reopened
+    expect(within(screen.getByTestId('my-widgets')).getByText('Gap fades by hour')).toBeTruthy()
+    // once the builder has closed, a later save elsewhere adds nothing
+    document.querySelector('[data-widget-builder-root]').remove()
+    await new Promise(r => setTimeout(r, 1700))
+    myWidgets = [...myWidgets, { id: 'def-later', name: 'Later' }]
+    await postJson('', { name: 'Later', plan: ASKED_PLAN })
+    await new Promise(r => setTimeout(r, 50))
+    expect(lastCards().some(c => c.defId === 'def-later')).toBe(false)
+  })
+
+  it('says so when the builder cannot be opened', async () => {
+    builder.fail = true
+    try {
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+      fireEvent.click(await screen.findByTestId('build-your-own'))
+      expect(await screen.findByText('The builder could not be opened. Try again in a moment.')).toBeTruthy()
+    } finally { builder.fail = false }
+  })
+
   it('says so when the member has built nothing, or when their widgets cannot be read', async () => {
     myWidgets = []
     const { unmount } = draw()
     fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
-    expect((await screen.findByRole('link', { name: 'Build one in the Notebook' })).getAttribute('href')).toBe('/journal/notebook')
+    expect(await screen.findByText('You have not built a widget yet.')).toBeTruthy()
+    expect(screen.getByTestId('build-your-own')).toBeTruthy()
     unmount()
     myWidgets = null
     draw()

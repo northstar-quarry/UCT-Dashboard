@@ -2,7 +2,9 @@
 // shell: the boards' tabs, the filter bar every widget follows, Customize, the widget picker and a
 // widget's own settings. boardModel.js holds the rules, useJournalBoards.js the saved state, and
 // useBoardData.js loads a whole board in one request.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { AuthContext } from '../../../context/AuthContext'
 import useSWR from 'swr'
 import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -10,9 +12,9 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
-import { BUILD_HREF, SAVED_GROUP, SAVED_TYPE } from './parts'
+import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
-import { loadWidgetList, newIdempotencyKey, postJson } from '../lib/builtWidgets'
+import { loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import useJournalBoards from './useJournalBoards'
@@ -168,7 +170,47 @@ function AskBar({ board, api, full, onAdded }) {
   )
 }
 
-function WidgetPicker({ board, api, onClose, opener }) {
+// "Build your own": the widget builder, opened here in place (it is loaded only when asked for). A
+// widget it saves while it is open is added to the board the member is on. `ids` is what the member
+// already had, so a widget they only edited is not added again.
+export const BUILD_FAILED = 'The builder could not be opened. Try again in a moment.'
+const BUILDER_ROOT = '[data-widget-builder-root]'
+function useBuildYourOwn({ api, board, uid, navigate, onSaid }) {
+  const live = useRef({ api, board, onSaid })
+  live.current = { api, board, onSaid }
+  const stop = useRef(null)
+  useEffect(() => () => stop.current?.(), [])
+  return async (returnFocus) => {
+    if (stop.current) return
+    let before
+    try { before = new Set((await loadWidgetList()).map(d => d.id)) } catch { before = null }
+    let mod
+    try { mod = await import('../components/notebook/widgetBuilder/openWidgetBuilder.js') } catch { live.current.onSaid(BUILD_FAILED); return }
+    const off = onWidgetsChanged(async () => {
+      if (!before) return
+      let now
+      try { now = await loadWidgetList() } catch { return }
+      for (const d of now) {
+        if (before.has(d.id)) continue
+        before.add(d.id)
+        const { api: a, board: b, onSaid: say } = live.current
+        const title = String(d.name || 'My widget').slice(0, 60)
+        say(a.addWidget(SAVED_TYPE, { title, opts: { defId: d.id } })
+          ? `${title} added to ${b.name}.`
+          : `${title} is saved. A board holds up to ${MAX_WIDGETS} widgets, so remove one to add it.`)
+      }
+    })
+    try {
+      mod.openWidgetBuilder({ editor: null, uid, start: 'examples', returnFocus, ...(typeof navigate === 'function' ? { navigate } : {}) })
+    } catch { off(); live.current.onSaid(BUILD_FAILED); return }
+    // The builder sits on its own root; when that root goes, the builder has closed.
+    const seen = new MutationObserver(() => { if (!document.querySelector(BUILDER_ROOT)) stop.current?.() })
+    seen.observe(document.body, { childList: true })
+    stop.current = () => { stop.current = null; seen.disconnect(); setTimeout(off, 1500) }   // a save answered as it closes still counts
+  }
+}
+
+function WidgetPicker({ board, api, onClose, opener, onBuild }) {
   const [q, setQ] = useState('')
   const [said, setSaid] = useState('')
   const found = searchWidgets(q)
@@ -182,8 +224,10 @@ function WidgetPicker({ board, api, onClose, opener }) {
   const [mine, setMine] = useState(null)            // null = loading, false = could not read, else the list
   useEffect(() => {
     let live = true
-    loadWidgetList().then(list => { if (live) setMine(list) }, () => { if (live) setMine(false) })
-    return () => { live = false }
+    const read = () => loadWidgetList().then(list => { if (live) setMine(list) }, () => { if (live) setMine(false) })
+    read()
+    const off = onWidgetsChanged(read)             // one built or asked for while the picker is open
+    return () => { live = false; off() }
   }, [])
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const mineFound = Array.isArray(mine) ? mine.filter(d => words.every(x => `${d.name || ''} ${SAVED_GROUP}`.toLowerCase().includes(x))) : []
@@ -226,7 +270,14 @@ function WidgetPicker({ board, api, onClose, opener }) {
           <p className={s.group}>{SAVED_GROUP}</p>
           {mine === null && <p className={s.wNote} role="status">Loading</p>}
           {mine === false && <p className={s.wNote}>Your own widgets could not be read. Try again in a moment.</p>}
-          {Array.isArray(mine) && !mine.length && <p className={s.wNote}>You have not built a widget yet. <a className={s.wLink} href={BUILD_HREF}>Build one in the Notebook</a> and it shows up here.</p>}
+          {!words.length && (
+            <div className={s.card}>
+              <button type="button" className={s.row} onClick={e => onBuild(e.currentTarget)} data-testid="build-your-own">
+                <span className={s.rowText}><span className={s.rowName}>Build your own</span><span className={s.rowHint}>Pick what to count, how to split it and how it looks. It is added to this board when you save it.</span></span>
+              </button>
+            </div>
+          )}
+          {Array.isArray(mine) && !mine.length && <p className={s.wNote}>You have not built a widget yet.</p>}
           {mineFound.length > 0 && (
             <div className={s.card}>
               {mineFound.map((d) => {
@@ -357,6 +408,11 @@ export default function JournalWorkspace() {
   const openList = open?.kind === 'list' ? LISTS.find(l => l.key === open.id) : null
   const look = lookOf(boards.settings)
   const commitSymbol = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
+  // The builder closes the picker's view of things, so what it added is said on the page itself.
+  const [built, setBuilt] = useState('')
+  const auth = useContext(AuthContext)           // read optionally: no account, no kept draft, still a builder
+  const navigate = useNavigate()
+  const build = useBuildYourOwn({ api, board, uid: auth?.user?.id, navigate, onSaid: setBuilt })
 
   return (
     <div className={s.page} data-testid="journal-workspace" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
@@ -400,7 +456,7 @@ export default function JournalWorkspace() {
           onChange={e => setSymbol(e.target.value)} onBlur={commitSymbol} onKeyDown={(e) => { if (e.key === 'Enter') commitSymbol() }} />
         {filters > 0 && <button type="button" className={s.quiet} onClick={() => { setSymbol(''); Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v)) }}>Clear filters</button>}
         <span className={s.barNote} role="status">
-          {data.error ? data.error.message : data.loading ? 'Loading' : filters ? `${filters} ${filters === 1 ? 'filter' : 'filters'} · every widget follows these` : 'Every widget follows these'}
+          {built ? built : data.error ? data.error.message : data.loading ? 'Loading' : filters ? `${filters} ${filters === 1 ? 'filter' : 'filters'} · every widget follows these` : 'Every widget follows these'}
         </span>
       </div>
 
@@ -409,7 +465,7 @@ export default function JournalWorkspace() {
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
 
       {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} />}
-      {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} />}
+      {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} onBuild={build} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} api={api} onClose={close} opener={open.opener} />}
       {openList && <ListFilter list={openList} chosen={Array.isArray(boards.settings[openList.key]) ? boards.settings[openList.key] : []}
