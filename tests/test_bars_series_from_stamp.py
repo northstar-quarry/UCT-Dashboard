@@ -88,3 +88,22 @@ def test_S5_through_the_contract_stamp_and_the_edge_halves(monkeypatch):
 def test_S6_the_serve_passes_the_ask_only_for_a_full_read():
     import inspect
     assert "asked=(int(bars) if not since and not to else None)" in inspect.getsource(br._serve_bars_impl)
+
+
+def test_S7_the_stamp_never_collides_with_the_pack_trailers_whole(monkeypatch):
+    """`whole` is the full-depth pack trailer's key (ffseed_format, client deviceStore/codec.wholeOf): a client that sees it
+    SKIPS the history join. The bars answer's stamp is a NEW key, and the two vocabularies never meet."""
+    import inspect
+    import pathlib
+    _world(monkeypatch, 1152)
+    p = {"bars": list(ROWS)}
+    br._stamp_series_from(p, "THIN", "5", "rth", 1152)
+    assert set(p) == {"bars", "series_from"}, "NON-VACUITY: stamped, and nothing else added"
+    assert '"whole"' not in inspect.getsource(br._stamp_series_from)
+    root = pathlib.Path(__file__).resolve().parents[1]
+    bars_src = (root / "api/routers/bars.py").read_text(encoding="utf-8")
+    assert 'payload["whole"]' not in bars_src and "payload['whole']" not in bars_src
+    trailer = "".join((root / "api/services" / f).read_text(encoding="utf-8")
+                      for f in ("ffseed.py", "ffseed_format.py", "ffseed_delta.py"))
+    assert 'tr["whole"]' in trailer, "NON-VACUITY: the trailer's own key is where this rail says"
+    assert "series_from" not in trailer

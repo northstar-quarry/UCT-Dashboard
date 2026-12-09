@@ -16,6 +16,9 @@ import { COVER_ROWS } from './coverRows'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
+import { readFileSync } from 'node:fs'
+import { resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -242,5 +245,25 @@ describe('the short-copy rule needs proof of the whole series', () => {
     await vi.advanceTimersByTimeAsync(6000)
     await prep
     expect(w.pf.holdsWholeSeries('CUTN', '5', { showExtended: false }), 'proved again by the full answer').toBe(true)
+  })
+})
+
+// (2026-12-09, second review of #4378) THE STAMP IS A NEW KEY, never the pack trailer's `whole` (deviceStore/codec.wholeOf:
+// a client that sees it SKIPS the history join). The reducer reads `series_from` and never `whole`; the trailer readers
+// never read `series_from`; the server writes `series_from` and never a `whole` on a bars answer.
+describe('series_from never collides with the pack trailer whole', () => {
+  const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+  const read = (f) => readFileSync(resolve(ROOT, f), 'utf8').replace(/\r\n/g, '\n')
+  it('R: disjoint vocabularies', () => {
+    const red = read('app/src/data/barStore/reducer.js')
+    const line = red.split('\n').find((l) => l.includes('p.series_from'))
+    expect(line, 'NON-VACUITY: the reducer reads the stamp').toBeTruthy()
+    expect(red).not.toMatch(/\bp\.whole\b|p\[['"]whole['"]\]/)
+    const codec = read('app/src/data/deviceStore/codec.js') + read('app/src/data/deviceStore/delta.js')
+    expect(codec, 'NON-VACUITY: the trailer key is read where this rail says').toMatch(/hasOwn\(tr, 'whole'\)/)
+    expect(codec).not.toMatch(/series_from/)
+    const py = read('api/routers/bars.py')
+    expect(py).toContain('payload["series_from"] = int(first)')
+    expect(py).not.toMatch(/payload\[['"]whole['"]\]/)
   })
 })
