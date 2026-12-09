@@ -371,6 +371,7 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     const on15 = h.result.current.bars
     expect(on15?.length).toBeGreaterThan(0)
     p._onScreenSrcRef.current = { sym: SYM, tf: '15', ext: false, bars: on15 }
+    p._shownTfRef = { current: { sym: SYM, tf: '15' } }                // what StockChart last painted (the press's holds read it)
     await joinDevice(w, 5)                                             // the dwell's / the prime's device read
     p = { ...p, resolvedTf: '5', _barsTf: '5' }                         // the member presses 5m
     h.rerender(p)
