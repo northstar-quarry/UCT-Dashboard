@@ -8,6 +8,9 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       converging one is); trend's own two-rail flag is read by pattern.name_from_rails (a wedge when its rails
       converge, its title says so; the label stays "Falling channel"); a channel under a short pattern keeps both
       rails when each is touched twice over 6+ weeks
+  S3  a W at the right edge (second low in the last 5 weeks, price over its midpoint) is found from the latest left high
+      and beats a falling wedge / descending triangle laid on the same lows; a deep undercut or price under the
+      midpoint is no edge W; a W may follow a shallower advance when its left high is near the 52-week high
 """
 from __future__ import annotations
 
@@ -199,3 +202,42 @@ def test_s2_a_channel_with_two_proved_rails_keeps_both():
 def test_s2_a_channel_with_a_one_touch_rail_or_a_short_span_is_reduced():
     assert not CO._proved_rails(_chan_mark(["2024-01-02", "2024-02-20"], ["2024-01-15"]))
     assert not CO._proved_rails(_chan_mark(["2024-01-02", "2024-01-20"], ["2024-01-10", "2024-01-25"]))
+
+
+# ---- S3 double bottom priority ---------------------------------------------------------------------------------------
+W_EDGE = [(100, 150), (85, 12), (95, 10), (84.5, 12), (92, 6)]
+
+
+def test_s3_a_recent_w_at_the_right_edge_is_the_read():
+    S, ctx = _series(_bars(_path(*W_EDGE, start=50)))
+    w = P._edge_double_bottom(_cx(S))
+    assert w is not None and w.name == "Double bottom" and w.state == "forming"
+    S, ctx, res = _run(_bars(_path(*W_EDGE, start=50)))
+    _valid(S, ctx, res)
+    assert res["marks"][0]["label"].startswith("Double bottom")
+
+
+def test_s3_a_deep_undercut_or_price_under_the_midpoint_is_no_edge_w():
+    S, _ = _series(_bars(_path((100, 150), (85, 12), (95, 10), (74, 12), (80, 6), start=50)))
+    assert P._edge_double_bottom(_cx(S)) is None                     # a 12% undercut is a new low
+    S, _ = _series(_bars(_path((100, 150), (85, 12), (95, 10), (84.5, 12), (86, 6), start=50)))
+    assert P._edge_double_bottom(_cx(S)) is None                     # still in the lower half of the W
+
+
+def test_s3_the_w_beats_a_wedge_only_when_the_floor_runs_through_its_lows():
+    S, _ = _series(_bars(_path(*W_EDGE, start=50)))
+    w = P._edge_double_bottom(_cx(S))
+    a, _, b = w._w
+    on = _pat("Falling wedge", "bull", a[0] - 5, S.n - 1, 96.0)
+    on.lines = [[(a[0] - 5, 100.0), (S.n - 1, 96.0)], [(a[0], S.l[a[0]]), (b[0], S.l[b[0]])]]
+    off = _pat("Falling wedge", "bull", a[0] - 5, S.n - 1, 96.0)
+    off.lines = [[(a[0] - 5, 100.0), (S.n - 1, 96.0)], [(a[0], S.l[a[0]] - 10), (b[0], S.l[b[0]] - 10)]]
+    assert P._floor_on(on, [a[0], b[0]], S)
+    assert not P._floor_on(off, [a[0], b[0]], S)
+
+
+def test_s3_near_the_52_week_high_both_sides():
+    S, _ = _series(_bars(_path((100, 150), (85, 40), start=50)))
+    assert P._near_52w(S, S.n - 1)                                   # 15% under the high
+    S, _ = _series(_bars(_path((100, 150), (60, 40), start=50)))
+    assert not P._near_52w(S, S.n - 1)                               # 40% under it

@@ -59,6 +59,9 @@ ROUND_MAX = 0.35                 # ... a cup, saucer or double bottom too (IBD: 
                                  #     and a 47% "cup" over 40 weeks reads as a broken stock to this school: PLTR 2026)
 DEPTH_MAX_ROUND = 0.50           # ... an IPO base may reach 50%; a 35-50% range from a true peak is a deep "Base"
                                  #     (drawn as a bracket, never named or counted: TSLA 2026, 40% off its high)
+DB_NEAR_52W = 0.75               # r17 S3: a W may follow a shallower advance when its left high is within 25% of the 52w high
+DB_EDGE_RECENT = 25              # r17 S3: a W at the right edge (second low in the last 5 weeks, price over its midpoint) ...
+DB_EDGE_FLOOR_ATR = 1.0          # ... beats a falling wedge / descending triangle whose floor runs through its lows
 PRIOR_ADV, PRIOR_ADV_BARS = 0.20, 130   # a base follows an advance of 20%+ off the lowest low of the prior ~6 months
 NEAR_HIGH = 0.85                 # ... from a left high within 15% of the prior 6-month high (else a bear-rally top)
 FAR_ADV = 0.30                   # ... or, from further down (a stage-1 base after a decline), an advance of 30%+
@@ -412,6 +415,58 @@ def _prior_ok(cx: _Ctx, k0: int) -> bool:
     return adv >= (PRIOR_ADV if S.h[k0] >= NEAR_HIGH * hi else FAR_ADV)
 
 
+def _near_52w(S, k0: int) -> bool:
+    """r17 S3: the bar's high is within 25% of the highest high of the year before it."""
+    return S.h[k0] >= DB_NEAR_52W * max(S.h[max(0, k0 - 252):k0 + 1])
+
+
+def _edge_double_bottom(cx: _Ctx) -> Optional[Pattern]:
+    """r17 S3: the W at the right edge: from the latest left high nothing has cleared since (a swing high 5+ weeks
+    back, after an advance or near the 52-week high), a double bottom whose second low is in the last DB_EDGE_RECENT
+    sessions, with price over the W's midpoint, not failed."""
+    S = cx.S
+    n = S.n
+    end = n - 1
+    for A, pA, kind in reversed(cx.sw):
+        if kind != "H" or A > end - DB_MIN + 1:
+            continue
+        if A < end - PRIOR_ADV_BARS:
+            break
+        if max(S.h[A + 1:n]) > pA:
+            continue
+        if not (_prior_ok(cx, A) or _near_52w(S, A)):
+            continue
+        L = min(S.l[A:n])
+        if 1 - L / pA > ROUND_MAX:
+            continue
+        w = _double_bottom(cx, A, end, pA, L, _inner(cx, A, end))
+        if w is None:
+            continue
+        a, m, b = w._w                                   # noqa: SLF001
+        if b[0] < end - DB_EDGE_RECENT or S.c[end] <= (m[1] + L) / 2:
+            continue
+        _resolve(S, w)
+        if w.bk is not None:
+            if w.bk < end - BREAKOUT_RECENT + 1:
+                continue
+            _live_state(S, w)
+            if w.state == "failed":
+                continue
+        return w
+    return None
+
+
+def _floor_on(p: Pattern, ks: list, S) -> bool:
+    """r17 S3: the pattern's lower rail runs through these bars' lows (within DB_EDGE_FLOOR_ATR ATR)."""
+    if not p.lines or len(p.lines) < 2:
+        return False
+    (a0, pa0), (a1, pa1) = p.lines[1][0], p.lines[1][-1]
+    if a1 == a0:
+        return False
+    d = lambda k: pa0 + (pa1 - pa0) * (k - a0) / (a1 - a0)        # noqa: E731
+    return all(abs(S.l[k] - d(k)) <= DB_EDGE_FLOOR_ATR * S.atr[k] for k in ks)
+
+
 def _pole(S, k0: int, bars: int) -> float:
     a = max(0, k0 - bars)
     return S.h[k0] / min(S.l[a:k0 + 1]) - 1
@@ -454,6 +509,10 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
             return _flag(cx, mk, k0, end, "Flag")
         return None
     if not _prior_ok(cx, k0):
+        # r17 S3: a W after a shallower advance still counts when its left high is near the 52-week high (structure
+        # library: Ws after a 20-30% advance were dropped, 41% of the scan misses)
+        if depth <= ROUND_MAX and _near_52w(S, k0):
+            return _double_bottom(cx, k0, end, P0, L, inner)
         return None
     if seg_n <= HTF_MAX and _pole(S, k0, HTF_POLE_BARS) >= HTF_POLE and depth <= HTF_DEPTH:
         return _flag(cx, mk, k0, end, "High tight flag")
@@ -2251,6 +2310,16 @@ def read(S, ctx) -> dict:
                     f.low >= q.pivot * BOB_FLOOR:
                 f.name, f.long = "Base on base", True
                 f.facts.append("Over the %s pivot %s." % (q.name.lower(), C.px(q.pivot)))
+    # r17 S3: a recent W beats a falling wedge / descending triangle laid on the same lows (the structure library's
+    # drawn Ws read "Falling wedge" x40, "Desc. triangle" x21), and is the read when nothing else is
+    dbw = _edge_double_bottom(cx) if not downtrend else None
+    if dbw is not None:
+        a_, m_, b_ = dbw._w                                  # noqa: SLF001
+        if cur is None or (cur.name in ("Falling wedge", "Desc. triangle") and _floor_on(cur, [a_[0], b_[0]], S)):
+            _geom(cx, dbw)
+            if second is cur:
+                second = None
+            cur = dbw
     # r17 S1: the bear side. A bear flag at the right edge, or the best bearish classic (rising wedge, H&S top,
     # descending triangle), is the read when nothing else is, and a SECOND mark beside a bull base that has not broken
     # out while price is weak (a forming bull base used to hide every bearish structure: rising wedge 1%, H&S top 8%,
