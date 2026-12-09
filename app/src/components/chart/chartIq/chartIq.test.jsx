@@ -24,15 +24,16 @@ const idsOf = (sel) => sel.map((x) => x.m.id)
 beforeEach(() => window.localStorage.clear())
 afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
 
-describe('the six switches', () => {
-  it('are the owner\'s six areas with the plan\'s defaults (S/R, trend, patterns, gaps on; candles, cycle off)', () => {
+describe('the six areas', () => {
+  it('are the owner\'s six areas, all six at the default level 3 (owner 12/08: all on; v6.13: a level per area)', () => {
     expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps'])
-    expect(defaultAreas()).toEqual({ sr: true, trend: true, pattern: true, candle: true, cycle: true, gap: true })   // owner 12/08: all six on by default
+    expect(defaultAreas()).toEqual({ sr: 3, trend: 3, pattern: 3, candle: 3, cycle: 3, gap: 3 })
   })
   it('persist: a saved choice is the next load\'s start; a bad stored value falls back to the defaults', () => {
-    saveAreas({ ...defaultAreas(), candle: true, gap: false })
-    expect(loadAreas()).toMatchObject({ candle: true, gap: false, sr: true })
+    saveAreas({ ...defaultAreas(), candle: 5, gap: 0 })
+    expect(loadAreas()).toMatchObject({ candle: 5, gap: 0, sr: 3 })
     expect(defaultLayers()).toEqual(loadAreas())
+    window.localStorage.clear()
     window.localStorage.setItem(AREAS_KEY, '{not json')
     expect(loadAreas()).toEqual(defaultAreas())
     window.localStorage.setItem(AREAS_KEY, JSON.stringify({ sr: 'yes', bogus: true }))
@@ -254,16 +255,15 @@ describe('ChartIqPanel', () => {
     expect(screen.queryByTestId('chart-iq-switches')).toBeNull()
     expect(screen.getByRole('button', { expanded: false })).toBe(screen.getByTestId('chart-iq-strip'))
   })
-  it('open: the six switches (each with its glyph), the key, the feedback row and the one-line disclaimer', () => {
+  it('open: the six level controls (each with its glyph), the key, the feedback row and the one-line disclaimer', () => {
     const { seen } = open()
-    const sw = screen.getAllByRole('switch')
-    expect(sw.map((b) => b.labels?.[0]?.textContent)).toEqual(AREAS.map((a) => a.label))   // each named by its own <label>
-    for (const a of AREAS) expect(screen.getByRole('switch', { name: a.label })).toBeTruthy()
-    expect(sw.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true', 'true', 'true'])
+    const groups = screen.getAllByRole('radiogroup')
+    for (const a of AREAS) expect(screen.getByRole('radiogroup', { name: a.label })).toBeTruthy()   // named by the area's row
+    expect(groups.map((g) => g.getAttribute('data-level'))).toEqual(['3', '3', '3', '3', '3', '3'])
     expect(document.querySelectorAll('[data-glyph]').length).toBe(6)
-    fireEvent.click(screen.getByRole('switch', { name: 'Candlesticks' }))
-    expect(seen).toEqual([['candle', false]])
-    expect(loadAreas().candle).toBe(false)                   // the switch persists
+    fireEvent.click(screen.getByRole('radio', { name: 'Candlesticks, off' }))
+    expect(seen).toEqual([['candle', 0]])
+    expect(loadAreas().candle).toBe(0)                       // the level persists
     expect(screen.queryByTestId('chart-iq-key')).toBeNull()
     fireEvent.click(screen.getByText('? What the marks mean'))
     expect(screen.getByTestId('chart-iq-key').querySelectorAll('li')).toHaveLength(KEY.length)
@@ -319,7 +319,10 @@ describe('ChartIqPanel', () => {
       open()
       const sheet = screen.getByRole('dialog', { name: 'Chart IQ switches' })
       expect(sheet.style.position).toBe('fixed')
-      expect(screen.getAllByRole('switch')[0].style.minHeight).toBe('44px')
+      for (const b of screen.getAllByRole('radio')) {       // every level button is a 44 px target in the sheet
+        expect(b.style.minHeight).toBe('44px')
+        expect(b.style.minWidth).toBe('44px')
+      }
     } finally { window.matchMedia = real }
   })
 })
