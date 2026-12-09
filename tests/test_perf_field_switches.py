@@ -194,34 +194,86 @@ def test_the_country_header_maps_to_one_coarse_region(header, region):
     assert pb.region_of(header) == region
 
 
-def test_members_switches_are_counted_per_region_and_the_country_is_never_stored(store):
-    for i, (country, cell) in enumerate((("US", _MIXED), ("CA", _FAST), ("DE", _MIXED), ("BR", _FAST), (None, _FAST))):
-        assert pb.record(_switches([[0, 1, 0, 1, 1, *cell]]), ip=f"10.0.2.{i}", country_header=country, now=_T)["stored"] == 1
+_NINE_OF_TEN = [0, 0, 0, 0, 0, 9, 1, 0, 0, 0, 0]      # 10 switches: 9 under 60 ms (50-60), 1 at 60-100
+
+
+def _region_day(now=_T):
+    """NA: 5 senders (one of them twice) x 10 switches; EU: 4 senders x 20 (too few senders); APAC: 5 senders x 5 (too
+    few switches); one report with no country header."""
+    ok = {"stored": 1, "dropped": 0, "invalid": 0}
+    sends = [("US", "10.0.2.0", _NINE_OF_TEN)] + [("US" if i % 2 else "CA", f"10.0.2.{i}", _NINE_OF_TEN) for i in range(5)]
+    sends += [("DE", f"10.0.3.{i}", [20] + [0] * 10) for i in range(4)]
+    sends += [("JP", f"10.0.4.{i}", [5] + [0] * 10) for i in range(5)]
+    sends += [(None, "10.0.5.1", _FAST)]
+    for country, ip, cell in sends:
+        assert pb.record(_switches([[0, 1, 0, 1, 1, *cell]]), ip=ip, country_header=country, now=now) == ok
+
+
+def test_members_switches_are_counted_per_region_with_reports_and_senders(store):
+    _region_day()
     regions = {r["region"]: r for r in pb.field_switch_speed(days=1, now=_T)["by_region"]}
-    assert list(regions) == ["NA", "EU", "OTHER", "UNKNOWN"]                     # in REGIONS order, none empty
-    na = regions["NA"]                                                           # US 6 (5 under 60) + CA 4 (all under)
-    assert (na["day"], na["switches"], na["under_60"], na["over_60"], na["under_60_pct"]) == (DAY, 10, 9, 1, 90.0)
-    assert (regions["EU"]["switches"], regions["EU"]["under_60_pct"]) == (6, 83.3)
+    assert list(regions) == ["NA", "EU", "APAC", "UNKNOWN"]                       # in REGIONS order
+    assert regions["NA"] == {"day": DAY, "region": "NA", "switches": 60, "under_60": 54, "over_60": 6,
+                             "under_60_pct": 90.0, "reports": 6, "senders": 5}   # one sender sent twice: 6 reports, 5 senders
+
+
+def test_a_small_regions_day_shows_nothing_countable(store):
+    # (review of #4331) 90 days of per-region days would let an admin read one APAC member's activity day by day
+    _region_day()
+    regions = {r["region"]: r for r in pb.field_switch_speed(days=1, now=_T)["by_region"]}
+    assert regions["EU"] == {"day": DAY, "region": "EU", "suppressed": "<5 senders"}       # 80 switches, 4 senders
+    assert regions["APAC"] == {"day": DAY, "region": "APAC", "suppressed": "<50 switches"}  # 5 senders, 25 switches
+    assert regions["UNKNOWN"] == {"day": DAY, "region": "UNKNOWN", "suppressed": "<5 senders"}
+    assert (pb.REGION_MIN_SENDERS, pb.REGION_MIN_SWITCHES) == (5, 50)
+
+
+def test_region_senders_are_counted_once_a_day_and_their_rows_end_with_the_day(store):
+    _region_day()
+    assert len(_rows(store, "perf_region_senders")) == 5 + 4 + 5 + 1                # one row per sender per region
+    pb.field_switch_speed(days=2, now=_T + 86400)                                 # the next ET day: housekeeping runs
+    assert _rows(store, "perf_region_senders") == []
+    na = {r["region"]: r for r in pb.field_switch_speed(days=2, now=_T + 86400)["by_region"]}["NA"]
+    assert (na["day"], na["senders"]) == (DAY, 5)                                  # the count stays
+
+
+def test_members_switches_never_store_the_country(store):
+    _region_day()
     conn = sqlite3.connect(store)
     try:
-        dump = "\n".join(str(r) for t in ("perf_switch_days", "perf_switch_counters", "perf_switch_senders", "perf_switch_sends")
+        dump = "\n".join(str(r) for t in ("perf_switch_days", "perf_switch_counters", "perf_switch_senders",
+                                          "perf_switch_sends", "perf_region_senders")
                          for r in conn.execute(f"SELECT * FROM {t}"))
     finally:
         conn.close()
-    for country in ("US", "CA", "DE", "BR"):
+    for country in ("US", "CA", "DE", "JP"):
         assert f"'{country}'" not in dump and f":{country}:" not in dump
 
 
 def test_the_cli_prints_regions_and_the_automated_browsers_apart(store, tmp_path, capsys):
-    _seed()
+    _region_day()
     pb.record(_switches([[0, 1, 0, 1, 1, *([0] * 10 + [7])]], rig=1), ip="10.0.9.9", country_header="US", now=_T)
     saved = tmp_path / "field-switches.json"
     saved.write_text(json.dumps(pb.field_switch_speed(days=1, now=_T + 60)), encoding="utf-8")
     assert cli.main([str(saved)]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert [DAY, "NA", "16", "87.5%", "2"] in [line.split() for line in lines]   # the seed's 16 member switches, all US
-    rig_at = lines.index("Automated-browser switches (excluded above)")
-    assert lines[rig_at + 3].split() == [DAY, "7", "0.0%", "1"]
+    lines = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert [DAY, "NA", "60", "90.0%", "6", "6", "5"] in lines
+    assert [DAY, "EU", "<5", "senders"] in lines and [DAY, "APAC", "<50", "switches"] in lines
+    rig_at = lines.index("Automated-browser switches (excluded above)".split())
+    assert lines[rig_at + 3] == [DAY, "7", "0.0%", "1"]
+
+
+def _rows(path, table):
+    conn = sqlite3.connect(path)
+    try:
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(f"SELECT * FROM {table}")]
+    finally:
+        conn.close()
+
+
+def test_the_admin_perf_legend_says_rig_switches_are_excluded_from_this_deploy_on(store):
+    legend = pb.switch_summary(1, now=_T)["legend"]
+    assert "uct.rum.rig" in legend["rig"] and "2026-12-08" in legend["rig"] and "before" in legend["rig"]
 
 
 def test_the_speed_rig_marks_its_browser_with_the_pages_own_key():

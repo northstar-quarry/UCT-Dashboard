@@ -305,6 +305,11 @@ _REGION_OF: dict[str, str] = {
 #: `swrig:b0`..`swrig:b10` (the histogram over every cell), `swrig:reports` and `swrig:<counter>`. Never in
 #: perf_switch_days, perf_switch_senders or a `region:` counter.
 SWITCH_RIG_PREFIX = "swrig:"
+#: (review of #4331) a region's day is shown only from this many DISTINCT senders and this many switches: below either,
+#: one member's day-by-day activity could be read from it. Senders are counted like a cell's (`_sender_key`, the day's
+#: in-memory key; perf_region_senders rows are deleted when the ET day is over), into `region:<R>:senders`.
+REGION_MIN_SENDERS = 5
+REGION_MIN_SWITCHES = 50
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS perf_loads (
@@ -362,6 +367,12 @@ CREATE TABLE IF NOT EXISTS perf_switch_counters (
     name    TEXT NOT NULL,
     n       INTEGER NOT NULL,
     PRIMARY KEY (day, client, name)
+);
+CREATE TABLE IF NOT EXISTS perf_region_senders (
+    day     TEXT NOT NULL,
+    region  TEXT NOT NULL,
+    sender  TEXT NOT NULL,
+    PRIMARY KEY (day, region, sender)
 );
 CREATE TABLE IF NOT EXISTS perf_switch_sends (
     created_at REAL NOT NULL,
@@ -899,7 +910,8 @@ def _delete_outlived(conn: sqlite3.Connection, now: float) -> dict[str, int]:
     return {
         "load_sends": conn.execute("DELETE FROM perf_load_sends WHERE created_at <= ?", (now - 3600,)).rowcount,
         "switch_sends": conn.execute("DELETE FROM perf_switch_sends WHERE created_at <= ?", (now - 3600,)).rowcount,
-        "senders": conn.execute("DELETE FROM perf_switch_senders WHERE day < ?", (switch_day(now),)).rowcount,
+        "senders": conn.execute("DELETE FROM perf_switch_senders WHERE day < ?", (switch_day(now),)).rowcount
+                   + conn.execute("DELETE FROM perf_region_senders WHERE day < ?", (switch_day(now),)).rowcount,
         "interaction_sends": conn.execute("DELETE FROM perf_interaction_sends WHERE created_at <= ?", (now - 3600,)).rowcount,
     }
 
@@ -1181,7 +1193,10 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                         [(day, client, name, n) for name, n in names])
                     return {"stored": 1, "dropped": 0, "invalid": 0}
                 under = sum(sum(c[:_SWITCH_GOAL]) for _, c in row["cells"])
-                for name, n in ((f"{REGION_PREFIX}{region}:under60", under), (f"{REGION_PREFIX}{region}:over60", held - under)):
+                first_in_region = conn.execute("INSERT OR IGNORE INTO perf_region_senders (day, region, sender) VALUES (?,?,?)",
+                                               (day, region, sender)).rowcount
+                for name, n in ((f"{REGION_PREFIX}{region}:under60", under), (f"{REGION_PREFIX}{region}:over60", held - under),
+                                (f"{REGION_PREFIX}{region}:reports", 1), (f"{REGION_PREFIX}{region}:senders", first_in_region)):
                     if n:
                         conn.execute("INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
                                      " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n", (day, client, name, n))
@@ -1354,6 +1369,10 @@ SWITCH_LEGEND: dict[str, Any] = {
                "page, not the membership. Counted with a key held only in the server's memory for that day, so a "
                "restart of the server mid-day, or a second server process, counts a returning sender again: exact "
                "within one process between restarts, and an upper bound across restarts and processes.",
+    "rig": "an automated browser (navigator.webdriver, or localStorage `uct.rum.rig` = '1': the speed rig, the A/B testers) "
+           "marks its report `rig: 1` and its switches are in none of these cells, days or sender counts. From the "
+           "2026-12-08 deploy (#4331) onward only: switches stored before it include the rig's. Read them in "
+           "GET /api/admin/perf/field-switches `rig_by_day`.",
     "quota": "what one sender may add: reports and switches per hour, counted per process with a key held only in that "
              "process's memory. A restart starts the count again, and each server process counts for itself, so the "
              "bound is per process and per restart.",
@@ -1457,7 +1476,10 @@ FIELD_LEGEND: dict[str, Any] = {
     },
     "by_region": "members' switches per ET day and coarse region (NA, EU, APAC, OTHER, UNKNOWN), from Cloudflare's "
                  "country header mapped on the server; the country itself is never stored. under_60 counts samples "
-                 "UNDER 60 ms. Counted from 2026-12-08 on.",
+                 "UNDER 60 ms. `reports` and `senders` (distinct senders that day, counted like a cell's: exact within "
+                 "one server process between restarts, an upper bound across them) show one sender filling a region. "
+                 f"A region's day with fewer than {REGION_MIN_SENDERS} senders or {REGION_MIN_SWITCHES} switches is "
+                 "shown only as `suppressed`, so no member's day can be read from it. Counted from 2026-12-08 on.",
 }
 
 _ENV_DIMS = (("memory", 4, RUM_MEM), ("cores", 5, RUM_CORES), ("dpr", 6, RUM_DPR), ("viewport", 7, RUM_VW))
@@ -1472,18 +1494,25 @@ def _shares(counts: list[int], under: int, goal: int, prefix: str) -> dict[str, 
 
 def _region_and_rig(rows: list[tuple[str, str, int]]) -> dict[str, Any]:
     """`by_region` and `rig_by_day` from the day counters. A name outside the fixed lists is not read."""
+    sides = ("under60", "over60", "reports", "senders")
     regions: dict[tuple[str, str], list[int]] = {}
     rig: dict[str, dict[str, int]] = {}
     for day, name, n in rows:
         if name.startswith(REGION_PREFIX):
             region, _, side = name[len(REGION_PREFIX):].partition(":")
-            if region in REGIONS and side in ("under60", "over60"):
-                regions.setdefault((day, region), [0, 0])[side == "over60"] += int(n)
+            if region in REGIONS and side in sides:
+                regions.setdefault((day, region), [0, 0, 0, 0])[sides.index(side)] += int(n)
         elif name.startswith(SWITCH_RIG_PREFIX):
             rig.setdefault(day, {})[name[len(SWITCH_RIG_PREFIX):]] = int(n)
-    by_region = [{"day": d, "region": r, "switches": u + o, "under_60": u, "over_60": o,
-                  "under_60_pct": round(100 * u / (u + o), 1) if u + o else None}
-                 for (d, r), (u, o) in sorted(regions.items(), key=lambda kv: (kv[0][0], REGIONS.index(kv[0][1])))]
+    by_region = []
+    for (d, r), (u, o, reports, senders) in sorted(regions.items(), key=lambda kv: (kv[0][0], REGIONS.index(kv[0][1]))):
+        if senders < REGION_MIN_SENDERS or u + o < REGION_MIN_SWITCHES:
+            # ⛔ nothing countable about a small region's day: not its switches, its share or how few sent them
+            by_region.append({"day": d, "region": r, "suppressed": f"<{REGION_MIN_SENDERS} senders"
+                              if senders < REGION_MIN_SENDERS else f"<{REGION_MIN_SWITCHES} switches"})
+            continue
+        by_region.append({"day": d, "region": r, "switches": u + o, "under_60": u, "over_60": o,
+                          "under_60_pct": round(100 * u / (u + o), 1), "reports": reports, "senders": senders})
     by_region.sort(key=lambda x: x["day"], reverse=True)
     rig_by_day = []
     for d in sorted(rig, reverse=True):

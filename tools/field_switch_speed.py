@@ -60,10 +60,11 @@ def render(data: dict[str, Any], *, by_type: bool = False, day: str | None = Non
     out += ["Per day x trigger x timeframe class x in-session"] + _table(
         ["day", "trigger", "tf", "rth", "switches", f"<{goal}ms", "<40ms", f"over {goal}", "reports", "senders"], rows) + [""]
 
-    rows = [[r["day"], r["region"], r["switches"], _pct(r["under_60_pct"]), r["over_60"]]
+    rows = [[r["day"], r["region"], r["suppressed"], "", "", "", ""] if "suppressed" in r else
+            [r["day"], r["region"], r["switches"], _pct(r["under_60_pct"]), r["over_60"], r["reports"], r["senders"]]
             for r in filter(keep, data.get("by_region", []))]
-    out += ["Per day x region (members; the country is never stored)"] + (
-        _table(["day", "region", "switches", f"<{goal}ms", f"over {goal}"], rows) if rows else ["none"]) + [""]
+    out += ["Per day x region (members; the country is never stored; a small region's day is suppressed)"] + (
+        _table(["day", "region", "switches", f"<{goal}ms", f"over {goal}", "reports", "senders"], rows) if rows else ["none"]) + [""]
 
     env = data.get("env") or {}
     pooled: dict[tuple, list[int]] = {}
