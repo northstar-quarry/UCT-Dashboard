@@ -109,3 +109,56 @@ def test_risk_variation_is_the_spread_of_risk_over_its_average():
     assert v("risk_variation").value == pytest.approx(100 / 150)
     assert v("risk_variation", [dict(BOOK[0]), {k: x for k, x in BOOK[1].items() if k != "risk_dollars"}]).value is None
 
+
+def test_the_expectancy_range_on_the_hand_worked_book():
+    # Nets 200, -100, 400, -100: mean 100, sample sd sqrt(60000), standard error sd / 2.
+    half = 1.96 * math.sqrt(60000) / 2
+    assert v("expectancy_low").value == pytest.approx(100 - half)
+    assert v("expectancy_high").value == pytest.approx(100 + half)
+    assert v("expectancy_low").value < v("expectancy").value < v("expectancy_high").value
+    assert v("expectancy_low", BOOK[:1]).value is None          # one trade has no range
+    same = [_t(1, 50, 1.0), _t(2, 50, 1.0)]
+    assert v("expectancy_low", same).value == v("expectancy_high", same).value == pytest.approx(50)
+
+
+
+def _book(nets):
+    return [_t(i, net, None) for i, net in enumerate(nets)]
+
+
+def sv(key, rows):
+    return v(key, rows).value
+
+
+def test_a_replay_of_trades_that_only_win_never_draws_down_and_never_loses():
+    rows = _book([10.0] * 30)
+    assert sv("sim_loss_chance", rows) == 0.0
+    assert sv("sim_drawdown", rows) == 0.0 and sv("sim_drawdown_bad", rows) == 0.0
+
+
+def test_a_replay_of_trades_that_only_lose_falls_the_whole_way():
+    # 100 trades of -10 each: every run ends at -1,000, and that fall is its drawdown
+    rows = _book([-10.0] * 30)
+    assert sv("sim_loss_chance", rows) == 1.0
+    assert sv("sim_drawdown", rows) == pytest.approx(-1000.0)
+    assert sv("sim_drawdown_bad", rows) == pytest.approx(-1000.0)
+
+
+def test_a_replay_of_a_coin_flip_book_sits_where_a_coin_flip_does():
+    # +10 or -10 at even odds over 100 trades: a loss a little under half the time (an exact tie,
+    # about 8 runs in 100, is not a loss), and the typical drop is some ten trades' worth.
+    rows = _book([10.0, -10.0] * 15)
+    assert 0.38 <= sv("sim_loss_chance", rows) <= 0.54
+    typical, bad = sv("sim_drawdown", rows), sv("sim_drawdown_bad", rows)
+    assert -180.0 <= typical <= -80.0
+    assert bad < typical and -400.0 <= bad <= -180.0
+    assert typical % 10 == 0 and bad % 10 == 0          # a drop is a whole number of trades
+
+
+def test_a_replay_gives_the_same_answer_for_the_same_trades_and_needs_thirty():
+    rows = _book([30.0, -10.0, -10.0, 15.0] * 8)
+    assert [sv(k, rows) for k in ("sim_loss_chance", "sim_drawdown", "sim_drawdown_bad")] == \
+           [sv(k, list(reversed(rows))) for k in ("sim_loss_chance", "sim_drawdown", "sim_drawdown_bad")]
+    for key in ("sim_loss_chance", "sim_drawdown", "sim_drawdown_bad"):
+        assert sv(key, _book([10.0, -10.0] * 14 + [10.0])) is None       # 29 trades
+        assert payload.MEASURE_FMT[key] in ("pct", "money")

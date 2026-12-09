@@ -124,6 +124,11 @@ const newId = (lead, seed, taken) => {
   return id.slice(0, MAX_ID)
 }
 const widgetIds = board => new Set(board.widgets.map(w => w.id))
+// The parts of the trading day a board can be for. At most one board holds each.
+export const SESSIONS = Object.freeze(['premarket', 'market', 'postclose'])
+const sessionOf = v => (SESSIONS.includes(v) ? v : null)
+// Written only when set, so a board that is for no part of the day is stored exactly as before.
+const withSession = (board, session) => { const { session: _was, ...rest } = board; return session ? { ...rest, session } : rest }
 
 // ── boards ──
 function cleanBoard(b, types) {
@@ -135,13 +140,14 @@ function cleanBoard(b, types) {
     preset: typeOk(b.preset) ? b.preset : null,
     changed: b.changed === true,
     widgets: cleanWidgets(b.widgets, types),
+    ...(sessionOf(b.session) ? { session: b.session } : {}),
   }
 }
 
 // A preset as a board: `{ id, name, widgets: [{ type, x, y, w, h, title?, opts? }] }`.
 export function boardFromPreset(preset, id, types) {
   const widgets = (preset.widgets || []).map((w, i) => ({ ...w, id: `w-${id.slice(2)}-${i + 1}`.slice(0, MAX_ID) }))
-  return { id, name: text(preset.name, MAX_NAME) || 'Board', preset: preset.id, changed: false, widgets: cleanWidgets(widgets, types) }
+  return withSession({ id, name: text(preset.name, MAX_NAME) || 'Board', preset: preset.id, changed: false, widgets: cleanWidgets(widgets, types) }, sessionOf(preset.session))
 }
 
 // What a member with nothing stored opens on: one board for each starter preset.
@@ -163,7 +169,8 @@ export function sanitize(raw, { presets = [], types = {} } = {}) {
   for (const b of v.boards) {
     if (boards.length >= MAX_BOARDS) break
     const c = cleanBoard(b, types)
-    if (c && !boards.some(o => o.id === c.id)) boards.push(c)
+    // the first board stored for a part of the day keeps it
+    if (c && !boards.some(o => o.id === c.id)) boards.push(c.session && boards.some(o => o.session === c.session) ? withSession(c, null) : c)
   }
   if (!boards.length) return freshState(presets, types)
   return {
@@ -311,7 +318,9 @@ export function freeName(state, name) {
 }
 function appendBoard(state, board) {
   if (state.boards.length >= MAX_BOARDS || !board) return state
-  return { ...state, boards: [...state.boards, board], boardId: board.id }
+  // a part of the day another board already holds stays with that board
+  const added = board.session && state.boards.some(b => b.session === board.session) ? withSession(board, null) : board
+  return { ...state, boards: [...state.boards, added], boardId: added.id }
 }
 export function addBoard(state, name, seed) {
   const n = freeName(state, name)
@@ -328,6 +337,15 @@ export function duplicateBoard(state, id, seed) {
   if (!src) return state
   return appendBoard(state, { ...src, id: newId('b-', seed, boardIds(state)), name: freeName(state, src.name), widgets: copyWidgets(src.widgets) })
 }
+// The board for a part of the trading day (or for none: `session` null). Giving a part to one board takes it
+// from the board that had it.
+export function setBoardSession(state, id, session) {
+  const want = session == null ? null : sessionOf(session)
+  const board = state.boards.find(b => b.id === id)
+  if (!board || (session != null && !want) || (board.session || null) === want) return state
+  return { ...state, boards: state.boards.map(b => (b.id === id ? withSession(b, want) : want && b.session === want ? withSession(b, null) : b)) }
+}
+export const sessionBoard = (state, session) => (sessionOf(session) && state.boards.find(b => b.session === session)) || null
 export function renameBoard(state, id, name) {
   const n = text(name, MAX_NAME)
   if (!n) return state

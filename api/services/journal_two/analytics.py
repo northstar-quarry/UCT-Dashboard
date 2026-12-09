@@ -447,14 +447,17 @@ def _distribution_section(
     rows: list[sqlite3.Row], r_map: dict[Any, float] | None = None,
 ) -> dict[str, Any]:
     """Long vs Short, P&L distribution histogram, R-mult buckets, win/loss streaks."""
-    long_pnls = [float(r["pnl_dollar"] or 0) for r in rows if r["side"] == "Long"]
-    short_pnls = [float(r["pnl_dollar"] or 0) for r in rows if r["side"] == "Short"]
+    long_rows = [r for r in rows if r["side"] == "Long"]
+    short_rows = [r for r in rows if r["side"] == "Short"]
 
-    def _side_summary(pnls):
+    def _side_summary(side_rows):
+        # One definition (journal_two.measures): amounts are net of fees, and a win or a loss is
+        # the trade's stored result, so a breakeven trade is neither whatever its fees came to.
+        pnls = [_net_pnl(r) for r in side_rows]
         if not pnls:
             return {"totalPnl": 0.0, "winRate": None, "avgPnl": None, "tradeCount": 0}
-        wins = sum(1 for p in pnls if p > 0)
-        losses = sum(1 for p in pnls if p < 0)
+        wins = sum(1 for r in side_rows if r["result"] == "Win")
+        losses = sum(1 for r in side_rows if r["result"] == "Loss")
         wl = wins + losses
         return {
             "totalPnl": round(sum(pnls), 2),
@@ -464,14 +467,14 @@ def _distribution_section(
         }
 
     long_short = {
-        "long":  _side_summary(long_pnls),
-        "short": _side_summary(short_pnls),
+        "long":  _side_summary(long_rows),
+        "short": _side_summary(short_rows),
     }
 
     # P&L distribution histogram — 20 equal-width buckets
     pnl_buckets: list[dict[str, Any]] = []
     if rows:
-        all_pnls = [float(r["pnl_dollar"] or 0) for r in rows]
+        all_pnls = [_net_pnl(r) for r in rows]
         lo, hi = min(all_pnls), max(all_pnls)
         if lo == hi:
             pnl_buckets = [{"bucket": f"${lo:.0f}-${hi:.0f}", "count": len(all_pnls)}]
@@ -554,7 +557,7 @@ def _attribution_section(
     )
 
     for r in rows:
-        pnl = float(r["pnl_dollar"] or 0)
+        pnl = _net_pnl(r)
         result = r["result"]
 
         symbol = r["symbol"]
@@ -664,7 +667,7 @@ def _regime_section(
             continue
         g = by_regime[reg]
         g["count"] += 1
-        g["pnls"].append(float(r["pnl_dollar"] or 0))
+        g["pnls"].append(_net_pnl(r))
         result = r["result"]
         if result == "Win":
             g["wins"] += 1
@@ -939,7 +942,7 @@ def _edge_score(
     if not rows:
         return {"score": None, "components": None, "trend": []}
 
-    pnls = [float(r["pnl_dollar"] or 0) for r in rows]
+    pnls = [_net_pnl(r) for r in rows]
     rs = [rv for r in rows if (rv := _rv(r, r_map)) is not None]
     wins = sum(1 for r in rows if r["result"] == "Win")
     losses = sum(1 for r in rows if r["result"] == "Loss")
@@ -991,7 +994,7 @@ def _edge_score(
         if slc_wl == 0 or len(slc_rs) < 2:
             continue
         wr = slc_wins / slc_wl
-        slc_pnls = [float(r["pnl_dollar"] or 0) for r in slc]
+        slc_pnls = [_net_pnl(r) for r in slc]
         sw = sum(p for p in slc_pnls if p > 0)
         sl = abs(sum(p for p in slc_pnls if p < 0))
         pf = 5.0 if sl == 0 else min(sw / sl, 5.0)
@@ -1658,7 +1661,7 @@ def _options_section(
             "profitFactor": None if profit_factor is None else round(profit_factor, 3),
         }
 
-    eq_pnls = [float(r["pnl_dollar"] or 0) for r in trade_rows]
+    eq_pnls = [_net_pnl(r) for r in trade_rows]
     eq_rs = [r["r_multiple"] for r in trade_rows]
     eq_results = [r["result"] for r in trade_rows]
 

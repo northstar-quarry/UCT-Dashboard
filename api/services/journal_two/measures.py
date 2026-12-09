@@ -25,6 +25,7 @@ import math
 from dataclasses import dataclass
 from typing import Callable, Iterable, Literal, NamedTuple
 
+from api.services.journal_two import metrics_registry as _registry
 from api.services.journal_two.metrics_registry import _MIN_DECISIVE
 from api.services.journal_two.notebook_widgets import _num
 
@@ -223,6 +224,51 @@ def _expectancy(rows):
     if _poisoned(rows, ("net",)):
         return _mv(None, len(rows))
     return _mv(_div(sum(_f(r.get("net")) for r in rows), len(rows)), len(rows))
+
+
+#: The two-sided 95% point of the normal curve: the expectancy range is mean +/- Z95 standard errors.
+Z95 = 1.96
+
+
+def _expectancy_end(sign):
+    """One end of the 95% range around expectancy: the average net per trade, plus or minus
+    Z95 x (sample standard deviation / sqrt(trades)). None under two trades."""
+    def fn(rows):
+        n = len(rows)
+        if n < 2 or _poisoned(rows, ("net",)):
+            return _mv(None, n)
+        nets = [_f(r.get("net")) for r in rows]
+        mean = sum(nets) / n
+        sd = math.sqrt(sum((x - mean) ** 2 for x in nets) / (n - 1))
+        return _mv(mean + sign * Z95 * sd / math.sqrt(n), n)
+    return fn
+
+
+# The "what could the next stretch look like" measures read THE replay of the member's own closed
+# trades (`metrics_registry.replay_paths`: one definition, shared with the Monte Carlo card). Under
+# its minimum number of trades there is too little to draw from and the measure is blank.
+
+def _sim(pick):
+    def fn(rows):
+        n = len(rows)
+        if _poisoned(rows, ("net",)):
+            return _mv(None, n)
+        paths = _registry.replay_paths([_f(r.get("net")) for r in rows])
+        return _mv(None if paths is None else pick(paths), n)
+    return fn
+
+
+def _sim_loss_chance(paths):
+    return sum(1 for end, _drop in paths if end < 0) / len(paths)
+
+
+def _sim_drop_at(q):
+    """The deepest drop of the path `q` of the way up from the worst (0.5: the typical path; 0.05:
+    a bad one, which 1 path in 20 goes beyond), as a negative amount, the way Max drawdown is
+    written. The percentile rule is the replay's own (`metrics_registry.replay_at`)."""
+    def pick(paths):
+        return _registry.replay_at(sorted(drop for _end, drop in paths), q) + 0.0
+    return pick
 
 
 def _days_traded(rows):
@@ -601,6 +647,21 @@ MEASURES: dict[str, Measure] = {m.key: m for m in [
     _m("green_day_pct", "Green day %", "time",
        "Share of days with trades that ended green.",
        "days", "rate", _profitable_days_pct, sources=_DAYS_SOURCE),
+    _m("expectancy_low", "Expectancy, low end", "results",
+       "The low end of the range your true average per trade likely sits in (95 in 100).",
+       "trades", "average", _expectancy_end(-1)),
+    _m("expectancy_high", "Expectancy, high end", "results",
+       "The high end of the range your true average per trade likely sits in (95 in 100).",
+       "trades", "average", _expectancy_end(1)),
+    _m("sim_loss_chance", "Chance of a losing 100 trades", "risk",
+       "Replaying your own trades at random: how often the next 100 trades end in a loss.",
+       "trades", "rate", _sim(_sim_loss_chance)),
+    _m("sim_drawdown", "Drawdown to expect", "risk",
+       "Replaying your own trades at random: the drop from a high that a typical 100 trades holds.",
+       "trades", "extreme", _sim(_sim_drop_at(0.5))),
+    _m("sim_drawdown_bad", "Drawdown in a bad stretch", "risk",
+       "Replaying your own trades at random: the drop that only 1 run in 20 goes beyond in 100 trades.",
+       "trades", "extreme", _sim(_sim_drop_at(0.05))),
     _m("day_spread", "Day-to-day swing", "risk",
        "How much the net P&L of your trading days varies (standard deviation).",
        "days", "extreme", _day_spread),

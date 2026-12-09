@@ -41,6 +41,30 @@ export const PRESETS = Object.freeze([
       W('week-strip', 0, 22, 12, 4),
       W('goals', 0, 26, 6, 6), W('regime', 6, 26, 6, 4),
     ] },
+  { id: 'premarket', name: 'Before the open', session: 'premarket', blurb: 'Get ready: the market, your rules, your checklist and what you already hold.',
+    widgets: [
+      W('coach-strip', 0, 0, 12, 3),
+      W('regime', 0, 3, 6, 4), W('notices', 6, 3, 6, 4),
+      W('checklist-today', 0, 7, 6, 6), W('my-rules', 6, 7, 6, 6),
+      W('open-risk', 0, 13, 4, 3), W('open-pnl', 4, 13, 4, 3), W('days-open', 8, 13, 4, 3),
+      W('open-book', 0, 16, 12, 10),
+      W('today-note', 0, 26, 6, 6), W('goals', 6, 26, 6, 6),
+    ] },
+  { id: 'market-hours', name: 'During the session', session: 'market', blurb: 'What you have on and what it risks, with your rules beside it.',
+    widgets: [
+      W('open-risk', 0, 0, 4, 3), W('open-pnl', 4, 0, 4, 3), W('days-open', 8, 0, 4, 3),
+      W('open-book', 0, 3, 12, 10),
+      W('checklist-today', 0, 13, 6, 6), W('my-rules', 6, 13, 6, 6),
+      W('today-note', 0, 19, 6, 6), W('streaks', 6, 19, 6, 4),
+    ] },
+  { id: 'after-close', name: 'After the close', session: 'postclose', blurb: 'Review the day: what you made, the trades behind it and your note.',
+    widgets: [
+      W('week-strip', 0, 0, 12, 4),
+      W('daily-pnl', 0, 4, 6, 7), W('recent-trades', 6, 4, 6, 7),
+      W('today-note', 0, 11, 6, 6), W('mistake-cost', 6, 11, 6, 6),
+      W('coach-strip', 0, 17, 12, 3),
+      W('open-book', 0, 20, 12, 10),
+    ] },
   { id: 'trades', name: 'Trades', blurb: 'The full trade log with the headline numbers above it.',
     widgets: [
       W('net-pnl', 0, 0, 3, 3), W('win-rate', 3, 0, 3, 3), W('profit-factor', 6, 0, 3, 3), W('expectancy', 9, 0, 3, 3),
@@ -113,6 +137,7 @@ export const PRESETS = Object.freeze([
       W('streaks', 0, 10, 6, 4), W('result-split', 6, 10, 6, 4),
       W('my-rules', 0, 14, 6, 6), W('checklist-today', 6, 14, 6, 6),
       W('equity-curve', 0, 20, 12, 6),
+      W('next-100', 0, 26, 6, 3), W('drawdown-ahead', 6, 26, 6, 3),
     ] },
   { id: 'essentials', name: 'New trader essentials', blurb: 'Four numbers, your rules and what your mistakes cost.',
     widgets: [
@@ -136,7 +161,8 @@ export const PRESETS = Object.freeze([
       W('drawdown-months', 0, 4, 6, 6), W('r-distribution', 6, 4, 6, 6),
       W('size-expectancy', 0, 10, 6, 6), W('size-win-rate', 6, 10, 6, 6),
       W('regime-net', 0, 16, 6, 6), W('stop-use', 6, 16, 6, 6),
-      W('open-book', 0, 22, 12, 10),
+      W('next-100', 0, 22, 6, 3), W('drawdown-ahead', 6, 22, 6, 3),
+      W('open-book', 0, 25, 12, 10),
     ] },
   { id: 'discipline', name: 'Discipline coach', blurb: 'Rules, feelings and what your habits do to your results.',
     widgets: [
@@ -160,6 +186,8 @@ export const PRESETS = Object.freeze([
       W('monthly-expectancy', 0, 3, 6, 7), W('monthly-win-rate', 6, 3, 6, 7),
       W('setup-expectancy', 0, 10, 6, 6), W('regime-expectancy', 6, 10, 6, 6),
       W('hour-expectancy', 0, 16, 6, 7), W('r-curve', 6, 16, 6, 7),
+      W('rolling-expectancy', 0, 23, 6, 6), W('rolling-win-rate', 6, 23, 6, 6),
+      W('expectancy-range', 0, 29, 6, 3), W('next-100', 6, 29, 6, 3),
     ] },
   { id: 'numbers', name: 'Just the numbers', blurb: 'A quiet board: headline stats and the curve.',
     widgets: [

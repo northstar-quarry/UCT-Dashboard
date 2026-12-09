@@ -3629,6 +3629,382 @@
      "type": "table"
     }
    }
+  },
+  {
+   "id": "expectancy-range",
+   "name": "Expectancy range",
+   "group": "Edge",
+   "blurb": "How sure your average trade is: the low end, the average and the high end.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_low"
+     },
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_high"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "expectancy-range-setup",
+   "name": "Expectancy range by setup",
+   "group": "Edge",
+   "blurb": "Which setups have an edge you can trust: a range wholly above zero.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_low"
+     },
+     {
+      "key": "expectancy"
+     },
+     {
+      "key": "expectancy_high"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "rolling-win-rate",
+   "name": "Rolling win rate",
+   "group": "Edge",
+   "blurb": "Your win rate over your last 20 trades, day by day: is it holding, rising or slipping.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "rolling-expectancy",
+   "name": "Rolling expectancy",
+   "group": "Edge",
+   "blurb": "Your average result per trade over your last 20 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "rolling-profit-factor",
+   "name": "Rolling profit factor",
+   "group": "Edge",
+   "blurb": "Dollars won per dollar lost over your last 30 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "profit_factor"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 30
+    }
+   }
+  },
+  {
+   "id": "rolling-payoff",
+   "name": "Rolling payoff ratio",
+   "group": "Edge",
+   "blurb": "Average win against average loss over your last 30 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "payoff"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 30
+    }
+   }
+  },
+  {
+   "id": "rolling-edge-long",
+   "name": "Rolling expectancy, 50 trades",
+   "group": "Edge",
+   "blurb": "The slower read of your edge: average result per trade over your last 50 trades.",
+   "w": 12,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 50
+    }
+   }
+  },
+  {
+   "id": "rolling-r",
+   "name": "Rolling expectancy (R)",
+   "group": "Risk",
+   "blurb": "Your average R per trade over your last 20 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "next-100",
+   "name": "The next 100 trades",
+   "group": "Risk",
+   "blurb": "Your own trades replayed at random: the chance of a losing 100, and the drawdown to be ready for.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     },
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "drawdown-ahead",
+   "name": "Drawdown to expect",
+   "group": "Risk",
+   "blurb": "The drop a typical 100 trades holds, and the one a bad stretch holds, replaying your own trades.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "view": {
+     "type": "number"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "next-100-setup",
+   "name": "The next 100 trades by setup",
+   "group": "Risk",
+   "blurb": "Which setups could carry a long losing stretch: each one replayed on its own trades.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     },
+     {
+      "key": "sim_drawdown"
+     },
+     {
+      "key": "sim_drawdown_bad"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   },
+   "ownRange": true
+  },
+  {
+   "id": "loss-chance-side",
+   "name": "Chance of a losing 100 by side",
+   "group": "Risk",
+   "blurb": "Longs against shorts: how often 100 trades of each end in a loss.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sim_loss_chance"
+     }
+    ],
+    "range": {
+     "token": "all"
+    },
+    "split": {
+     "by": "side"
+    },
+    "view": {
+     "type": "bar"
+    }
+   },
+   "ownRange": true
   }
  ]
 }
