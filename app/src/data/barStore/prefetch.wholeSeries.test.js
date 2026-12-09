@@ -198,7 +198,8 @@ describe('the short-copy rule needs proof of the whole series', () => {
   })
 
   it('2: a full answer that FILLED its ask proves nothing (the server may hold more); one row fewer does', async () => {
-    const serveFor = (sym, short) => (url) => answer(sym, rthRows(askedOf(url) - (short ? 1 : 0)))
+    // (the server's older `to=` window: nothing older, so the rows held are the full answer's)
+    const serveFor = (sym, short) => (url) => answer(sym, /[?&]to=/.test(url) ? [] : rthRows(askedOf(url) - (short ? 1 : 0)))
     for (const [sym, short] of [['FILLD', false], ['FEWER', true]]) {
       const w = page({ serve: serveFor(sym, short) })
       const key = w.pf.keyFor(sym, '5', { showExtended: false })
