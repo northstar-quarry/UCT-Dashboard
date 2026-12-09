@@ -39,7 +39,7 @@ vi.mock('../lib/priceStreamManager', () => ({
   subscribe: (_t, cb) => { S.streamSubs.add(cb); return () => S.streamSubs.delete(cb) },
   getSnapshot: () => S.snap,
   getLastResume: () => 0, reconnectNow: () => {}, isConnected: () => true, _resetForTests: () => {},
-  MAX_SSE_TICKERS: 50, REBUILD_DEBOUNCE_MS: 400,
+  MAX_SSE_TICKERS: 50, REBUILD_DEBOUNCE_MS: 400, openQuotesEventSource: () => null,
 }))
 vi.mock('../hooks/livePriceStore', () => ({
   registerTickers: () => () => {},

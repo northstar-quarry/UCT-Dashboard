@@ -33,7 +33,8 @@ READ_LINE_MAX = 90
 HOVER_TITLE_MAX = 48
 HOVER_TEXT_MAX = 160
 MARK_KEYS = ("id", "area", "type", "role", "label", "tag", "priority", "status", "yields_to", "price", "lo", "hi", "d0",
-             "d_fill", "d1", "pts", "pts2", "dash", "ext_to", "at", "hover", "detail")
+             "d_fill", "d1", "pts", "pts2", "dash", "ext_to", "at", "hover", "detail",
+             "sens")          # v6.13: the lowest sensitivity level (1-5) the mark shows at; compose stamps every mark
 PAYLOAD_KEYS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state",
                 "cycle_now", "candle_now", "notes", "card", "budget", "series", "areas", "validated")
 OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice", "context",   # context: v6/context.py (pipeline)
@@ -105,6 +106,10 @@ def validate_mark(m, asof: Optional[str] = None, dates: Optional[set] = None) ->
     pr = m.get("priority")
     if not (isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 100):
         p.append("%s: priority %r not an int 0-100" % (who, pr))
+    if "sens" in m:
+        sv = m["sens"]
+        if not (isinstance(sv, int) and not isinstance(sv, bool) and 1 <= sv <= C.SENS_LEVELS):
+            p.append("%s: sens %r not an int 1-%d" % (who, sv, C.SENS_LEVELS))
     tag = m.get("tag")
     if not isinstance(tag, bool):
         p.append("%s: tag must be bool" % who)
@@ -177,12 +182,26 @@ def validate_mark(m, asof: Optional[str] = None, dates: Optional[set] = None) ->
     return p
 
 
+def sens_of(m) -> int:
+    """A mark's sensitivity level; a mark without one (an area's raw output, an older payload) is the default level."""
+    sv = m.get("sens") if isinstance(m, dict) else None
+    return sv if isinstance(sv, int) and not isinstance(sv, bool) else C.SENS_DEFAULT
+
+
 def area_cap(area: str, marks: list, budget: Optional[dict] = None) -> list:
-    """Problems with one area's count against the desktop budget (trend v7: up to the cap, at most 2 channels)."""
-    cap = (budget or C.BUDGET)["desktop"][area]
+    """Problems with one area's count against the desktop budget (trend v7: up to the cap, at most 2 channels).
+    v6.13: the budget binds the marks shown at the default level (sens <= 3); the weaker sens 4-5 marks ride on top, at
+    most the level-5 ladder (BUDGET['sens']) in all."""
+    b = budget or C.BUDGET
+    cap = b["desktop"][area]
     p = []
+    total = len(marks)
+    marks = [m for m in marks if sens_of(m) <= C.SENS_DEFAULT]
     if len(marks) > cap:
         p.append("%s: %d marks over the budget of %d" % (area, len(marks), cap))
+    top = max(cap, (b.get("sens") or C.BUDGET["sens"])[area][-1])
+    if total > top:
+        p.append("%s: %d marks over the level-5 ceiling of %d" % (area, total, top))
     if area == "trend":
         ch = sum(1 for m in marks if isinstance(m, dict) and m.get("type") == "channel")
         ln = sum(1 for m in marks if isinstance(m, dict) and m.get("type") == "line")

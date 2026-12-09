@@ -148,8 +148,14 @@ export function describeIndicatorChange(before, after, labelOf) {
     // (pane drags and other placement writes stay unrecorded, as before).
     const sameInputs = (x, y) => JSON.stringify(x.inputs || {}) === JSON.stringify(y.inputs || {})
     const edited = [...a.keys()].filter((id) => b.has(id) && !sameInputs(a.get(id), b.get(id)))
-    if (!edited.length) return null
-    return { kind: 'edit', label: say(edited, b, 'edited'), instanceIds: edited }
+    if (edited.length) return { kind: 'edit', label: say(edited, b, 'edited'), instanceIds: edited }
+    // ⭐ visual step 8 (2026-12-09) — A RESTYLE IS A CHANGE TOO: an output's Plot style, Line
+    // style, width or opacity (`presentation`) is recorded, so the settings panel's per-output
+    // look is undoable exactly like an input edit.
+    const samePres = (x, y) => JSON.stringify(x.presentation || {}) === JSON.stringify(y.presentation || {})
+    const restyled = [...a.keys()].filter((id) => b.has(id) && !samePres(a.get(id), b.get(id)))
+    if (!restyled.length) return null
+    return { kind: 'edit', label: say(restyled, b, 'restyled'), instanceIds: restyled }
   }
   if (kinds.length > 1) return { kind: 'mixed', label: 'Indicators changed' }
   if (kinds[0] === 'hide') return { kind: 'hide', label: say(hid, a, 'hidden') }

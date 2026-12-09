@@ -643,27 +643,41 @@ def _local_serve(ticker: str):
     return b, m, s, (None if (b or m or s) else _bars_fetch.delisted_serve_record(ticker))
 
 
-def _answers_delisted_intraday(ticker: str) -> bool:
-    """Does `/api/bars/{ticker}` at an intraday timeframe reach the delisted branch and answer its no-data
-    (`bars_fetch._get_delisted_bars_response`: `reason` = `delisted_registry.NO_DATA_REASON`)? Every door
-    `get_bars` and `serve_bars` pass a plain ticker through before `_serve_bars_impl` says no to it (renamed by
-    an alias, or answered by another family), then `_local_serve` names a record. ⛔ Any doubt (a door that
-    throws): False, the symbol is not listed and the chart asks the server as before."""
+def _intraday_branch(ticker: str):
+    """Which branch of `/api/bars/{ticker}` an intraday ask of a plain `ticker` reaches: "delisted" (the dead-entity
+    branch, `bars_fetch._get_delisted_bars_response`), "provider" (the live stock path, `_get_bars_inner`: the store,
+    then the cold provider fetch), or None (any other branch, or any doubt). Every door `get_bars` and `serve_bars`
+    pass a plain ticker through before `_serve_bars_impl` says no to it (renamed by an alias, or answered by another
+    family), then `_local_serve` in its order, then the routed cash indexes (`is_index`), as `_serve_bars_impl` reads
+    them. ONE copy of that order for the device seed's lists (`delisted_intraday_symbols`,
+    `no_provider_data_intraday_symbols`). ⛔ Any doubt (a door that throws): None, nothing is listed."""
     try:
         if index_alias(ticker) != ticker or _pair_alias(ticker) != ticker:
-            return False
+            return None
         if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_theme_index_symbol(ticker):
-            return False
+            return None
         if _unserved_read_refusal(ticker) is not None or is_universe_symbol(ticker) or is_screener_symbol(ticker):
-            return False
+            return None
         from api import crypto_bars as _cb
         from api.services import breadth_published as _bpub
         from api.services import member_series as _member_series
         if _member_series.is_member_ticker(ticker) or _cb.is_pair(ticker) or _bpub.serves(ticker):
-            return False
-        return _local_serve(ticker)[3] is not None
+            return None
+        b, m, s, rec = _local_serve(ticker)
+        if b or m or s:
+            return None
+        if rec is not None:
+            return "delisted"
+        return None if is_index(ticker) else "provider"
     except Exception:  # noqa: BLE001 - fail closed
-        return False
+        return None
+
+
+def _answers_delisted_intraday(ticker: str) -> bool:
+    """Does `/api/bars/{ticker}` at an intraday timeframe reach the delisted branch and answer its no-data
+    (`bars_fetch._get_delisted_bars_response`: `reason` = `delisted_registry.NO_DATA_REASON`)? `_intraday_branch`.
+    ⛔ Any doubt: False, the symbol is not listed and the chart asks the server as before."""
+    return _intraday_branch(ticker) == "delisted"
 
 
 def delisted_intraday_symbols(exclude=()) -> list:
@@ -685,6 +699,80 @@ def delisted_intraday_among(symbols) -> list:
     dead = set(_dr.resolvable())
     want = {str(s).strip().upper() for s in symbols if s} & dead
     return sorted(s for s in want if _answers_delisted_intraday(s))
+
+
+#: (2026-12-08) The timeframes the device's no-data claim covers (ffseed.GATED_TFS), and every timeframe the store
+#: keys: a stored row at ANY of them is evidence the provider chain carries the symbol, so it is never listed.
+_NPD_CLAIM_TFS = ("5", "15", "30", "60")
+_STORE_TFS = ("1", "5", "15", "30", "60", "D", "W", "M")
+
+
+def _spellings(ticker: str) -> set:
+    """Every spelling of `ticker` a chart may ask the store under: as given (upper case), and the class-share dot and
+    hyphen forms (the store keys the hyphen, Massive the dot, a member may type either)."""
+    t = str(ticker or "").strip().upper()
+    return {s for s in (t, t.replace(".", "-"), t.replace("-", ".")) if s}
+
+
+def _store_holds_any(ticker: str):
+    """True when the store holds a row of `ticker`, in any of its spellings, at any timeframe, False when it holds none,
+    None when it cannot be read (doubt). The row is what `_get_bars_inner` answers before any provider is asked."""
+    try:
+        return any(_bars_fetch._sqlite.get_last_ts(s, tf) is not None for s in _spellings(ticker) for tf in _STORE_TFS)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def no_provider_data_intraday_symbols(candidates, exclude=(), *, seed: str = "", sample: int = 16, min_clean: int = 8,
+                                      verdict=None, bars: int = 300):
+    """(2026-12-08) The symbols every intraday ask (5 / 15 / 30 / 60) of answers `reason: "no_provider_data"`, sorted,
+    or None (no verdict: nothing is listed). The device seed's `absent.reasons.no_provider_data` (ffseed.build).
+
+    WHAT THE SERVER DOES. `no_provider_data` is not a table: the live stock path (`_intraday_branch` "provider") finds
+    nothing stored, runs the cold provider fetch (Massive, then FMP, then yfinance, `bars_fetch._fetch_intraday`), and
+    when that came back empty with no provider fault (`bars_fetch.cold_fetch_finds_none`, the condition on which
+    `_do_cold_fetch` negative-caches), this router answers the no-data with that reason (`_serve_bars_impl`). For
+    most symbols it is a fact about one fetch (a thin name whose bars are stale today may trade tomorrow: WRBPF answered
+    it at 60m with 5m rows held), so this lists only `candidates` the caller knows to be STRUCTURALLY outside the stock
+    providers (ffseed passes the index names of tonight's whole reference, `ticker_search_index.fresh_reference`: a
+    member can type them, and this path asks the stock providers for a bare index name) and, of those, only symbols:
+      - not in `exclude` under any spelling (`_spellings`; ffseed passes its universe and packs and every name tonight's
+        reference lists in another market, active or delisted: an index name that is also a security, COMP, BFLY, DJT,
+        is the security's);
+      - an intraday ask of which reaches the live stock path (`_intraday_branch`: no alias, family, dead record or
+        routed cash index answers it first);
+      - the store holds no row of, under any spelling, at any timeframe (`_store_holds_any`; any doubt: not listed).
+    ⛔ AND THE NIGHT'S PROOF, by the server's own verdict: a sample of `sample` of them (chosen by `seed`, a new one each
+    night) is asked `cold_fetch_finds_none` at each of 5 / 15 / 30 / 60. ONE that finds rows at any timeframe withholds
+    the WHOLE list (the premise that the stock providers hold nothing for such a name is false tonight); fewer than
+    `min_clean` answered "none" at every timeframe (faults, no providers): no verdict, nothing listed."""
+    import hashlib
+    from api.services.ticker_search_index import reference_symbol
+    # ONE spelling on both sides before comparing (reference_symbol: upper case, no market prefix, the hyphen form)
+    ex = {reference_symbol(s) for s in exclude if s}
+    verdict = verdict or _bars_fetch.cold_fetch_finds_none
+    listed = sorted({reference_symbol(s) for s in candidates if s} - {""} - ex)
+    listed = [s for s in listed if _intraday_branch(s) == "provider" and _store_holds_any(s) is False]
+    if not listed:
+        return []
+    order = sorted(listed, key=lambda s: hashlib.sha1(f"{seed}:{s}".encode()).hexdigest())
+    clean = 0
+    for s in order[:max(0, int(sample))]:
+        got = []
+        for tf in _NPD_CLAIM_TFS:
+            try:
+                v = verdict(s, tf, bars)
+            except Exception:  # noqa: BLE001 - no verdict for this one
+                v = None
+            if v is False:
+                _bars_log.warning("[bars] no_provider_data list withheld: %s tf=%s has provider rows", s, tf)
+                return None
+            got.append(v)
+        clean += all(v is True for v in got)
+    if clean < min_clean:
+        _bars_log.warning("[bars] no_provider_data list withheld: %d of %d proved (need %d)", clean, sample, min_clean)
+        return None
+    return listed
 
 
 def _is_breadth_derived_indicator(ticker: str) -> bool:
@@ -1891,7 +1979,7 @@ def _serve_bars_impl(
                 and _bars_fetch.cold_negative(ticker, tf)):
             _log.info("[bars] %s tf=%s: cold fetch found nothing at any provider — "
                       "200 no_data instead of another warming 503", ticker, tf)
-            response = _no_data_response(ticker, tf, reason="no_provider_data")
+            response = _no_data_response(ticker, tf, reason=_bars_fetch.NO_PROVIDER_DATA_REASON)
 
         # Each augment below that changes the answer adds a stage: a field one of them adds
         # that cannot be encoded drops THAT step at render time (`_render_finished`).

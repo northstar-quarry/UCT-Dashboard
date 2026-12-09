@@ -188,17 +188,15 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
   // sentence blamed the run half for a size the host document already has.
   const committed = (slug) => fs.readFileSync(path.resolve(process.cwd(), '..', 'corpus/committed', `${slug}.pine`), 'utf8')
   it('A6 — a host document already past the cap is named as the cause, with the run half\'s small share', () => {
+    // ⭐ #4342 — vdubus's host is no longer partial (its last cell, a block-local `if`-chain text, is read), so the
+    // door mints no run half and declines none: the oversize verdict names the HOST document alone. The
+    // "already past its cap WITHOUT the run half" sentence has no committed host-partial subject left here;
+    // its wording stays covered by the door's own unit (`runHalfDeclined` builder).
     const d = door(committed('vdubus-pattern-gen-v2-restored-refined__66dc68412e'))
-    expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
-    const m = /^the document is (\d+) bytes as the store counts it WITHOUT the run half, already past its (\d+)-byte cap; the run half would add (\d+) bytes$/.exec(d.runHalfDeclined.why)
-    expect(m, d.runHalfDeclined.why).toBeTruthy()
-    expect(Number(m[1])).toBe(storedBytesOf(d.definition))
-    expect(Number(m[1])).toBeGreaterThan(Number(m[2]))
-    expect(Number(m[3])).toBeLessThan(Number(m[1]))
-    // ⭐ ITEM 2 — the preview is still this host answer; what Add keeps is decided on the SAME count
-    // (`oversizeKeep.test.jsx` holds the rest)
+    expect(d.runHalf).toBeFalsy()
+    expect(d.runHalfDeclined).toBeFalsy()
     expect(d.definition.compute.kind).toBe('ast')
-    expect(d.oversize && d.oversize.bytes).toBe(Number(m[1]))
+    expect(d.oversize && d.oversize.bytes).toBe(storedBytesOf(d.definition))
   }, 240000)
   it('A6 CONTROL — where the run half is what passes the cap (dual-view-htf), the sentence still says so', () => {
     const d = door(committed('dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b'))

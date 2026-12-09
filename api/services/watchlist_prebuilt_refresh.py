@@ -9,9 +9,9 @@ and stable — this never re-picks their members. What it DOES manage:
      across the last several sessions) is removed from every list.
 
 Both write to a durable /data overlay (`prebuilt_lists_overlay.json`) that survives deploys and
-is layered over the committed config by watchlist_prebuilt._apply_overlay. Scheduled monthly in
-main.py, with a startup catch-up when the overlay is missing or stale. Read-only against
-Massive; never wipes the overlay on a bad/empty API response (guarded)."""
+is layered over the committed config by watchlist_prebuilt._apply_overlay. Refreshed monthly (the
+1st; main.py's job runs daily and only reseeds on the other days), with a startup catch-up
+when the overlay is missing or stale. Read-only against Massive; never wipes the overlay on a bad/empty API response (guarded)."""
 import datetime
 import json
 import logging
@@ -196,10 +196,20 @@ def refresh_prebuilt_lists(apply=True):
     return {"ok": True, "liquid": len(liquid), "delisted": delisted, "checked_days": overlay["checked_days"]}
 
 
-def run_scheduled_refresh():
-    """Scheduler entry point — never raises into APScheduler."""
+def run_scheduled_refresh(today=None):
+    """Scheduler entry point (main.py, DAILY 06:00 ET) — never raises into APScheduler.
+
+    The vendor refresh runs on the 1st (ET) only, as it always has. Every other day this is a
+    reseed alone: no vendor call, one read of the prebuilt rows, a write only for a list whose
+    membership drifted (in place, same id). That keeps the served rows within a day of the
+    delisted rule (`watchlist_prebuilt.served_delisted`) without a new scheduled job."""
     try:
-        refresh_prebuilt_lists(apply=True)
+        if today is None:
+            from zoneinfo import ZoneInfo
+            today = datetime.datetime.now(ZoneInfo("America/New_York")).date()
+        if today.day == 1 and refresh_prebuilt_lists(apply=True).get("ok"):
+            return                                 # the refresh re-seeded already
+        wp.seed_prebuilt_watchlists()
     except Exception as e:
         _log.warning("[prebuilt-refresh] scheduled run failed: %s", e)
 
@@ -210,4 +220,7 @@ def maybe_startup_catchup(max_age_days=30):
     age = overlay_age_days()
     if age is None or age >= max_age_days:
         _log.info("[prebuilt-refresh] startup catch-up (overlay age=%s) — refreshing", age)
-        run_scheduled_refresh()
+        try:
+            refresh_prebuilt_lists(apply=True)     # the vendor refresh, whatever the day
+        except Exception as e:
+            _log.warning("[prebuilt-refresh] startup catch-up failed: %s", e)

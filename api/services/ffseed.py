@@ -1089,35 +1089,119 @@ def _served_delisted(served: Optional[Callable[[List[str]], Optional[Iterable[st
         return set()
 
 
+def absent_npd_enabled() -> bool:
+    return os.environ.get("FFSEED_ABSENT_NPD", "1").strip() != "0"
+
+
+def _fresh_reference() -> Optional[dict]:
+    """The reference listings read whole and now (`ticker_search_index.fresh_reference`), or None."""
+    from api.services import ticker_search_index as _tsi
+    return _tsi.fresh_reference()
+
+
+def _default_npd(asof: date, ref: dict) -> Callable[[set], Optional[List[str]]]:
+    """The no_provider_data list as the server decides it: the index names of tonight's whole reference
+    (`ref["indices"]`) through `routers/bars.no_provider_data_intraday_symbols`, its sample chosen by the as-of session
+    (a new one each night)."""
+    def npd(taken: set) -> Optional[List[str]]:
+        from api.routers import bars as _bars_router
+        return _bars_router.no_provider_data_intraday_symbols([s for s, _r in ref["indices"]], taken, seed=asof.isoformat())
+    return npd
+
+
 def _absent_reasons(delisted: Optional[Callable[[set], Optional[List[str]]]], symbols: List[str],
-                    ext_syms: List[str], packed: set, dead: frozenset = frozenset()) -> Optional[dict]:
-    """(2026-12-08) The `absent` list's symbols that the server answers with ANOTHER no-data reason than "the provider
-    has none", by that reason: `{delisted_registry.NO_DATA_REASON: [...]}` (the dead entities every intraday ask
-    answers `reason: "delisted"` for, routers/bars.delisted_intraday_symbols), so a device says what the server says.
+                    ext_syms: List[str], packed: set,
+                    no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
+                    asof: Optional[date] = None, plain: Iterable[str] = (),
+                    reference: Optional[Callable[[], Optional[dict]]] = None,
+                    served_dead: frozenset = frozenset()) -> Optional[dict]:
+    """(2026-12-08) `{"reasons": {reason: [...]}, "allSession": {reason: [...]}}` (each key only when it has something
+    to say), or None. `reasons`: the `absent` list's symbols the server answers with a no-data reason of its own, by
+    that reason, so a device says what the server says:
+      - `delisted_registry.NO_DATA_REASON`: the dead entities every intraday ask answers `reason: "delisted"` for
+        (routers/bars.delisted_intraday_symbols);
+      - `bars_fetch.NO_PROVIDER_DATA_REASON`: the index names every intraday ask answers `reason: "no_provider_data"`
+        for, the night's proof holding (routers/bars.no_provider_data_intraday_symbols).
+    `allSession`: the symbols of those a device may hold through the END of the next session (the client's structural
+    bound, sessions.absentClaimUntil); every other one ends at its open, as the plain list does. Both rest on TONIGHT'S
+    WHOLE reference (`reference`, default `ticker_search_index.fresh_reference`: every listing read whole and now):
+      - a delisted name only when no active listing of any market names it AND this store holds no trade after its
+        record's last date (`bars_fetch.delisted_never_traded_after`; the serving pods keep their own stores, refreshed
+        from this one by snapshot and written by their own cold fetches, so the reference is the second witness);
+      - an index name only when the reference names it as an index and in NO other listing, active or delisted
+        (stocks, OTC, crypto, fx); the whole no_provider_data list is that, or nothing.
     Kept apart from `symbols`: a client that does not read this field never claims one of them at all.
-    ⛔ FAIL CLOSED: only when the build knows the ACTIVE universe (its ext universe is the barspack universe, the active
-    reference feed; without it, by default, nothing is listed), never a symbol of that universe or one a pack of this
-    build holds (a dead record for a symbol trading again stays the server's to answer), never with the switch off,
-    and nothing on any error (the build is published without the field).
-    ⭐ (2026-12-09) EXCEPT `dead`: the universe symbols the server itself answers "delisted" (`_served_delisted`, the
-    server's own rule, its trading-again check included), which no intraday pack of the build holds: the device says
-    what the server says, so they are named too."""
-    if not absent_delisted_enabled() or (delisted is None and not ext_syms):
-        return None
-    try:
-        from api.services.delisted_registry import NO_DATA_REASON
-        active = ({str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed) - set(dead)
-        if delisted is None:
-            from api.routers import bars as _bars_router
-            delisted = _bars_router.delisted_intraday_symbols
-        got = delisted(active)
-        if got is None:
-            return None
-        dead = sorted({str(s).upper() for s in got if s} - active)
-        return {NO_DATA_REASON: dead} if dead else None
-    except Exception:  # noqa: BLE001
-        log.exception("[ffseed] the delisted list could not be read (the absent list is published without it)")
-        return None
+    ⛔ FAIL CLOSED: only when the build knows the ACTIVE universe (its ext universe); never a symbol of that universe or
+    one a pack of this build holds, never a symbol of the plain list or of another reason (one claim per symbol); no
+    whole reference tonight: no index list and no all-session claim; any error of a reason: nothing of it.
+    THE SWITCH (`FFSEED_ABSENT_NPD=0`) WITHDRAWS: the list is published EMPTY (`no_provider_data: []`), so every device
+    replaces the list it holds at its next manifest read and drops the claims.
+    ⭐ (2026-12-09) EXCEPT `served_dead`: the universe symbols the server itself answers "delisted" (`_served_delisted`,
+    the server's own rule, its trading-again check included), which no intraday pack of the build holds: they leave the
+    active set, so the device says what the server says and they are named under `delisted` too."""
+    from api.services.bars_fetch import NO_PROVIDER_DATA_REASON
+    active = ({str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed) - set(served_dead)
+    reasons: dict = {}
+    whole: dict = {}
+    ref_box: list = []
+
+    def ref() -> Optional[dict]:
+        if not ref_box:
+            try:
+                ref_box.append((reference or _fresh_reference)())
+            except Exception:  # noqa: BLE001
+                log.exception("[ffseed] the reference could not be read whole (no all-session claim tonight)")
+                ref_box.append(None)
+            if ref_box[0] is None:
+                log.warning("[ffseed] no whole reference tonight: no index list, no all-session claim")
+        return ref_box[0]
+
+    if absent_delisted_enabled() and (delisted is not None or ext_syms):
+        try:
+            from api.services.delisted_registry import NO_DATA_REASON
+            if delisted is None:
+                from api.routers import bars as _bars_router
+                delisted = _bars_router.delisted_intraday_symbols
+            got = delisted(active)
+            dead = sorted({str(s).upper() for s in got if s} - active) if got is not None else []
+            if dead:
+                reasons[NO_DATA_REASON] = dead
+                r = ref()
+                if r is not None:
+                    from api.services import bars_fetch as _bf
+                    from api.services.ticker_search_index import reference_symbol
+                    held = [s for s in dead if reference_symbol(s) not in r["active"] and s not in r["active"]
+                            and _bf.delisted_never_traded_after(s) is True]
+                    if held:
+                        whole[NO_DATA_REASON] = held
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] the delisted list could not be read (the absent list is published without it)")
+            reasons.pop("delisted", None)
+            whole.pop("delisted", None)
+    if not absent_npd_enabled():
+        reasons[NO_PROVIDER_DATA_REASON] = []      # withdrawn: an explicit empty list replaces any list a device holds
+    elif no_provider_data is not None or (ext_syms and asof is not None):
+        try:
+            r = ref()
+            if r is not None:
+                taken = (active | r["active"] | r["inactive"] | {str(s).upper() for s in plain if s}
+                         | {s for v in reasons.values() for s in v})
+                npd = no_provider_data or _default_npd(asof, r)
+                got = npd(set(taken))
+                none = sorted({str(s).upper() for s in got if s} - taken) if got is not None else []
+                if none:
+                    reasons[NO_PROVIDER_DATA_REASON] = none
+                    whole[NO_PROVIDER_DATA_REASON] = none
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] the no_provider_data list could not be read (the absent list is published without it)")
+            reasons.pop(NO_PROVIDER_DATA_REASON, None)
+            whole.pop(NO_PROVIDER_DATA_REASON, None)
+    out = {}
+    if reasons:
+        out["reasons"] = reasons
+    if whole:
+        out["allSession"] = whole
+    return out or None
 
 
 def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
@@ -1131,7 +1215,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None,
           delisted: Optional[Callable[[set], Optional[List[str]]]] = None,
           served_delisted: Optional[Callable[[List[str]], Optional[Iterable[str]]]] = None,
-          trades_after: Optional[Callable[[str], bool]] = None) -> dict:
+          trades_after: Optional[Callable[[str], bool]] = None,
+          no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
+          reference: Optional[Callable[[], Optional[dict]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1280,9 +1366,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         log.exception("[ffseed] the absent list could not be read (published without it)")
         manifest.pop("absent", None)
     if "absent" in manifest:
-        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed, frozenset(dead))
+        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed, no_provider_data, asof,
+                                    manifest["absent"]["symbols"], reference,
+                                    served_dead=frozenset(dead))
         if by_reason:
-            manifest["absent"]["reasons"] = by_reason
+            manifest["absent"].update(by_reason)
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
     if refused:
@@ -1921,6 +2009,37 @@ def nightly(asof: date, *, forced: bool = False) -> dict:
     return m
 
 
+def withdraw_npd_if_off() -> Optional[dict]:
+    """(2026-12-08) THE SWITCH WITHDRAWS WHAT DEVICES HOLD. With `FFSEED_ABSENT_NPD=0`, a published manifest that still
+    names no_provider_data symbols (built before the switch) is republished at once (every tick, the packs untouched)
+    with that list EMPTY and no all-session entry for it: each device replaces the list it holds at its next manifest
+    read (workerCore.MANIFEST_RECHECK_MIN_MS, 25 min) and drops the claims. Returns the manifest republished, or None
+    (switch on, nothing to withdraw, or no manifest)."""
+    if absent_npd_enabled():
+        return None
+    from api.services.bars_fetch import NO_PROVIDER_DATA_REASON as R
+    m = _read_published_manifest()
+    a = (m or {}).get("absent")
+    if not isinstance(a, dict):
+        return None
+    held = (a.get("reasons") or {}).get(R) if isinstance(a.get("reasons"), dict) else None
+    long = (a.get("allSession") or {}).get(R) if isinstance(a.get("allSession"), dict) else None
+    if not held and not long:
+        return None
+    a.setdefault("reasons", {})[R] = []
+    if isinstance(a.get("allSession"), dict):
+        a["allSession"].pop(R, None)
+        if not a["allSession"]:
+            a.pop("allSession")
+    log.warning("[ffseed] FFSEED_ABSENT_NPD=0: withdrawing %d no_provider_data claim(s) from build %s",
+                len(held or []), m.get("build"))
+    from api.services import data_sync
+    body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")   # as _publish_manifest, no prune
+    if not data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"):
+        raise SeedBuildError("manifest upload failed (withdrawal)")
+    return m
+
+
 def tick(now: Optional[datetime] = None) -> Optional[dict]:
     """One pass of the builder loop: a forced rebuild when one is due, else the nightly build when due,
     else a bounded retry of the newest session's refused gated timeframes. Returns the published
@@ -1929,6 +2048,10 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     now = now or datetime.now(ET)
     if not data_sync.credentials_ok():
         return None
+    try:
+        withdraw_npd_if_off()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the no_provider_data withdrawal failed (retried next tick)")
     forced = forced_rebuild_due(now)
     if forced is not None:
         m = nightly(forced, forced=True)
