@@ -891,14 +891,51 @@ def merge_extras(capped: dict, base: dict, extras_raw: dict, S, ctx, dates: set,
     return out
 
 
-def apply_sens(areas: dict, extras: dict, close: Optional[float]) -> dict:
+# r13 fix 5 (history labels, ~7.4 per chart that no trader draws): at the default level a candle, cycle or pattern
+# event marker shows only when it is from the last DECLUTTER_SESSIONS sessions or inside the current base; the others
+# move to levels 4-5 (never deleted: they are what the top levels are for). Exhaustion ext. and Inside day keep their
+# area's own rules (the two families the ledger slice found well above their control); the plan's trigger mark stays.
+DECLUTTER_SESSIONS = 3
+DECLUTTER_KEEP = ("Exhaustion ext.", "Inside day")
+DECLUTTER_SENS4_SESSIONS = 20   # a demoted marker this recent shows at level 4, an older one at 5
+
+
+def _event_marker(m: dict) -> bool:
+    return m["area"] in ("candle", "cycle") or (m["area"] == "pattern" and m.get("type") == "marker")
+
+
+def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
+    """Split the stale event markers out of `areas` (in place) -> {area: [mark with sens 4|5]} (fix 5 above)."""
+    idx = {d: i for i, d in enumerate(dates)}
+    k = len(dates) - 1
+    shape = _shape({"pattern": [m for m in areas.get("pattern") or [] if (m.get("detail") or {}).get("current", True)
+                                and m.get("type") in SHAPES]})
+    start = (shape.get("detail") or {}).get("start") if shape is not None else None
+    keep_id = ((plan or {}).get("trigger") or {}).get("mark_id")
+    out = {a: [] for a in C.AREAS}
+    for a in ("candle", "cycle", "pattern"):
+        kept = []
+        for m in areas.get(a) or []:
+            d0 = m.get("d0")
+            if (not _event_marker(m) or m.get("label") in DECLUTTER_KEEP or m["id"] == keep_id or d0 not in idx
+                    or k - idx[d0] <= DECLUTTER_SESSIONS or (isinstance(start, str) and d0 >= start)):
+                kept.append(m)
+                continue
+            out[a].append(dict(m, sens=4 if k - idx[d0] <= DECLUTTER_SENS4_SESSIONS else 5))
+        areas[a] = kept
+    return out
+
+
+def apply_sens(areas: dict, extras: dict, close: Optional[float], demoted: Optional[dict] = None) -> dict:
     """The payload's areas: the default marks stamped 1-3 (gaps up to 5), then each area's extras stamped 4-5 behind
-    them; yields_to pointing at a mark the payload does not ship is dropped."""
+    them, then the markers declutter() moved off the default level (their own 4 / 5); yields_to pointing at a mark the
+    payload does not ship is dropped."""
     out = {}
     for a in C.AREAS:
         base = [dict(m) for m in areas[a]]
         stamp_base_sens(a, base, close)
         out[a] = base + stamp_extra_sens(a, len(base), [dict(m) for m in extras.get(a) or []])
+        out[a] += [dict(m) for m in (demoted or {}).get(a) or []]
     _prune_yields(out)
     return out
 
@@ -1389,7 +1426,8 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     if pl is not None:
         payload["plan"] = pl
     extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)
-    payload["areas"] = apply_sens(areas, extras, ctx.close)
+    demoted = declutter(areas, [b["t"] for b in raw], pl)
+    payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
     if probs:
