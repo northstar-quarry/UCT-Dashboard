@@ -172,6 +172,15 @@
    "to": "        return a && d ? { v: 'pick', args: [naOf(a), a, d] } : null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"a helper called twice\"",
    "expectRed": "a helper called twice"
+  },
+  {
+   "id": "UPS-C9",
+   "mutant": "state scalars on the SCREEN lane too (no listing to run them from)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "|| !hostPasses || objectOpts.hostLane !== true) continue",
+   "to": "|| !hostPasses) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectGuardRefusals.test.js -t \"running SUM\"",
+   "expectRed": "running SUM"
   }
  ]
 }

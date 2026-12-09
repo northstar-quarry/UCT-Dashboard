@@ -138,8 +138,12 @@ describe('⛔ a getter this lane cannot lift keeps the guard unreadable — drop
 
   // ⭐ C14 (2026-09-29): a WHOLE-coordinate getter is read at its op by the
   // runtime now (`objectGetterState.test.js`); inside arithmetic it is refused.
-  it('a getter INSIDE a coordinate’s arithmetic is still refused', () => {
-    const dg = diag(`var b = box(na)\n${MAKE}label.new(bar_index, b.get_top() + 1, ${Q}x${Q})\n`)
+  // ⭐ (2026-12-08, census update:props) — a PRICE reads getter arithmetic (`b.get_top() + 1`)
+  // as the object runtime's value operators; an operator outside that grammar still refuses.
+  it('a getter inside a price arithmetic is served; under math.log it is still refused', () => {
+    const ok = diag(`var b = box(na)\n${MAKE}label.new(bar_index, b.get_top() + 1, ${Q}x${Q})\n`)
+    expect(ok.dropReasons['create:label']).toBeUndefined()
+    const dg = diag(`var b = box(na)\n${MAKE}label.new(bar_index, math.log(b.get_top()), ${Q}x${Q})\n`)
     expect(dg.dropReasons['create:label']).toBe(1)
   })
 
