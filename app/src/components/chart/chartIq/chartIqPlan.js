@@ -936,8 +936,11 @@ export function planRows(plan, riskPct = RISK_DEFAULT) {
   if (plan.stop_note) out.rows.push({ k: 'Stop', v: '—', note: plan.stop_note, warn: 'no size without a valid stop' })
   if (plan.structure_note) out.rows.push({ k: 'Structure stop', v: '—', note: plan.structure_note })
   if (plan.room) {
+    // r15 H13: a room smaller than the risk is said, never left as a bare number
+    const short = plan.room.warn === true || (plan.room.vs_stop != null && plan.room.vs_stop < 1)
     out.rows.push({ k: 'Room', v: pct1(plan.room.pct),
-      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}` })
+      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}`,
+      warn: short ? (plan.room_note || 'the room is smaller than the risk') : null })
   } else if (plan.room_note) {
     out.rows.push({ k: 'Room', v: '—', note: plan.room_note })
   }

@@ -7,6 +7,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       is "extended"
   H3  the plan respects the cycle: no long trigger in an extension / bear phase or 2+ ATR over the 10 EMA, and the
       cycle's "next buy is a pullback to X" IS the trigger
+  N10 (r16) the cycle's other verdicts also withhold the trigger: Chop, "too wide", "no longs", "no edge"
+  H13 a room smaller than the tight-stop risk is said (room.warn, room_note)
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -415,3 +417,27 @@ def test_h11_a_flat_base_that_grew_past_fifteen_percent_is_an_unnamed_consolidat
     q = PA.Pattern(name="Flat base", k0=0, k1=30, top=100.0, pivot=100.0, pivot_k=0, low=86.0, low_k=10)
     PA.name_guard(q)
     assert q.name == "Flat base"
+
+
+# ------------------------------------------------------------------------------------------------------------ N10 / H13
+
+@pytest.mark.parametrize("phase,line", [("Chop", "10/20 EMA flat and tangled: no edge"),
+                                        ("Up phase", "closed over the 10 EMA (16% away: too wide, wait for a tighter entry)"),
+                                        ("Testing the EMAs", "under the 20: no longs until a close over 101")])
+def test_n10_the_cycles_verdict_words_withhold_the_trigger(phase, line):
+    bars = flat()
+    pl = PL.build(pl_payload(bars, cycle_now={"phase": phase, "line": line, "tone": "neutral"}))
+    assert pl["status"] == "no trigger" and line[:20] in pl["note"] and K.validate_plan(pl) == []
+    ok = PL.build(pl_payload(bars, cycle_now={"phase": "Testing the EMAs", "line": "a close under 98 is a wedge drop"}))
+    assert ok["status"] == "trigger"
+
+
+def test_h13_a_room_smaller_than_the_risk_is_said_and_a_larger_one_is_not():
+    bars = flat(last={"l": 97.0})                                   # day high 101, tight 97: risk 4
+    near = PL.build(pl_payload(bars, sr=[K.mark("sr", "level", "resistance", C.sr_label("resistance", 102.0),
+                                                anchors=(102.0,), price=102.0, d0=bars[50]["t"])]))
+    assert near["room"]["vs_stop"] < 1 and near["room"]["warn"] is True and near["room_note"] == PL.ROOM_SHORT
+    far = PL.build(pl_payload(bars, sr=[K.mark("sr", "level", "resistance", C.sr_label("resistance", 110.0),
+                                               anchors=(110.0,), price=110.0, d0=bars[50]["t"])]))
+    assert far["room"]["vs_stop"] > 1 and "warn" not in far["room"] and far["room_note"] is None
+    assert K.validate_plan(near) == [] and K.validate_plan(far) == []

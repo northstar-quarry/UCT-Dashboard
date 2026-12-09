@@ -37,6 +37,7 @@ resistance. It also gives the size at the member's own account risk %. Long side
                          within ~15%".
   room        the first drawn resistance (S/R near edge, or the pivot when it is not the trigger) more than ROOM_MIN_ATR
               over the trigger: % / ATR / multiple of the tight stop distance. None: "no marked resistance overhead".
+              r15 H13: a room smaller than the tight-stop risk carries room.warn and room_note ROOM_SHORT.
   size        the UCT formula: Account Risk % = Position Size % x Stop Distance %, so Position % = Risk % / Stop %.
               Risk RISK_PCT by default (the member sets their own, at most MAX_RISK_PCT), the position capped at
               MAX_POSITION_PCT of the account.
@@ -74,7 +75,9 @@ LIVE_PIVOT = ("forming", "retest")
 EDUCATION = "Education only, not advice."
 NO_TRIGGER = "no trigger"
 BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", "Wedge drop", "Down phase",
-                "Stretched down")       # r15 H3: the cycle's own "no longs" / "do not chase" phases
+                "Stretched down", "Chop")   # r15 H3 (+ Chop, r16 N10): the cycle's own "no longs" / "no edge" phases
+BLOCK_WORDS = ("too wide", "no longs", "no new longs", "no edge", "do not chase")   # r16 N10: the cycle line's verdicts
+ROOM_SHORT = "the room to the first resistance is smaller than the tight-stop risk"  # r15 H13
 EXT_EMA_ATR = 2.0            # r15 H3: a close this far (x ATR) over the 10 EMA gets no long trigger
 PULLBACK_RX = re.compile(r"next buy is a pullback to (\d+(?:\.\d+)?)")
 NO_STRUCTURE = "no structural support within ~15%"
@@ -350,9 +353,9 @@ def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[st
             return "the %s failed: closed under %s%s" % (name, C.px(fail), when)
     cn = payload.get("cycle_now") or {}
     ph = cn.get("phase")
-    if ph in BLOCK_PHASES:
-        line = str(cn.get("line") or "").strip()
-        return ("%s: %s" % (ph, line) if line else ph)[:150]
+    line = str(cn.get("line") or "").strip()
+    if ph in BLOCK_PHASES or any(w in line for w in BLOCK_WORDS):
+        return ("%s: %s" % (ph, line) if (ph and line) else (ph or line))[:150]
     if atr > 0 and len(bars) >= 10:
         e10 = C.ema([b["c"] for b in bars], 10)[-1]
         st = (close - e10) / atr
@@ -470,4 +473,7 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
         out["room"] = {"price": C.rp(room["price"]), "why": room["why"], "pct": round(100 * dist / p, 2),
                        "atr": round(dist / atr, 2) if atr else None,
                        "vs_stop": round(dist / risk, 2) if risk > 0 else None, "mark_id": room["mark_id"]}
+        if out["room"]["vs_stop"] is not None and out["room"]["vs_stop"] < 1:
+            out["room"]["warn"] = True              # r15 H13: say it, never leave a sub-1 room unremarked
+            out["room_note"] = ROOM_SHORT
     return out
