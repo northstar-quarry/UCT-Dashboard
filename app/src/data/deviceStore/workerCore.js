@@ -38,6 +38,7 @@ import { createLiveFeed } from './liveFeed'
 import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
+import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
 
 /**
  * ⭐ A LONG-LIVED PAGE RE-CHECKS THE SEED (review of #2537, M2). Each page asks for an ingest when it loads, and while
@@ -135,7 +136,7 @@ export const SKEW_TAB_MAX_AGE_MS = 10 * 60_000
 export const FEED_QUIET_MAX_MS = 90_000
 
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
-  now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, jitterMs = 0, random = Math.random,
+  now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, successorMs = SUCCESSOR_RECHECK_MS, jitterMs = 0, random = Math.random,
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -152,6 +153,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
+  let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext}: what a successor look re-asks
   let extOff = null          // why the last ingest asked for no ext pack: 'save-data' | 'page' (the page's switch) | null
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
   let skew = 0               // the server's time minus this browser's clock: the median of the tabs' latest (ms)
@@ -235,6 +237,20 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     try { overlay?.clear() } catch { /* cleared */ }
   }
 
+  /** (2026-12-09, successor.js) Is tonight's build due (the held main files are older than the session whose build may be
+   *  out by now)? Then the manifest is re-checked every `successorMs` instead of `recheckMinMs`. */
+  function _successorDue() {
+    try { return typeof engine?.heldAsof === 'function' && successorDue(engine.heldAsof(), clock()) } catch { return false }
+  }
+  const _recheckBound = () => (_successorDue() ? Math.min(successorMs, recheckMinMs) : recheckMinMs)
+
+  /** (2026-12-09) A visible page's report (its 60 s beat, or becoming visible): while the successor is due, the leader
+   *  looks for it (a re-check, so at most once per `successorMs`; one ingest at a time; never for a hidden page). */
+  function _lookForSuccessor() {
+    if (!lastAsk || ingesting || !_successorDue() || now() - lastManifestAt < _recheckBound()) return
+    _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext).catch(() => {})
+  }
+
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
    *  flight (so the overlay knows the seed's symbols); the app's visibility recorded on every ask. */
   function _live(visible) {
@@ -253,7 +269,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (jittering && _seedServes()) _startFeedWhenQuiet()
       else Promise.resolve(ingesting).then(() => { if (_seedServes()) _startFeedWhenQuiet() }).catch(() => {})
     }
-    return { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
+    const out = { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
+    if (visible) _lookForSuccessor()   // (after the answer: what the page is told is the state it asked about)
+    return out
   }
 
   /** ⭐ (2026-12-08) WHY IS A PACK NOT HERE: what is held (packs, bytes), the free-space verdict (engine.space: the PC's
@@ -277,7 +295,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
     if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
-    if (recheck && now() - lastManifestAt < recheckMinMs) return { status: 'fresh' }
+    if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext }
+    if (recheck && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
