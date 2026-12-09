@@ -493,6 +493,13 @@ def test_console_bound_is_a_code_constant_no_env_flag_or_file_raises_it(monkeypa
         ab.console_bound_check(_led(0.0, 0.0), 45.01)
 
 
+def _passed_gate(tmp_path, guard):
+    p = tmp_path / "gate.json"
+    p.write_text(json.dumps({"ok": True, "problems": [], "set_sha256": "0" * 64, "guard_usd": guard,
+                             "configs": {"A": {"product_turn_usd": 0.25}}}), encoding="utf-8")
+    return {"launch_gate": str(p), "launch_gate_sha256": ab.sha256_file(str(p))}
+
+
 def test_a_live_run_is_refused_by_the_console_bound_before_any_reservation_or_send(tmp_path, monkeypatch):
     from tools import agent_eval_ledger as L
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
@@ -509,9 +516,9 @@ def test_a_live_run_is_refused_by_the_console_bound_before_any_reservation_or_se
         mode="live", max_usd=4.01, cap_usd=10.0, k=1, data_through=None, data_store=None, product_root=None,
         replay_file=None, replay_sha256=None, runner_sha256=ab.sha256_file(ab.SELF), test_sha256=ab.sha256_file(__file__),
         catalog="c.json", catalog_sha256="0" * 64, set="s.json", set_sha256="0" * 64, out=str(tmp_path / "out"),
-        # batch 8n re-pin: a live run now needs the pre-launch inputs (AUDIT-1 F4); given and affordable here, so the
-        # CONSOLE bound stays the check under test.
-        turn_usd=0.05, expected_sample_usd=0.001)
+        # batch 8n follow-up re-pin: a live run now needs the AUTH's per-turn cap and a PASSED launch gate (joint cap
+        # policy); both given here, so the CONSOLE bound stays the check under test.
+        product_turn_usd=0.25, **_passed_gate(tmp_path, 4.01))
     with pytest.raises(ab.Refused, match="Console bound"):
         ab.cmd_run(a)
     assert not (tmp_path / "out").exists()

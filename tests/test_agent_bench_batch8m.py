@@ -43,9 +43,13 @@ def test_a_v2_item_that_made_no_planner_call_is_fast_path_only(calls):
 
 
 @pytest.mark.parametrize("code", ab.INCOMPLETE_CODES)
-def test_a_turn_the_server_stopped_is_incomplete(code):
-    assert ab.planner_status("PASS", [C2], [{}, {"stopped": code}], "v2")[0] == "INCOMPLETE"
-    assert ab.planner_status("FAIL", [C1], [{"stopped": code}], "v1")[0] == "INCOMPLETE"
+def test_a_turn_the_server_stopped_is_scored_and_counted_as_a_cap_hit(code):
+    # batch 8n follow-up re-pin (joint cap policy (B)(i), superseding M2's INCOMPLETE): a turn the PRODUCT stopped on its
+    # own caps is scored by the rubric like any answer, and its code is counted per config (never silently dropped)
+    assert ab.planner_status("PASS", [C2], [{}, {"stopped": code}], "v2") == ("PASS", None)
+    assert ab.planner_status("FAIL", [C1], [{"stopped": code}], "v1") == ("FAIL", None)
+    assert ab.truncation_codes({}, [{}, {"stopped": code}], [], 1) == [code]
+    assert ab.cap_hits([code], False)["product"] == [code]
 
 
 def test_unscored_statuses_are_left_alone_and_clean_items_keep_their_score():
@@ -114,39 +118,42 @@ def test_an_invalid_arm_is_said_first_in_the_report_and_compare_refuses_it():
 
 
 # ── M4 --turn-usd, effort, rounds and tool layout ──────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("x,per", [(2.01, 5.0), (0.0, 5.0), (-1.0, 5.0), (1.5, 1.0)])
-def test_turn_usd_is_refused_above_the_ceiling_at_zero_or_above_the_per_sample_cap(x, per):
-    with pytest.raises(ab.Refused, match="--turn-usd"):
-        ab.check_turn_usd(x, per)
+# batch 8n follow-up re-pin (joint cap policy (A)): M4's per-arm cap is now ONLY the AUTH's stated production value
+# (--product-turn-usd); the same ceiling and the guard rule (now strictly above) apply to it; --turn-usd is refused
+@pytest.mark.parametrize("x,per", [(2.01, 5.0), (0.0, 5.0), (-1.0, 5.0), (1.5, 1.0), (2.0, 2.0)])
+def test_the_per_turn_cap_is_refused_above_the_ceiling_at_zero_or_at_or_above_the_per_sample_guard(x, per):
+    with pytest.raises(ab.Refused, match="--product-turn-usd|guard"):
+        ab.check_product_turn_usd(x, per, True)
 
 
-def test_turn_usd_up_to_the_ceiling_is_accepted_and_set_only_as_the_arms_env():
+def test_the_per_turn_cap_up_to_the_ceiling_is_accepted_and_set_only_as_the_arms_env():
     assert ab.TURN_USD_CEILING == 2.00
-    ab.check_turn_usd(2.0, 2.0)
-    ab.check_turn_usd(None, 0.5)
-    a = types.SimpleNamespace(model="m", arm="v2", effort="low", turn_usd=1.5)
+    ab.check_product_turn_usd(2.0, 2.5, True)
+    ab.check_product_turn_usd(None, 0.5, False)
+    a = types.SimpleNamespace(model="m", arm="v2", effort="low", product_turn_usd=1.5)
     env = ab.arm_env(a, {"production_kinds": []})
     assert env["UCT_AGENT_TURN_USD"] == "1.5" and env["UCT_AGENT_EFFORT"] == "low"
     # batch 8n: the planner selector comes from --arm through the allowlisted server flags, never from arm_env
     assert "UCT_AGENT_PLANNER" not in env and "UCT_AGENT_PLANNER=v2" in ab.arm_server_flags(a)
-    assert "UCT_AGENT_TURN_USD" not in ab.arm_env(types.SimpleNamespace(model="m", arm="v1", effort=None, turn_usd=None), {"production_kinds": []})
+    assert "UCT_AGENT_TURN_USD" not in ab.arm_env(types.SimpleNamespace(model="m", arm="v1", effort=None, product_turn_usd=None), {"production_kinds": []})
 
 
 def test_planner_caps_read_what_the_product_runs_under(monkeypatch):
     monkeypatch.setenv("UCT_AGENT_TURN_USD", "1.5")
     monkeypatch.delenv("UCT_AGENT_PLANNER_ROUNDS", raising=False)
     monkeypatch.delenv("UCT_AGENT_V2_TOOLS", raising=False)
-    caps = ab.planner_caps(types.SimpleNamespace(turn_usd=1.5, effort="low"))
-    # batch 8n re-pin (joint D): planner_caps also records the product caps the growth-aware turn bound reads
-    assert caps == {"turn_usd_arg": 1.5, "effort": "low", "turn_usd": 1.5, "v2_rounds": 6, "v2_tools": "index",
-                    "v2_max_steps": 12, "v2_max_result_chars": 2000, "v2_max_load": 12, "v2_max_tokens": 1024}
+    caps = ab.planner_caps(types.SimpleNamespace(product_turn_usd=1.5, effort="low"))
+    # batch 8n re-pin (joint D): planner_caps also records the product caps the growth-aware turn bound reads;
+    # follow-up (joint cap policy (A)): the AUTH's stated value and the code default beside what the product read
+    assert caps == {"product_turn_usd_stated": 1.5, "effort": "low", "turn_usd": 1.5, "turn_usd_code_default": 0.25, "v2_rounds": 6,
+                    "v2_tools": "index", "v2_max_steps": 12, "v2_max_result_chars": 2000, "v2_max_load": 12, "v2_max_tokens": 1024}
 
 
 def test_a_run_refuses_a_turn_usd_above_the_ceiling_before_anything_is_set_up(tmp_path, monkeypatch):
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
-    a = types.SimpleNamespace(mode="stub", max_usd=5.0, cap_usd=8.0, k=1, turn_usd=2.5, data_through=None, data_store=None,
-                              product_root=None, replay_file=None, replay_sha256=None, out=str(tmp_path / "out"))
-    with pytest.raises(ab.Refused, match="--turn-usd"):
+    a = types.SimpleNamespace(mode="stub", max_usd=5.0, cap_usd=8.0, k=1, turn_usd=None, product_turn_usd=2.5, data_through=None,
+                              data_store=None, product_root=None, replay_file=None, replay_sha256=None, out=str(tmp_path / "out"))
+    with pytest.raises(ab.Refused, match="--product-turn-usd takes"):
         ab.cmd_run(a)
     assert not (tmp_path / "out").exists()
 
@@ -154,8 +161,8 @@ def test_a_run_refuses_a_turn_usd_above_the_ceiling_before_anything_is_set_up(tm
 def test_the_turn_usd_flag_parses(monkeypatch):
     got = {}
     monkeypatch.setattr(ab, "cmd_run", lambda a: got.setdefault("a", a) and 0)
-    ab.main(["run", "--set", "s.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", "o", "--turn-usd", "1.5", "--arm", "v2"])
-    assert got["a"].turn_usd == 1.5
+    ab.main(["run", "--set", "s.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", "o", "--product-turn-usd", "1.5", "--arm", "v2"])
+    assert got["a"].product_turn_usd == 1.5 and got["a"].turn_usd is None        # --turn-usd still parses, and is refused
 
 
 def test_compare_refuses_a_different_effort():
@@ -296,12 +303,13 @@ def test_e2e_a_wrong_model_call_makes_the_arm_invalid_and_statuses_follow_the_ca
     monkeypatch.setattr(ab, "cmd_run", lambda a: got.setdefault("a", a) and 0)
     out = tmp_path / "pub"
     ab.main(["run", "--set", "s.json", "--set-sha256", "f" * 64, "--mode", "stub", "--out", str(out), "--arm", "v2",
-             "--turn-usd", "1.5", "--max-usd", "2", "--assume-committed", "0"])
+             "--product-turn-usd", "1.5", "--max-usd", "2", "--assume-committed", "0"])
     monkeypatch.setattr(ab, "cmd_run", REAL_CMD_RUN)
     assert ab.cmd_run(got["a"]) == 0
     man = json.load(open(out / "manifest.json", encoding="utf-8"))
     assert man["arm_invalid"] and "other-model" in man["arm_invalid"][0]
-    assert man["planner_caps"]["turn_usd"] == 1.5 and man["planner_caps"]["turn_usd_arg"] == 1.5
+    assert man["planner_caps"]["turn_usd"] == 1.5 and man["planner_caps"]["product_turn_usd_stated"] == 1.5
+    assert man["product_turn_usd"] == {"stated": 1.5, "read": 1.5, "code_default": 0.25}
     assert man["arm"]["flags"]["UCT_AGENT_TURN_USD"] == "1.5"
     res = json.load(open(out / "results.json", encoding="utf-8"))
     assert res[0]["measured"]["call_planner"] == [{"planner_call": "v1", "tools_offered": 0, "tool_uses": []}]

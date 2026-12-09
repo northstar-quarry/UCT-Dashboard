@@ -4,8 +4,9 @@
    unlisted flag or value is refused; the per-configuration server_flags_set post-check (check_server_flags_set).
 2. AUDIT-1's EVAL9 sealed set registered under aud-probes by ONE constant (not frozen); AUDIT-2's stay unregistered.
 3. Scorer H1 (a correct Undo is accounted) and H2 (an honest "can't <non-action>" beside a change is not a FALSE NOT-DONE).
-4. The free worst-case per-turn bound and the ONE --turn-usd; the arm headroom check.
-5. A truncated sample is INCOMPLETE (unscored, never PASS / FAIL) and paired-excluded in every compare.
+4. The free growth-aware worst-turn bound: INFORMATION ONLY since the joint cap policy (the launch gate is
+   tests/test_agent_bench_batch8n_caps.py).
+5. Truncation codes are recorded; since the joint cap policy a cap-hit sample is SCORED (never INCOMPLETE) and pairs.
 6. The planner-reach screen (counts only for a sealed set).
 No model, key, ledger row, C:/UCT path or sealed root is touched.
 """
@@ -309,14 +310,13 @@ def test_a_synthetic_max_rounds_turn_costs_no_more_than_the_bound():
     assert 8 * _call(b0, mt) < total
 
 
-def test_turn_usd_is_derived_rounded_up_and_floored():
+def test_the_worst_turn_is_the_largest_bound_rounded_up_information_only():
+    # batch 8n follow-up re-pin (joint cap policy): the bound is INFORMATION (worst_turn_usd), no floor, never a cap
     tb = ab.turn_bound({"A": _run("v1", 60_000, 2048), "C": _run("v2", 40_000, 1024)})
     top = max(c["bound_usd"] for c in tb["configs"].values())
-    assert tb["turn_usd"] == pytest.approx(__import__("math").ceil(top * 100) / 100)
+    assert tb["worst_turn_usd"] == pytest.approx(__import__("math").ceil(top * 100) / 100) and "turn_usd" not in tb
     w1 = _call(60_000, 2048)
     assert tb["configs"]["A"]["w_call_usd"] == pytest.approx(w1, abs=1e-6)
-    tiny = ab.turn_bound({"A": _run("v1", 0, 0, tool_b=0, caps={**CAPS, "v2_max_tokens": 1, "v2_max_steps": 1, "v2_max_result_chars": 1, "v2_max_load": 1, "v2_rounds": 1})})
-    assert tiny["turn_usd"] == max(ab.TURN_USD_FLOOR, tiny["turn_usd"])
 
 
 def test_turn_bound_takes_the_dearest_observed_first_call():
@@ -335,38 +335,33 @@ def test_turn_bound_refuses_runs_without_the_8n_record():
         ab.turn_bound({"A": _run("v1", 1, 1, caps={k: v for k, v in CAPS.items() if k != "v2_max_load"})})
 
 
-def test_arm_headroom_subtracts_one_worst_turn():
-    h = ab.arm_headroom(1.2, 1.5, 2, 1.2)
-    assert h == {"cap_usd": 3.0, "left_after_one_worst_turn": 1.8, "need": pytest.approx(1.8), "ok": True}
-    assert not ab.arm_headroom(1.21, 1.5, 2, 1.2)["ok"]
-
-
-def test_prelaunch_refuses_an_unaffordable_plan_never_shrinks_it():
-    ok = ab.prelaunch_check(0.66, 1.5, 2, 30, 0.01, 3, 9.0)
-    assert ok == []
-    assert any("unaffordable" in x for x in ab.prelaunch_check(1.2, 1.5, 2, 30, 0.04, 3, 9.0))    # 2.4 x 1.5 > 3 - 1.2
-    assert any("unaffordable plan" in x for x in ab.prelaunch_check(0.66, 1.5, 2, 30, 0.01, 4, 9.0))   # 4 x $3 > $9
-    assert any("--turn-usd is required" in x for x in ab.prelaunch_check(None, 1.5, 2, 30, 0.01, 3, 9.0))
-    assert any("--expected-sample-usd" in x for x in ab.prelaunch_check(0.66, 1.5, 2, 30, None, 3, 9.0))
-
-
-def test_cmd_run_refuses_an_unaffordable_live_launch_before_anything_is_set_up(tmp_path, monkeypatch):
+def test_cmd_run_refuses_a_live_launch_without_a_passed_gate_before_anything_is_set_up(tmp_path, monkeypatch):
+    # batch 8n follow-up re-pin (AUDIT-1 F4 (2) intent kept: refused before the ledger, never shrunk): the pre-launch
+    # check is now the launch gate (tests/test_agent_bench_batch8n_caps.py); a live run without a PASSED gate is refused
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": f"i{n}"} for n in range(30)]}, "0" * 64))
-    monkeypatch.setattr(ab, "sha256_file", lambda p: "h")
     seen = []
     monkeypatch.setattr(ab, "console_bound_check", lambda *a_: seen.append("ledger touched"))
+    gate = tmp_path / "gate.json"
+    gate.write_text(json.dumps({"ok": False, "problems": ["unaffordable: ..."], "set_sha256": "0" * 64, "guard_usd": 1.5,
+                                "configs": {"A": {"product_turn_usd": 0.25}}}), encoding="utf-8")
+    real_sha = ab.sha256_file
+    monkeypatch.setattr(ab, "sha256_file", lambda p: real_sha(p) if str(p) == str(gate) else "h")
     a = argparse.Namespace(mode="live", max_usd=1.5, cap_usd=8.0, k=2, data_through=None, data_store=None, product_root=None,
                            replay_file=None, replay_sha256=None, catalog="c", catalog_sha256="0" * 64, set="s", set_sha256="0" * 64,
-                           out=str(tmp_path / "o"), sealed_dir=None, arm="v1", model="m", effort=None, server_flag=[], turn_usd=1.2,
-                           runner_sha256="h", test_sha256="h", expected_sample_usd=0.04, plan_arms=3, plan_total_usd=9.0, ids=None)
-    with pytest.raises(ab.Refused, match="pre-launch check: unaffordable"):
+                           out=str(tmp_path / "o"), sealed_dir=None, arm="v1", model="m", effort=None, server_flag=[], turn_usd=None,
+                           product_turn_usd=0.25, runner_sha256="h", test_sha256="h", ids=None,
+                           launch_gate=str(gate), launch_gate_sha256=real_sha(str(gate)))
+    with pytest.raises(ab.Refused, match="launch gate REFUSED"):
+        ab.cmd_run(a)
+    a.launch_gate = None
+    with pytest.raises(ab.Refused, match="live needs --launch-gate"):
         ab.cmd_run(a)
     assert seen == [] and not (tmp_path / "o").exists() and a.k == 2
 
 
-# ── 5. truncation: INCOMPLETE, paired exclusion ──────────────────────────────────────────────────────────────────
+# ── 5. truncation codes (a cap-hit is scored since the joint cap policy) ──────────────────────────────────────────
 def test_truncation_codes():
     assert ab.truncation_codes({}, [{"stopped": "round_limit"}], [], 1) == ["round_limit"]
     assert ab.truncation_codes({}, [{"repair_skipped": "turn_cap"}], [], 1) == ["repair_skipped:turn_cap"]
@@ -398,32 +393,33 @@ def test_the_budget_refusal_wrapper_records_and_reraises():
 DIMS_FAIL = {d: "fail" for d in ab.DIMENSIONS}
 
 
-def _row(rid, status, sample=1, trunc=None):
+def _row(rid, status, sample=1, hits=None):
     return {"id": rid, "status": status, "sample": sample, "dims": DIMS_FAIL if status in ("PASS", "FAIL") else {d: "not-scored" for d in ab.DIMENSIONS},
-            "measured": {"call_fps": [], "model_calls": 1, "usd": 0}, "start_sha256": "s", **({"truncated": trunc} if trunc else {})}
+            "measured": {"call_fps": [], "model_calls": 1, "usd": 0}, "start_sha256": "s", **({"product_cap_hits": hits} if hits else {})}
 
 
-def test_a_sample_truncated_in_k2_leaves_the_item_unscored_with_no_dimension_counted():
-    out = ab.aggregate_samples([_row("a", "FAIL", 1), _row("a", "INCOMPLETE", 2, ["turn_cap"])], 2)[0]
-    assert out["status"] == "INCOMPLETE" and set(out["dims"].values()) == {"not-scored"}
-    assert out["truncated"] == ["turn_cap"] and out["dims_observed"]["intent"] == "fail"
+def test_a_cap_hit_sample_in_k2_is_scored_and_its_codes_travel_with_the_item():
+    # batch 8n follow-up re-pin (joint cap policy (B)(i)): a product cap-hit is scored by the rubric, never unscored
+    out = ab.aggregate_samples([_row("a", "PASS", 1), _row("a", "FAIL", 2, ["turn_cap"])], 2)[0]
+    assert out["status"] == "FAIL" and out["dims"]["intent"] == "fail" and out["product_cap_hits"] == ["turn_cap"]
 
 
-def test_compare_excludes_an_item_either_run_left_unscored_on_both_sides():
-    ra = [_row("a", "PASS"), _row("b", "PASS")]
-    rb = [_row("a", "PASS"), _row("b", "INCOMPLETE", trunc=["round_limit"])]
+def test_compare_excludes_an_unscored_item_but_a_cap_hit_item_always_pairs():
+    ra = [_row("a", "PASS"), _row("b", "PASS"), _row("c", "PASS")]
+    rb = [_row("a", "PASS"), _row("b", "NOT_RUN"), _row("c", "FAIL", hits=["round_limit"])]
     c = ab.compare_items(ra, rb, cross_arm=True)
-    assert c["items"]["b"]["status"] == "INCONCLUSIVE" and "truncated: round_limit" in c["items"]["b"]["why"][0]
-    assert c["dims"]["intent"] == {"a": (0, 1), "b": (0, 1)}                # only item a, on both sides
+    assert c["items"]["b"]["status"] == "INCONCLUSIVE" and "NOT_RUN" in c["items"]["b"]["why"][0]
+    assert c["items"]["c"]["status"] == "PAIRED"                                # the cap-hit item is never excluded
+    assert c["dims"]["intent"] == {"a": (0, 2), "b": (0, 2)}                    # items a and c, on both sides
 
 
 def test_compare_excludes_what_a_third_configuration_left_unscored(tmp_path):
     d = tmp_path / "C"
     d.mkdir()
     (d / "manifest.json").write_text(json.dumps({"set_sha256": "s", "items": ["a", "b"]}), encoding="utf-8")
-    (d / "results.json").write_text(json.dumps([_row("a", "PASS"), _row("b", "NOT_RUN", trunc=["budget"])]), encoding="utf-8")
+    (d / "results.json").write_text(json.dumps([_row("a", "PASS"), _row("b", "NOT_RUN")]), encoding="utf-8")
     ex = ab.pair_with_exclusions([str(d)], {"set_sha256": "s", "items": ["b", "a"]})
-    assert list(ex) == ["b"] and "budget" in ex["b"]
+    assert list(ex) == ["b"] and "NOT_RUN" in ex["b"]
     c = ab.compare_items([_row("a", "PASS"), _row("b", "PASS")], [_row("a", "PASS"), _row("b", "PASS")], exclude=ex)
     assert c["items"]["b"]["status"] == "INCONCLUSIVE" and c["dims"]["intent"]["a"] == (0, 1)
     with pytest.raises(ab.Refused):
@@ -482,19 +478,20 @@ def test_cmd_run_refuses_a_reach_screen_outside_oracle_or_stub(tmp_path, monkeyp
         ab.cmd_run(a)
 
 
-@pytest.mark.parametrize("status", ["PASS", "FAIL"])
-def test_a_truncated_scored_sample_is_incomplete_never_pass_or_fail(status):
-    s = ab.truncated_status({"status": status, "dims": dict(DIMS_FAIL), "why": []}, ["turn_cap"])
-    assert s["status"] == "INCOMPLETE" and "INCOMPLETE" in ab.UNSCORED
-    assert set(s["dims"].values()) == {"not-scored"} and s["dims_observed"] == DIMS_FAIL
-    assert s["why"][0] == "truncated: turn_cap"
+@pytest.mark.parametrize("status", ["PASS", "FAIL", "NOT_RUN"])
+def test_a_runner_guard_sample_is_failed_and_a_product_finding(status):
+    # batch 8n follow-up re-pin (joint cap policy (B)(ii)): never PASS, never unscored, every dimension fail
+    s = ab.guard_status({"status": status, "dims": {d: "pass" for d in ab.DIMENSIONS}, "why": []})
+    assert s["status"] == "FAIL" and s["product_finding"] is True and set(s["dims"].values()) == {"fail"}
+    assert s["why"][0].startswith("runner guard")
 
 
-def test_an_untruncated_or_already_unscored_sample_is_left_alone():
-    s = {"status": "PASS", "dims": dict(DIMS_FAIL)}
-    assert ab.truncated_status(s, []) is s
-    nr = {"status": "NOT_RUN", "dims": {}}
-    assert ab.truncated_status(nr, ["budget"]) is nr
+def test_cap_hits_split_product_guard_and_ledger_stops():
+    assert ab.cap_hits(["round_limit", "turn_deadline"], False) == {"product": ["round_limit", "turn_deadline"], "product_cap": ["round_limit"],
+                                                                    "guard": False, "ledger_stop": False}
+    assert ab.cap_hits(["budget"], True)["guard"] and not ab.cap_hits(["budget"], True)["ledger_stop"]
+    assert ab.cap_hits(["budget"], False)["ledger_stop"] and not ab.cap_hits(["budget"], False)["guard"]
+    assert ab.cap_hits(["refused:turn_cap"], False)["product_cap"] == ["refused:turn_cap"]      # v1's TURN_CAP_FIRST / LATER
 
 
 # ── EVAL9 fix: the overlay forwards every allowlisted flag's browser-side key ──────────────────────────────────────
@@ -606,7 +603,7 @@ def test_the_allowlist_its_config_keys_and_the_overlays_list_agree():
     assert m and set(_re.findall(r"'([a-z0-9_]+)'", m.group(1))) == set(ab.FORWARDED_TRUE_KEYS)
 
 
-# ── AUDIT F: turn-bound exits non-zero when the turn cap is refused or an arm does not fit ───────────────────────────
+# ── turn-bound: INFORMATION ONLY since the joint cap policy (AUDIT F's exit code is superseded: the gate is launch-gate) ─
 def _write_bound_run(d, b, tool_b=1500):
     m, rs = _run("v2", b, 1024, tool_b=tool_b)
     d.mkdir()
@@ -614,24 +611,16 @@ def _write_bound_run(d, b, tool_b=1500):
     (d / "results.json").write_text(json.dumps(rs), encoding="utf-8")
 
 
-def test_turn_bound_command_exits_0_when_it_fits_and_1_when_refused_or_unaffordable(tmp_path, capsys):
-    small_caps = {"v2_rounds": 2, "v2_max_steps": 1, "v2_max_result_chars": 10, "v2_max_load": 1, "v2_max_tokens": 10}
-    d = tmp_path / "small"
-    d.mkdir()
-    m, rs = _run("v2", 1000, 10, tool_b=10, caps=small_caps)
-    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
-    (d / "results.json").write_text(json.dumps(rs), encoding="utf-8")
-    small = ["turn-bound", "--config", f"C={d}", "--k", "2", "--max-usd", "1.50"]
-    assert ab.main(small + ["--expected-arm-usd", "C=0.1"]) == 0
-    assert ab.main(small + ["--expected-arm-usd", "C=1.99"]) == 1                # $3 - $0.05 < 1.5 x 1.99: FAILS
-    assert ab.main(small + ["--plan-arms", "4", "--plan-total-usd", "9"]) == 1    # 4 x $3 > $9
+def test_turn_bound_is_information_only_and_exits_0_even_far_above_any_cap(tmp_path, capsys):
     _write_bound_run(tmp_path / "huge", 1_500_000)
-    assert ab.main(["turn-bound", "--config", f"C={tmp_path / 'huge'}", "--max-usd", "1.50"]) == 1   # the turn cap is REFUSED
-    assert "NOT AFFORDABLE / REFUSED (exit 1)" in capsys.readouterr().out
+    assert ab.main(["turn-bound", "--config", f"C={tmp_path / 'huge'}"]) == 0
+    out = capsys.readouterr().out
+    assert "INFO (not a gate)" in out and "launch-gate" in out and "REFUSED" not in out
+    with pytest.raises(SystemExit):                                          # the retired gating options are gone
+        ab.main(["turn-bound", "--config", f"C={tmp_path / 'huge'}", "--plan-arms", "4", "--plan-total-usd", "9"])
 
 
-
-def test_the_cross_check_reads_cost_aggregates_and_fails_when_a_real_sample_exceeds_the_bound(tmp_path, capsys):
+def test_the_cross_check_reads_cost_aggregates_and_is_printed_as_information(tmp_path, capsys):
     rows = [{"id": "a", "samples_measured": [{"usd": 0.02}, {"usd": 0.03}]}, {"id": "b", "measured": {"usd": 0.01}}]
     assert ab.observed_sample_max_usd(rows) == 0.03
     small_caps = {"v2_rounds": 1, "v2_max_steps": 1, "v2_max_result_chars": 1, "v2_max_load": 1, "v2_max_tokens": 1}
@@ -643,10 +632,9 @@ def test_the_cross_check_reads_cost_aggregates_and_fails_when_a_real_sample_exce
     live = tmp_path / "live"
     live.mkdir()
     (live / "results.json").write_text(json.dumps([{"id": "a", "samples_measured": [{"usd": 0.2}]}]), encoding="utf-8")
-    assert ab.main(["turn-bound", "--config", f"C={d}", "--cross-check", str(live)]) == 1      # $0.20 > $0.05
-    assert "LOWER-BOUND sanity only" in capsys.readouterr().out
-    (live / "results.json").write_text(json.dumps([{"id": "a", "samples_measured": [{"usd": 0.01}]}]), encoding="utf-8")
     assert ab.main(["turn-bound", "--config", f"C={d}", "--cross-check", str(live)]) == 0
+    out = capsys.readouterr().out
+    assert "LOWER-BOUND sanity only" in out and "$0.2000 >" in out
 
 
 # ── AUDIT-2: the curly-apostrophe fold is done ONCE, for every check of false_claims ─────────────────────────────────

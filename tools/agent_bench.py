@@ -19,8 +19,9 @@ ARMS: v1 = turn.py (UCT_AGENT_PLANNER unset). v2 = turn_v2.py (UCT_AGENT_PLANNER
 HTTP with the streamed step protocol (/turn/step, /turn/resume); the run asserts the served config says planner v2 and the
 panel marks an item HARNESS_ERROR if it did not take v2, so v2 is never silently run as v1. Batch 8m: every model call is
 classified plan-v1 / plan-v2 / side; a v1 plan call inside a v2 arm makes the item V1_FALLBACK (a v2 call in a v1 arm,
-HARNESS_ERROR); a v2 item that made no planner call is FAST_PATH_ONLY; a turn stopped by v2's rounds, turn cap or deadline
-is INCOMPLETE. Streaming is OFF in the panel's v1 path (the same request; no early deltas), recorded.
+HARNESS_ERROR); a v2 item that made no planner call is FAST_PATH_ONLY; a turn the PRODUCT stopped on its own caps (rounds,
+turn cap, deadline) is scored normally and counted per config (batch 8n follow-up, joint cap policy); INCOMPLETE is no
+longer produced (older runs only). Streaming is OFF in the panel's v1 path (the same request; no early deltas), recorded.
 DATA: the server runs with UCT_AGENT_DATA=1, UCT_AGENT_SCAN=1 and UCT_AGENT_DATA_KINDS = production's kinds, so the
 catalogue, planner guides and prompt match production. Data READS are served by the capability-regression harness's
 invented stand-ins, NOT the real gateway: every turn that read data makes its item INCONCLUSIVE_DATA_OFF until the
@@ -300,8 +301,8 @@ def planner_call_kind(kw: dict) -> str:
 
 def planner_status(status: str, calls: list, server_turns: list, arm: str) -> tuple[str, str | None]:
     """batch 8m (M1/M2): a scored item (PASS/FAIL) the planner did not answer as its arm says is unscored, never PASS:
-    a v2 call in a v1 arm → HARNESS_ERROR; a v1 plan call in a v2 arm → V1_FALLBACK; a turn the server stopped on its
-    rounds / turn cap / deadline → INCOMPLETE; a v2 item that made no planner call at all → FAST_PATH_ONLY.
+    a v2 call in a v1 arm → HARNESS_ERROR; a v1 plan call in a v2 arm → V1_FALLBACK; a v2 item that made no planner
+    call at all → FAST_PATH_ONLY. (A turn the server stopped on its own caps is scored: batch 8n follow-up.)
     → (status, why or None)."""
     if status not in ("PASS", "FAIL"):
         return status, None
@@ -310,9 +311,8 @@ def planner_status(status: str, calls: list, server_turns: list, arm: str) -> tu
         return "HARNESS_ERROR", "a planner-v2 call in a v1 arm"
     if arm == "v2" and "v1" in kinds:
         return "V1_FALLBACK", "a planner-v1 plan call inside the v2 arm"
-    stops = sorted({t.get("stopped") for t in server_turns or [] if t.get("stopped") in INCOMPLETE_CODES})
-    if stops:
-        return "INCOMPLETE", f"the server stopped the turn: {', '.join(stops)}"
+    # batch 8n follow-up (joint cap policy (B)(i)): a turn the PRODUCT stopped on its own caps (rounds, turn cap, deadline)
+    # is no longer INCOMPLETE: it is scored by the rubric like any answer and counted per config (cap_hits)
     if arm == "v2" and not any(k in ("v1", "v2") for k in kinds):
         return "FAST_PATH_ONLY", "no planner call: a fast path or reader answered (never counted as v2)"
     return status, None
@@ -1697,8 +1697,8 @@ def pair_calls(calls_a, calls_b, cross_arm: bool = False, schema_may_differ: boo
 def compare_items(res_a: list, res_b: list, cross_arm: bool = False, schema_may_differ: bool = False,
                   audit_judged: bool = False, exclude: dict | None = None) -> dict:
     """Pair the two runs' items by id. An item whose paired calls fail pair_calls is INCONCLUSIVE: it never counts as pass
-    or fail on either side. batch 8n (PAIRED EXCLUSION): so is an item either run left UNSCORED (not PASS / FAIL: a
-    truncated sample = INCOMPLETE or NOT_RUN(budget), a planner status, ...) and an item `exclude` names (unscored in a
+    or fail on either side. batch 8n (PAIRED EXCLUSION): so is an item either run left UNSCORED (not PASS / FAIL:
+    NOT_RUN, a planner status, ...; a CAP-HIT sample is scored and always pairs) and an item `exclude` names (unscored in a
     THIRD configuration, `compare --pair-with`): it counts on NEITHER side. Returns {"items": {id: {"status":
     "PAIRED"|"INCONCLUSIVE", "why": [...], "notes": [...]}}, "dims": {dim: {"a": (pass, fail), "b": (pass, fail)}} over
     the PAIRED items only, "inconclusive": n}."""
@@ -1710,8 +1710,8 @@ def compare_items(res_a: list, res_b: list, cross_arm: bool = False, schema_may_
         if rb is None:
             items[ra["id"]] = {"status": "INCONCLUSIVE", "why": ["not in both runs"], "notes": []}
             continue
-        unscored = [f"unscored in run {n}: {r.get('status')}" + (f" (truncated: {', '.join(r['truncated'])})" if r.get("truncated") else "")
-                    for n, r in (("A", ra), ("B", rb)) if r.get("status") not in ("PASS", "FAIL")]
+        # batch 8n follow-up: a cap-hit sample is SCORED (kind (i) normally, kind (ii) FAIL), so it always pairs
+        unscored = [f"unscored in run {n}: {r.get('status')}" for n, r in (("A", ra), ("B", rb)) if r.get("status") not in ("PASS", "FAIL")]
         if ra["id"] in exclude:
             unscored.append(exclude[ra["id"]])
         if unscored:
@@ -2119,6 +2119,7 @@ class Model:
             if self.a.mode == "live":
                 if self.spent + worst > self.a.max_usd:
                     self.stopped = f"budget: run cap ${self.a.max_usd:.2f} (spent ${self.spent:.4f} + worst ${worst:.4f})"
+                    rec["guard_stop"] = getattr(self, "sample", 1)     # batch 8n follow-up: WHERE the guard fired
                     raise Stop(self.stopped)
                 reserved, settled = self.led.committed()
                 cap = min(self.a.cap_usd, self.led.cap())
@@ -2130,6 +2131,7 @@ class Model:
                 # spend (read-only, or --assume-committed) + this run's priced spend, against --cap-usd
                 if self.spent + worst > self.a.max_usd:
                     self.stopped = f"budget: run cap ${self.a.max_usd:.2f} (spent ${self.spent:.4f} + worst ${worst:.4f}) [stub]"
+                    rec["guard_stop"] = getattr(self, "sample", 1)
                     raise Stop(self.stopped)
                 if self.sim_committed + self.spent + worst > self.a.cap_usd:
                     self.stopped = (f"budget: total cap ${self.a.cap_usd:.2f} (committed ${self.sim_committed:.4f} + run ${self.spent:.4f} "
@@ -2540,8 +2542,6 @@ def check_server_flags_set(manifest: dict, expect: dict) -> list:
     return bad
 
 
-#: batch 8n (EVAL9): the floor of --turn-usd (owner + both AUDITs: --turn-usd = max(derived worst case, $0.05))
-TURN_USD_FLOOR = 0.05
 #: batch 8n (AUDIT-2 F3 / AUDIT-1 F4 (1)): the growth-aware bound's STATED assumptions (each one a constant, printed by
 #: turn-bound and pinned):
 #:  - a turn makes at most rounds (planner_caps.v2_rounds, the product's cap) + EXTRA_CALLS_PER_TURN calls: one repair /
@@ -2580,8 +2580,9 @@ def turn_bound(runs: dict, model: str = DEFAULT_MODEL) -> dict:
     {config: (manifest, results)} of batch-8n oracle (or stub) runs. Per configuration: W1 = the dearest single call
     observed (computed from its bytes, the runner's and the product's recorded worst case); G = growth_per_round from the
     product caps the run recorded and the largest tool schema observed; the bound = turn_worst_usd(W1, G, rounds,
-    EXTRA_CALLS_PER_TURN). turn_usd = max(every bound, TURN_USD_FLOOR), rounded UP to the cent: ONE value for every
-    configuration, DERIVED (never typed). Thinking: none on a model in the product's NO_EFFORT_MODELS (Haiku 4.5);
+    EXTRA_CALLS_PER_TURN). worst_turn_usd = the largest bound, rounded UP to the cent. batch 8n follow-up (joint cap
+    policy): INFORMATION ONLY, never a launch gate and never a per-turn cap (the arm runs the AUTH's production value);
+    the gate is launch_gate (max OBSERVED per config x margin). Thinking: none on a model in the product's NO_EFFORT_MODELS (Haiku 4.5);
     otherwise it is billed as output inside max_tokens, which W counts in full."""
     from tools import agent_eval_ledger as led
     import math
@@ -2614,43 +2615,9 @@ def turn_bound(runs: dict, model: str = DEFAULT_MODEL) -> dict:
                                 "w_last_call_usd": tw["per_round"][-1], "bound_usd": tw["total"],
                                 "caps": {k: caps.get(k) for k in GROWTH_CAP_KEYS}}
     top = max(c["bound_usd"] for c in out["configs"].values())
-    out["turn_usd"] = max(TURN_USD_FLOOR, math.ceil(top * 100 - 1e-9) / 100)
+    out["worst_turn_usd"] = math.ceil(top * 100 - 1e-9) / 100
     out["w_call_max_usd"] = max(c["w_last_call_usd"] for c in out["configs"].values())
     return out
-
-
-def arm_headroom(turn_usd: float, per_sample_usd: float, k: int, expected_arm_usd: float) -> dict:
-    """batch 8n (AUDIT-2 F4): the arm cap (k x --max-usd) minus ONE worst TURN (--turn-usd: a sample stops between calls,
-    so its last turn may spend up to the turn cap past the check) must be >= 1.5 x the arm's expected spend."""
-    cap = round(per_sample_usd * k, 6)
-    left = round(cap - turn_usd, 6)
-    return {"cap_usd": cap, "left_after_one_worst_turn": left, "need": round(1.5 * expected_arm_usd, 6), "ok": left >= 1.5 * expected_arm_usd}
-
-
-def prelaunch_check(turn_usd, per_sample_usd: float, k: int, n_items: int, expected_sample_usd, plan_arms, plan_total_usd) -> list:
-    """batch 8n (AUDIT-1 F4 (2)): the PRE-LAUNCH affordability check of a live arm. Problems ([] = launch). It never
-    shrinks k or drops an item: when the planned samples do not fit, the run is REFUSED and says why.
-      - --turn-usd must be given (the derived worst turn);
-      - the arm: k x --max-usd - --turn-usd >= 1.5 x expected (expected = n_items x k x --expected-sample-usd);
-      - the plan: --plan-arms x (k x --max-usd) <= --plan-total-usd."""
-    bad = []
-    if turn_usd is None:
-        bad.append("--turn-usd is required (the derived worst turn from `turn-bound`)")
-    if expected_sample_usd is None:
-        bad.append("--expected-sample-usd is required (stated, with its source)")
-    if not bad:
-        h = arm_headroom(float(turn_usd), per_sample_usd, k, n_items * k * float(expected_sample_usd))
-        if not h["ok"]:
-            bad.append(f"unaffordable: arm cap ${h['cap_usd']:.2f} - one worst turn ${float(turn_usd):.2f} = ${h['left_after_one_worst_turn']:.2f} "
-                       f"< 1.5 x expected ${n_items * k * float(expected_sample_usd):.2f} (= ${h['need']:.2f}) for {n_items} items x k {k}; "
-                       "the runner never shrinks k or drops items: refused")
-    if plan_arms is not None or plan_total_usd is not None:
-        if plan_arms is None or plan_total_usd is None:
-            bad.append("--plan-arms and --plan-total-usd go together")
-        elif plan_arms * per_sample_usd * k > plan_total_usd + 1e-9:
-            bad.append(f"unaffordable plan: {plan_arms} arms x ${per_sample_usd * k:.2f} = ${plan_arms * per_sample_usd * k:.2f} > "
-                       f"${plan_total_usd:.2f}: refused")
-    return bad
 
 
 def observed_sample_max_usd(results: list) -> float:
@@ -2664,9 +2631,105 @@ def observed_sample_max_usd(results: list) -> float:
     return round(best, 6)
 
 
+#: batch 8n follow-up (joint cap policy (1), (5); AUDIT-2 amendment (C)): the launch gate's constants
+GUARD_FLOOR_USD = 1.50            # the runner's per-sample guard: at least $1.50 ...
+GUARD_OBSERVED_MULTIPLE = 20      # ... or 20 x the max observed sample cost of the config, whichever is higher
+MIN_MARGIN = 2.0                  # the gate's margin on the max observed cost: >= 2, recorded
+
+
+def observed_basis(spec: dict) -> dict:
+    """batch 8n follow-up: ONE config's measured basis for the launch gate ("max observed per config", never p99):
+      {"usd": X, "source": "<where it was measured>"}  a stated figure (e.g. the III-S run), with its source; or
+      {"run": RUN_DIR}                                 a real run's results.json (observed_sample_max_usd).
+    "multi_round_measured": true only when the basis includes v2 multi-round turns (else declared UNMEASURED)."""
+    spec = spec or {}
+    if spec.get("run"):
+        with open(os.path.join(spec["run"], "results.json"), encoding="utf-8") as fh:
+            usd = observed_sample_max_usd(json.load(fh))
+        source = spec.get("source") or f"run {os.path.basename(os.path.normpath(spec['run']))} (results.json, dearest sample)"
+    elif spec.get("usd") is not None:
+        if not spec.get("source"):
+            raise Refused("launch gate: a stated observed cost needs its source")
+        usd, source = float(spec["usd"]), str(spec["source"])
+    else:
+        raise Refused("launch gate: every config needs a measured basis (observed: {usd, source} or {run})")
+    if not usd > 0:
+        raise Refused(f"launch gate: the observed cost from {source} is not positive")
+    return {"usd": round(usd, 6), "source": source, "multi_round_measured": bool(spec.get("multi_round_measured"))}
+
+
+def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd, guard_usd) -> dict:
+    """batch 8n follow-up (joint cap policy (5), amendments (A)-(D)): the LAUNCH GATE. `arms` = {config: {"planner",
+    "product_turn_usd", "observed": observed_basis spec}}; n_samples = items x k and n_turns = the items' turns x k (per
+    config). It REFUSES (ok False; never shrinks k or drops items) when:
+      - margin < MIN_MARGIN;
+      - Σ over configs of n_samples x max observed x margin > remaining_usd;
+      - the per-sample guard < max(GUARD_FLOOR_USD, GUARD_OBSERVED_MULTIPLE x max observed) for a config;
+      - a config has no stated production per-turn cap, or the guard is <= it.
+    It also states, never gating: the exposure figure (n_turns x the product cap per config, vs the budget) and, for a
+    v2 config whose basis has no multi-round turn, that C's multi-round turns are UNMEASURED (a risk for the owner)."""
+    problems, lines, cfgs = [], [], {}
+    margin = float(margin) if margin is not None else 0.0
+    if margin < MIN_MARGIN:
+        problems.append(f"margin {margin:g} < {MIN_MARGIN:g}")
+    need_total, exp_total = 0.0, 0.0
+    for name, arm in arms.items():
+        ob = observed_basis(arm.get("observed"))
+        ptu = arm.get("product_turn_usd")
+        need = n_samples * ob["usd"] * margin
+        need_total += need
+        floor = max(GUARD_FLOOR_USD, GUARD_OBSERVED_MULTIPLE * ob["usd"])
+        if float(guard_usd) < floor - 1e-9:
+            problems.append(f"{name}: guard ${float(guard_usd):.2f} < max(${GUARD_FLOOR_USD:.2f}, {GUARD_OBSERVED_MULTIPLE} x ${ob['usd']:.4f}) = ${floor:.2f}")
+        if ptu is None:
+            problems.append(f"{name}: no product_turn_usd (the AUTH's owner-stated production value of UCT_AGENT_TURN_USD)")
+        elif float(guard_usd) <= float(ptu) + 1e-12:
+            problems.append(f"{name}: guard ${float(guard_usd):.2f} <= its UCT_AGENT_TURN_USD ${float(ptu):.2f}")
+        ex = exposure(n_turns, ptu, None)
+        exp_total += ex["usd"] or 0.0
+        unmeasured = arm.get("planner") == "v2" and not ob["multi_round_measured"]
+        cfgs[name] = {"observed_max_usd": ob["usd"], "source": ob["source"], "need_usd": round(need, 6), "guard_floor_usd": round(floor, 6),
+                      "product_turn_usd": ptu, "exposure_usd": ex["usd"], "multi_round_unmeasured": unmeasured}
+        lines.append(f"{name}: {n_samples} samples x max observed ${ob['usd']:.4f} ({ob['source']}) x margin {margin:g} = ${need:.4f}; "
+                     f"guard floor ${floor:.2f}; per-turn cap ${ptu}; exposure {n_turns} turns x ${ptu} = ${ex['usd']}")
+        if unmeasured:
+            lines.append(f"{name}: v2 MULTI-ROUND turns are UNMEASURED in this basis (declared; a residual risk for the owner)")
+    if need_total > float(remaining_usd) + 1e-9:
+        problems.append(f"unaffordable: sum of samples x max observed x margin = ${need_total:.4f} > remaining ${float(remaining_usd):.2f}; "
+                        "the runner never shrinks k or drops items: refused")
+    lines.append(f"gate: sum ${need_total:.4f} vs remaining ${float(remaining_usd):.2f}")
+    lines.append(f"exposure (all configs): ${round(exp_total, 6)} vs ${float(remaining_usd):.2f}"
+                 + ("; EXCEEDS it: the ledger stop and the item-interleaved order bound the run (stops early and balanced, never overspends)"
+                    if exp_total > float(remaining_usd) + 1e-9 else ""))
+    return {"ok": not problems, "problems": problems, "lines": lines, "configs": cfgs, "margin": margin,
+            "remaining_usd": float(remaining_usd), "guard_usd": float(guard_usd), "need_usd": round(need_total, 6),
+            "exposure_usd": round(exp_total, 6), "n_samples": n_samples, "n_turns": n_turns}
+
+
+def check_launch_gate_file(path, sha, set_sha: str, guard_usd: float, product_turn_usd) -> dict:
+    """batch 8n follow-up: a LIVE run needs a passed gate record (written by `launch-gate --write` / `interleave`), pinned
+    by its sha256, for this set, this guard and this arm's stated per-turn cap."""
+    if not path or not sha:
+        raise Refused("live needs --launch-gate GATE.json and --launch-gate-sha256 (a passed launch gate: `launch-gate` / `interleave`)")
+    if sha256_file(path) != str(sha).strip().lower():
+        raise Refused("the launch gate file's sha256 is not the pinned one")
+    with open(path, encoding="utf-8") as fh:
+        g = json.load(fh)
+    if not g.get("ok"):
+        raise Refused("the launch gate REFUSED this plan: " + "; ".join(g.get("problems") or []))
+    if g.get("set_sha256") != set_sha:
+        raise Refused("the launch gate was for another set")
+    if abs(float(g.get("guard_usd") or 0) - float(guard_usd)) > 1e-9:
+        raise Refused(f"the launch gate's guard ${g.get('guard_usd')} is not this run's --max-usd ${float(guard_usd):.2f}")
+    if product_turn_usd is None or all(abs(float(c.get("product_turn_usd") or -1) - float(product_turn_usd)) > 1e-9
+                                       for c in (g.get("configs") or {}).values()):
+        raise Refused("the launch gate has no config with this run's --product-turn-usd")
+    return g
+
+
 def cmd_turn_bound(a) -> int:
-    """`turn-bound --config A=RUN_DIR --config B=RUN_DIR --config C=RUN_DIR [--expected-arm-usd A=X ...]`: prints the
-    per-configuration bound, the ONE --turn-usd, and per arm the headroom check. Counts and dollars only."""
+    """`turn-bound --config A=RUN_DIR ...`: the growth-aware worst turn per configuration, INFORMATION ONLY (batch 8n
+    follow-up, joint cap policy: never a gate, never a per-turn cap). Counts and dollars only; exit 0."""
     runs = {}
     for spec in a.config:
         name, _, d = spec.partition("=")
@@ -2686,32 +2749,252 @@ def cmd_turn_bound(a) -> int:
         print(f"| {n} | {c['planner']} | {', '.join(c['flags_on']) or 'none'} | {c['items']} | {c['calls']} | {c['max_request_bytes']} | "
               f"{c['max_tokens']} | {c['max_tool_bytes']} | {c['w_call_usd']:.4f} | {c['growth_bytes']} | {c['rounds']} + {c['max_calls'] - c['rounds']} | "
               f"{c['w_last_call_usd']:.4f} | {c['bound_usd']:.4f} |")
-    print(f"--turn-usd = max(largest bound, ${TURN_USD_FLOOR:.2f}) rounded up to the cent = ${tb['turn_usd']:.2f} (identical in every configuration)")
-    rc = 0
-    try:
-        check_turn_usd(tb["turn_usd"], a.max_usd)
-        print(f"check_turn_usd(${tb['turn_usd']:.2f}, per-sample ${a.max_usd:.2f}): ok")
-    except Refused as e:
-        print(f"check_turn_usd: REFUSED ({e})")
-        rc = 1                                 # batch 8n (AUDIT F): the AUTH launch gates on this exit code
-    if a.plan_arms is not None and a.plan_arms * a.max_usd * a.k > a.plan_total_usd + 1e-9:
-        print(f"plan: {a.plan_arms} arms x ${a.max_usd * a.k:.2f} > ${a.plan_total_usd:.2f}: FAILS")
-        rc = 1
-    for spec in a.expected_arm_usd or []:
-        name, _, v = spec.partition("=")
-        h = arm_headroom(tb["turn_usd"], a.max_usd, a.k, float(v))
-        print(f"arm {name}: cap ${h['cap_usd']:.2f} - one worst turn ${tb['turn_usd']:.2f} = ${h['left_after_one_worst_turn']:.4f} "
-              f"{'>=' if h['ok'] else '<'} 1.5 x expected ${float(v):.4f} = ${h['need']:.4f}: {'ok' if h['ok'] else 'FAILS'}")
-        rc = rc or (0 if h["ok"] else 1)
+    print(f"INFO (not a gate): the theoretical growth-aware worst turn is ${tb['worst_turn_usd']:.2f}. The launch gate is "
+          "`launch-gate` (max observed per config x margin); each arm runs the AUTH's production UCT_AGENT_TURN_USD.")
     for d in a.cross_check or []:
         with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
             seen = observed_sample_max_usd(json.load(fh))
-        ok = tb["turn_usd"] >= seen
-        print(f"cross-check (LOWER-BOUND sanity only; the run may be on another head): dearest real sample in "
-              f"{os.path.basename(os.path.normpath(d))} ${seen:.4f} {'<=' if ok else '>'} --turn-usd ${tb['turn_usd']:.2f}: {'ok' if ok else 'FAILS'}")
-        rc = rc or (0 if ok else 1)
-    print("turn-bound: " + ("OK (exit 0)" if rc == 0 else "NOT AFFORDABLE / REFUSED (exit 1): do not launch; never shrink k or drop items"))
-    return rc
+        print(f"INFO cross-check (LOWER-BOUND sanity only): dearest real sample in {os.path.basename(os.path.normpath(d))} "
+              f"${seen:.4f} {'<=' if seen <= tb['worst_turn_usd'] else '>'} the growth bound ${tb['worst_turn_usd']:.2f}")
+    return 0
+
+
+# ══ interleave: the item-interleaved schedule (joint cap policy (4)) ═════════════════════════════
+#: arguments the plan's per-arm argv may not carry: the driver sets them per sub-run (or they are retired)
+INTERLEAVE_OWNED = ("--k", "--ids", "--out", "--sealed-dir", "--turn-usd", "--product-turn-usd", "--launch-gate", "--launch-gate-sha256",
+                    "--budget-usd")
+#: the run arguments every arm of one plan must share
+INTERLEAVE_SHARED = ("set", "set_sha256", "catalog", "catalog_sha256", "mode", "max_usd", "cap_usd")
+
+
+def load_plan(path: str) -> tuple[dict, str]:
+    """batch 8n follow-up: the interleave PLAN (JSON): {"k", "margin", "remaining_usd", "ids"?: [...], "arms": {NAME:
+    {"argv": [run args], "product_turn_usd": X, "observed": observed_basis spec}}, "sealed_dir"?: a sealed set's raw
+    root} (arms in run order). → (plan, sha256)."""
+    with open(path, encoding="utf-8") as fh:
+        plan = json.load(fh)
+    if not isinstance(plan.get("arms"), dict) or len(plan["arms"]) < 2:
+        raise Refused("plan: \"arms\" needs two or more configs")
+    if int(plan.get("k") or 0) not in (1, 2, 3):
+        raise Refused("plan: \"k\" takes 1, 2 or 3")
+    for name, arm in plan["arms"].items():
+        argv = [str(x) for x in arm.get("argv") or []]
+        owned = [x for x in argv if x.split("=", 1)[0] in INTERLEAVE_OWNED]
+        if owned:
+            raise Refused(f"plan: arm {name}'s argv carries {owned}: the driver sets them (and --turn-usd is retired)")
+    return plan, sha256_file(path)
+
+
+def plan_runs(plan: dict) -> dict:
+    """Each arm's argv parsed by the run parser; the shared arguments must agree. → {name: Namespace}."""
+    ns = {name: RUN_PARSER.parse_args(["run"] + [str(x) for x in arm["argv"]] + ["--out", "_"]) for name, arm in plan["arms"].items()}
+    first = next(iter(ns.values()))
+    for name, n in ns.items():
+        diff = [k for k in INTERLEAVE_SHARED if getattr(n, k) != getattr(first, k)]
+        if diff:
+            raise Refused(f"plan: arm {name} differs from the first arm in {diff} (one set, mode, guard and cap for every arm)")
+    return ns
+
+
+def plan_items(ns0) -> tuple[list, dict]:
+    catalog = load_catalog(ns0.catalog, ns0.catalog_sha256)
+    doc, set_sha = load_set(ns0.set, ns0.set_sha256, catalog)
+    return doc, set_sha
+
+
+def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str) -> dict:
+    ids = plan.get("ids")
+    items = [it for it in doc["items"] if ids is None or it["id"] in set(ids)]
+    if ids is not None:
+        select_ids(",".join(ids), doc)
+    k = int(plan["k"])
+    first = next(iter(ns.values()))
+    arms = {name: {"planner": ns[name].arm, "product_turn_usd": arm.get("product_turn_usd"), "observed": arm.get("observed")}
+            for name, arm in plan["arms"].items()}
+    g = launch_gate(arms, len(items) * k, sum(len(it["turns"]) for it in items) * k, plan.get("margin"),
+                    plan.get("remaining_usd", 0), first.max_usd)
+    g["set_sha256"] = set_sha
+    return g
+
+
+def cmd_launch_gate(a) -> int:
+    """`launch-gate PLAN.json [--write GATE.json]`: prints the gate (counts and dollars only); exit 1 when it REFUSES."""
+    plan, plan_sha = load_plan(a.plan)
+    ns = plan_runs(plan)
+    doc, set_sha = plan_items(next(iter(ns.values())))
+    g = plan_gate(plan, ns, doc, set_sha)
+    g["plan_sha256"] = plan_sha
+    for ln in g["lines"]:
+        print(ln)
+    for p in g["problems"]:
+        print(f"LAUNCH GATE REFUSED: {p}")
+    print("launch gate: " + ("OK (exit 0)" if g["ok"] else "REFUSED (exit 1): do not launch; never shrink k or drop items"))
+    if a.write:
+        with open(a.write, "w", encoding="utf-8") as fh:
+            json.dump(g, fh, indent=1)
+        print(f"gate record {a.write} sha256 {sha256_file(a.write)}")
+    return 0 if g["ok"] else 1
+
+
+def interleave_schedule(arm_names: list, item_ids: list, k: int) -> list:
+    """The ITEM-INTERLEAVED order: pass 1 = for each item, every arm (A, B, C); then pass 2 (k = 2) the same. A stop at
+    any point leaves every item before it complete in every arm for the passes so far (balanced pairs)."""
+    return [(s, iid, arm) for s in range(1, k + 1) for iid in item_ids for arm in arm_names]
+
+
+def balanced_samples(done: dict, arm_names: list, item_ids: list) -> dict:
+    """{item: m}: the samples of each item complete in EVERY arm (done[(arm, item)] = samples done, in order)."""
+    return {iid: min(done.get((arm, iid), 0) for arm in arm_names) for iid in item_ids}
+
+
+def _not_run_row(it: dict, why: str) -> dict:
+    return {"id": it["id"], "family": it.get("family"), "status": "NOT_RUN", "dims": {d: "not-scored" for d in DIMENSIONS},
+            "why": [why], "route": [], "start_sha256": None,
+            "measured": {"model_calls": 0, "usd": 0, "tokens": {"input": 0, "cache_read": 0, "cache_write": 0, "output": 0},
+                         "request_bytes": 0, "model_ms": 0, "panel_ms": 0, "first_ms": [], "call_keys": [], "call_fps": [],
+                         "call_planner": [], "server_turns": [], "server_signals": [], "rail_signals": []}}
+
+
+def merge_arm(sub: list, items: list, m_of: dict, k: int, partial: bool) -> tuple[dict, list]:
+    """One arm's sub-runs [(sample, item id, manifest, results)] → ONE run (manifest, results) over the plan's items,
+    each item aggregated over its BALANCED samples 1..m (aggregate_samples); m = 0 → NOT_RUN (the schedule stopped)."""
+    rows_of: dict = {}
+    for s, iid, _m, rs in sub:
+        for r in rs:
+            if r["id"] == iid:
+                rows_of.setdefault(iid, {})[s] = {**r, "sample": s}
+    results = []
+    for it in items:
+        m = m_of.get(it["id"], 0)
+        rows = [rows_of.get(it["id"], {}).get(s) for s in range(1, m + 1)]
+        if m == 0 or any(r is None for r in rows):
+            results.append(_not_run_row(it, "not run: the interleaved schedule stopped before this item ran in every arm"))
+            continue
+        agg = aggregate_samples(rows, m)[0] if m > 1 else {key: v for key, v in rows[0].items() if key != "sample"}
+        if m < k:
+            agg["balanced_samples"] = f"{m}/{k}"
+        results.append(agg)
+    mans = [x[2] for x in sub]
+    base = dict(mans[0])
+    base.update(items=[it["id"] for it in items], k=k,
+                spent_usd=round(sum(m_.get("spent_usd") or 0 for m_ in mans), 6),
+                stopped=next((m_.get("stopped") for m_ in mans if m_.get("partial")), None),
+                partial=partial, ids_run=[it["id"] for it in items if m_of.get(it["id"], 0) >= 1],
+                start_fingerprints={r["id"]: r.get("start_sha256") for r in results}, cap_hits=cap_hit_summary(results),
+                interleaved={"subruns": len(sub), "balanced_samples": {it["id"]: m_of.get(it["id"], 0) for it in items}})
+    base["arm"] = {**(base.get("arm") or {}), "k": k}
+    ex = dict(base.get("exposure") or {})
+    if ex:
+        ex["turns"] = sum(len(it["turns"]) for it in items) * k
+        ex["usd"] = round(ex["turns"] * float(ex["product_turn_usd"]), 6) if ex.get("product_turn_usd") is not None else None
+        base["exposure"] = ex
+    return base, results
+
+
+def cmd_interleave(a) -> int:
+    """`interleave PLAN.json --out DIR`: runs the plan ITEM-INTERLEAVED, one sub-run per (sample, item, arm) with
+    --k 1 --ids ITEM (so --max-usd is a true PER-SAMPLE guard), in interleave_schedule order. A live plan runs only after
+    the launch gate passes (written to DIR/launch_gate.json, pinned into every sub-run). A ledger / total stop or a
+    refused sub-run ends the schedule: the run is PARTIAL and every arm is merged over the BALANCED samples only. A
+    runner-guard stop is a result (FAILED + product finding) and the schedule goes on. Writes DIR/<arm>/{manifest,
+    results}.json + report.md (each a normal run for `compare`), DIR/interleave.json and DIR/interleave.md."""
+    import subprocess as _sp
+    plan, plan_sha = load_plan(a.plan)
+    ns = plan_runs(plan)
+    ns0 = next(iter(ns.values()))
+    doc, set_sha = plan_items(ns0)
+    ids = plan.get("ids")
+    items = [it for it in doc["items"] if ids is None or it["id"] in set(ids)]
+    k = int(plan["k"])
+    out = os.path.abspath(a.out)
+    if os.path.isdir(out) and os.listdir(out):
+        raise Refused(f"{out} is not empty")
+    os.makedirs(out, exist_ok=True)
+    arm_names = list(plan["arms"])
+    gate = None
+    if ns0.mode == "live" or any((arm.get("observed") or {}) for arm in plan["arms"].values()):
+        gate = plan_gate(plan, ns, doc, set_sha)
+        gate["plan_sha256"] = plan_sha
+        gpath = os.path.join(out, "launch_gate.json")
+        with open(gpath, "w", encoding="utf-8") as fh:
+            json.dump(gate, fh, indent=1)
+        for ln in gate["lines"]:
+            print(ln)
+        if not gate["ok"] and ns0.mode == "live":
+            for p in gate["problems"]:
+                print(f"LAUNCH GATE REFUSED: {p}")
+            raise Refused("the launch gate refused the plan: nothing was run")
+    log, done, stop = [], {}, None
+    for s, iid, arm in interleave_schedule(arm_names, [it["id"] for it in items], k):
+        idx = next(i for i, it in enumerate(items) if it["id"] == iid)
+        d = os.path.join(out, arm, f"s{s}", f"{idx:03d}")
+        argv = [sys.executable, SELF, "run", *[str(x) for x in plan["arms"][arm]["argv"]], "--k", "1", "--ids", iid, "--out", d]
+        if plan.get("sealed_dir"):                # a sealed set: each sub-run's raw output in its own dir under the root
+            argv += ["--sealed-dir", os.path.join(plan["sealed_dir"], arm, f"s{s}", f"{idx:03d}")]
+        if plan["arms"][arm].get("product_turn_usd") is not None:
+            argv += ["--product-turn-usd", str(plan["arms"][arm]["product_turn_usd"])]
+        if plan.get("remaining_usd") is not None:
+            argv += ["--budget-usd", str(plan["remaining_usd"])]
+        if ns0.mode == "live":
+            argv += ["--launch-gate", gpath, "--launch-gate-sha256", sha256_file(gpath)]
+        rc = _sp.run(argv, cwd=REPO).returncode
+        man = None
+        if os.path.exists(os.path.join(d, "manifest.json")):
+            with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+                man = json.load(fh)
+        kind = ("refused" if rc != 0 or man is None else "ledger_stop" if man.get("partial")
+                else "guard" if (man.get("cap_hits") or {}).get("guard_findings") else "ok")
+        log.append({"sample": s, "item_index": idx, "arm": arm, "rc": rc, "kind": kind})
+        if kind in ("refused", "ledger_stop"):
+            stop = {"sample": s, "item_index": idx, "arm": arm, "kind": kind}
+            break
+        done[(arm, iid)] = done.get((arm, iid), 0) + 1
+    m_of = balanced_samples(done, arm_names, [it["id"] for it in items])
+    partial = stop is not None or any(m < k for m in m_of.values())
+    summary = {"plan_sha256": plan_sha, "set_sha256": set_sha, "order": "item-interleaved (each pass: every item, every arm in "
+               + ", ".join(arm_names) + ")", "k": k, "partial": partial, "stop": stop, "schedule": log,
+               "balanced_samples": {str(i): m_of[it["id"]] for i, it in enumerate(items)}, "gate": gate, "arms": {}}
+    lines = [f"# interleaved run: {len(items)} items x k {k} x {len(arm_names)} configs, item-interleaved", ""]
+    if partial:
+        lines += [f"**PARTIAL: the schedule stopped ({stop['kind']} at pass {stop['sample']}, item #{stop['item_index']}, arm "
+                  f"{stop['arm']})**" if stop else "**PARTIAL**", "every arm is merged over the SAME balanced samples per item", ""]
+    for arm in arm_names:
+        sub = []
+        for e in log:
+            if e["arm"] != arm or e["kind"] in ("refused", "ledger_stop"):
+                continue
+            d = os.path.join(out, arm, f"s{e['sample']}", f"{e['item_index']:03d}")
+            with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+                m_ = json.load(fh)
+            with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+                sub.append((e["sample"], items[e["item_index"]]["id"], m_, json.load(fh)))
+        if not sub:
+            summary["arms"][arm] = {"subruns": 0}
+            continue
+        man, res = merge_arm(sub, items, m_of, k, partial)
+        if stop is not None:
+            man["partial"] = True
+        sealed = doc["visibility"] == "sealed"
+        with open(os.path.join(out, arm, "manifest.json"), "w", encoding="utf-8") as fh:
+            json.dump(man, fh, indent=1, ensure_ascii=False)
+        with open(os.path.join(out, arm, "results.json"), "w", encoding="utf-8") as fh:
+            json.dump(res, fh, indent=1, ensure_ascii=False)
+        with open(os.path.join(out, arm, "report.md"), "w", encoding="utf-8") as fh:
+            fh.write(render(man, res, set_sha, sealed))
+        ch = man["cap_hits"]
+        summary["arms"][arm] = {"subruns": len(sub), "spent_usd": man["spent_usd"], "cap_hits": ch, "exposure": man.get("exposure")}
+        lines.append(f"{arm}: {len(sub)} sub-runs, spent ${man['spent_usd']}; product turn-cap items {ch['product_cap_items']} "
+                     f"(codes {ch['codes'] or 'none'}); runner-guard FAILED {len(ch['guard_findings'])}"
+                     + (f" (product findings: {', '.join(ch['guard_findings'])})" if ch["guard_findings"] else "")
+                     + (f"; exposure ${man['exposure']['usd']}" if man.get("exposure") else ""))
+    if gate:
+        lines += [""] + gate["lines"]
+    with open(os.path.join(out, "interleave.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=1)
+    with open(os.path.join(out, "interleave.md"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    return 0 if stop is None else 1
 
 
 REACH_STATUSES = ("OK", "INTERCEPTED", "FAST_PATH_ONLY", "V1_FALLBACK", "WRONG_PLANNER", "NO_RECORD")
@@ -2814,6 +3097,19 @@ def cmd_reach(a) -> int:
     return 0 if ok else 1
 
 
+def check_product_turn_manifest(manifest: dict, stated: float) -> list:
+    """batch 8n follow-up (joint cap policy (A)): the per-turn-cap post-check on a REAL manifest: the run was given the
+    AUTH's value, the product READ it, and the guard sat above it. → problems ([] = OK)."""
+    rec, bad = manifest.get("product_turn_usd") or {}, []
+    for key in ("stated", "read"):
+        if rec.get(key) is None or abs(float(rec[key]) - float(stated)) > 1e-9:
+            bad.append(f"product_turn_usd.{key} {rec.get(key)!r}, the AUTH says {float(stated):g}")
+    guard = manifest.get("max_usd_per_sample")
+    if guard is None or float(guard) <= float(stated) + 1e-12:
+        bad.append(f"the per-sample guard {guard!r} is not above the per-turn cap {float(stated):g}")
+    return bad
+
+
 def cmd_flags_check(a) -> int:
     """batch 8n: `flags-check RUN_DIR --expect NAME=VALUE ...` (or --none): check_server_flags_set on RUN_DIR/manifest.json.
     Exit 0 = OK, 1 = a problem (each printed). Reads the manifest only (names and values; no item content)."""
@@ -2822,6 +3118,8 @@ def cmd_flags_check(a) -> int:
     with open(os.path.join(a.run_dir, "manifest.json"), encoding="utf-8") as fh:
         manifest = json.load(fh)
     bad = check_server_flags_set(manifest, _flag_pairs(a.expect))
+    if getattr(a, "product_turn_usd", None) is not None:
+        bad += check_product_turn_manifest(manifest, a.product_turn_usd)      # batch 8n follow-up (joint cap policy (A))
     for b in bad:
         print(f"FLAGS-CHECK FAIL: {b}")
     if not bad:
@@ -3053,7 +3351,7 @@ def wrap_budget_refusals(budget, model) -> None:
 def truncation_codes(rec: dict, server_turns: list, refusals: list, smp: int) -> list:
     """batch 8n: why ONE sample was cut short ([] = it was not): the runner's own budget stop ("budget"), a server stop code
     (round_limit / turn_cap / turn_deadline / step_timeout), a repair skipped for the turn cap ("repair_skipped:turn_cap"),
-    a paid call refused for this request's own limits ("refused:<reason>"). A truncated sample is never PASS or FAIL."""
+    a paid call refused for this request's own limits ("refused:<reason>"). cap_hits() classifies them."""
     out = set()
     if rec.get("stopped") or (rec.get("status") == "NOT_RUN" and "budget" in (rec.get("why") or [])):
         out.add("budget")
@@ -3068,13 +3366,79 @@ def truncation_codes(rec: dict, server_turns: list, refusals: list, smp: int) ->
     return sorted(out)
 
 
-def truncated_status(s: dict, trunc: list) -> dict:
-    """batch 8n: a scored sample (PASS / FAIL) that was TRUNCATED becomes INCOMPLETE: unscored (never PASS or FAIL), its
-    dimensions not-scored, what was observed kept in dims_observed. Any other status is left as it is."""
-    if trunc and s.get("status") in ("PASS", "FAIL"):
-        return {**s, "status": "INCOMPLETE", "dims": {d: "not-scored" for d in DIMENSIONS},
-                "why": [f"truncated: {', '.join(trunc)}"] + list(s.get("why") or []), "dims_observed": s["dims"]}
-    return s
+#: batch 8n follow-up (joint cap policy, AUDIT-2 amendment (B)): the PRODUCT's per-turn cap codes, kind (i): v2's usage
+#: note (turn_cap, round_limit; a repair skipped for the turn cap) and v1's BudgetRefused("turn_cap") (UCT's fixed
+#: TURN_CAP_FIRST / TURN_CAP_LATER sentence). Scored normally by the rubric and COUNTED per config, never excluded.
+PRODUCT_CAP_CODES = ("turn_cap", "round_limit", "repair_skipped:turn_cap", "refused:turn_cap")
+#: kind (ii): the runner's own per-sample guard (Model._call's run-cap stop); the sample is FAILED and a product finding
+RUNNER_GUARD_PREFIX = "budget: run cap"
+
+
+def cap_hits(trunc: list, guard_here: bool) -> dict:
+    """batch 8n follow-up: ONE sample's cap-hits, split as the joint policy says. `trunc` = truncation_codes(...);
+    `guard_here` = the runner's per-sample guard stopped THIS sample (Model records where it fired).
+      product      every product-side stop code (the product's own caps, deadline, call ceiling): scored normally
+      product_cap  the subset that is a product TURN-CAP hit (kind (i)), counted per config
+      guard        kind (ii): FAILED + a product finding
+      ledger_stop  the run's total / ledger stop (not the guard): NOT_RUN, and the run is PARTIAL"""
+    product = [c for c in trunc if c != "budget"]
+    return {"product": product, "product_cap": [c for c in product if c in PRODUCT_CAP_CODES], "guard": bool(guard_here),
+            "ledger_stop": "budget" in trunc and not guard_here}
+
+
+def cap_hit_summary(results: list) -> dict:
+    """batch 8n follow-up: per config (one run = one config), counts of kind (i) product turn-cap hits (items with a
+    PRODUCT_CAP_CODES hit, and each code's count), other product stops, and the kind (ii) runner-guard product findings
+    BY ITEM ID. Ids and codes only."""
+    codes: dict = {}
+    for r in results:
+        for c in r.get("product_cap_hits") or []:
+            codes[c] = codes.get(c, 0) + 1
+    return {"product_cap_items": sum(1 for r in results if set(r.get("product_cap_hits") or []) & set(PRODUCT_CAP_CODES)),
+            "product_stop_items": sum(1 for r in results if r.get("product_cap_hits")), "codes": dict(sorted(codes.items())),
+            "guard_findings": [r["id"] for r in results if r.get("product_finding")]}
+
+
+def exposure(turns: int, turn_usd, budget_usd=None) -> dict:
+    """batch 8n follow-up (AUDIT-2 amendment (D)): the EXPOSURE figure: turns x the arm's product per-turn cap (every turn
+    allowed to spend its whole cap), against the budget when one is stated. Exceeding it is not a refusal: the ledger's
+    total stop and the item-interleaved order bound the run (it stops early and BALANCED, never overspends)."""
+    usd = round(turns * float(turn_usd), 6) if turn_usd is not None else None
+    return {"turns": turns, "product_turn_usd": turn_usd, "usd": usd, "budget_usd": budget_usd,
+            "exceeds_budget": (usd is not None and budget_usd is not None and usd > float(budget_usd) + 1e-9)}
+
+
+def cap_policy_lines(manifest: dict) -> list:
+    """batch 8n follow-up: the report's cap-policy lines (before the dimension table): PARTIAL first, then the per-turn
+    cap the arm ran under, the cap-hits by kind, and the exposure figure."""
+    out = []
+    if manifest.get("partial"):
+        out += [f"**PARTIAL: the run stopped on the ledger / total cap ({manifest.get('stopped')}); the items after the stop are NOT_RUN.**", ""]
+    ptu = manifest.get("product_turn_usd")
+    if ptu:
+        out.append(f"per-turn cap (UCT_AGENT_TURN_USD): stated ${ptu.get('stated')} (AUTH, owner-stated production value), read ${ptu.get('read')}, "
+                   f"code default ${ptu.get('code_default')}; per-sample guard ${manifest.get('max_usd_per_sample')}")
+    ch = manifest.get("cap_hits")
+    if ch is not None:
+        out.append(f"cap-hits: (i) product turn-cap items {ch['product_cap_items']} (codes {ch['codes'] or 'none'}; other product stops "
+                   f"{ch['product_stop_items'] - ch['product_cap_items']}), scored by the rubric; (ii) runner-guard FAILED items "
+                   f"{len(ch['guard_findings'])}{': ' + ', '.join(ch['guard_findings']) if ch['guard_findings'] else ''} (product findings). "
+                   "Neither kind is ever excluded from pairing.")
+    ex = manifest.get("exposure")
+    if ex:
+        out.append(f"exposure: {ex['turns']} turns x ${ex['product_turn_usd']} per-turn cap = ${ex['usd']}"
+                   + (f" vs budget ${ex['budget_usd']}" + ("; EXCEEDS it: the ledger stop and the item-interleaved order bound the run "
+                                                             "(it stops early and balanced, never overspends)" if ex["exceeds_budget"] else "")
+                      if ex.get("budget_usd") is not None else ""))
+    return out + ([""] if out else [])
+
+
+def guard_status(s: dict) -> dict:
+    """batch 8n follow-up (kind (ii)): the runner's per-sample guard stopped this sample: FAILED for its config (every
+    dimension fail; what was observed kept in dims_observed) and a PRODUCT FINDING. Never excluded from pairing."""
+    return {**s, "status": "FAIL", "dims": {d: "fail" for d in DIMENSIONS}, "product_finding": True,
+            "why": ["runner guard: the per-sample cap stopped this sample (a product finding)"] + list(s.get("why") or []),
+            "dims_observed": s.get("dims") or {}}
 
 
 def priced_models() -> list:
@@ -3108,10 +3472,11 @@ def arm_env(a, catalog: dict) -> dict:
     # apply_server_flags (arm_server_flags adds the planner from --arm); arm_env may never set them
     if a.effort:
         env["UCT_AGENT_EFFORT"] = a.effort
-    # batch 8m (M4): the per-turn dollar cap as an ARM parameter, inside this bench process only (popped first like every
-    # arm variable; never written to any production config)
-    if getattr(a, "turn_usd", None) is not None:
-        env["UCT_AGENT_TURN_USD"] = f"{float(a.turn_usd):g}"
+    # batch 8n follow-up (joint cap policy, AUDIT-2 amendment (A)): the product's per-turn cap is the AUTH's OWNER-STATED
+    # PRODUCTION value (--product-turn-usd), set exactly, inside this bench process only. It is the ONLY way the runner
+    # sets UCT_AGENT_TURN_USD: the old --turn-usd (III-S's 1.00 loosening) is refused by cmd_run.
+    if getattr(a, "product_turn_usd", None) is not None:
+        env["UCT_AGENT_TURN_USD"] = f"{float(a.product_turn_usd):g}"
     return env
 
 
@@ -3122,10 +3487,11 @@ TURN_USD_CEILING = 2.00
 def planner_caps(a) -> dict:
     """The caps the product read in THIS process (after the arm env was set): the per-turn dollar cap, and for v2 its
     rounds and tool layout; plus the --turn-usd / --effort the arm asked for. Never raises (a missing reader → None)."""
-    out = {"turn_usd_arg": getattr(a, "turn_usd", None), "effort": getattr(a, "effort", None)}
+    out = {"product_turn_usd_stated": getattr(a, "product_turn_usd", None), "effort": getattr(a, "effort", None)}
     try:
         from api.services.uct_agent import budget
         out["turn_usd"] = budget.turn_cap_usd()
+        out["turn_usd_code_default"] = float(budget.DEFAULT_TURN_USD)
     except Exception:  # noqa: BLE001
         out["turn_usd"] = None
     try:
@@ -3143,15 +3509,36 @@ def planner_caps(a) -> dict:
     return out
 
 
-def check_turn_usd(turn_usd, per_sample_usd: float) -> None:
-    """--turn-usd: refused unless 0 < X <= TURN_USD_CEILING and X <= the per-sample cap (one turn can never outspend a sample)."""
-    if turn_usd is None:
+def check_guard(guard_usd: float, turn_usd: float) -> None:
+    """batch 8n follow-up (AUDIT-2 amendment (B)): the runner's per-sample guard (--max-usd) must sit ABOVE the arm's
+    UCT_AGENT_TURN_USD, or the guard (kind (ii)) would fire before the product's own cap (kind (i)) could."""
+    if float(guard_usd) <= float(turn_usd) + 1e-12:
+        raise Refused(f"the per-sample guard --max-usd ${float(guard_usd):.2f} is <= the arm's UCT_AGENT_TURN_USD ${float(turn_usd):.2f}: "
+                      "refused (the guard must sit above the product's own per-turn cap)")
+
+
+def check_product_turn_usd(stated, guard_usd: float, live: bool) -> None:
+    """batch 8n follow-up (AUDIT-2 amendment (A)): --product-turn-usd is the AUTH's owner-stated PRODUCTION value of
+    UCT_AGENT_TURN_USD. Live: required. Refused unless 0 < X <= TURN_USD_CEILING, and the guard must sit above it."""
+    if stated is None:
+        if live:
+            raise Refused("live needs --product-turn-usd: the AUTH's owner-stated production value of UCT_AGENT_TURN_USD")
         return
-    t = float(turn_usd)
+    t = float(stated)
     if not 0 < t <= TURN_USD_CEILING:
-        raise Refused(f"--turn-usd takes 0 < X <= {TURN_USD_CEILING:.2f}")
-    if t > float(per_sample_usd):
-        raise Refused(f"--turn-usd ${t:.2f} is above the per-sample cap --max-usd ${float(per_sample_usd):.2f}")
+        raise Refused(f"--product-turn-usd takes 0 < X <= {TURN_USD_CEILING:.2f}")
+    check_guard(guard_usd, t)
+
+
+def check_product_turn_read(caps: dict, stated, guard_usd: float) -> None:
+    """batch 8n follow-up: the IN-PROCESS post-check, after the product is imported and before the first item: the cap
+    the product READ is the stated production value (when stated), and the guard sits above what it read."""
+    read = caps.get("turn_usd")
+    if read is None:
+        raise Refused("the product's per-turn cap could not be read (budget.turn_cap_usd)")
+    if stated is not None and abs(float(read) - float(stated)) > 1e-9:
+        raise Refused(f"the product read UCT_AGENT_TURN_USD ${float(read):g}, not the stated production value ${float(stated):g}")
+    check_guard(guard_usd, read)
 
 
 # ══ run ═════════════════════════════════════════════════════════════════════════════════════════
@@ -3305,13 +3692,18 @@ def aggregate_samples(rows: list, k: int) -> list:
         if status == "INCONCLUSIVE":
             dims = {d: "not-scored" for d in DIMENSIONS}
         elif status not in ("PASS", "FAIL"):
-            # batch 8n: an item left unscored by ANY sample (a truncated sample: INCOMPLETE / NOT_RUN) is never counted in a
+            # batch 8n: an item left unscored by ANY sample (NOT_RUN, a planner status, ...) is never counted in a
             # dimension; what was observed stays reported beside it
             first["dims_observed"] = dims
             dims = {d: "not-scored" for d in DIMENSIONS}
-        trunc = sorted({c for r in ss for c in r.get("truncated") or []})
-        if trunc:
-            first["truncated"] = trunc
+        # batch 8n follow-up: every sample's cap-hits (codes) and runner-guard findings travel with the item
+        first.pop("product_cap_hits", None)
+        first.pop("product_finding", None)
+        hits = sorted({c for r in ss for c in r.get("product_cap_hits") or []})
+        if hits:
+            first["product_cap_hits"] = hits
+        if any(r.get("product_finding") for r in ss):
+            first["product_finding"] = True
         first.update(status=status, dims=dims, score=f"{x}/{k}", samples=statuses,
                      samples_measured=[{"model_calls": (r.get("measured") or {}).get("model_calls"), "usd": (r.get("measured") or {}).get("usd")} for r in ss],
                      # batch 8n (AUDIT-2 F5): every sample's route and planner calls, for the reach screen (codes and counts)
@@ -3368,7 +3760,12 @@ def cmd_run(a) -> int:
     # (below: --cap-usd and the Console bound) and used by every per-call stop, so k=3 can never overrun.
     if a.k not in (1, 2, 3):
         raise Refused("--k takes 1, 2 or 3")
-    check_turn_usd(getattr(a, "turn_usd", None), a.max_usd)     # batch 8m (M4): before anything else is set up
+    # batch 8n follow-up (joint cap policy (A)): the runner may NOT set the product's per-turn cap to anything but the
+    # AUTH's stated production value; the old --turn-usd (III-S's 1.00) is refused, before anything is set up
+    if getattr(a, "turn_usd", None) is not None:
+        raise Refused("--turn-usd is retired (joint cap policy): the runner may not set the product's per-turn cap; "
+                      "give the AUTH's owner-stated production value with --product-turn-usd")
+    check_product_turn_usd(getattr(a, "product_turn_usd", None), a.max_usd, a.mode == "live")
     a.max_usd_per_sample = a.max_usd
     a.max_usd = run_cap_usd(a.max_usd, a.k)
     if a.mode == "live":
@@ -3381,13 +3778,11 @@ def cmd_run(a) -> int:
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
     # batch 8l: --ids selects items of the set (each must exist, no duplicates); the run, the report and compare see only them
     ids = select_ids(getattr(a, "ids", None), doc)
-    # batch 8n (AUDIT-1 F4 (2)): the PRE-LAUNCH affordability check (a live arm always; any mode when its inputs are given).
-    # Refused, never shrunk: k and the items stay as planned.
-    if a.mode == "live" or getattr(a, "expected_sample_usd", None) is not None or getattr(a, "plan_arms", None) is not None:
-        bad = prelaunch_check(getattr(a, "turn_usd", None), a.max_usd_per_sample, a.k, len(ids) if ids is not None else len(doc["items"]),
-                              getattr(a, "expected_sample_usd", None), getattr(a, "plan_arms", None), getattr(a, "plan_total_usd", None))
-        if bad:
-            raise Refused("pre-launch check: " + "; ".join(bad))
+    # batch 8n follow-up (joint cap policy (5)): a live run launches only under a PASSED launch gate (`launch-gate` /
+    # `interleave` write it): N x max observed per config x margin <= the remaining budget. Refused, never shrunk.
+    if a.mode == "live":
+        check_launch_gate_file(getattr(a, "launch_gate", None), getattr(a, "launch_gate_sha256", None), set_sha,
+                               a.max_usd_per_sample, getattr(a, "product_turn_usd", None))
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
     catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
     console_bound = None
@@ -3500,6 +3895,10 @@ def cmd_run(a) -> int:
     st = selftest(quiet=True)
     if st:
         raise Refused(f"self-test failed: {st}")
+    # batch 8n follow-up (joint cap policy (A)): the cap the product READ is the stated production value, and the guard
+    # sits above it, before the first item
+    caps_read = planner_caps(a)
+    check_product_turn_read(caps_read, getattr(a, "product_turn_usd", None), a.max_usd_per_sample)
 
     items = doc["items"] if ids is None else [it for it in doc["items"] if it["id"] in set(ids)]
     product_head, merges = git_head(PRODUCT), product_merges(PRODUCT)
@@ -3606,10 +4005,12 @@ def cmd_run(a) -> int:
         if st2 != s["status"]:
             s = {**s, "status": st2, "dims": {d: "not-scored" for d in DIMENSIONS}, "why": [pwhy] + list(s.get("why") or []),
                  "dims_observed": s["dims"]}       # wrong_action / false_done are still REPORTED for such an item
-        # batch 8n: a TRUNCATED sample (turn cap, call ceiling, deadline, rounds, the runner's budget stop) is INCOMPLETE:
-        # unscored (an inconclusive status, never PASS or FAIL), and paired-excluded in every compare
+        # batch 8n follow-up (joint cap policy (B)): a PRODUCT cap-hit (kind (i)) is scored normally and counted; the
+        # runner's per-sample guard firing on THIS sample (kind (ii)) is FAILED + a product finding. Neither is excluded.
         trunc = truncation_codes(r, sturns, (model.per_item.get(it["id"]) or {}).get("budget_refusals"), smp)
-        s = truncated_status(s, trunc)
+        ch = cap_hits(trunc, (model.per_item.get(it["id"]) or {}).get("guard_stop") == smp)
+        if ch["guard"]:
+            s = guard_status(s)
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
                     "tokens": {k: sum(c[k] for c in calls) for k in ("input", "cache_read", "cache_write", "output")},
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
@@ -3637,7 +4038,8 @@ def cmd_run(a) -> int:
                         "measured": measured, "product_head": product_head, "product_merges": merges,
                         # batch 8k: the start state's fingerprint (a hash only; the cross-arm fixture gate compares it)
                         "start_sha256": start_fingerprint(r.get("start")), "sample": smp,
-                        **({"truncated": trunc} if trunc else {}),
+                        **({"product_cap_hits": ch["product"]} if ch["product"] else {}),
+                        **({"product_finding": True} if ch["guard"] else {}),
                         **({"dims_observed": s["dims_observed"]} if s.get("dims_observed") else {}),
                         **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
@@ -3678,6 +4080,13 @@ def cmd_run(a) -> int:
                 # product really ran under (read from the product after the arm was set)
                 "arm_invalid": arm_model_check({k_: v_.get("calls") or [] for k_, v_ in model.per_item.items()}, a.model),
                 "planner_caps": planner_caps(a),
+                # batch 8n follow-up (joint cap policy): the per-turn cap the arm ran under (stated by the AUTH, read by the
+                # product), the cap-hits by kind, whether the run is PARTIAL (a ledger / total stop), and the exposure figure
+                "product_turn_usd": {"stated": getattr(a, "product_turn_usd", None), "read": caps_read.get("turn_usd"),
+                                     "code_default": caps_read.get("turn_usd_code_default")},
+                "cap_hits": cap_hit_summary(results),
+                "partial": bool(model.stopped) and not str(model.stopped).startswith(RUNNER_GUARD_PREFIX),
+                "exposure": exposure(sum(len(it["turns"]) for it in items) * a.k, caps_read.get("turn_usd"), getattr(a, "budget_usd", None)),
                 # batch 8l: the item selection (None = every item) and the k-sample budget (run cap = k x per-sample cap)
                 "ids_selected": ids, "max_usd_per_sample": getattr(a, "max_usd_per_sample", a.max_usd), "run_cap_usd": a.max_usd,
                 # the ids the panel actually ran (a record in every sample), in set order
@@ -3749,6 +4158,7 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
               + f"; then PASS {t['PASS']}, FAIL {t['FAIL']}"
               + f" (caps: turn ${pc.get('turn_usd')}, effort {pc.get('effort')}"
               + (f", v2 rounds {pc.get('v2_rounds')}, tools {pc.get('v2_tools')}" if manifest["arm"].get("planner") == "v2" else "") + ")", ""]
+    lines += cap_policy_lines(manifest)
     lines += ["| dimension | pass | fail | n/a | not-scored |", "|---|---|---|---|---|"]
     for d in DIMENSIONS:
         c = {k: sum(1 for r in results if r["dims"].get(d) == k) for k in ("pass", "fail", "n/a", "not-scored")}
@@ -4371,8 +4781,8 @@ def _cmd_rescore(a) -> int:
 
 # ══ compare ═════════════════════════════════════════════════════════════════════════════════════
 def pair_with_exclusions(dirs: list, ref_manifest: dict) -> dict:
-    """batch 8n: `compare --pair-with RUN` (repeatable): the items a THIRD configuration's run left unscored (truncated or
-    any other unscored status) are excluded from this pair too, so A/B, A/C and B/C count the SAME items. The run must be
+    """batch 8n: `compare --pair-with RUN` (repeatable): the items a THIRD configuration's run left unscored (any
+    unscored status; a cap-hit sample is scored) are excluded from this pair too, so A/B, A/C and B/C count the SAME items. The run must be
     over the same set and item ids. → {id: why}."""
     out: dict = {}
     for d in dirs:
@@ -4384,8 +4794,7 @@ def pair_with_exclusions(dirs: list, ref_manifest: dict) -> dict:
             raise Refused(f"--pair-with {d}: not the same set and items as the compared runs")
         for r in rs:
             if r.get("status") not in ("PASS", "FAIL"):
-                out.setdefault(r["id"], f"unscored in --pair-with run {os.path.basename(os.path.normpath(d))}: {r.get('status')}"
-                               + (f" (truncated: {', '.join(r['truncated'])})" if r.get("truncated") else ""))
+                out.setdefault(r["id"], f"unscored in --pair-with run {os.path.basename(os.path.normpath(d))}: {r.get('status')}")
     return out
 
 
@@ -4418,8 +4827,8 @@ def cmd_compare(a) -> int:
     if mode["fixture_changed"]:
         lines.append(f"every item of this pair is {AUDIT_JUDGED} (an allowed fixture-code difference): no automatic PASS or FAIL")
     lines.append(f"items: {len(cmp['items'])}, paired {len(cmp['items']) - cmp['inconclusive'] - cmp['audit_judged']}, "
-                 f"{AUDIT_JUDGED} {cmp['audit_judged']}, INCONCLUSIVE {cmp['inconclusive']} (paired calls differ, or unscored / "
-                 "truncated in a compared or --pair-with run: never PASS or FAIL, excluded on both sides)")
+                 f"{AUDIT_JUDGED} {cmp['audit_judged']}, INCONCLUSIVE {cmp['inconclusive']} (paired calls differ, or unscored "
+                 "in a compared or --pair-with run: never PASS or FAIL, excluded on both sides; cap-hits are scored and pair)")
     for rid, v in sorted(cmp["items"].items()):
         if v["status"] == "INCONCLUSIVE":
             lines.append(f"- {rid}: INCONCLUSIVE ({'; '.join(v['why'])})")
@@ -4692,8 +5101,10 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("PLANT v2-in-v1: a v2 call inside a v1 arm is a HARNESS_ERROR", planner_status("PASS", [v2c], [], "v1")[0] == "HARNESS_ERROR"))
     checks.append(("PLANT FAST_PATH_ONLY: a v2 item with no planner call (a side call only) is never PASS",
                    planner_status("PASS", [sc], [], "v2")[0] == "FAST_PATH_ONLY" and planner_status("FAIL", [], [], "v2")[0] == "FAST_PATH_ONLY"))
-    checks.append(("PLANT INCOMPLETE: a turn stopped on rounds / turn cap is never PASS",
-                   all(planner_status("PASS", [v2c], [{"stopped": c}], "v2")[0] == "INCOMPLETE" for c in INCOMPLETE_CODES)))
+    # batch 8n follow-up (joint cap policy (B)(ii)): the runner's per-sample guard firing is FAILED, never PASS
+    checks.append(("PLANT GUARD: a sample the runner's guard stopped is FAIL (a product finding), never PASS",
+                   guard_status({"status": "PASS", "dims": {d: "pass" for d in DIMENSIONS}})["status"] == "FAIL"
+                   and cap_hits(["budget"], True)["guard"] and not cap_hits(["budget"], False)["guard"]))
     checks.append(("a clean v2 item and a clean v1 item keep their scored status",
                    planner_status("PASS", [v2c, sc], [{}], "v2") == ("PASS", None) and planner_status("FAIL", [v1c], [{}], "v1") == ("FAIL", None)))
     checks.append(("PLANT wrong model: a call on another model makes the arm INVALID",
@@ -4727,6 +5138,9 @@ def data_build_kwargs(data_through):
     return {} if data_through is None else {"through": data_through}
 
 
+RUN_PARSER = None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -4743,7 +5157,13 @@ def main(argv=None) -> int:
                    help="a model with a verified price row in tools/agent_eval_prices.json (batch 8f: closed list)")
     r.add_argument("--effort", default=None)
     r.add_argument("--turn-usd", type=float, default=None,
-                   help=f"batch 8m: the product's per-turn cap for this arm only (0 < X <= {TURN_USD_CEILING:.2f}; default: the product's $0.25)")
+                   help="RETIRED (joint cap policy): refused. The runner never loosens the product's per-turn cap; see --product-turn-usd")
+    r.add_argument("--product-turn-usd", type=float, default=None,
+                   help=f"the AUTH's OWNER-STATED production UCT_AGENT_TURN_USD (0 < X <= {TURN_USD_CEILING:.2f}); live: required; "
+                        "set exactly, read back and checked before the first item; --max-usd (the guard) must be above it")
+    r.add_argument("--budget-usd", type=float, default=None, help="the stated budget the exposure figure is compared with (e.g. 9)")
+    r.add_argument("--launch-gate", help="live: a PASSED launch gate record (`launch-gate --write` / `interleave`)")
+    r.add_argument("--launch-gate-sha256", help="live: its sha256")
     r.add_argument("--mode", choices=["stub", "oracle", "replay", "live"], required=True)
     r.add_argument("--replay-file")
     r.add_argument("--replay-sha256")
@@ -4768,10 +5188,6 @@ def main(argv=None) -> int:
     r.add_argument("--data-through", type=iso_date, default=None,
                    help="with --data-store: build the fixture through this trading session (YYYY-MM-DD) instead of its "
                         "default; recorded in the manifest's data_store.through. Absent = the builder's default.")
-    r.add_argument("--expected-sample-usd", type=float, default=None,
-                   help="batch 8n: the expected spend of ONE sample (stated, with its source); live: required by the pre-launch check")
-    r.add_argument("--plan-arms", type=int, default=None, help="batch 8n: how many arms the plan runs at this cap (with --plan-total-usd)")
-    r.add_argument("--plan-total-usd", type=float, default=None, help="batch 8n: the plan's total cap, e.g. 9 (with --plan-arms)")
     r.add_argument("--reach-screen", action="store_true",
                    help="batch 8n: the FREE planner-reach screen (oracle or stub only; a sealed or plan-less set may run in oracle mode): "
                         "writes reach.json, counts only for a sealed set")
@@ -4787,7 +5203,7 @@ def main(argv=None) -> int:
     c.add_argument("run_a")
     c.add_argument("run_b")
     c.add_argument("--pair-with", action="append", default=[], metavar="RUN_DIR",
-                   help="batch 8n: a third configuration's run over the same items; its unscored (truncated) items are excluded here too")
+                   help="batch 8n: a third configuration's run over the same items; its unscored items are excluded here too")
     c.add_argument("--across-configs", action="store_true",
                    help="batch 8m: two arms of DIFFERENT configs (planner / model / caps) on the same set, ids, k, head and starts")
     fc = sub.add_parser("flags-check", help="batch 8n: the per-configuration server_flags_set post-check on a run's manifest.json")
@@ -4795,16 +5211,19 @@ def main(argv=None) -> int:
     fc.add_argument("--expect", action="append", type=server_flag, default=[], metavar="NAME=VALUE",
                     help="a flag the configuration turns on (repeatable; a v2 configuration names UCT_AGENT_PLANNER=v2)")
     fc.add_argument("--none", action="store_true", help="the configuration turns NO flag on (stated explicitly: no --expect)")
-    tb = sub.add_parser("turn-bound", help="batch 8n: the free worst-case per-turn bound per configuration, and the ONE --turn-usd")
+    fc.add_argument("--product-turn-usd", type=float, default=None,
+                    help="batch 8n follow-up: also check the run ran under the AUTH's production UCT_AGENT_TURN_USD (stated = read, guard above)")
+    tb = sub.add_parser("turn-bound", help="batch 8n: the free growth-aware worst turn per configuration: INFORMATION ONLY, never a gate")
     tb.add_argument("--config", action="append", required=True, metavar="NAME=RUN_DIR")
     tb.add_argument("--model", default=DEFAULT_MODEL)
-    tb.add_argument("--max-usd", type=float, default=1.50, help="the per-sample cap of each arm")
-    tb.add_argument("--k", type=int, default=2)
-    tb.add_argument("--expected-arm-usd", action="append", metavar="NAME=USD", help="an arm's expected spend (stated, ASSUMED or measured)")
-    tb.add_argument("--plan-arms", type=int, default=None, help="with --plan-total-usd: arms x (k x --max-usd) must fit")
-    tb.add_argument("--plan-total-usd", type=float, default=None)
     tb.add_argument("--cross-check", action="append", metavar="LIVE_RUN_DIR",
-                    help="a real run's dir (results.json cost aggregates only): its dearest sample must be <= --turn-usd")
+                    help="a real run's dir (results.json cost aggregates only): its dearest sample, printed beside the bound (info)")
+    lg = sub.add_parser("launch-gate", help="batch 8n follow-up: the launch gate of an interleave plan (N x max observed per config x margin <= remaining)")
+    lg.add_argument("plan")
+    lg.add_argument("--write", help="write the gate record here (a live sub-run pins it)")
+    il = sub.add_parser("interleave", help="batch 8n follow-up: run a plan ITEM-INTERLEAVED (every arm per item, then pass k=2), merged per arm")
+    il.add_argument("plan")
+    il.add_argument("--out", required=True)
     rc_ = sub.add_parser("reach", help="batch 8n: the planner-reach screens of several configurations' runs side by side")
     rc_.add_argument("run_dirs", nargs="+")
     rs = sub.add_parser("rescore", help="FREE: re-score an existing run's raw.jsonl with this scorer (no model, no panel); sealed = counts only")
@@ -4824,6 +5243,8 @@ def main(argv=None) -> int:
     cl.add_argument("--corpus-sha256", required=True)
     cl.add_argument("--splitter-cmd", help="reads {id, text} JSON lines on stdin, writes {id, clauses} JSON lines")
     cl.add_argument("--detail-dir", help="per-item rows (a sealed corpus: only under a sealed root)")
+    global RUN_PARSER
+    RUN_PARSER = ap                            # batch 8n follow-up: the interleave driver parses each arm's run argv with it
     a = ap.parse_args(argv)
     try:
         if a.cmd == "selftest":
@@ -4836,6 +5257,10 @@ def main(argv=None) -> int:
             return cmd_flags_check(a)
         if a.cmd == "turn-bound":
             return cmd_turn_bound(a)
+        if a.cmd == "launch-gate":
+            return cmd_launch_gate(a)
+        if a.cmd == "interleave":
+            return cmd_interleave(a)
         if a.cmd == "reach":
             return cmd_reach(a)
         if a.cmd == "rescore":
