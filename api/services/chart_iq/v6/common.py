@@ -56,6 +56,7 @@ SPLIT_OPEN_TOL = 0.06         # ... and the open ratio within 6% of it (the whol
 SPLIT_VOL = 0.4               # ... and the volume moves the other way: x R (at least 0.4 R) after a split, under 2.5 / R
 SPLIT_VOL_REV = 2.5           #     after a reverse split; no volume (zeros) = not judged by the split rule
 SPLIT_VOL_BARS = 10           # sessions averaged on each side for that volume test
+SPLIT_VOL_MAX = 1.6           # ... and no more than 1.6 R (the day itself too): a -50% crash on 18x volume is no split
 BREAK_MOVE = 4.0              # a one-day close ratio of 4x (+300%) or 1/4 is a break whatever its cause
 BREAK_GAP_DAYS = 10           # more than this many calendar days between two sessions: a run of missing sessions
 DATA_CHECK = "Data check"
@@ -91,7 +92,8 @@ def data_break(bars: list, look: int = WINDOW) -> Optional[dict]:
             v0 = _mean_v(bars, k - SPLIT_VOL_BARS, k)
             v1 = _mean_v(bars, k, k + SPLIT_VOL_BARS)
             for R in SPLIT_RATIOS:
-                if abs(r * R - 1) <= SPLIT_TOL and abs(ro * R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and v1 >= SPLIT_VOL * R * v0:
+                vd = float(b.get("v") or 0)
+                if abs(r * R - 1) <= SPLIT_TOL and abs(ro * R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and                         SPLIT_VOL * R * v0 <= v1 <= SPLIT_VOL_MAX * R * v0 and vd <= SPLIT_VOL_MAX * R * v0:
                     kind, ratio = "split", R
                     break
                 if abs(r / R - 1) <= SPLIT_TOL and abs(ro / R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and v1 * R <= SPLIT_VOL_REV * v0:

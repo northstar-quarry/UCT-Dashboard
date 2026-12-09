@@ -16,6 +16,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       dated Gap up / Gap down marker)
   N2  (r16) in a downtrend a bull pattern is never "in the buy zone", and one forming far under its pivot is level 4
   N5  (r16) "Uptrend" needs more than a rising 50-day: not under a falling or overhead 200-day
+  N1  (r16) an inverse H&S pivot is never over both neckline peaks; each shoulder 8%+ over the head
+  N3  (r16) no triangle / wedge / H&S fitted across a catalyst gap (8% / 3 ATR on 2.5x volume)
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -554,3 +556,43 @@ def test_n2_a_downtrend_breakout_is_broke_out_without_a_buy_zone():
     p.state = "buy zone"
     assert PA.buy_zone(p) == [100.0, 105.0]
     assert PA.STATUS["broke out"] == "confirmed" and PA.DOWN_PIVOT_ATR == 1.0
+
+
+# ------------------------------------------------------------------------------------------------------------ N1 / N3
+
+def test_n3_a_catalyst_gap_inside_a_span_is_found_and_a_small_one_is_not():
+    bars = flat(n=120)
+    S = C.build(bars)
+    assert PA.gap_inside(S, 20, 100) is None
+    jump = [dict(b) for b in bars]
+    for b in jump[60:]:
+        b.update(o=b["o"] * 1.15, h=b["h"] * 1.15, l=b["l"] * 1.15, c=b["c"] * 1.15)
+    jump[60]["o"] = 115.0
+    jump[60]["v"] = V * 6
+    S2 = C.build(jump)
+    assert PA.gap_inside(S2, 20, 100) == 60 and PA.gap_inside(S2, 61, 100) == 60     # starting on its spike: same
+    assert PA.gap_inside(S2, 63, 100) is None                                        # a base after the gap is fine
+    quiet = [dict(b) for b in jump]
+    quiet[60]["v"] = V
+    assert PA.gap_inside(C.build(quiet), 20, 100) is None                            # no volume: not a catalyst
+
+
+def test_h1_a_half_price_crash_on_climax_volume_is_not_a_split():
+    bars = wave()
+    cut = len(bars) - 40
+    crash = bars[:cut] + scale(bars[cut:], 0.5, 3.0)
+    crash[cut] = dict(crash[cut], v=V * 18)                    # the crash day itself on 18x volume
+    assert C.data_break(crash) is None
+    split = bars[:cut] + scale(bars[cut:], 0.5, 2.0)           # the same move, volume exactly x2: a 2:1 split
+    assert C.data_break(split)["kind"] == "split"
+
+
+def test_n1_inverse_hs_thresholds_and_a_pivot_never_over_the_pattern():
+    assert PA.IH_SHOULDER == 0.08
+    from tests.test_chart_iq_v6_pattern import _bars, _long, _run
+    bars = _bars(_long((100, 120), (80, 15), (90, 8), (70, 12), (95, 12), (84, 8), (92, 6)))
+    S, _, res = _run(bars)
+    for m in res["marks"]:
+        if (m.get("detail") or {}).get("name") == "Inverse H&S":
+            top = max(q["p"] for q in m["pts"])
+            assert m["detail"]["pivot"] <= top + 1e-6

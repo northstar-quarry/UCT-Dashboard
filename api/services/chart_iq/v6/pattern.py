@@ -167,6 +167,7 @@ EF_WEDGE, EF_WEDGE_MIN = 0.55, 5 # both rails falling and the width shrinking un
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
 IH_LOOK, IH_GAP, IH_SIDE = 80, 8, 45   # inverse H&S: the head in the last 16 weeks, 8+ sessions back; the left side 9w
 IH_RALLY = 0.04                  # ... a 4%+ rally from the left shoulder to the first neckline peak
+IH_SHOULDER = 0.08               # r16 N1: each shoulder 8%+ over the head (a 3.6% "head" is a shoulder, not a head)
 IH_SH = 2.0                      # ... the shoulders' depths under their neckline peaks within 2x of each other
 IH_FLAT = 0.06                   # ... neckline peaks within 6%: a FLAT neckline at the higher one (how it is drawn)
 IH_DEPTH, IH_MAXD = 0.08, 0.40   # ... the head 8-40% under the neckline
@@ -1644,8 +1645,8 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
             continue
         ls = min(range(lo_a, n1), key=lambda j: S.l[j])
         L1, N1 = S.l[ls], S.h[n1]
-        if L1 < hd * (1 + HS_HEAD) or N1 < L1 * (1 + IH_RALLY):
-            continue                                  # the head is 3%+ under both shoulders; a real rally between
+        if L1 < hd * (1 + IH_SHOULDER) or L2 < hd * (1 + IH_SHOULDER) or N1 < L1 * (1 + IH_RALLY):
+            continue                                  # the head is IH_SHOULDER under both shoulders; a real rally between
         neck = max(N1, N2) if abs(N1 / N2 - 1) <= IH_FLAT and N2 >= N1 * (1 - IH_FALL) else None
         top = min(N1, N2)
         if max(L1, L2) > hd + IH_LOW * (top - hd):
@@ -1680,7 +1681,10 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     f = (lambda x: 1.0 / x) if top_form else (lambda x: x)      # noqa: E731  back to prices
     pts = [(ls, f(L1)), (n1, f(N1)), (hk, f(hd)), (n2, f(N2)), (rs, f(L2))]
     ps = [q for _, q in pts]
-    p = Pattern(name="H&S top" if top_form else "Inverse H&S", k0=ls, k1=end, top=max(ps), pivot=f(nl(end)),
+    # r16 N1: the neckline pivot is never projected over both neckline peaks (a rising neckline read 10.8% over the
+    # year's high): capped at the higher peak
+    piv = min(nl(end), max(N1, N2))
+    p = Pattern(name="H&S top" if top_form else "Inverse H&S", k0=ls, k1=end, top=max(ps), pivot=f(piv),
                 pivot_k=n2, low=min(ps), low_k=min(pts, key=lambda q: q[1])[0], shape="w", long=False,
                 role="bear" if top_form else "bull")
     p.bk = bk
@@ -1688,7 +1692,7 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     p.pts = pts
     p.path = list(pts) + ([(end, cx.S.c[end])] if rs < end else [])
     p.lines = [[(n1, f(nl(n1))), (end, f(nl(end)))]]
-    p.facts.append("Neckline %s." % C.px(f(nl(end))))
+    p.facts.append("Neckline %s." % C.px(f(piv)))
     return p
 
 
@@ -2008,6 +2012,24 @@ def name_guard(p: Pattern) -> None:
         p.name, p.clean = "Consolidation", False
 
 
+SPAN_GAP_PCT, SPAN_GAP_ATR, SPAN_GAP_VM = 0.08, 3.0, 2.5   # r16 N3: a catalyst gap a classic pattern may not span
+
+
+def gap_inside(S, a: int, b: int) -> Optional[int]:
+    """r16 N3: the first session in [a - 1, b] that opened at least max(8%, 3 prior ATR) away on 2.5x+ the 50-day volume
+    (a catalyst gap), else None. A triangle / wedge / H&S fitted across one reads a crash or a pop as a coil; one
+    anchored on the gap's own spike (its first bar the gap day or the day after) is the same fit."""
+    for j in range(max(1, a - 1), min(b, S.n - 1) + 1):
+        pc = S.c[j - 1]
+        if pc <= 0:
+            continue
+        mv = abs(S.o[j] - pc)
+        vm = C.vol_mult(S, j)
+        if mv >= max(SPAN_GAP_PCT * pc, SPAN_GAP_ATR * C.atr_prior(S, j)) and vm is not None and vm >= SPAN_GAP_VM:
+            return j
+    return None
+
+
 def read(S, ctx) -> dict:
     k = S.n - 1
     sw = swings(S)
@@ -2073,7 +2095,7 @@ def read(S, ctx) -> dict:
     if cands:
         # the latest event wins: a base forming on top of a breakout, or a breakout out of the right side of a range
         cur = max(cands, key=lambda p: (p.k0 if p.bk is None else p.bk, RANK[p.name]))
-    classic = _classic(cx, ctx, ctx.atr)
+    classic = [p for p in _classic(cx, ctx, ctx.atr) if gap_inside(S, p.k0, p.k1) is None]     # r16 N3
     for p in classic:
         today_state(S, p)
     if cur is None and classic:
@@ -2095,6 +2117,10 @@ def read(S, ctx) -> dict:
     flag = _edge_flag(cx)
     ihs = _edge_ihs(cx) or _edge_ihs(cx, top_form=True)
     lines = _edge_lines(cx)
+    if ihs is not None and gap_inside(S, ihs.k0, ihs.k1) is not None:
+        ihs = None                                    # r16 N3: no H&S across a catalyst gap
+    if lines is not None and gap_inside(S, lines.k0, lines.k1) is not None:
+        lines = None                                  # r16 N3: no triangle / wedge across a catalyst gap
     tri = ihs or _edge_flat_top(cx) or lines
     if ihs is not None and lines is not None and "triangle" in lines.name and lines.k0 <= ihs.k0 - IH_TRI_EARLY:
         tri = lines                                   # v8 CIFR 2/2026: a "head" that is one shakeout under a flat floor
