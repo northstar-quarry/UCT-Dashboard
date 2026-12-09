@@ -14,6 +14,12 @@ End to end: the forwarder's real payloads, applied by the real tier into a real 
   L2 (red on master) a late NEW minute of an evicted bucket: the stored bar is the whole bucket plus it
   L3 (red on master) a minute older than the retired window: nothing pushed, the stored bar unchanged, the drop logged
   L4 an exact repeat of a minute already in an evicted bucket: nothing pushed (`late_same`)
+  L5 (review of #4433, F1) a late minute of a bucket the ticker NEVER held (a thin name's only trade in it), newer than
+     the oldest retired bucket: written as that new bucket, as master did
+  L6 (F2) a minute older than the window is handed to the tier's same-day repair: the vendor's 5m for that bucket is
+     written (the re-heal path), not the one minute
+  L7 (F3) a rebuilt OLDER bucket re-derives the stored 15m bucket containing it (the read path derives only from the
+     15m's newest bucket onward)
   C1 CONTROL: an on-time bucket is stored whole, as before
 """
 from __future__ import annotations
@@ -139,3 +145,71 @@ def test_L4_an_exact_repeat_of_a_minute_of_an_evicted_bucket_pushes_nothing():
     assert all(r[1] != T0 for r in _flush())
     assert _stored(T0) == _whole(MINUTES)
     assert ing.status()["late_same"] == 1
+
+
+def test_L5_a_late_minute_of_a_bucket_never_held_is_written_as_new():
+    _am(T0, 10.0, 10.1, 9.9, 10.0, 10)                    # a thin name: T0, then nothing until T0+600
+    _flush()
+    _am(T0 + 600, 10.2, 10.3, 10.1, 10.2, 10)
+    _flush()
+    _am(T0 + 900, 10.2, 10.3, 10.1, 10.2, 10)
+    _flush()
+    assert T0 in (ing._retired.get("AAA") or {}), "NON-VACUITY: T0 retired, T0+300 never held"
+    assert _stored(T0 + 300) is None
+    _am(T0 + 360, 10.05, 10.4, 10.0, 10.3, 7)             # its only trade in T0+300, delivered late
+    rows = _flush()
+    assert [r[1] for r in rows] == [T0 + 300]
+    assert _stored(T0 + 300) == (10.05, 10.4, 10.0, 10.3, 7)
+    assert ing.status()["late_new"] == 1
+    assert ing.status()["late_unrepaired"] == 0
+
+
+def _past_window():
+    _bucket_t0()
+    for k in range(1, ing.RETIRED_BUCKETS + ing.KEEP_BUCKETS + 1):
+        _am(T0 + 300 * k, 10.6, 10.7, 10.5, 10.6, 10)
+        _flush()
+    assert T0 not in (ing._retired.get("AAA") or {}), "NON-VACUITY: T0 is past the retired window"
+
+
+def test_L6_a_minute_older_than_the_window_is_repaired_from_the_vendor_the_same_day(monkeypatch):
+    _past_window()
+    vendor = {"t": T0, "o": 10.0, "h": 11.6, "l": 9.8, "c": 10.6, "v": 1550}
+    calls = []
+    monkeypatch.setattr(bls, "LATE_REPAIR_THREAD", False)
+    monkeypatch.setattr(bls, "_fetch", lambda sym, mult, frm, to: calls.append((sym, mult, frm, to)) or [dict(vendor)])
+    monkeypatch.setattr(bls, "_settle_take", lambda: None)
+    monkeypatch.setattr(bls, "_now_wall", lambda: float(T0 + 3600))
+    _am(T0 + 120, 10.9, 11.6, 10.7, 11.0, 350)
+    p = ing.next_payload()
+    assert p.get("repair") == [["AAA", T0]]
+    assert ing.push_answered(p, bls.ingest(p))
+    assert _stored(T0) == _whole(MINUTES), "nothing written before the repair"
+    assert bls.late_repair_drain() == 1
+    assert calls and calls[0][:2] == ("AAA", 5)
+    assert _stored(T0) == (10.0, 11.6, 9.8, 10.6, 1550)
+    assert bls.status()["late_minute_fix"]["repaired"] == 1
+    assert ing.next_payload().get("repair") is None, "an acknowledged repair ask is not sent again"
+
+
+def test_L7_a_rebuilt_older_bucket_re_derives_the_15m_bucket_containing_it():
+    for k, m in enumerate(MINUTES):
+        _am(T0 + 60 * k, *m)
+    _am(T0 + 300, 10.6, 10.7, 10.5, 10.6, 10)
+    _am(T0 + 600, 10.6, 10.7, 10.5, 10.6, 10)
+    _flush()
+    five = [_stored(T0 + 300 * k) for k in range(3)]
+    fifteen = {"t": T0, "o": five[0][0], "h": max(r[1] for r in five), "l": min(r[2] for r in five), "c": five[2][3],
+               "v": sum(r[4] for r in five)}
+    sq.put_bars("AAA", "15", [fifteen])                     # the 15m the read path derived from the stream's 5m
+    _am(T0 + 900, 10.6, 10.7, 10.5, 10.6, 10)
+    _flush()
+    _am(T0 + 1200, 10.6, 10.7, 10.5, 10.6, 10)
+    _flush()
+    assert T0 in (ing._retired.get("AAA") or {}), "NON-VACUITY: T0 evicted"
+    _am(T0 + 120, 10.9, 11.6, 10.7, 11.0, 350)            # a late correction: T0's high is now 11.6
+    _flush()
+    got = {r[0]: tuple(r[1:]) for r in sq.get_bars("AAA", "15", 10)}.get(T0)
+    five = [_stored(T0 + 300 * k) for k in range(3)]
+    assert five[0][1] == 11.6, "NON-VACUITY: the 5m was rebuilt"
+    assert got == (five[0][0], max(r[1] for r in five), min(r[2] for r in five), five[2][3], sum(r[4] for r in five))

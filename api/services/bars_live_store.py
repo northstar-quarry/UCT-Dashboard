@@ -616,6 +616,10 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                 continue  # a bucket the stream does not fully own
             row = (sym, ts, float(o), float(h), float(l), float(c), int(v or 0))
             clean.append(row)
+        # (review of #4433, F3) a row of a bucket OLDER than the ticker's newest written one by more than a bucket: a late
+        # minute rebuilt it (bars_live_ingest RETIRED_BUCKETS). Its derived 15m/30m/60m are re-derived after the write.
+        own5 = _own_last["5"]
+        rewritten = [(r_[0], r_[1]) for r_ in clean if r_[1] < own5.get(r_[0], r_[1]) - BUCKET_S]
         b0 = min_ts - BUCKET_S
         moved_b0 = set()
         for m in payload.get("minutes") or ():
@@ -639,6 +643,9 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     n = _write_rows("5", clean) if clean else 0
     if rebuild:
         n += _write_b0(rebuild, epoch)
+    for sym_, ts_ in rewritten:
+        _rederive_rewritten(sym_, ts_)
+    _queue_late_repairs(payload.get("repair"), min_ts)
     with _lock:
         _state["rows_written"] += n
         # ⛔ Only now (this push's buckets are on disk) may the proof cover them (review of #2708, round 2): set before the
@@ -1035,6 +1042,126 @@ def _write_b0(syms: Iterable[str], epoch) -> int:
             b0 = _state["first_full_bucket_ms"] // 1000 - BUCKET_S
             rows = [r for r in (b0_row(s_, b0) for s_ in syms) if r is not None]
         return _write_rows("5", rows) if rows else 0
+
+
+# ── LATE MINUTES (review of #4433): a rebuilt bucket's derived tiers, and same-day repair of one the stream cannot rebuild ──
+#: (F2) The forwarder asks for a bucket it could not rebuild (a late minute older than its retired window: `repair` in
+#: the push). It is re-read from the vendor through the premarket re-heal's own path (`_reheal_one`: the vendor's 5m,
+#: material differences only, undo-logged, paced by the settle's token bucket), on one worker thread, so the bar heals
+#: within minutes instead of at the night's settle. Bounded and deduped.
+LATE_REPAIR_MAX = 5000
+_late_q: list = []
+_late_q_set: set = set()
+_late_q_lock = threading.Lock()
+_late_wake = threading.Event()
+_late_worker: dict = {"thread": None}
+_late_fix = {"queued": 0, "repaired": 0, "unchanged": 0, "failed": 0, "dropped": 0, "refused": 0, "rederived": 0}
+
+
+def _rederive_rewritten(sym: str, ts: int) -> int:
+    """(F3) A 5m bucket OLDER than the derived tiers' newest was rewritten: the read path derives 15m/30m/60m only from
+    each tier's newest stored bucket onward, so the stored derived buckets that CONTAIN it are re-derived here from the
+    stored 5m (`_settle_rederive`: only series the store holds, material differences only). Never raises."""
+    try:
+        d, _held, _clean = _settle_rederive(sym, int(ts), int(ts) + BUCKET_S, _now_wall())
+    except Exception as e:  # noqa: BLE001 - the 5m write stands; the night's settle re-derives the day
+        _log.warning("[bars-live] re-derive after a rebuilt bucket %s %s failed: %s", sym, ts, e)
+        return 0
+    if d:
+        with _lock:
+            _late_fix["rederived"] += d
+    return d
+
+
+def _queue_late_repairs(asks, min_ts: int) -> None:
+    """(F2) The push's repair asks: buckets of this epoch the stream owns, on the 5m grid; queued once each."""
+    if not asks:
+        return
+    added = False
+    with _late_q_lock:
+        for a in asks:
+            try:
+                sym, ts = str(a[0]).upper(), int(a[1])
+            except Exception:  # noqa: BLE001
+                _late_fix["refused"] += 1
+                continue
+            if ts < min_ts or ts % BUCKET_S or not sym:
+                _late_fix["refused"] += 1
+                continue
+            if (sym, ts) in _late_q_set:
+                continue
+            if len(_late_q) >= LATE_REPAIR_MAX:
+                _late_fix["dropped"] += 1
+                continue
+            _late_q.append((sym, ts))
+            _late_q_set.add((sym, ts))
+            _late_fix["queued"] += 1
+            added = True
+        if added and LATE_REPAIR_THREAD and (_late_worker["thread"] is None or not _late_worker["thread"].is_alive()):
+            t = threading.Thread(target=_cpu_pin.bg(_late_repair_loop), daemon=True, name="bars-live-late-repair")
+            _late_worker["thread"] = t
+            t.start()
+    if added:
+        _late_wake.set()
+
+
+#: (tests) False: no worker thread is started; `late_repair_drain()` runs the queue on the caller's thread.
+LATE_REPAIR_THREAD = True
+
+
+def late_repair_one(sym: str, ts: int) -> dict:
+    """(F2) Re-read one 5m bucket from the vendor and write it if it differs materially (`_reheal_one`), then re-derive
+    the derived buckets containing it (`_rederive_rewritten`: the re-heal re-derives only buckets that END by its
+    range)."""
+    out = _reheal_one(sym, "5", int(ts), int(ts) + BUCKET_S)
+    if out.get("replaced"):
+        _rederive_rewritten(sym, ts)
+    return out
+
+
+def _late_repair_next():
+    with _late_q_lock:
+        item = _late_q.pop(0) if _late_q else None
+        if item is not None:
+            _late_q_set.discard(item)
+    return item
+
+
+def _late_repair_run(item) -> None:
+    try:
+        out = late_repair_one(*item)
+        key = "repaired" if out.get("replaced") else "unchanged"
+    except Exception as e:  # noqa: BLE001 - one bucket's failure never stops the queue
+        key = "failed"
+        from api.services.log_redaction import redact
+        _log.warning("[bars-live] late repair %s %s failed: %s", item[0], item[1], redact(str(e)))
+    with _lock:
+        _late_fix[key] += 1
+
+
+def late_repair_drain() -> int:
+    """Run every queued repair on this thread (tests, and an operator's manual drain). Returns how many ran."""
+    n = 0
+    while True:
+        item = _late_repair_next()
+        if item is None:
+            return n
+        _late_repair_run(item)
+        n += 1
+
+
+def _late_repair_loop() -> None:
+    while True:
+        item = _late_repair_next()
+        if item is None:
+            _late_wake.clear()
+            if not _late_wake.wait(60):
+                with _late_q_lock:
+                    if not _late_q:
+                        _late_worker["thread"] = None
+                        return
+            continue
+        _late_repair_run(item)
 
 
 def _write_rows(tf: str, rows: list[tuple]) -> int:
@@ -3450,6 +3577,7 @@ def status() -> dict:
                             member_empty_refused=_member_guard["empty_refused"])
         s["checkpoint"] = {k: v for k, v in _ckpt.items() if k != "last_mono"}
         s["late_rows"] = _late["rows"]
+        s["late_minute_fix"] = dict(_late_fix, pending=len(_late_q))
         s["late_rows_past_s"] = {tf: dict(h) for tf, h in _late_past.items()}
         s["proof_refused_tickers"] = _late["refused_tickers"]
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
@@ -3519,6 +3647,8 @@ def _reset_for_tests() -> None:
                         started_at=None, finished_at=None, dry=None)
         _member_guard.update(empty_refused=0)
         _late.update(rows=0, refused_tickers=0, unnamed_batches=0)
+        for _k in _late_fix:
+            _late_fix[_k] = 0
         for _h in _late_past.values():
             for _k in _h:
                 _h[_k] = 0
@@ -3529,3 +3659,6 @@ def _reset_for_tests() -> None:
         _reheal.update(running=False, day=None, slot=None, slots_done=[], passes=0, yielded=0, skipped_busy=0,
                        ended=None, started_at=None, finished_at=None, last=None, **{k: 0 for k in _REHEAL_COUNTS})
     _m1_wakeup.clear()
+    with _late_q_lock:
+        _late_q.clear()
+        _late_q_set.clear()
