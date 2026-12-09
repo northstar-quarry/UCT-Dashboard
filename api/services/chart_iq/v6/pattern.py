@@ -263,6 +263,7 @@ PRIORITY = {"shape": 95, "pivot": 92, "second": 88, "setup": 82, "failed_bo": 80
 FB_CUT = 0.03                    # r17 S7: a failed breakout = the first close 3%+ back under the pivot ...
 FB_WINDOW = 15                   # ... within 15 sessions of the breakout (the traders' failure; FAIL_CUT 8% stays the sell rule)
 FB_RECENT = 20                   # ... marked while it is in the last 4 weeks
+WORD_ROOM = 3                    # the pattern area's default-level units (BUDGET sens ladder for pattern at level 3)
 # r17 S9: the traders' words the engine lacked
 SLING_UNDER = 3                  # Slingshot: a close over the 4-EMA of the highs after 3+ closes under it, in an uptrend
                                  # (21 EMA over a rising 50-day, close over the 50-day), in the last SETUP_LOOK sessions
@@ -2872,24 +2873,21 @@ def find(S, ctx, prev=None) -> dict:
          else marks).append(m2)
     if r["setup"] is not None:
         marks.append(_setup_mark(S, ctx, r["setup"]))
-    failed_late = None
+    words, late_words = [], []                  # r17: the round's word marks fill only the default level's free room
     if r.get("failed_bo") is not None:
-        if r["failed_bo"].get("reclaimed"):
-            failed_late = _failed_mark(S, ctx, r["failed_bo"])
-        else:
-            marks.append(_failed_mark(S, ctx, r["failed_bo"]))
+        (late_words if r["failed_bo"].get("reclaimed") else words).append(_failed_mark(S, ctx, r["failed_bo"]))
     if r.get("slingshot") is not None:
-        marks.append(_word_marker(S, ctx, r["slingshot"], "Slingshot", "bull", PRIORITY["setup"] - 1,
+        words.append(_word_marker(S, ctx, r["slingshot"], "Slingshot", "bull", PRIORITY["setup"] - 1,
                                   "Closed over the 4-day EMA of the highs after %d+ closes under it, in an uptrend. "
                                   "A close over %s confirms it." % (SLING_UNDER, C.px(S.h[r["slingshot"]]))))
     if r.get("exhaustion") is not None:
         k_, fk_ = r["exhaustion"]
-        marks.append(_word_marker(S, ctx, k_, "Exhaustion gap", "bear", PRIORITY["failed_bo"] - 1,
+        words.append(_word_marker(S, ctx, k_, "Exhaustion gap", "bear", PRIORITY["failed_bo"] - 1,
                                   "Gapped up after a run, then a close back under the gap on %s filled it within %d "
                                   "sessions." % (_md(S, fk_, ctx), fk_ - k_)))
     if r.get("twt") is not None:
         k0_, k1_, top_, low_ = r["twt"]
-        marks.append(K.mark(AREA, "line", "bull", "3 weeks tight", anchors=("twt", S.t(k0_)),
+        words.append(K.mark(AREA, "line", "bull", "3 weeks tight", anchors=("twt", S.t(k0_)),
                             priority=PRIORITY["failed_bo"] - 2, status="active",
                             hover_title="3 weeks tight", hover_text=(
                                 "Three weekly closes within %.1f%% after a 20%%+ advance; a move over %s ends the rest."
@@ -2908,10 +2906,20 @@ def find(S, ctx, prev=None) -> dict:
             continue
         seen.add(m["id"])
         out.append(m)
-    extra = []
-    if failed_late is not None and failed_late["id"] not in seen:
-        seen.add(failed_late["id"])
-        extra.append(dict(failed_late, priority=min(failed_late["priority"], SENS_PRIORITY), sens=4))
+    # r17 rotation re-check: the default level shows WORD_ROOM pattern units (the shape and its pivot are one); the
+    # round's word marks (Failed breakout, Slingshot, Exhaustion gap, 3 weeks tight) take only free room, else level 4
+    # (they pushed a 4th unit to the default level on 2 of 100 charts: the sens ladder is 3 there)
+    units = sum(1 for m in out if m["type"] != "pivot")
+    for m in sorted(words, key=lambda m: -m["priority"]):
+        if m["id"] in seen:
+            continue
+        seen.add(m["id"])
+        if units < WORD_ROOM:
+            out.append(m)
+            units += 1
+        else:
+            late_words.append(m)
+    extra = [dict(m, priority=min(m["priority"], SENS_PRIORITY), sens=4) for m in late_words]
     for m in late:
         if m["id"] not in seen:
             seen.add(m["id"])

@@ -22,6 +22,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       (3 weekly closes within 1.5% after a 20%+ advance; loose weeks are not), gap types on the band (Breakaway gap
       out of a tight range, held; a filled one is not) and a dated Exhaustion gap marker (a gap after a run filled
       within 5 sessions; one that held is not); every word passes the label rules (<= 18 characters, no %, x, dates)
+  R   (rotation re-check) the round's word marks take only the default level's free room (3 pattern units, the shape
+      and its pivot one), else level 4; on a pinned tape Slingshot and 3 weeks tight are dropped like every setup
 """
 from __future__ import annotations
 
@@ -455,3 +457,41 @@ def test_s9_every_new_word_passes_the_label_rules():
     for w in ("Breakaway gap", "Runaway gap", "Island"):
         assert C.label_ok("gap", C.gap_label(w, "2025-11-24")) == []
     assert C.check("Exhaustion gap") == [] and C.check("Slingshot") == []
+
+
+# ---- rotation re-check fixes -----------------------------------------------------------------------------------------
+def _busy_stub(S, with_setup):
+    n = S.n
+    cur = _pat("Asc. triangle", "bull", n - 30, n - 1, 100.0)
+    setup = {"k": n - 1, "name": "UnR", "why": "Undercut the swing low.", "trigger": S.h[n - 1], "invalid": S.l[n - 1]}
+    def rd(S_, ctx_):
+        r = _read_stub(cur, None)(S_, ctx_)
+        r.update(setup=setup if with_setup else None, failed_bo={"k": n - 2, "bk": n - 6, "pivot": 101.0, "name": "Flag"},
+                 slingshot=n - 1)
+        return r
+    return rd
+
+
+def test_r_word_marks_take_only_free_room(monkeypatch):
+    S, ctx = _series(_bars(_path((100, 150), (90, 30), start=50)))
+    monkeypatch.setattr(P, "read", _busy_stub(S, True))
+    res = P.find(S, ctx)
+    labs = [m["label"] for m in res["marks"]]
+    assert "Slingshot" in labs and "Failed breakout" not in labs           # shape, UnR, Slingshot = 3 units
+    assert any(m["label"] == "Failed breakout" and m["sens"] == 4 for m in res["extra"])
+
+
+def test_r_word_marks_show_when_there_is_room(monkeypatch):
+    S, ctx = _series(_bars(_path((100, 150), (90, 30), start=50)))
+    monkeypatch.setattr(P, "read", _busy_stub(S, False))
+    labs = [m["label"] for m in P.find(S, ctx)["marks"]]
+    assert "Failed breakout" in labs and "Slingshot" in labs
+
+
+def test_r_a_pinned_tape_drops_the_new_setup_words(monkeypatch):
+    monkeypatch.setattr(C, "pinned", lambda h, l: {"adr": 0.4, "range": 1.5})
+    mk = lambda kind, lab: {"id": "pattern:" + kind, "area": "pattern", "type": "marker" if kind != "3wt" else "line",
+                            "label": lab, "detail": {"kind": kind}}
+    areas = {"pattern": [mk("slingshot", "Slingshot"), mk("3wt", "3 weeks tight"), mk("exhaustion gap", "Exhaustion gap")]}
+    CO.c16_pinned(areas, type("S", (), {"h": [], "l": []})(), [])
+    assert [m["label"] for m in areas["pattern"]] == ["Exhaustion gap"]

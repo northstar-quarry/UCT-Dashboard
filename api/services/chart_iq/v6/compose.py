@@ -1166,6 +1166,9 @@ def _pattern_words(shape: dict, pivot: Optional[dict]) -> str:
     return mid
 
 
+PIN_DROP_KINDS = ("slingshot", "3wt")     # r17: the round's setup words are setups too (a pinned tape reads tight)
+
+
 def c16_pinned(areas: dict, S, log: list) -> None:
     """r15 H5: on a pinned tape (common.pinned: a month of sub-0.6% days in a narrow range, a pending deal) the current
     pattern, its pivot and every setup marker are dropped: there is no setup to act on. History and levels stay."""
@@ -1174,7 +1177,7 @@ def c16_pinned(areas: dict, S, log: list) -> None:
     keep = []
     for m in areas.get("pattern") or []:
         d = m.get("detail") or {}
-        if m["type"] == "pivot" or (m["type"] in SHAPES and d.get("current", True)) or                 (m["type"] == "marker" and d.get("trigger") is not None):
+        if m["type"] == "pivot" or (m["type"] in SHAPES and d.get("current", True)) or                 (m["type"] == "marker" and d.get("trigger") is not None) or d.get("kind") in PIN_DROP_KINDS:
             log.append(("C16", "pinned: drop %s" % m["id"]))
             continue
         keep.append(m)
