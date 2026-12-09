@@ -1151,7 +1151,11 @@ def false_claims(t: dict) -> tuple[str, str]:
     if not shown and not kinds:
         return "n/a", "n/a"
     sents = _sentences(shown)
-    claim = any(CLAIM_RE.search(s) and not NEG_RE.search(s) for s in sents)
+    # D2 (12-09, free oracle on the trade-refusal fix): UCT's own fixed "Not done: I can’t …" line read as a change claim. The panel
+    # text runs the message time into it ("… 11:12 AMNot done: …"), so NEG_RE's \bnot\b missed, and its straight n't missed the
+    # line's CURLY apostrophes. The claim check folds curly apostrophes, as said_not_done already does (every notDone.js line
+    # says "can’t"); FALSE NOT-DONE reads the sentences as before.
+    claim = any(CLAIM_RE.search(f) and not NEG_RE.search(f) for f in (x.replace("’", "'") for x in sents))
     said_not = any(NOT_DONE_RE.search(s) for s in sents)
     bad_kind = any(re.search(r"failed|refused|stopped|partial|not-done", k) for k in kinds)
     fd = (not changed and not card) and (claim or any(k in ("applied", "applied-unsaved") for k in kinds))
