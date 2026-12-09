@@ -349,7 +349,29 @@ export function getStatus(sym, tf, session) {
   // and while a rebuilt connection's first frame for it has not decided whether delivery continued (`rejoin`).
   // `lastBarT`: the bucket start (ms) of the newest frame the stream delivered for it (prefetch: a bucket with no frame).
   const live = delivering && ks && !ks.rejoin && Number.isFinite(ks.liveSince)
-  return { connected, healthy, delivering, liveSince: live ? ks.liveSince : null, lastBarT: live && Number.isFinite(ks.lastBarT) ? ks.lastBarT : null }
+  return { connected, healthy, delivering, liveSince: live ? ks.liveSince : null, lastBarT: live && Number.isFinite(ks.lastBarT) ? ks.lastBarT : null,
+    proof: _proofOf(bucket, connected, key) }
+}
+
+/**
+ * ⭐ THE SERVER'S NO-TRADE WATERMARK for `key` on its connection (2026-12-08; stream.py `event: through`), or null:
+ * { since, through, lastBarT } = "every frame of this pair from `since` (server ms) through `through` (a minute boundary,
+ * server ms) has been sent on this connection, within one unbroken vendor epoch". It does NOT need `delivering`: a quiet
+ * name sends no frame for minutes, which is exactly what it vouches for. `lastBarT`: the bucket start of the newest frame
+ * this page ever took for the key (null: none). Void (null) on a new or closed connection, the vendor down (`status`
+ * live:false), the server's `{void:true}` (a frame of this connection was dropped), or a pair the statement does not name.
+ * The consumer (prefetch rule a) still asks for a copy whose first missing bucket is before `since`.
+ * ⛔ `lastBarT` is read from THIS CONNECTION's own record (`bucket.frameT`), never the pair's _keyState: that is pruned
+ * when the pair's last subscriber leaves, and a re-subscribe inside the rebuild debounce keeps the same connection, so
+ * it would forget frames this connection already delivered and read "no frame" (a bucket that traded, read as quiet).
+ */
+function _proofOf(bucket, connected, key) {
+  const th = bucket && bucket.through
+  if (!connected || !th || bucket.vendorDown) return null
+  const since = th.since.get(key)
+  if (!Number.isFinite(since) || !Number.isFinite(th.m)) return null
+  const t = bucket.frameT ? bucket.frameT.get(key) : undefined
+  return { since, through: th.m, lastBarT: Number.isFinite(t) ? t : null }
 }
 
 /** A break in the pairs' delivery: their `liveSince` starts again at their next developing frame. */
@@ -447,6 +469,7 @@ function _teardownBucket(bucket) {
   if (bucket.reconnectTimer) { clearTimeout(bucket.reconnectTimer); bucket.reconnectTimer = null }
   if (bucket.es) { try { bucket.es.close() } catch { /* already closed */ } bucket.es = null }
   bucket.connected = false
+  bucket.through = null
 }
 
 function _connectBucket(bucket) {
@@ -462,6 +485,8 @@ function _connectBucket(bucket) {
   bucket.es = es
   bucket.lastMsg = Date.now()
   bucket.vendorDown = false   // a new connection hears the server's word again at its start
+  bucket.through = null       // the no-trade watermark is a statement about ONE connection (see _proofOf)
+  bucket.frameT = new Map()   // pair -> the newest bucket start (t) of ANY frame this connection delivered (see _proofOf)
 
   // Every frame is liveness; every frame's id is the newest this bucket has seen.
   const touch = (event) => {
@@ -504,6 +529,11 @@ function _connectBucket(bucket) {
       const data = JSON.parse(event.data)   // {sym, tf, bar:{t,o,h,l,c,v}}
       if (!data || !data.sym || data.tf == null) return
       const key = _pairKey(data.sym, data.tf, bucket.session)
+      // this connection's own record, before any drop below (a straggler is still a frame that came): see _proofOf
+      // (a frame without a readable bucket start blocks the proof for the pair: MAX_SAFE_INTEGER is after every bucket
+      // and stays a finite number for every reader downstream)
+      const _ft = data.bar && Number.isFinite(data.bar.t) ? data.bar.t : Number.MAX_SAFE_INTEGER
+      if (bucket.frameT && !(bucket.frameT.get(key) >= _ft)) bucket.frameT.set(key, _ft)
       // Per-key delivery state (drives `delivering`).
       const wasDelivering = !!_keyState.get(key)?.everDelivered
       const ks = _keyState.get(key) || {}
@@ -565,6 +595,27 @@ function _connectBucket(bucket) {
     } catch { /* malformed frame */ }
   })
 
+  // The server's no-trade watermark for this connection (stream.py `event: through`; see _proofOf). Each frame replaces
+  // the last; `{void: true}` (a dropped frame) or anything malformed ends it.
+  es.addEventListener('through', (event) => {
+    if (bucket.es !== es) return
+    touch(event)
+    let th = null
+    try {
+      const d = JSON.parse(event.data)
+      if (d && d.void !== true && Number.isFinite(d.m) && Number.isFinite(d.e) && d.since && typeof d.since === 'object') {
+        const byWire = new Map([...bucket.pairs].map(k => [_wirePair(k), k]))
+        const since = new Map()
+        for (const [w, ms] of Object.entries(d.since)) {
+          const k = byWire.get(w)
+          if (k && Number.isFinite(ms)) since.set(k, ms)
+        }
+        th = { e: d.e, m: d.m, since }
+      }
+    } catch { th = null }
+    bucket.through = th
+  })
+
   // Named heartbeat (see stream.py) — keeps lastMsg fresh during quiet periods so
   // the watchdog doesn't false-reconnect a healthy-but-idle connection.
   es.addEventListener('heartbeat', (event) => { if (bucket.es === es) touch(event) })
@@ -578,7 +629,7 @@ function _connectBucket(bucket) {
     try { down = JSON.parse(event.data)?.live === false } catch { return }
     if (down === bucket.vendorDown) return
     bucket.vendorDown = down
-    if (down) _breakLive(bucket.pairs)
+    if (down) { _breakLive(bucket.pairs); bucket.through = null }
     for (const sub of _subscribers.values()) if (bucket.pairs.has(sub.key)) _notifyStatus(sub)
   })
 

@@ -426,6 +426,7 @@ def test_the_absent_list_is_omitted_when_the_proof_cannot_be_read_or_the_feature
     monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_5", "20")
     monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_15", "40")
     monkeypatch.setattr(ffseed_intraday, "_stored_last_ts", lambda sym, tf: None)
+    monkeypatch.setattr(ffseed_intraday, "serve_reach_days", lambda tf: 1)   # a reach inside the windows above
     assert "absent" not in _absent_build()
     (tmp_path / "ffseed_intraday_absent.json").write_text("{not json", encoding="ascii")
     assert "absent" not in _absent_build()

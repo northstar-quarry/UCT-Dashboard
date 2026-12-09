@@ -16,6 +16,15 @@ resistance. It also gives the size at the member's own account risk %. Long side
                 trigger level  sr.trigger_level (the prior-day / mother-bar high just over the close);
                 candle         candle_now's confirm price on a bull now-candle.
               A pivot over the earlier trigger is then the room line ("to the pivot"): the breakout is the add.
+              r16 N11: a day-high call with a pivot / setup / trigger level within SAME_CALL_ATR over it gives way to
+              that structural call (the day high moves daily; the source flipped on 27 of 60 day-to-day transitions).
+              r15 H3: the earliest call is picked among VALID calls only. The plan respects the cycle (cycle_now):
+              no long trigger at all while the phase is an extension or a bear phase (BLOCK_PHASES: Exhaustion /
+              Reversal extension, Bear crossback, Wedge drop, Down phase, Stretched down) or the close is more than
+              EXT_EMA_ATR (2) ATR over the 10 EMA ("no trigger" with the cycle's reason); and when the cycle line
+              names "next buy is a pullback to X", buying over today's high is chasing, so the trigger IS that
+              pullback (source "pullback", a level under the close, state "waiting"; its tight stop is the 20 EMA
+              under it, else the next structural low).
               A downtrend chart gets no pivot or trigger-level long (v5's rule). Nothing live: status "no trigger",
               never an invented one.
   fails below the close that ends the setup: the setup's own `invalid`, the candle's cancel price, the base's
@@ -30,6 +39,7 @@ resistance. It also gives the size at the member's own account risk %. Long side
                          within ~15%".
   room        the first drawn resistance (S/R near edge, or the pivot when it is not the trigger) more than ROOM_MIN_ATR
               over the trigger: % / ATR / multiple of the tight stop distance. None: "no marked resistance overhead".
+              r15 H13: a room smaller than the tight-stop risk carries room.warn and room_note ROOM_SHORT.
   size        the UCT formula: Account Risk % = Position Size % x Stop Distance %, so Position % = Risk % / Stop %.
               Risk RISK_PCT by default (the member sets their own, at most MAX_RISK_PCT), the position capped at
               MAX_POSITION_PCT of the account.
@@ -41,6 +51,7 @@ the words. Every price is rounded the way the marks are (common.rp).
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from . import common as C
@@ -65,8 +76,19 @@ FLAG_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Bull flag")
 LIVE_PIVOT = ("forming", "retest")
 EDUCATION = "Education only, not advice."
 NO_TRIGGER = "no trigger"
+BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", "Wedge drop", "Down phase",
+                "Stretched down", "Chop")   # r15 H3 (+ Chop, r16 N10): the cycle's own "no longs" / "no edge" phases
+BLOCK_WORDS = ("too wide", "no longs", "no new longs", "no edge", "do not chase")   # r16 N10: the cycle line's verdicts
+ROOM_SHORT = "the room to the first resistance is smaller than the tight-stop risk"  # r15 H13
+SAME_CALL_ATR = 0.25         # r16 N11: a structural call this close over the day high is the same call (and the stable one)
+EXT_EMA_ATR = 2.0            # r15 H3: a close this far (x ATR) over the 10 EMA gets no long trigger
+PULLBACK_RX = re.compile(r"next buy is a pullback to (\d+(?:\.\d+)?)")
 NO_STRUCTURE = "no structural support within ~15%"
 NO_ROOM = "no marked resistance overhead"
+NO_STOP = "no valid stop: the nearest low is within noise of the trigger and no structural low sits under it"
+STOP_FLOOR_PCT = 0.0025      # r15 H4: a stop closer than max(0.25%, 0.2 ATR) to the trigger is noise, not a stop
+STOP_FLOOR_ATR = 0.2
+SWING_LOOK = 40              # r15 H4: the structural lows searched (sessions back) for a stop under a noise stop
 
 
 # ------------------------------------------------------------------------------------------------------------ helpers
@@ -206,9 +228,19 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
                       "fail": float(cancel) if _num(cancel) else None,
                       "fail_why": "the candle read is cancelled on a close under it" if _num(cancel) else None,
                       "mark_id": cm["id"]})
+    # r15 H6: a candidate whose own fail price the close is already under has failed: it is not a live call
+    cands = [c for c in cands if not (_num(c.get("fail")) and close < c["fail"])]
     if not cands:
         return None
-    return min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
+    best = min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
+    if best["source"] == "day high":
+        # r16 N11: the day high moves every session and the earliest-call rule flipped the source daily (pivot -> day
+        # high -> pivot); a structural call within SAME_CALL_ATR over it is the same call, and it is the stable one
+        near = [c for c in cands if c["source"] in ("pivot", "setup", "trigger level")
+                and c["price"] - best["price"] <= SAME_CALL_ATR * atr]
+        if near:
+            best = min(near, key=lambda c: c["price"])
+    return best
 
 
 # ---------------------------------------------------------------------------------------------------------- structure
@@ -300,6 +332,87 @@ def anatomy(payload: dict, bars: list) -> Optional[dict]:
     return out
 
 
+# ---------------------------------------------------------------------------------------------------- withheld (r15)
+
+def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[str]:
+    """Why the chart gets NO long trigger at all (r15 hardening), else None. Checked before any candidate is gathered:
+    a trigger that the rest of the payload contradicts is worse than none.
+      H1  a data notice (an unadjusted split, missing sessions, a +300% day in the window): the bars are not one series.
+      H6  a downtrend (no long of any source: a setup or candle call slipped through before), a current bearish pattern
+          that broke down, a current bull pattern that failed (a close under max(low, pivot - 8%) after its breakout).
+      H5  a pinned tape (common.pinned: a pending deal), H12 an extreme one (ADR over 15% or a close under $3)."""
+    if payload.get("notice"):
+        return "data check: the price history has a break"
+    h, lo, c = [b["h"] for b in bars], [b["l"] for b in bars], [b["c"] for b in bars]
+    pin = C.pinned(h, lo)
+    if pin is not None:
+        return "pinned: %d sessions with ADR %s%% in a %s%% range, no setups" % (C.PIN_BARS, pin["adr"], pin["range"])
+    ext = C.extreme(h, lo, c)
+    if ext is not None:
+        return "high volatility (%s): levels only" % ext["why"]
+    if (payload.get("trend_state") or {}).get("tone") == "down":
+        return "downtrend: no long base trigger"
+    shape = _current_shape(payload)
+    if shape is not None:
+        sd = shape.get("detail") or {}
+        name = sd.get("name") or "pattern"
+        state = sd.get("state")
+        piv = sd.get("pivot")
+        if shape.get("role") == "bear" and state in ("broke down", "retest") and _num(piv):
+            return "the %s broke down under %s" % (name, C.px(piv))
+        if shape.get("role") != "bear" and state == "failed" and _num(piv):
+            fail = max(float(sd["low"]), piv * (1 - FAIL_CUT)) if _num(sd.get("low")) else piv * (1 - FAIL_CUT)
+            when = (" on %s" % C.md(sd["fail_d"])) if isinstance(sd.get("fail_d"), str) else ""
+            return "the %s failed: closed under %s%s" % (name, C.px(fail), when)
+    cn = payload.get("cycle_now") or {}
+    ph = cn.get("phase")
+    line = str(cn.get("line") or "").strip()
+    if ph in BLOCK_PHASES or any(w in line for w in BLOCK_WORDS):
+        return "%s: %s" % (ph, line) if (ph and line) else (ph or line)
+    if atr > 0 and len(bars) >= 10:
+        e10 = C.ema([b["c"] for b in bars], 10)[-1]
+        st = (close - e10) / atr
+        if st > EXT_EMA_ATR:
+            return "extended %.1f ATR over the 10 EMA %s: the next entry is a pullback to it" % (st, C.px(e10))
+    return None
+
+
+def stop_floor(trigger: float, atr: float) -> float:
+    """r15 H4: the least distance a stop needs from its trigger: max(0.25%, 0.2 ATR)."""
+    return max(STOP_FLOOR_PCT * trigger, STOP_FLOOR_ATR * (atr or 0.0))
+
+
+def swing_low_under(bars: list, under: float, floor: float) -> Optional[tuple]:
+    """(price, date) of the most recent swing low (a low strictly under the two bars each side) at or under `under` and not
+    under `floor`, in the last SWING_LOOK sessions; None without one. The bar two sessions back is the newest that
+    can be a confirmed swing."""
+    k = len(bars) - 1
+    for j in range(k - 2, max(1, k - SWING_LOOK) - 1, -1):
+        lo = bars[j]["l"]
+        if j < 2 or not (floor <= lo <= under):
+            continue
+        nb = [bars[i]["l"] for i in range(j - 2, j + 3) if i != j]
+        if lo < min(nb):                     # strictly under its neighbours: a flat run of equal lows is no swing
+            return float(lo), bars[j]["t"]
+    return None
+
+
+def pullback_trigger(payload: dict, bars: list, atr: float) -> Optional[dict]:
+    """r15 H3: the cycle's "next buy is a pullback to X" as the trigger (module docstring), else None."""
+    cn = payload.get("cycle_now") or {}
+    m = PULLBACK_RX.search(str(cn.get("line") or ""))
+    close = float(bars[-1]["c"])
+    if not m:
+        return None
+    x = float(m.group(1))
+    if not (0 < x < close):
+        return None
+    e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
+    low, why = (e20, "the 20 EMA") if e20 < x else (x - 0.5 * atr, "half an ATR under the pullback level")
+    return {"price": x, "source": "pullback", "label": "Pullback to the 10 EMA", "state": "waiting",
+            "d": bars[-1]["t"], "low": low, "low_why": why, "fail": None, "fail_why": None, "mark_id": None}
+
+
 # -------------------------------------------------------------------------------------------------------------- build
 
 def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
@@ -312,11 +425,15 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
     atr = atr_of(bars)
     downtrend = (payload.get("trend_state") or {}).get("tone") == "down"
     out = {"side": "long", "status": NO_TRIGGER, "note": NO_TRIGGER, "trigger": None, "fails_below": None,
-           "stops": [], "structure_note": None, "room": None, "room_note": None, "risk_pct": risk_pct,
+           "stops": [], "structure_note": None, "stop_note": None, "room": None, "room_note": None, "risk_pct": risk_pct,
            "max_risk_pct": MAX_RISK_PCT, "max_position_pct": MAX_POSITION_PCT, "close": C.rp(close),
            "atr": C.rp(atr) if atr > 0 else None, "atr_pct": round(100 * atr / close, 2) if close else None,
            "adr_pct": adr_pct(bars), "anatomy": anatomy(payload, bars), "education": EDUCATION}
-    t = find_trigger(payload, bars, atr, downtrend)
+    why = withheld(payload, bars, atr, close)
+    if why:
+        out["note"] = "no trigger (%s)" % why
+        return out
+    t = pullback_trigger(payload, bars, atr) or find_trigger(payload, bars, atr, downtrend)
     if t is None:
         if downtrend:
             out["note"] = "no trigger (downtrend: no long base trigger)"
@@ -327,24 +444,49 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
                       "dist_pct": round(100 * (p / close - 1), 2) if close else None,
                       "dist_atr": round((p - close) / atr, 2) if atr else None, "mark_id": t["mark_id"]}
     tight = min(float(t["low"]), p)
-    out["stops"].append(_stop("tight", tight, t["low_why"], p, atr, risk_pct))
+    tight_why = t["low_why"]
     e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
-    st = find_structure(payload, p, tight, close, e20)
+    floor = stop_floor(p, atr)
+    if p - tight < floor:
+        # r15 H4: a stop within noise of the trigger is no stop (it sized to the cap on a 0.06% stop): the next
+        # structural low under it, else no valid stop and no size
+        alt = swing_low_under(bars, p - floor, p * (1 - STRUCT_REACH))
+        if alt is not None:
+            tight, tight_why = alt[0], "the swing low %s (the trigger day's low sits within noise of it)" % C.md(alt[1])
+        else:
+            st0 = find_structure(payload, p, p - floor, close, e20)
+            if st0 is not None:
+                tight, tight_why = st0["price"], st0["why"]
+            else:
+                out["stop_note"] = NO_STOP
+                tight = None
+    st = None
+    if tight is not None:
+        out["stops"].append(_stop("tight", tight, tight_why, p, atr, risk_pct))
+        st = find_structure(payload, p, tight, close, e20)
     if st is not None:
         out["stops"].append(_stop("structure", st["price"], st["why"], p, atr, risk_pct, st["mark_id"]))
-    else:
+    elif tight is not None:
         out["structure_note"] = NO_STRUCTURE
     if _num(t.get("fail")) and t["fail"] < p:
         out["fails_below"] = {"price": C.rp(t["fail"]), "why": t["fail_why"]}
     elif st is not None:
         out["fails_below"] = {"price": C.rp(st["price"]), "why": "the structure stop"}
+    fb = (out["fails_below"] or {}).get("price")
+    if _num(fb) and close < fb:
+        # r15 H6: the setup already failed (the close is under the price that ends it): no live trigger
+        return dict(out, status=NO_TRIGGER, trigger=None, stops=[], fails_below=None, structure_note=None, stop_note=None,
+                    note="no trigger (setup failed: the close %s is under %s)" % (C.px(close), C.px(fb)))
     room = find_room(payload, p, atr, t["mark_id"])
     if room is None:
         out["room_note"] = NO_ROOM
     else:
         dist = room["price"] - p
-        risk = p - tight
+        risk = (p - tight) if tight is not None else 0.0
         out["room"] = {"price": C.rp(room["price"]), "why": room["why"], "pct": round(100 * dist / p, 2),
                        "atr": round(dist / atr, 2) if atr else None,
                        "vs_stop": round(dist / risk, 2) if risk > 0 else None, "mark_id": room["mark_id"]}
+        if out["room"]["vs_stop"] is not None and out["room"]["vs_stop"] < 1:
+            out["room"]["warn"] = True              # r15 H13: say it, never leave a sub-1 room unremarked
+            out["room_note"] = ROOM_SHORT
     return out
