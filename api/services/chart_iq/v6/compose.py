@@ -129,7 +129,7 @@ VIEWS = ("full", "focus")    # the panel's Focus | Full control; "full" is the d
 # read-line words for the pattern state (pattern.py detail.state)
 STATE_WORDS = {"forming": "forming", "buy zone": "in the buy zone", "retest": "retesting", "extended": "extended",
                "broke out": "broke out", "worked": "worked", "broke down": "broke down", "failed": "failed",
-               "open": "broke out"}
+               "open": "broke out", "reclaimed": "reclaimed"}
 KEEP_CASE = ("VCP", "H&S", "PEG", "IPO", "ER ")   # read line: names that keep their capitals
 
 
@@ -828,6 +828,9 @@ def stamp_base_sens(area: str, marks: list, close: Optional[float]) -> None:
     units += [[marks[i]] for i in order]
     for r, unit in enumerate(units):
         lv = min(C.SENS_DEFAULT, _sens_for_rank(r, lad))
+        if area == "pattern" and lv == 1 and not any(m.get("type") in SHAPES + ("pivot",) and
+                                                     (m.get("detail") or {}).get("current", True) for m in unit):
+            lv = 2              # r16 N9: level 1 is the current pattern's; a past base or a marker starts at level 2
         for m in unit:
             m["sens"] = lv
 

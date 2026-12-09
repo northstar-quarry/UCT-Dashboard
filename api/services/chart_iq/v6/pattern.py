@@ -247,7 +247,7 @@ NOTE_STAGE4 = "Under the 200-day: no long base yet"
 NOTE_NONE = "No base a trader would act on right now"
 
 DOWN_PIVOT_ATR = 1.0             # r16 N2: in a downtrend a forming bull pivot more than 1 ATR over the close is level 4
-STATUS = {"broke out": "confirmed", "forming": "forming", "buy zone": "confirmed", "extended": "confirmed", "retest": "active",
+STATUS = {"reclaimed": "confirmed", "broke out": "confirmed", "forming": "forming", "buy zone": "confirmed", "extended": "confirmed", "retest": "active",
           "worked": "confirmed", "failed": "broken", "open": "confirmed", "broke down": "confirmed"}
 LONG_NAMES = ("Cup w/ handle", "Cup", "Saucer", "Double bottom", "Flat base", "Ascending base", "Base on base",
               "IPO base", "Consolidation", "VCP", "High tight flag", "Base")
@@ -2299,6 +2299,8 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
     weeks = lab.rsplit(" ", 1)[-1] if p.name != "VCP" else lab[4:]
     stage = (" · %s base" % _ordinal(p.stage)) if _counted(p) else ""
     state = p.state if current else {"worked": "worked", "failed": "failed", "open": "broke out"}.get(p.state, p.state)
+    if not current and p.state == "failed" and p.role == "bull" and S.c[S.n - 1] > p.pivot:
+        state = "reclaimed"         # r16 N9: a failed base price has closed back over is not "failed" any more
     title = ("%s %s%s · %s" % (full, weeks, stage, state))
     if len(title) > K.HOVER_TITLE_MAX:
         title = ("%s%s · %s" % (lab, stage, state))[:K.HOVER_TITLE_MAX]
@@ -2321,7 +2323,8 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
         if p.state == "worked":
             extra.insert(0, "Broke out %s, ran +%.0f%%." % (_md(S, p.bk, ctx), 100 * p.peak_gain))
         elif p.state == "failed" and p.fail_k is not None:
-            extra.insert(0, "Broke out %s, failed %s." % (_md(S, p.bk, ctx), _md(S, p.fail_k, ctx)))
+            extra.insert(0, "Broke out %s, failed %s%s." % (_md(S, p.bk, ctx), _md(S, p.fail_k, ctx),
+                                                          ", reclaimed since" if state == "reclaimed" else ""))
         else:
             extra.insert(0, "Broke out %s." % _md(S, p.bk, ctx))
     elif p.bk is not None:
@@ -2336,7 +2339,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
     geom = {"pts": [(d(k), v) for k, v in (p.bowl if p.shape == "bowl" and getattr(p, "bowl", None) else p.pts)]}
     if p.shape == "box":
         geom["pts2"] = [(d(k), v) for k, v in p.pts2]
-    detail = {"name": p.name, "full_name": full, "state": p.state, "current": current, "start": d(start),
+    detail = {"name": p.name, "full_name": full, "state": state if not current else p.state, "current": current, "start": d(start),
               "end": d(p.k1), "pivot": C.rp(p.pivot), "pivot_d": d(p.pivot_k), "low": C.rp(p.low), "low_d": d(p.low_k),
               "depth_pct": round(100 * p.depth, 1), "weeks": round((p.k1 - start + 1) / 5, 1),
               "breakout_d": d(p.bk) if p.bk is not None else None, "buy_zone": buy_zone(p) if current else None,
@@ -2355,7 +2358,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
               "view_bars": (int(max(VIEW_MIN, min(VIEW_MAX, VIEW_MULT * (p.k1 - start + 1)))) if current else None)}
     if p.name in UNNAMED:
         geom["dash"] = True
-    status = STATUS.get(p.state, "active")
+    status = STATUS.get(state if not current else p.state, "active")
     pri = PRIORITY["shape"] if current else max(10, PRIORITY["hist"] - HIST_STEP * rank
                                                     - (CONSOL_DROP if p.name == "Consolidation" else 0))
     typ = p.shape

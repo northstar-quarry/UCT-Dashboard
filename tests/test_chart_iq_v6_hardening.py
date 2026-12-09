@@ -18,6 +18,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N5  (r16) "Uptrend" needs more than a rising 50-day: not under a falling or overhead 200-day
   N1  (r16) an inverse H&S pivot is never over both neckline peaks (capped at the higher peak)
   N3  (r16) no triangle / wedge / H&S fitted across a catalyst gap (8% / 3 ATR on 2.5x volume)
+  N9  (r16) a failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -596,3 +597,31 @@ def test_n1_inverse_hs_thresholds_and_a_pivot_never_over_the_pattern():
         if (m.get("detail") or {}).get("name") == "Inverse H&S":
             top = max(q["p"] for q in m["pts"])
             assert m["detail"]["pivot"] <= top + 1e-6
+
+
+# ------------------------------------------------------------------------------------------------------------ N9
+
+def test_n9_a_failed_past_base_reclaimed_reads_reclaimed_and_a_still_failed_one_failed():
+    cs = [100.0] * 60 + [105.0] * 5 + [90.0] * 10 + [101.0] * 20
+    S = C.build(closes(cs))
+    ctx = C.make_ctx(S, "SYN")
+    p = PA.Pattern(name="Flat base", k0=20, k1=59, top=100.0, pivot=100.0, pivot_k=30, low=95.0, low_k=40)
+    p.bk, p.state, p.fail_k = 60, "failed", 65
+    m = PA._shape_mark(S, ctx, p, False)
+    assert m["detail"]["state"] == "reclaimed" and "reclaimed" in m["hover"]["text"] and m["status"] == "confirmed"
+    S2 = C.build(closes(cs[:-20] + [92.0] * 20))
+    m2 = PA._shape_mark(S2, C.make_ctx(S2, "SYN"), p, False)
+    assert m2["detail"]["state"] == "failed" and m2["status"] == "broken"
+
+
+def test_n9_level_one_is_the_current_patterns_only():
+    bars = flat()
+    past = K.mark("pattern", "line", "bull", "Flat base 6w", anchors=("base", bars[10]["t"]),
+                  pts=[(bars[10]["t"], 101.0), (bars[40]["t"], 101.0)], priority=72, detail={"current": False})
+    marks = [past]
+    compose.stamp_base_sens("pattern", marks, 100.0)
+    assert past["sens"] == 2
+    cur = shape_mark(bars, 60, 110, 102.0, 95.0)
+    marks = [dict(cur, priority=95), dict(past)]
+    compose.stamp_base_sens("pattern", marks, 100.0)
+    assert marks[0]["sens"] == 1 and marks[1]["sens"] >= 2
