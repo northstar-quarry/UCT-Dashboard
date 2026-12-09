@@ -315,6 +315,13 @@
  *  (`label.set_x(lb, (box.get_left(b) + box.get_right(b)) / 2)`, truncated as `math.avg` already was), and
  *  `ta.stdev(x, n, true)` is the two-argument (population) call; `biased = false` stays refused. Setters that
  *  dropped as `update:props` now draw; re-keys translation caches. Rail: ast/pine.updatePropsCensus.test.js. */
+/** NUMBER PENDING = (pinecov; feat/census-update-props-shapes) THREE MORE `update:props` SETTER SHAPES READ, each a
+ *  census script's sole blocker. A: inside a counted loop, a NUMERIC slot and a colour's test read a window element
+ *  the counter picks (`array.get(ys, i - 1)`, inline or through body locals) per pass (`loopNumArith`, `{v:'wget'}`
+ *  as a pass-condition leaf). B: getter arithmetic in a PRICE slot (`(t + b) / 2`, no truncation), a colour `?:` whose
+ *  test compares object state (`t - b > 5`), and a method getter on a list element (`bs.get(0).get_top()`, as a
+ *  getter-fed scalar or inline). Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
+ *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

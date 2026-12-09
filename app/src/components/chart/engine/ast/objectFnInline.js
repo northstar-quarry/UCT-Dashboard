@@ -1145,9 +1145,31 @@ export function barInvariantParams(stmts, h, names) {
  *  the converter's question (`getterRef`); this reads only the shape. */
 const GETTER_FN_RE = /^(line|label|box)\.get_[a-z0-9_]+$/
 const GETTER_METHOD_RE = /^[A-Za-z_][A-Za-z0-9_]*\.get_[a-z0-9_]+$/
+/** ⭐ (2026-12-08, census update:props) — a method-form getter on a collection's element, at
+ *  `toks[i]`: `bs.get(k).get_top()` (8 tokens) or `array.get(bs, k).get_top()` (10), `k` a
+ *  number or a plain name → its token count, else 0. Which collection and property are real is
+ *  the converter's (`pine.js::getterRef`). */
+const ELEM_GET_RE = /^[A-Za-z_][A-Za-z0-9_]*\.get$/
+const GETTER_NAME_ONLY_RE = /^get_[a-z0-9_]+$/
+const plainIdx = (x) => !!x && (x.kind === 'number' || (x.kind === 'ident' && !String(x.value).includes('.')))
+function elemGetterLen(t, i, h) {
+  const head = t[i]
+  if (!head || head.kind !== 'ident' || !h.isPunct(t[i + 1], '(')) return 0
+  let j = -1
+  if (head.value === 'array.get') {
+    const c = t[i + 2]
+    if (c && c.kind === 'ident' && !String(c.value).includes('.') && h.isPunct(t[i + 3], ',')
+        && plainIdx(t[i + 4]) && h.isPunct(t[i + 5], ')')) j = i + 6
+  } else if (ELEM_GET_RE.test(String(head.value)) && plainIdx(t[i + 2]) && h.isPunct(t[i + 3], ')')) j = i + 4
+  if (j < 0) return 0
+  const g = t[j + 1]
+  return h.isPunct(t[j], '.') && g && g.kind === 'ident' && GETTER_NAME_ONLY_RE.test(String(g.value))
+    && h.isPunct(t[j + 2], '(') && h.isPunct(t[j + 3], ')') ? j + 4 - i : 0
+}
 export function isBareGetterAt(toks, from, h) {
   const t = toks || []
   const n = t.length - from
+  { const e = elemGetterLen(t, from, h); if (e && e === n) return true }
   const head = t[from]
   if (!head || head.kind !== 'ident' || !h.isPunct(t[from + 1], '(')) return false
   const name = String(head.value)
@@ -1174,6 +1196,8 @@ export function isGetterArithAt(toks, from, h) {
   for (let i = from; i < t.length;) {
     const tk = t[i]
     if (tk && tk.kind === 'ident' && h.isPunct(t[i + 1], '(')) {
+      const e = elemGetterLen(t, i, h)
+      if (e) { getters += 1; i += e; continue }
       const name = String(tk.value)
       const a = t[i + 2]
       if (GETTER_FN_RE.test(name) && a && a.kind === 'ident' && !String(a.value).includes('.') && h.isPunct(t[i + 3], ')')) {

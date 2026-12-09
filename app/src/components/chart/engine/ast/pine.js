@@ -24969,6 +24969,18 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       }
       // ⭐ C10 — a test that is the same on every bar answers with its live
       // arm when the dead one cannot be read, as `textNodeOf` does (a rescue only).
+      // ⭐ (2026-12-08, census update:props) — a test that reads OBJECT STATE (`t > b`
+      // over getter-fed scalars, `box.get_top(b) > close`) in a setter's or create's own
+      // colour (`stateOk`): the same live condition a text's `if` takes (`liftTextCond`),
+      // evaluated by the object runtime where the op stands. An `na` getter compares false,
+      // as Pine's does. Anything else still refuses.
+      if (stateOk && readsState(node.test)) {
+        let liveTest = null
+        try { liveTest = liftTextCond(node.test) } catch { liveTest = null }
+        const thenS = liveTest ? colorNodeOf(node.yes, scope, depth + 1) : null
+        const otherS = thenS ? colorNodeOf(node.no, scope, depth + 1) : null
+        return thenS && otherS ? { c: 'if', cond: liveTest, then: thenS, else: otherS } : null
+      }
       const condTree = canonicalOf(node.test)
       // ⭐⭐ C45 — AN ARM THAT CALLS `ta.*` UNDER A TEST THAT VARIES IS NOT THE
       // EVERY-BAR NUMBER, so its colour is HELD by name (see `heldColour`).
@@ -26373,6 +26385,36 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     }
     return loopWindowGetOf(node) || loopArgRef(node)
   }
+  /** ⭐ (2026-12-08, census update:props) — a per-pass NUMBER in arithmetic: `loopNumOf`'s
+   *  leaves (the counter's arithmetic, a window element it picks, through body locals) joined
+   *  by the value operators (`OBJECT_VALUE_OPS`) and a unary minus, so a setter's PRICE inside
+   *  a counted loop (`array.get(ys, i + 1) - 1`) is read per pass as Pine runs it. A part that
+   *  does not move per pass is the ordinary reader's (`valueRef`). Anything else is null. */
+  const loopNumArith = (node, depth = 0) => {
+    if (!node || depth > 16) return null
+    if (!mentionsLoop(node)) {
+      const v = valueRef(node)
+      return v && ['const', 'bar', 'tree', 'graph', 'param'].includes(v.v)
+        && !(v.v === 'const' && typeof v.value !== 'number') ? v : null
+    }
+    if (node.type === 'name' && !loopIds.includes(node.name)) {
+      const opened = openName(node, scopeEnv, 0)
+      if (!opened) return null
+      const saved = scopeEnv
+      scopeEnv = opened.env
+      try { return loopNumArith(opened.node, depth + 1) } finally { scopeEnv = saved }
+    }
+    if (node.type === 'binary' && OBJECT_VALUE_OPS.includes(node.op)) {
+      const a = loopNumArith(node.left, depth + 1)
+      const b = a && loopNumArith(node.right, depth + 1)
+      return a && b ? { v: 'op', op: node.op, args: [a, b] } : null
+    }
+    if (node.type === 'unary' && node.op === '-') {
+      const a = loopNumArith(node.arg, depth + 1)
+      return a ? { v: 'op', op: '-', args: [a] } : null
+    }
+    return loopNumOf(node, depth + 1)
+  }
   /** ⭐⭐ C32 — A TEXT THAT MOVES PER PASS, on the host lane: literals, `+`, and
    *  `str.tostring(x [, "fmt"])` where `x` is a per-pass number (`loopNumOf`).
    *  The number is formatted by the object runtime's `str.tostring` rules (the
@@ -26485,6 +26527,12 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       if (hostPasses && slot && isColourSlot(slot)) {
         const c = colorNodeOf(node, scopeEnv)
         if (c) return { v: 'color', node: c }
+      }
+      // ⭐ (2026-12-08, census update:props) — a NUMBER that moves per pass in a numeric slot
+      // (`line.set_xy1(ln, bar_index - 5 + i, array.get(ys, i))`): `loopNumArith`.
+      if (hostPasses && slot && !TEXT_SLOTS.has(slot) && !isColourSlot(slot) && !ENUM_SLOTS.has(slot)) {
+        const n = loopNumArith(node)
+        if (n) return n
       }
       if (!iterTrees) {
         diagnostics.loopValuesUnresolved += 1
@@ -26625,6 +26673,15 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       if (BAR_COORD_PROPS.includes(slot) && readsState(node)) {
         const a = stateArith(node)
         if (a) return a.v === 'op' && a.op === 'trunc' ? a : { v: 'op', op: 'trunc', args: [a] }
+      }
+      // ⭐ (2026-12-08, census update:props) — a getter in arithmetic as a PRICE or other
+      // numeric slot (`label.set_y(lb, (t + b) / 2)` with `t`/`b` getter-fed scalars). The
+      // same value operators `stateNumber` builds for a text's number, NO `trunc` (a price is
+      // a float). The validator admits it (`objectProgram.js::assertProps`) and the runtime
+      // already marks an op over an `na` getter unknown (`objectRuntime.js::unsaidProps`).
+      if (slot && !BAR_COORD_PROPS.includes(slot) && readsState(node)) {
+        const a = stateNumber(node)
+        if (a && a.v === 'op') return a
       }
     }
     // ⭐ C25 — a loop scalar, whole, inside its loop (`scalarRef` says where).
@@ -27206,6 +27263,29 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const inner = getterRef(node.arg)
       return inner && !inner.back ? { v: 'get', target: inner.target, prop: inner.prop, back: node.n } : null
     }
+    // ⭐ (2026-12-08, census update:props) — A METHOD-FORM GETTER ON A HANDLE TAKEN OUT OF A
+    // DRAWING COLLECTION: `bs.get(0).get_top()` / `array.get(bs, i).get_top()`. The element is
+    // addressed the way a setter on it already is (`targetRef`'s `{r:'coll', index}`), and the
+    // runtime reads it as it stands where the op runs — an empty or out-of-range slot is `na`.
+    if (node && node.type === 'method' && /^get_/.test(String(node.name || ''))
+        && !(node.args || []).length && node.recv && node.recv.type === 'call') {
+      const recv = node.recv
+      const rn = String(recv.name || '')
+      const rargs = recv.args || []
+      let elem = null
+      if (rn === 'array.get' && rargs.length === 2 && !rargs.some((a) => !a || a.name)) elem = recv
+      else if (rn.endsWith('.get') && rargs.length === 1 && rargs[0] && !rargs[0].name
+          && collId.has(rn.slice(0, -'.get'.length))
+          && !(collected.definedNames && collected.definedNames.has('get'))) {
+        elem = { ...recv, name: 'array.get', args: [{ value: { type: 'name', name: rn.slice(0, -'.get'.length), tok: recv.tok } }, rargs[0]] }
+      }
+      const target = elem ? targetRef({ value: elem }) : null
+      if (!target || target.r !== 'coll') return null
+      const collName = elem.args[0].value.name
+      const d = collected.decls.get(collName)
+      const prop = d && d.kind === 'coll' ? (OBJECT_GETTER_PROPS[d.family] || {})[String(node.name)] : null
+      return prop ? { v: 'get', target, prop } : null
+    }
     if (!node || node.type !== 'call') return null
     const name = String(node.name || '')
     const dot = name.lastIndexOf('.')
@@ -27535,7 +27615,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     }
     // ⭐ C25 — a counter-dependent operand (`i`, `i - 1`) is the counter's own
     // arithmetic (`loopArgRef`), never a per-bar tree.
-    if (hostPasses && loopIds.length && mentionsLoop(node)) return loopArgRef(node)
+    // ⭐ (2026-12-08) — or a window element the counter picks, in arithmetic (`loopNumArith`).
+    if (hostPasses && loopIds.length && mentionsLoop(node)) return loopArgRef(node) || loopNumArith(node)
     const ast = canonicalOf(node)
     return ast ? internTree(ast) : null
   }
@@ -27585,6 +27666,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   /** ⭐ C14 — a text `if` condition that reads object state (`last < high`), in
    *  the text reader's own frame. No crossing: it is observed once per bar at
    *  a guard, and a text has no such position. */
+  const opOnly = (v) => (v && v.v === 'op' ? v : null)
   const liftTextCond = (node, inline, envAt) => {
     if (!node) return null
     if (!readsState(node)) return resolveTree(node, inline, envAt)
@@ -27598,7 +27680,10 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       return a && b ? { v: 'bool', op: node.op === 'and' || node.op === '&&' ? 'and' : 'or', args: [a, b] } : null
     }
     if (node.type === 'binary' && ['<', '<=', '>', '>='].includes(node.op)) {
-      const side = (n) => stateOperand(n, inline) || (readsState(n) ? null : resolveTree(n, inline, envAt))
+      // ⭐ (2026-12-08) — a side that is getter ARITHMETIC (`t - b > 5`) reads as the value
+      // operators `stateNumber` builds, outside a helper's frame only (`!inline`).
+      const side = (n) => stateOperand(n, inline)
+        || (readsState(n) ? (!inline && stateOk ? opOnly(stateNumber(n)) : null) : resolveTree(n, inline, envAt))
       const a = side(node.left)
       const b = side(node.right)
       return a && b ? { v: 'cmp', op: node.op, args: [a, b] } : null

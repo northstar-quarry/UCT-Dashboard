@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Census update:props shapes A (per-pass window reads in a counted loop: numeric slots, colour tests) and B (getters on a list element; getter arithmetic in a price slot; a colour test over object state). Rails: synthetic fixtures replayed through the object runtime in pine.updatePropsShapes.test.js.",
+ "mutants": [
+  {
+   "id": "UPS-B1",
+   "mutant": "a getter arithmetic price is not read (price slot drops again)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (slot && !BAR_COORD_PROPS.includes(slot) && readsState(node)) {",
+   "to": "      if (false && slot && !BAR_COORD_PROPS.includes(slot) && readsState(node)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B2",
+   "mutant": "the validator admits getter arithmetic only in a bar coordinate again",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "        || opReadsState(v) || v.v === 'color') ? live : null)",
+   "to": "        || (BAR_COORD_PROPS.includes(k) && opReadsState(v)) || v.v === 'color') ? live : null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B3",
+   "mutant": "a colour test that reads object state is not lifted",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (stateOk && readsState(node.test)) {\n        let liveTest = null",
+   "to": "      if (false) {\n        let liveTest = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B4",
+   "mutant": "the validator refuses object state in a colour test",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "      if (!isPassCondition(v.cond)) assertValueRef(v.cond, `${where}.cond`, live)",
+   "to": "      if (!isPassCondition(v.cond)) assertValueRef(v.cond, `${where}.cond`)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B5",
+   "mutant": "a comparison side that is getter arithmetic is not read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        || (readsState(n) ? (!inline && stateOk ? opOnly(stateNumber(n)) : null) : resolveTree(n, inline, envAt))",
+   "to": "        || (readsState(n) ? null : resolveTree(n, inline, envAt))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B6",
+   "mutant": "a method getter on a list element is not a getterRef",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (node && node.type === 'method' && /^get_/.test(String(node.name || ''))\n        && !(node.args || []).length && node.recv",
+   "to": "    if (false && node && node.type === 'method' && /^get_/.test(String(node.name || ''))\n        && !(node.args || []).length && node.recv",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"inline chain in the price slot\"",
+   "expectRed": "inline chain in the price slot"
+  },
+  {
+   "id": "UPS-B7",
+   "mutant": "a list-element getter is not a getter-fed scalar write",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "  { const e = elemGetterLen(t, from, h); if (e && e === n) return true }",
+   "to": "  { const e = elemGetterLen(t, from, h); if (false && e === n) return true }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"method chain\"",
+   "expectRed": "method chain"
+  },
+  {
+   "id": "UPS-B8",
+   "mutant": "the validator refuses a getter on a collection element",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "    if (isObj(t) && t.r === 'coll' && v.back === undefined) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"method chain\"",
+   "expectRed": "method chain"
+  },
+  {
+   "id": "UPS-A1",
+   "mutant": "a per-pass number in a numeric slot is not read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        const n = loopNumArith(node)\n        if (n) return n",
+   "to": "        const n = null\n        if (n) return n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"body locals\"",
+   "expectRed": "body locals"
+  },
+  {
+   "id": "UPS-A2",
+   "mutant": "a per-pass comparison operand reads only the counter",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return loopArgRef(node) || loopNumArith(node)",
+   "to": "return loopArgRef(node)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"inline reads\"",
+   "expectRed": "inline reads"
+  },
+  {
+   "id": "UPS-A3",
+   "mutant": "a window read is not a pass-condition leaf",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "    if (x.v === 'wget') return (x.order",
+   "to": "    if (false) return (x.order",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"body locals\"",
+   "expectRed": "body locals"
+  }
+ ]
+}
