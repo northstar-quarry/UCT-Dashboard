@@ -930,8 +930,19 @@ export function createPrefetch(o = {}) {
     if (a?.answered && Number.isFinite(a.at)) return a.at - closeMs >= TAIL_LAG_WINDOW_MS
     return s.verifiedThrough * 1000 - closeMs >= TAIL_LAG_WINDOW_MS
   }
-  /** The switch's own answer, still `n` buckets behind: is it the name not printing (painted as it is), see below. */
+  /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
+   *  the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended) {
+    const tf0 = parseKey(key)?.tf
+    const proof = tf0 && Number.isFinite(s?.verifiedThrough) && s?.tailStatus !== 'unverified' ? _proofRoll(key, tf0, showExtended) : null
+    // ⭐ (2026-12-08, the warm click on a quiet name after the close: WLCOW, GUAC, HACQU, IRAB... 40-90 ms each, every build)
+    // OUTSIDE THE SESSION A PROOF THROUGH THE CLOSE THAT LANDED AFTER IT IS THE NAME NOT PRINTING, WHOEVER ASKED AND HOWEVER
+    // LONG AGO. The view's frontier stands still at the close until the next session opens, so nothing the server could add
+    // is missing (the one after-close lag guard, _closeProofLanded, is what makes the proof count). Held to the switch's own
+    // answer and BEHIND_RECHECK_MS, a row the member had already viewed was asked again on every later click (the list's
+    // next-row warm re-answers it without `own`), although the chart's own paint rule reads the same proof as settled all
+    // evening (edgeSettled 'closed', useBarSnapshotBars). In the session the rule below is unchanged.
+    if (proof?.out && _closeProofLanded(key, s, proof.ms)) return true
     const a = asked.get(key)
     // ⛔ (review of #2619, MEDIUM-1, and its re-review (A)) THE GRACE IS THE SWITCH'S OWN, BY CONSTRUCTION: only an answer to
     // an ask marked `own` (prepareForDisplay's and askForDisplay's, at `visible` rank) starts it. Any other ask made a few
@@ -942,7 +953,7 @@ export function createPrefetch(o = {}) {
     // here: the press asks for itself and holds for the closed bar (_untilClosed). Its own answer, still
     // behind, is what says the name is not printing: the next presses inside BEHIND_RECHECK_MS paint it at once.
     if (!(a?.answered && a.own && now() - a.at < BEHIND_RECHECK_MS)) return false
-    if (s?.tailStatus === 'unverified') return false
+    // (a tail the server marked `unverified` has no `proof`: see its first line)
     // ⭐ ...AND BY EVIDENCE (review of #2708, MEDIUM-1): the server's proof that nothing newer existed says the name did not
     // trade, at ANY number of buckets behind: a thin name's complete copy paints at once with one ask, not the hold and a
     // full read on every press. ⛔ BUT NEVER FOR THE BUCKET THAT JUST CLOSED (round 2): the server can stamp that proof at
@@ -951,17 +962,16 @@ export function createPrefetch(o = {}) {
     // TAIL_LAG_WINDOW_MS has passed since the roll, and (review of #2733) only when it reaches the roll itself, the newest
     // closed bucket's end. A thin name therefore paints at once from roll+8 s on (once the server's proof is stamped past
     // the roll) and holds only in the first 8 s of each bucket.
-    const tf0 = parseKey(key)?.tf
-    if (tf0 && Number.isFinite(s?.verifiedThrough)) {
-      const { ms: roll, out } = _proofRoll(key, tf0, showExtended)
+    if (proof && !proof.out) {
+      const roll = proof.ms
       // ⛔ (review of #2733) the proof must reach the ROLL itself (the newest closed bucket's END): one reaching only its
       // start says nothing about that bucket, and only #2732's server would then stop the short paint. With the proof
       // through the roll the client proves the newest closed bucket itself, in either deploy order.
       // ⛔ (2026-11-28, hardening) OUTSIDE THE SESSION the roll stands still (the close), so "TAIL_LAG_WINDOW_MS since the
       // roll" is true all evening of any answer, even one the server built before it had stored the session's last
-      // bucket. There the ANSWER itself must have landed that long after the close (`a.at`: when ensure noted it).
-      if (out) { if (_closeProofLanded(key, s, roll)) return true }
-      else if (now() - roll >= TAIL_LAG_WINDOW_MS && s.verifiedThrough * 1000 >= roll) return true
+      // bucket. There the ANSWER itself must have landed that long after the close (`a.at`: when ensure noted it): the
+      // first test of this function.
+      if (now() - roll >= TAIL_LAG_WINDOW_MS && s.verifiedThrough * 1000 >= roll) return true
     }
     // ⛔ ...BUT, WITHOUT THAT PROOF, NOT WHERE IT CANNOT MEAN THAT (live session 2026-11-24: AMD and AMAT 3-5 s after a roll,
     // RDDT two closed bars short; each painted short for 166 ms to ~1 s):
