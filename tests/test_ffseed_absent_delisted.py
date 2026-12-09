@@ -21,7 +21,7 @@ import orjson
 import pytest
 
 from api.routers import bars
-from api.services import delisted_registry, ffseed
+from api.services import delisted_registry, ffseed, ffseed_format as fmt
 from tests.test_ffseed import _ALL, _fake_read, _sixty_session_grid_day, _trading_days
 
 ASOF = date(2026, 11, 18)
@@ -89,6 +89,59 @@ def test_no_field_on_any_doubt_and_the_absent_list_is_published_without_it(monke
     assert "reasons" not in _build(ext_symbols=["EXTA"], delisted=lambda a: ["DEADCO"])["absent"]
     monkeypatch.setenv("FFSEED_ABSENT_DELISTED", "1")
     assert _build(ext_symbols=["EXTA"], delisted=lambda a: ["DEADCO"])["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+
+def test_a_symbol_the_server_answers_delisted_is_in_no_intraday_pack_and_is_named_delisted(monkeypatch):
+    """(2026-12-09) The device never draws bars where the server answers "delisted": a universe symbol the server's own
+    rule answers so (`routers/bars.delisted_intraday_among`) is in no intraday pack, whatever proof its stored rows
+    have (here the 60m is proven complete), and is named under `absent.reasons.delisted` (the device says what the
+    server says). Its daily pack is untouched. On any doubt (the read throws) the packs are built as before."""
+    days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= ASOF]
+    table = {(s, "D"): [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
+             for s in ("AAA", "BBB")}
+    for s in ("AAA", "BBB"):
+        table[(s, "60")] = [b for d in days[-160:] for b in _sixty_session_grid_day(d)]
+    asked = []
+
+    def run(served, **kw):
+        out = ffseed.build(tfs=["60", "D"], symbols=["AAA", "BBB", "GONE"], asof=ASOF, read=_fake_read(table),
+                           now=NOW, min_symbols=1, complete=_ALL, absent=lambda asof, syms: ["GONE"],
+                           ext_symbols=["EXTA"], served_delisted=served, trades_after=kw.pop("trades_after", None)
+                           or (lambda s: False),
+                           delisted=lambda active: [s for s in ("AAA", "DEADCO") if s not in active], **kw)
+        return out["manifest"], {tf: sorted(fmt.read_trailer(b)["symbols"]) for tf, b in out["packs"].items()}
+    m, packs = run(lambda syms: asked.append(list(syms)) or ["aaa"])
+    assert asked == [["AAA", "BBB", "EXTA", "GONE"]], "asked once, with the build's whole universe"
+    assert packs["60"] == ["BBB"] and packs["D"] == ["AAA", "BBB"]
+    assert m["absent"]["reasons"] == {"delisted": ["AAA", "DEADCO"]}
+    # (review of #4345) this store holds an intraday trade after the record's last day: stays packed, never named
+    m, packs = run(lambda syms: ["AAA"], trades_after=lambda s: s == "AAA")
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+    def doubt(s):
+        raise RuntimeError("store down")
+    m, packs = run(lambda syms: ["AAA"], trades_after=doubt)
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+    # CONTROL: the server answers it live -> packed, never named (the reviewed universe exclusion stands)
+    m, packs = run(lambda syms: [])
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+    def boom(syms):
+        raise RuntimeError("registry down")
+    m, packs = run(boom)
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+    monkeypatch.setenv("FFSEED_UNPACK_DELISTED", "0")
+    m, packs = run(lambda syms: ["AAA"])
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+
+def test_delisted_intraday_among_is_the_listed_rule_over_the_given_symbols(monkeypatch):
+    rec = {"ticker": "X", "provider_symbol": "X", "delisted_date": "2020-01-02", "last_date": "2020-01-02"}
+    monkeypatch.setattr(delisted_registry, "resolvable", lambda: ["CPRX", "UCTA5", "LIVE", "OTHER"])
+    monkeypatch.setattr(delisted_registry, "resolve", lambda s: None if s == "LIVE" else dict(rec, ticker=s))
+    # OTHER: delisted but not asked; UCTA5: a breadth series (another door); LIVE: no record; ZZZ: not in the registry
+    assert bars.delisted_intraday_among(["cprx", "UCTA5", "LIVE", "ZZZ"]) == ["CPRX"]
+    assert bars.delisted_intraday_among(["CPRX", "UCTA5", "LIVE", "OTHER"]) ==         [s for s in bars.delisted_intraday_symbols() if s in ("CPRX", "UCTA5", "LIVE", "OTHER")]
 
 
 # ---- the one source (routers/bars.delisted_intraday_symbols) --------------------------------------------------------
@@ -181,3 +234,79 @@ def test_a_symbol_that_traded_in_the_store_within_the_recent_window_is_never_lis
     # ...and through the build: none of the four is named, whatever the universe holds
     m = _build(ext_symbols=["EXTA"], delisted=bars.delisted_intraday_symbols)
     assert m["absent"]["reasons"] == {"delisted": ["BK", "ROKU"]}
+
+
+# ---- review-4345 probe: the pack exclusion keeps every symbol the trading-again rule serves live -------------------
+
+def test_review_4345_pack_exclusion_keeps_the_trading_again_names_packed(store, monkeypatch):
+    """REAL store, REAL `delisted_intraday_among`: AGII / MAPS / NLST / SBDS (bare dead records, daily trades in the
+    recent window) stay in the 60m pack and are never named; BK (no trade since 30 days) and ROKU (a ghost row) are
+    unpacked and named."""
+    from datetime import timedelta
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    ago = lambda n: (today - timedelta(days=n)).isoformat()                         # noqa: E731
+    row = lambda iso, v: {"t": iso, "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0, "v": v}  # noqa: E731
+    recs = {"AGII": "2018-05-07", "NLST": "2018-09-27", "MAPS": "2026-04-27", "SBDS": "2026-04-06",
+            "BK": "2026-05-21", "ROKU": ago(40)}
+    again = ["AGII", "MAPS", "NLST", "SBDS"]
+    for sym in again:
+        store.put_bars(sym, "D", [row(recs[sym], 1000), row(ago(4), 358064), row(ago(1), 143)], date_tf=True)
+    store.put_bars("BK", "D", [row("2026-05-21", 5000), row(ago(30), 7000)], date_tf=True)
+    store.put_bars("ROKU", "D", [row(ago(40), 9000), row(ago(2), 0)], date_tf=True)
+    monkeypatch.setattr(delisted_registry, "resolvable", lambda: sorted(recs))
+    monkeypatch.setattr(delisted_registry, "resolve", lambda s: (
+        {"ticker": s.upper(), "provider_symbol": s.upper(), "delisted_date": recs[s.upper()], "last_date": recs[s.upper()]}
+        if (s or "").upper() in recs else None))
+    syms = sorted(recs) + ["AAA"]
+    assert bars.delisted_intraday_among([s.lower() for s in syms]) == ["BK", "ROKU"]
+    days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= ASOF]
+    table = {}
+    for s in syms:
+        table[(s, "D")] = [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
+        table[(s, "60")] = [b for d in days[-160:] for b in _sixty_session_grid_day(d)]
+    out = ffseed.build(tfs=["60", "D"], symbols=syms, asof=ASOF, read=_fake_read(table), now=NOW, min_symbols=1,
+                       complete=_ALL, absent=lambda asof, s: [], delisted=bars.delisted_intraday_symbols)
+    packs = {tf: sorted(fmt.read_trailer(b)["symbols"]) for tf, b in out["packs"].items()}
+    assert packs["60"] == sorted(again + ["AAA"]), packs["60"]
+    assert packs["D"] == sorted(syms)
+    assert out["manifest"]["absent"]["reasons"] == {"delisted": ["BK", "ROKU"]}
+
+
+def test_a_symbol_whose_intraday_rows_trade_after_its_record_stays_packed_whatever_its_daily(store, monkeypatch):
+    """(review of #4345) The server's trading-again check reads ITS store's daily bars; the build reads the worker's,
+    which may not ingest a reused ticker's daily at all. INTRA (no daily row after its record) holds 5m rows WITH A
+    TRADE after the record's last day: the rows the pack itself carries say it trades, so it stays packed and is never
+    named. GHOST's only later intraday bar has no volume (a ghost print): unpacked and named, as the server answers.
+    OLD's intraday rows all predate its record: unpacked and named. No record (any doubt): packed."""
+    from datetime import timedelta
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    ago = lambda n: (today - timedelta(days=n)).isoformat()                         # noqa: E731
+    recs = {"INTRA": ago(60), "GHOST": ago(60), "OLD": ago(60)}
+    def at(n, v):                                    # 10:00 ET of the last weekday on or before `n` days ago
+        d = today - timedelta(days=n)
+        while d.weekday() >= 5:
+            d -= timedelta(days=1)
+        t = int(datetime(d.year, d.month, d.day, 10, tzinfo=ZoneInfo("America/New_York")).timestamp())
+        return {"t": t, "o": 10.0, "h": 10.2, "l": 9.9, "c": 10.1, "v": v}
+    for s in recs:
+        store.put_bars(s, "D", [{"t": ago(61), "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0, "v": 900}], date_tf=True)
+        store.put_bars(s, "5", [at(61, 500)])
+    store.put_bars("INTRA", "5", [at(3, 120)])
+    store.put_bars("GHOST", "15", [at(3, 0)])
+    monkeypatch.setattr(delisted_registry, "resolvable", lambda: sorted(recs))
+    monkeypatch.setattr(delisted_registry, "resolve", lambda s: (
+        {"ticker": s.upper(), "provider_symbol": s.upper(), "delisted_date": recs[s.upper()], "last_date": recs[s.upper()]}
+        if (s or "").upper() in recs else None))
+    syms = sorted(recs) + ["AAA"]
+    assert bars.delisted_intraday_among(syms) == ["GHOST", "INTRA", "OLD"]       # the server's rule: all three dead
+    assert [ffseed._stored_intraday_trade_after_record(s) for s in syms] == [False, True, False, True]
+    days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= ASOF]
+    table = {}
+    for s in syms:
+        table[(s, "D")] = [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
+        table[(s, "60")] = [b for d in days[-160:] for b in _sixty_session_grid_day(d)]
+    out = ffseed.build(tfs=["60", "D"], symbols=syms, asof=ASOF, read=_fake_read(table), now=NOW, min_symbols=1,
+                       complete=_ALL, absent=lambda asof, s: [], delisted=bars.delisted_intraday_symbols)
+    packs = {tf: sorted(fmt.read_trailer(b)["symbols"]) for tf, b in out["packs"].items()}
+    assert packs["60"] == ["AAA", "INTRA"], packs["60"]
+    assert out["manifest"]["absent"]["reasons"] == {"delisted": ["GHOST", "OLD"]}

@@ -690,6 +690,17 @@ def delisted_intraday_symbols(exclude=()) -> list:
     return [s for s in _dr.resolvable() if s not in ex and _answers_delisted_intraday(s)]
 
 
+def delisted_intraday_among(symbols) -> list:
+    """(2026-12-09) Of `symbols`, the ones every intraday ask of answers the delisted no-data (the same rule as
+    `delisted_intraday_symbols`: the registry resolves it AND `_answers_delisted_intraday`), sorted. The nightly seed
+    packs none of them at an intraday timeframe (ffseed.build): a device must never draw bars where the server answers
+    "delisted". Only the symbols the registry resolves are judged, so a universe of ~13k costs a set lookup each."""
+    from api.services import delisted_registry as _dr
+    dead = set(_dr.resolvable())
+    want = {str(s).strip().upper() for s in symbols if s} & dead
+    return sorted(s for s in want if _answers_delisted_intraday(s))
+
+
 #: (2026-12-08) The timeframes the device's no-data claim covers (ffseed.GATED_TFS), and every timeframe the store
 #: keys: a stored row at ANY of them is evidence the provider chain carries the symbol, so it is never listed.
 _NPD_CLAIM_TFS = ("5", "15", "30", "60")
