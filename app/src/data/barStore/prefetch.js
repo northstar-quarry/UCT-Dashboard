@@ -538,7 +538,8 @@ export function createPrefetch(o = {}) {
     // (judged on the entry once the read settled: the hydrate's own device read may be the one that put the copy in)
     return Promise.resolve(dev).then(() => {
       const h = S().peek(key)
-      if (!_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
+      // ...and only on a DEVICE copy's rows (reducer `deviceRows`): a saved copy still being read is the hydrate's race
+      if (!_deviceRows(h) || !_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
       if (!_behindClock(key, h, showExtended)) return DEVICE_WON
       return new Promise((resolve) => setTimer(() => resolve(DEVICE_WON), ROLL_HOLD_MAX_MS))
     })
