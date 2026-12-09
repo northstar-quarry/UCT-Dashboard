@@ -258,8 +258,11 @@ MA50_EXT, MA50_TOUCH, MA50_UNDER, MA50_FAIL = 0.08, 0.01, 0.015, 0.03   # Pullba
                                                                         # a close 3% under it ends it
 UNR_LOOK, UNR_SLACK = 15, 0.01   # UnR of the 50-day / 200-day: the undercut in the last 15 sessions, held since
 
-PRIORITY = {"shape": 95, "pivot": 92, "second": 88, "setup": 82, "event_recent": 76, "hist": 72, "peg": 62, "hve": 56,
-            "event": 46}
+PRIORITY = {"shape": 95, "pivot": 92, "second": 88, "setup": 82, "failed_bo": 80, "event_recent": 76, "hist": 72, "peg": 62,
+            "hve": 56, "event": 46}
+FB_CUT = 0.03                    # r17 S7: a failed breakout = the first close 3%+ back under the pivot ...
+FB_WINDOW = 15                   # ... within 15 sessions of the breakout (the traders' failure; FAIL_CUT 8% stays the sell rule)
+FB_RECENT = 20                   # ... marked while it is in the last 4 weeks
 CONSOL_DROP = 14                 # a past Consolidation ranks under a past PEG
 HIST_STEP = 8                    # each older historical base ranks 8 lower
 EVENT_RECENT = 40
@@ -2185,6 +2188,24 @@ def today_state(S, p: Pattern) -> None:
     p.state = "retest" if c > p.pivot else "broke down"
 
 
+def _failed_breakout(S, pats: list) -> Optional[dict]:
+    """r17 S7: the newest failed breakout in the last FB_RECENT sessions: a bull pattern that closed over its pivot and
+    then, within FB_WINDOW sessions, closed FB_CUT+ back under it (the first such close). -> {k, bk, pivot, name}."""
+    n = S.n
+    best = None
+    seen = set()
+    for p in pats:
+        if p is None or p.role != "bull" or p.bk is None or id(p) in seen:
+            continue
+        seen.add(id(p))
+        fk = next((j for j in range(p.bk + 1, min(n, p.bk + FB_WINDOW + 1)) if S.c[j] <= p.pivot * (1 - FB_CUT)), None)
+        if fk is None or fk < n - FB_RECENT:
+            continue
+        if best is None or fk > best["k"]:
+            best = {"k": fk, "bk": p.bk, "pivot": p.pivot, "name": p.name}
+    return best
+
+
 def name_guard(p: Pattern) -> None:
     """r15 H11: a name that no longer fits the geometry as drawn. The namers check their own thresholds on the bars they
     saw; a base that later grew (an extended flat base, a shelf top) can end deeper than its name allows: a "Flat base"
@@ -2436,8 +2457,10 @@ def read(S, ctx) -> dict:
     if cur is not None and cur.long:
         before = [p for p in pats if p.long and p.bk is not None and p.bk <= cur.k0 and p is not cur]
         prior = before[-1] if before else None
+    failed_bo = _failed_breakout(S, [cur, second] + pats + extra + inner)
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
-            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far}
+            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far,
+            "failed_bo": failed_bo}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -2675,6 +2698,17 @@ def _setup_mark(S, ctx, x: dict) -> dict:
                           "light_volume": bool(x.get("light"))})
 
 
+def _failed_mark(S, ctx, f: dict) -> dict:
+    """r17 S7: the dated "Failed breakout" marker (role bear) on the first close 3%+ back under the pivot."""
+    d0 = S.t(f["k"])
+    text = "Broke out over %s on %s, closed %.1f%% back under it %d sessions later." % (
+        C.px(f["pivot"]), _md(S, f["bk"], ctx), 100 * (1 - S.c[f["k"]] / f["pivot"]), f["k"] - f["bk"])
+    return K.mark(AREA, "marker", "bear", "Failed breakout", anchors=("failed", d0), priority=PRIORITY["failed_bo"],
+                  status="confirmed", hover_title=("Failed breakout %s" % _md(S, f["k"], ctx))[:K.HOVER_TITLE_MAX],
+                  hover_text=text[:K.HOVER_TEXT_MAX], d0=d0, at="high",
+                  detail={"pivot": C.rp(f["pivot"]), "breakout_d": S.t(f["bk"]), "pattern": f["name"]})
+
+
 FLAT_TAPE = 0.005                # r15 H14: a window whose whole range is under 0.5% of the price is a flat tape
 
 
@@ -2761,6 +2795,8 @@ def find(S, ctx, prev=None) -> dict:
          else marks).append(m2)
     if r["setup"] is not None:
         marks.append(_setup_mark(S, ctx, r["setup"]))
+    if r.get("failed_bo") is not None:
+        marks.append(_failed_mark(S, ctx, r["failed_bo"]))
     ev = [_event_mark(S, ctx, e) for e in r["events"]]
     marks += [m for m in ev if m["priority"] == PRIORITY["event_recent"]]
     for i, p in enumerate(r["hist"]):

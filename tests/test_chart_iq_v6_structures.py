@@ -14,6 +14,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       one "Cup w/ handle" (pivot = the handle high); a deeper pullback is no handle
   S6  candle precedence: a kicker outranks the other team words and a plain gap reading of its bar (the rest by
       score), and a pattern setup marker never takes a candle's label (both are drawn)
+  S7  a failed breakout: the first close 3%+ back under the pivot within 15 sessions of the breakout is a dated
+      "Failed breakout" marker (role bear); a 2% dip, or a 3% one 20 sessions later, is not
 """
 from __future__ import annotations
 
@@ -303,3 +305,28 @@ def test_s6_a_cycle_label_on_the_bar_still_takes_the_candles_label():
     areas["candle"] = [_m("candle", "marker", "Oops reversal", "2025-03-03", "candle:oops", 70)]
     CO.c5_labels(areas, None, [])
     assert "gap:1" in (areas["candle"][0].get("yields_to") or [])
+
+# ---- S7 failed breakout marker ---------------------------------------------------------------------------------------
+def _bo(after):
+    """An advance, a flat stretch under 100, a breakout to 103 and then `after` legs."""
+    closes = _path((98, 150), (99, 20), (103, 3), *after, start=50)
+    S, ctx = _series(_bars(closes))
+    p = _pat("Flat base", "bull", 151, 170, 100.0)
+    p.bk = next(j for j in range(170, S.n) if S.c[j] > 100.0)
+    return S, ctx, p
+
+
+def test_s7_a_close_3pct_under_the_pivot_soon_after_the_breakout_is_a_failed_breakout():
+    S, ctx, p = _bo([(96, 6), (95.5, 3)])
+    f = P._failed_breakout(S, [p])
+    assert f is not None and S.c[f["k"]] <= 97.0 and f["k"] - f["bk"] <= P.FB_WINDOW
+    m = P._failed_mark(S, ctx, f)
+    assert m["label"] == "Failed breakout" and m["role"] == "bear"
+    assert K.validate_mark(m, ctx.asof, {b["t"] for b in S.bars}) == []
+
+
+def test_s7_a_shallow_dip_or_a_late_one_is_no_failed_breakout():
+    S, _, p = _bo([(98.2, 6), (98.5, 3)])                         # 2% under: a squat, not a failure
+    assert P._failed_breakout(S, [p]) is None
+    S, _, p = _bo([(104, 17), (96, 3)])                           # back under 3%, but 20 sessions after the breakout
+    assert P._failed_breakout(S, [p]) is None

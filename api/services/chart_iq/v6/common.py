@@ -529,7 +529,8 @@ PATTERN_NAMES_V7 = ("Saucer", "Ascending base", "Base on base", "IPO base", "Con
 PATTERN_FLAGS_V7 = ("Pennant", "Bear flag")      # r17 S1: the bear flag
 SETUP_LABELS_V7 = ("Pullback 10 EMA", "Pullback 21 EMA", "PEG", "ER Gapper", "HVE",
                    "ER gap down", "Pullback 50-day",    # v7 fix round: an earnings gap DOWN is not an "ER Gapper"
-                   "Gap up", "Gap down")                # r15 H9: the window's biggest event when no other mark holds it
+                   "Gap up", "Gap down",                # r15 H9: the window's biggest event when no other mark holds it
+                   "Failed breakout")                   # r17 S7: the first close 3%+ back under a pivot after a breakout
 _PATTERN_V6_RX = LABEL_RES["pattern"]
 _PATTERN_V7_RX = re.compile(r"^(?:(?:%s) %sw|(?:%s) %s[dw]|VCP [1-9]T %sw|%s)$"
                             % (_alt(PATTERN_NAMES_V7), _N, _alt(PATTERN_FLAGS_V7), _N, _N, _alt(SETUP_LABELS_V7)))
