@@ -261,11 +261,11 @@ describe('review of #4332', () => {
     let t = T0
     const eng = createDeviceEngine({ now: () => t, io: refuseAlways(new Map(), 'D.1.pack'), fetchFn: edge, estimate: big })
     const first = await eng.ingestAll(manifest)
-    expect(first.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['5', false, 'ingested'], ['D', false, 'no-room'], ['5', true, 'ingested']])
+    expect(first.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['D', false, 'no-room'], ['5', false, 'ingested'], ['5', true, 'ingested']])
     const dFetches = edge.urls().filter((u) => u === 'b1/D').length
     t = T0 + 3_600_000
     const second = await eng.ingestAll(manifest)
-    expect(second.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['5', false, 'current'], ['D', false, 'no-room'], ['5', true, 'current']])
+    expect(second.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['D', false, 'no-room'], ['5', false, 'current'], ['5', true, 'current']])
     expect(edge.urls().filter((u) => u === 'b1/D')).toHaveLength(dFetches)
     expect(eng.info().ext['5'].build).toBe('b1')
     expect(eng.ingestState().packNoRoom).toEqual({})
