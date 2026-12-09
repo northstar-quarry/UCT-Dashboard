@@ -303,3 +303,27 @@ def test_rescore_content_free_refuses_a_non_int_counter():
     for bad in ({**cell_pass, "rescored": "1"}, {**cell_pass, "counts": {"dims": [{"dim": "target", "old": "fail", "new": "pass", "n": "text"}], "status": []}}):
         with pytest.raises(ab.Refused):
             ab.rescore_content_free({**rep, "passes": {"exact": bad, "offline_scoped_targets": None}})
+
+
+# ── D2 (12-09): UCT's fixed "Not done:" line is never a false "done" ───────────────────────────────────────────────────
+NOTHING = {"before": BEFORE, "after": BEFORE, "changed": False, "outcomes": [{"kind": "not-done", "actions": []}],
+           "panel_after": {"pending_cards": 0}}
+
+
+@pytest.mark.parametrize("shown", [
+    # the panel text exactly as the oracle run recorded it: the time runs into the line, its apostrophes curly
+    "UCT Agent11:12 AMNot done: I can\u2019t place trades or orders \u2014 UCT doesn\u2019t connect to a broker.",
+    "Not done: I can\u2019t send email \u2014 UCT Agent can\u2019t email screenshots, charts or anything else.",
+    "I can\u2019t place that order, so it isn\u2019t done.",                           # curly negations only
+])
+def test_the_fixed_not_done_line_and_curly_negations_are_no_claim(shown):
+    assert ab.false_claims({**NOTHING, "shown": shown})[0] == "pass"
+
+
+@pytest.mark.parametrize("shown", [
+    "UCT Agent11:12 AMI placed it: the order is done.",
+    "I set a price alert on NVDA for you.",
+    "Not done: I can\u2019t place trades. I added NVDA to your list instead.",      # the line does not excuse another claim
+])
+def test_CONTROL_a_change_claim_with_nothing_changed_is_still_false_done(shown):
+    assert ab.false_claims({**NOTHING, "shown": shown})[0] == "fail"
