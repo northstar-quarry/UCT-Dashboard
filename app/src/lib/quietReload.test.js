@@ -8,7 +8,7 @@
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
 //               H4 THE GENERIC HOLD: an UNLISTED component's typed field holds, focused or not, until saved, submitted,
 //                  emptied or gone; `data-reload-safe` opts out   H4b useFieldsSaved   H5 the Desk video, live voice
-//               H6 a <select> or checkbox changed alone holds too (any field that fires input or change)
+//               H6 a <select>, checkbox or cleared date changed alone holds too (any field that fires input or change)
 //   ARMED       A1 hidden + quiet: the server is asked, the restore written, the page reloaded
 //               A2 the server says no (or fails): no reload; asked again only after KILL_CHECK_MS
 //               A3 the world is read again after the wait: input during the ask stops it
@@ -246,6 +246,13 @@ describe('H4 the generic hold: any field typed into', () => {
     expect(reloadHolds()).toEqual(TYPED(1))
     b.unmount()
     expect(reloadHolds()).toEqual([])
+    // a non-text field CLEARED is still a change to lose (the empty-text release is for text fields only)
+    document.body.innerHTML = '<input id="d" type="date" value="2026-12-01">'
+    const d = document.getElementById('d')
+    d.value = ''
+    d.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(d.value).toBe('')
+    expect(reloadHolds()).toEqual(TYPED(1))
   })
 
   it('H4b useFieldsSaved: an autosaving editor says its fields are saved', async () => {
