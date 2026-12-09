@@ -126,7 +126,9 @@ def test_turn_usd_up_to_the_ceiling_is_accepted_and_set_only_as_the_arms_env():
     ab.check_turn_usd(None, 0.5)
     a = types.SimpleNamespace(model="m", arm="v2", effort="low", turn_usd=1.5)
     env = ab.arm_env(a, {"production_kinds": []})
-    assert env["UCT_AGENT_TURN_USD"] == "1.5" and env["UCT_AGENT_PLANNER"] == "v2" and env["UCT_AGENT_EFFORT"] == "low"
+    assert env["UCT_AGENT_TURN_USD"] == "1.5" and env["UCT_AGENT_EFFORT"] == "low"
+    # batch 8n: the planner selector comes from --arm through the allowlisted server flags, never from arm_env
+    assert "UCT_AGENT_PLANNER" not in env and "UCT_AGENT_PLANNER=v2" in ab.arm_server_flags(a)
     assert "UCT_AGENT_TURN_USD" not in ab.arm_env(types.SimpleNamespace(model="m", arm="v1", effort=None, turn_usd=None), {"production_kinds": []})
 
 

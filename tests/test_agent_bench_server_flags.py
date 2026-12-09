@@ -18,9 +18,16 @@ PROBE = "import os; print(os.environ.get('UCT_AGENT_PLAN_REPAIR'), os.environ.ge
 
 
 # ── the allowlist ────────────────────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("v", ["UCT_AGENT_PLAN_REPAIR=1", "UCT_AGENT_ASKED_FOR=1"])
+# batch 8n: PLAN_REPAIR / ASKED_FOR are POP-ONLY now (never settable); server_flag returns "NAME=VALUE"
+@pytest.mark.parametrize("v", ["UCT_AGENT_V2_ASK_ENABLED=1", "UCT_AGENT_TARGET_ROLES_ENABLED=1"])
 def test_an_allowlisted_flag_set_to_1_is_accepted(v):
-    assert ab.server_flag(v) == v.split("=")[0]
+    assert ab.server_flag(v) == v
+
+
+@pytest.mark.parametrize("v", ["UCT_AGENT_PLAN_REPAIR=1", "UCT_AGENT_ASKED_FOR=1"])
+def test_a_pop_only_flag_is_refused(v):
+    with pytest.raises(argparse.ArgumentTypeError):
+        ab.server_flag(v)
 
 
 @pytest.mark.parametrize("v", ["UCT_AGENT_NL1=1", "UCT_AGENT_PLANNER=1", "ANTHROPIC_API_KEY=1", "UCT_AGENT_PLAN_REPAIR=0",
@@ -59,39 +66,37 @@ def _parent_env_with_both_inherited():
 def test_an_inherited_flag_is_not_seen_by_the_child_when_not_given():
     env = _parent_env_with_both_inherited()
     got = ab.apply_server_flags(env, [])
-    assert got == {"UCT_AGENT_PLAN_REPAIR": "off", "UCT_AGENT_ASKED_FOR": "off", "UCT_AGENT_CARRYOVER": "off", "UCT_AGENT_CHOOSE_LINES": "off",
-                   "UCT_AGENT_V2_ASK_ENABLED": "off", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "off",
-                   "UCT_AGENT_TARGET_ROLES_ENABLED": "off"}
+    assert got == {k: ("unset" if k in ab.SERVER_SELECTORS else "off") for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY}   # batch 8n
     assert _child_sees(env) == ["None", "None"]
 
 
 def test_a_given_flag_is_seen_by_the_child_and_the_other_stays_off():
     env = _parent_env_with_both_inherited()
-    got = ab.apply_server_flags(env, ["UCT_AGENT_PLAN_REPAIR"])
-    assert got == {"UCT_AGENT_PLAN_REPAIR": "1", "UCT_AGENT_ASKED_FOR": "off", "UCT_AGENT_CARRYOVER": "off", "UCT_AGENT_CHOOSE_LINES": "off",
-                   "UCT_AGENT_V2_ASK_ENABLED": "off", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "off",
-                   "UCT_AGENT_TARGET_ROLES_ENABLED": "off"}
-    assert _child_sees(env) == ["1", "None"]
+    env["UCT_AGENT_V2_ASK_ENABLED"] = "0"          # batch 8n: an allowlisted flag given; the two pop-only ones inherited
+    got = ab.apply_server_flags(env, ["UCT_AGENT_V2_ASK_ENABLED=1"])
+    assert got == {**{k: ("unset" if k in ab.SERVER_SELECTORS else "off") for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY}, "UCT_AGENT_V2_ASK_ENABLED": "1"}
+    assert _child_sees(env) == ["None", "None"] and env["UCT_AGENT_V2_ASK_ENABLED"] == "1"
 
 
 class _Probe(Exception):
     pass
 
 
-@pytest.mark.parametrize("given, want", [([], (None, None)), (["UCT_AGENT_ASKED_FOR"], (None, "1"))])
+# batch 8n: the first probe is a pop-only flag (inherited, always popped), the second an allowlisted one (set only when given)
+@pytest.mark.parametrize("given, want", [([], (None, None)), (["UCT_AGENT_V2_ASK_ENABLED=1"], (None, "1"))])
 def test_cmd_run_pops_inherited_flags_before_the_arm_and_sets_only_the_given(tmp_path, monkeypatch, given, want):
     fake = dict(os.environ)
     fake["UCT_AGENT_PLAN_REPAIR"] = "1"          # inherited from the owner's terminal
-    fake["UCT_AGENT_ASKED_FOR"] = "1"
+    fake["UCT_AGENT_V2_ASK_ENABLED"] = "1"
     monkeypatch.setattr(os, "environ", fake)
     seen = {}
 
     def arm_env(a, catalog):
-        seen["at_arm"] = (os.environ.get("UCT_AGENT_PLAN_REPAIR"), os.environ.get("UCT_AGENT_ASKED_FOR"))
+        seen["at_arm"] = (os.environ.get("UCT_AGENT_PLAN_REPAIR"), os.environ.get("UCT_AGENT_V2_ASK_ENABLED"))
         return {"UCT_AGENT_MODEL": "m"}
 
     def stop(keep):                              # runs after the arm is set and before any api.* import
-        seen["after"] = (os.environ.get("UCT_AGENT_PLAN_REPAIR"), os.environ.get("UCT_AGENT_ASKED_FOR"))
+        seen["after"] = (os.environ.get("UCT_AGENT_PLAN_REPAIR"), os.environ.get("UCT_AGENT_V2_ASK_ENABLED"))
         raise _Probe()
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})

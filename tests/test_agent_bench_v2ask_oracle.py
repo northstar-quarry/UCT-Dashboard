@@ -101,7 +101,7 @@ def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arm
     import pathlib
     assert "UCT_AGENT_TARGET_ROLES_ENABLED" in ab.SERVER_FLAG_ALLOW
     src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
-    assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1')) {" in src
+    assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1' || env.BENCH_FLAGS_SET === '1')) {" in src   # batch 8n
     assert "if (s.target_roles === true) srvCfg = { ...srvCfg, target_roles: true }" in src
 
 

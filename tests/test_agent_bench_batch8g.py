@@ -19,14 +19,14 @@ NEW = ("UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
 PROBE = "import os; print(os.environ.get('UCT_AGENT_CARRYOVER'), os.environ.get('UCT_AGENT_CHOOSE_LINES'))"
 
 
-def test_the_allowlist_is_exactly_8e_plus_the_two():
-    assert ab.SERVER_FLAG_ALLOW[:4] == ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", *NEW)   # (v2-ask follow-on appends one more)
+def test_the_two_are_pop_only_since_8n():
+    # batch 8n (EVAL9): not in the B/C sets, so never settable; still popped always and recorded
+    assert set(NEW) <= set(ab.SERVER_FLAG_POP_ONLY) and not set(NEW) & set(ab.SERVER_FLAG_ALLOW)
 
 
 @pytest.mark.parametrize("name", NEW)
-def test_each_new_flag_is_accepted_only_as_name_1(name):
-    assert ab.server_flag(f"{name}=1") == name
-    for bad in (f"{name}=0", f"{name}=true", f"{name}=on", name, f"{name.lower()}=1", f"{name}=1 "):
+def test_each_new_flag_is_refused_as_a_server_flag(name):
+    for bad in (f"{name}=1", f"{name}=0", f"{name}=true", f"{name}=on", name, f"{name.lower()}=1", f"{name}=1 "):
         with pytest.raises(argparse.ArgumentTypeError):
             ab.server_flag(bad)
 
@@ -41,8 +41,8 @@ def test_the_real_parser_accepts_each_new_flag_and_refuses_its_bad_value(name):
 
 def _env_inheriting_both():
     env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "PATH", "TEMP", "TMP")}
-    for k in ab.SERVER_FLAG_ALLOW:
-        env[k] = "1"                              # every allowlisted flag inherited from the owner's terminal
+    for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY:
+        env[k] = "1"                              # every allowlisted and pop-only flag inherited from the owner's terminal
     return env
 
 
@@ -53,17 +53,17 @@ def _child_sees(env):
 def test_inherited_new_flags_are_popped_and_unseen_by_the_child_when_not_given():
     env = _env_inheriting_both()
     got = ab.apply_server_flags(env, [])
-    assert got == {k: "off" for k in ab.SERVER_FLAG_ALLOW}
+    assert got == {k: ("unset" if k in ab.SERVER_SELECTORS else "off") for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY}
     assert _child_sees(env) == ["None", "None"]
 
 
-@pytest.mark.parametrize("given, want", [(["UCT_AGENT_CARRYOVER"], ["1", "None"]), (["UCT_AGENT_CHOOSE_LINES"], ["None", "1"]),
-                                         (list(NEW), ["1", "1"])])
-def test_a_given_new_flag_is_seen_by_the_child_and_every_other_stays_off(given, want):
+@pytest.mark.parametrize("given", [["UCT_AGENT_CARRYOVER"], ["UCT_AGENT_CHOOSE_LINES"], list(NEW)])
+def test_a_given_new_flag_is_refused_and_the_child_never_sees_either(given):
     env = _env_inheriting_both()
-    got = ab.apply_server_flags(env, given)
-    assert got == {k: ("1" if k in given else "off") for k in ab.SERVER_FLAG_ALLOW}
-    assert _child_sees(env) == want
+    with pytest.raises(ab.Refused):
+        ab.apply_server_flags(env, given)
+    ab.apply_server_flags(env, [])
+    assert _child_sees(env) == ["None", "None"]
     assert env.get("UCT_AGENT_PLAN_REPAIR") is None and env.get("UCT_AGENT_ASKED_FOR") is None
 
 

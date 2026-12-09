@@ -3216,7 +3216,7 @@ def cmd_run(a) -> int:
               "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS"):
         os.environ.pop(k, None)
     _arm = arm_env(a, catalog)
-    if set(_arm) & set(SERVER_FLAG_ALLOW):
+    if set(_arm) & set(SERVER_FLAG_ALLOW + SERVER_FLAG_POP_ONLY):          # batch 8n: pop-only flags too
         raise Refused("arm_env may not set an allowlisted server flag (only --server-flag does)")
     os.environ.update(_arm)
     # the bench's own tools (ledger, stub) come from THIS checkout, imported before the product root goes first on the path
