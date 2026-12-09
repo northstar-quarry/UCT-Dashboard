@@ -1006,7 +1006,7 @@ def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_W
 
     rows = {m: {} for m in minutes}
     unproven = []
-    with ThreadPoolExecutor(max(1, int(workers))) as ex:
+    with ThreadPoolExecutor(max(1, int(workers)), initializer=_cpu_pin.to_background) as ex:
         for sym, bars, why in ex.map(one, reads):
             if bars is None:
                 if why:
