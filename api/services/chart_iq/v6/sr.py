@@ -129,7 +129,8 @@ GAPDAY_ATR_HV, GAPDAY_VOL_HV = 0.5, 3.0   # a smaller gap counts on heavy volume
 GAPDAY_DIST = 0.15          # a holding gap-day edge is an anchor within this of the close
 HVE_DIST = 0.20             # fix round 12/07: the HVE close drawn is the heaviest bar (>= HVE_MULT) whose close sits
 HVE_WIN = 252               # within this of price, in the last year ('latest' instead of 'heaviest' measured train -9;
-HVE_PICK = "heaviest"       # a 30% reach drew KTOS's 51.71 and lost a hit)
+HVE_PICK = "nearest"        # a 30% reach drew KTOS's 51.71 and lost a hit). r13 fix 10: the qualifying close NEAREST
+                            # price (the 'HVE close' a trader labels is the one price is working around)
 
 STEP_DIST = 0.15
 
@@ -515,7 +516,8 @@ def hve(S: C.Series, k: int, start: int = 0) -> Optional[int]:
     for i in range(max(j0, k - HVE_WIN), k):
         if abs(S.c[i] - c) > HVE_DIST * c:
             continue
-        if best is None or HVE_PICK == "latest" or S.v[i] > S.v[best]:
+        if (best is None or HVE_PICK == "latest" or (HVE_PICK == "heaviest" and S.v[i] > S.v[best])
+                or (HVE_PICK == "nearest" and abs(S.c[i] - c) < abs(S.c[best] - c))):
             if (C.vol_mult(S, i) or 0.0) >= HVE_MULT:
                 best = i
     return best
@@ -1465,13 +1467,52 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
             for i, m in enumerate(res):
                 m["priority"] = PRIORITIES[min(i, len(PRIORITIES) - 1)]
             uniq = [m for m in uniq if m["role"] == "support"] + res
+    uniq, spaced = space_levels(uniq, S.atr[k] or 1e-9, close)
     out["marks"] = uniq
     if SENS_EXTRAS:
         try:
-            out["extra"] = sens_extras(S, prev, k, uniq)
+            out["extra"] = [dict(m, sens=4, priority=SENS_PRIORITY[4] + 1) for m in spaced] +                 sens_extras(S, prev, k, uniq + spaced)
         except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
-            out["extra"] = []
+            out["extra"] = [dict(m, sens=4, priority=SENS_PRIORITY[4] + 1) for m in spaced]
     return out
+
+
+SPACE_ATR = 1.5             # r13 fix 10: at the default level one level a side per this many ATR (0.82 pairs a chart
+                            # sat within 1.5 ATR); the other moves to level 4. A structural level or the trigger wins
+                            # the slot over a plain one, else the nearer level.
+
+
+def _near(m: dict) -> Optional[float]:
+    if m.get("type") == "band" and m.get("lo") is not None:
+        return float(m["hi"] if m.get("role") == "support" else m["lo"])
+    return None if m.get("price") is None else float(m["price"])
+
+
+def space_levels(marks: list, a: float, close: float) -> tuple:
+    """(kept, moved): per side, nearest first, a level within SPACE_ATR x ATR of a kept one on its side moves to
+    `moved` unless it is structural (detail.structural / detail.trigger) and the kept one is not (then they swap)."""
+    if not SPACE_ATR:
+        return marks, []
+    key = lambda m: bool((m.get("detail") or {}).get("structural") or (m.get("detail") or {}).get("trigger"))  # noqa: E731
+    kept, moved = [], []
+    for side in ("support", "resistance"):
+        mine = sorted((m for m in marks if m.get("role") == side and _near(m) is not None),
+                      key=lambda m: abs(_near(m) - close))
+        side_kept = []
+        for m in mine:
+            clash = next((y for y in side_kept if abs(_near(y) - _near(m)) <= SPACE_ATR * a), None)
+            if clash is None:
+                side_kept.append(m)
+            elif key(m) and not key(clash):
+                side_kept[side_kept.index(clash)] = m
+                moved.append(clash)
+            else:
+                moved.append(m)
+        kept += side_kept
+    kept += [m for m in marks if m.get("role") not in ("support", "resistance") or _near(m) is None]
+    order = {id(m): i for i, m in enumerate(marks)}
+    kept.sort(key=lambda m: order[id(m)])
+    return kept, moved
 
 
 # v6.13 sensitivity (owner 12/08): the levels a member sees at levels 4-5 of the S/R control. The same candidates and the
