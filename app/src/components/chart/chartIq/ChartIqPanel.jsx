@@ -146,6 +146,9 @@ export const KEY = [
   'Green triangle under a bar: a bullish candle. Red over a bar: a bearish one. White outline: the latest candle.',
   'Grey lines: the 10 and 20 EMAs. Arrows: the turns in the cycle.',
   'Grey band: an unfilled gap. It shrinks as price fills it.',
+  // r17 STRUCTURES (v6.16): the new words
+  'Bear flag: a weak bounce after a sharp drop (red, its lower line is the breakdown level). Failed breakout: the first close 3%+ back under a pivot within 3 weeks of the breakout.',
+  '3 weeks tight: three weekly closes within 1.5% after an advance. PEG / ER Gapper may be inferred from the quarterly rhythm of earlier reactions (said in its card).',
 ]
 
 /** The words on the level control: Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */

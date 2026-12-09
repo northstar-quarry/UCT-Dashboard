@@ -1362,7 +1362,7 @@ def _since_key(since, tf: str):
 def _augment_with_contract(response, ticker: str, tf: str, session: str | None, *,
                            store_backed: bool, tail_status: bool, to: bool = False,
                            meta: dict | None = None, since_key: int | None = None,
-                           own_history_rev: bool = False):
+                           own_history_rev: bool = False, asked: int | None = None):
     """THE BAR CONTRACT (docs/architecture/bar-contract.md) onto EVERY 200 bars answer
     — every tf, every serve branch, full / `since=` / `to=` alike — in ONE parse that
     also carries `tail_status` where it always applied (`tail_status=True`: live equity
@@ -1372,7 +1372,9 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
 
     `own_history_rev`: the answer states its own `history_rev` (a cash index: the time its
     hole repair last changed held history, `index_bars.repair_rth_holes`) and the contract,
-    which reads only bars.db, has none for it: the answer's own value stands."""
+    which reads only bars.db, has none for it: the answer's own value stands.
+
+    `asked`: the `bars=` of a FULL (no `since=`, no `to=`) read, for `series_from` (_stamp_series_from)."""
     try:
         payload = _payload_of(response)
     except Exception:
@@ -1408,6 +1410,8 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
                 headers = _apply_tail_status(payload, ticker, tf, session) or {}
         except Exception:
             headers = {}
+    if tail_status and asked:
+        _stamp_series_from(payload, ticker, tf, session, asked)
     payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
     out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
     for h in ("retry-after", "x-bars-shed"):
@@ -1416,6 +1420,39 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
     for k, v in headers.items():
         out.headers[k] = v
     return out
+
+
+def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int) -> None:
+    """⭐ (2026-12-09, review of #4378) `series_from`: THE OLDEST ROW THE SERVER HOLDS OR WOULD FETCH FOR THIS SERIES, STATED
+    EXPLICITLY on a FULL intraday answer, so the client never infers the whole series from a row count. A count lies both
+    ways: an ETH 60m answer is read from a capped 15m slice (`_eth_src_count`, `_ETH_SRC_MAX`) and so is always short of
+    its ask, and the store serves the rows it holds, unflagged, while a deeper fetch is due (bars_fetch `is_partial`).
+    Stamped only where a full fetch at least this deep is recorded for the STORED series (bars_fetch `_history_complete`,
+    the cache gate's own marker; the persisted one trusts itself only while the store still starts at its first row): the
+    store's first row (bars_sqlite `get_first_ts`) is then every row an ask this deep can bring. The client holds the
+    whole series while its rows reach back to it (an answer cut by any cap starts later, so it proves nothing). Absent =
+    no claim, as before (backfilling, a delta, a replay window, a daily answer). Never raises."""
+    try:
+        rows = payload.get("bars")
+        if tf not in _INTRADAY_TFS or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        from api.services.bar_contract import source_series
+        src = source_series(tf, session)
+        src_ask = _eth_src_count(int(asked)) if src != tf else int(asked)
+        tk = str(ticker).upper()
+        if not _bars_fetch._history_complete(tk, src, src_ask):
+            return
+        from api.services import bars_sqlite as _bs
+        from api.services import histfull_marker as _hfm
+        first = _bs.get_first_ts(tk, src)
+        # ⛔ (2026-12-09, third review) ...AND ONLY WHILE THE STORE STILL STARTS AT THE FIRST ROW THAT FETCH RECORDED, whether
+        # the marker came from this process' memory or bars.db: an admin wipe clears the memory markers of its own process
+        # only, so another one's (up to 6 h) vouched for a store refilled shallow, and its new first row read as the whole
+        # series. Any mismatch, or nothing recorded: no stamp.
+        if first is not None and _hfm.recorded_first(tk, src) == int(first):
+            payload["series_from"] = int(first)
+    except Exception:
+        return
 
 
 def _augment_with_bar_close_state(response, tf: str):
@@ -2045,7 +2082,8 @@ def _serve_bars_impl(
                     response, ticker, tf, session,
                     store_backed=_live_equity and get_serve_layer() != "yf-only",
                     tail_status=(_live_equity and not to), to=bool(to), meta=_meta_pre,
-                    since_key=_since_key(since, tf), own_history_rev=is_index(ticker)))
+                    since_key=_since_key(since, tf), own_history_rev=is_index(ticker),
+                    asked=(int(bars) if not since and not to else None)))
             except Exception:
                 pass
 

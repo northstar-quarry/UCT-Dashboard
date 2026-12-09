@@ -25,7 +25,8 @@ BUILD-PLAN section 3 owns the rules; this file implements C1-C5, C8 and C12 (con
   C4  RETIRED in v7 (owner 12/07: "gaps should fully look like Deepvue"): every unfilled gap is drawn, behind the
       candles; an S/R band covering 60%+ of a gap only gets one hover sentence naming the gap.
   C5  label pile-ups: one label per bar in the order pattern name > setup/catalyst > gap > trend > cycle > candle; a candle and
-      a cycle mark on one side within 3 bars are one turn (the cycle label wins); a Base n' break on a pattern-breakout
+      a cycle mark on one side within 3 bars are one turn (the cycle label wins; r17 S6: a pattern setup marker never
+      takes a candle's label, both are drawn); a Base n' break on a pattern-breakout
       or gap bar loses its label. Encoded as `yields_to` (text-only for trend, cycle and candle), so a switch that turns
       the winner off gives the text back. The client repeats the bar rule over what it actually draws.
   C9  (v7 integrator, judge 12/07) no setup out of reach: a CURRENT unnamed range (`Base Nw` / `Consolidation Nw`)
@@ -547,6 +548,8 @@ def c5_labels(areas: dict, S, log: list) -> None:
         xs.sort(key=lambda x: (x[0], x[1]))
         win = xs[0][2]
         for _, _, m in xs[1:]:
+            if m["area"] == "candle" and win["area"] == "pattern" and win.get("type") == "marker":
+                continue                    # r17 S6: a setup marker never takes a candle's label: both are drawn
             if m["area"] in TEXT_YIELDERS and _add_yield(m, win["id"]):
                 log.append("C5 %s %s yields its label to %s" % (m["area"], m["label"], win["label"]))
 
@@ -1163,6 +1166,9 @@ def _pattern_words(shape: dict, pivot: Optional[dict]) -> str:
     return mid
 
 
+PIN_DROP_KINDS = ("slingshot", "3wt")     # r17: the round's setup words are setups too (a pinned tape reads tight)
+
+
 def c16_pinned(areas: dict, S, log: list) -> None:
     """r15 H5: on a pinned tape (common.pinned: a month of sub-0.6% days in a narrow range, a pending deal) the current
     pattern, its pivot and every setup marker are dropped: there is no setup to act on. History and levels stay."""
@@ -1171,7 +1177,7 @@ def c16_pinned(areas: dict, S, log: list) -> None:
     keep = []
     for m in areas.get("pattern") or []:
         d = m.get("detail") or {}
-        if m["type"] == "pivot" or (m["type"] in SHAPES and d.get("current", True)) or                 (m["type"] == "marker" and d.get("trigger") is not None):
+        if m["type"] == "pivot" or (m["type"] in SHAPES and d.get("current", True)) or                 (m["type"] == "marker" and d.get("trigger") is not None) or d.get("kind") in PIN_DROP_KINDS:
             log.append(("C16", "pinned: drop %s" % m["id"]))
             continue
         keep.append(m)

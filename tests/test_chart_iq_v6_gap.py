@@ -336,13 +336,14 @@ def test_inferred_earnings_from_a_quarterly_volume_rhythm():
     assert ks[-1] in got
     _, _, res = run(bars)
     m = at(res, bars[ks[-1]]["t"])
-    # judge 12/07: an inferred report date is never printed (NVDA 11/23 and an S&P-inclusion gap were named PEG);
-    # it is a hedged hover line only, and the card's event list (the one authority) leaves it out
-    assert m["detail"]["er_source"] == "inferred" and m["detail"]["er_guess"] == "PEG"
-    assert m["detail"]["tag_text"] is None and m["detail"]["event"] is None and m["detail"]["show_label"] is False
-    assert m["label"] == C.gap_label("Gap", m["d0"])
-    assert "date not confirmed" in m["hover"]["text"] and "PEG" not in m["hover"]["title"]
-    assert not (res["card"] or {}).get("gap_events")
+    # judge 12/07: an inferred report date was never printed (NVDA 11/23 and an S&P-inclusion gap were named PEG).
+    # r17 S8 (owner plan): it IS printed when the quarterly rhythm is proved by 2+ earlier reactions ~63 sessions apart
+    # in a chain before it (this fixture's quarterly spikes), and the hover says the date is inferred
+    assert m["detail"]["er_source"] == "inferred"
+    assert G.quarterly_rhythm(G.spike_sessions(S), ks[-1])
+    assert m["detail"]["event"] == "PEG" and m["detail"]["show_label"] is True
+    assert "inferred" in m["hover"]["text"] and C.check(m["hover"]["text"]) == []
+    assert (res["card"] or {}).get("gap_events")
 
 
 def test_a_lone_big_gap_without_rhythm_is_not_earnings():

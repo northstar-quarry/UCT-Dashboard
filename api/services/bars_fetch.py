@@ -1467,7 +1467,7 @@ def _local_tail_repair(ticker_up: str, tf: str, last_ts: int):
                                       _bm.get("sealed_checked_at") or _time.time())
         new_last = max(int(b["t"]) for b in d["rows"])
         current = (not _needs_fresh(new_last, tf)
-                   and intraday_tail_status(ticker_up, tf, new_last)["tail_status"] != "unverified")
+                   and intraday_tail_status(ticker_up, tf, new_last)["tail_status"] in TAIL_STATUSES_PROVEN)
         return new_last, current, d["rows"]
     except Exception as _e:               # noqa: BLE001 — fall back to the provider path
         import logging as _log_ld
@@ -2076,6 +2076,17 @@ def normalize_session(session) -> str | None:
 
 _VT_UNSET = object()
 
+#: ⭐ THE TAIL JUDGEMENTS (2026-12-09), the ONE definition: every `tail_status` an intraday answer carries
+#: (`intraday_tail_status`, then the router's downgrade, routers/bars.py `_apply_tail_status`), and the ones that say the
+#: served tail is PROVEN through the frontier it was judged against:
+#:   current    AT the frontier, or ONE bucket short with `verified_through` reaching that bucket's end (any other
+#:              one-short tail, and a pending one, the router answers `unverified`);
+#:   verified   further behind, the provider asked after the frontier closed and had nothing newer.
+#: The client reads THESE lines (app marketSession `tailStatusProven`; its rail, marketSession.tailStatus.test.js).
+TAIL_STATUS_UNPROVEN = "unverified"
+TAIL_STATUSES_PROVEN = ("current", "verified")
+TAIL_STATUSES = TAIL_STATUSES_PROVEN + (TAIL_STATUS_UNPROVEN,)
+
 
 def intraday_tail_status(ticker: str, tf: str, tail_ts, now: float | None = None,
                          session: str | None = None, verified_through=_VT_UNSET) -> dict:
@@ -2092,7 +2103,7 @@ def intraday_tail_status(ticker: str, tf: str, tail_ts, now: float | None = None
     # `verified_through` given = judge THAT proof (the bar contract passes the one it
     # attached to the payload, read before the payload's rows — never a newer one).
     vt = tail_verified_through(ticker, tf) if verified_through is _VT_UNSET else verified_through
-    out = {"tail_status": "unverified", "verified_through": vt}
+    out = {"tail_status": TAIL_STATUS_UNPROVEN, "verified_through": vt}
     try:
         tail = int(tail_ts) if tail_ts is not None else None
     except (TypeError, ValueError):
@@ -2269,7 +2280,7 @@ def _needs_fresh(last_ts: int | None, tf: str, ticker: str | None = None) -> boo
                 # while the stream's proof makes the tail current/verified; otherwise
                 # fall through so the normal rules (incl. the extended re-ask, which
                 # marks verified) can repair it — e.g. a new epoch with no minute yet.
-                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] != "unverified":
+                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] in TAIL_STATUSES_PROVEN:
                     return False
                 if _live_proof_in_boundary_grace(ticker, tf):
                     return False
@@ -6656,7 +6667,7 @@ def _start_bounded_delta(ticker_up: str, tf: str, last_ts: int, date_tf: bool):
             _lt_now = None
         if _lt_now and int(_lt_now) > int(last_ts):
             if (not _needs_fresh(int(_lt_now), tf)
-                    and intraday_tail_status(ticker_up, tf, _lt_now)["tail_status"] != "unverified"):
+                    and intraday_tail_status(ticker_up, tf, _lt_now)["tail_status"] in TAIL_STATUSES_PROVEN):
                 _mark_serve("derived-local")
                 _kick_tail_gapfill(ticker_up, tf)   # interior holes: provider, background
                 done_now = _threading.Event()

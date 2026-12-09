@@ -72,7 +72,7 @@ export function houseDocument(def) {
 }
 import { withObjectTransparency } from './ast/objectProgram'
 import { MAIN_PRICE_SCALE_ID } from './placement'
-import { presentedPlot } from './presentation'
+import { presentedPlot, plotHiddenByMember } from './presentation'
 import { LINE_WIDTH_HARD_MAX } from './defSchema'
 import { inputsAsServed, hasServerGate } from './legacyInputs'
 import { isThemeColour, resolveThemeColour } from './objectTheme'
@@ -1292,6 +1292,8 @@ export function planBindings(instances, registry, prevBindings, opts) {
       // Read exactly as the guides are, one line above; a plot with no condition
       // is planned as it always was.
       if (!plotActiveFor(rawPlot, def, inst.inputs, declared)) continue
+      // ⭐ visual step 11 — an output the member switched off in the settings panel
+      if (plotHiddenByMember(inst, rawPlot)) continue
       // ⭐ INPUTS FIRST, THEN PRESENTATION. `resolvePlotForInstance` answers "what
       // did the member set for colour and width"; `presentedPlot` answers "what
       // SHAPE did they ask this output to be". The second reads the first's
