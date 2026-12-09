@@ -746,8 +746,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes), or null (unknown). A malformed
      *  measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
     setDisk(d) {
-      const free = Number(d?.free), total = Number(d?.total)
-      disk = Number.isFinite(free) && free >= 0 ? { free, total: Number.isFinite(total) && total > 0 ? total : null, at: now() } : null
+      // ⛔ a NUMBER or nothing (review of #4332): Number(null) / Number('') / Number(false) is 0, a "full disk" that would
+      // evict every ext pack
+      const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+      const free = num(d?.free), total = num(d?.total)
+      disk = free !== null && free >= 0 ? { free, total: total !== null && total > 0 ? total : null, at: now() } : null
       spent = 0
     },
     /** Diagnostics (workerCore `info`.space): what is held, the free-space verdict and the records that keep a pack away. */
@@ -945,19 +948,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _saveState() {
     try { await _writeJson(INGEST_STATE_FILE, state) } catch { /* memory still holds it: one try per page load */ }
   }
+  /** The "no room" answers a refusal of THIS attempt produced (_noRoom), never one a stored record answers (_ingestAny). */
+  const _fresh = new WeakSet()
   /** M5: the browser has no room (`why` 'headroom' | 'write'): recorded for NO_ROOM_RETRY_MS. The status to answer. */
   async function _noRoom(tf, why, extra = {}) {
     const at = now()
     // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
-    if (_ownRoom(tf)) {
-      const rec = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
-      state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
-      await _saveState()
-      return { tf, status: 'no-room', why, until: rec.until, ...extra }
-    }
-    state.noRoom = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
+    const own = _ownRoom(tf)
+    const until = at + NO_ROOM_RETRY_MS
+    if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: { at, until, tf, why, ...extra } }
+    else state.noRoom = { at, until, tf, why, ...extra }
     await _saveState()
-    return { tf, status: 'no-room', why, until: state.noRoom.until, ...extra }
+    const out = { tf, status: 'no-room', why, until, ...extra }
+    _fresh.add(out)
+    return out
   }
   /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictExt). */
   function _clearNoRoom(tf) {
@@ -1041,11 +1045,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
 
   /** ⭐ MAIN WINS ON A REFUSED WRITE TOO (M5, 2026-12-08): a main pack whose write the disk refused takes the ext packs'
-   *  room (_evictExt) and tries ONCE more; only the second refusal stands as "no room". */
+   *  room (_evictExt) and tries ONCE more; only the second refusal stands as "no room". ⛔ ONLY A REFUSAL OF THIS
+   *  ATTEMPT (`_fresh`, review of #4332): a "no room" a stored record answers (ingestBlocked) is never retried, or every
+   *  ingest on a full disk would evict the ext packs, clear the record and download again. */
   async function _ingestAny(entry, opts = {}) {
     const r = await _ingestOnce(entry, opts)
     const tf = String(entry?.tf)
-    if (r?.status !== 'no-room' || r.why !== 'write' || isExtSlot(tf) || !(await _evictExt(tf))) return r
+    if (!_fresh.has(r) || r.why !== 'write' || isExtSlot(tf) || !(await _evictExt(tf))) return r
     _clearNoRoom(tf)
     await _saveState()
     return _ingestOnce(entry, opts)
@@ -1075,14 +1081,23 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (room.why === 'disk-floor') return { tf, status: 'no-room', why: 'disk-floor', need: room.need, free: room.free, floor: room.floor }
       return _noRoom(tf, 'headroom', { need: room.need, free: room.free })
     }
-    spent += want   // M5b: the disk this download may take (given back below once the old generation goes)
-    const gaveBack = (r) => { if (r?.status === 'ingested' && cur) spent -= Number(cur.bytes) || 0; return r }
+    // M5b: the disk this download may take; all of it goes back when nothing lands (a refusal, a failure, a throw), and
+    // a new generation gives back the old one's bytes (it is deleted)
+    spent += want
+    let r
+    try { r = await _writeAny(tf, entry, cur, opts) } catch (e) { spent -= want; throw e }
+    if (r?.status === 'ingested') { if (cur) spent -= Number(cur.bytes) || 0 } else spent -= want
+    return r
+  }
+
+  /** The write half of _ingestOnce, room granted: the delta first where it applies, else (or on any doubt) the full pack. */
+  async function _writeAny(tf, entry, cur, opts) {
     let why = null
     if (entry.delta != null) {
       why = _deltaRefusal(entry, cur)
       if (!why) {
         try {
-          const r = gaveBack(await _ingestDelta(tf, entry, cur, opts))
+          const r = await _ingestDelta(tf, entry, cur, opts)
           await _clearBad(tf)
           return r
         } catch (e) {
@@ -1093,7 +1108,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
     }
     let r
-    try { r = gaveBack(await _ingest(entry, opts)) } catch (e) {
+    try { r = await _ingest(entry, opts) } catch (e) {
       // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop
       if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
       throw e

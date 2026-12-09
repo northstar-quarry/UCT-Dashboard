@@ -233,3 +233,74 @@ describe('a pack download yields the connection to the charts', () => {
     for (const [, init] of edge.mock.calls) expect(init).toMatchObject({ priority: 'low', cache: 'no-store' })
   })
 })
+
+describe('review of #4332', () => {
+  const dailyRows = (n, seed) => {
+    const out = []
+    for (let t = Date.UTC(2025, 0, 6) / 1000; out.length < n; t += 86400) { const wd = new Date(t * 1000).getUTCDay(); if (wd !== 0 && wd !== 6) out.push(t) }
+    return synthBars(n, { seed }).map((r, i) => ({ ...r, t: out[i] }))
+  }
+  /** memoryIO whose every open of `name` refuses its second write as a full disk does. */
+  function refuseAlways(disk, name) {
+    const io = memoryIO(disk)
+    const open = io.open.bind(io)
+    io.open = async (n, o) => {
+      const h = await open(n, o)
+      if (n !== name) return h
+      let k = 0
+      return { ...h, write(u8, at) { if (++k <= 1) return h.write(u8, at); throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') } }
+    }
+    return io
+  }
+
+  it('1. a STORED "no room" is never retried: D refused once, x5 lands; the next ingest neither refetches D nor drops x5', async () => {
+    const B = buildOf('b1', 1)
+    const D = seedPackOf({ AAA: dailyRows(300, 3) }, { tf: 'D', build: 'b1' })
+    const edge = edgeOf(B.files, { 'b1/D': D })
+    const manifest = { ...B.manifest, tfs: { ...B.manifest.tfs, D: { url: 'b1/D', bytes: D.length, sha256: sha(D) } } }
+    let t = T0
+    const eng = createDeviceEngine({ now: () => t, io: refuseAlways(new Map(), 'D.1.pack'), fetchFn: edge, estimate: big })
+    const first = await eng.ingestAll(manifest)
+    expect(first.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['D', false, 'no-room'], ['5', false, 'ingested'], ['5', true, 'ingested']])
+    const dFetches = edge.urls().filter((u) => u === 'b1/D').length
+    t = T0 + 3_600_000
+    const second = await eng.ingestAll(manifest)
+    expect(second.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['D', false, 'no-room'], ['5', false, 'current'], ['5', true, 'current']])
+    expect(edge.urls().filter((u) => u === 'b1/D')).toHaveLength(dFetches)
+    expect(eng.info().ext['5'].build).toBe('b1')
+    expect(eng.ingestState().packNoRoom).toEqual({})
+    expect(eng.ingestBlocked('D')).toMatchObject({ status: 'no-room', why: 'write' })
+  })
+
+  it.each([['null', null], ['empty string', ''], ['false', false], ['a numeric string', '5000000000'], ['undefined', undefined], ['NaN', NaN], ['negative', -1], ['no object', null]])(
+    '2. setDisk with free = %s is an UNKNOWN disk: nothing is evicted, nothing refused', async (_, free) => {
+      const B = buildOf('b1', 1)
+      const eng = createDeviceEngine({ now: () => T0, io: memoryIO(new Map()), fetchFn: edgeOf(B.files), estimate: big })
+      expect((await eng.ingestAll(B.manifest)).map((r) => r.status)).toEqual(['ingested', 'ingested'])
+      eng.setDisk(_ === 'no object' ? free : { free, total: 128e9 })
+      expect(eng.space()).toMatchObject({ disk: null, diskKnown: false })
+      expect((await eng.ingestAll(B.manifest)).map((r) => r.status)).toEqual(['current', 'current'])
+      expect(eng.info().ext['5'].build).toBe('b1')
+    })
+
+  it('2. CONTROL: a real 0 (a full disk) is known, and the ext packs go', async () => {
+    const B = buildOf('b1', 1)
+    const eng = createDeviceEngine({ now: () => T0, io: memoryIO(new Map()), fetchFn: edgeOf(B.files), estimate: big })
+    await eng.ingestAll(B.manifest)
+    eng.setDisk({ free: 0, total: 128e9 })
+    expect(eng.space().diskKnown).toBe(true)
+    await eng.ingestAll(B.manifest)
+    expect(eng.info().ext['5']).toBeUndefined()
+  })
+
+  it('4. a download that throws gives its room back: a later file of the same ingest sees it', async () => {
+    const B = buildOf('b1', 1)
+    const bad = { url: 'b1/15-missing', bytes: 8192, sha256: 'a'.repeat(64) }   // the edge answers 404: the ingest throws
+    const manifest = { ...B.manifest, tfs: { ...B.manifest.tfs, 15: bad } }
+    const eng = createDeviceEngine({ now: () => T0, io: memoryIO(new Map()), fetchFn: edgeOf(B.files), estimate: big })
+    // room for main 5 + ext 5 past the ext floor, and NOT for those plus the 15 pack that never landed
+    eng.setDisk({ free: 3 * GIB + B.main.length + B.ext.length + bad.bytes - 1, total: 128e9 })
+    const out = await eng.ingestAll(manifest)
+    expect(out.map((r) => [r.tf, !!r.ext, r.status])).toEqual([['5', false, 'ingested'], ['15', false, 'error'], ['5', true, 'ingested']])
+  })
+})
