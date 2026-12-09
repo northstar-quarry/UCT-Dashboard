@@ -334,12 +334,15 @@ export function createDeviceClient({
       if (absentAgain) { absentAgain = false; _refreshAbsent() }
     })
   }
-  /** One `ds` ask, unless one is in flight (the newest answer wins; a null, an old leader or a timeout, keeps the last). */
+  /** One `ds` ask, unless one is in flight (the newest answer wins; a null or an old leader keeps the last).
+   *  ⛔ NOT A READ, SO NO READ TIMEOUT (T6, client.readTimeout.test.js: only reads time out). Like `absent` it waits as
+   *  long as it takes: every leader answers it (workerCore's `default: return null` for an op it does not know), and a
+   *  timed ask was counted under `readTimeouts`, the read-health diagnostic, every time a busy leader answered late. */
   function _refreshDs() {
     if (dsAsking || dead) return
     dsAsking = true
     dsAskedAt = now()
-    _call({ op: 'ds' }, readTimeoutMs).then((r) => {
+    _call({ op: 'ds' }).then((r) => {
       dsAsking = false
       if (r && r.supported === false) dsFacts = { supported: false }
       else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true }
