@@ -23,6 +23,7 @@ import copy
 import json
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -38,6 +39,7 @@ SECRET = "test-secret-not-real"
 T0 = int(datetime(2026, 11, 12, 14, 30, tzinfo=timezone.utc).timestamp() * 1000)
 MIN = 60_000
 OWN = {"bars": {"ZZA": frozenset({"AM", "A", "T"})}}
+GROUPED = ("ZZA", "ZZAW", "ZZAU", "ZZA.U", "ZZA-WS", "BRK.B", "BRK-B", "VIX", "IXIC", "ZZQ")
 
 
 # ── W1: the bound ─────────────────────────────────────────────────────────────
@@ -99,7 +101,9 @@ class Rig:
             broadcaster_kw={"clock_ms": lambda: self.now[0], "scheduler": lambda d, fn: None,
                             "seed_fetcher": lambda s: []},
             seed_fetcher=lambda s: [], seeding=False,
-            trades_fetcher=lambda s, a, b: [], tape_probe=lambda s, at: False)
+            trades_fetcher=lambda s, a, b: [], tape_probe=lambda s, at: False, grouped_fetcher=None)
+        # the vendor's grouped-daily list of the last closed session names the rig's symbols (B1 carry proof (b))
+        self.rt._wm_grouped = (ir.last_closed_session(self.now[0]), frozenset(GROUPED))
         self.rt._reader = object()          # the vendor reader exists (vendor_connected reads it with bs._running)
         self.srv = ifs.IngestFeedServer(secret=SECRET, lease_s=30.0, epoch=3,
                                         monotonic=time.monotonic,
@@ -344,6 +348,84 @@ def test_S1_a_late_AM_for_a_stated_minute_is_counted_and_voids_the_stamp():
         await asyncio.wait_for(t, 2)
     asyncio.run(go())
 
+
+
+# ── review of #4354, round 2: B1 the vendor must CARRY the name ─────────────────
+
+def test_B1_carry_a_name_served_from_a_non_vendor_source_is_never_stamped():
+    from api.services import bars_fetch
+    for s in ("VIX", "IXIC", "^GSPC", "BRK-B", "BTCUSD"):
+        assert bars_fetch.routed_to_non_vendor(s), s
+    assert not bars_fetch.routed_to_non_vendor("ZZQ") and not bars_fetch.routed_to_non_vendor("ZZAW")
+    rig = Rig()
+    e = bli._epoch_ms
+    for s in ("VIX", "IXIC"):
+        rig.rt._wm_am_seen = (e, {s})                    # even an AM routed under it, even in grouped-daily
+        assert not rig.rt._wm_vendor_carries(s, e, rig.now[0]), s
+
+
+def test_B1_carry_a_quiet_vendor_name_in_grouped_daily_is_stamped_with_no_AM():
+    syms = ("ZZQ", "VIX", "IXIC")
+    rig, c, keys = _rig_with(syms)
+
+    async def go():
+        t = await run_until(c, rig.srv, lambda: all(k in rig.rt._key_routes for k in keys))
+        for s in syms:
+            bs._active.add(s)
+        w = rig.rt.watermark_ext(rig.srv.clients["w1"], force=True)
+        assert set(w["s"]) == {"ZZQ|1"}, w["s"]
+        assert rig.rt.wm_counters["refused_carry"] >= 2
+        await c.close()
+        await asyncio.wait_for(t, 2)
+    asyncio.run(go())
+
+
+def test_B1_carry_no_list_or_a_stale_list_proves_nothing_and_an_AM_of_this_epoch_does():
+    rig = Rig()
+    e, now = bli._epoch_ms, rig.now[0]
+    assert rig.rt._wm_vendor_carries("ZZQ", e, now)
+    rig.rt._wm_grouped = (None, frozenset())                                  # missing
+    assert not rig.rt._wm_vendor_carries("ZZQ", e, now)
+    rig.rt._wm_grouped = ("2026-11-10", frozenset(GROUPED))                   # older than the last session (11-11)
+    assert not rig.rt._wm_vendor_carries("ZZQ", e, now)
+    rig.rt._wm_am_seen = (e - 1, {"ZZQ"})                                     # an AM of an EARLIER epoch
+    assert not rig.rt._wm_vendor_carries("ZZQ", e, now)
+    rig.rt._wm_am_seen = (e, {"ZZQ"})                                         # this epoch routed one: (a)
+    assert rig.rt._wm_vendor_carries("ZZQ", e, now)
+
+
+def test_B1_carry_an_AM_routed_under_the_name_is_recorded_for_its_epoch():
+    rig = Rig()
+    rig.rt.on_bar("ZZQ", {"t": T0 - MIN, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 5}, "AM")
+    assert rig.rt._wm_am_seen == (bli._epoch_ms, {"ZZQ"})
+
+
+def test_B1_carry_the_list_is_the_last_CLOSED_sessions_and_is_asked_at_most_once_per_retry_window():
+    ny = lambda y, mo, d, h, mi: int(datetime(y, mo, d, h, mi, tzinfo=ZoneInfo("America/New_York")).timestamp() * 1000)
+    assert ir.last_closed_session(ny(2026, 11, 12, 9, 30)) == "2026-11-11"     # Thu morning: Wednesday's
+    assert ir.last_closed_session(ny(2026, 11, 12, 16, 0)) == "2026-11-12"     # Thu at the close: Thursday's
+    assert ir.last_closed_session(ny(2026, 11, 15, 12, 0)) == "2026-11-13"     # Sunday: Friday's
+    assert ir.last_closed_session(ny(2026, 11, 27, 13, 5)) == "2026-11-27"     # the early close (13:00)
+    assert ir.last_closed_session(ny(2026, 11, 27, 12, 0)) == "2026-11-25"     # before it: Wed (Thu is a holiday)
+    calls = []
+    rig = Rig()
+    rig.rt._wm_grouped = (None, frozenset())
+    rig.rt._wm_grouped_fetcher = lambda day: calls.append(day) or {}
+    e = bli._epoch_ms
+    for _ in range(3):
+        assert not rig.rt._wm_vendor_carries("ZZQ", e, rig.now[0])
+        end = time.monotonic() + 2
+        while rig.rt._wm_grouped_busy and time.monotonic() < end:
+            time.sleep(0.01)
+    assert calls == ["2026-11-11"], calls
+    assert rig.rt.wm_counters["grouped_empty"] == 1
+    rig.rt._wm_grouped_tried = None
+    rig.rt._wm_grouped_fetcher = lambda day: {"ZZQ": 1.0}
+    rig.rt._wm_vendor_carries("ZZQ", e, rig.now[0])
+    end = time.monotonic() + 2
+    while rig.rt._wm_grouped[0] is None and time.monotonic() < end:
+        time.sleep(0.01)
+    assert rig.rt._wm_vendor_carries("ZZQ", e, rig.now[0])
 
 # ── the edge: RemoteBroadcaster ───────────────────────────────────────────────
 

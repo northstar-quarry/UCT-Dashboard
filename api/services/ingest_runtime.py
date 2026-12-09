@@ -132,10 +132,34 @@ WM_LATE_S = max(30.0, float(os.environ.get("BARS_LIVE_LATE_S", "30")))
 WM_EVERY_S = 1.0
 #: (review N1) `m` stays this far short of now - WM_LATE_S: at the exact boundary instant the statement waits one more second.
 WM_GUARD_MS = 1000
+#: (review B1) The vendor's grouped-daily list is asked again at most this often while the needed session's is missing.
+WM_GROUPED_RETRY_S = 600.0
 
 
 def watermark_enabled() -> bool:
     return os.environ.get(WM_ENV, "0").strip() == "1"
+
+
+def last_closed_session(now_ms: int) -> Optional[str]:
+    """ISO date of the newest NYSE session whose regular close (16:00 ET, 13:00 on an early close) is past at `now_ms`."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD, NYSE_HOLIDAYS_YYYYMMDD
+    now = datetime.fromtimestamp(now_ms / 1000.0, ZoneInfo("America/New_York"))
+    d = now.date()
+    for _ in range(15):
+        ymd = int(d.strftime("%Y%m%d"))
+        if d.weekday() < 5 and ymd not in NYSE_HOLIDAYS_YYYYMMDD:
+            close_h = 13 if ymd in NYSE_EARLY_CLOSES_YYYYMMDD else 16
+            if d < now.date() or (now.hour, now.minute) >= (close_h, 0):
+                return d.isoformat()
+        d -= timedelta(days=1)
+    return None
+
+
+def _default_grouped_fetcher(day_iso: str) -> dict:
+    from api.services import massive
+    return massive.get_grouped_daily_closes(day_iso)
 
 
 def wm_through_ms(watermark_ms: int, now_ms: int, late_s: float = WM_LATE_S) -> Optional[int]:
@@ -183,7 +207,8 @@ class IngestRuntime:
                  tape_probe: Optional[Callable[[str, int], bool]] = None,
                  seeding: Optional[bool] = None,
                  policy: Optional[massive_reconnect.MaxConnLadder] = None,
-                 snapshot_lookback_ms: Optional[int] = None):
+                 snapshot_lookback_ms: Optional[int] = None,
+                 grouped_fetcher: Optional[Callable[[str], dict]] = _default_grouped_fetcher):
         self.sink = _Sink()
         # Upstream subscriptions follow the union, not the broadcaster's refcount, so
         # its first-subscribe hook is a no-op; its last-unsubscribe hook is the
@@ -236,9 +261,19 @@ class IngestRuntime:
         self._wm_since: dict = {}
         self._wm_last: dict = {}
         self.wm_counters = {"sent": 0, "stamps": 0, "dropped": 0, "voided_epoch": 0, "voided_down": 0,
-                            "wm_late": 0, "refused_spelling": 0, "dropped_held": 0, "dropped_invalid": 0}
+                            "wm_late": 0, "refused_spelling": 0, "dropped_held": 0, "dropped_invalid": 0,
+                            "refused_carry": 0, "grouped_loads": 0, "grouped_empty": 0, "grouped_errors": 0}
         #: (vendor epoch, the newest `m` any statement of that epoch claimed): an AM for a minute it covered is LATE
         self._wm_m_sent: Optional[tuple] = None
+        #: (review B1, carry) proof that the VENDOR carries a name: (a) the symbols this vendor epoch has routed an AM
+        #: under, exactly as spelled: (epoch, set); (b) the vendor's grouped-daily list of the last closed session:
+        #: (session ISO, frozenset) once loaded. `grouped_fetcher(day_iso) -> {TICKER: close}`: massive's own reader.
+        self._wm_am_seen: tuple = (None, set())
+        self._wm_grouped: tuple = (None, frozenset())
+        self._wm_grouped_busy = False
+        self._wm_grouped_tried: Optional[tuple] = None
+        self._wm_grouped_fetcher = grouped_fetcher
+        self._wm_route_ok: dict = {}
         self.counters = {"bars_routed": 0, "bars_unrouted": 0, "bars_superseded": 0,
                          "prices_offered": 0, "snapshot_bars": 0, "snapshots": 0,
                          "forgets": 0, "seeds_started": 0, "seeds_applied": 0,
@@ -403,6 +438,12 @@ class IngestRuntime:
         su = sym.upper()
         if kind == "AM" and self._wm_m_sent is not None:
             self._wm_late_check(su, payload)
+        if kind == "AM" and watermark_enabled():
+            epoch, _wm = self._wm_market()
+            if epoch is not None:
+                if self._wm_am_seen[0] != epoch:
+                    self._wm_am_seen = (epoch, set())
+                self._wm_am_seen[1].add(sym)            # the exact name the router filed it under
         if kind == "T":
             # coverage: wake a seed waiting for this symbol's first trade, and redo a seed that
             # ran before the flow began (both cheap no-ops when nothing waits)
@@ -470,6 +511,52 @@ class IngestRuntime:
         for k in gone:
             del self._wm_since[k]
         self.wm_counters["dropped"] += len(gone)
+
+    def _wm_vendor_carries(self, sym: str, epoch, now_ms: int) -> bool:
+        """(review B1) PROOF THE VENDOR CARRIES `sym` ON THIS STREAM, beyond its spelling. Never for a name the bars
+        routes serve from a non-vendor source (bars_fetch.routed_to_non_vendor: VIX, IXIC, a breadth series, a crypto
+        pair, a remapped name). Then either (a) this vendor epoch routed an AM under exactly `sym`, or (b) `sym` is in the
+        vendor's grouped-daily list of the LAST CLOSED session (its own statement that it aggregates the name). A missing
+        or older list proves nothing."""
+        route_ok = self._wm_route_ok.get(sym)
+        if route_ok is None:
+            from api.services import bars_fetch
+            route_ok = self._wm_route_ok[sym] = not bars_fetch.routed_to_non_vendor(sym)
+        if not route_ok:
+            return False
+        if self._wm_am_seen[0] == epoch and sym in self._wm_am_seen[1]:
+            return True
+        day = last_closed_session(now_ms)
+        have_day, names = self._wm_grouped
+        if day is not None and have_day != day:
+            self._wm_grouped_load(day)
+        return day is not None and have_day == day and sym in names
+
+    def _wm_grouped_load(self, day: str) -> None:
+        """Load the vendor's grouped-daily list for `day` off the loop (one at a time). Empty or failed: nothing."""
+        if self._wm_grouped_busy or self._wm_grouped_fetcher is None:
+            return
+        tried = self._wm_grouped_tried
+        if tried is not None and tried[0] == day and self._now() - tried[1] < WM_GROUPED_RETRY_S:
+            return                                   # one vendor call per day per WM_GROUPED_RETRY_S, never per second
+        self._wm_grouped_tried = (day, self._now())
+        self._wm_grouped_busy = True
+
+        def run():
+            try:
+                got = self._wm_grouped_fetcher(day) or {}
+                names = frozenset(str(t) for t in got)
+                if names:
+                    self._wm_grouped = (day, names)
+                    self.wm_counters["grouped_loads"] += 1
+                else:
+                    self.wm_counters["grouped_empty"] += 1
+            except Exception as e:  # noqa: BLE001 - no list proves nothing; never fatal
+                self.wm_counters["grouped_errors"] += 1
+                log.warning("[stream-ingest] grouped-daily %s failed: %s", day, type(e).__name__)
+            finally:
+                self._wm_grouped_busy = False
+        threading.Thread(target=run, daemon=True, name="wm-grouped").start()
 
     def _wm_void_key(self, sym: str, key, why: str) -> None:
         """Drop every client's stamp for (sym, key) (every key of sym when `key` is None) and make each client routed to
@@ -546,6 +633,9 @@ class IngestRuntime:
             ok = (sym, key) in self._keys and sym in active and not (sym in self._seed_hold and self._holding(sym))
             if ok and not ingest_core.spelling_proven(sym):
                 self.wm_counters["refused_spelling"] += 1
+                ok = False
+            if ok and not self._wm_vendor_carries(sym, epoch, now_ms):
+                self.wm_counters["refused_carry"] += 1
                 ok = False
             if not ok:
                 if st is not None:
