@@ -770,6 +770,11 @@ describe('the control-door census — how many doors, and whether an eighth exis
        'add it; the result is never written. The instance rides StockChart\'s csView read ' +
        'view, every writer keeps using cs, and stripPreview removes it at the persist ' +
        'writer. It names u_studio-preview, which the server can never mint'],
+      ['app/src/components/chart/instanceStylePreset.js',
+       '⭐ NEW AT VISUAL STEP 10 (2026-12-09) — the settings panel\'s Look preset. A colour or width a SETTING owns ' +
+       '(`$refs`) is written to THAT setting through setInstanceInput on the ONE instance the panel has open, so the ' +
+       'form\'s colour box shows what the chart draws (two RSIs keep two looks); anything a setting does not own goes ' +
+       'to that output own presentation entry. One pick, one write, one Undo step'],
       ['app/src/components/chart/builder/studio/editPreview.js',
        '⭐ NEW AT BATCH 1 — an EDIT\'s preview shows the setting value Save will write. ' +
        'setInstanceInput is called on a THROWAWAY blob holding only the preview instance ' +

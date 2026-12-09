@@ -325,6 +325,14 @@
  *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
  *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-per-bar-arrays) A NON-`var` ARRAY REBUILT EACH BAR IS READ PER BAR
+ *  (`vals = array.new_string(0)` / top-level `array.push(vals, …)` / `for i = 0 to array.size(vals) - 1` /
+ *  `table.cell(tb, 0, i, array.get(vals, i))`): each top-level push rebinds the array with one more per-bar slot
+ *  (a read above a later push sees the shorter array), `array.new_string` creates a text array, a counted loop reads a
+ *  settled array by its counter per pass (`{v:'wget'}`, a text pick), and a top-level `for` body's own locals are bound.
+ *  At most 64 per-bar slots (`MAX_PER_BAR_SLOTS`), refused by name past it; a `var` array's or a block's push keeps its
+ *  refusal. Cells and labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectPerBarArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; feat/census-cause-reassign-chain) A BLOCK-LOCAL NAME AN `if` CHAIN REASSIGNS IS READ AFTER
  *  THE CHAIN (`if barstate.islast` / `t = "a"` / `if c` `t := "b"` `else` `t := "c"` / `table.cell(tb, 0, 0, t)`):
  *  the harvest's fold records the chain's merged value at each of the chain's statements, so `scopeFor` no longer

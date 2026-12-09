@@ -28,7 +28,9 @@ export const PRESETS = Object.freeze([
     widgets: [
       W('mistake-cost', 0, 0, 6, 6), W('emotion-net', 6, 0, 6, 6),
       W('plan-linked', 0, 6, 6, 4), W('result-split', 6, 6, 6, 4),
-      W('day-result', 0, 10, 12, 6),
+      W('after-result', 0, 10, 6, 6), W('first-vs-later', 6, 10, 6, 6),
+      W('day-load', 0, 16, 6, 6), W('day-load-net', 6, 16, 6, 6),
+      W('day-result', 0, 22, 12, 6),
     ] },
   { id: 'today', name: 'Today', blurb: 'Your open book, plan and risk for the session.',
     widgets: [
@@ -53,7 +55,8 @@ export const PRESETS = Object.freeze([
   { id: 'calendar', name: 'Calendar', blurb: 'The month day by day, with how each weekday goes.',
     widgets: [
       W('month-calendar', 0, 0, 12, 13),
-      W('weekday-net', 0, 13, 6, 6), W('day-result', 6, 13, 6, 6),
+      W('day-heat', 0, 13, 6, 6), W('daily-pnl', 6, 13, 6, 6),
+      W('weekday-net', 0, 19, 6, 6), W('day-result', 6, 19, 6, 6),
     ] },
   { id: 'review', name: 'Review', blurb: 'This period against the last, month by month, with your best and worst trades.',
     widgets: [

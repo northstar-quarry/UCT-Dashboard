@@ -68,6 +68,30 @@ afterEach(() => {
 })
 
 describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rides beside it', () => {
+  // ⭐ K1 SYNTHETIC — #4342 left no committed HOST-PARTIAL subject past the cap (vdubus now draws every op). This
+  // fixture is written here (never vendor source): last-bar labels the host carries push its document past the cap
+  // alone, and one loop label the host loses makes it partial — the run half is declined naming the host document,
+  // and what Add keeps is decided on the SAME count.
+  it('K1 SYNTHETIC — a host-partial script past the cap: the decline names the host bytes, the keep uses the same count', () => {
+    runtimeOn()
+    const src = ['//@version=5', 'indicator("host partial over cap", overlay = true)', 'm = ta.sma(close, 5)', 'plot(m, "m")',
+      'if barstate.islast',
+      ...Array.from({ length: 450 }, (_, k) => `    label.new(bar_index - ${k % 50}, high + ${k}, "s${k}")`),
+      '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
+    const d = door(src)
+    expect(d.ok, d.reason).toBe(true)
+    const bytes = storedBytesOf(d.definition)
+    expect(bytes).toBeGreaterThan(DOCUMENT_BYTE_BUDGET)
+    expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
+    const m = /^the document is (\d+) bytes as the store counts it WITHOUT the run half/.exec(d.runHalfDeclined.why)
+    expect(m, d.runHalfDeclined.why).toBeTruthy()
+    expect(Number(m[1])).toBe(bytes)
+    expect(d.oversize).toMatchObject({ guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET })
+    expect(d.oversize.refusal).toBeUndefined()
+    expect(d.oversize.saveAs.definition.compute.kind).toBe('runtime')
+    expect(d.oversize.saveAs.definition.compute.source).toBe(src)
+    expect(d.oversize.saveAs.bytes).toBeLessThanOrEqual(DOCUMENT_BYTE_BUDGET)
+  })
   it('K1 — vdubus, runtime pane on: the host preview, and the runtime-lane document Add saves instead, with its notes', () => {
     runtimeOn()
     const d = door()

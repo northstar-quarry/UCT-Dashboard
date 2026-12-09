@@ -63,6 +63,9 @@ More output types, each drawn by the chart:
   this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
+- `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
+  Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
+- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
 - `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
 - A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
