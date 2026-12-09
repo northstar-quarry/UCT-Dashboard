@@ -964,11 +964,12 @@ def window_event(S) -> Optional[dict]:
     return best
 
 
-def biggest_event(areas: dict, S, ctx) -> set:
-    """H9 over the default-level marks (in place); returns the ids declutter must keep."""
+def biggest_event(areas: dict, S, ctx) -> tuple:
+    """H9 over the default-level marks (in place); returns (the ids declutter must keep, the pattern marks the added
+    event marker pushed out of the area's budget: they ship at level 4)."""
     ev = window_event(S)
     if ev is None:
-        return set()
+        return set(), []
     d = ev["d"]
     for g in areas.get("gap") or []:
         if g.get("d0") == d:
@@ -976,12 +977,12 @@ def biggest_event(areas: dict, S, ctx) -> set:
             if not det.get("key"):
                 det["key"], det["key_why"] = True, "event"
                 g["detail"] = det
-            return {g["id"]}
+            return {g["id"]}, []
     mk = [m for m in areas.get("pattern") or [] if m.get("type") == "marker" and m.get("d0") == d]
     if mk:
         best = max(mk, key=lambda m: m["priority"])
         best["priority"] = max(best["priority"], EVENT_PRIORITY)
-        return {best["id"]}
+        return {best["id"]}, []
     k = ev["k"]
     fill = next((j for j in range(k + 1, S.n) if (S.c[j] <= S.c[k - 1] if ev["up"] else S.c[j] >= S.c[k - 1])), None)
     word = "Gap up" if ev["up"] else "Gap down"
@@ -994,8 +995,18 @@ def biggest_event(areas: dict, S, ctx) -> set:
                hover_text=text[:K.HOVER_TEXT_MAX], d0=d, at="high" if ev["up"] else "low",
                detail={"kind": "event", "gap_pct": ev["gap_pct"], "vm": ev["vm"],
                        "filled": S.t(fill) if fill is not None else None})
-    areas["pattern"] = list(areas.get("pattern") or []) + [m]
-    return {m["id"]}
+    pat = list(areas.get("pattern") or [])
+    bumped = []
+    while len(pat) >= C.BUDGET["desktop"]["pattern"]:
+        movable = [x for x in pat if x["type"] != "pivot" and not (x["type"] in SHAPES and
+                                                                  (x.get("detail") or {}).get("current", True))]
+        if not movable:
+            return set(), []
+        low = min(movable, key=lambda x: x["priority"])
+        pat.remove(low)
+        bumped.append(dict(low, sens=4))
+    areas["pattern"] = pat + [m]
+    return {m["id"]}, bumped
 
 
 def apply_sens(areas: dict, extras: dict, close: Optional[float], demoted: Optional[dict] = None) -> dict:
@@ -1542,7 +1553,9 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     if pl is not None:
         payload["plan"] = pl
     extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)
-    demoted = declutter(areas, [b["t"] for b in raw], pl, keep=biggest_event(areas, S, ctx))
+    ev_keep, ev_bumped = biggest_event(areas, S, ctx)
+    demoted = declutter(areas, [b["t"] for b in raw], pl, keep=ev_keep)
+    demoted["pattern"] = ev_bumped + demoted.get("pattern", [])
     payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
