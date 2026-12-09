@@ -1678,8 +1678,11 @@ export function createPrefetch(o = {}) {
    *           (not complete through the last 2 minutes / the last closed session, deviceStore/fresh.js)
    *   held    what the store holds for the key right now: 'device' | 'server' (the device copy joined by an
    *           answer) | another source | 'none'. What a chart committed now paints first.
+   * `peekOnly` (2026-12-09, the chart's own timeframe press, useBarSnapshotBars `_devicePaints`): the verdict on the entry
+   * as it stands and NOTHING else (no stale re-read, no dispatch), as deviceHold's: asked while a chart renders. The rule is
+   * the same; only the newer re-read is the switch's own.
    */
-  function deviceVerdict(sym, tf, { showExtended, viewWindow = null } = {}) {
+  function deviceVerdict(sym, tf, { showExtended, viewWindow = null, peekOnly = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
     if (!p) return { paints: false, reason: 'no-key', held: 'none' }
@@ -1687,7 +1690,7 @@ export function createPrefetch(o = {}) {
     // lands now): the device may hold a newer one
     const s0 = S().peek(key)
     const r0 = _deviceHeld(s0) ? _deviceRefusal(s0, false) : null   // (its age, whatever the view)
-    if (r0 === 'stale') {
+    if (r0 === 'stale' && !peekOnly) {
       try { S().persist.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     }
     const s = S().peek(key)
