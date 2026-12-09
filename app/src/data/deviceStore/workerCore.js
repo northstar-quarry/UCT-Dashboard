@@ -30,9 +30,9 @@
 //   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps, urgentAtYield} | null}  diagnostics
 //                                         (2026-12-08): when the feed was asked and started, the consumer's timed
 //                                         catch-ups (lib/minuteFrames/consumer.js), the overlay's `through` now, and how
-//                                         long the replay waited for urgent reads (FEED_AT_OPEN below)
-//   `urgent: true` on a read: the member's own ask (client.js TWO LANES); the feed's replay never takes the thread while
-//                                         one is being served (FEED_AT_OPEN below)
+//                                         many replay slices yielded with an urgent read in flight (FEED_AT_OPEN below)
+//   `urgent: true` on a read: the member's own ask (client.js TWO LANES); the feed's replay yields every slice (a new
+//                                         task) and never waits on such a read's I/O (FEED_AT_OPEN below)
 // Worker → page, unsolicited:
 //   {type:'status', role, supported, info}      this worker became the leader (and opened the files)
 //   {type:'event', event:{type:'gen', tf, build}} a new generation of `tf` was committed (any tab)

@@ -3,7 +3,8 @@
 // idle period, the ingest in flight and FEED_QUIET_MS of no chart read: a member clicking from the moment the page opened
 // held it off (production, market hours: the first ~33 s of switches refused not-fresh). A page's ask made AT OPEN starts
 // a feed whose held seed serves at once, whatever the member is doing (O1); nothing else changes (O2: a hidden page, no
-// seed). The member's URGENT read still goes first: the replay's yield waits while one is served, bounded (O3). The
+// seed). The member's URGENT read still goes first, task by task: the replay yields every slice and never waits on a read
+// that is waiting on I/O (O3). The
 // leader's timing of it all is one diagnostics read (O4).
 import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'

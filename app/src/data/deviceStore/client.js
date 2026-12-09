@@ -106,8 +106,8 @@
 // 60 ms with the device copy refused not-fresh. So start() also asks the leader once, at open and only while visible,
 // `{op:'live', atOpen: true}`: a leader whose held seed already serves starts the feed then (a first seed, or a seed that
 // does not serve, waits for the gate exactly as before; the gate's own report still goes after paint and idle). The
-// member's own reads stay first: an URGENT read is marked (`urgent: true`), and the leader's replay does not take the
-// thread while one is served. `localStorage['uct.deviceStore.feedAtOpen'] = '0'` turns the at-open ask off in this
+// member's own reads stay first, task by task: an URGENT read is marked (`urgent: true`), and the leader's replay gives
+// the thread back every slice, never waiting on a read's I/O (workerCore FEED_AT_OPEN). `localStorage['uct.deviceStore.feedAtOpen'] = '0'` turns the at-open ask off in this
 // browser (an A/B: the gate alone, as before), read once per page load.
 //
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
@@ -474,8 +474,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      // (the urgent lane says so: the member's own read pauses the leader's pack download, and the leader's feed replay
-      // does not take the thread while it is served, workerCore)
+      // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
+      // yields to it every slice and never waits on its I/O, workerCore)
       _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
