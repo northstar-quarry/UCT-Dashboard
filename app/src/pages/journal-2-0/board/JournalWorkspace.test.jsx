@@ -28,7 +28,7 @@ vi.mock('../components/notebook/widgetBuilder/openWidgetBuilder.js', () => ({
 vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
 vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
 
-import JournalWorkspace from './JournalWorkspace'
+import JournalWorkspace, { ASK_OWN, ASK_SAMPLE } from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
 import { PRESETS } from './presets'
 
@@ -289,6 +289,18 @@ describe('the Journal workspace', () => {
     expect(screen.getByText('No widget matches that.')).toBeTruthy()
   })
 
+  it('says the answer shows example numbers when the member has too few trades of their own', async () => {
+    askAnswer = () => json({ plan: ASKED_PLAN, name: 'Win rate by weekday', payload: { summary: '118 trades.', sample: true } })
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const bar = await screen.findByTestId('ask-bar')
+    fireEvent.change(within(bar).getByLabelText('Ask in your own words'), { target: { value: 'win rate by weekday' } })
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    const answer = await screen.findByTestId('ask-answer')
+    expect(answer.textContent).toContain(ASK_SAMPLE)
+    expect(answer.textContent).not.toContain(ASK_OWN)
+  })
   it('asks in the member\'s own words: the answer is shown first, and only "Add to this board" saves and places it', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
@@ -302,6 +314,8 @@ describe('the Journal workspace', () => {
     expect(asks).toEqual([{ question: 'win rate by setup this year' }])
     expect(answer.textContent).toContain('Win rate by setup, year to date')
     expect(answer.textContent).toContain('Win rate for closed trades by setup, year to date. 42 trades.')
+    expect(answer.textContent).toContain(ASK_OWN)
+    expect(answer.textContent).not.toContain(ASK_SAMPLE)
     expect(creates).toEqual([])                                            // asking saved nothing
     const before = screen.getAllByTestId('board-widget').length
     fireEvent.click(within(answer).getByRole('button', { name: 'Add to this board' }))

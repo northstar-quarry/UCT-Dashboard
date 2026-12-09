@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Per-output value Format (price / volume / percent) in the indicator settings panel (visual step 12, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "VF-1", "mutant": "the axis / crosshair formatter ignores the chosen format",
+     "file": "app/src/components/chart/engine/pool.js",
+     "from": "  const type = vf === 'volume' || vf === 'percent' ? vf : 'price'\n",
+     "to": "  const type = 'price'\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/outputValueFormatInspector.test.jsx", "expectRed": "failed"},
+    {"id": "VF-2", "mutant": "the chip does not read the member's format",
+     "file": "app/src/components/chart/engine/readout.js",
+     "from": "    if (fmtChoice === 'percent') legend.percent = true\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/outputValueFormatInspector.test.jsx", "expectRed": "failed"},
+    {"id": "VF-3", "mutant": "the panel writes the format as a number",
+     "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+     "from": "(field === 'valueFormat' ? raw : Number(raw))",
+     "to": "Number(raw)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/outputValueFormatInspector.test.jsx", "expectRed": "failed"},
+    {"id": "VF-4", "mutant": "presentedPlot never carries the format",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "    next.valueFormat = ownFormat\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/outputValueFormatInspector.test.jsx", "expectRed": "failed"}
+  ]
+}

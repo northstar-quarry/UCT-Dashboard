@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The minute-frame publisher repairs its own hole, strictly (PR #4396): paced through the real bucket, proven per symbol, verified per frame, the race at apply closed, and the device takes only a declared repair that covers its gap. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "MFR-1",
+   "mutant": "the pacer never waits: the repair bursts the bucket",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if at > now:\n            self._sleep(at - now)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_p1",
+   "expectRed": "test_p1"
+  },
+  {
+   "id": "MFR-2",
+   "mutant": "a local bucket refusal is spent as an attempt, with no wait",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if getattr(e, \"status\", None) != 429:     # OUR bucket said no: the request never left\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_p2",
+   "expectRed": "test_p2"
+  },
+  {
+   "id": "MFR-3",
+   "mutant": "an unproven symbol no longer stops the repair",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            stop.set()                                   # fail fast: one unproven symbol and nothing is published\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_p3",
+   "expectRed": "test_p3"
+  },
+  {
+   "id": "MFR-5",
+   "mutant": "a page that is not status OK still counts",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if not isinstance(data, dict) or data.get(\"status\") != \"OK\":\n",
+   "to": "        if not isinstance(data, dict):\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r2",
+   "expectRed": "delayed"
+  },
+  {
+   "id": "MFR-6",
+   "mutant": "a repaired frame is published without decoding it again",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if not _same_frame(raw, want):\n            return {\"ok\": False, \"why\": f\"repaired frame {s} does not decode to the vendor rows\", **stats}\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r4",
+   "expectRed": "test_r4"
+  },
+  {
+   "id": "MFR-7",
+   "mutant": "a frame encoded while the repair ran keeps its correction of a repaired minute",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                if cut is not None:\n                    merged[s] = cut\n",
+   "to": "                if False:\n                    merged[s] = cut\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r5d",
+   "expectRed": "test_r5d"
+  },
+  {
+   "id": "MFR-8",
+   "mutant": "a correction held for a minute under repair is carried",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if rm not in repairing:\n",
+   "to": "            if True:\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r5b",
+   "expectRed": "test_r5b"
+  },
+  {
+   "id": "MFR-9",
+   "mutant": "a gap the publisher skips is not counted unproven",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            self.unproven.update(range(lo, seq))\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r1",
+   "expectRed": "test_r1"
+  },
+  {
+   "id": "MFR-10",
+   "mutant": "the device takes a repair whose seqs are still unproven",
+   "file": "app/src/lib/minuteFrames/consumer.js",
+   "from": "if (!Array.isArray(r) || !(g.fromSeq > r[1] || g.toSeq < r[0])) return false",
+   "to": "if (!Array.isArray(r)) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/lib/minuteFrames/consumer.repair.test.js",
+   "expectRed": "P1"
+  },
+  {
+   "id": "MFR-11",
+   "mutant": "the device re-syncs for one repair without bound",
+   "file": "app/src/data/deviceStore/liveFeed.js",
+   "from": "if (took.n >= REPAIR_RESYNCS_PER_REPAIR || t - took.at < RESYNC_MIN_MS) return",
+   "to": "if (t - took.at < RESYNC_MIN_MS) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/lib/minuteFrames/consumer.repair.test.js",
+   "expectRed": "P6"
+  },
+  {
+   "id": "MFR-12",
+   "mutant": "a late bar held for a minute under repair is carried",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if lm not in repairing:\n",
+   "to": "            if True:\n",
+   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r5b",
+   "expectRed": "test_r5b"
+  }
+ ]
+}

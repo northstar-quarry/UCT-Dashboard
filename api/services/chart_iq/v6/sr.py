@@ -113,6 +113,10 @@ BIG_BONUS = 1.0
 CROSS_PEN = 0.4
 AGE_PEN, AGE_DIV = 0.75, 250.0
 STICKY_BONUS = 0.5
+RECENT_REACT_BONUS = 0.0    # r19 B2 item 9: a real reaction (a pivot, SEED_REACT+) in the last RECENT_REACT_BARS sessions
+RECENT_REACT_BARS = 63      # ... would rank a level over an equal one whose last reaction is older. MEASURED at 0.4: the
+                            # truth gate's Focus S/R credit fell 81.70 -> 80.00 (over its one-object limit), so it is OFF;
+                            # touch count and recency already rank through the recency-weighted count (_w) and AGE_PEN
 STICKY_TOL = 0.25           # ATR: yesterday's line or band within this of today's
 MIN_SCORE = 3.0
 MIN_NEAR = 2.5              # the nearest level per side (and an anchor) may be a little weaker
@@ -654,8 +658,25 @@ def _score(lv: Level, k: int) -> float:
          + (EXT_BONUS if any(t.startswith(("52w", "ath")) for t in tags) else 0.0)
          + (BIG_BONUS if "big" in tags else 0.0)
          - CROSS_PEN * max(0, lv.crosses - 1)
-         - AGE_PEN * (k - last) / AGE_DIV)
+         - AGE_PEN * (k - last) / AGE_DIV
+         + (RECENT_REACT_BONUS if any(t.kind in PIV and t.react >= SEED_REACT and k - t.k <= RECENT_REACT_BARS
+                                      for t in tests) else 0.0))
     return s
+
+
+def touch_facts(x: "Level", k: int) -> dict:
+    """r19 B2 item 9: the level's history as numbers: touches (episodes), reactions (pivot turns among them), the last
+    touch and how many sessions ago it was."""
+    tests = sorted(x.tests, key=lambda t: t.k)
+    last = tests[-1].k if tests else None
+    return {"touches": len(tests), "reactions": sum(1 for t in tests if t.kind in PIV),
+            "last_k": last, "last_ago": (k - last) if last is not None else None}
+
+
+def _ago(n: Optional[int]) -> str:
+    if n is None:
+        return ""
+    return "today" if n == 0 else "1 session ago" if n == 1 else "%d sessions ago" % n
 
 
 def _band_of(prices: list, center: float, a_here: float) -> tuple:
@@ -1272,8 +1293,12 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
     asof = S.t(k)
     tests = sorted(x.tests, key=lambda t: t.k)
     piv = [t for t in tests if t.kind in PIV]
+    tf = touch_facts(x, k)
     if len(tests) >= 2:
-        head = "Tested %d times since %s" % (len(tests), _day(S.t(tests[0].k), asof))
+        r = tf["reactions"]
+        head = "Tested %d times since %s%s, last %s" % (
+            len(tests), _day(S.t(tests[0].k), asof),
+            " (%d reaction%s)" % (r, "" if r == 1 else "s") if r and r != len(tests) else "", _ago(tf["last_ago"]))
     else:
         t = tests[0]
         word = {"H": "Swing high", "L": "Swing low", "G": "Gap edge", "V": "Heaviest-volume close",
@@ -1410,6 +1435,9 @@ def to_mark(x: Level, S: C.Series, k: int, start: int, priority: int) -> dict:
     detail = {"tests": [S.t(t.k) for t in tests], "flip": x.flip, "tags": sorted(x.tags),
               "strength": round(x.score, 2), "near": C.rp(near), "touch_prices": [C.rp(t.p) for t in tests],
               "first_test": S.t(tests[0].k)}
+    tf = touch_facts(x, k)                     # r19 B2 item 9: touch count + recency (hover history, card)
+    detail.update({"touches": tf["touches"], "reactions": tf["reactions"],
+                   "last_touch": S.t(tf["last_k"]) if tf["last_k"] is not None else None, "last_ago": tf["last_ago"]})
     if x.sticky:
         detail["held_over"] = True
     if x.beyond:
@@ -1609,7 +1637,8 @@ def trigger_level(S: C.Series, k: int) -> Optional[dict]:
     return K.mark("sr", "level", "resistance", label, anchors=(C.rp(p), "trigger"), price=p, priority=PRIORITIES[-1],
                   hover_title="Resistance %s" % label[2:], hover_text=text, d0=S.t(j),
                   detail={"tests": [S.t(j)], "flip": False, "tags": ["trigger"], "trigger": kind,
-                          "structural": "pressing", "reason": kind})
+                          "structural": "pressing", "reason": kind,
+                          "touches": 1, "reactions": 0, "last_touch": S.t(j), "last_ago": k - j})
 
 
 STRUCT_TAG_ATR = 0.35       # v11: a drawn level this near a structural one (or within 1%) carries its kind

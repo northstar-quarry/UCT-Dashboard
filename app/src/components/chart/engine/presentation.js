@@ -485,14 +485,29 @@ export function presentedPlot(plot, instance, ctx) {
   const ownColor = plotColorOverride(instance, plot)
   // ⭐ visual step 11 — ONE output's own decimals: the axis / crosshair (`precision`) and its chip
   const ownPrecision = plotPrecisionOverride(instance, plot)
+  // ⭐ visual step 12 — ONE output's value format (price / volume K-M-B / percent): axis, crosshair, chip
+  const ownFormat = plotValueFormatOverride(instance, plot)
+  // ⭐ visual step 15 — the neon Look's glow (drawn under the line, never a value)
+  const ownGlow = plotGlowByMember(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
-    && ownColor === null && ownPrecision === null) return plot
+    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
   if (ownPrecision !== null) {
     next.precision = ownPrecision
     next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
+  }
+  if (ownGlow) next.glow = true
+  if (ownFormat !== null) {
+    next.valueFormat = ownFormat
+    const lg = { ...(next.legend && typeof next.legend === 'object' ? next.legend : {}) }
+    delete lg.compact
+    delete lg.percent
+    if (ownFormat === 'volume') lg.compact = true
+    if (ownFormat === 'percent') lg.percent = true
+    // an output with no chip keeps none (`legend` absent means "no chip")
+    if (next.legend && typeof next.legend === 'object') next.legend = lg
   }
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
@@ -597,6 +612,11 @@ export function plotMarkerEditable(def, plot) {
     && typeof plot.marker.shape === 'string')
 }
 
+/** A member's marker text: a non-empty string of at most 24 characters (the schema's cap). */
+export function isMarkerText(v) {
+  return typeof v === 'string' && v.length > 0 && v.length <= 24
+}
+
 /** The glyph / location a member stored for ONE marker output, as a `marker` patch, or `null`. */
 export function plotMarkerOverride(instance, plot) {
   if (!plotMarkerEditable(null, plot)) return null
@@ -606,6 +626,8 @@ export function plotMarkerOverride(instance, plot) {
   const out = {}
   if (MARKER_SHAPE_CHOICES.includes(e.markerShape)) out.shape = e.markerShape
   if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition
+  // ⭐ visual step 13 — the marker's own text (plotshape / plotchar `text`), at most 24 characters
+  if (isMarkerText(e.markerText)) out.text = e.markerText
   return Object.keys(out).length ? out : null
 }
 
@@ -643,6 +665,22 @@ const entryFor = (instance, plot) => {
 export function plotPrecisionOverride(instance, plot) {
   const e = entryFor(instance, plot)
   return e && PLOT_PRECISION_CHOICES.includes(e.precision) ? e.precision : null
+}
+
+/** The value formats a member may choose for one output: as a price (decimals), as a volume
+ *  (K / M / B) or as a percent (`12.30%`). */
+export const PLOT_VALUE_FORMAT_CHOICES = Object.freeze(['price', 'volume', 'percent'])
+
+/** The value format a member stored for ONE output, or `null` (as the definition draws it). */
+export function plotValueFormatOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  return e && PLOT_VALUE_FORMAT_CHOICES.includes(e.valueFormat) ? e.valueFormat : null
+}
+
+/** Does ONE output glow (`presentation.plots[key].glow`, written by the neon Look only)? */
+export function plotGlowByMember(instance, plot) {
+  const e = entryFor(instance, plot)
+  return !!(e && e.glow === true)
 }
 
 /** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still
