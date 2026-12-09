@@ -105,6 +105,7 @@
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { getDesktopDiskSpace, hasDesktopFeature } from '../../lib/desktopBridge'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
@@ -122,6 +123,14 @@ export const DEVICE_SEED_MANIFEST_KEY = 'uct.deviceStore.manifest'
 export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 /** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
+/** ⭐ THE PC'S FREE DISK RIDES ON THE INGEST ASK, WHERE THE HOST CAN TELL (2026-12-08, engine.js M5b). A web page cannot
+ *  see the disk; the desktop app can (its bridge's 'disk-space': lib/desktopBridge.getDesktopDiskSpace). There, each
+ *  ingest ask (the first, and every 30-minute re-check) first asks the shell, then sends `disk: {free, total}`, and the
+ *  leader's engine keeps its floor free. At most DISK_ASK_MS of waiting: a shell that does not answer in time, answers
+ *  null, or is older than the capability sends nothing = UNKNOWN = everything, as in every browser. In a browser the ask
+ *  goes out exactly as before (same message, same tick). */
+export const DISK_ASK_MS = 2000
+const _desktopDisk = () => (hasDesktopFeature('disk-space') ? getDesktopDiskSpace() : null)
 export const SYNC_CACHE_MAX = 96
 /** ⭐ ...AND A BYTE BOUND (2026-11-28, the full-depth daily pack). A full-depth D copy is up to ~12,600 rows (six Float64
  *  columns: ~0.6 MB), so 96 of them could hold ~58 MB of one page's heap. The least recently read go first once the
@@ -196,6 +205,7 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  diskSpace = _desktopDisk,
   skew = serverSkewMs,
   serverClock = serverNow,
 } = {}) {
@@ -479,7 +489,20 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT })
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT }
+    let ask = null
+    try { ask = diskSpace() } catch { ask = null }
+    if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
+    // the desktop app: the PC's free disk first (DISK_ASK_MS at most), then the same ask with `disk`
+    let timer = null
+    const late = new Promise((resolve) => { timer = setTimer(() => resolve(null), DISK_ASK_MS) })
+    return Promise.race([Promise.resolve(ask).catch(() => null), late]).then((d) => {
+      if (timer != null) clearTimer(timer)
+      const free = d?.free, total = d?.total
+      const ok = Number.isFinite(free) && Number.isFinite(total) && free >= 0 && total > 0
+      // `at` (the shell's statfs time): the engine applies a measure only if it is newer than the last one it applied
+      return _call(ok ? { ...msg, disk: { free, total, ...(Number.isFinite(d.at) ? { at: d.at } : {}) } } : msg)
+    })
   }
 
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
