@@ -15,7 +15,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  * (`drawdown.line`) and the stop-after line (`stop.line`). Placed under the plan's `max_drawdown` / `current_streak`
  * figure, or after the figures when the note carries no plan; absent keys (and a shared page, W10-R7) draw nothing.
  */
-export default function NumberView({ params, onDrill, title = null, board = false }) {
+export default function NumberView({ params, onDrill, title = null, board = false, look = null }) {
   const p = params || {}
   const measures = measuresOf(p)
   const value = p.value && typeof p.value === 'object' ? p.value : {}
@@ -23,7 +23,8 @@ export default function NumberView({ params, onDrill, title = null, board = fals
   if (!measures.length) return <p className={s.empty}>{'This widget has nothing to show.'}</p>
   const notes = figureNotesOf(p)
   return (
-    <div className={styles.numbers} data-testid="built-number-view" {...group.groupProps}>
+    <div className={styles.numbers} data-testid="built-number-view" data-fig={look?.fig && look.fig !== 'auto' ? look.fig : undefined}
+      data-align={look?.align === 'center' ? 'center' : undefined} {...group.groupProps}>
       {measures.map((m, k) => {
         const i = k + 1
         const c = cellOf(value, i, m)
@@ -40,7 +41,7 @@ export default function NumberView({ params, onDrill, title = null, board = fals
                 {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>
             </span>
-            {!c.hidden && <CountLine params={p} i={i} measure={m} />}
+            {!c.hidden && look?.counts !== false && <CountLine params={p} i={i} measure={m} />}
             <FigureNotes notes={notes} slot={k} />
           </div>
         )

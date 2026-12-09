@@ -375,3 +375,20 @@ export function tableModelOf(raw) {
     }),
   }
 }
+
+// A period as a person reads it on a board: "2026-10-23" is "Oct 23" (with its year when the periods shown span
+// more than one), "2026-10" is "Oct 2026". Anything that is not a plain day or month is returned as it came, and
+// an impossible date (2026-13-40) is too: this never guesses. Display only: a drill and the spoken label keep the
+// period exactly as the server named it.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export function periodText(label, withYear = false) {
+  const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(typeof label === 'string' ? label : '')
+  if (!m) return label
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), m[3] === undefined ? null : Number(m[3])]
+  if (mo < 1 || mo > 12) return label
+  if (d === null) return `${MONTHS[mo - 1]} ${y}`
+  if (d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return label
+  return withYear ? `${MONTHS[mo - 1]} ${d}, ${y}` : `${MONTHS[mo - 1]} ${d}`
+}
+/** Whether a run of period labels spans more than one year (then each shows its year). */
+export const spansYears = labels => new Set(labels.map(l => (/^(\d{4})-\d{2}/.exec(typeof l === 'string' ? l : '') || [])[1]).filter(Boolean)).size > 1

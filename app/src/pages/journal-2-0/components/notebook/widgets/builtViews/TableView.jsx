@@ -9,12 +9,12 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  * fetches. Task 8.14: each row is focusable (one Tab stop, the arrow keys move), and Enter or a click opens the
  * rows behind it (`onDrill`, absent on a shared page).
  */
-export default function TableView({ params, onDrill, label = 'Widget rows, as captured', board = false }) {
+export default function TableView({ params, onDrill, label = 'Widget rows, as captured', board = false, look = null }) {
   const model = tableModelOf(params || {})
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
   return (
-    <div className={s.tableWrap} data-testid="built-table-view">
+    <div className={s.tableWrap} data-testid="built-table-view" data-dense={look?.dense === 'compact' ? '' : undefined}>
       <table className={s.table} aria-label={label}>
         <thead>
           <tr>{model.columns.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr>

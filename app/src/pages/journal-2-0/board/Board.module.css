@@ -113,7 +113,11 @@
 }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
 .panelTitle { margin: 0; font-size: 15px; font-weight: 700; color: #f8f7f3; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panelBody { overflow: auto; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+.panelBody { overflow: auto; min-height: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+/* A long window scrolls. Its cards never shrink to make room: a card clips its own corners (overflow hidden), so as
+   a flex item it would otherwise be squeezed to nothing and its rows would vanish. */
+.panelBody > *, .panelBody > [data-look-group] > * { flex-shrink: 0; }
+.panelBody > [data-look-group] { display: contents; }
 .panelFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
 .group { margin: 6px 4px 0; color: #c9c6be; font-size: 11.5px; font-weight: 600; }
 .card { background: #1a1b1f; border-radius: 9px; overflow: hidden; }
@@ -193,3 +197,20 @@
 .page[data-spacing='compact'] .wHead { padding: 7px 10px 2px; }
 .page[data-spacing='compact'] .wBody { padding: 2px 10px 8px; }
 .page[data-spacing='compact'] .stack { gap: 4px; }
+
+/* ── One widget's own frame (widgetLook.js: "Show the title", "Card") ── */
+/* No title: the content starts at the top of the card; the menu floats in the corner and shows on hover or focus.
+   The title itself stays the section's name for a screen reader (aria-label), so nothing is lost by hiding it. */
+.w[data-head='off'] { position: relative; }
+.w[data-head='off'] .wHead { position: absolute; z-index: 2; top: 6px; right: 8px; padding: 0; min-height: 0; pointer-events: none; }
+.w[data-head='off'] .wHead > :not(.wBtn) { display: none; }
+.w[data-head='off'] .wBtn { pointer-events: auto; margin: 0; background: #1a1b1f; }
+.w[data-head='off'] .wBtn:hover { background: #222327; }
+.w[data-head='off'] .wBody { padding-top: 14px; }
+.w[data-card='filled'] { background: #1a1b1f; border-color: rgba(248, 247, 243, 0.05); }
+.w[data-card='outlined'] { background: transparent; border-color: rgba(255, 255, 255, 0.14); }
+.w[data-card='bare'], .w[data-card='bare']:hover, .w[data-card='bare']:focus-within { background: transparent; border-color: transparent; }
+.board[data-edit] .w[data-card='bare'] { border-color: rgba(255, 255, 255, 0.16); }
+/* "Row height: compact" on a table */
+.wInner [data-dense] td { padding-top: 3px; padding-bottom: 3px; }
+.wInner [data-dense] th { padding-bottom: 4px; }

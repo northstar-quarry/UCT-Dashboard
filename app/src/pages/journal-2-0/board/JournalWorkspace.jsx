@@ -20,6 +20,7 @@ import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import JournalBoard from './JournalBoard'
+import { groupsFor, lookOf as lookOfWidget, storedLook, RESET_LOOK } from './widgetLook'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
@@ -357,10 +358,15 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
   const name = widgetTitle(widget)
   const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
   const canTable = def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table')
+  // What this widget is drawn as decides which fine settings it has (widgetLook.js): the view the server answered
+  // with, or the one its plan names while that is still loading; a piece of the Journal has the frame's only.
+  const kind = def.part ? 'part' : widget.opts?.table === true ? 'table' : (card?.payload?.view || def.plan?.view?.type || 'number')
+  const fine = lookOfWidget(kind, widget.opts)
+  const setLook = (key, value) => api.setWidget(widget.id, { opts: { [key]: storedLook(key, value) } })
   return (
     <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
       foot={<>
-        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined } }) }}>Reset</button>
+        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, ...RESET_LOOK } }) }}>Reset</button>
         <span>
           <button type="button" className={s.quiet} onClick={() => api.duplicateWidget(widget.id)}>Duplicate</button>
           <button type="button" className={s.quiet} onClick={() => { api.removeWidget(widget.id); onClose() }}>Remove</button>
@@ -389,7 +395,17 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
           </div>
         </>
       )}
-      <p className={s.group}>Display</p>
+      {groupsFor(kind).map(([group, options]) => (
+        <div key={group} data-look-group={group}>
+          <p className={s.group}>{group}</p>
+          <div className={s.card}>
+            {options.map(o => (o.kind === 'tick'
+              ? <Tick key={o.key} name={o.name} hint={o.hint} checked={fine[o.key]} onChange={on => setLook(o.key, on)} />
+              : <Choice key={o.key} name={o.name} hint={o.hint} value={fine[o.key]} options={o.options} onChange={v => setLook(o.key, v)} />))}
+          </div>
+        </div>
+      ))}
+      <p className={s.group}>Behaviour</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
         {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}

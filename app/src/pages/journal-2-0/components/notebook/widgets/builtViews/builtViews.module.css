@@ -718,3 +718,24 @@
   background: #111214;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
+
+/* ── A board widget's own look (board/widgetLook.js): the fine settings in its settings window. ── */
+.barPlain {
+  fill: #c9c6be;
+  rx: 3px;
+}
+:global([data-jboard]) .numbers[data-fig='s'] .metricValue { font-size: 18px; }
+:global([data-jboard]) .numbers[data-fig='m'] .metricValue { font-size: 24px; }
+:global([data-jboard]) .numbers[data-fig='l'] .metricValue { font-size: clamp(22px, 24cqi, 40px); }
+:global([data-jboard]) .numbers[data-fig] .metricHidden { font-size: 13px; }
+:global([data-jboard]) .numbers[data-align='center'] .metric {
+  align-items: center;
+  padding-right: 14px;
+  text-align: center;
+}
+:global([data-jboard]) .numbers[data-align='center'] .metricBody { align-items: center; }
+/* "Mark each period" off: the points rest invisible and show under the pointer, on focus and when selected. */
+:global([data-jboard]) [data-dots='off'] circle { opacity: 0; transition: opacity 0.12s ease; }
+:global([data-jboard]) [data-dots='off'] .mark[data-active] circle,
+:global([data-jboard]) [data-dots='off'] .mark:focus-visible circle { opacity: 1; }
+:global([data-jboard]) .list[data-dense] .listRow { padding: 3px 6px; font-size: 12.5px; }

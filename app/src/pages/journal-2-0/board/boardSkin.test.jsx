@@ -7,7 +7,7 @@ import TableView from '../components/notebook/widgets/builtViews/TableView'
 import ListView from '../components/notebook/widgets/builtViews/ListView'
 import BarView from '../components/notebook/widgets/builtViews/BarView'
 import LineView from '../components/notebook/widgets/builtViews/LineView'
-import { signedValue } from '../components/notebook/widgets/builtViews/builtModel'
+import { signedValue, periodText, spansYears } from '../components/notebook/widgets/builtViews/builtModel'
 import EngineWidget, { lineRoom } from './EngineWidget'
 
 const M = (label, fmt, unit = 'trades', kind = 'sum') => ({ label, unit, kind, fmt })
@@ -110,5 +110,33 @@ describe('how tall a board draws a line chart', () => {
     expect(lineRoom(318, [190], 190)).toBe(300)                    // the chart alone: all of the room
     expect(lineRoom(318, [214, 40, 18], 190)).toBe(300 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
     expect(lineRoom(120, [190, 400], 190)).toBe(0)                 // no room: the chart keeps its standing height
+  })
+})
+
+describe('a period reads as a person writes it (a board)', () => {
+  it('periodText: a day, a month, and what it leaves alone', () => {
+    expect(periodText('2026-10-23')).toBe('Oct 23')
+    expect(periodText('2026-10-03', true)).toBe('Oct 3, 2026')
+    expect(periodText('2026-10')).toBe('Oct 2026')
+    expect(periodText('2024-02-29')).toBe('Feb 29')            // a real leap day
+    for (const odd of ['2026-13-01', '2026-02-30', '2026-00-10', '2026-W41', 'VCP', '', '2026-10-23T10:00']) expect(periodText(odd)).toBe(odd)
+    expect(periodText(null)).toBeNull()
+    expect(spansYears(['2026-12-30', '2027-01-02'])).toBe(true)
+    expect(spansYears(['2026-01-02', '2026-12-30', 'VCP'])).toBe(false)
+  })
+
+  it('a board\'s line writes its dates short, with the year only when the line spans two; a note\'s does not', () => {
+    const line = (labels) => ({ ...BASE, view: 'line', measures: [M('Net P&L', 'money')], value: {}, series: labels.map((label, i) => ({ ...ROWS[0], label, v1: i * 10 })) })
+    const a = render(<LineView params={line(['2026-10-01', '2026-10-02', '2026-10-03'])} width={400} board />)
+    expect(screen.getByText('Oct 1')).toBeTruthy()
+    expect(screen.getByText('Oct 3')).toBeTruthy()
+    a.unmount()
+    const b = render(<LineView params={line(['2026-12-30', '2026-12-31', '2027-01-02'])} width={400} board />)
+    expect(screen.getByText('Dec 30, 2026')).toBeTruthy()
+    expect(screen.getByText('Jan 2, 2027')).toBeTruthy()
+    b.unmount()
+    render(<LineView params={line(['2026-10-01', '2026-10-02', '2026-10-03'])} width={400} />)
+    expect(screen.getByText('2026-10-01')).toBeTruthy()
+    expect(screen.queryByText('Oct 1')).toBeNull()
   })
 })

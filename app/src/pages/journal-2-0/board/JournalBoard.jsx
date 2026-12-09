@@ -8,6 +8,7 @@ import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, inOrder } from './boardModel'
 import { TYPES, widgetDef, widgetTitle, rangeLabel, RANGE_KEYS } from './widgetRegistry'
 import EngineWidget from './EngineWidget'
+import { lookOf } from './widgetLook'
 import PartWidget from './PartWidget'
 import s from './Board.module.css'
 
@@ -23,6 +24,9 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
   const own = RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
+  // The frame's own look (widgetLook.js). While customizing, the title bar is always there: it is the drag handle.
+  const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
+  const bare = frame.head === false && !edit
   const onBarKey = (e) => {
     const dir = KEY_DIRS[e.key]
     if (!dir || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
@@ -31,7 +35,8 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
     onSaid(ok ? `${title} ${e.shiftKey ? SIZED[dir] : MOVED[dir]}.` : `${title} cannot ${e.shiftKey ? 'be resized' : 'move'} that way.`)
   }
   return (
-    <section className={s.w} aria-label={title} data-widget={w.type} data-testid="board-widget">
+    <section className={s.w} aria-label={title} data-widget={w.type} data-testid="board-widget"
+      data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined}>
       <header className={`${s.wHead} ${edit && !phone ? s.wBar : ''}`}
         {...(edit && !phone ? { tabIndex: 0, role: 'group', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {})}>
         {edit && !phone && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
@@ -47,7 +52,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
         {def?.part
           ? <PartWidget part={def.part} />
           : def
-          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} title={title} />
+          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} title={title} opts={w.opts} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>
     </section>

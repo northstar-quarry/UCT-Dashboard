@@ -18,6 +18,7 @@ import { CoverageNote, Footnotes } from '../components/notebook/widgets/builtVie
 import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtModel'
 import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
+import { lookOf, shapeRows } from './widgetLook'
 import s from './Board.module.css'
 
 const VIEWS = {
@@ -38,19 +39,20 @@ export function lineRoom(bodyH, blocks, chartH) {
   const rest = blocks.reduce((a, h) => a + h, 0) + BLOCK_GAP * Math.max(0, blocks.length - 1) - chartH
   return Math.max(0, Math.floor(bodyH - BODY_PAD - Math.max(0, rest)))
 }
-export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null }) {
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null, opts = null }) {
   const [drill, setDrill] = useState(null)
   const seq = useRef(0)
   const wrap = useRef(null)
   const refocus = useRef(null)
-  // The room the frame's body gives a line chart: it is drawn that tall instead of leaving a gap under it.
+  // The room the frame's body gives a line or bar chart: a line is drawn that tall, and bars share it (up to twice
+  // their natural row), instead of leaving a gap under the chart.
   const [room, setRoom] = useState(0)
   useEffect(() => {
     const inner = wrap.current
     const body = inner?.parentElement
     if (!body || typeof ResizeObserver !== 'function') return undefined
     const read = () => {
-      const svg = inner.querySelector('[data-testid="built-line-view"]')
+      const svg = inner.querySelector('[data-testid="built-line-view"], [data-testid="built-bar-view"]')
       if (!svg) return
       const next = lineRoom(body.clientHeight, [...inner.children].map((el) => el.offsetHeight), svg.getBoundingClientRect().height)
       setRoom((prev) => (Math.abs(prev - next) < TALL_STEP ? prev : next))
@@ -69,8 +71,11 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
 
   if (!card) return <p className={s.wNote} role="status">{LOADING_SENTENCE}</p>
   if (!card.payload) return <p className={s.wNote} role="status">{(typeof card.message === 'string' && card.message) || FAILED_SENTENCE}</p>
-  const p = card.payload
-  const view = typeof p.view === 'string' && Object.hasOwn(VIEWS, p.view) ? p.view : 'number'
+  const raw = card.payload
+  const view = typeof raw.view === 'string' && Object.hasOwn(VIEWS, raw.view) ? raw.view : 'number'
+  // The member's own look for this widget (its settings window), and the rows in their order and count.
+  const fine = lookOf(asTable ? 'table' : view, opts)
+  const p = shapeRows(raw, fine)
   const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
   const onDrill = drillable && !empty
     ? (cell, what, opener) => {
@@ -86,13 +91,13 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       {empty
         ? <p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p>
         : asTable && view !== 'table'
-          ? <TableAlt params={p} onDrill={onDrill} />
-          : <View params={p} onDrill={onDrill} width={width} title={title} board height={view === 'line' && room ? room : undefined} />}
-      {!empty && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
+          ? <TableAlt params={p} onDrill={onDrill} look={fine} />
+          : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} height={(view === 'line' || view === 'bar') && room ? room : undefined} />}
+      {!empty && fine.notes && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
       {typeof p.notice === 'string' && p.notice && <p className={s.wSmall}>{p.notice}</p>}
       {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
-      {!empty && <Footnotes params={p} />}
+      {!empty && fine.notes && <Footnotes params={p} />}
       {drill && (
         <DrillPanel key={drill.n} params={{ ...p, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
           onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} />
