@@ -4,6 +4,8 @@
 //   C1  the server's answer holds more rows than the view needs, the lake is still due (200 ms): the press paints on the
 //       answer, not on the lake, and never shrinks after it
 //   C2  the same press on a key SHORT of the view still holds for the lake (the rule unchanged: tfLakeHold L1)
+//   C3  (review of #4442) the view's rows are the rows it DRAWS (the switch's own count, heldRows / rthRowCount): a 5m
+//       copy holding ~1,060 rows of both sessions, ~420 of them regular-hours, is short of a 600-row view and holds
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
@@ -18,7 +20,7 @@ vi.mock('../../data/barStore/index', async (orig) => {
 const { useBarSnapshotBars } = await import('./useBarSnapshotBars')
 
 const SYM = 'SIMH'
-const DEEP = { on: false }
+const DEEP = { on: false, eth: false }
 const utc = (d, h, m, s = 0) => Date.UTC(2026, 10, d, h, m, s)          // Nov 2026 is EST (UTC-5)
 const SWITCH = utc(13, 16, 50, 28)                                         // Fri 11:50:28 ET
 const OPEN = (d) => utc(d, 14, 30) / 1000
@@ -44,6 +46,15 @@ function dayBars(tfMin, d, uptoMs) {
 function answer(tfMin, nowMs) {
   const bars = []
   if (DEEP.on && tfMin === 60) for (let d = -160; d < 13; d++) bars.push(...dayBars(60, d, nowMs))
+  // (C3) a 5m copy held with BOTH sessions' rows: five sessions of pre-market (04:00-09:25 ET), regular and post-market
+  // (16:00-19:55 ET) rows, today's pre-market: ~1,060 rows held, ~420 of them drawn by a regular-hours view
+  if (DEEP.eth && tfMin === 5) {
+    const eth = (from, to) => { const out = []; for (let b = from; b < to; b += 300) { const a = agg(5, b, nowMs); if (a) out.push(a) } return out }
+    for (const d of [8, 9, 10, 11, 12]) {
+      bars.push(...eth(utc(d, 9, 0) / 1000, OPEN(d)), ...dayBars(5, d, nowMs), ...eth(OPEN(d) + 390 * 60, utc(d, 25, 0) / 1000))
+    }
+    bars.push(...eth(utc(13, 9, 0) / 1000, OPEN(13)))
+  }
   for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
   const nowS = Math.floor(nowMs / 1000)
   const last = bars.at(-1)
@@ -102,28 +113,30 @@ function params(over) {
   }
 }
 
-/** Mount on 5m, let it settle, switch to 60m the way StockChart does, then step 10 ms at a time. */
-async function switchTo60() {
-  let p = params()
+/** Mount on `from`, let it settle, switch to `to` the way StockChart does, then step 10 ms at a time. */
+async function switchTo60(from = '5', to = '60') {
+  let p = params({ resolvedTf: from, _barsTf: from })
+  p.activeTfRef.current = from
   const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
   await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
   h.rerender(p)
   const t0 = Date.now()
-  p = { ...p, resolvedTf: '60', _barsTf: '60' }
-  p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+  p = { ...p, resolvedTf: to, _barsTf: to }
+  p._onScreenSrcRef.current = { sym: SYM, tf: from, ext: false, bars: h.result.current.bars }
+  const toKey = keyOf({ sym: SYM, tf: to })
   h.rerender(p)
   const frames = []
   for (let i = 0; i < 80; i++) {
     await act(async () => { await vi.advanceTimersByTimeAsync(10) })
     h.rerender(p)
     const bars = h.result.current.bars
-    frames.push({ ms: Date.now() - t0, n: bars ? bars.length : null, hold: h.result.current._tfSwitchHold })
+    frames.push({ ms: Date.now() - t0, n: bars ? bars.length : null, hold: h.result.current._tfSwitchHold, held: S.store.peek(toKey)?.bars?.length ?? 0 })
   }
   return frames
 }
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); DEEP.on = false })
-afterEach(() => { S.store?.dispose(); vi.useRealTimers(); DEEP.on = false })
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); DEEP.on = false; DEEP.eth = false })
+afterEach(() => { S.store?.dispose(); vi.useRealTimers(); DEEP.on = false; DEEP.eth = false })
 
 describe('a timeframe press onto a key that covers the view', () => {
   it('C1 paints on the answer while the lake is still due', async () => {
@@ -137,6 +150,17 @@ describe('a timeframe press onto a key that covers the view', () => {
     expect(first.ms).toBeLessThan(150)                        // the answer (~80 ms), not the lake (~200 ms)
     expect(Math.min(...painted.map((f) => f.n))).toBe(first.n) // never a shorter frame after it
     expect(w.history.olderBars).toHaveBeenCalled()             // the lake was due all the same
+  })
+
+  it('C3 (review of #4442) a key holding more rows than the view needs but DRAWING fewer still holds for the lake', async () => {
+    DEEP.eth = true
+    world({ lakeDelayMs: 200, restDelayMs: 80 })
+    const frames = await switchTo60('60', '5')
+    const answered = frames.find((f) => f.ms >= 100 && f.ms < 190)
+    expect(answered.held).toBeGreaterThanOrEqual(600)          // held: both sessions' rows, more than the view's 600
+    const first = frames.find((f) => f.n != null)
+    expect(first).toBeTruthy()
+    expect(first.ms).toBeGreaterThanOrEqual(190)                // drawn: ~420 regular-hours rows, short: the lake's hold
   })
 
   it('C2 a key short of the view still holds for the lake', async () => {

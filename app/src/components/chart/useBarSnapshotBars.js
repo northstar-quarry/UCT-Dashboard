@@ -32,7 +32,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibil
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -545,7 +545,12 @@ export function useBarSnapshotBars({
   // below), the join lands behind the left edge and changes nothing on screen. A warm key (the device's pack, a dwell's
   // copy) painted up to LAKE_JOIN_WAIT_MS late for nothing. Short of the view, the hold is unchanged. The right edge's own
   // proof (`_edgeWait`) still decides on its own.
-  const _lakeCovers = _lakeDue && Array.isArray(chosen) && chosen.length >= viewNeedOfSpan(_shownWidthOf(_chartRef))
+  // ⛔ (review of #4442) THE ROWS THE VIEW DRAWS, never the rows held: counted by the symbol switch's OWN reader (the store's
+  // heldRows -> prefetch._viewRows -> barTime.rthRowCount on a regular-hours view, the pack's whole-series name included),
+  // the one the double buffer's press uses too. A 5m key holding 1,152 rows of which a regular-hours view draws 468 is
+  // short of a 600-row view: it holds for the lake as before.
+  const _lakeNeed = _lakeDue && Array.isArray(chosen) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _lakeCovers = _lakeNeed > 0 && heldRows(sym, resolvedTf, { showExtended, viewWindow, upTo: _lakeNeed }) >= _lakeNeed
   const _lakeHold = _lakeDue && !_lakeCovers && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
   useEffect(() => {
     if (!_lakeHold) return undefined
