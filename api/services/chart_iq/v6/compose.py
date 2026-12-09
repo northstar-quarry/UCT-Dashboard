@@ -934,14 +934,15 @@ def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
 
 def apply_sens(areas: dict, extras: dict, close: Optional[float], demoted: Optional[dict] = None) -> dict:
     """The payload's areas: the default marks stamped 1-3 (gaps up to 5), then each area's extras stamped 4-5 behind
-    them, then the markers declutter() moved off the default level (their own 4 / 5); yields_to pointing at a mark the
-    payload does not ship is dropped."""
+    them (the markers declutter() moved off the default level first, with their 4 / 5 hint; the ladder's level-5 ceiling
+    still holds); yields_to pointing at a mark the payload does not ship is dropped."""
     out = {}
     for a in C.AREAS:
         base = [dict(m) for m in areas[a]]
         stamp_base_sens(a, base, close)
-        out[a] = base + stamp_extra_sens(a, len(base), [dict(m) for m in extras.get(a) or []])
-        out[a] += [dict(m) for m in (demoted or {}).get(a) or []]
+        # the demoted markers rank ahead of the area's own extras (they were drawn before), inside the same ladder
+        pool = [dict(m) for m in (demoted or {}).get(a) or []] + [dict(m) for m in extras.get(a) or []]
+        out[a] = base + stamp_extra_sens(a, len(base), pool)
     _prune_yields(out)
     return out
 
