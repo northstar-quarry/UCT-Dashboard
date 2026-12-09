@@ -97,9 +97,33 @@ the snapshot's keepable header), (2) wait one `/api/auth/me` re-mint (15 min) so
 `/api/ticker-meta/NVDA` shows `X-Ref-Edge: hit`; an anonymous `curl` shows `X-Ref-Edge: origin` and the origin's
 own answer. **Undo:** `wrangler rollback` (the routes go with it) or delete the four routes in the dashboard.
 
-**Not `/api/single-stock-etfs/` (review of #3549, N1):** its origin gate (`require_paid`, `is_paid_or_trial`) refuses a
-`comped` plan the edge entitlement (`meets_plan_gate`) admits, so a comped member would be refused at the origin and
-served from the cache here. It joins when the two gates are one predicate (follow-up).
+**The two PAID reads, GATED (2026-12-08): `/api/delisted/<sym>` and `/api/single-stock-etfs/<sym>`.** Their origin
+gate (`require_paid` -> `is_paid_user` -> is_paid_or_trial) refuses a `comped` plan the edge entitlement
+(`meets_plan_gate`) admits (review of #3549, N1). So the member token now carries one more signed claim, `g: "paid"`,
+minted by `api/chart_edge_token.py gate_class` from that SAME predicate (`/api/auth/me` re-mints every 15 min, like the
+token itself). A gated route meets the copy only when the verified token says `g: "paid"`; its key is the URL under
+`/__ref-gate/paid/` (`cacheKeyOf`), so no other class and no ungated key can read it. Comped, a token minted before the
+claim, a service header, anonymous: the origin answers uncached (`X-Ref-Edge: origin`), exactly as before. Both answers
+take no member input (`delisted_registry.resolve(sym)`, `ss.lookup(symbol)`). `/api/delisted/list` and
+`/api/single-stock-etfs/status|rebuild` are not reference reads: they pass through untouched.
+
+**Freshness on a hit (2026-12-08):** the member's browser gets the origin's own `max-age` LESS the copy's age, so the edge
+and the browser together never keep an answer longer than the origin said, counted from when the origin made it (before:
+the full `max-age` again on every hit, up to 2x).
+
+| Route | Edge cap | Origin `max-age` (reference_cache) | Gate class |
+| --- | --- | --- | --- |
+| `/api/ticker-meta/` | 3600 | 300 | none |
+| `/api/ticker-ipo/` | 86400 | 86400 (final day only) | none |
+| `/api/chart/markers/` | 3600 | 600 (built history only) | none |
+| `/api/research/snapshot/` | 600 | 300 (non-empty only) | none |
+| `/api/delisted/` | 3600 | 3600 | paid |
+| `/api/single-stock-etfs/` | 300 | 300 | paid |
+
+**Turn-on order for the gated pair (owner):** (1) deploy web (the two cookie paths and the `g` claim), (2) wait one
+`/api/auth/me` re-mint (15 min), (3) `npx wrangler@4.166.0 deploy` from here (adds the two routes). Verify: a paid
+member's second `/api/delisted/LEH` shows `X-Ref-Edge: hit`; a comped or anonymous read shows `X-Ref-Edge: origin` and
+the origin's own 402/401. **Undo:** `npx wrangler@4.166.0 rollback <previous version id>` (the routes go with it).
 
 **Rails:** `reference.test.mjs` (node --test; the routed-Worker case needs worker.js to load, which on a box
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,

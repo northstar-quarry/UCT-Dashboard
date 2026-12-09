@@ -1,9 +1,0 @@
-/* Chart IQ's area switches: the look of the track and knob around components/ui/Switch (which owns the semantics). */
-.track { position: relative; flex: 0 0 auto; width: 30px; padding: 0; border: 0; background: none; cursor: pointer; }
-.track::before { content: ''; position: absolute; left: 2px; top: 50%; margin-top: -7px; width: 26px; height: 14px;
-  border-radius: 7px; background: var(--border, #2a2f36); }
-.on::before { background: rgba(227, 179, 65, 0.35); }
-.knob { position: absolute; left: 4px; top: 50%; margin-top: -5px; width: 10px; height: 10px; border-radius: 5px;
-  background: var(--text-muted, #8b949e); transition: left 0.12s; }
-.on .knob { left: 16px; background: var(--gold, #e3b341); }
-.track:focus-visible { outline: 2px solid var(--gold, #e3b341); outline-offset: 2px; border-radius: 9px; }

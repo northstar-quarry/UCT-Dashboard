@@ -3045,7 +3045,11 @@ def _tradingview_builtin(phrase: Any) -> bool:
             _TV_BUILTINS.append(frozenset(k for n in data["names"] for k in (_builtin_key(n["name"]),
                                                                              _builtin_key(n["slug"].replace("039s", "s")))))
         key = _builtin_key(phrase)
-        return bool(key) and key in _TV_BUILTINS[0]
+        if key and key in _TV_BUILTINS[0]:
+            return True
+        # ⭐⭐ (2026-12-08 maint1, 7) a built-in name with its length appended ("Chaikin Oscillator 10") is that name
+        bare = _builtin_key(re.sub(r"[\s\-(]*\d+(?:\.\d+)?\)?\s*$", "", str(phrase or "")))
+        return bool(bare) and bare != key and bare in _TV_BUILTINS[0]
     except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
         return False
 

@@ -43,7 +43,7 @@ const CHART_SETTINGS_SUBSET = ['extendedHoursShading', 'preset', 'theme', 'backg
 /** The preference keys the board's first frame reads (the board, its groups, its look) and nothing else. */
 export const BOARD_SNAPSHOT_PREF_KEYS = Object.freeze([
   'charts_workspace_layout', 'charts_workspace_groups', 'charts_active_template',
-  'charts_merged', 'charts_theme', 'charts_default_chart_widget', 'chart_settings', 'theme',
+  'charts_merged', 'charts_density', 'charts_theme', 'charts_default_chart_widget', 'chart_settings', 'theme',
 ])
 const HELD_KEYS = new Set(BOARD_SNAPSHOT_PREF_KEYS)
 /** Is `key` one the record stands in for (the only keys a provisional board refuses to write)? */

@@ -138,14 +138,12 @@ describe('prepareRow on a custom timeframe', () => {
 
 describe('neighborPlainOf', () => {
   const rows = []
-  const plain = { hasOverride: false, isCustomTf: false, replayMode: false, replayIndex: null, replayCutoff: null, exactDateRange: null, sessionCandleActive: false, sessionBars: rows, filteredBars: rows, sessionAppliedBars: rows }
+  const plain = { hasOverride: false, isCustomTf: false, replayCutoff: null, exactDateRange: null, sessionCandleActive: false, sessionBars: rows, filteredBars: rows, sessionAppliedBars: rows }
   it('a custom timeframe chart is on the plain path (its rows are prepared)', () => {
     expect(neighborPlainOf({ ...plain, isCustomTf: true })).toBe(true)
   })
   it('CONTROL: replay, an override, a framed range, a session candle or a chain of its own are not', () => {
     expect(neighborPlainOf(plain)).toBe(true)
-    expect(neighborPlainOf({ ...plain, replayMode: true })).toBe(false)
-    expect(neighborPlainOf({ ...plain, replayIndex: 3 })).toBe(false)
     expect(neighborPlainOf({ ...plain, replayCutoff: '2026-11-20' })).toBe(false)
     expect(neighborPlainOf({ ...plain, hasOverride: true })).toBe(false)
     expect(neighborPlainOf({ ...plain, exactDateRange: { from: 1, to: 2 } })).toBe(false)

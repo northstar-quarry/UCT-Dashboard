@@ -1,3 +1,4 @@
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import SymbolSearch from '../../../components/chart/SymbolSearch'
@@ -174,7 +175,7 @@ export default function FundamentalsWidget({
       : fundamentalsCaptureSettings(parsePref(prefs?.[FUNDAMENTALS_SETTINGS_KEY], null), placedTheme)),
     [prefs, frozen, placedTheme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback((patch) => {
@@ -251,7 +252,7 @@ export default function FundamentalsWidget({
           themeVars={fwMenuVars}
         />
       )}
-      <div className={styles.header}>
+      <div className={styles.header} data-chrome="subrow">
         <div className={styles.company}>
           <span className={styles.companySym}>{sym}</span>
           {company && <span className={styles.companyName}>{company}</span>}

@@ -8,6 +8,7 @@
 //   • PRESET SCANNERS — curated scans (e.g. "Relative Strength Leaders")
 //   • CREATE YOUR OWN — disabled until the custom scan-builder ships
 // Preset scans are intentionally EMPTY for now (the widget shell only).
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useState, useCallback, useMemo } from 'react'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import UIcon from '../../../components/ui/UIcon'
@@ -59,7 +60,7 @@ export default function ScannerPicker({ onPick, settingsOverride = null, onSetti
     const canvas = wlSettings.bgMode === 'gradient' ? (wlSettings.bgGradient?.top || wlSettings.bg) : wlSettings.bg
     return menuThemeVars(canvas) || {}
   }, [wlSettings])
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   // Callback-ref state for the popover anchors (the gear button + the picker root),
   // so the settings panel gets the real DOM elements without reading ref.current
   // during render.

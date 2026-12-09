@@ -7,6 +7,7 @@
 // tracker on the side FACING the middle of the layout (a widget docked left gets the
 // menu on its right, and vice versa), and each color is a SWATCH that opens the
 // shared ColorPanel (the exact same palette/HSV/opacity picker the charts use).
+import { useDockedPanel } from '../charts/density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../components/chart/ColorPanel'
@@ -39,6 +40,7 @@ const BG_MODES = [
 
 export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onReset, onClose, gearEl, hostEl, themeVars = null, widgetType = 'themes' }) {
   const panelRef = useRef(null)
+  const { docked, resetLabel, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)               // settings-menu position (beside the tracker)
   const [activeTarget, setActiveTarget] = useState(null)  // { target, label } — which color is being edited
   const [colorPos, setColorPos] = useState(null)     // ColorPanel position (beside the menu)
@@ -112,26 +114,26 @@ export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onRes
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={styles.panel}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>Theme Tracker settings</span>
+          {!docked && <span className={styles.title}>Theme Tracker settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore theme tracker settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            <button className={styles.uReset} onClick={onReset} title="Restore theme tracker settings to defaults">{resetLabel}</button>
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
         <div className={styles.body} onClick={rowToggleClick(styles.row)}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection widgetType={widgetType} currentSettings={s} onSettings={(next) => onChange(next)} themeVars={themeVars} buttonClass={styles.uBtn} buttonLabel="UCT themes" />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
           {/* Canvas */}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -148,7 +150,6 @@ export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onRes
           )}
 
           {/* Text */}
-          <div className={styles.sectionLabel}>Text</div>
           <Row label="Text size" hint="whole tracker">
             <ChoiceMenu ariaLabel="Theme tracker text size" title="Theme tracker text size" value={Number(s.fontSize)}
               options={THEME_TRACKER_FONT_SIZES.map(px => ({ value: px, label: String(px) }))}
@@ -156,14 +157,13 @@ export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onRes
           </Row>
 
           {/* Text colors — no Price/Volume rows: the tracker has neither column */}
-          <div className={styles.sectionLabel}>Text colors</div>
-          <Row label="Symbol">{swatch('symColor', 'Symbol')}</Row>
+          <Row label="Symbol text">{swatch('symColor', 'Symbol')}</Row>
           {/* Up / down pairs are ONE row, first swatch up, second down (owner 11-15, like Chart Settings) */}
+          <div className={styles.sectionLabel}>Colors</div>
           <Row label="% change">{swatch('upColor', 'Up')}{swatch('downColor', 'Down')}</Row>
 
           {/* Tick flash */}
-          <div className={styles.sectionLabel}>Tick flash</div>
-          <Row label="Background tint" hint="pulse on each update">
+          <Row label="Tick flash" hint="pulse on each update">
             {s.tintEnabled && <>{swatch('tintUp', 'Up tint')}{swatch('tintDown', 'Down tint')}</>}
             <Switch checked={s.tintEnabled} onClick={() => set({ tintEnabled: !s.tintEnabled })} title="Toggle tick tint"
               className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
@@ -189,5 +189,5 @@ export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onRes
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

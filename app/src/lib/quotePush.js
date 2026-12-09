@@ -17,10 +17,19 @@
 // poll returns to its normal cadence at once. Hidden-tab rules are the poll's own, unchanged; the push
 // closes after HIDDEN_CLOSE_MS hidden and reopens on return (a snapshot arrives with the first frame).
 //
-// ⛔ BEHIND A FLAG, DEFAULT OFF. On only with `localStorage['uct.quotePush'] = '1'` or the cookie
-// `uct_quote_push=1`, AND the server's QUOTE_STREAM_ENABLED (off it answers 503 and this backs off).
+// ON BY DEFAULT since 2026-12-08 (lib/quotePushGate.js quotePushFlagOn: the canary and the rules are there), AND only
+// while the server's QUOTE_STREAM_ENABLED is set (off it answers 503 and this backs off and keeps polling).
 // KILL SWITCH: `localStorage['uct.quotePush.disabled'] = '1'` beats both. Read on every union change,
 // so no reload is needed.
+//
+// THE EDGE ENTITLEMENT (2026-12-08). stream-edge admits this stream by the `uct_chart_edge` cookie alone (a short
+// life, api/chart_edge_token.py ttl_seconds; re-minted only by /api/auth/me); an expired one is refused and the Worker
+// serves the stream from web instead, the leader this push exists to spare (edge/bars-edge-router/stream.js FALLBACK).
+// So, exactly as lib/barsStreamManager does and through the same keeper (lib/edgeEntitlement.js, one timer for both):
+// while any connection is wanted (a bucket exists) the keeper is held; a reopen after the hidden-tab close re-mints
+// first (the keeper let go meanwhile); and a connection REFUSED before it opened (the browser gives up: readyState
+// CLOSED) re-mints ONCE, then reconnects at once.
+// Health, the fallback and the poll are unchanged by any of it.
 //
 // Measuring it (what a live measurement reads): getPushStats() — trade->receive (browser clock vs the
 // exchange's trade time: includes clock skew), serialise->receive (server wall clock at serialisation vs
@@ -33,6 +42,8 @@ import { quotePushFlagOn, __resetQuotePushFlagForTest } from './quotePushGate'
 // lazily (lib/quotePushGate.js), so it opens its connection through the prices pool.
 import { openQuotesEventSource } from './priceStreamManager'
 import { isPageUnloading, notifySoon } from './pageUnloading'
+import { holdEdgeFresh, remintEdge } from './edgeEntitlement'
+import { isDeskHidden, onDeskHiddenChange } from './deskVisibility'
 
 export const QUOTE_PUSH_PATH = '/api/stream/quotes'
 export const MAX_QUOTE_SYMBOLS = 250            // mirror of api/routers/quote_stream.py MAX_QUOTE_SYMBOLS
@@ -78,6 +89,7 @@ let _healthy = false
 let _watchdog = null
 let _hiddenTimer = null
 let _closedForHidden = false
+let _reopening = false           // a hidden-close reopen waiting on its re-mint
 const _stats = { tradeToRecv: [], sentToRecv: [], recvToApply: [], frames: 0, batches: 0 }
 
 // ── the flag ────────────────────────────────────────────────────────────────
@@ -117,7 +129,7 @@ function _rebuild() {
     const had = byKey.get(key)
     if (had) { byKey.delete(key); next.push(had); continue }
     const b = { key, tickers: chunk, es: null, connected: false, live: null, wire: null, lastMsg: Date.now(),
-      retryDelay: INITIAL_RETRY_MS, reconnectTimer: null,
+      retryDelay: INITIAL_RETRY_MS, reconnectTimer: null, reminted: false, remint: null,
       graceUntil: wasHealthy ? Date.now() + RESUBSCRIBE_GRACE_MS : 0 }
     next.push(b)
     _connect(b)
@@ -128,6 +140,7 @@ function _rebuild() {
     else _teardown(gone)
   }
   _buckets = next
+  holdEdgeFresh('quotes', _buckets.length > 0)     // while any quote connection is wanted (lib/edgeEntitlement.js)
   if (_retiring.length && !keepOld) _retireAll()
   if (keepOld && !_graceTimer) _graceTimer = setTimeout(_endGrace, RESUBSCRIBE_GRACE_MS)
   if (_buckets.length && !_watchdog) _watchdog = setInterval(_sweep, STREAM_WATCHDOG_TICK_MS)
@@ -150,6 +163,7 @@ function _endGrace() {
 
 function _teardown(b) {
   if (b.reconnectTimer) { clearTimeout(b.reconnectTimer); b.reconnectTimer = null }
+  b.remint = null
   if (b.es) { try { b.es.close() } catch { /* closed */ } b.es = null }
   b.connected = false
 }
@@ -159,11 +173,14 @@ function _connect(b) {
   if (!es) return
   b.es = es
   b.lastMsg = Date.now()
+  let opened = false
   const touch = () => { b.lastMsg = Date.now() }
   es.onopen = () => {
     if (b.es !== es) return
+    opened = true
     b.connected = true
     b.retryDelay = INITIAL_RETRY_MS
+    b.reminted = false
     touch()
     _updateHealth()
   }
@@ -194,12 +211,28 @@ function _connect(b) {
     // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
     if (isPageUnloading()) return
     if (b.es !== es) return
+    // REFUSED: the answer was not a 200 event stream, so the browser gave up before it opened (readyState CLOSED;
+    // EventSource hides the status). An expired edge entitlement is refused this way: re-mint ONCE per refusal streak
+    // (a successful open ends the streak), then reconnect as soon as /me has answered. A further refusal backs off.
+    const refused = !opened && es.readyState === 2
     try { es.close() } catch { /* closed */ }
     b.es = null
     b.connected = false
     b.live = null
     b.wire = null
     b.graceUntil = 0
+    if (refused && !b.reminted) {
+      b.reminted = true
+      const ticket = {}
+      b.remint = ticket
+      remintEdge().then(() => {
+        if (b.remint !== ticket) return              // torn down (or replaced) meanwhile
+        b.remint = null
+        if (_buckets.includes(b) && !b.es && quotePushEnabled()) _connect(b)
+      })
+      _updateHealth({ soon: true })
+      return
+    }
     const delay = b.retryDelay
     b.retryDelay = Math.min(delay * 2, RETRY_CAP_MS)
     b.reconnectTimer = setTimeout(() => {
@@ -463,23 +496,43 @@ if (typeof window !== 'undefined') {
 }
 
 // ── hidden tabs: close after a grace, reopen on return ─────────────────────
-
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (_hiddenTimer == null && _buckets.length) {
-        _hiddenTimer = setTimeout(() => {
-          _hiddenTimer = null
-          _closedForHidden = true
-          _rebuild()
-        }, HIDDEN_CLOSE_MS)
-      }
-    } else {
-      if (_hiddenTimer != null) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
-      if (_closedForHidden) { _closedForHidden = false; _rebuild() }
-    }
-  })
+//
+// HIDDEN = the tab is hidden OR the desktop app's whole desk is (lib/deskVisibility.js). The desktop shell turns off
+// background throttling, so a minimised app still reports `document.hidden === false` (uct-desktop desk-visibility.ts);
+// without the desk signal a minimised desktop held its quote stream (one of stream-edge's QUOTE_STREAM_MAX_SUBSCRIBERS
+// places) and its /me re-mint for as long as it stayed minimised (desktop-parity audit, 2026-12-08).
+function _appHidden() {
+  if (isDeskHidden()) return true
+  return typeof document !== 'undefined' && !!document.hidden
 }
+
+function _onHiddenChange() {
+  if (_appHidden()) {
+    if (_hiddenTimer == null && _buckets.length) {
+      _hiddenTimer = setTimeout(() => {
+        _hiddenTimer = null
+        _closedForHidden = true
+        _rebuild()
+      }, HIDDEN_CLOSE_MS)
+    }
+  } else {
+    if (_hiddenTimer != null) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
+    // The keeper let go while the push was closed (no bucket held it), so the cookie may have expired: re-mint first,
+    // then reopen (the REST poll covers the wait).
+    if (_closedForHidden && !_reopening) {
+      _reopening = true
+      remintEdge().then(() => {
+        _reopening = false
+        if (!_closedForHidden || _appHidden()) return
+        _closedForHidden = false
+        _rebuild()
+      })
+    }
+  }
+}
+
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', _onHiddenChange)
+onDeskHiddenChange(_onHiddenChange)
 
 // ── test hooks ──────────────────────────────────────────────────────────────
 
@@ -492,6 +545,8 @@ export function _resetForTests() {
   if (_watchdog) { clearInterval(_watchdog); _watchdog = null }
   if (_hiddenTimer) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
   _closedForHidden = false
+  _reopening = false
+  holdEdgeFresh('quotes', false)
   _owners.clear()
   _quotes.clear()
   _pending = null

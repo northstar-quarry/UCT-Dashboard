@@ -27,14 +27,28 @@ function _cookieFlag() {
   return _cookieOn
 }
 
+// ⭐ (2026-12-08) ON BY DEFAULT for every member. Canary of 12-08 (scripts/proofs/quote-push-canary.mjs in uct-desktop,
+// signed-in test account): the stream answered 200 text/event-stream from stream-edge through the Worker
+// (X-Stream-Edge: edge), the push reported healthy and the list poll fell from ~29/min to ~4.5/min; the kill switch
+// stopped it and the fast poll returned. The server side stays the master switch: stream-edge's QUOTE_STREAM_ENABLED
+// (unset = 503 `disabled`, every client keeps polling) and its own subscriber cap (QUOTE_STREAM_MAX_SUBSCRIBERS: over it,
+// 503 `at_capacity`, that client keeps polling). Any unhealthy push (error, silence, status live:false) returns the
+// client to its normal poll at once (lib/quotePush.js). Per browser: `uct.quotePush.disabled` = '1' turns it off.
+let _defaultOn = true
+
 export function quotePushFlagOn() {
   try {
     if (typeof localStorage !== 'undefined') {
       if (localStorage.getItem('uct.quotePush.disabled') === '1') return false
       if (localStorage.getItem('uct.quotePush') === '1') return true
     }
-  } catch { /* storage refused: fall through to the cookie */ }
-  return _cookieFlag()
+  } catch { /* storage refused: fall through to the default and the cookie */ }
+  return _defaultOn || _cookieFlag()
+}
+
+/** Test seam: the default for a browser that set nothing (true in the app). */
+export function __setQuotePushDefaultForTest(on) {
+  _defaultOn = !!on
 }
 
 /** Test seam: forget the latched cookie answer (the next flag read reads the jar). */

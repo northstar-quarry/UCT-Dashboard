@@ -306,6 +306,109 @@ def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None) -> list
         return [int(k) if o_ else None for k, o_ in zip(count, of)]
 
 
+# ── a day's stock list for an older session (owner 2026-12-08) ──────────────────────────────────────
+#
+# The website keeps only the last few sessions' minutes; an older day's list is worked out by the runner, which holds
+# the price cube. The website queues (rule, date); the runner long-polls, answers once, and the answer is kept: a past
+# session's list never changes.
+
+def _drill_schema(c) -> None:
+    c.execute("""CREATE TABLE IF NOT EXISTS metric_drill (
+                   rule_key TEXT NOT NULL, date TEXT NOT NULL, rule TEXT NOT NULL, state TEXT NOT NULL,
+                   body TEXT, updated_at REAL NOT NULL, PRIMARY KEY (rule_key, date))""")
+
+
+def drill_get(rule_key: str, date: str) -> Optional[dict]:
+    """The kept answer for (rule, day), or None while it is not in."""
+    import json
+    with bc._conn() as c:
+        _drill_schema(c)
+        r = c.execute("SELECT state, body FROM metric_drill WHERE rule_key=? AND date=?", (rule_key, date)).fetchone()
+    return json.loads(r[1]) if r and r[0] == "done" and r[1] else None
+
+
+def drill_request(rule: dict, date: str) -> None:
+    """Ask the runner for (rule, day) once; a request already there (or answered) is left alone."""
+    import json
+    import time
+    with bc._lock, bc._conn() as c:
+        _drill_schema(c)
+        c.execute("INSERT OR IGNORE INTO metric_drill VALUES (?,?,?,?,?,?)",
+                  (bc.rule_key(rule), date, json.dumps(rule, sort_keys=True), "queued", None, time.time()))
+        c.commit()
+
+
+#: a request the runner has not answered in this long is asked again (it may have restarted mid-way)
+DRILL_STALE_S = 120
+
+
+def drill_queue(limit: int = 5) -> list:
+    """[(rule_key, date, rule)] waiting for the runner, newest request first (the one a member is looking at)."""
+    import json
+    import time
+    with bc._conn() as c:
+        _drill_schema(c)
+        rows = c.execute("SELECT rule_key, date, rule FROM metric_drill WHERE state='queued' OR "
+                         "(state='sent' AND updated_at < ?) ORDER BY updated_at DESC, rowid DESC LIMIT ?",
+                         (time.time() - DRILL_STALE_S, limit)).fetchall()
+    return [(k, d, json.loads(r)) for k, d, r in rows]
+
+
+def drill_mark(items: list, state: str) -> None:
+    import time
+    with bc._lock, bc._conn() as c:
+        _drill_schema(c)
+        c.executemany("UPDATE metric_drill SET state=?, updated_at=? WHERE rule_key=? AND date=? AND state!='done'",
+                      [(state, time.time(), k, d) for k, d in items])
+        c.commit()
+
+
+def drill_put(rule_key: str, date: str, body: dict) -> bool:
+    import json
+    import time
+    with bc._lock, bc._conn() as c:
+        _drill_schema(c)
+        n = c.execute("UPDATE metric_drill SET state='done', body=?, updated_at=? WHERE rule_key=? AND date=?",
+                      (json.dumps(body), time.time(), rule_key, date)).rowcount
+        c.commit()
+    return n > 0
+
+
+def listable(rule: dict) -> bool:
+    """A rule whose value counts stocks meeting a condition (count, %, net, ratio): its day has a list. A median /
+    mean of a field has no "stocks that meet it"."""
+    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS
+
+
+def day_items(rule: dict, fr, lv, names: list, vocab: Optional[dict] = None, limit: int = 2000) -> dict:
+    """The stocks meeting the rule on the block's LAST day, with the same masks as `values` (for a net / ratio, the
+    `when` side): {"items": [{"t", "pct", "c", "v"}], "total": n}, biggest volume first, at most `limit`."""
+    if not listable(rule):
+        return {"items": [], "total": 0, "reason": "This metric is a median or average, not a list of stocks."}
+    ctx = bc.Ctx(vocab=vocab or {})
+    with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
+        warnings.simplefilter("ignore", RuntimeWarning)
+        px = np.asarray(fr[bc._FI["price"]], dtype=np.float64)
+        have = ~np.isnan(px) & bc._universe_mask(rule, lv)
+        ctx.pop = have
+        if rule.get("among"):
+            have = have & bc._mask(rule["among"], fr, lv, ctx)
+        ctx.pop = have
+        hit = (bc._mask(rule["when"], fr, lv, ctx) & have)[:, -1]
+        c = px[:, -1]
+        prev = np.asarray(lv[bc._LI["prev_close"]], dtype=np.float64)[:, -1]
+        vol = np.nan_to_num(np.asarray(fr[bc._FI["volume"]], dtype=np.float64)[:, -1], nan=0.0)
+        idx = np.flatnonzero(hit)
+        order = idx[np.argsort(-vol[idx], kind="stable")][:max(0, limit)]
+        items = []
+        for i in order:
+            pct = (c[i] / prev[i] - 1.0) * 100.0 if prev[i] > 0 else None
+            items.append({"t": names[i], "c": round(float(c[i]), 2),
+                          "pct": None if pct is None or np.isnan(pct) else round(float(pct), 2),
+                          "v": int(vol[i])})
+    return {"items": items, "total": int(idx.size)}
+
+
 # ── the store: one value per metric per session ────────────────────────────────────────────────────
 #
 # Keyed by the RULE (rule_key), not the member: two members with the same metric share one history. `source`:

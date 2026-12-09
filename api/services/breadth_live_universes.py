@@ -665,9 +665,10 @@ def _save_state(st: dict) -> None:
         _log.warning("[breadth_live_universes] state save failed: %s", e)
 
 
-def _restore_state(L: int) -> Optional[dict]:
+def _restore_state(L: int, max_age_s: Optional[float] = STATE_MAX_AGE_S) -> Optional[dict]:
     """The persisted state for session `L`, or None (absent, other session, other version, too
-    old, unreadable). Never raises. Reads only this module's own file on the data volume."""
+    old, unreadable). Never raises. Reads only this module's own file on the data volume.
+    `max_age_s=None`: the jobs process, whose tip context says the leader serves `L` right now."""
     import pickle
     path = _state_path()
     if not path:
@@ -679,7 +680,7 @@ def _restore_state(L: int) -> Optional[dict]:
         return None
     try:
         if (rec.get("version") != STATE_VERSION or rec.get("L") != L
-                or time.time() - float(rec.get("saved_at") or 0) > STATE_MAX_AGE_S):
+                or (max_age_s is not None and time.time() - float(rec.get("saved_at") or 0) > max_age_s)):
             return None
         st = rec["state"]
         if st.get("L") != L or not st.get("dates") or not st.get("members"):
@@ -715,6 +716,7 @@ def _snapshot():
     highs/lows). `data_at` = the vendor's observation time of the snapshot (epoch s; None =
     unknown) — ⛔ NOT the time it was fetched or computed (2026-10-12 licensing review)."""
     from api.services import breadth_live as bl
+    bl.adopt_shared(frame=True)                  # the tip's read, while the jobs process produces it
     with bl._live_lock:
         at = bl._live_cache.get("at", 0)
         p, v = bl._live_cache.get("prices"), bl._live_cache.get("vols")
@@ -854,7 +856,71 @@ def compute(force: bool = False) -> dict:
         out["universes"][u] = {"ok": True, "anchor": S, "population_drift": round(drift, 4),
                                "members": len(st["members"][u]), "rows": rows}
     _state["tip_ctx"] = {"L": iso_dates[-1], "today": today_iso, "universes": anchor_ctx} if anchor_ctx else None
+    _share_tip_ctx(st["L"], _state["tip_ctx"])
     return out
+
+
+# ── the tip in web's jobs process (breadth_live.JOB_NAME, 2026-12-08) ────────────────────────────────────────────
+#: The 2-second tip folds US / NYSE / Nasdaq into their candles with `tip_rows`, which reads what THIS module's compute
+#: left: the state (`_state["value"]`, also read by breadth_custom's wide levels) and the anchor context. The compute
+#: stays on web's leader (its payload is what members read); while the jobs process runs the tip, the leader writes
+#: the context here after every compute and the jobs process takes it, and the state for its `L` from STATE_PATH (the
+#: file the leader already persists), on a change of the file. Unmoved: nothing is written or read.
+_tip_adopted: dict = {"key": None}
+
+
+def tip_ctx_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "breadth_live_universes_tip_ctx.pkl")
+
+
+def _share_tip_ctx(L: int, ctx: Optional[dict]) -> None:
+    from api.services import breadth_live as bl
+    from api.services import jobs_split
+    if jobs_split.in_jobs_process or jobs_split.produces_here(bl.JOB_NAME):
+        return
+    import pickle
+    p = tip_ctx_path()
+    tmp = f"{p}.tmp-{os.getpid()}"
+    try:
+        with open(tmp, "wb") as fh:
+            pickle.dump({"L": L, "tip_ctx": ctx}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, p)
+    except Exception as e:                       # noqa: BLE001 - the tip's universes wait for the next compute
+        _log.warning("[breadth_live_universes] tip context write failed: %s", e)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def adopt_tip_state() -> None:
+    """The jobs process only: the leader's newest state + tip context, read when the context file changed."""
+    from api.services import jobs_split
+    if not jobs_split.in_jobs_process:
+        return
+    import pickle
+    p = tip_ctx_path()
+    try:
+        s = os.stat(p)
+    except OSError:
+        return
+    key = (s.st_mtime_ns, s.st_size)
+    if _tip_adopted["key"] == key:
+        return
+    try:
+        with open(p, "rb") as fh:
+            rec = pickle.load(fh)
+        L = rec["L"]
+    except Exception:                            # noqa: BLE001 - a torn file is read again at its next change
+        return
+    _tip_adopted["key"] = key
+    st = _state.get("value")
+    if not st or st.get("L") != L:
+        st = _restore_state(L, max_age_s=None)
+        if st is None:
+            return
+        _state["value"] = st
+    _state["tip_ctx"] = rec["tip_ctx"]
 
 
 def tip_rows(prices: dict, vols: Optional[dict], opens: Optional[dict], highs: Optional[dict] = None,
@@ -871,6 +937,7 @@ def tip_rows(prices: dict, vols: Optional[dict], opens: Optional[dict], highs: O
         if not serving() or not prices:
             return out
         from api.services import breadth_live as bl
+        adopt_tip_state()
         st = _state.get("value")
         ctx = _state.get("tip_ctx")
         if not st or not ctx or st.get("levels_today") is None:

@@ -161,7 +161,7 @@ function useLiveReset(ctx) {
 // ── Writer A ───────────────────────────────────────────────────────────────────────────────────
 function useWriterA(ctx) {
   const {
-    sym, resolvedTf, livePrices, cs, replayMode, replayCutoffRef, _extendOverlaysLive, _liveSane, _timingIdRef,
+    sym, resolvedTf, livePrices, cs, replayCutoffRef, _extendOverlaysLive, _liveSane, _timingIdRef,
     barStartVolRef, barsMutateRef, barsPushActiveRef, provisionalStaleRef, sessionOwnsDailyRef, gapHealAtRef,
     lastBarRef, lastBarSymRef, latestLiveRef, liveBarRef, liveTickRef, inExtWindowRef, sessionViewRef, showExtendedRef,
     candleSeriesRef, volumeSeriesRef, prevBarsRef, colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
@@ -175,7 +175,7 @@ function useWriterA(ctx) {
     const liveData = livePrices[sym]
     if (!liveData?.price) return
     // Skip live updates when replay mode is active — don't corrupt historical view.
-    if (replayMode || replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
+    if (replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
     // HA bars depend on the full series history — skip tick-by-tick updates.
     // The chart still refreshes every 15s via SWR, which re-runs toHeikinAshi on
     // the full filteredBars array and calls setData() — accurate enough for HA.
@@ -447,14 +447,14 @@ function useWriterA(ctx) {
     } catch (e) {
       if (e?.message) console.warn('[StockChart] live update error:', e.message)
     }
-  }, [livePrices, sym, resolvedTf, cs.chartType, replayMode, _extendOverlaysLive])
+  }, [livePrices, sym, resolvedTf, cs.chartType, _extendOverlaysLive])
 }
 
 // ── Writer B ───────────────────────────────────────────────────────────────────────────────────
 /** @returns {Function} onRealtimeBar (the tf-switch hold fold replays held frames through it) */
 function usePushWriterB(ctx) {
   const {
-    sym, resolvedTf, filteredBars, showExtended, liveUpdates, cs, replayMode, replayCutoffRef, tfSwitchHoldRef, heldPushRef,
+    sym, resolvedTf, filteredBars, showExtended, liveUpdates, cs, replayCutoffRef, tfSwitchHoldRef, heldPushRef,
     _extendOverlaysLive, _liveSane, _timingIdRef, barsMutateRef, barsPushActiveRef, provisionalStaleRef, gapHealAtRef,
     lastBarRef, lastBarSymRef, liveBarRef, showExtendedRef, candleSeriesRef, volumeSeriesRef, prevBarsRef,
     colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
@@ -480,7 +480,7 @@ function usePushWriterB(ctx) {
     // Never paint a live bar onto a historical replay (mirror of writers A + C). When
     // push is authoritative B is THE writer, so without this it would append a live
     // candle onto the replayed slice (review #4).
-    if (replayMode || replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
+    if (replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
     // Defensive: a POOLED bars connection carries many (sym,tf) pairs. The pool
     // dispatches by key, but never apply a bar that isn't ours — cross-symbol
     // application (MSFT's OHLC on the AAPL series) is a data-doubt bug, so guard
@@ -683,7 +683,7 @@ function usePushWriterB(ctx) {
       // lightweight-charts throws if `time` regresses below the series' last bar.
       // Silently ignore — out-of-order frames are rare and self-correct on next bar.
     }
-  }, [cs.chartType, sym, resolvedTf, replayMode, _extendOverlaysLive])
+  }, [cs.chartType, sym, resolvedTf, _extendOverlaysLive])
 
   const onRealtimeReconnect = useCallback((lastBarT) => {
     // On ANY (re)connect of the bars stream, ALSO revalidate the closed-bar SWR poll.
@@ -1264,7 +1264,7 @@ function useDailyTickE(ctx) {
 // ── Writer C ───────────────────────────────────────────────────────────────────────────────────
 function useRegistryWriterC(ctx) {
   const {
-    sym, resolvedTf, replayMode, replayCutoffRef, cs, _liveSane, barsPushActiveRef, provisionalStaleRef,
+    sym, resolvedTf, replayCutoffRef, cs, _liveSane, barsPushActiveRef, provisionalStaleRef,
     lastBarRef, lastBarSymRef, liveBarRef, showExtendedRef, candleSeriesRef, volumeSeriesRef, prevBarsRef,
     colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
   } = ctx
@@ -1286,7 +1286,7 @@ function useRegistryWriterC(ctx) {
   useEffect(() => {
     if (!sym) return
     if (!candleSeriesRef.current) return
-    if (replayMode || replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
+    if (replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
     if (cs.heikinAshi) return
     const isIntradayTf = ['1', '5', '15', '30', '60'].includes(resolvedTf)
     if (!isIntradayTf) return
@@ -1426,7 +1426,7 @@ function useRegistryWriterC(ctx) {
     update()
     const unsub = realtimeCandle.subscribe(sym, update)
     return unsub
-  }, [sym, resolvedTf, replayMode, cs.heikinAshi, cs.chartType, cs.volume.upColor, cs.volume.downColor])
+  }, [sym, resolvedTf, cs.heikinAshi, cs.chartType, cs.volume.upColor, cs.volume.downColor])
 }
 
 // ── THE GATE ───────────────────────────────────────────────────────────────────────────────────

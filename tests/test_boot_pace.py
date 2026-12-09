@@ -12,12 +12,14 @@ from api.services import boot_pace as bp
 
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
+    from api.services import boot_probe
     bp._reset_for_tests()
-    monkeypatch.delenv(bp.ENV_ENABLED, raising=False)
-    monkeypatch.delenv(bp.ENV_WINDOW, raising=False)
-    monkeypatch.delenv(bp.ENV_YIELD, raising=False)
+    boot_probe.LAG_SAMPLES.clear()
+    for env in (bp.ENV_ENABLED, bp.ENV_WINDOW, bp.ENV_YIELD, bp.ENV_QUIET_LAG, bp.ENV_QUIET_MAX):
+        monkeypatch.delenv(env, raising=False)
     yield
     bp._reset_for_tests()
+    boot_probe.LAG_SAMPLES.clear()
 
 
 def _concurrency(n_threads=4, work_s=0.03):
@@ -74,8 +76,13 @@ def test_a_bad_knob_falls_back_to_the_default(monkeypatch):
     bp.activate(time.monotonic() - (bp.DEFAULT_WINDOW_S - 5))
     assert bp.in_window() is True
     monkeypatch.setenv(bp.ENV_WINDOW, "999999")                 # out of range: the default, never an extreme
-    bp.activate(time.monotonic() - 300)                          # past the default 180 s window
+    bp.activate(time.monotonic() - (bp.DEFAULT_WINDOW_S + 5))    # past the default window
     assert bp.in_window() is False
+
+
+def test_the_default_window_covers_the_seven_minutes_the_probe_watches():
+    from api.services import boot_probe
+    assert bp.DEFAULT_WINDOW_S == boot_probe.BOOT_WINDOW_S == 420.0
 
 
 def _guard(monkeypatch, loaders):
@@ -209,3 +216,137 @@ def test_f1_the_preload_waits_its_turn_behind_another_boot_warmer(monkeypatch):
     for p in [p for p in threading.enumerate() if p.name == "cold-preload-pacer"]:
         p.join(5)
     assert submitted == ["x"]
+
+
+# ── the quiet gate (2026-12-08): a heavy boot warm starts only into a quiet event loop ──────────────────────────
+# Measured on production after every web restart: the leader's worst loop lag per minute 1.0, 0.3, 2.4, 0.7, 7.4 s
+# for the first five minutes, while the heavy warms started on fixed timers (five of them at +300 s).
+
+def _lags(lag_s, span_s=3.0, every=0.25, newest_age=0.0):
+    """Fill boot_probe.LAG_SAMPLES as the sampler would: `span_s` of history ending `newest_age` ago."""
+    from api.services import boot_probe
+    now = time.monotonic() - newest_age
+    n = int(span_s / every) + 1
+    for i in range(n):
+        boot_probe.LAG_SAMPLES.append((now - (n - 1 - i) * every, lag_s))
+
+
+def test_wait_quiet_passes_at_once_into_a_quiet_loop():
+    bp.activate()
+    _lags(0.005)
+    t0 = time.monotonic()
+    bp.wait_quiet("t", max_s=5)
+    assert time.monotonic() - t0 < 0.5
+    assert bp.stats()["quiet_starts"] == 1 and bp.stats()["quiet_timeouts"] == 0
+
+
+def test_wait_quiet_holds_while_the_loop_lags_and_never_past_its_cap():
+    bp.activate()
+    _lags(0.4)                                                   # every sample 400 ms late
+    t0 = time.monotonic()
+    bp.wait_quiet("t", max_s=0.6)
+    waited = time.monotonic() - t0
+    assert 0.5 <= waited < 2.0, waited
+    assert bp.stats()["quiet_timeouts"] == 1
+
+
+def test_a_stale_sampler_means_the_loop_is_held_right_now():
+    """The sampler cannot wake while the loop is stalled: old quiet samples are not a quiet loop."""
+    bp.activate()
+    _lags(0.0, newest_age=bp.QUIET_STALE_S + 1.0)
+    bp.wait_quiet("t", max_s=0.4)
+    assert bp.stats()["quiet_timeouts"] == 1
+
+
+def test_one_spike_inside_the_quiet_run_holds_the_start():
+    from api.services import boot_probe
+    bp.activate()
+    _lags(0.0)
+    boot_probe.LAG_SAMPLES.append((time.monotonic(), 0.25))      # the newest wake was 250 ms late
+    bp.wait_quiet("t", max_s=0.4)
+    assert bp.stats()["quiet_timeouts"] == 1
+
+
+def test_heavy_starts_go_one_at_a_time_quiet_run_apart(monkeypatch):
+    """The +300 s cluster: timers that fire together start QUIET_RUN_S apart, not at once."""
+    from api.services import boot_probe
+    monkeypatch.setattr(bp, "QUIET_RUN_S", 0.4)
+    bp.activate()
+    _lags(0.0, span_s=1.0)
+    stop = threading.Event()
+
+    def sampler():                                               # a quiet loop, still sampling
+        while not stop.is_set():
+            boot_probe.LAG_SAMPLES.append((time.monotonic(), 0.0))
+            time.sleep(0.05)
+
+    feed = threading.Thread(target=sampler, daemon=True)
+    feed.start()
+    starts, lock = [], threading.Lock()
+
+    def heavy():
+        bp.wait_quiet("t", max_s=10)
+        with lock:
+            starts.append(time.monotonic())
+
+    ts = [threading.Thread(target=heavy) for _ in range(3)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    stop.set()
+    feed.join(2)
+    starts.sort()
+    assert len(starts) == 3 and bp.stats()["quiet_timeouts"] == 0
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert all(g >= 0.4 - 0.02 for g in gaps), gaps
+
+
+def test_wait_quiet_is_a_pass_through_outside_the_window_switched_off_without_a_sampler_or_on_a_loop(monkeypatch):
+    _lags(0.5)                                                   # a noisy loop throughout
+    t0 = time.monotonic()
+    bp.wait_quiet("inactive", max_s=3)                           # never activated (every process but web's leader)
+    bp.activate(time.monotonic() - (bp.DEFAULT_WINDOW_S + 1))
+    bp.wait_quiet("after the window", max_s=3)
+    bp.activate(time.monotonic())                                # back inside the window (activate() keeps t0)
+    assert bp.in_window()
+    monkeypatch.setenv(bp.ENV_ENABLED, "0")
+    bp.wait_quiet("switched off", max_s=3)
+    monkeypatch.delenv(bp.ENV_ENABLED)
+
+    async def on_the_loop():
+        bp.wait_quiet("on an event loop", max_s=3)               # would hold every request: never
+    import asyncio
+    asyncio.run(on_the_loop())
+    assert bp.in_window()                                        # the loop case ran in the window, not past it
+    assert time.monotonic() - t0 < 1.0 and bp.stats()["quiet_starts"] == 0
+    from api.services import boot_probe
+    boot_probe.LAG_SAMPLES.clear()                               # no sampler in this process: nothing to judge by
+    bp.wait_quiet("no sampler", max_s=3)
+    assert time.monotonic() - t0 < 1.5 and bp.stats()["quiet_timeouts"] == 0
+
+
+def test_after_quiet_waits_then_calls_through():
+    bp.activate()
+    _lags(0.4)
+    got = bp.after_quiet("t", lambda a, b=0: a + b, max_s=0.3)(1, b=2)
+    assert got == 3 and bp.stats()["quiet_timeouts"] == 1
+
+
+def test_every_heavy_boot_warm_starts_through_the_quiet_gate():
+    """Wiring rail (main.py's source): each heavy boot start goes through the gate, and the duplicate unpaced
+    dashboard warm is gone with its unique steps in the paced chain."""
+    import api.main as m
+    src = inspect.getsource(m)
+    for label in ('"hot-tier", 30', '"breadth-series", 15', '"research-panels"', '"rs-rankings"',
+                  '"market-indicators"', '"rs-history-catchup"'):
+        assert f"wait_quiet({label})" in src, label
+    for call in ('_quiet("theme-index", _theme_index_prewarm)', '_quiet("deal-gate", _scr_query.warm_deal_gate)',
+                 '_quiet("crypto-preload", _crypto_preload.start)',
+                 '_quiet("bars-audit", _start_bars_continuous_audit)',
+                 '_quiet("scan-sweep-catchup", _run_scan_sweep_catchup)'):
+        assert src.count(call) == 1, call
+    assert "def _warm_dashboard_caches" not in src and '"dashboard-cache-warm"' not in src
+    chain = src[src.index('with readiness.gate("dashboard"):'):][:2500]
+    for label in ("snapshot", "leadership", "wire-breadth", "earnings", "movers", "news", "themes"):
+        assert f'_warm("{label}", ' in chain, label

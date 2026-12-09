@@ -47,7 +47,7 @@ import {
   historyReason, pureFunctions, chartSeriesFor, bodyNames, bindArgs, rewriteBody, splitArgs, definitionHeader, callsAny,
   callsMethodAny, bodyEffects, methodHead, isBuiltinMethodName, splitCommaStatements,
   barInvariantNames, guardIsBarInvariant, guardIsLastBarOnly, oneExecutionBody, callOwnedSeriesFor,
-  oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, getterScalars, isBareGetterAt, isGetterValueAt, literalInit, isMutator,
+  oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, getterScalars, stateScalarCandidates, isBareGetterAt, isGetterValueAt, literalInit, isMutator,
   collectionFamilies, familyOfCollection, ELEMENT_METHODS,
 } from './objectFnInline.js'
 
@@ -529,6 +529,12 @@ export function collectObjectOps(stmts, h) {
   const invariantNames = barInvariantNames(stmts, h)
   /** ⭐ C14 — names that hold a number read off a drawing (`getterScalars`). */
   const scalars = getterScalars(stmts, h)
+  /** ⭐ (2026-12-08, census `pine:state`) — `var` numbers a drawing may read from the object
+   *  runtime (`stateScalarCandidates`): the top level's, and (added by the walk) an INLINED
+   *  helper's own `var`, renamed per call site, so each call keeps its own state as Pine does.
+   *  name → `{init, top?, synthetic?}` or `{refused}`. Every whole `x := …` is a `getnum`
+   *  (`stateScalar: true`); the converter decides whether the value is carried. */
+  const stateScalars = stateScalarCandidates(stmts, h, scalars)
   /** ⭐ C25 — a `var` declared inside a counted loop of an inlined helper
    *  (`bodyNames`' `carried`): renamed name → `{init, fn, line}` or
    *  `{refused, fn, line}`. See the walk's declaration and `:=` arms. */
@@ -988,6 +994,16 @@ export function collectObjectOps(stmts, h) {
       // whole statement where the reader counts the loop; any other write of it
       // (`+=`, one inside a `while`, one nested in an expression) is a write this
       // program would not make, so the scalar is refused, whole.
+      if (stateScalars.size) {
+        for (let i = 1; i < t.length; i += 1) {
+          if (!isMutator(t[i]) || !t[i - 1] || t[i - 1].kind !== 'ident') continue
+          const rec = stateScalars.get(String(t[i - 1].value))
+          if (!rec || rec.refused) continue
+          if (i !== 1 || t[i].value !== ':=' || inLoop || loopIds.length) {
+            stateScalars.set(String(t[i - 1].value), { refused: `written at line ${t[0].line} as \`${t[i].value}\` where only a whole \`:=\` outside a loop is carried` })
+          }
+        }
+      }
       if (st.synthetic && st.synthetic.carried && loopScalars.size) {
         for (let i = 1; i < t.length; i += 1) {
           if (!isMutator(t[i]) || !t[i - 1] || t[i - 1].kind !== 'ident') continue
@@ -1473,6 +1489,23 @@ export function collectObjectOps(stmts, h) {
         // or untyped) and a literal initialiser; anything else is recorded
         // refused, and every read keeps `pine:state`, named.
         const sname = String(name)
+        // ⭐ (2026-12-08, census `pine:state`) — a state scalar's whole `:=` (see `stateScalars`),
+        // and an inlined helper's own `var` number declared outside any loop: per call site.
+        if (st.synthetic && !inLoop && !loopIds.length && (word === 'var') && h.isPunct(t[assign], '=')
+            && !(st.synthetic.carried && st.synthetic.carried.has(sname)) && !scalars.has(sname)
+            && !decls.has(sname) && !stateScalars.has(sname)) {
+          const typed = assign === 3 ? String(t[1].value) : null
+          const lit = literalInit(t, assign + 1, h)
+          if (lit && (typed === null || typed === 'float' || typed === 'int')) {
+            stateScalars.set(sname, { init: lit.init, synthetic: true })
+          }
+        } else if (h.isPunct(t[assign], ':=') && assign === 1 && !inLoop && !loopIds.length
+            && stateScalars.has(sname) && !stateScalars.get(sname).refused) {
+          ops.push({
+            k: 'getnum', name: sname, rhs, guards, locals: localScope, loopIds: [...loopIds],
+            at: t[0], line: st.header[0].line, stateScalar: true,
+          })
+        }
         if (st.synthetic && st.synthetic.carried && st.synthetic.carried.has(sname)) {
           if (word === 'var' || word === 'varip') {
             const typed = assign === 3 ? String(t[1].value) : null
@@ -3829,7 +3862,7 @@ export function collectObjectOps(stmts, h) {
   })()
 
   return {
-    decls, ops, diagnostics, scalars, loopScalars, varWrites, definedNames: defined, inlineBodies, onceLines, dominatedFields,
+    decls, ops, diagnostics, scalars, loopScalars, stateScalars, varWrites, definedNames: defined, inlineBodies, onceLines, dominatedFields,
     varFields: fieldOwnerVarness.varFields, plainFields: fieldOwnerVarness.plainFields,
   }
 }

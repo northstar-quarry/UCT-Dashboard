@@ -26,6 +26,7 @@ Values are rounded on the way in (VALUE_DP) so a row stays a few KB: ~390 rows a
 """
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -33,6 +34,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
@@ -100,6 +102,8 @@ def reset() -> None:
     """Tests: forget the in-memory forming candles and the schema memo."""
     _forming.clear()
     _schema_ready["path"] = None
+    with _series_lock:
+        _series.clear()
     _last_prune["at"] = 0.0
 
 
@@ -226,10 +230,9 @@ def _rows(universe: str, since_minute: int = 0, session_date: Optional[str] = No
         return []
 
 
-def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
-    """[(minute, session_date, [o, h, l, c], updated_at)] for one metric, oldest first."""
+def _parse(rows: list, metric: str) -> list:
     out = []
-    for minute, sd, raw, upd in _rows(universe, since_minute):
+    for minute, sd, raw, upd in rows:
         try:
             b = json.loads(raw).get(metric)
         except Exception:                            # noqa: BLE001
@@ -237,6 +240,69 @@ def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
         if b and len(b) == 4:
             out.append((int(minute), sd, [float(x) for x in b], float(upd)))
     return out
+
+
+def _count_rows(universe: str, lo: int, hi: int) -> Optional[int]:
+    """Rows stored for `universe` with lo <= minute < hi (answered from the primary key alone: no row is read)."""
+    try:
+        with _conn() as c:
+            return int(c.execute("SELECT COUNT(*) FROM breadth_minute_bar WHERE universe = ? AND minute >= ? "
+                                 "AND minute < ?", (universe, lo, hi)).fetchone()[0])
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+# ⭐ (2026-12-08) THE PARSED SERIES STAYS IN MEMORY; AN ASK READS ONLY THE TAIL.
+# ⚰️ Every ask used to re-read and JSON-decode EVERY stored minute of the universe — a row holds every metric (~11 KB)
+# — to pick one metric out of it. The chart's live poll asks every ~2 s per open timeframe, so a request for 5 candles
+# cost the whole window (~100 ms of CPU locally with 2 sessions stored, ~10x that at RETENTION_DAYS), and on the shared
+# web process every breadth answer took 0.4-6 s while a stock's took ~0.1 s (audit 12-08).
+# Now each (universe, metric) keeps its parsed minutes; an ask re-reads only the rows from TAIL_REREAD_S before its
+# newest minute (the forming minute is rewritten every tick, possibly by another process), and keeps the rest.
+# ⛔ The one writer only ever rewrites the CURRENT minute (`observe`), so an older row never changes in place. Rows
+# that APPEAR or VANISH below the tail (a backfill, the retention sweep) change the stored count there — checked on
+# every ask from the primary key — and that reloads the series whole. Never trust the cache past that check.
+SERIES_CACHE = 64
+TAIL_REREAD_S = 120
+_series_lock = threading.Lock()
+_series: "OrderedDict[tuple, dict]" = OrderedDict()
+_series_stats = {"hits": 0, "loads": 0}
+
+
+def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
+    """[(minute, session_date, [o, h, l, c], updated_at)] for one metric, oldest first."""
+    since_minute = max(0, int(since_minute or 0))
+    key = (_db_path(), universe, metric)
+    with _series_lock:
+        ent = _series.get(key)
+        if ent is not None:
+            _series.move_to_end(key)
+    if ent is not None and ent["since"] <= since_minute:
+        minutes = ent["minutes"]                     # every stored minute (metric present or not), sorted
+        cut = (minutes[-1] - TAIL_REREAD_S) if minutes else ent["since"]
+        cut = max(cut, ent["since"])
+        n_below = bisect.bisect_left(minutes, cut)
+        if _count_rows(universe, ent["since"], cut) == n_below:
+            tail = _rows(universe, cut)
+            keep = ent["rows"][:bisect.bisect_left(ent["rows"], (cut,))]
+            rows = keep + _parse(tail, metric)
+            ent = {"since": ent["since"], "rows": rows, "minutes": minutes[:n_below] + [int(r[0]) for r in tail]}
+            _series_stats["hits"] += 1
+        else:
+            ent = None
+    else:
+        ent = None
+    if ent is None:
+        raw = _rows(universe, since_minute)
+        ent = {"since": since_minute, "rows": _parse(raw, metric), "minutes": [int(r[0]) for r in raw]}
+        _series_stats["loads"] += 1
+    with _series_lock:
+        _series[key] = ent
+        _series.move_to_end(key)
+        while len(_series) > SERIES_CACHE:
+            _series.popitem(last=False)
+    rows = ent["rows"]
+    return rows[bisect.bisect_left(rows, (since_minute,)):] if since_minute > ent["since"] else list(rows)
 
 
 def _session_open_ts(session_date: str) -> int:
@@ -366,4 +432,4 @@ def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[st
 
 
 def health() -> dict:
-    return dict(_health, db=_db_path())
+    return dict(_health, db=_db_path(), series_cached=len(_series), **_series_stats)

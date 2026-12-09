@@ -243,6 +243,7 @@ def _universes_state():
         from api.services import breadth_live_universes as blu
         if not blu.serving():
             return None
+        blu.adopt_tip_state()                    # the jobs process: the leader's state, from the volume
         st = blu._state.get("value")
         return st if st and st.get("levels_today") is not None else None
     except Exception:                            # noqa: BLE001
@@ -1406,6 +1407,56 @@ def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS
     vol = np.nan_to_num(fr[_FI["volume"]][idx].astype(np.float64), nan=0.0)
     order = idx[np.argsort(-vol, kind="stable")][:max(0, limit)]
     return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
+
+
+_CATEGORY_KEYS = ("is", "group", "for")
+
+
+def uses_categories(rule) -> bool:
+    """True if the rule reads a stock's sector / industry / theme anywhere (an `is`, a `group` statistic, a `for` each
+    category, or a split `by`): only then does the runner need today's categories sent with it."""
+    if isinstance(rule, dict):
+        if rule.get("by") or any(k in rule for k in _CATEGORY_KEYS):
+            return True
+        return any(uses_categories(v) for v in rule.values())
+    if isinstance(rule, list):
+        return any(uses_categories(v) for v in rule)
+    return False
+
+
+def stored_sessions() -> list:
+    """The sessions still in the minute store (today and the couple before it), newest first."""
+    try:
+        with _conn() as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT session_date FROM frame ORDER BY session_date DESC")]
+    except Exception:                            # noqa: BLE001
+        return []
+
+
+def drill_items(rule: dict, session_date: str, limit: int = 2000) -> dict:
+    """(owner 2026-12-08) A Monitor cell's stocks for a session still in the minute store: the stocks meeting the
+    rule at its last stored minute (the value the column shows for it), {"items": [{t, pct, c, v}], "total": n},
+    biggest volume first."""
+    s = _session(session_date)
+    if not s["as_of"]:
+        return {"items": [], "total": 0}
+    i = len(s["as_of"]) - 1
+    fr, fp = s["frames"][i], s["fps"][i]
+    tickers, lv, vocab = s["levels"][fp]
+    ctx = Ctx(s, session_date, fp, tickers, s["as_of"][i], vocab, i=i)
+    have = _population(rule, fr, lv, ctx)
+    idx = np.flatnonzero(_mask(rule["when"], fr, lv, ctx) & have)
+    px = fr[_FI["price"]].astype(np.float64)
+    prev = lv[_LI["prev_close"]].astype(np.float64)
+    vol = np.nan_to_num(fr[_FI["volume"]].astype(np.float64), nan=0.0)
+    order = idx[np.argsort(-vol[idx], kind="stable")][:max(0, limit)]
+    items = []
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for j in order:
+            pct = (px[j] / prev[j] - 1.0) * 100.0 if prev[j] > 0 else np.nan
+            items.append({"t": tickers[j], "c": round(float(px[j]), 2),
+                          "pct": None if np.isnan(pct) else round(float(pct), 2), "v": int(vol[j])})
+    return {"items": items, "total": int(idx.size)}
 
 
 def _split_at(rule: dict, s: dict, session_date: str, i: int, cat: str) -> dict:
