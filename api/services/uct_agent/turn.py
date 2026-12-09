@@ -251,6 +251,16 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
 
 
+#: SHORTCUT TARGETS (12-09, owner: ONE target rule for every deterministic shortcut; DARK, default OFF): the browser's
+#: config key `shortcut_targets` (ABSENT while off). On, every legacy fast-path write runs the same target rails (G1/G2) the
+#: model's plan and NLM-1's instant writes run; a write they would ask about or re-aim YIELDS to the planner.
+SHORTCUT_TARGETS_ENV = "UCT_AGENT_SHORTCUT_TARGETS"
+
+
+def shortcut_targets_enabled() -> bool:
+    return os.environ.get(SHORTCUT_TARGETS_ENV, "").strip() == "1"
+
+
 def choose_lines_enabled() -> bool:
     return str(os.environ.get(CHOOSE_LINES_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
 
