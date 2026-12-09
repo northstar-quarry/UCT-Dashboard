@@ -98,12 +98,12 @@ export function restartToUpdate() {
 const asDisk = (d) => {
   const free = d?.free, total = d?.total
   return typeof free === 'number' && typeof total === 'number' && Number.isFinite(free) && Number.isFinite(total) &&
-    free >= 0 && total > 0 && free <= total ? { free, total } : null
+    free >= 0 && total > 0 && free <= total ? { free, total, ...(Number.isFinite(d.at) ? { at: d.at } : {}) } : null
 }
 
 /**
  * The PC's free disk where the app keeps the site's storage ({ free, total } bytes, measured by the shell at most once a
- * minute), or null: outside the app, on a shell without 'disk-space', or on any failure. Null means UNKNOWN, never
+ * minute, and `at`: when the shell measured it, ms; a cached answer repeats its `at`), or null: outside the app, on a shell without 'disk-space', or on any failure. Null means UNKNOWN, never
  * "full": the device store then keeps no free-disk floor (deviceStore/engine.js M5b), exactly as in a browser.
  */
 export async function getDesktopDiskSpace() {

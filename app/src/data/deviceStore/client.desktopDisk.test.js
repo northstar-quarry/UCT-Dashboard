@@ -47,19 +47,23 @@ describe('the ingest ask carries the PC free disk where the desktop app can tell
 
   it("the desktop app: the first ask and the 30-minute re-check carry {free, total}, re-measured each time", async () => {
     let free = 4 * GiB
+    let at = 111
     const asked = []
-    const h = harness({ diskSpace: () => { asked.push(free); return Promise.resolve({ free, total: 256 * GiB }) } })
+    const h = harness({ diskSpace: () => { asked.push(free); return Promise.resolve({ free, total: 256 * GiB, at }) } })
     h.c.start(); h.idleNow()
     await flush()
     expect(ops(h.w, 'ingest')).toHaveLength(1)
-    expect(ops(h.w, 'ingest')[0]).toMatchObject({ manifestUrl: URL_, disk: { free: 4 * GiB, total: 256 * GiB } })
+    expect(ops(h.w, 'ingest')[0]).toMatchObject({ manifestUrl: URL_ })
+    expect(ops(h.w, 'ingest')[0].disk).toEqual({ free: 4 * GiB, total: 256 * GiB, at: 111 })   // `at`: the shell's statfs time
     expect(h.env.timers.filter((t) => t.on)).toHaveLength(0)       // the DISK_ASK_MS guard is cleared
     free = 1 * GiB
+    at = 222
     h.clock.t += 31 * 60_000
     h.tick(); h.idleNow()
     await flush()
     expect(ops(h.w, 'ingest')).toHaveLength(2)
-    expect(ops(h.w, 'ingest')[1]).toMatchObject({ recheck: true, disk: { free: 1 * GiB, total: 256 * GiB } })
+    expect(ops(h.w, 'ingest')[1]).toMatchObject({ recheck: true })
+    expect(ops(h.w, 'ingest')[1].disk).toEqual({ free: 1 * GiB, total: 256 * GiB, at: 222 })
     expect(asked).toEqual([4 * GiB, 1 * GiB])
   })
 
@@ -89,6 +93,15 @@ describe('the ingest ask carries the PC free disk where the desktop app can tell
       await flush()
       expect(ops(h.w, 'ingest')).toHaveLength(1)
       expect(ops(h.w, 'ingest')[0]).not.toHaveProperty('disk')
+    }
+  })
+
+  it('an answer without a usable `at` (not a finite number) sends free and total only: never at null, NaN or a string', async () => {
+    for (const at of [undefined, null, NaN, '5']) {
+      const h = harness({ diskSpace: () => Promise.resolve({ free: GiB, total: 2 * GiB, at }) })
+      h.c.start(); h.idleNow()
+      await flush()
+      expect(ops(h.w, 'ingest')[0].disk).toEqual({ free: GiB, total: 2 * GiB })
     }
   })
 

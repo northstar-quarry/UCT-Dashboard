@@ -155,7 +155,9 @@ describe('getDesktopDiskSpace (the device store free-disk floor)', () => {
     const { getDesktopDiskSpace } = await import('./desktopBridge')
     const GiB = 1024 ** 3
     const shell = (getDiskSpace) => { window.uctDesktop = makeBridge({ capabilities: ['disk-space'], getDiskSpace }) }
-    shell(async () => ({ free: 4 * GiB, total: 256 * GiB, path: 'C:/Users/x' }))
+    shell(async () => ({ free: 4 * GiB, total: 256 * GiB, at: 5, path: 'C:/Users/x' }))
+    await expect(getDesktopDiskSpace()).resolves.toEqual({ free: 4 * GiB, total: 256 * GiB, at: 5 })
+    shell(async () => ({ free: 4 * GiB, total: 256 * GiB, at: 'x' }))                 // an unusable `at` is dropped, never passed on
     await expect(getDesktopDiskSpace()).resolves.toEqual({ free: 4 * GiB, total: 256 * GiB })
     for (const bad of [null, { free: '1', total: 2 }, { free: 3, total: 2 }, { free: -1, total: 2 }, { free: 1, total: 0 }, { free: NaN, total: 2 }]) {
       shell(async () => bad)

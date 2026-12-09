@@ -458,7 +458,8 @@ export function createDeviceClient({
       if (timer != null) clearTimer(timer)
       const free = d?.free, total = d?.total
       const ok = Number.isFinite(free) && Number.isFinite(total) && free >= 0 && total > 0
-      return _call(ok ? { ...msg, disk: { free, total } } : msg)
+      // `at` (the shell's statfs time): the engine applies a measure only if it is newer than the last one it applied
+      return _call(ok ? { ...msg, disk: { free, total, ...(Number.isFinite(d.at) ? { at: d.at } : {}) } } : msg)
     })
   }
 
