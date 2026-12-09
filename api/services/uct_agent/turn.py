@@ -255,6 +255,20 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+#: TARGET vs REFERENCE (2026-12-08, C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md): the browser's role check on a model plan's chart
+#: writes (R1 a copy onto itself; R2 a "make X match Y" plan that writes Y; R3 a copy op that misses the named destination) —
+#: v1's model path asks / refuses, v2's target check refuses the step. Exactly "1" = on; off, the config key is ABSENT.
+TARGET_ROLES_ENV = "UCT_AGENT_TARGET_ROLES_ENABLED"
+#: DECLARED ROLES (option 3, same flag): the envelope property and the one planner sentence the flag adds (v1).
+ROLES_SCHEMA = {"anyOf": [{"type": "null"},
+                          {"type": "object", "properties": {"reference": {"type": "string"}},
+                           "required": ["reference"], "additionalProperties": False}]}
+ROLES_RULE = ("ROLES: when the member names one chart ONLY as the model to follow (like / match / the same as / copy from), "
+              "put that chart's ref in roles.reference and never change that chart unless they ask; otherwise roles is null.")
+
+
+def target_roles_enabled() -> bool:
+    return os.environ.get(TARGET_ROLES_ENV, "") == "1"
 
 
 def choose_lines_enabled() -> bool:
@@ -998,6 +1012,12 @@ def envelope_schema(capabilities: list[dict], unselected: list[dict] | None = No
     }
     # The chat's name in History (server-side only: stripped before the browser sees the envelope).
     schema["properties"]["title"] = {"type": ["string", "null"]}
+    if target_roles_enabled():
+        # DECLARED ROLES (option 3, UCT_AGENT_TARGET_ROLES_ENABLED; C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md section 7): the chart
+        # the member named ONLY as the model to follow, as a context ref - checked by the browser's role check (targetRoles.js),
+        # never a plan. Required-but-nullable (strict). Off: the schema is master's, byte for byte.
+        schema["properties"]["roles"] = ROLES_SCHEMA
+        schema["required"] = [*schema["required"], "roles"]
     if nl1:
         # NL-1: a choice names the context ref it stands for, so an answer (clicked OR typed) resumes the
         # plan; `correction` says the plan replaces the Agent's previous change (the browser decides
@@ -1114,7 +1134,7 @@ def system_parts(capabilities: list[dict], unselected: list[dict] | None = None,
         return [system_prompt(capabilities, unselected, compact)]
     head, heading, _ = _SYSTEM_HEAD.partition(_ACTIONS_HEADING)
     catalog = "\n".join(_catalog_lines(capabilities)) if capabilities else "(none available here -- answer, clarify or say unsupported)"
-    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n"
+    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n" + (ROLES_RULE + "\n" if target_roles_enabled() else "")
     actions = heading + catalog + "\n"
     note = _routing_note(unselected)
     lead, rest = _split_actions(rules, actions)
@@ -1262,6 +1282,8 @@ def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, l
     lines = _catalog_lines(capabilities, lean)
     if compact_ops(capabilities, force=bool(compact)):
         lines.append(_COMPACT_OPS_RULE)
+    if target_roles_enabled():
+        lines.append(ROLES_RULE)                                # DECLARED ROLES (option 3; flag on only)
     return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
 
 
@@ -2649,6 +2671,9 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         "unsupported_category": (str(env.get("unsupported_category"))[:40]
                                  if env.get("unsupported_category") and (disp == "unsupported" or (disp in MUTATING and ops)) else None),
         **({"local_notice": True} if local_notice else {}),
+        # DECLARED ROLES (option 3): kept only as a valid context ref on a plan (else absent, as master's envelope)
+        **({"roles": {"reference": env["roles"]["reference"]}} if (disp in MUTATING and ops and isinstance(env.get("roles"), dict)
+           and isinstance(env["roles"].get("reference"), str) and env["roles"]["reference"] in valid_refs) else {}),
     }
 
 

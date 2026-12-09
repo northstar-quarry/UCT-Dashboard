@@ -39,7 +39,7 @@ import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
 import { deviceStoreEnabled } from '../data/deviceStore/switch'
-import { deviceSource } from '../data/deviceStore/source'
+import { deviceSource, deviceStoreDs } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from '../lib/serverClock'
@@ -83,7 +83,9 @@ if (DIAG) exposeDeviceDiag({ liveTiming: () => deviceSource()?.liveTiming?.() ??
 observeGroupSwitches(switchObserver)
 onChartPaint(chartPainted)
 // (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
-setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()) })
+// `ds` (2026-12-08): the device store's state for the finest chart, by the timeframe its rows are read under (a custom
+// timeframe's native base: fetchTf); a cached read (source.deviceStoreDs), field data only
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))) })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
