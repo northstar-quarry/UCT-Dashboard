@@ -305,7 +305,8 @@ found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone
 - Anchored VWAP (item 4), at most two lines, each the ONE authority `indicator_compute.compute_avwap_raw` (an instant
   anchor at the session; daily bars; no second formula). `event`: the latest PEG / ER Gapper / HVE session in the window
   (`pattern._events`, now memoised on the Series with `_suspects`, so the pattern area and the lines read one answer).
-  `anchor`: the 52-week high while the close is 8%+ under it (a correction: the line to reclaim), else the base low (the
+  `anchor`: the 52-week high while the close is 8%+ under it and at most 5% over that line (a correction: the line to
+  reclaim), else the base low (the
   lowest low since that high, else of the last 63 sessions; "undercut low" when it took out a swing low of the 40
   sessions before it and price closed back over it). Price alone decides, so the choice moves only when price does
   (choosing by closes against the line flickered in the rotation). A second line on the first one's anchor or within

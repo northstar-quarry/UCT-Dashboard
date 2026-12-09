@@ -8,8 +8,8 @@ the drawn S/R levels), so compose calls `build(S, ctx, areas)` after the cross-a
           typical price x volume from the anchor session, daily bars; never a second formula here):
             event   from the latest PEG / ER Gapper / HVE session in the window (pattern._events: the same catalysts the
                     pattern area names, memoised on the Series, so one reading);
-            anchor  from the 52-week high while the close is 8%+ under it (a correction: the line to reclaim,
-                    everyone who bought since the high is under water), else from the base's low (the lowest low since
+            anchor  from the 52-week high while the close is 8%+ under it and not more than 5% over that line (a
+                    correction: the line to reclaim, everyone who bought since the high is under water), else from the base's low (the lowest low since
                     the 52-week high, else of the last 63 sessions; "undercut low" when it took out a swing low of the
                     40 sessions before it and price closed back over that swing low). Read from price alone, so the
                     choice and the anchor move only when price does. A second line that says the same thing as the
@@ -52,6 +52,8 @@ HI_DD = 0.08                  # the high's line while the close is this far unde
                               # to reclaim); nearer the high, the base low's line (the support). Drawdown, not a cross of
                               # the line itself: it moves slowly, so the choice does not flip on a close or two (r19 B3
                               # rotation: choosing by "2 of 3 closes under the line" flickered on 3 of 200 charts)
+HI_OVER = 0.05                # ... and the close is under that line or at most this far over it (a stock far over the
+                              # high's line is past it: its base low's line is the one that matters)
 SWING_LOOK = 63
 UNDERCUT_LOOK = 40            # the base low "undercut" a swing low of the 40 sessions before it ...
 UNDERCUT_GAP = 3              # ... at least 3 sessions earlier, and price closed back over that swing low
@@ -252,7 +254,7 @@ def avwap_marks(S, ctx, areas: dict) -> list:
     close = S.c[k]
     if j_hi is not None and S.h[j_hi] > 0 and close <= S.h[j_hi] * (1 - HI_DD):
         vh = avwap_series(S, j_hi, k)
-        if vh is not None:
+        if vh is not None and close <= vh[-1] * (1 + HI_OVER):
             pick = (j_hi, "52w-high", vh)
     if pick is None:
         lo = low_anchor(S, ctx, j_hi)
