@@ -7,69 +7,102 @@ WHY. A regular-hours intraday chart draws only the regular-session rows of what 
 (`coverRows.COVER_ROWS`: ~200 visible bars and the 200-bar average's lookback). So every regular-hours first answer
 was short, and the switch waited for the lake's depth join (~80 ms on the 12-09 ledger) for rows the store held.
 
-WHAT. `rth_rows=N` asks for the stored rows back to the Nth regular-session row (and one session more, PAD, for the
-rows the live tier has not written yet), extended-hours rows in between included: `bars` becomes that count.
-  * FROM STORED ROWS ONLY: the count is read off the store (`bars_sqlite.get_bars`). The store holds every row it
-    names, so the serve reads a window the store already has: `_depth_n >= bars`, never `is_partial`, so never the
-    synchronous deep fetch (bars_fetch, `is_partial and _is_deep_request(bars)`) or a background backfill.
-  * A STORE THAT DOES NOT HOLD THEM (a thin or young series, a cold key): `bars` is left exactly as asked, so the
-    answer is today's first answer, byte for byte. No new slow path.
+WHAT. `rth_rows=N` (rounded UP onto the client's ladder, RTH_ROWS_LADDER: never a value per pane width, so the edge's
+copies are not fragmented) asks for the stored rows from the regular open of the session that completes N regular-session
+buckets, counted on the CALENDAR back from the newest stored session (that session is not counted: it may be today's,
+still forming), extended-hours rows in between included: `bars` becomes that count.
+  * ONE INDEX READ, NO ROW READ (review of #4438): the series' bounds (MIN/MAX ts) and a COUNT(*) over the index range;
+    the serve's own read then reads the rows once.
+  * FROM STORED ROWS ONLY: the store holds every row it counts (its oldest row is at or before the window's start), so
+    the serve reads a window the store already has: `_depth_n >= bars`, never `is_partial`, so never the synchronous
+    deep fetch (bars_fetch, `is_partial and _is_deep_request(bars)`) or a background backfill.
+  * A STORE THAT DOES NOT REACH IT (a short or young series, a cold key): `bars` is left exactly as asked, so the
+    answer is today's first answer, byte for byte (its `series_from` stamp included). No new slow path.
   * Only an ordinary regular-hours intraday first read: native 1/5/15/30/60, no `since=` (a delta), no `to=` (a
     replay), session rth or absent (ETH draws every row: `bars` already counts drawn rows there).
   * Never fewer rows than `bars` asked.
-  * The regular-session rule is ffseed's `is_rth_bar`, the server's copy of the client's `isRthBar` (the device packs
-    are cut with it): no second session rule.
+  * The session calendar is ffseed's (`is_trading_day`, `rth_close_min`: the server's copy of the client's `isRthBar`
+    day, the one the device packs are cut with): no second session rule. A thin name missing buckets draws fewer than
+    N: its answer is still never shorter than today's.
 An ask without `rth_rows` never reaches this module (`serve_bars_http`): an old client's answer is unchanged.
 """
 from __future__ import annotations
 
 import math
+from datetime import date, datetime, timedelta
 from typing import Callable, Optional
 
-#: The timeframes an `rth_rows` ask counts (the stored intraday grids the client's RTH filter draws from).
-#: Value: one regular session's buckets of the tf, the PAD for rows newer than the store (the live tier writes them).
-SESSION_BUCKETS = {"1": 390, "5": 78, "15": 26, "30": 13, "60": 7}
-#: The largest N honoured (a wide pane's need: viewNeed is the measured span plus 400; ~1,600 visible bars).
-RTH_ROWS_MAX = 2000
-#: Stored rows read per drawn row at most: an extended day holds ~2.5 stored rows per regular one (960 / 390 minutes);
-#: a series past that for its whole window is not counted (today's ask stands).
-SCAN_PER_ROW = 3
-#: The most stored rows the count reads.
-SCAN_CAP = 9000
+#: Minutes per bucket of each timeframe an `rth_rows` ask counts (the stored intraday grids the client's RTH filter draws).
+PERIOD_MIN = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60}
+#: ⛔ THE CLIENT'S LADDER (app/src/data/barStore/barsUrl.js RTH_ROWS_LADDER; tests/test_bars_rth_rows_first_ask.py pins
+#: the two equal): an N is rounded UP onto it, and past its top capped there.
+RTH_ROWS_LADDER = (600, 800, 1000, 1200, 1600, 2000)
+#: The most sessions the calendar walk takes (a 1m view of 2000 rows is ~6 sessions; 60m ~290).
+MAX_SESSIONS = 400
 
 
-def _rth_rule() -> Callable[[int], bool]:
-    from api.services.ffseed import is_rth_bar
-    return is_rth_bar
+def ladder(n: int) -> int:
+    """`n` rounded up onto RTH_ROWS_LADDER (capped at its top)."""
+    for v in RTH_ROWS_LADDER:
+        if n <= v:
+            return v
+    return RTH_ROWS_LADDER[-1]
+
+
+def _cal():
+    from api.services import ffseed
+    return ffseed
+
+
+def _buckets(tf: str, d: date, cal) -> int:
+    """Regular-session buckets of `tf` on trading day `d` (an early close has fewer)."""
+    close = cal.rth_close_min(int(d.strftime("%Y%m%d")))
+    return int(math.ceil((close - cal.RTH_OPEN_MIN) / PERIOD_MIN[tf]))
+
+
+def window_start(tf: str, newest_ts: int, n: int) -> Optional[int]:
+    """The regular open (unix s) of the session that, with every session after it up to (not including) the newest
+    stored row's session, holds `n` regular-session buckets of `tf`; None when the calendar cannot say."""
+    cal = _cal()
+    if cal.ET is None:
+        return None
+    d = datetime.fromtimestamp(int(newest_ts), cal.ET).date()
+    have = 0
+    for _ in range(MAX_SESSIONS):
+        d -= timedelta(days=1)
+        while not cal.is_trading_day(d):
+            d -= timedelta(days=1)
+        have += _buckets(tf, d, cal)
+        if have >= n:
+            o = cal.RTH_OPEN_MIN
+            return int(datetime(d.year, d.month, d.day, o // 60, o % 60, tzinfo=cal.ET).timestamp())
+    return None
 
 
 def first_paint_bars(ticker: str, tf: str, bars: int, rth_rows, *, since: str = "", to: str = "",
-                     session: Optional[str] = "", read_rows: Optional[Callable] = None) -> int:
-    """The `bars` an ask with `rth_rows` is served at: the stored rows back to the (N + PAD)th regular-session row, or
-    `bars` unchanged (not such an ask, or the store does not hold them). Never raises."""
+                     session: Optional[str] = "", bounds: Optional[Callable] = None,
+                     count_from: Optional[Callable] = None) -> int:
+    """The `bars` an ask with `rth_rows` is served at: the stored rows from the window's start (window_start), or `bars`
+    unchanged (not such an ask, or the store does not reach that far back). Never raises."""
     try:
         n = int(rth_rows or 0)
         bars = int(bars)
     except (TypeError, ValueError):
         return bars
     tf = str(tf)
-    if n <= 0 or tf not in SESSION_BUCKETS or since or to or (session or "rth") != "rth":
+    if n <= 0 or tf not in PERIOD_MIN or since or to or (session or "rth") != "rth":
         return bars
-    want = min(n, RTH_ROWS_MAX) + SESSION_BUCKETS[tf]
-    limit = min(SCAN_CAP, max(int(bars), int(math.ceil(want * SCAN_PER_ROW))))
     try:
-        if read_rows is None:
+        if bounds is None or count_from is None:
             from api.services import bars_sqlite
-            read_rows = bars_sqlite.get_bars
-        rows = read_rows(str(ticker).upper(), tf, limit) or []
-        is_rth = _rth_rule()
-        seen = 0
-        # oldest-first rows: walk from the newest back
-        for i in range(len(rows) - 1, -1, -1):
-            if is_rth(int(rows[i][0])):
-                seen += 1
-                if seen >= want:
-                    return max(bars, len(rows) - i)
+            bounds = bounds or bars_sqlite.ts_bounds
+            count_from = count_from or bars_sqlite.count_from
+        b = bounds(str(ticker).upper(), tf)
+        if not b:
+            return bars
+        start = window_start(tf, int(b[1]), ladder(n))
+        if start is None or int(b[0]) > start:      # the store does not reach the window: today's ask
+            return bars
+        return max(bars, int(count_from(str(ticker).upper(), tf, start)))
     except Exception:  # noqa: BLE001 -- any doubt: today's ask
         return bars
-    return bars
