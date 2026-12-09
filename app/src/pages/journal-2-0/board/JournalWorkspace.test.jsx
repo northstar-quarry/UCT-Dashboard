@@ -1,0 +1,316 @@
+// The workspace page, drawn for real over a faked server: what a member sees and what each control asks for.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { SWRConfig } from 'swr'
+
+const prefs = vi.hoisted(() => ({ value: {}, setPref: null, loading: false, readFailed: false }))
+vi.mock('../../../hooks/usePreferences', () => ({
+  default: () => ({ prefs: prefs.value, setPref: prefs.setPref, loading: prefs.loading, readFailed: prefs.readFailed }),
+}))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'acc-1' }) }))
+vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTablet: () => false, useIsTouch: () => false }))
+vi.mock('react-grid-layout', () => {
+  const Grid = ({ children }) => <div data-testid="grid">{children}</div>
+  return { default: Grid, WidthProvider: C => C }
+})
+vi.mock('react-grid-layout/css/styles.css', () => ({}))
+vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
+
+import JournalWorkspace from './JournalWorkspace'
+import { BOARDS_PREF } from './boardModel'
+import { PRESETS } from './presets'
+
+const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {} })
+let posts
+let myWidgets
+function fakeServer() {
+  posts = []
+  myWidgets = [{ id: 'def-7', name: 'Friday fades' }, { id: 'def-8', name: 'Old one', archived: true }]
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const u = String(url)
+    const body = init.body ? JSON.parse(init.body) : null
+    if (u.endsWith('/widget-definitions/board')) {
+      posts.push(body)
+      return new Response(JSON.stringify({ cards: body.cards.map(c => ({ key: c.key, payload: number('Net P&L', 1234) })) }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (u.endsWith('/api/j2/widget-definitions')) return myWidgets ? new Response(JSON.stringify({ widgets: myWidgets }), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 500 })
+    if (u.includes('/vocabulary')) return new Response(JSON.stringify({ field: 'setup', values: ['Flag', 'VCP'] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
+  })
+}
+const draw = () => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <MemoryRouter><JournalWorkspace /></MemoryRouter>
+  </SWRConfig>,
+)
+const lastCards = () => posts[posts.length - 1].cards
+
+beforeEach(() => { prefs.value = {}; prefs.setPref = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('the Journal workspace', () => {
+  it('opens a new member on the starter boards, the first one chosen', async () => {
+    draw()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map(t => t.textContent)).toEqual(PRESETS.filter(p => p.starter).map(p => p.name))
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length)
+  })
+
+  it('moves between boards with the arrow keys, wrapping, and focus follows the chosen tab', async () => {
+    draw()
+    const names = PRESETS.filter(p => p.starter).map(p => p.name)
+    screen.getByRole('tab', { name: names[0] }).focus()
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[0] }), { key: 'ArrowRight' })
+    await waitFor(() => expect(document.activeElement.textContent).toBe(names[1]))
+    expect(screen.getByRole('tab', { name: names[1] }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[1] }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[0] }), { key: 'ArrowLeft' })
+    await waitFor(() => expect(document.activeElement.textContent).toBe(names[names.length - 1]))
+  })
+
+  it('asks for the whole board in ONE request, with the account and the default range', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards()).toHaveLength(PRESETS[0].widgets.length)
+    const net = lastCards().find(c => c.def.measures?.[0]?.key === 'net_pnl' && c.def.view?.type === 'number')
+    expect(net.settings).toEqual({ range: { token: 'last_90d' }, accountId: 'acc-1' })
+    await waitFor(() => expect(screen.getAllByTestId('engine-widget').length).toBeGreaterThan(0))
+  })
+
+  it('sends a filter to every widget that follows the board', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Flag' }))
+    await waitFor(() => expect(lastCards().some(c => c.settings.scope)).toBe(true))
+    for (const c of lastCards()) expect(c.settings.scope).toEqual({ setups: ['Flag'] })
+    expect(screen.getByRole('button', { name: 'Setup · 1' })).toBeTruthy()
+    // Clearing goes back to a view already loaded (no new request inside a second): the bar says so.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByRole('button', { name: 'Setup' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it('adds a widget from the picker and says so', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    const before = screen.getAllByTestId('board-widget').length
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const picker = screen.getByTestId('widget-picker')
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'drawdown' } })
+    fireEvent.click(picker.querySelector('[data-widget="max-drawdown"]'))
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(before + 1)
+    expect(within(picker).getByRole('status').textContent).toMatch(/added to Overview/)
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(before)
+  })
+
+  it('removes a widget only while customizing', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    const before = screen.getAllByTestId('board-widget').length
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(before - 1)
+  })
+
+  it('gives a widget a range of its own and asks the engine for it', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
+    const panel = screen.getByTestId('widget-settings')
+    fireEvent.click(within(panel).getByRole('button', { name: /Date range/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'This year' }))
+    await waitFor(() => expect(lastCards().some(c => c.settings.range?.token === 'ytd')).toBe(true))
+    expect(lastCards().filter(c => c.settings.range?.token === 'ytd')).toHaveLength(1)
+  })
+
+  it('saves the boards after a change, and never before the stored ones were read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.loading = true
+    const view = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(prefs.setPref).not.toHaveBeenCalled()
+    view.unmount()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+
+    prefs.loading = false
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(prefs.setPref).toHaveBeenCalledTimes(1)
+    expect(prefs.setPref.mock.calls[0][0]).toBe(BOARDS_PREF)
+    expect(JSON.parse(prefs.setPref.mock.calls[0][1]).boards[0].widgets).toHaveLength(PRESETS[0].widgets.length - 1)
+  })
+
+  it('lets stored boards win over a change made before they arrived, and never writes that change', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.loading = true
+    const cache = new Map()
+    // A new element each time: handing React the same one back would skip the render.
+    const tree = () => (
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        <MemoryRouter><JournalWorkspace /></MemoryRouter>
+      </SWRConfig>
+    )
+    const view = render(tree())
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    prefs.loading = false
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} }) }
+    view.rerender(tree())
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine'])
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    view.unmount()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+  })
+
+  it('keeps and saves a new member\'s first change once the server says nothing is stored', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.loading = true
+    const cache = new Map()
+    // A new element each time: handing React the same one back would skip the render.
+    const tree = () => (
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        <MemoryRouter><JournalWorkspace /></MemoryRouter>
+      </SWRConfig>
+    )
+    const view = render(tree())
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    prefs.loading = false
+    view.rerender(tree())
+    expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length - 1)
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(prefs.setPref).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes nothing when the stored boards could not be read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    prefs.readFailed = true
+    const view = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    view.unmount()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+  })
+
+  it('opens on the boards the member stored', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-2', boards: [
+      { id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Second', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3, title: 'My hit rate' }] },
+    ], settings: { range: 'ytd', side: 'Long' } }) }
+    draw()
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine', 'Second'])
+    expect(screen.getByRole('tab', { name: 'Second' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'My hit rate' })).toBeTruthy()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards()[0].settings).toEqual({ range: { token: 'ytd' }, accountId: 'acc-1', scope: { sides: ['Long'] } })
+  })
+
+  it('says so in every widget when the board could not load, instead of loading forever', async () => {
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: { code: 'busy', message: 'Still working on your other widgets. Try again in a moment.' } }), { status: 429, headers: { 'content-type': 'application/json' } }))
+    draw()
+    await waitFor(() => expect(screen.queryAllByText('Loading', { selector: 'p' })).toHaveLength(0))
+    const said = screen.getAllByTestId('board-widget').map(w => w.textContent)
+    expect(said.length).toBe(PRESETS[0].widgets.length)
+    for (const t of said) expect(t).toMatch(/Try again|could not/i)
+  })
+
+  it('draws a piece of the Journal without asking the engine, and says it keeps its own filters once the board has one', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
+      { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 }] }], settings: {} }) }
+    draw()
+    expect(screen.getByTestId('part-widget').dataset.part).toBe('trade-log')
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards().map(c => c.key)).toEqual(['w-2'])
+    expect(screen.queryByTestId('own-filters')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
+    expect(screen.getByTestId('own-filters').textContent).toBe('Uses its own filters')
+  })
+
+  it('lists the widgets the member built, and one added to a board runs by its id under its own name', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const mine = await screen.findByTestId('my-widgets')
+    const row = await within(mine).findByRole('button', { name: /Friday fades/ })
+    expect(within(mine).queryByText(/Old one/)).toBeNull()                 // an archived widget is not offered
+    fireEvent.click(row)
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-7')).toBe(true))
+    const card = lastCards().find(c => c.defId === 'def-7')
+    expect('def' in card).toBe(false)
+    expect(card.settings.range).toEqual({ token: 'last_90d' })
+    expect(card.settings.accountId).toBe('acc-1')
+    expect(screen.getAllByTestId('board-widget').some(w => w.textContent.includes('Friday fades'))).toBe(true)
+    expect(within(mine).getByText('On this board')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Find a widget or a stat'), { target: { value: 'zzzz' } })
+    expect(screen.queryByTestId('my-widgets')).toBeNull()
+    expect(screen.getByText('No widget matches that.')).toBeTruthy()
+  })
+
+  it('says so when the member has built nothing, or when their widgets cannot be read', async () => {
+    myWidgets = []
+    const { unmount } = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    expect((await screen.findByRole('link', { name: 'Build one in the Notebook' })).getAttribute('href')).toBe('/journal/notebook')
+    unmount()
+    myWidgets = null
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    expect(await screen.findByText('Your own widgets could not be read. Try again in a moment.')).toBeTruthy()
+  })
+
+  it('the settings window changes the page it sits on, and Restore puts every choice back', async () => {
+    draw()
+    const page = screen.getByTestId('journal-workspace')
+    expect([page.dataset.spacing, page.dataset.style, page.dataset.palette]).toEqual(['roomy', 'cards', 'classic'])
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const win = screen.getByTestId('journal-settings')
+    expect(within(win).getByRole('button', { name: 'Restore UCT defaults' }).disabled).toBe(true)
+    fireEvent.click(within(win).getByRole('button', { name: /^Spacing/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Compact' }))
+    fireEvent.click(within(win).getByRole('button', { name: /^Up and down colours/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Blue and orange' }))
+    fireEvent.click(within(win).getByRole('checkbox', { name: /Click a number to open its trades/ }))
+    expect([page.dataset.spacing, page.dataset.palette]).toEqual(['compact', 'blue'])
+    expect(within(win).getByRole('checkbox', { name: /Click a number/ }).getAttribute('aria-checked')).toBe('false')
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).settings
+    expect(saved).toEqual({ spacing: 'compact', palette: 'blue', noDrill: true })
+    fireEvent.click(within(win).getByRole('button', { name: 'Restore UCT defaults' }))
+    expect([page.dataset.spacing, page.dataset.style, page.dataset.palette]).toEqual(['roomy', 'cards', 'classic'])
+  })
+
+  it('opens on the first board when the member asked for that, whichever board was open last', async () => {
+    const boardsOf = (settings) => JSON.stringify({ v: 1, boardId: 'b-2', settings, boards: [
+      { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Two', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
+    prefs.value = { [BOARDS_PREF]: boardsOf({}) }
+    const { unmount } = draw()
+    expect(screen.getByRole('tab', { name: 'Two' }).getAttribute('aria-selected')).toBe('true')
+    unmount()
+    prefs.value = { [BOARDS_PREF]: boardsOf({ openOn: 'first' }) }
+    draw()
+    expect(screen.getByRole('tab', { name: 'One' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('says a widget from a newer version needs a reload, and keeps it', async () => {
+    prefs.value = { [BOARDS_PREF]: { v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'from-the-future', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} } }
+    draw()
+    expect(screen.getByText(/needs a newer version/)).toBeTruthy()
+    expect(posts).toHaveLength(0)
+  })
+})

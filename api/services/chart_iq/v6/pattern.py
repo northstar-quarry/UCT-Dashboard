@@ -130,6 +130,9 @@ HIST_FAR = 0.25                  # ... within 25% of today's close (v8)
 HIST_MAX_WITH_CUR = 1            # ... and only the prior one while a current pattern is drawn
 HIST_MAX = 2                     # at most 2 historical bases in the visible window, named ones only (v8: the team draws
                                  #     the current structure and at most the prior base; a wall of old boxes is clutter)
+SENS_HIST_MAX = 4                # v6.13 sensitivity: past named bases considered for levels 4-5 (newest first) ...
+SENS_HIST_FAR = 0.50             # ... while price is within 50% of the pivot (HIST_FAR is the level-4 line)
+SENS_PRIORITY = 40               # ... ranked under every drawn pattern mark
 VIEW_MULT, VIEW_MIN, VIEW_MAX = 2.5, 90, 200   # the pattern view's zoom: 2.5x the current pattern, 90-200 sessions
 BO_VOL = 1.4                     # under 1.4x the 50-day volume a breakout is "on light volume"
 
@@ -423,8 +426,8 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
         peg = next((g for g in cx.pegs if 0 <= k0 - g <= PEG_FLAG_NEAR), None)
         if peg is not None and depth <= PEG_FLAG_DEPTH:
             return _flag(cx, mk, k0, end, "PEG flag", after_peg=peg)
-        if _pole(S, k0, HTF_POLE_BARS) >= HTF_POLE and depth <= HTF_DEPTH and seg_n >= 10:
-            return _flag(cx, mk, k0, end, "High tight flag")
+        if _pole(S, k0, HTF_POLE_BARS) >= HTF_POLE and depth <= HTF_DEPTH:
+            return _flag(cx, mk, k0, end, "High tight flag")     # r13 fix 6: checked before Flag, any length
         if _pole(S, k0, FLAG_POLE_BARS) >= FLAG_POLE and depth <= FLAG_DEPTH:
             return _flag(cx, mk, k0, end, "Flag")
         return None
@@ -486,6 +489,61 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
     return best
 
 
+# r13 fix 6: ONE naming function for every two-rail pattern (the flag walk, the right-edge flag, the swing-fit
+# triangles / wedges and the major-high triangles named the same rails three different ways).
+NR_FLAT = 0.03          # a rail that moves under 3% of the mid price across the pattern is flat ...
+NR_FLAT_ATR = 0.5       # ... a short flag's rail: under 0.5 ATR
+NR_CONV = 0.80          # the rails converge when the width at the end is under 80% of the width at the start
+
+
+def name_from_rails(ru: float, rd: float, w0: float, w1: float, flat: float = NR_FLAT, short: bool = False,
+                    htf: bool = False) -> Optional[str]:
+    """The trader's name for two rails. ru / rd: the top / bottom rail's move across the pattern as a share of the mid
+    price; w0 / w1: the width at the start / end; flat: the share under which a rail is flat. short = the flag family
+    after a pole: High tight flag (htf: the pole qualifies; checked first), falling highs over rising lows a Pennant,
+    both rails falling and converging a Falling wedge, else a Flag. Otherwise: flat top + rising floor Asc. triangle,
+    falling top + flat floor Desc. triangle, falling top + rising floor Sym. triangle, both falling and converging
+    Falling wedge, both rising and converging Rising wedge, else None (parallel rails are a channel, not a pattern)."""
+    conv = w0 > 0 and 0 < w1 < NR_CONV * w0
+    if short:
+        if htf:
+            return "High tight flag"
+        if ru < -flat and rd > flat:
+            return "Pennant"
+        if ru < -flat and rd < -flat and conv:
+            return "Falling wedge"
+        return "Flag"
+    if abs(ru) <= flat and rd > flat:
+        return "Asc. triangle"
+    if ru < -flat and abs(rd) <= flat:
+        return "Desc. triangle"
+    if ru < -flat and rd > flat:
+        return "Sym. triangle"
+    if ru < -flat and rd < -flat and conv:
+        return "Falling wedge"
+    if ru > flat and rd > flat and conv:
+        return "Rising wedge"
+    return None
+
+
+def _short_name(S, k0: int, end: int, htf: bool = False) -> str:
+    """name_from_rails over a short pullback's rails as they are drawn (_hug on the highs, _flag_floor on the lows)."""
+    if htf:
+        return "High tight flag"
+    if end - k0 < 2:
+        return "Flag"
+    up = _hug(S, k0, end, "H")
+    dn = _flag_floor(S, k0, end)
+    if dn is None:
+        return "Flag"
+    u = lambda k: up[1] + up[2] * (k - up[0])        # noqa: E731
+    d = lambda k: dn[1] + dn[2] * (k - dn[0])        # noqa: E731
+    mid = max(1e-9, (u(end) + d(end)) / 2)
+    flat = NR_FLAT_ATR * S.atr[end] / mid
+    return name_from_rails((u(end) - u(k0)) / mid, (d(end) - d(k0)) / mid, u(k0) - d(k0), u(end) - d(end), flat,
+                           short=True)
+
+
 def _flag(cx, mk, k0, end, name, after_peg=None) -> Pattern:
     """A flag is a short pullback after a pole. It is a PENNANT when its highs fall and its lows rise (converging)."""
     S = cx.S
@@ -494,8 +552,8 @@ def _flag(cx, mk, k0, end, name, after_peg=None) -> Pattern:
     piv_k = k0
     if name in ("Flag", "PEG flag") and hk:
         piv_k = hk[-1][0]                          # the flag's last lower high is the breakout trigger
-    if name == "Flag" and hk and len(lows) >= 2 and lows[-1][1] > lows[0][1] * 1.005 and hk[-1][1] < S.h[k0] * 0.995:
-        name = "Pennant"
+    if name == "Flag":
+        name = _short_name(S, k0, end)            # r13 fix 6: Flag / Pennant / Falling wedge from the drawn rails
     p = mk(name, S.h[piv_k], piv_k, long=(name == "High tight flag"), after_peg=after_peg)
     return p
 
@@ -1108,18 +1166,7 @@ def _classic(cx: _Ctx, ctx, atr: float) -> list:
         rd = ls_ * span / max(1e-9, mid)
         if u(n - 1) <= d(n - 1) or u(k0) <= d(k0):
             continue                                       # the lines crossed: the apex is behind us
-        conv = (u(k0) - d(k0)) > (u(n - 1) - d(n - 1)) * 1.25
-        name = None
-        if abs(ru) <= CL_FLAT and rd > CL_FLAT:
-            name = "Asc. triangle"
-        elif abs(rd) <= CL_FLAT and ru < -CL_FLAT:
-            name = "Desc. triangle"
-        elif ru < -CL_FLAT and rd > CL_FLAT:
-            name = "Sym. triangle"
-        elif ru < -CL_FLAT and rd < -CL_FLAT and conv and us < ls_:
-            name = "Falling wedge"
-        elif ru > CL_FLAT and rd > CL_FLAT and conv and ls_ > us:
-            name = "Rising wedge"
+        name = name_from_rails(ru, rd, u(k0) - d(k0), u(n - 1) - d(n - 1), CL_FLAT)
         if name is None:
             continue
         if name in ("Falling wedge", "Rising wedge", "Sym. triangle") and min(tu, td) < 3:
@@ -1317,12 +1364,10 @@ def _edge_flag(cx: _Ctx) -> Optional[Pattern]:
     w0, w1 = u(hk) - d(hk), u(end) - d(end)
     if w1 <= 0 or w0 <= 0:
         return None
-    length = end - hk + 1
-    name = "Flag"
-    if dn[2] * (end - dn[0]) > EF_RISE * S.c[end] and up[2] < 0 and length >= 4:
-        name = "Pennant"
-    elif up[2] < 0 and dn[2] < 0 and w1 < EF_WEDGE * w0 and length >= EF_WEDGE_MIN:
-        name = "Falling wedge"
+    mid = max(1e-9, (u(end) + d(end)) / 2)
+    htf = H / PL - 1 >= HTF_POLE and 1 - low / H <= HTF_DEPTH
+    name = name_from_rails((u(end) - u(hk)) / mid, (d(end) - d(hk)) / mid, w0, w1, NR_FLAT_ATR * S.atr[end] / mid,
+                           short=True, htf=htf)
     lk = min(range(hk, end + 1), key=lambda j: S.l[j])
     p = Pattern(name=name, k0=hk, k1=end, top=H, pivot=u(end), pivot_k=hk, low=low, low_k=lk, long=False)
     if S.c[end] > u(end):
@@ -1500,17 +1545,8 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                     continue                              # an event chart, not a coil
                 mid = (u(end) + d(end)) / 2
                 ru, rd = su * span / mid, sl * span / mid
-                if ru < -TL_FLAT and abs(rd) <= TL_FLAT:
-                    name = "Desc. triangle"
-                elif abs(ru) <= TL_FLAT and rd > TL_FLAT:
-                    name = "Asc. triangle"
-                elif ru < -TL_FLAT and rd > TL_FLAT:
-                    name = "Sym. triangle"
-                elif ru < -TL_FLAT and rd < -TL_FLAT and sl > su:
-                    name = "Falling wedge"
-                elif ru > TL_FLAT and rd > TL_FLAT and sl > su:
-                    name = "Rising wedge"
-                else:
+                name = name_from_rails(ru, rd, w0, w1, TL_FLAT)
+                if name is None:
                     continue
                 if name == "Falling wedge" and 1 - min(S.l[k0:n]) / S.h[A] > WEDGE_DROP:
                     continue
@@ -2066,14 +2102,27 @@ def read(S, ctx) -> dict:
     hist = [p for p in pats + extra if p is not cur and p.bk is not None and p.bk >= ctx.w0 + 5
             and (p.long or p.name == "PEG flag") and id(p) not in covered]
     # named, and (nearly) whole on the chart: a base mostly left of the window is a clipped line across half of it
-    hist = sorted([p for p in hist if p.name not in UNNAMED and p.k0 >= ctx.w0 - HIST_CLIP * (p.bk - p.k0)],
-                  key=lambda p: -p.bk)[:HIST_MAX]
+    named = sorted([p for p in hist if p.name not in UNNAMED and p.k0 >= ctx.w0 - HIST_CLIP * (p.bk - p.k0)],
+                   key=lambda p: -p.bk)
+    hist = named[:HIST_MAX]
     # v8 (judge 12/07): a past base the price has left 25%+ behind (either way), or any past base in a downtrend /
     # Stage 4, says nothing about the read today; it was most of the ink on IBIT, QQQ, NVDA and CIFR
     if downtrend or stage4:
         hist = []
     hist = [p for p in hist if abs(S.c[k] / p.pivot - 1) <= HIST_FAR]
     hist = hist[:HIST_MAX_WITH_CUR if cur is not None else HIST_MAX]
+    # v6.13 sensitivity: the named past bases those soft gates dropped, for levels 4-5 of the pattern control. Level 4:
+    # one cut only by the count (HIST_MAX / HIST_MAX_WITH_CUR); level 5: price has left it further (SENS_HIST_FAR), or
+    # the trend is down. Never an unnamed range, never one mostly left of the window (HIST_CLIP stays).
+    hist_extra = []
+    for p in named[:SENS_HIST_MAX]:
+        if any(p is q for q in hist):
+            continue
+        dist = abs(S.c[k] / p.pivot - 1)
+        if dist > SENS_HIST_FAR:
+            continue
+        lvl = 4 if (dist <= HIST_FAR and not (downtrend or stage4)) else 5
+        hist_extra.append((p, lvl))
     # catalysts in view: the recent ones, every PEG and the HVE; an old ER Gapper / ER gap down is the gap area's band
     eps_win = [e for e in events if e["k"] >= ctx.w0 and (e["k"] >= k - EVENT_RECENT or e["kind"] in ("PEG", "HVE"))]
     ema21 = C.ema(S.c, 21)
@@ -2086,7 +2135,7 @@ def read(S, ctx) -> dict:
         before = [p for p in pats if p.long and p.bk is not None and p.bk <= cur.k0 and p is not cur]
         prior = before[-1] if before else None
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
-            "note": note, "prior": prior, "all": pats, "second": second}
+            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -2343,6 +2392,18 @@ def find(S, ctx, prev=None) -> dict:
             continue
         seen.add(m["id"])
         out.append(m)
+    extra = []
+    for i, (p, lvl) in enumerate(r.get("hist_extra") or []):
+        try:
+            m = _shape_mark(S, ctx, p, False, len(r["hist"]) + i)
+        except Exception:  # noqa: BLE001  an extra is optional
+            continue
+        if m["id"] in seen:
+            continue
+        seen.add(m["id"])
+        m["priority"] = max(10, min(m["priority"], SENS_PRIORITY) - 4 * i)
+        m["sens"] = lvl
+        extra.append(m)
     card = None
     if r["prior"] is not None and r["prior"].bk is not None:
         q = r["prior"]
@@ -2356,4 +2417,4 @@ def find(S, ctx, prev=None) -> dict:
         card = dict(card or {}, data_check="%s opened %+.0f%% on %.1fx volume, far outside its normal range: check the "
                     "data (a split or a bad print) before reading it as an event." % (
                         _md(S, j, ctx), 100 * (S.o[j] / S.c[j - 1] - 1), (S.v[j] / av) if av else 0.0))
-    return {"marks": out, "note": r["note"], "card": card, "now": None}
+    return {"marks": out, "note": r["note"], "card": card, "now": None, "extra": extra}

@@ -104,6 +104,20 @@ python -c "from api.services.chart_iq.v6 import compose; p = compose.analyze('TS
 `debug=True` adds `debug.errors` (your exceptions), `debug.dropped` (marks the validator refused, with the reason) and
 `debug.capped`. `compose.analyze(ticker, asof='2026-09-15')` runs point in time; `bars=` runs a fixture.
 
+## Sensitivity levels (v6.13, owner 12/08)
+
+The member sets each area to Off or a level 1-5 (default 3). Every shipped mark carries `sens`, the lowest level it shows
+at; **compose stamps it, never the area** (`stamp_base_sens` / `stamp_extra_sens`, the count ladders in
+`C.BUDGET["sens"]`). Your `marks` are the level 1-3 read and must stay what you draw today: compose ranks them by
+`priority` (level 3 never trims them). Return the weaker candidates your soft gates drop (a cap, a trim, a recency or
+score floor; never a hard rule, never a made-up mark) under `"extra"`, each with `sens` 4 (mildly relaxed) or 5 (the
+widest), ranked by `priority` below your drawn marks. Compose runs them through C1-C15 beside the drawn marks (they lose
+every tie) and ships them in the same payload, so the client switches levels without a refetch. The plan card, Focus and
+the state row read only the default level (`compose.at_default` / `default_areas`). Today: sr (select() with
+`SENS_RELAX`), trend (the candidate pool through `line_geometry`), pattern (past named bases cut by count / distance /
+downtrend), candle (select() with `SENS_RELAX`), cycle (deduped stages the sparse read leaves out); gap has none (the
+non-key gaps are its levels 4-5).
+
 ## What the composer does to your marks (U7, compose.py)
 
 After the per-area cap the composer applies C1-C5 (see the compose.py docstring). It may: remove an S/R mark absorbed
@@ -132,3 +146,13 @@ projection reach is `compose.PROJ_MAX_BARS` = 10.
 - v7 (12/07): the word "EP" is gone from the vocabulary and refused by `C.check`; catalysts are `PEG`, `ER Gapper`,
   `ER gap down`, `HVE`. C4 is retired: every unfilled gap is drawn (Deepvue); an S/R band over a gap only names it in its
   hover. Confirmed earnings dates reach `ctx.opts["earnings"]` from `pipeline.earnings_dates` (calendar_dates.db).
+
+## r13 (v6.14, owner grade 5.3/10)
+
+- Focus (`compose.focus_marks`, client `focusMarks`) adds the top-priority trendline and one second support (structural
+  first, more than `FOCUS_SUPPORT2_ATR` from every drawn horizontal, within `FOCUS_SUPPORT2_DEPTH` of the close).
+- `compose.declutter`: a candle / cycle / pattern event marker shows at levels 1-3 only from the last
+  `DECLUTTER_SESSIONS` sessions and not older than the current base (Exhaustion ext., Inside day, the plan's trigger mark
+  and the latest catalyst within 40 sessions keep their own rules); the rest ships at level 4 / 5 inside the ladder.
+- `pattern.name_from_rails` names every two-rail pattern; `cycle_now.state` reads the leg as a state; the wedge drop is
+  a level-4 mark; a structure stop is always under the tight stop (`plan.find_structure`).

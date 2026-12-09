@@ -34,7 +34,9 @@ const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
  * @param {object} o
  * @param {object} o.overlay                 live.js createLiveOverlay()
  * @param {Function} [o.load]                () => {createMinuteFrameConsumer} (tests inject a fake)
- * @param {Function} [o.now]
+ * @param {Function} [o.now]               the member's clock: the visibility window and the re-sync bound (durations)
+ * @param {Function} [o.clock]             the SERVER'S time (workerCore `clock`: the pages' posted skew; default `now`):
+ *                                           the consumer's (which minute file is due, today's ET day) and the re-sync's day
  * @param {(sym:string) => boolean} [o.accept]  symbols worth rolling up (the seed's): the rollup holds
  *                                           no state for any other (the feed carries 8.5-12k symbols)
  * @param {object} [o.consumerOpts]          extra options for createMinuteFrameConsumer (tests)
@@ -44,7 +46,7 @@ const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
  */
 const _bundled = () => ({ createMinuteFrameConsumer })
 
-export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), accept = null, consumerOpts = {}, onFrame = null } = {}) {
+export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), clock = now, accept = null, consumerOpts = {}, onFrame = null } = {}) {
   let mod = null
   let consumer = null
   let generation = 0          // ⛔ a stopped consumer's catch-up still in flight writes NOTHING (see _sinkFor)
@@ -82,7 +84,7 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
   function _create() {
     const gen = ++generation
     return mod.createMinuteFrameConsumer({
-      sink: _sinkFor(gen), isVisible, rollup: { tfs: [...STORED_TFS], ...(accept ? { accept } : {}) }, ...consumerOpts,
+      sink: _sinkFor(gen), isVisible, now: clock, rollup: { tfs: [...STORED_TFS], ...(accept ? { accept } : {}) }, ...consumerOpts,
     })
   }
 
@@ -112,7 +114,7 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
     resync(reason = 'manual', { force = false } = {}) {
       if (!consumer || !mod) return false
       const t = now()
-      const d = etDateLabel(Math.floor(t / 1000))     // the ET day, not the overlay's (a clear empties that)
+      const d = etDateLabel(Math.floor(clock() / 1000))   // the server's ET day, not the overlay's (a clear empties that)
       if (resyncs.day !== d) { resyncs.day = d; resyncs.n = 0 }
       if (!force && (t - lastResyncAt < RESYNC_MIN_MS || resyncs.n >= RESYNC_MAX_PER_DAY)) return false
       lastResyncAt = t

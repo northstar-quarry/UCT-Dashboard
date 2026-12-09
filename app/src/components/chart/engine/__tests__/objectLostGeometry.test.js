@@ -63,7 +63,7 @@ describe('⛔⛔ C22 — a lost geometry setter withholds the object; a lost sty
   })
 
   it('a lost `set_y1` withholds it too — every coordinate the create requires', () => {
-    const t = tr([...HEAD, 'l.set_y1(l.get_y2() * 1.01)'])
+    const t = tr([...HEAD, 'l.set_y1(math.log(l.get_y2()))'])
     expect(lines(t)).toEqual([])
   })
 
