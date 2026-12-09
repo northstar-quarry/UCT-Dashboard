@@ -214,7 +214,7 @@ RW_HEIGHT = 0.35                                 # at most 35% tall at its start
 # last HS2_RECENT sessions, the head HS_HEAD+ beyond both shoulders, shoulders within HS_SHOULDER of each other and
 # HS_SYM in time, after a HS2_PRIOR+ move into the left shoulder; price at or through the neckline (top: a close
 # at most HS2_NECK_UP over it; inverse: at most HS2_NECK_DN under it).
-HS2_ON = False
+HS2_ON = True
 IHS2_ON = False
 HS2_LOOK, HS2_RECENT, HS2_MIN = 160, 20, 30
 HS2_PRIOR = 0.12
