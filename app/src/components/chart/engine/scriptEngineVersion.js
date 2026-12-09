@@ -330,6 +330,10 @@
  *  the harvest's fold records the chain's merged value at each of the chain's statements, so `scopeFor` no longer
  *  reads the name opaque `pine:reassign`. A loop's write stays refused. Cells and labels that dropped now draw;
  *  re-keys translation caches. Rail: __tests__/objectBlockLocalChain.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (pinecov; feat/census-cause-text-tostring) `tostring("…")` / `str.tostring("…")` OF A BARE STRING
+ *  LITERAL WITH NO FORMAT IS THAT LITERAL in a drawing's text (it went to the numeric reader and dropped
+ *  `pine:text-value`). Labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectTostringOfText.test.js (object-runtime replays, synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

@@ -578,12 +578,81 @@ def clean_settings(settings: Any) -> dict:
                 raise PlanError(wplan.S_TEXT_TOO_LONG)
         if vals:
             out["filter"] = list(vals)
+    if settings.get("scope") is not None:
+        scope = _clean_scope(settings["scope"])
+        if scope:
+            out["scope"] = scope
     return out
+
+
+#: A board's filter bar, as viewer settings. scope key -> (the field it narrows, the filter op).
+#: Every widget on a board is run with the same scope; `_merge` adds one filter per key the
+#: widget's source has a field for. Keys a source has no field for are dropped from the echo, so
+#: the answer says which part of the bar it applied.
+SCOPE_FIELDS = {
+    "symbol": ("symbol", "in"),
+    "sides": ("side", "in"),
+    "setups": ("setup", "in"),
+    "mistakes": ("mistake", "has_any"),
+    "emotions": ("emotion", "has_any"),
+}
+
+
+def _clean_scope(scope: Any) -> dict:
+    """The scope a run may use, bounded like `filter`: a dict of `SCOPE_FIELDS` keys, each a list of
+    at most 50 strings of at most 200 characters (`symbol` may be one string). Unknown keys and
+    empty values are dropped; a bad value is refused with a member sentence."""
+    if not isinstance(scope, dict):
+        raise PlanError(wplan.S_UNREADABLE)
+    out: dict[str, list[str]] = {}
+    for key in SCOPE_FIELDS:
+        vals = scope.get(key)
+        if vals is None:
+            continue
+        if key == "symbol" and isinstance(vals, str):
+            vals = [vals]
+        if not isinstance(vals, list):
+            raise PlanError(wplan.S_UNREADABLE)
+        if len(vals) > wplan.MAX_FILTER_VALUES:
+            raise PlanError(wplan.S_TOO_MANY_VALUES)
+        clean = []
+        for v in vals:
+            if not isinstance(v, str):
+                raise PlanError(wplan.S_UNREADABLE)
+            if len(v) > wplan.MAX_TEXT:
+                raise PlanError(wplan.S_TEXT_TOO_LONG)
+            v = v.strip()
+            if v and v not in clean:
+                clean.append(v)
+        if clean:
+            out[key] = clean
+    return out
+
+
+def applied_scope(plan: dict, viewer: dict) -> dict:
+    """The part of the viewer's scope `plan`'s source can apply: the keys whose field the source has
+    and lets a member filter by."""
+    scope = viewer.get("scope") or {}
+    src = wsources.SOURCES.get(plan.get("source"))
+    fields = getattr(src, "fields", None) or {}
+    out = {}
+    for key, (name, _op) in SCOPE_FIELDS.items():
+        fld = fields.get(name)
+        if scope.get(key) and fld is not None and getattr(fld, "filterable", True) is not False:
+            out[key] = list(scope[key])
+    return out
+
+
+def validate_merged(plan: dict, viewer: dict, acc: str | None) -> dict:
+    """`_merge`, validated. The merged plan may carry the scope's filters beyond the widget's own."""
+    return wplan.validate_plan(_merge(plan, viewer, acc), wsources.CATALOG,
+                               extra_filters=len(SCOPE_FIELDS))
 
 
 def _merge(plan: dict, viewer: dict, acc: str | None) -> dict:
     """The plan the run reads: the viewer's range and overridable-filter values over the widget's
-    own, narrowed to `acc` (an account the member owns) or all accounts."""
+    own, the board scope's filters added (`SCOPE_FIELDS`), narrowed to `acc` (an account the member
+    owns) or all accounts."""
     merged = copy.deepcopy(plan)
     if "range" in viewer:
         merged["range"] = viewer["range"]
@@ -592,6 +661,9 @@ def _merge(plan: dict, viewer: dict, acc: str | None) -> dict:
             if f.get("overridable"):
                 f["values"] = list(viewer["filter"])
                 break
+    for key, vals in applied_scope(merged, viewer).items():
+        name, op = SCOPE_FIELDS[key]
+        merged["filters"].append({"field": name, "op": op, "values": vals, "overridable": False})
     merged["accounts"] = {"id": acc} if acc else "all"
     return merged
 
@@ -949,6 +1021,10 @@ def run_plan(user_id: str, plan: dict, settings: dict, *, lane: Lane, def_id: st
     viewer = tool_viewer(base, clean_settings(settings))
     if not any(f.get("overridable") for f in base["filters"]):
         viewer.pop("filter", None)                    # M5: nothing to override, nothing to echo or key
+    if "scope" in viewer:                             # echo and key only what this source applies
+        viewer["scope"] = applied_scope(base, viewer)
+        if not viewer["scope"]:
+            del viewer["scope"]
     superseded: Callable[[], bool] = lambda: False
     if lane in _SUPERSEDE_LANES:
         mine = preview_generation(user_id)
@@ -971,7 +1047,7 @@ def run_plan(user_id: str, plan: dict, settings: dict, *, lane: Lane, def_id: st
             if acc:
                 name = wsources._account_names(conn, user_id).get(acc)
                 account_name = nw._clip(name, wplan.MAX_TEXT) if isinstance(name, str) else None
-            merged = wplan.validate_plan(_merge(base, viewer, acc), wsources.CATALOG)
+            merged = validate_merged(base, viewer, acc)
             stamp = data_stamp(conn, user_id, merged["source"], merged)
         notices = [S_ACCOUNT_GONE] if requested and not acc else []
         echo = dict(viewer)
@@ -1039,7 +1115,7 @@ def _run_sample(user_id: str, base: dict, viewer: dict, *, lane: Lane,
     """`run_plan(sample=True)`: the plan over the sample book (no database read; a goal target
     therefore reads no goal and says how to set one)."""
     today = sample_today()
-    merged = wplan.validate_plan(_merge(base, viewer, None), wsources.CATALOG)
+    merged = validate_merged(base, viewer, None)
     echo = dict(viewer)
     if "accountId" in echo:
         echo["accountId"] = None                      # the book's accounts are never the member's

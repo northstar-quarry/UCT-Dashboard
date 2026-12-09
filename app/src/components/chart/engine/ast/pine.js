@@ -24395,6 +24395,12 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const arg0 = node.args && node.args[0] && node.args[0].value
       if (arg0 && arg0.type === 'name' && own(BUILTIN_SYMBOL_SCOPED, arg0.name)
         && !(node.args[1])) return { t: 'sym', name: arg0.name }
+      // ⭐ CENSUS-CAUSES (pine:text-value) — AND OF A STRING LITERAL, THAT LITERAL.
+      // `tostring("RSI over EMA")` (v4) / `str.tostring("…")` with no format is the
+      // text itself; it went to `canonicalOf`, the numeric reader, which refuses
+      // every string, and the label's text dropped. ⛔ Only a bare literal with no
+      // format: a format argument, or a name, takes the paths below as before.
+      if (arg0 && arg0.type === 'string' && node.args.length === 1) return { t: 'lit', s: String(arg0.value) }
       // ⭐⭐ CBC-FMT (S17, s21) — A NUMERIC CONSTANT WITH NO FORMAT: the version decides
       // (`pineTextFormat.js::literalTostringText`). FULL (a v5 literal) is printed as that text; TEN (v6)
       // falls through to the one core below; an unwitnessed version or spelling is held like an

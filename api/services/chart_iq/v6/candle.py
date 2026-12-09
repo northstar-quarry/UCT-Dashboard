@@ -1233,13 +1233,20 @@ def _pullback_bear(B: Chart, c: dict) -> bool:
     return uptrend(B, k) and S.c[k] >= S.e20[k] - 0.25 * B.a[k]
 
 
-def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set) -> tuple:
+def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set, relax: Optional[dict] = None) -> tuple:
     """(picked, faded): the now candle (at most 1) and the history marks (at most CAP_HISTORY), by the spacing and
     one-turn rules; `faded` is a fresh candle a later close already took back (no arrow, a sentence only).
     `left` is the first bar of the CHART (the window start): a history mark needs SWING bars of chart on its left.
 
     MAJOR bars (2x volume, 2 ATR) are placed first, by rank: a small shape candle never takes a slot, a spacing fight
-    or a turn from one (judge 12/07: AAPL's 7/29 -0.6% Shooting star held the slot over the 7/31 -7.4% gap on 2.3x)."""
+    or a turn from one (judge 12/07: AAPL's 7/29 -0.6% Shooting star held the slot over the 7/31 -7.4% gap on 2.3x).
+
+    `relax` (v6.13 sensitivity, SENS_RELAX): the history caps, spacing and age loosened for levels 4-5; None is the
+    default read, unchanged."""
+    r_ = relax or {}
+    cap_history, cap_total = r_.get("cap_history", CAP_HISTORY), r_.get("cap_total", CAP_TOTAL)
+    cap_gap_history, spacing = r_.get("cap_gap_history", CAP_GAP_HISTORY), r_.get("spacing", SPACING)
+    same_label_gap, age_max = r_.get("same_label_gap", SAME_LABEL_GAP), r_.get("age_max", HIST_AGE_MAX)
     # an inside day is narrow and quiet by nature: only a really thin session (a half day) is refused for it
     now = [c for c in cands if c["recent"] and c["score"] >= NOW_MIN_SCORE and not (
         B.half_day(c["k"]) and (c["name"] != "inside" or (B.vm[c["k"]] or 0.0) < INSIDE_HALF_DAY_VM))]
@@ -1263,20 +1270,20 @@ def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set) -> tuple:
         return r + (PREV_BONUS if mark_id(c["t"]) in prev_ids else 0.0)
 
     hist = [c for c in cands if not c["recent"] and _first(c) >= left + SWING
-            and (B.n - 1 - c["k"] <= HIST_AGE_MAX or (c["name"] in LANDMARKS and c["state"] != "broken"))]
+            and (B.n - 1 - c["k"] <= age_max or (c["name"] in LANDMARKS and c["state"] != "broken"))]
     # majors first; a broken HVE (given back) keeps its place in the rank but never jumps the queue
     hist.sort(key=lambda c: (not (c.get("major") and c.get("state") != "broken"), -rank(c), -c["k"]))
     picked = list(now)
 
     def fits(c):
         if c["name"] in PLAIN_GAPS and sum(p["name"] in PLAIN_GAPS and not p["recent"]
-                                           for p in picked) >= CAP_GAP_HISTORY:
+                                           for p in picked) >= cap_gap_history:
             return False
         if c["name"] == "shakeout" and sum(p["name"] == "shakeout" for p in picked) >= CAP_SHAKEOUT:
             return False
-        if any(abs(c["k"] - p["k"]) < SPACING for p in picked):
+        if any(abs(c["k"] - p["k"]) < spacing for p in picked):
             return False
-        if any(LABEL[c["name"]] == LABEL[p["name"]] and abs(c["k"] - p["k"]) < SAME_LABEL_GAP for p in picked):
+        if any(LABEL[c["name"]] == LABEL[p["name"]] and abs(c["k"] - p["k"]) < same_label_gap for p in picked):
             return False
         # one mark per turn (the now candle is exempt), the turn measured at each mark's extreme: TSLA's 11/11/26
         # Shakeout (the 11/5 flush) and 11/23 Kicker (the 11/20 low) are two turns 11 sessions apart
@@ -1286,11 +1293,11 @@ def select(B: Chart, cands: list, left: int, asof: str, prev_ids: set) -> tuple:
         return True
 
     for c in hist:
-        if len(picked) - len(now) >= CAP_HISTORY:
+        if len(picked) - len(now) >= cap_history:
             break
         if fits(c):
             picked.append(c)
-    return sorted(picked[:CAP_TOTAL], key=lambda c: c["k"]), faded
+    return sorted(picked[:cap_total], key=lambda c: c["k"]), faded
 
 
 def levels(B: Chart, c: dict):
@@ -1442,7 +1449,8 @@ def find(S: C.Series, ctx: C.Ctx, prev: Optional[list] = None) -> dict:
     B = Chart(S, ctx.asof)
     B.events = event_map(S, ctx)
     first = max(FIRST_BAR, ctx.w0)
-    picked, faded = select(B, candidates(B, first), ctx.w0, ctx.asof, C.prev_ids(prev))
+    cands = candidates(B, first)
+    picked, faded = select(B, cands, ctx.w0, ctx.asof, C.prev_ids(prev))
     hist = [c for c in picked if not c["recent"]]
 
     prio = {id(c): max(40, PRIORITY_TOP - 2 * i) for i, c in enumerate(sorted(hist, key=lambda c: -_rank(c, ctx.asof)))}
@@ -1455,7 +1463,43 @@ def find(S: C.Series, ctx: C.Ctx, prev: Optional[list] = None) -> dict:
         marks.append(m)
     if now is None and faded is not None:
         now = {"text": faded_text(B, faded), "id": None, "confirm": None, "cancel": None}
-    return {"marks": marks, "note": None, "card": None, "now": now}
+    extra = []
+    if SENS_EXTRAS:
+        try:
+            extra = sens_extras(B, cands, ctx, prev, picked)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            extra = []
+    return {"marks": marks, "note": None, "card": None, "now": now, "extra": extra}
+
+
+# v6.13 sensitivity (owner 12/08): the candles a member sees at levels 4-5 of the candle control. The same judged
+# candidates (every rule in judge() still holds: HIST_MIN_SCORE, the swing-extreme test, follow-through) through select()
+# with the history cap, the per-gap cap, the spacing and the age loosened. Never the now candle (it is already drawn).
+SENS_EXTRAS = True
+SENS_RELAX = {
+    4: {"cap_history": 7, "cap_total": 8, "age_max": 60},                                     # 3 months back
+    5: {"cap_history": 13, "cap_total": 14, "age_max": 126, "cap_gap_history": 4, "spacing": 3,
+        "same_label_gap": 10},                                                                # the 6-month frame
+}
+SENS_PRIORITY = {4: 36, 5: 26}     # under every drawn candle's priority (history floors at 40)
+
+
+def sens_extras(B: Chart, cands: list, ctx: C.Ctx, prev: Optional[list], picked: list) -> list:
+    """The level 4-5 candle marks: the history picks select() makes under SENS_RELAX[4] then [5] that the default read
+    did not draw."""
+    have = {c["k"] for c in picked}
+    out, seen = [], set()
+    for lvl in (4, 5):
+        more, _ = select(B, cands, ctx.w0, ctx.asof, C.prev_ids(prev), relax=SENS_RELAX[lvl])
+        new = sorted((c for c in more if not c["recent"] and c["k"] not in have and c["k"] not in seen),
+                     key=lambda c: -_rank(c, ctx.asof))
+        for i, c in enumerate(new):
+            m = to_mark(B, dict(c), max(5, SENS_PRIORITY[lvl] - i))
+            m.pop("_now", None)
+            m["sens"] = lvl
+            seen.add(c["k"])
+            out.append(m)
+    return out
 
 
 def faded_text(B: Chart, c: dict) -> str:
