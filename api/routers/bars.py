@@ -630,6 +630,52 @@ def _is_pine_seed(ticker: str) -> bool:
         return False
 
 
+def _local_serve(ticker: str):
+    """`(is_breadth, is_market_indicator, is_pine_seed, delisted_record)`: which locally-served family
+    `_serve_bars_impl` answers `ticker` from, in its order (breadth, then market indicator, then Pine seed,
+    then a registered dead entity). ONE copy of that order: the serve branch reads it, and so does
+    `delisted_intraday_symbols` (what the device seed lists as delisted)."""
+    from api.services import breadth_symbols as _breadth_syms
+    b = _breadth_syms.is_breadth_symbol(ticker)
+    m = (not b) and _is_market_indicator(ticker)
+    s = (not b) and (not m) and _is_pine_seed(ticker)
+    # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record, the ONE rule)
+    return b, m, s, (None if (b or m or s) else _bars_fetch.delisted_serve_record(ticker))
+
+
+def _answers_delisted_intraday(ticker: str) -> bool:
+    """Does `/api/bars/{ticker}` at an intraday timeframe reach the delisted branch and answer its no-data
+    (`bars_fetch._get_delisted_bars_response`: `reason` = `delisted_registry.NO_DATA_REASON`)? Every door
+    `get_bars` and `serve_bars` pass a plain ticker through before `_serve_bars_impl` says no to it (renamed by
+    an alias, or answered by another family), then `_local_serve` names a record. ⛔ Any doubt (a door that
+    throws): False, the symbol is not listed and the chart asks the server as before."""
+    try:
+        if index_alias(ticker) != ticker or _pair_alias(ticker) != ticker:
+            return False
+        if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_theme_index_symbol(ticker):
+            return False
+        if _unserved_read_refusal(ticker) is not None or is_universe_symbol(ticker) or is_screener_symbol(ticker):
+            return False
+        from api import crypto_bars as _cb
+        from api.services import breadth_published as _bpub
+        from api.services import member_series as _member_series
+        if _member_series.is_member_ticker(ticker) or _cb.is_pair(ticker) or _bpub.serves(ticker):
+            return False
+        return _local_serve(ticker)[3] is not None
+    except Exception:  # noqa: BLE001 - fail closed
+        return False
+
+
+def delisted_intraday_symbols(exclude=()) -> list:
+    """(2026-12-08) The symbols every intraday ask of answers the delisted no-data, sorted: every symbol the
+    registry resolves (`delisted_registry.resolvable`) that `_answers_delisted_intraday`, less `exclude` (the
+    nightly seed passes its universe: every ACTIVE symbol it knows, so a registry record for a symbol that
+    trades again is never listed). The device seed's `absent` list carries them (ffseed.build)."""
+    from api.services import delisted_registry as _dr
+    ex = {str(s).strip().upper() for s in exclude if s}
+    return [s for s in _dr.resolvable() if s not in ex and _answers_delisted_intraday(s)]
+
+
 def _is_breadth_derived_indicator(ticker: str) -> bool:
     """A published market indicator whose history is COMPUTED FROM canonical breadth
     (`SRC_BREADTH_DERIVED`: US:MCO/MCS/AD/ZBT today), so its content follows the breadth
@@ -1690,11 +1736,8 @@ def _serve_bars_impl(
             # resolve to None here, so a symbol whose inputs do not exist yet cannot be
             # charted no matter what a stale client asks for.
             from api.services import breadth_symbols as _breadth_syms
-            from api.services import delisted_registry as _delisted
-            _is_breadth = _breadth_syms.is_breadth_symbol(ticker)
-            _is_mkt_ind = (not _is_breadth) and _is_market_indicator(ticker)
-            _is_seed = (not _is_breadth) and (not _is_mkt_ind) and _is_pine_seed(ticker)
-            _drec = None if (_is_breadth or _is_mkt_ind or _is_seed) else _delisted.resolve(ticker)
+            # (the order above, one copy: `_local_serve`; the device seed's delisted list reads it too)
+            _is_breadth, _is_mkt_ind, _is_seed, _drec = _local_serve(ticker)
             if not (_is_breadth or _is_mkt_ind or _is_seed or _drec):
                 # Bar contract: the series meta is read BEFORE the rows, so an answer's
                 # rows are never older than the `series_rev` they carry.

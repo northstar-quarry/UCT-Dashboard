@@ -177,6 +177,18 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       if (!c) { load(); return false }
       try { return typeof c.isAbsent === 'function' && c.isAbsent(sym, T) === true } catch { return false }
     },
+    /** (2026-12-08) SYNCHRONOUS: the server's no-data reason for a symbol `absent` vouches for, when the list names one
+     *  (client.absentReason: `delisted`), else null. Null on any doubt, exactly as `absent` is false. */
+    absentReason(sym, tf) {
+      const T = String(tf)
+      if (!sym || !tfs.has(T)) return null
+      const c = current()
+      if (!c) return null
+      try {
+        const r = typeof c.absentReason === 'function' ? c.absentReason(sym, T) : null
+        return typeof r === 'string' && r ? r : null
+      } catch { return null }
+    },
     /** Diagnostics: the client's worker requests in flight (client.inFlight), 0 before it loaded. */
     inFlight() {
       const c = current()

@@ -105,7 +105,7 @@ describe('StockChart: every render-box read is the right one for when it runs', 
   })
   it('the event-time readers the review named are among them', () => {
     const owners = new Set(reads.filter((r) => r.ctx === 'after' && r.committed).map((r) => r.owner))
-    for (const nm of ['updateChart', 'applyRange', 'centerFirstBar', 'replayToggle', 'replayStep', 'replayIndexChange']) expect(owners).toContain(nm)
+    for (const nm of ['updateChart', 'applyRange', 'centerFirstBar', 'replayStepBy']) expect(owners).toContain(nm)
     // the store's developing-bar paint (a rAF-coalesced store callback), assigned to a ref in the body
     expect(src).toMatch(/_storeDevPaintRef\.current = \(afterSetData = false\) => \{[\s\S]{0,4000}__heavy\.committed\./)
   })

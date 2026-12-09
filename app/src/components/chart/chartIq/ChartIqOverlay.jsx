@@ -22,7 +22,7 @@
 // price pane's bottom-left, the now chip (plan.now) and the separate "The chart's levels" card (plan.plan, ChartIqPlanCard).
 // 12/08 (roadmap items 8, 9): a click or a tap on any mark pins ChartIqMarkCard (why, numbers, "Set alert" through the
 // drawing-alert path with the geometry frozen, "This is wrong"); hover keeps the small read-only card.
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
 import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
 import ChartIqMarkCard from './ChartIqMarkCard'
@@ -242,6 +242,33 @@ export function HoverCard({ hover, width }) {
 
 const pathOf = (xy) => (xy.length ? `M ${xy.map((q) => `${q.x} ${q.y}`).join(' L ')}` : '')
 
+
+// The plan dock sits at the foot of the price pane and grows upward. In a short pane (a multi-widget board) an opened
+// plan card used to climb over the read line and the context strip at the top of the same chart. This measures the
+// room between the dock's foot and the bottom of those two (found in the same chart, never another widget's) and
+// returns it, so the card scrolls inside that room instead of covering them. null = not measured: no cap.
+const TOP_STRIP_SEL = '[data-testid="chart-iq-panel"], [data-testid="chart-iq-context"]'
+export function dockRoom(dockRect, stripRects, gap = 6) {
+  if (!dockRect) return null
+  const tops = (stripRects || []).filter((r) => r && r.height > 0 && r.bottom <= dockRect.bottom).map((r) => r.bottom)
+  if (!tops.length) return null
+  return Math.max(0, Math.floor(dockRect.bottom - Math.max(...tops) - gap))
+}
+function useDockRoom() {
+  const ref = useRef(null)
+  const [room, setRoom] = useState(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) { if (room !== null) setRoom(null); return }
+    let host = el.parentElement
+    while (host && !(host.querySelector && host.querySelector('[data-testid="chart-iq-panel"]'))) host = host.parentElement
+    const strips = host ? [...host.querySelectorAll(TOP_STRIP_SEL)] : []
+    const next = dockRoom(el.getBoundingClientRect(), strips.map((n) => n.getBoundingClientRect()))
+    if (next !== room && (next == null || room == null || Math.abs(next - room) > 1)) setRoom(next)
+  })
+  return [ref, room]
+}
+
 export default function ChartIqOverlay({ chart, series, containerRef, plan, candles }) {
   const [size, bump] = useRedraw(chart, containerRef)
   useDefaultFrame(chart, plan)
@@ -251,6 +278,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   const [pin, setPin] = useState(null)
   const closePin = useCallback(() => setPin(null), [])
   const svgRef = useRef(null)
+  const [dockRef, dockMax] = useDockRoom()
   const clipId = `ciq-pane-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   if (!chart || !series || !plan || !size.width) return null
   const W = size.width
@@ -645,11 +673,14 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
           lastClose={lastClose} lastT={P.lastT} weekly={!!plan.weekly} onClose={closePin} />
       ) : null}
       {P.now || P.plan ? (
-        <div data-testid="chart-iq-plan-dock" style={{ position: 'absolute', left: 8, top: Math.max(0, paneH - 8), transform: 'translateY(-100%)',
+        <div ref={dockRef} data-testid="chart-iq-plan-dock" style={{ position: 'absolute', left: 8, top: Math.max(0, paneH - 8), transform: 'translateY(-100%)',
           zIndex: 6, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, pointerEvents: 'none',
-          maxWidth: Math.max(160, plotRight - 24) }}>
+          maxWidth: Math.max(160, plotRight - 24), ...(dockMax != null ? { maxHeight: dockMax } : null) }}>
           <ChartIqNowChip text={P.now} />
-          <ChartIqPlanCard plan={P.plan} phone={phone} />
+          <div data-testid="chart-iq-plan-scroll" style={{ minHeight: 0, flex: '0 1 auto', overflowY: dockMax != null ? 'auto' : 'visible',
+            pointerEvents: 'auto', overscrollBehavior: 'contain' }}>
+            <ChartIqPlanCard plan={P.plan} phone={phone} />
+          </div>
         </div>
       ) : null}
     </>

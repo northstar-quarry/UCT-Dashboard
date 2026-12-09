@@ -146,6 +146,25 @@ def _today() -> str:
     return pack._et_now().date().isoformat()
 
 
+_MARKET_DAY: list = [0.0, None]
+
+
+def _market_day() -> str | None:
+    """The newest session in the pod's own bars (what a live v6 read is computed on), cached 60 s. None when unknown:
+    then only STALE_DAYS bounds the packed read. Never raises."""
+    import time
+    now = time.monotonic()
+    if now - _MARKET_DAY[0] < 60 and _MARKET_DAY[1]:
+        return _MARKET_DAY[1]
+    try:
+        from api.services.chart_iq import pipeline
+        day = pipeline.latest_day()
+    except Exception:  # noqa: BLE001
+        day = None
+    _MARKET_DAY[0], _MARKET_DAY[1] = now, day
+    return day
+
+
 def _days_between(a: str, b: str) -> int:
     return (datetime.date.fromisoformat(b) - datetime.date.fromisoformat(a)).days
 
@@ -166,6 +185,9 @@ def get(ticker: str, today: str | None = None, version: str | None = None) -> di
             return None
         if _days_between(r[0], today or _today()) > STALE_DAYS:
             return None
+        day = _market_day()
+        if day and r[0] < day:
+            return None   # a session behind the bars the pod holds: live compute is the current read, never this one
         if (r[1] or "") != (version or engine_version()):
             return None
         return decode_body(r[2])

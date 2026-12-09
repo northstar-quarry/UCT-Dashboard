@@ -127,8 +127,9 @@ describe('livePriceStore', () => {
     expect(store.getSnapshot().AAPL.price).toBe(101.5)
   })
 
-  it('with the flag off nothing changes: no push connection, the 2 s poll', async () => {
+  it('with the flag off (the kill switch) nothing changes: no push connection, the 2 s poll', async () => {
     localStorage.removeItem('uct.quotePush')
+    localStorage.setItem('uct.quotePush.disabled', '1')
     store.registerTickers(['AAPL'])
     await flush()
     vi.advanceTimersByTime(qp.SET_DEBOUNCE_MS + 5)

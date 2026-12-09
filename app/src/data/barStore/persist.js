@@ -669,7 +669,11 @@ export function createPersist({
     let absent = false
     try { absent = DEV.absent?.(p.sym, p.cacheTf) === true } catch { absent = false }
     if (!absent) return false
-    registry.dispatch(key, { type: ACTION.DEVICE_ABSENT, key, gen })
+    // (2026-12-08) the server's own reason when the list names one (`delisted`: the chart's delisted sentence, not the
+    // provider one); none, or any doubt: the plain claim
+    let reason = null
+    try { const r = DEV.absentReason?.(p.sym, p.cacheTf); reason = typeof r === 'string' && r ? r : null } catch { reason = null }
+    registry.dispatch(key, { type: ACTION.DEVICE_ABSENT, key, gen, ...(reason ? { reason } : {}) })
     return registry.peek(key) !== s
   }
   /** A saved copy just landed on a key the device copy held: when it JOINED it (the entry is now 'idb' / 'mem'),
