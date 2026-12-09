@@ -16,6 +16,8 @@ resistance. It also gives the size at the member's own account risk %. Long side
                 trigger level  sr.trigger_level (the prior-day / mother-bar high just over the close);
                 candle         candle_now's confirm price on a bull now-candle.
               A pivot over the earlier trigger is then the room line ("to the pivot"): the breakout is the add.
+              r16 N11: a day-high call with a pivot / setup / trigger level within SAME_CALL_ATR over it gives way to
+              that structural call (the day high moves daily; the source flipped on 27 of 60 day-to-day transitions).
               r15 H3: the earliest call is picked among VALID calls only. The plan respects the cycle (cycle_now):
               no long trigger at all while the phase is an extension or a bear phase (BLOCK_PHASES: Exhaustion /
               Reversal extension, Bear crossback, Wedge drop, Down phase, Stretched down) or the close is more than
@@ -78,6 +80,7 @@ BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", 
                 "Stretched down", "Chop")   # r15 H3 (+ Chop, r16 N10): the cycle's own "no longs" / "no edge" phases
 BLOCK_WORDS = ("too wide", "no longs", "no new longs", "no edge", "do not chase")   # r16 N10: the cycle line's verdicts
 ROOM_SHORT = "the room to the first resistance is smaller than the tight-stop risk"  # r15 H13
+SAME_CALL_ATR = 0.25         # r16 N11: a structural call this close over the day high is the same call (and the stable one)
 EXT_EMA_ATR = 2.0            # r15 H3: a close this far (x ATR) over the 10 EMA gets no long trigger
 PULLBACK_RX = re.compile(r"next buy is a pullback to (\d+(?:\.\d+)?)")
 NO_STRUCTURE = "no structural support within ~15%"
@@ -227,7 +230,15 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
                       "mark_id": cm["id"]})
     if not cands:
         return None
-    return min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
+    best = min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
+    if best["source"] == "day high":
+        # r16 N11: the day high moves every session and the earliest-call rule flipped the source daily (pivot -> day
+        # high -> pivot); a structural call within SAME_CALL_ATR over it is the same call, and it is the stable one
+        near = [c for c in cands if c["source"] in ("pivot", "setup", "trigger level")
+                and c["price"] - best["price"] <= SAME_CALL_ATR * atr]
+        if near:
+            best = min(near, key=lambda c: c["price"])
+    return best
 
 
 # ---------------------------------------------------------------------------------------------------------- structure

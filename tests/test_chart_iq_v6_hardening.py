@@ -23,6 +23,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N6  (r16) one current shape per span: a second name over the same sessions ships at level 4
   N8  (r16) a trend line from a drawn pattern rail's anchor with a different slope goes (C17); one that agrees stays
   H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id) and yesterday's level lost only on ranking stays while no hard rule kills it
+  N11 (r16) a day-high call with a structural call within 0.25 ATR over it gives way to the structural one
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -714,3 +715,16 @@ def test_h8_yesterdays_level_lost_on_ranking_stays_until_a_hard_rule_kills_it():
     assert SR.hold_identity([], crossed, S, k) == []
     distant = [_lvl("support", 80.0, bars[30]["t"])]                      # 20% away
     assert SR.hold_identity([], distant, S, k) == []
+
+
+# ------------------------------------------------------------------------------------------------------------ N11
+
+def test_n11_a_structural_call_just_over_the_day_high_is_the_trigger():
+    bars = flat()                                                     # day high 101, ATR ~2
+    lvl = K.mark("sr", "level", "resistance", C.sr_label("resistance", 101.3), anchors=(101.3, "trigger"), price=101.3,
+                 d0=bars[-2]["t"], detail={"trigger": "prior-day high"})
+    pl = PL.build(pl_payload(bars, sr=[lvl]))
+    assert pl["trigger"]["source"] == "trigger level" and pl["trigger"]["price"] == 101.3
+    far = K.mark("sr", "level", "resistance", C.sr_label("resistance", 102.5), anchors=(102.5, "trigger"), price=102.5,
+                 d0=bars[-2]["t"], detail={"trigger": "prior-day high"})
+    assert PL.build(pl_payload(bars, sr=[far]))["trigger"]["source"] == "day high"     # 0.75 ATR over: the earlier call
