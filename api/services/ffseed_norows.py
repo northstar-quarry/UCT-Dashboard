@@ -17,11 +17,16 @@ symbols under `absent.reasons.no_provider_data`, the reason the server's own no-
     EVERY intraday timeframe the claim speaks for (5 / 15 / 30 / 60). A False at any one of them drops the symbol
     from the ledger. A None (a fault, a missing key, any doubt) proves nothing, and a symbol with no standing proof
     is not named.
-GAINING ROWS. The store, branch and listing checks run every night for every ledger symbol. A symbol the store now
-holds a row of, or one listed active again (a reused ticker), leaves the list at the next pack. A proof older than
-`max_age_days` is asked again, oldest first, before any new candidate, or the symbol is not named.
+TWO STEPS, SO THE PUBLISH NEVER WAITS ON A PROVIDER (review of #4426):
+  - `claim`, inside the build: asks NO provider. It reads the saved ledger and names a symbol only when its proof is
+    standing AND, checked again now, it is still a delisted-only listing, still the live stock path and the store still
+    holds nothing of it. A symbol that gained a row since its proof is never named.
+  - `prove`, after the manifest is published: the provider asks, feeding the NEXT night's claim. A proof older than
+    `max_age_days` is asked again, oldest first, before any new candidate; a symbol that fails any check leaves the
+    ledger.
 COST. Each proof is 4 cold-chain asks (Massive, FMP, yfinance), at most `budget` symbols a night on `workers` threads,
-and stopped at `deadline_s`. The rest wait for the next night (`cursor` rotates through the candidates).
+and stopped at `deadline_s`, all after the publish. The rest wait for the next night (`cursor` rotates through the
+candidates).
 OFF: `FFSEED_NOROWS=0` (nothing named; the `FFSEED_ABSENT_NPD=0` switch withdraws this list with the index list)."""
 from __future__ import annotations
 
@@ -113,23 +118,10 @@ def _verdict_of(verdict: Callable[[str, str], Optional[bool]], sym: str) -> Opti
     return True
 
 
-def proved(asof: date, ref: Optional[dict], taken: Iterable[str], *,
-           verdict: Optional[Callable[[str, str], Optional[bool]]] = None,
-           holds_any: Optional[Callable[[str], Optional[bool]]] = None,
-           branch: Optional[Callable[[str], Optional[str]]] = None,
-           spell: Optional[Callable[[str], str]] = None,
-           led: Optional[dict] = None, persist: bool = True,
-           clock: Callable[[], float] = time.monotonic) -> Optional[List[str]]:
-    """The symbols named tonight (sorted), or None (off, or no whole reference: nothing is claimed). See the module doc.
-    `taken`: every symbol another claim, list or pack of this build speaks for (never named here)."""
-    if not enabled() or ref is None:
-        return None
+def _setup(ref, taken, verdict, holds_any, branch, spell):
     if verdict is None or holds_any is None or branch is None or spell is None:
         d_verdict, d_holds, d_branch, d_spell = _defaults()
         verdict, holds_any, branch, spell = verdict or d_verdict, holds_any or d_holds, branch or d_branch, spell or d_spell
-    led = led if led is not None else load()
-    before = (dict(led.get("proved") or {}), str(led.get("cursor") or ""))
-    book: Dict[str, str] = dict(led.get("proved") or {})
     active = {spell(s) for s in ref.get("active") or () if s}
     gone = {spell(s) for s in ref.get("inactive") or () if s}
     off = {spell(s) for s in taken if s}
@@ -140,22 +132,56 @@ def proved(asof: date, ref: Optional[dict], taken: Iterable[str], *,
             return branch(s) == "provider" and holds_any(s) is False
         except Exception:  # noqa: BLE001 - any doubt: not named
             return False
+    return verdict, cands, eligible
 
-    # every night, for every ledger symbol: still a candidate, still the live stock path, still nothing stored
+
+def _day(book: Dict[str, str], s: str) -> date:
+    try:
+        return date.fromisoformat(book[s])
+    except (KeyError, ValueError):
+        return date.min
+
+
+def claim(asof: date, ref: Optional[dict], taken: Iterable[str], *,
+          holds_any: Optional[Callable[[str], Optional[bool]]] = None,
+          branch: Optional[Callable[[str], Optional[str]]] = None,
+          spell: Optional[Callable[[str], str]] = None,
+          led: Optional[dict] = None) -> Optional[List[str]]:
+    """The symbols named tonight (sorted), or None (off, or no whole reference: nothing is claimed). NO PROVIDER IS
+    ASKED: a ledger proof younger than `max_age_days`, and every check of the module doc made again NOW (the listing,
+    the door, nothing stored). `taken`: every symbol another claim, list or pack of this build speaks for."""
+    if not enabled() or ref is None:
+        return None
+    _v, cands, eligible = _setup(ref, taken, lambda s, tf: None, holds_any, branch, spell)
+    book = dict((led if led is not None else load()).get("proved") or {})
+    oldest = asof - timedelta(days=max_age_days())
     cset = set(cands)
-    for s in list(book):
+    out = sorted(s for s in book if s in cset and _day(book, s) > oldest and eligible(s))
+    log.info("[ffseed-norows] %d named from the ledger's %d proofs (%d candidates)", len(out), len(book), len(cands))
+    return out
+
+
+def prove(asof: date, ref: Optional[dict], taken: Iterable[str], *,
+          verdict: Optional[Callable[[str, str], Optional[bool]]] = None,
+          holds_any: Optional[Callable[[str], Optional[bool]]] = None,
+          branch: Optional[Callable[[str], Optional[str]]] = None,
+          spell: Optional[Callable[[str], str]] = None,
+          led: Optional[dict] = None, persist: bool = True,
+          clock: Callable[[], float] = time.monotonic) -> Optional[dict]:
+    """Tonight's provider asks (after the publish), feeding the next night's `claim`; the ledger written back.
+    Returns the counts, or None (off, or no whole reference: the ledger is left as it is)."""
+    if not enabled() or ref is None:
+        return None
+    verdict, cands, eligible = _setup(ref, taken, verdict, holds_any, branch, spell)
+    led = led if led is not None else load()
+    before = (dict(led.get("proved") or {}), str(led.get("cursor") or ""))
+    book: Dict[str, str] = dict(led.get("proved") or {})
+    cset = set(cands)
+    for s in list(book):                 # every ledger symbol: still a candidate, the live stock path, nothing stored
         if s not in cset or not eligible(s):
             book.pop(s, None)
     oldest = asof - timedelta(days=max_age_days())
-
-    def day(s: str) -> date:
-        try:
-            return date.fromisoformat(book[s])
-        except (KeyError, ValueError):
-            return date.min
-
-    # tonight's asks: expiring proofs first (oldest first), then new candidates from the rotating cursor
-    due = sorted((s for s in book if day(s) <= oldest + timedelta(days=1)), key=day)
+    due = sorted((s for s in book if _day(book, s) <= oldest + timedelta(days=1)), key=lambda s: _day(book, s))
     cursor = str(led.get("cursor") or "")
     fresh = [s for s in cands if s not in book]
     fresh = [s for s in fresh if s > cursor] + [s for s in fresh if s <= cursor]
@@ -200,12 +226,21 @@ def proved(asof: date, ref: Optional[dict], taken: Iterable[str], *,
             else:
                 dropped += 1 if s in book else 0
                 book.pop(s, None)
-    out = sorted(s for s in book if day(s) > oldest)
     led_out = {"proved": book, "cursor": last_new if fresh else ""}
     if persist and (led_out["proved"], led_out["cursor"]) != before:      # written only when it changed
         save(led_out)
-    if led is not None:
-        led.update(led_out)
-    log.info("[ffseed-norows] %d named (%d new tonight); asked %d of %d candidates in %.1fs (%d dropped, %d undecided)",
-             len(out), named_new, asked, len(cands), clock() - t0, dropped, undecided)
+    led.update(led_out)
+    out = {"proofs": len(book), "new": named_new, "asked": asked, "candidates": len(cands), "dropped": dropped,
+           "undecided": undecided, "secs": round(clock() - t0, 1)}
+    log.info("[ffseed-norows] proved after the publish: %s", out)
     return out
+
+
+def proved(asof: date, ref: Optional[dict], taken: Iterable[str], **kw) -> Optional[List[str]]:
+    """`prove` then `claim` on the same ledger (one call: tests and a manual run). The build never calls it."""
+    led = kw.pop("led", None)
+    led = led if led is not None else load()
+    claim_kw = {k: kw[k] for k in ("holds_any", "branch", "spell") if k in kw}
+    if prove(asof, ref, taken, led=led, **kw) is None:
+        return None
+    return claim(asof, ref, taken, led=led, **claim_kw)

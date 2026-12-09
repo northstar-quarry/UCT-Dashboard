@@ -804,15 +804,76 @@ def stored_symbols(keys: Optional[Callable[[], Iterable[str]]] = None) -> List[s
         return []
 
 
-def ext_universe_parts(main: Optional[Iterable[str]] = None) -> Tuple[List[str], List[str]]:
+#: the store timeframes whose newest row says how recently a store-only symbol traded (`admit_stored`)
+_RECENT_TFS = ("5", "15", "D")
+
+
+def _row_day(tf: str, ts) -> Optional[date]:
+    """The ET day of a stored row's `ts` (a daily's is YYYYMMDD, an intraday's epoch seconds), None if unreadable."""
+    try:
+        t = int(ts)
+        if tf in fmt.DATE_TFS:
+            return date(t // 10000, t // 100 % 100, t % 100)
+        return datetime.fromtimestamp(t, ET).date()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def admit_stored(syms: Iterable[str], asof: date, *, last_ts: Optional[Callable[[str, str], Optional[int]]] = None,
+                 spell: Optional[Callable[[str], str]] = None) -> Tuple[List[str], Dict[str, int]]:
+    """(review of #4426) The store-only symbols worth a place in the ext universe (sorted), and the counts left out.
+    The store holds every ticker ever cold-fetched; each one admitted costs the fill passes 2 provider asks a night.
+      - SPELLING: only the canonical one (`ticker_search_index.reference_symbol`: the hyphen form). A `BRK.B` key
+        beside `BRK-B` is the same security: never a second symbol (`spelling`).
+      - RECENT: a row within the fill pass's own reach of `asof` (`ffseed_intraday.reach_days`, calendar days) at 5m,
+        15m or the daily. That is the gate's own horizon: the pass joins no tail older than it, so an older symbol is
+        never proven, and a pack holds no symbol the pass did not prove complete or quiet (`stale`).
+    Any doubt about a symbol: left out (`unreadable`)."""
+    if last_ts is None:
+        from api.services import bars_sqlite
+        last_ts = bars_sqlite.get_last_ts
+    if spell is None:
+        from api.services.ticker_search_index import reference_symbol as spell
+    from api.services import ffseed_intraday
+    oldest = asof - timedelta(days=ffseed_intraday.reach_days())
+    out: List[str] = []
+    skipped = {"spelling": 0, "stale": 0, "unreadable": 0}
+    for s in sorted(set(syms)):
+        try:
+            if spell(s) != s:
+                skipped["spelling"] += 1
+                continue
+            days = [d for d in (_row_day(tf, last_ts(s, tf)) for tf in _RECENT_TFS) if d is not None]
+        except Exception:  # noqa: BLE001 - any doubt: left out
+            skipped["unreadable"] += 1
+            continue
+        if days and max(days) >= oldest:
+            out.append(s)
+        else:
+            skipped["stale"] += 1
+    return out, skipped
+
+
+def ext_universe_parts(main: Optional[Iterable[str]] = None,
+                       asof: Optional[date] = None) -> Tuple[List[str], List[str]]:
     """(the listing's ext symbols, the ext symbols ONLY the store names), both sorted and minus the device packs'
-    symbols. Both empty unless FFSEED_EXT=1. The second part's pack cost is logged on its own (`build_tf` `tally`)."""
+    symbols. Both empty unless FFSEED_EXT=1. The second part is `admit_stored`'s (its counts logged); its pack cost
+    is logged on its own (`build_tf` `tally`)."""
     if not ext_enabled():
         return [], []
     from api.services.barspack import _universe
     have = {str(s).upper() for s in (main if main is not None else universe())}
     listing = {str(s).upper() for s in _universe() if s} - have
-    return sorted(listing), sorted(set(stored_symbols()) - listing - have)
+    extra = set(stored_symbols()) - listing - have
+    if not extra:
+        return sorted(listing), []
+    try:
+        admitted, skipped = admit_stored(extra, asof or last_closed_session())
+    except Exception:  # noqa: BLE001 - the listing alone, as before
+        log.exception("[ffseed] the store-only symbols could not be read (the ext universe is the listing alone)")
+        return sorted(listing), []
+    log.info("[ffseed] store-only symbols: %d admitted, left out %s", len(admitted), skipped)
+    return sorted(listing), admitted
 
 
 def fill_universe() -> List[str]:
@@ -1323,7 +1384,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if ext_symbols is not None:
         ext_syms = list(ext_symbols)
     else:
-        listing, stored = ext_universe_parts(symbols)
+        listing, stored = ext_universe_parts(symbols, asof or last_closed_session(now.astimezone(ET) if now else None))
         ext_syms = sorted(set(listing) | set(stored))
         stored_only = frozenset(stored)
         if ext_syms:
@@ -1507,6 +1568,23 @@ def _once(fn: Callable[[], Optional[dict]]) -> Callable[[], Optional[dict]]:
     return call
 
 
+#: (asof, reference, taken) of the last build's no-rows claim: what `_prove_no_rows_after_publish` asks about
+_NOROWS_NEXT: list = []
+
+
+def _prove_no_rows_after_publish() -> None:
+    """(review of #4426) The no-rows list's provider asks, AFTER the manifest is published (`build_and_publish`): they
+    feed the next night's claim and never delay this one. Never raises."""
+    if not _NOROWS_NEXT:
+        return
+    asof, ref, taken = _NOROWS_NEXT.pop()
+    try:
+        from api.services import ffseed_norows
+        ffseed_norows.prove(asof, ref, taken)
+    except Exception:  # noqa: BLE001 - the next night claims from the ledger as it stands
+        log.exception("[ffseed] the no-rows proofs failed (the next build claims from the ledger as it stands)")
+
+
 def _no_rows_claim(absent: dict, symbols: List[str], ext_syms: List[str], packed: set, asof: date,
                    ref: Callable[[], Optional[dict]],
                    no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> None:
@@ -1514,7 +1592,10 @@ def _no_rows_claim(absent: dict, symbols: List[str], ext_syms: List[str], packed
     proved by the server's own verdict, added to `absent.reasons.no_provider_data` (the reason that answer carries). Never
     a symbol of this build's universe or packs, of the plain list or of another reason (one claim per symbol), and never
     under `allSession`: a named symbol's claim ends at the next session's open, as the plain list's does. Withdrawn with
-    the index list (`FFSEED_ABSENT_NPD=0` publishes that reason empty). Any error: nothing of it."""
+    the index list (`FFSEED_ABSENT_NPD=0` publishes that reason empty). Any error: nothing of it.
+    ⛔ (review of #4426) NO PROVIDER IS ASKED HERE, before the publish: `ffseed_norows.claim` reads the saved ledger and
+    checks each symbol again now (nothing stored, the live stock path, a delisted-only listing). The asks run AFTER the
+    manifest is published (`_prove_no_rows_after_publish`, from `build_and_publish`) and feed the next night."""
     from api.services.bars_fetch import NO_PROVIDER_DATA_REASON as npd
     if not absent_npd_enabled():
         return
@@ -1529,7 +1610,8 @@ def _no_rows_claim(absent: dict, symbols: List[str], ext_syms: List[str], packed
             r = None
         if no_rows is None:
             from api.services import ffseed_norows
-            no_rows = ffseed_norows.proved
+            no_rows = ffseed_norows.claim
+            _NOROWS_NEXT[:] = [(asof, r, frozenset(taken))]      # tonight's proofs, after the publish
         got = no_rows(asof, r, set(taken))
         mine = sorted({str(s).upper() for s in (got or ()) if s} - taken)
         if mine:
@@ -1824,6 +1906,7 @@ def build_and_publish(**kw) -> dict:
     built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
+    _prove_no_rows_after_publish()
     return m
 
 

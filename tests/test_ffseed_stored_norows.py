@@ -31,12 +31,31 @@ def test_an_unreadable_store_leaves_the_listing_alone():
     assert ffseed.stored_symbols(boom) == []
 
 
-def _universe(monkeypatch, listing, stored, main):
-    from api.services import barspack
+def _universe(monkeypatch, listing, stored, main, recent=None):
+    """`recent`: the store-only symbols with a recent row (default: all of them); the others' newest row is 2019's."""
+    from api.services import barspack, bars_sqlite
     monkeypatch.setenv("FFSEED_EXT", "1")
     monkeypatch.setattr(barspack, "_universe", lambda: list(listing))
     monkeypatch.setattr(ffseed, "stored_symbols", lambda keys=None: sorted(stored))
     monkeypatch.setattr(ffseed, "universe", lambda: list(main))
+    fresh = set(stored if recent is None else recent)
+    monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda s, tf: (20261117 if s in fresh else 20190104) if tf == "D" else None)
+
+
+def test_a_store_only_symbol_is_admitted_once_in_its_canonical_spelling_and_only_when_recent():
+    asof = date(2026, 11, 18)
+    rows = {("MTEKW", "5"): 1794940000, ("CAQUU", "D"): 20260101, ("OLDCO", "D"): 20190104, ("BRK.B", "D"): 20261117,
+            ("BRK-B", "D"): 20261117, ("THIN", "15"): 1763000000}            # THIN: 15m only, 2025-11-12
+    got, skipped = ffseed.admit_stored(["MTEKW", "CAQUU", "OLDCO", "BRK.B", "BRK-B", "THIN", "NONE"], asof,
+                                       last_ts=lambda s, tf: rows.get((s, tf)))
+    assert got == ["BRK-B", "CAQUU", "MTEKW", "THIN"]          # within the pass's reach (400 days), hyphen form only
+    assert skipped == {"spelling": 1, "stale": 2, "unreadable": 0}   # BRK.B; OLDCO (2019), NONE (no row at all)
+
+
+def test_the_store_only_admission_follows_the_pass_reach(monkeypatch):
+    monkeypatch.setenv("FFSEED_INTRADAY_REACH_DAYS", "30")
+    got, skipped = ffseed.admit_stored(["CAQUU"], date(2026, 11, 18), last_ts=lambda s, tf: 20260101 if tf == "D" else None)
+    assert got == [] and skipped["stale"] == 1
 
 
 def test_a_symbol_only_the_store_holds_is_an_ext_and_fill_symbol(monkeypatch):
@@ -56,10 +75,11 @@ def _daily(syms):
 
 
 def test_the_ext_pack_holds_the_store_only_symbols_and_counts_their_share(monkeypatch):
-    read = _fake_read(_daily(["AAA", "MTEK", "MTEKW", "CAQUU"]))
+    read = _fake_read(_daily(["AAA", "MTEK", "MTEKW", "CAQUU", "OLDCO"]))
 
     def build(stored):
-        _universe(monkeypatch, listing=["AAA", "MTEK"], stored=stored, main=["AAA"])
+        _universe(monkeypatch, listing=["AAA", "MTEK"], stored=stored + ["OLDCO"], main=["AAA"],
+                  recent=["MTEKW", "CAQUU"])                     # OLDCO's newest row is 2019's: never admitted
         return ffseed.build(tfs=["D"], asof=ASOF, read=read, min_symbols=1, complete=lambda s, tf: True, workers=1,
                             absent=lambda asof, syms: None)["manifest"]
     m, before = build(["AAA", "MTEKW", "CAQUU"]), build([])
@@ -207,3 +227,37 @@ def test_the_build_names_the_proven_list_in_its_manifest(monkeypatch):
                      delisted=lambda active: [], no_provider_data=lambda taken: [], reference=lambda: REF,
                      no_rows=lambda asof, ref, taken: ["SGK"] if ref is REF else [])["manifest"]
     assert m["absent"]["reasons"]["no_provider_data"] == ["SGK"]
+
+
+def test_the_claim_asks_no_provider_and_checks_again_now():
+    srv, led = _Server(), {"proved": {}, "cursor": ""}
+    ffseed_norows.prove(ASOF, REF, {"TAKEN"}, **srv.kw(led))
+    assert set(led["proved"]) == {"GKK", "SGK", "SYKE"}
+    srv.asked.clear()
+    srv.held.add("SGK")                                       # SGK gained a row after its proof
+    nxt = date(2026, 11, 19)
+    kw = {k: v for k, v in srv.kw(led).items() if k in ("holds_any", "branch", "spell", "led")}
+    assert ffseed_norows.claim(nxt, REF, {"TAKEN"}, **kw) == ["GKK", "SYKE"]
+    assert srv.asked == []                                    # nothing asked before the publish
+
+
+def test_the_build_claims_from_the_ledger_and_proves_after_the_publish(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ffseed_norows, "claim", lambda asof, ref, taken: calls.append("claim") or ["SGK"])
+    monkeypatch.setattr(ffseed_norows, "prove", lambda asof, ref, taken: calls.append(("prove", asof, ref)))
+    read = _fake_read(_daily(["AAA"]))
+    m = ffseed.build(tfs=["D"], symbols=["AAA"], ext_symbols=["EXTA"], asof=ASOF, read=read, min_symbols=1,
+                     complete=lambda s, tf: True, workers=1, absent=lambda asof, syms: [],
+                     delisted=lambda active: [], no_provider_data=lambda taken: [], reference=lambda: REF)["manifest"]
+    assert m["absent"]["reasons"]["no_provider_data"] == ["SGK"] and calls == ["claim"]   # no proof before the publish
+    ffseed._prove_no_rows_after_publish()                      # build_and_publish, after `_publish_manifest`
+    assert calls == ["claim", ("prove", ASOF, REF)]
+    ffseed._prove_no_rows_after_publish()                      # once per build
+    assert len(calls) == 2
+
+
+def test_the_proofs_run_only_after_the_manifest_is_published():
+    import inspect
+    src = inspect.getsource(ffseed.build_and_publish)
+    assert src.count("_prove_no_rows_after_publish()") == 1
+    assert src.index("_publish_manifest(") < src.index("_prove_no_rows_after_publish()")
