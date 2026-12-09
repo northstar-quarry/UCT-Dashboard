@@ -1,21 +1,23 @@
 // A board widget that is a piece of the Journal itself (parts.js). Loaded only when a board shows it.
-import { Suspense, lazy } from 'react'
+// Every chunk goes through lazyChunk, which retries a stale chunk in place after a deploy.
+import { Suspense } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
+import lazyChunk from '../lib/lazyChunk'
 import { LOADING_SENTENCE } from './boardWords'
 import s from './Board.module.css'
 
-const TradeJournalTab = lazy(() => import('../tabs/TradeJournalTab'))
-const OpenPositionsTab = lazy(() => import('../tabs/OpenPositionsTab'))
-const CalendarTab = lazy(() => import('../tabs/CalendarTab'))
-const CoachStrip = lazy(() => import('../components/CoachStrip'))
-const TodayWeekStrip = lazy(() => import('../surfaces/today/TodayWeekStrip'))
-const GoalProgress = lazy(() => import('../components/accounts/GoalProgress'))
-const ChecklistTodayPanel = lazy(() => import('../surfaces/today/panels/ChecklistTodayPanel'))
-const MyRulesPanel = lazy(() => import('../surfaces/today/panels/MyRulesPanel'))
-const RegimePanel = lazy(() => import('../surfaces/today/panels/RegimePanel'))
-const TodayNotePanel = lazy(() => import('../surfaces/today/panels/TodayNotePanel'))
-const NoticesPanel = lazy(() => import('../surfaces/today/panels/NoticesPanel'))
+const TradeJournalTab = lazyChunk(() => import('../tabs/TradeJournalTab'))
+const OpenPositionsTab = lazyChunk(() => import('../tabs/OpenPositionsTab'))
+const CalendarTab = lazyChunk(() => import('../tabs/CalendarTab'))
+const CoachStrip = lazyChunk(() => import('../components/CoachStrip'))
+const TodayWeekStrip = lazyChunk(() => import('../surfaces/today/TodayWeekStrip'))
+const GoalProgress = lazyChunk(() => import('../components/accounts/GoalProgress'))
+const ChecklistTodayPanel = lazyChunk(() => import('../surfaces/today/panels/ChecklistTodayPanel'))
+const MyRulesPanel = lazyChunk(() => import('../surfaces/today/panels/MyRulesPanel'))
+const RegimePanel = lazyChunk(() => import('../surfaces/today/panels/RegimePanel'))
+const TodayNotePanel = lazyChunk(() => import('../surfaces/today/panels/TodayNotePanel'))
+const NoticesPanel = lazyChunk(() => import('../surfaces/today/panels/NoticesPanel'))
 
 // part -> what draws it. `settings` is the Journal's own (the layout hands it to every section).
 const BOUND = {
