@@ -8,7 +8,8 @@
 import { screen } from '@testing-library/react'
 import * as drawingsStore from '../../../components/chart/drawingsStore'
 import { chartsOf } from '../capabilityRegression/testing/harness'
-import { getTargetKind } from '../../capabilities'
+import { getTargetKind, buildContext } from '../../capabilities'
+import { chartRefOf } from '../../deixis'
 
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
@@ -82,18 +83,29 @@ export function choiceRefs(m, questions) {
   return refs.every(Boolean) ? refs : null
 }
 
-// D1 (a2x-02, 12-09): the index, in the request's context.charts, of the chart a planned op's TARGET is on — the j-th context
-// chart is the j-th chart the host lists (the provider maps them in order). A chart ref is its own chart. A CHART-SCOPED entry
-// (indicatorEdits, indicators, drawings …: it names its chart by `chart`, the chart's label, and `position`) is ON that chart:
-// indicator.add's correct target is the chart's indicatorEdits ref, never a chart ref, so reading chart refs alone scored every
-// correct indicator add a target FAIL, in every arm. The ONE context chart with that label (and that position, when both carry
-// one); none or several, or any other target → -1 (unresolved, as before).
-export function targetChartIndex(context, target) {
-  const cc = Array.isArray(context?.charts) ? context.charts : []
-  const j = cc.findIndex(x => x && x.ref === target)
-  if (j >= 0 || typeof target !== 'string' || !target) return j
-  const ctx = Object.entries(context || {}).filter(([k]) => k !== 'charts').flatMap(([, v]) => (Array.isArray(v) ? v : [v])).find(x => x && x.ref === target) || null
-  if (!ctx || typeof ctx.chart !== 'string') return -1
-  const hits = cc.map((x, i) => [x, i]).filter(([x]) => x && x.label === ctx.chart && (ctx.position == null || x.position == null || x.position === ctx.position))
-  return hits.length === 1 ? hits[0][1] : -1
+// D1 (a2x-02, 12-09): the chart a planned op's TARGET is on, read through the PRODUCT's own board model (AUDIT-1 condition 3:
+// never a second copy of it). indicator.add's correct target is the chart's indicatorEdits ref, never a chart ref, so reading
+// chart refs alone scored every correct indicator add a target FAIL, in every arm.
+//  productRefMap — at SEND time, the product's buildContext (capabilities.js) over the same host: its refMap (short ref → the
+//    target kind and real ref), kept ONLY when that build reproduces the context the request carries byte for byte (its
+//    conversation_memory aside); otherwise null, and nothing is resolved.
+//  targetChartOf — refMap → the target kind's own snapshot (kind.list) → deixis.chartRefOf, the function the product's rails use
+//    for "the ONE chart a target snapshot names" (a chart's own ref, a chart-backed entry's chartRef, a kind's group). null when
+//    any step cannot be read.
+export function productRefMap(host, body) {
+  try {
+    const sent = { ...(body?.context || {}) }
+    delete sent.conversation_memory
+    const { context, refMap } = buildContext(host, { surface: sent.surface ?? null, message: body?.message || '' })
+    return JSON.stringify(context) === JSON.stringify(sent) ? refMap : null
+  } catch { return null }
+}
+export function targetChartOf(host, refMap, target) {
+  const e = typeof target === 'string' ? refMap?.[target] : null
+  if (!e) return null
+  const kind = getTargetKind(e.kind)
+  if (!kind) return null
+  let snap = null
+  try { snap = (kind.list(host) || []).find(x => x?.ref === e.ref) || null } catch { return null }
+  return chartRefOf(kind, snap) || null
 }
