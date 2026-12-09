@@ -770,6 +770,34 @@ def count_csv_duplicates(
             conn.close()
 
 
+def _import_regime_lookup(source: str | None, *, today: str | None = None):
+    """day (YYYY-MM-DD, ET) -> regime or None, for one import batch. Never raises: an
+    unreadable breadth history means every row is left for the nightly fill."""
+    try:
+        from api.services.journal_two import regime_backfill
+        by_day = regime_backfill.build_regime_by_day()
+    except Exception:  # noqa: BLE001 -- an import must not fail on the regime read
+        by_day = {}
+    if today is None:
+        today = compute_trading_day_et(datetime.now(timezone.utc).isoformat())
+    current: list = []
+
+    def lookup(day: str | None) -> str | None:
+        if not day:
+            return None
+        hit = by_day.get(day)
+        if hit or source == "broker" or day != today:
+            return hit
+        if not current:
+            try:
+                current.append(regime_service.get_current_regime().get("regime"))
+            except Exception:  # noqa: BLE001
+                current.append(None)
+        return current[0]
+
+    return lookup
+
+
 def bulk_insert_trades(
     user_id: str,
     parsed_trades: list[dict[str, Any]],
@@ -797,15 +825,13 @@ def bulk_insert_trades(
     owned_conn = conn is None
     conn = conn or get_connection()
 
-    # Regime is computed ONCE per batch (not per trade). For broker-imported
-    # trades it's left NULL: these are historical round-trips, so stamping
-    # today's regime would be wrong and would pollute regime-aware analytics.
-    # The current regime only makes sense for trades being recorded now
-    # (manual add / CSV of recent trades).
-    batch_regime = (
-        None if source == "broker"
-        else regime_service.get_current_regime().get("regime")
-    )
+    # Each imported trade gets the regime of ITS OWN day (the breadth history, read once per
+    # batch), never today's: a CSV of last year's trades used to be stamped with today's regime
+    # on every row, which put them all in one regime bucket. A day the history does not hold
+    # stays NULL and the nightly fill (excursion_jobs._nightly -> regime_backfill) fills it
+    # when it can. Only a trade closed TODAY on a non-broker import may take the current
+    # regime: today's snapshot may not be written yet.
+    regime_for_day = _import_regime_lookup(source)
 
     try:
         conn.execute("BEGIN")
@@ -885,7 +911,7 @@ def bulk_insert_trades(
                         account_id,
                         float(pt.get("fees") or 0),
                         now,
-                        batch_regime,
+                        regime_for_day(compute_trading_day_et(pt["exitDate"])),
                         '[]',
                         '[]',
                         source,

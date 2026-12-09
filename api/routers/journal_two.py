@@ -644,6 +644,16 @@ def delete_position(
     return {"deleted": True}
 
 
+def _dup_scan_soon(user_id: str) -> None:
+    """After a hand entry, a close or a file import: look for the same trade already imported
+    from the broker, off the request path (broker.dedup.scan_soon). Never fails the request."""
+    try:
+        from api.services.journal_two.broker import dedup
+        dedup.scan_soon(user_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @router.post("/positions/{position_id}/close")
 def close_position(
     position_id: str,
@@ -661,12 +671,14 @@ def close_position(
         else settings_service.get_settings(user["id"])
     )
     try:
-        return trades_service.close_position(
+        out = trades_service.close_position(
             user_id=user["id"],
             position_id=position_id,
             payload=payload,
             settings=settings,
         )
+        _dup_scan_soon(user["id"])
+        return out
     except LookupError:
         raise HTTPException(status_code=404, detail="Position not found")
     except trades_service.CloseValidationError as e:
@@ -1262,9 +1274,11 @@ def create_trade_manual(
         payload = {**payload, "accountId": default["id"]}
     settings = accounts_service.get_account_settings(user["id"], payload["accountId"])
     try:
-        return trades_service.create_trade_manual(user["id"], payload, settings)
+        out = trades_service.create_trade_manual(user["id"], payload, settings)
     except trades_service.ManualTradeValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    _dup_scan_soon(user["id"])
+    return out
 
 
 @router.patch("/trades/{trade_id}")
@@ -1432,6 +1446,7 @@ def import_confirm(
     result = trades_service.bulk_insert_trades(
         user["id"], trades, settings, account_id=account_id, source="csv",
     )
+    _dup_scan_soon(user["id"])
     return result
 
 

@@ -87,6 +87,16 @@ describe('VisualPlaybookBody', () => {
     expect(String(global.fetch.mock.calls[0][0])).toBe(BASE)
   })
 
+  it('a trade left out of the statistics says so on its card, and only there', async () => {
+    const body = JSON.parse(JSON.stringify(contractBody('visual-playbook.cards')))
+    expect(body.cards.find((c) => c.symbol === 'VPAM').trades[0].excluded).toBe(false)   // the server sends the mark
+    body.cards.find((c) => c.symbol === 'VPNV').trades[0].excluded = true
+    global.fetch = vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    renderBody()
+    expect((await cardFor('VPNV')).textContent).toContain('Win · +2.00R · left out of your statistics')
+    expect((await cardFor('VPAM')).textContent).not.toContain('left out')
+  })
+
   it('a loss and a chart with no trade are each worded, and a missing fingerprint value reads n/a', async () => {
     serve('visual-playbook.cards')
     renderBody()

@@ -614,6 +614,11 @@ def agent_turn_stream(body: TurnIn, background: BackgroundTasks, user: dict = De
                              background=background)
 
 
+def _with_conversation(on_event, cid: str):
+    """planner v2's event sink with the turn's conversation id on every `step` event (other events unchanged)."""
+    return lambda e: on_event({**e, "conversationId": cid} if isinstance(e, dict) and e.get("t") == "step" else e)
+
+
 def _turn(body: TurnIn, background: BackgroundTasks, user: dict, on_event=None, on_expired=None) -> dict:
     """⭐ PHASE 0B ADMISSION, in order: the member's in-flight slot and the request-rate windows
     (limits.py — a reroute continues its request and takes no new window place), then the existing
@@ -756,6 +761,10 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
         token, v2 = _v2_register(uid)
         v2["step_groups"] = body.stepGroups is True
         clock.on_expire(lambda: _v2_unregister(token))
+        # CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): each step event names the chat, so the receipts the browser records WHILE
+        # the turn runs land in it (on a new chat the browser has no id until the final event; a record without one opens
+        # another chat, and the next turn's history would miss what this turn did)
+        on_event = _with_conversation(on_event, cid)
     # The browser's NL-1 repair (useAgent.js) IGNORES a failed repair and goes on with its first plan: the member never
     # sees that failure, so it is never written to the transcript (the chat on reload and the next turn's history must
     # match what the member saw). Every other failure is shown to the member and stored.

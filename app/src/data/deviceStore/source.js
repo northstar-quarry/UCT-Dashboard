@@ -19,11 +19,12 @@
 // worker) is a dynamic import, started on the first ask. Until it has loaded, peek answers null and
 // read waits for it.
 
-import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState } from './switch'
+import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
 import { SERVED_TFS, PACK_TFS } from './tfs'
 import { composeServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { serverNow } from '../../lib/serverClock'
 
 const _TFS = new Set(SERVED_TFS)
 const _PACK = new Set(PACK_TFS)
@@ -52,6 +53,23 @@ function _load() {
       .catch(_clientUnavailable)
   }
   return _clientP
+}
+
+/**
+ * ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FOR A CHART OF `tf` (the chart's own timeframe code), as one name of
+ * lib/switchSpeed SWITCH_DS: why this page's device store is off (switch.deviceStoreOffDs), 'no-worker' (the client chunk
+ * failed to load), 'unserved' (the device never serves this timeframe), 'starting' (the client not loaded yet), else the
+ * client's own facts (client.dsOf: no-opfs, no-quota, seeding, gap, ready). FIELD DATA ONLY: read by no decision, starts
+ * nothing, asks no worker in the call (hooks/useSymbolHandoff hands it to lib/switchSpeed, which reads it in a frame).
+ */
+export function deviceStoreDs(tf) {
+  const off = deviceStoreOffDs()
+  if (off) return off
+  if (_loadFailures > 0) return 'no-worker'
+  if (!_TFS.has(String(tf))) return 'unserved'
+  const c = _client
+  if (!c) return 'starting'
+  return typeof c.dsOf === 'function' ? c.dsOf(String(tf)) : 'unknown'
 }
 
 /** Columns → the cache's row shape. */
@@ -108,8 +126,8 @@ const _hit = (cols) => {
 }
 
 /** A source over any client-shaped object ({peekBars, getBars}); `load` resolves it. `now`: W / M's clock (the period in
- *  progress, resample.periodKnown). */
-export function createDeviceSource({ load = _load, current = () => _client, now = () => Date.now(), tfs = _TFS, packTfs = _PACK } = {}) {
+ *  progress, resample.periodKnown, and whether a W / M row is still forming): the SERVER'S (lib/serverClock.serverNow). */
+export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK } = {}) {
   // ⭐ ONE JOIN PER (PACK COPY, D COPY) AND MINUTE: the store peeks a held key on every warm and press. The client's
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).
@@ -194,10 +212,21 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.inFlight ? c.inFlight() : 0 } catch { return 0 }
     },
+    /** Diagnostics (2026-12-09): what the worker still owes the page and in which order (client.pendingOps), null before
+     *  the client loaded or from a client without the read. */
+    pendingOps(max) {
+      const c = current()
+      try { return typeof c?.pendingOps === 'function' ? c.pendingOps(max) : null } catch { return null }
+    },
     /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
     packOf(sym, tf) {
       const c = current()
       try { return c?.packOf ? c.packOf(sym, String(tf)) : null } catch { return null }
+    },
+    /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
+    liveTiming() {
+      const c = current()
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */
@@ -253,7 +282,7 @@ function _offCleanup({ offReason, afterPaint, idle, storage, now }) {
     keyStored = k === 'on' || k === 'off' || k === 'not-a-choice'
   } catch { return }
   if (!deviceFilesMayExist(keyStored)) return
-  if (rule === 'stale' && !deviceFilesStaleConfirmed((now || Date.now)())) return
+  if (rule === 'stale' && !deviceFilesStaleConfirmed((now || serverNow)())) return   // (the server's day: review of #4330)
   // (the defaults are taken only here, on the rare path: a page that never needs them never touches them)
   const paint = afterPaint || afterFirstChartPaint
   const whenFree = idle || whenIdle

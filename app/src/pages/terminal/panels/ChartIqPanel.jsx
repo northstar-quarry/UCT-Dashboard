@@ -75,6 +75,11 @@ function Read({ sym, code, inPanel }) {
           {view.context.map((c, k) => <span key={c.key} data-ctx={c.key}>{k ? ' · ' : null}{c.text}</span>)}
         </p>
       ) : null}
+      {view.facts && view.facts.length ? (
+        <p className={styles.muted} data-testid="terminal-ciq-facts">
+          {view.facts.map((c, k) => <span key={c.key} data-fact={c.key}>{k ? ' · ' : null}{c.text}</span>)}
+        </p>
+      ) : null}
 
       <section className={own.section} aria-label="Focus marks" data-testid="terminal-ciq-focus">
         <h3 className={own.title}>Focus marks</h3>

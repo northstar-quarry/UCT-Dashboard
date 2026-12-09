@@ -8,9 +8,16 @@ import { useMemo, useState } from 'react'
 import { vi, describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest'
 
 const tableProps = []
-vi.mock('../../Watchlists', () => ({
-  default: (p) => { tableProps.push(p); return <div data-testid="table">{p.pickSubHeader}</div> },
-}))
+vi.mock('../../Watchlists', async () => {
+  const { useChartsSym } = await import('../ChartsSymContext')
+  return {
+    default: function Table(p) {
+      tableProps.push(p)
+      const { setSym } = useChartsSym()
+      return <div data-testid="table">{p.pickSubHeader}<button type="button" onClick={() => setSym('BBB')}>row BBB</button></div>
+    },
+  }
+})
 
 import HistoryScanResults from './HistoryScanResults'
 import { WorkspaceContext } from '../WorkspaceContext'
@@ -32,7 +39,7 @@ function Host({ onToday, calls, initialCutoff = null, origin = undefined, stepTo
   const [replayCutoff, setCutoff] = useState(initialCutoff)
   const [replayOrigin, setOrigin] = useState(origin)
   const value = useMemo(() => ({
-    groupSyms: {}, setGroupSym: () => {}, groupTfs: {}, replayCutoff: replayCutoff && stepTo ? stepTo : replayCutoff, replayOrigin,
+    groupSyms: {}, setGroupSym: (c, s) => calls.push(['sym', c, s]), groupTfs: {}, replayCutoff: replayCutoff && stepTo ? stepTo : replayCutoff, replayOrigin,
     startReplayAt: (iso) => { calls.push(['start', iso]); setCutoff(iso); setOrigin(iso) },
     exitReplay: () => { calls.push(['exit']); setCutoff(null); setOrigin(null) },
   }), [replayCutoff, replayOrigin, stepTo, calls])
@@ -96,5 +103,39 @@ describe('Replay this day', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Replay this day' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Back to today' }))
     expect(calls).toEqual([])
+  })
+
+  // (owner 12-09) walking the list during a replay: every pick opens at the SCANNED day, so steps taken on one ticker
+  // don't carry to the next, and after the scanner moves to another day the next pick replays from the new day
+  it('R6 stepped Oct 21 -> Oct 27, then the next stock: the replay goes back to Oct 21', async () => {
+    const calls = []
+    render(<Host calls={calls} onToday={() => {}} initialCutoff="2020-10-21" origin="2020-10-21" stepTo="2020-10-27" />)
+    await screen.findByRole('button', { name: 'Replaying' })
+    fireEvent.click(screen.getByRole('button', { name: 'row BBB' }))
+    expect(calls).toEqual([['sym', 'A', 'BBB'], ['start', '2020-10-21']])
+  })
+
+  it('R7 the scanner moved to a new day while an older replay is on: the next stock opens at the new day', async () => {
+    const calls = []
+    render(<Host calls={calls} onToday={() => {}} initialCutoff="2024-11-15" origin="2024-11-15" stepTo="2024-11-27" />)
+    await screen.findByRole('button', { name: 'Replay this day' })
+    fireEvent.click(screen.getByRole('button', { name: 'row BBB' }))
+    expect(calls).toEqual([['sym', 'A', 'BBB'], ['start', '2020-10-21']])
+  })
+
+  it('R8 CONTROL no replay on: a pick only changes the ticker', async () => {
+    const calls = []
+    render(<Host calls={calls} onToday={() => {}} />)
+    await screen.findByRole('button', { name: 'Replay this day' })
+    fireEvent.click(screen.getByRole('button', { name: 'row BBB' }))
+    expect(calls).toEqual([['sym', 'A', 'BBB']])
+  })
+
+  it('R9 CONTROL already at the scanned day, not stepped: no restart', async () => {
+    const calls = []
+    render(<Host calls={calls} onToday={() => {}} initialCutoff="2020-10-21" origin="2020-10-21" />)
+    await screen.findByRole('button', { name: 'Replaying' })
+    fireEvent.click(screen.getByRole('button', { name: 'row BBB' }))
+    expect(calls).toEqual([['sym', 'A', 'BBB']])
   })
 })

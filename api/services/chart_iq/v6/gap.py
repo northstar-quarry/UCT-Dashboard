@@ -91,6 +91,17 @@ BIG_OPEN_PCT, BIG_VM = 5.0, 2.0     # every gap that opened >= 5% away on >= 2x 
 # ---- events (PEG / ER Gapper / HVE) ----------------------------------------------------------------------------------
 VM_LOOK, VM_MIN = 50, 10            # volume multiple vs the prior 50 sessions (IPO fallback: >= 10 sessions)
 ER_OPEN_PCT, ER_VM = 3.0, 2.0       # an earnings reaction: opened >= 3% away AND traded >= 2x volume
+ER_MIN_ATR, ER_MIN_VM = 0.75, 1.5    # r16 N4: a CONFIRMED report session prints an ER word only on a real gap: it opened at
+                                     # least max(3%, 0.75 prior ATR) away on 1.5x+ volume (a -0.4% open read "ER gap down")
+
+
+def real_er_gap(S: C.Series, k: int) -> bool:
+    """r16 N4: session k opened far enough away on enough volume to carry an earnings word."""
+    if not (1 <= k < S.n) or S.c[k - 1] <= 0:
+        return False
+    move = abs(S.o[k] - S.c[k - 1])
+    need = max(ER_OPEN_PCT / 100.0 * S.c[k - 1], ER_MIN_ATR * C.atr_prior(S, k))
+    return move >= need and volume_mult(S, k) >= ER_MIN_VM
 PEG_OPEN_PCT = 4.0                  # PEG: an earnings gap UP that opened >= 4% over the prior close ...
 PEG_VM = 2.0                        # ... on >= 2x the 50-day average volume ...
 PEG_CLOSE_POS = 0.5                 # ... and closed in the upper half of its range, at or above the prior close
@@ -115,7 +126,38 @@ SPIKE_RANGE = 1.4
 # data guard: a one-bar island out and back, both jumps > 15%, on below-average volume, is a bad print
 SUSPECT_MOVE, SUSPECT_VM = 0.15, 1.0
 
+# r17 S8: an INFERRED report session prints its word when the quarterly rhythm is proved by the bars: 2+ earlier
+# reaction sessions (big volume, the local volume high, a real move), each about one quarter (63 +-4 sessions) before
+# the next (structure library: PEG / ER Gapper gaps were found 78-81% of the time but named 23-31%: the stale calendar
+# left most report gaps "inferred", never printed). The hover says the date is inferred.
+RHYTHM_SESSIONS, RHYTHM_TOL, RHYTHM_EARLIER = 63, 4, 2    # r17 S8 gate: +-4 (6 named 2 more calendar-less gaps)
+
+# r17 S9: the gap's TYPE as a word on the band (Edwards & Magee / the traders' vocabulary), true gaps only (the low
+# clears the prior HIGH / the high under the prior LOW):
+#   breakaway  a gap up out of a <= 25% 30-session range, opening over its high on 1.5x+ volume, held 3 sessions
+#   runaway    a gap up mid-trend (+15-35% off the 20-session low, close > 10 EMA > 21 EMA, opening < 3 ATR over the
+#              10 EMA), held 3 sessions
+#   island     a gap that strands the bars since an opposite gap within 10 sessions (an island top / bottom)
+# (an exhaustion gap fills within days, so it is a dated pattern marker: exhaustion_gaps below)
+GT_RANGE, GT_RANGE_BARS, GT_VM, GT_HOLD = 0.25, 30, 1.5, 3
+GT_RUN_BARS, GT_RUN = 20, (0.15, 0.35)
+GT_EXT_ATR = 3.0
+GT_EXH_RUN, GT_EXH_FILL, GT_EXH_RECENT = 0.30, 5, 20
+GAP_TYPE_WORDS = ("Breakaway gap", "Runaway gap", "Island")
+# r17 S9 gate (structures train, L3): breakaway 0 -> 53.8% (confusable false names 0 -> 14.4%), runaway 0 -> 28.9%
+# (near-miss false names 0 -> 6.2%), island 2.4 -> 81.0% (near-miss 0 -> 16.1%, confusable 0 -> 9.5%). Measured and
+# OFF until the owner rules on those false names; gap_type() stays (tested)
+GAP_TYPES_ON = False
+
 EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
+ER_DOWN = "ER gap down"      # r15 H10: an earnings gap DOWN is never an "ER Gapper" (in this school a gapper gaps up)
+
+
+def word_of(kind: Optional[str], up: bool) -> Optional[str]:
+    """The printed word of an event gap: EVENT_WORD, with "ER gap down" for an earnings gap down. None for no event."""
+    if not kind:
+        return None
+    return ER_DOWN if (kind == "er" and not up) else EVENT_WORD[kind]
 
 
 @dataclass
@@ -145,6 +187,62 @@ def volume_mult(S: C.Series, k: int) -> float:
         return C.vol_mult(S, k, VM_LOOK, VM_MIN) or 0.0
     xs = [x for x in S.v[1:k] if x > 0]                 # IPO: skip the IPO day itself
     return S.v[k] / (sum(xs) / len(xs)) if len(xs) >= VM_MIN else 0.0
+
+
+def _true_gap(S: C.Series, k: int, up: bool) -> bool:
+    return 1 <= k < S.n and (S.l[k] > S.h[k - 1] if up else S.h[k] < S.l[k - 1])
+
+
+def _island(S: C.Series, k: int, up: bool) -> bool:
+    """r17 S9: gap k strands the bars since an opposite true gap within 10 sessions (island bottom for a gap up)."""
+    if not _true_gap(S, k, up):
+        return False
+    for a in range(k - 1, max(1, k - 10), -1):
+        if up and _true_gap(S, a, False) and max(S.h[a:k]) < min(S.l[k], S.l[a - 1]):
+            return True
+        if not up and _true_gap(S, a, True) and min(S.l[a:k]) > max(S.h[k], S.h[a - 1]):
+            return True
+    return False
+
+
+def gap_type(S: C.Series, k: int, up: bool) -> Optional[str]:
+    """r17 S9: Breakaway gap | Runaway gap | Island for the gap at session k, else None (see GT_* above)."""
+    if k < GT_RANGE_BARS + 1 or not _true_gap(S, k, up):
+        return None
+    if _island(S, k, up):
+        return "Island"
+    if not up:
+        return None
+    after = S.l[k + 1:min(S.n, k + 1 + GT_HOLD)]
+    held = len(after) > 0 and min(after) > S.h[k - 1]
+    if not held:
+        return None
+    hi = max(S.h[k - GT_RANGE_BARS:k])
+    lo = min(S.l[k - GT_RANGE_BARS:k])
+    if S.o[k] > hi and 1 - lo / hi <= GT_RANGE and volume_mult(S, k) >= GT_VM:
+        return "Breakaway gap"
+    adv = S.c[k - 1] / min(S.l[k - GT_RUN_BARS:k]) - 1
+    a = C.atr_prior(S, k) or 0.0
+    if GT_RUN[0] <= adv < GT_RUN[1] and S.c[k - 1] > S.e10[k - 1] > S.e20[k - 1] and             (not a or (S.o[k] - S.e10[k - 1]) < GT_EXT_ATR * a):
+        return "Runaway gap"
+    return None
+
+
+def exhaustion_gaps(S: C.Series) -> list:
+    """r17 S9: exhaustion gaps of the last GT_EXH_RECENT sessions: a true gap up after +30% off the 20-session low (or
+    opening 3+ ATR over the 10 EMA) that a close filled within GT_EXH_FILL sessions. -> [(k, fill_k)]."""
+    out = []
+    for k in range(max(GT_RUN_BARS + 1, S.n - GT_EXH_RECENT), S.n):
+        if not _true_gap(S, k, True):
+            continue
+        adv = S.c[k - 1] / min(S.l[k - GT_RUN_BARS:k]) - 1
+        a = C.atr_prior(S, k) or 0.0
+        if not (adv >= GT_EXH_RUN or (a and S.o[k] - S.e10[k - 1] >= GT_EXT_ATR * a)):
+            continue
+        fk = next((j for j in range(k + 1, min(S.n, k + GT_EXH_FILL + 1)) if S.c[j] < S.h[k - 1]), None)
+        if fk is not None:
+            out.append((k, fk))
+    return out
 
 
 def detect(S: C.Series, start: int = 1) -> list:
@@ -311,6 +409,34 @@ def anchored(S: C.Series, conf: set, ords: list, k: int) -> bool:
     return False
 
 
+def spike_sessions(S: C.Series) -> list:
+    """r17 S8: the reaction sessions (same rule as _spikes) as session indices."""
+    tr = C.true_range(S)
+    out = []
+    for j in range(1, S.n):
+        lo, hi = max(0, j - SPIKE_LOCAL), min(S.n, j + SPIKE_LOCAL + 1)
+        if S.v[j] < max(S.v[lo:hi]) or volume_mult(S, j) < SPIKE_VM:
+            continue
+        a = C.atr_prior(S, j)
+        opened = abs(S.o[j] / S.c[j - 1] - 1) * 100 if S.c[j - 1] else 0.0
+        if opened >= SPIKE_MOVE_PCT or (a and tr[j] >= SPIKE_RANGE * a):
+            out.append(j)
+    return out
+
+
+def quarterly_rhythm(spikes: list, k: int) -> bool:
+    """r17 S8: RHYTHM_EARLIER+ earlier reaction sessions in a quarterly chain before session k (each RHYTHM_SESSIONS
+    +-RHYTHM_TOL sessions before the next)."""
+    have, cur = 0, k
+    while have < RHYTHM_EARLIER:
+        prev = [j for j in spikes if abs(cur - j - RHYTHM_SESSIONS) <= RHYTHM_TOL]
+        if not prev:
+            return False
+        cur = min(prev, key=lambda j: abs(cur - j - RHYTHM_SESSIONS))
+        have += 1
+    return True
+
+
 def inferred_sessions(S: C.Series, ords: list) -> set:
     """Earnings reaction sessions inferred from the bars alone (no confirmed dates): a big-volume opening gap
     (>= 3% away, >= 2x volume) that sits on the report calendar (rhythm), the biggest volume of such sessions within
@@ -339,6 +465,7 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
     conf = confirmed_sessions(S, earnings)
     ords = [_date(b["t"]).toordinal() for b in S.bars]
     inferred = None
+    spikes = None
     # HVE = THE highest-volume session in the bars we hold up to the as-of bar (owner 12/07): one per chart, and a
     # later, bigger session takes the word away (CRWV 10/14 stops being HVE once a November session beats it).
     hve_k = max(range(S.n), key=lambda j: (S.v[j], -j)) if S.n else -1     # ties: the first to print it
@@ -347,7 +474,7 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
         big = abs(g.open_pct) >= ER_OPEN_PCT and g.vm >= ER_VM
         g.hve = k == hve_k and k >= HVE_MIN_HISTORY and S.v[k] > 0 and g.vm >= ER_VM
         er = None
-        if k in conf and (abs(g.open_pct) >= ER_OPEN_PCT or g.vm >= ER_VM):
+        if k in conf and real_er_gap(S, k):
             er = "confirmed"
         elif big and not covered(earnings, ords[k]):
             # outside the confirmed calendar (or with none routed): a likely report session, for the hover only
@@ -358,13 +485,19 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
                     inferred = inferred_sessions(S, ords)
                 if k in inferred:
                     er = "inferred"
+        printed = er == "confirmed"
+        if big and not covered(earnings, ords[k]) and real_er_gap(S, k):
+            if spikes is None:
+                spikes = spike_sessions(S)
+            if quarterly_rhythm(spikes, k) and not g.hve:      # the HVE word stays on its day
+                er, printed = "inferred", True          # r17 S8: the rhythm is proved: print the word, say inferred
         if er:
             g.er_source = er
             rng = S.h[k] - S.l[k]
             pos = (S.c[k] - S.l[k]) / rng if rng > 0 else 1.0
             strong = pos >= PEG_CLOSE_POS and S.c[k] >= S.c[k - 1]
             kind = "peg" if (g.up and g.open_pct >= PEG_OPEN_PCT and g.vm >= PEG_VM and strong) else "er"
-            if er == "confirmed":
+            if printed:
                 g.event = kind
             else:
                 g.er_guess = kind            # never printed: a guessed report date is not a fact
@@ -396,14 +529,19 @@ def _hover(S: C.Series, ctx: C.Ctx, g: Gap, state: str) -> tuple:
     """Title: '<PEG|ER Gapper|HVE|Gap up|Gap down> M/D · lo–hi'. Text, most useful first, whole sentences within 160."""
     d = S.t(g.k)
     when = C.md(d, ref=ctx.asof)
-    word = EVENT_WORD[g.event] if g.event else "Gap %s" % ("up" if g.up else "down")
-    if g.event == "er":
-        word += " (%s)" % ("up" if g.up else "down")
+    gt = gap_type(S, g.k, g.up) if GAP_TYPES_ON else None
+    word = word_of(g.event, g.up) or gt or "Gap %s" % ("up" if g.up else "down")
     title = ("%s %s · %s–%s" % (word, when, C.px(g.lo), C.px(g.hi)))[:K.HOVER_TITLE_MAX]
     bits = []
+    if gt == "Island":
+        bits.append("Island %s: it strands the sessions since the opposite gap." % ("bottom" if g.up else "top"))
+    elif gt and g.event:
+        bits.append("%s." % gt)
     facts = "opened %+.1f%% on %.1fx volume" % (g.open_pct, g.vm)
     big = abs(g.open_pct) >= BIG_OPEN_PCT and g.vm >= BIG_VM
-    if g.event == "peg":
+    if g.event in ("peg", "er") and g.er_source == "inferred":
+        bits.append("Earnings date inferred from its quarterly rhythm: %s." % facts)       # r17 S8
+    elif g.event == "peg":
         bits.append("Power earnings gap: %s, strong close." % facts)
     elif g.event == "er":
         bits.append("Earnings gap %s: %s." % ("up" if g.up else "down", facts))
@@ -502,13 +640,14 @@ def sliver(g: Gap, ctx: C.Ctx) -> bool:
 def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
     d = S.t(g.k)
     state = state_of(g, ctx.k)
-    word = EVENT_WORD.get(g.event, "Gap")
+    gt = gap_type(S, g.k, g.up) if GAP_TYPES_ON else None     # r17 S9: the type word (off: see GAP_TYPES_ON)
+    word = word_of(g.event, g.up) or gt or "Gap"
     title, text = _hover(S, ctx, g, state)
     h = g.hi - g.lo
     thin = h <= 0 or 100 * h / ctx.close < THIN_PCT or (ctx.atr and h < THIN_ATR * ctx.atr)
     detail = {
-        "state": state, "dir": "up" if g.up else "down", "show_label": bool(g.event),
-        "tag_text": EVENT_WORD[g.event] if g.event else None, "event": EVENT_WORD[g.event] if g.event else None,
+        "state": state, "dir": "up" if g.up else "down", "show_label": bool(g.event or gt),
+        "tag_text": word_of(g.event, g.up) or gt, "event": word_of(g.event, g.up), "gap_type": gt,
         "event_kind": g.event, "er_source": g.er_source, "tagged": bool(g.tags),
         "hve": g.hve, "thin": bool(thin), "dotted": state in ("today_up", "today_down"),
         "orig_lo": C.rp(g.orig_lo), "orig_hi": C.rp(g.orig_hi), "trimmed": bool(g.trims),
@@ -517,7 +656,7 @@ def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
         "tag_at": "high" if g.up else "low",          # the event word goes beyond the gap bar, AWAY from the zone
         "x0_d": S.t(g.k - 1),                          # the box starts at the bar BEFORE the gap (Deepvue)
         "sliver": bool(sliver(g, ctx)),                # one quiet 1px line, never two borders or full colour
-        "er_guess": EVENT_WORD[g.er_guess] if g.er_guess else None,   # inferred only: hover, never printed
+        "er_guess": word_of(g.er_guess, g.up),   # inferred only: hover, never printed
         "sig": round(significance(g, ctx), 2),         # 0..1, how big a gap this WAS (orig height, volume, opening jump)
         "team_score": round(team_score(g, ctx), 3),    # 0..1, how likely the team draws it today (open size, near, recent)
         "dist_atr": round(dist_atr(g, ctx), 2),        # close to the original zone, in daily ranges (0 inside)
@@ -554,7 +693,7 @@ def recent_fills(S: C.Series, ctx: C.Ctx, gaps: list) -> list:
     for g in sorted(gaps, key=lambda g: -(g.filled_k or 0)):
         if g.filled_k is None or g.suspect or ctx.k - g.filled_k >= RECENT_FILL:
             continue
-        name = EVENT_WORD[g.event] if g.event else "Gap %s" % ("up" if g.up else "down")
+        name = word_of(g.event, g.up) or "Gap %s" % ("up" if g.up else "down")
         out.append("%s %s filled by the %s close." % (name, C.md(S.t(g.k), ref=ctx.asof), C.md(S.t(g.filled_k))))
     return out[:3]
 
@@ -569,7 +708,7 @@ def events(S: C.Series, ctx: C.Ctx, k_from: Optional[int] = None) -> list:
     suspects(S, gaps)
     gaps = [g for g in gaps if not g.suspect]
     classify(S, gaps, (ctx.opts or {}).get("earnings"))
-    return [{"k": g.k, "d": S.t(g.k), "word": EVENT_WORD[g.event], "dir": "up" if g.up else "down",
+    return [{"k": g.k, "d": S.t(g.k), "word": word_of(g.event, g.up), "dir": "up" if g.up else "down",
              "drawn": g.filled_k is None, "id": C.mark_id(AREA, S.t(g.k)),
              "source": "hve" if g.event == "hve" else g.er_source} for g in gaps if g.event]
 
@@ -603,7 +742,7 @@ def find(S: C.Series, ctx: C.Ctx, prev=None) -> dict:
     marks.sort(key=lambda m: -m["priority"])
     mark_keys(marks, ctx.atr)
     fills = recent_fills(S, ctx, gaps)
-    events = [{"d": S.t(g.k), "word": EVENT_WORD[g.event], "dir": "up" if g.up else "down",
+    events = [{"d": S.t(g.k), "word": word_of(g.event, g.up), "dir": "up" if g.up else "down",
                "id": C.mark_id(AREA, S.t(g.k)), "source": "hve" if g.event == "hve" else g.er_source}
               for g in live if g.event]
     card = {}

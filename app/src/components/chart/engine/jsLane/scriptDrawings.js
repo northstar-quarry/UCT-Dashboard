@@ -67,7 +67,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
       // (2026-12-04, capability matrix B0060) the script's own shape, one the chart draws; else the arrow at the bar
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
-      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...from } })
+      // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
+      const char = typeof o.char === 'string' && o.char ? { text: o.char.slice(0, 24), ...(shape.shape ? {} : { shape: 'circle' }) } : {}
+      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from } })
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
       plots.push({ ...base, style: 'line', hidden: true })
@@ -87,6 +89,19 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'background') {
       plots.push(hidden(key, label))
       paints.push({ kind: 'bgcolor', title: label, ...packed(key) })
+    } else if (o.type === 'barcolor') {
+      // (2026-12-09, visual step 13) Pine's barcolor: the chart's own candles recoloured bar by bar
+      plots.push(hidden(key, label))
+      paints.push({ kind: 'barcolor', title: label, ...packed(key) })
+    } else if (o.type === 'arrow') {
+      // (2026-12-09, visual step 14) Pine's plotarrow: the value (hidden), an up arrow below the bar where it is above 0
+      // and a down arrow above the bar where below, each long in proportion to |value| between minHeight and maxHeight
+      const arrow = { of: key, min: Number.isFinite(o.minHeight) ? o.minHeight : 5, max: Number.isFinite(o.maxHeight) ? o.maxHeight : 100 }
+      plots.push(hidden(key, label),
+        { key: `${key}__up`, label: `${label} up`, color: o.colorUp || '#26A69A', style: 'markers',
+          marker: { shape: 'arrowUp', position: 'belowBar', arrow } },
+        { key: `${key}__down`, label: `${label} down`, color: o.colorDown || '#EF5350', style: 'markers',
+          marker: { shape: 'arrowDown', position: 'aboveBar', arrow } })
     } else if (o.type === 'hline') {
       plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}),
         ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })

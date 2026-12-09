@@ -61,7 +61,8 @@ def test_a_pass_warms_every_symbol_and_timeframe_on_the_browser_s_url(edge):
     stats = HP.prewarm_pass()
     assert stats["requests"] == 6 and stats["ok"] == 6 and stats["err"] == 0
     warmed = [u for u, h in edge.calls if "&d=" in u]
-    assert "https://uctintelligence.com/api/bars-history/AAA?tf=D&bars=12500&d=2026-11-17" in warmed
+    # (2026-12-09) with the URL revision the browser sends too (`&r=`, since 8809c783ff): this line predated it
+    assert f"https://uctintelligence.com/api/bars-history/AAA?tf=D&bars=12500&d=2026-11-17&r={HP.URL_REV}" in warmed
     assert all(h == AUTH for _u, h in edge.calls)
 
 
