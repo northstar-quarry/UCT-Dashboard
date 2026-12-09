@@ -892,7 +892,7 @@ def merge_extras(capped: dict, base: dict, extras_raw: dict, S, ctx, dates: set,
 
 
 # r13 fix 5 (history labels, ~7.4 per chart that no trader draws): at the default level a candle, cycle or pattern
-# event marker shows only when it is from the last DECLUTTER_SESSIONS sessions or inside the current base; the others
+# event marker shows only when it is from the last DECLUTTER_SESSIONS sessions and not older than the current base; the others
 # move to levels 4-5 (never deleted: they are what the top levels are for). Exhaustion ext. and Inside day keep their
 # area's own rules (the two families the ledger slice found well above their control); the plan's trigger mark stays.
 DECLUTTER_SESSIONS = 3
@@ -924,7 +924,7 @@ def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
         for m in areas.get(a) or []:
             d0 = m.get("d0")
             if (not _event_marker(m) or m.get("label") in DECLUTTER_KEEP or m["id"] in keep or d0 not in idx
-                    or k - idx[d0] <= DECLUTTER_SESSIONS or (isinstance(start, str) and d0 >= start)):
+                    or (k - idx[d0] <= DECLUTTER_SESSIONS and not (isinstance(start, str) and d0 < start))):
                 kept.append(m)
                 continue
             out[a].append(dict(m, sens=4 if k - idx[d0] <= DECLUTTER_SENS4_SESSIONS else 5))
