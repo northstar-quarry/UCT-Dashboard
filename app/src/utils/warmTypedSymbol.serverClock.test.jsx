@@ -7,6 +7,8 @@
 //   DV3 the chain names its clock: none given is never 'ok', and the walk throws rather than read the member's clock
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { pinWallClock } from '../testing/pinnedWallClock'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 const world = vi.hoisted(() => ({ idb: {}, packUsable: false, packBars: {} }))
 vi.mock('./barsIDB', () => ({
@@ -30,7 +32,7 @@ afterAll(() => clock.restore())
 const SLOW = 48_000
 
 const { warmTypedSymbol, _noteWarmResult, __resetTypedWarm } = await import('./prefetchBars')
-const { memClear } = await import('./barsMemCache')
+const { memClear, memPut: memPutRaw, memPeek: memPeekRaw } = await import('./barsMemCache')
 const { dailyCachePaintVerdict, dailyMissingSessionsForPaint } = await import('./marketSession')
 const serverClock = await import('../lib/serverClock')
 
@@ -89,5 +91,34 @@ describe('the daily verdict on a PC 48 s slow at the open', () => {
   it('DV3 no clock named: never "ok", and the session walk refuses to guess', () => {
     expect(dailyCachePaintVerdict('2026-11-10', Date.now(), { hasSeed: true })).toBe('no-clock')
     expect(() => dailyMissingSessionsForPaint('2026-11-10', 2)).toThrow(TypeError)
+  })
+})
+
+// (2026-12-08, second review of #4330) A REQUEST'S START IS STAMPED ON THE SAME CLOCK AS THE SAVED SET IT IS COMPARED WITH.
+// `startedAt` meets `savedAt` (now the server's clock) in the monotonic merge's `curIsNewer` (barsMemCache.memPutMonotonic,
+// barsIDB._putWhole / _putChunked). Stamped on a member clock 48 s SLOW, a set saved 20 s before the request began read as
+// written AFTER it, and the merge kept that set's stale forming bar over the answer's.
+describe('a request start on the server clock (the legacy warms, BARSTORE off)', () => {
+  it('DV4 a PC 48 s slow: a set saved 20 s before the typed warm asked does not outrank the answer', async () => {
+    learn()
+    const S = 'STAMP'
+    world.idb = { [`${S}_D`]: { bars: [bar('2026-10-01'), bar('2026-11-10')], savedAt: Date.UTC(2026, 10, 11, 1, 0) } }
+    const f = vi.fn(async () => {
+      // while the answer is on its way, a set saved 20 s BEFORE the request began lands (a promotion keeps its own stamp)
+      memPutRaw(S, 'D', [bar('2026-11-10'), bar('2026-11-11', 1.0)], { savedAt: serverClock.serverStampNow() - 20_000 })
+      return answer(S)
+    })
+    vi.stubGlobal('fetch', f)
+    const out = await warmTypedSymbol(S, 'D')
+    expect(f).toHaveBeenCalledTimes(1)
+    expect(out).toBe('network')
+    const held = memPeekRaw(S, 'D')
+    expect(held[held.length - 1]).toEqual(bar('2026-11-11', 1.8))   // the answer's forming bar, not the stale 1.0
+  })
+
+  it("DV5 no legacy warm stamps a request's start on the member's clock", () => {
+    const src = readFileSync(path.resolve(process.cwd(), 'src/utils/prefetchBars.js'), 'utf8')   // (vitest runs in app/)
+    expect(src.match(/startedAt\s*=\s*Date\.now\(\)/g) ?? []).toEqual([])
+    expect((src.match(/startedAt\s*=\s*serverStampNow\(\)/g) ?? []).length).toBe(7)
   })
 })

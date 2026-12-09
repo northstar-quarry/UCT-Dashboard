@@ -226,7 +226,10 @@ describe('SC5 (review of #4330) two tabs, one reloads, a PC 48 s fast, at midnig
     while (S < Date.UTC(2026, 10, 19, 4, 59, 52)) {
       noteServerDate(new Date(S).toUTCString(), { sentAt: wall() - 20, receivedAt: wall() + 20 })
       const k = serverSkewMs()
-      for (const [who, ask] of [['B', () => B.ask({ op: 'info', ...(Number.isFinite(k) ? { skew: k } : {}) })], ['A', () => A.ask({ op: 'info', skew: -OFF })]]) {
+      // (second review of #4330) then tab B posts a sample 900 ms LOW at the same instant (a Date header carries whole
+      // seconds: one estimate can sit up to a second under the last): the median drops 450 ms and the worker clock must hold
+      expect(Number.isFinite(k)).toBe(true)
+      for (const [who, ask] of [['B', () => B.ask({ op: 'info', skew: k })], ['A', () => A.ask({ op: 'info', skew: -OFF })], ['B (a sample 900 ms low)', () => B.ask({ op: 'info', skew: k - 900 })]]) {
         await ask()
         await settle(4)
         const t = workerNow()                                       // read after EACH tab's ask
