@@ -217,13 +217,14 @@ export function deltaWithinBudget(tf, deltaFrom, nowMs, bars) {
   return (nowMs / 1000 - deltaFrom) / period <= bars
 }
 
-/** THE BarStore /api/bars URL. `session` applies to intraday; a 60m key carries its own. */
-export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } = {}) {
+/** THE BarStore /api/bars URL. `session` applies to intraday; a 60m key carries its own.
+ *  `rthRows` (2026-12-09): the view's need in DRAWN rows; a regular-hours intraday first read asks it (barsUrlOf `need`). */
+export function barsUrl(key, { bars, since = null, to = null, session = 'rth', rthRows = 0 } = {}) {
   const p = parseKey(key)
   if (!p) return null
   const eth = p.session ? p.session === 'eth' : session === 'eth'
   const toDate = to ?? (p.window ? etDateOf(p.window.to) : null)
-  return barsUrlOf({ sym: p.sym, tf: p.tf, intraday: isIntradayTf(p.tf), eth, bars: bars ?? barsCountFor(key, { session }), since, toDate })
+  return barsUrlOf({ sym: p.sym, tf: p.tf, intraday: isIntradayTf(p.tf), eth, bars: bars ?? barsCountFor(key, { session }), since, toDate, need: rthRows })
 }
 
 /**
@@ -630,7 +631,8 @@ export function createNetwork({
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
     // `&warm=1` (a best-effort warm the server may skip / shed under load) exactly where the
     // legacy warmers send it; never on a subscriber's own poll.
-    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm ? '&warm=1' : '')
+    // (2026-12-09) a regular-hours first read asks in drawn rows too, at the view's need (barsUrl.js rthRowsOf)
+    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session, rthRows: r.need || 0 }) + (warm ? '&warm=1' : '')
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     return _send(r, 'tail', url, priority, async (json) => {
       if (json?.no_data) {
@@ -2606,10 +2608,13 @@ export function createNetwork({
      * flight is aborted only when the last one-shot waiter has left AND no subscriber holds
      * the key — a prefetch or a mounted chart riding the same request never loses it.
      */
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0 } = {}) {
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, need = 0 } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       r.depth = Math.max(r.depth, depth || 0)
+      // (2026-12-09) the DRAWN rows a view of this key needs (the prepare's `need`): a regular-hours first read asks them
+      // (barsUrl.js rthRowsOf); the widest asker's, kept like `depth`
+      if (Number.isFinite(need) && need > 0) r.need = Math.max(r.need || 0, Math.floor(need))
       // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
       // and every tail read it from here, and the deep join brings the rest of a dated need
       const _c = Number.isFinite(cover) ? cover : 0

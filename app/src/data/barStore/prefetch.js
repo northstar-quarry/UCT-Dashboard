@@ -599,7 +599,7 @@ export function createPrefetch(o = {}) {
    */
   async function ensure(key, {
     until = PREPARED, depth = 0, priority = 'urgent', signal = null, session: sess = session(),
-    warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0,
+    warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0, need = 0,
   } = {}) {
     const s0 = _s0 ?? await _hydrate(key)   // a caller that already hydrated passes its snapshot
     if (_satisfied(s0, until, depth) && (local || s0.restSeen)) {
@@ -616,7 +616,7 @@ export function createPrefetch(o = {}) {
     // `own`: the SWITCH's own ask (prepareForDisplay, askForDisplay). Only its answer starts the "name not printing" grace
     // of `_behindClock`; every other answer (a list's, a warm's, the tail's) cools the key and lends nothing: see there.
     if (own) a.own = true
-    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover })
+    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, need })
     // ⭐ (2026-11-25) A DELTA REFUSED FOR A NEW HISTORY IS READ IN FULL, NOW, ONCE (live session-open test: the biggest wait
     // class, 12 presses, was a FULL ask at the press on rows warmed 5 s before). The warm's own since= answer carried a
     // higher history_rev (the open's gap fills bump it), another cache_key or price basis, or voided restored seals:
@@ -624,7 +624,7 @@ export function createPrefetch(o = {}) {
     // has nobody to repair it, and this answer would start its cooldown: the press then asked in full itself. So the same
     // ask is made again here, in the same lane, without since= (`until: []`: asked whatever the entry's status says).
     if (s && !full && s.needsFull && FULL_READ_FOR.has(s.invalidatedFor) && !signal?.aborted && !s.error) {
-      s = await S().ensure(key, { until: [], depth, priority, signal, session: sess, hydrated: true, warm, front, full: true, cover })
+      s = await S().ensure(key, { until: [], depth, priority, signal, session: sess, hydrated: true, warm, front, full: true, cover, need })
     }
     // Only an ANSWER starts the cooldown: an aborted request or a shed / failed one gives
     // the slot back (the lane's 503 backoff is what paces a shedding server).
@@ -1429,11 +1429,11 @@ export function createPrefetch(o = {}) {
       // whole series held (a thin name, reloaded too: reducer `wholeFrom`), or no need named: no request.
       const stillShort = () => short() && !_wholeSeries(key)
       const shortAsk = (from) => (stillShort()
-        ? ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
+        ? ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true, need })
         : null)
       const s0 = await _on(key, 'hydrate', Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))]))
       if (s0 === undefined) {
-        const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true })
+        const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, need })
         // a local copy behind the clock paints after ROLL_HOLD_MAX_MS if the answer has not won by then (UPDATING: _markShort)
         const localFirst = hyd.then((h) => {
           if (!_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
@@ -1487,7 +1487,7 @@ export function createPrefetch(o = {}) {
       // warmers' two lane slots and their backoff (first candles 353 ms median against the
       // legacy path's 30 ms). At `visible` rank it leaves at once, and the chart's own request
       // for the same URL joins it.
-      const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
+      const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true, need })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
       let s = await _on(key, 'race', Promise.race([req, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
       if (s === LAKE_PAINTS) return 'lake'
