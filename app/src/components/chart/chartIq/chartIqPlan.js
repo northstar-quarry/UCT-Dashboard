@@ -227,7 +227,7 @@ export function displayLabel(m) {
   const lab = String((m && m.label) || '')
   if (lab === 'EP' || /episodic/i.test(lab)) {
     const ev = m.detail && (m.detail.tag_text || m.detail.kind)
-    return ['PEG', 'ER Gapper', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
+    return ['PEG', 'ER Gapper', 'ER gap down', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
   }
   return lab
 }

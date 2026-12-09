@@ -116,6 +116,14 @@ SPIKE_RANGE = 1.4
 SUSPECT_MOVE, SUSPECT_VM = 0.15, 1.0
 
 EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
+ER_DOWN = "ER gap down"      # r15 H10: an earnings gap DOWN is never an "ER Gapper" (in this school a gapper gaps up)
+
+
+def word_of(kind: Optional[str], up: bool) -> Optional[str]:
+    """The printed word of an event gap: EVENT_WORD, with "ER gap down" for an earnings gap down. None for no event."""
+    if not kind:
+        return None
+    return ER_DOWN if (kind == "er" and not up) else EVENT_WORD[kind]
 
 
 @dataclass
@@ -396,9 +404,7 @@ def _hover(S: C.Series, ctx: C.Ctx, g: Gap, state: str) -> tuple:
     """Title: '<PEG|ER Gapper|HVE|Gap up|Gap down> M/D · lo–hi'. Text, most useful first, whole sentences within 160."""
     d = S.t(g.k)
     when = C.md(d, ref=ctx.asof)
-    word = EVENT_WORD[g.event] if g.event else "Gap %s" % ("up" if g.up else "down")
-    if g.event == "er":
-        word += " (%s)" % ("up" if g.up else "down")
+    word = word_of(g.event, g.up) or "Gap %s" % ("up" if g.up else "down")
     title = ("%s %s · %s–%s" % (word, when, C.px(g.lo), C.px(g.hi)))[:K.HOVER_TITLE_MAX]
     bits = []
     facts = "opened %+.1f%% on %.1fx volume" % (g.open_pct, g.vm)
@@ -502,13 +508,13 @@ def sliver(g: Gap, ctx: C.Ctx) -> bool:
 def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
     d = S.t(g.k)
     state = state_of(g, ctx.k)
-    word = EVENT_WORD.get(g.event, "Gap")
+    word = word_of(g.event, g.up) or "Gap"
     title, text = _hover(S, ctx, g, state)
     h = g.hi - g.lo
     thin = h <= 0 or 100 * h / ctx.close < THIN_PCT or (ctx.atr and h < THIN_ATR * ctx.atr)
     detail = {
         "state": state, "dir": "up" if g.up else "down", "show_label": bool(g.event),
-        "tag_text": EVENT_WORD[g.event] if g.event else None, "event": EVENT_WORD[g.event] if g.event else None,
+        "tag_text": word_of(g.event, g.up), "event": word_of(g.event, g.up),
         "event_kind": g.event, "er_source": g.er_source, "tagged": bool(g.tags),
         "hve": g.hve, "thin": bool(thin), "dotted": state in ("today_up", "today_down"),
         "orig_lo": C.rp(g.orig_lo), "orig_hi": C.rp(g.orig_hi), "trimmed": bool(g.trims),
@@ -517,7 +523,7 @@ def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
         "tag_at": "high" if g.up else "low",          # the event word goes beyond the gap bar, AWAY from the zone
         "x0_d": S.t(g.k - 1),                          # the box starts at the bar BEFORE the gap (Deepvue)
         "sliver": bool(sliver(g, ctx)),                # one quiet 1px line, never two borders or full colour
-        "er_guess": EVENT_WORD[g.er_guess] if g.er_guess else None,   # inferred only: hover, never printed
+        "er_guess": word_of(g.er_guess, g.up),   # inferred only: hover, never printed
         "sig": round(significance(g, ctx), 2),         # 0..1, how big a gap this WAS (orig height, volume, opening jump)
         "team_score": round(team_score(g, ctx), 3),    # 0..1, how likely the team draws it today (open size, near, recent)
         "dist_atr": round(dist_atr(g, ctx), 2),        # close to the original zone, in daily ranges (0 inside)
@@ -554,7 +560,7 @@ def recent_fills(S: C.Series, ctx: C.Ctx, gaps: list) -> list:
     for g in sorted(gaps, key=lambda g: -(g.filled_k or 0)):
         if g.filled_k is None or g.suspect or ctx.k - g.filled_k >= RECENT_FILL:
             continue
-        name = EVENT_WORD[g.event] if g.event else "Gap %s" % ("up" if g.up else "down")
+        name = word_of(g.event, g.up) or "Gap %s" % ("up" if g.up else "down")
         out.append("%s %s filled by the %s close." % (name, C.md(S.t(g.k), ref=ctx.asof), C.md(S.t(g.filled_k))))
     return out[:3]
 
@@ -569,7 +575,7 @@ def events(S: C.Series, ctx: C.Ctx, k_from: Optional[int] = None) -> list:
     suspects(S, gaps)
     gaps = [g for g in gaps if not g.suspect]
     classify(S, gaps, (ctx.opts or {}).get("earnings"))
-    return [{"k": g.k, "d": S.t(g.k), "word": EVENT_WORD[g.event], "dir": "up" if g.up else "down",
+    return [{"k": g.k, "d": S.t(g.k), "word": word_of(g.event, g.up), "dir": "up" if g.up else "down",
              "drawn": g.filled_k is None, "id": C.mark_id(AREA, S.t(g.k)),
              "source": "hve" if g.event == "hve" else g.er_source} for g in gaps if g.event]
 
@@ -603,7 +609,7 @@ def find(S: C.Series, ctx: C.Ctx, prev=None) -> dict:
     marks.sort(key=lambda m: -m["priority"])
     mark_keys(marks, ctx.atr)
     fills = recent_fills(S, ctx, gaps)
-    events = [{"d": S.t(g.k), "word": EVENT_WORD[g.event], "dir": "up" if g.up else "down",
+    events = [{"d": S.t(g.k), "word": word_of(g.event, g.up), "dir": "up" if g.up else "down",
                "id": C.mark_id(AREA, S.t(g.k)), "source": "hve" if g.event == "hve" else g.er_source}
               for g in live if g.event]
     card = {}

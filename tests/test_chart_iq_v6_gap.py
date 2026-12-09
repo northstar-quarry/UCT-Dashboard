@@ -256,11 +256,17 @@ def test_earnings_gap_up_that_faded_is_an_er_gapper_not_a_peg():
     assert at(res, d)["detail"]["tag_text"] == "ER Gapper"
 
 
-def test_earnings_gap_down_is_an_er_gapper():
+def test_earnings_gap_down_is_er_gap_down_never_an_er_gapper():
+    # r15 H10: in this school an ER Gapper gaps UP; a gap down on earnings prints "ER gap down"
     bars, d = gap_down(v=3 * M)
     _, _, res = run(bars, opts={"earnings": [d]})
     m = at(res, d)
-    assert m["detail"]["tag_text"] == "ER Gapper" and m["hover"]["title"].startswith("ER Gapper (down)")
+    assert m["detail"]["tag_text"] == "ER gap down" and m["hover"]["title"].startswith("ER gap down ")
+    assert m["label"] == C.gap_label("ER gap down", d) and len(m["label"]) <= C.LABEL_MAX
+    assert C.check(m["label"], label=True, allow_date=True) == [] and "Gapper" not in m["label"]
+    up, du = gap_up(o=106, h=108, l=105, c=105.2, v=3 * M)
+    _, _, res = run(up, opts={"earnings": [du]})
+    assert at(res, du)["detail"]["tag_text"] == "ER Gapper"          # the up side keeps its word
 
 
 def test_after_close_report_reacts_next_session():

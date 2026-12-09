@@ -497,7 +497,7 @@ CANDLE_LABELS = (
 CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
                 "Bear crossback")
 GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island",
-             "PEG", "ER Gapper", "HVE")       # v7 (owner 12/07): PEG / ER Gapper / HVE, never "EP"
+             "PEG", "ER Gapper", "ER gap down", "HVE")   # v7 (owner 12/07): never "EP"; r15 H10: "ER gap down"
 
 
 def _alt(xs):
