@@ -246,7 +246,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3524,6 +3524,26 @@ export default function ChartSettingsIndicators({
         : null
       return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow, formatRow].filter(Boolean)
     })
+    // ⭐ visual step 16 — "Avoid label overlap" (opt-in, off = TradingView's stacking): offered
+    // where the indicator draws line-end tags (`plots[].endLabel`)
+    if ((def.plots || []).some((p) => p && p.endLabel)) {
+      const avoid = !!(inst.presentation && inst.presentation.avoidLabelOverlap === true)
+      rows.push(
+        <div className={styles.insField} data-field="__avoidLabelOverlap__" data-measure="compact" key="avoid-label-overlap">
+          <span className={styles.insFieldLabel}>Avoid label overlap</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={avoid} aria-label={`${row.label} avoid label overlap`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceAvoidLabelOverlap(settings, row.instanceId, !avoid)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+      )
+    }
     // ⭐ visual step 10 — A WHOLE LOOK IN ONE PICK (the plain-words presets), written through the
     // one authority over each property (`instanceStylePreset.js`); one write, one Undo step.
     if (presetOutputsOf(def).length && presetOutputsOf(def).every((p) => plotOpacityEditable(def, p))) {

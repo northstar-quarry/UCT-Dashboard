@@ -245,6 +245,7 @@ import { paneTableFits, paneTableOwners } from './chart/engine/paneTable'
 import PlotEndLabel from './chart/pane/PlotEndLabel'
 import { createEndLabelSizer } from './chart/pane/endLabelSize'
 import { lastFinitePoint, endLabelText, endLabelPlacement } from './chart/engine/endLabel'
+import { declutterMoves, avoidOverlapIdsOf } from './chart/engine/labelDeclutter'
 import { plotWindowDisabled, plotWindowRows, plotWindowStart, plotWindowTooNarrow } from './chart/engine/plotWindow'
 import chipStyles from './chart/legend/IndicatorChip.module.css'
 import { chipMenuItems, paneMenuItems, presetLabelOf, CHIP_MENU_GROUPS } from './chart/legend/chipMenu'
@@ -6117,6 +6118,11 @@ function StockChartBody({
   // rebuilds its bindings on every sync, so a stale entry cannot outlive the data
   // it describes.
   const endLabelLastRef = useRef(new WeakMap())
+  // ⭐ visual step 16 — each tag's placement this frame, and the indicators that opted in to
+  // "Avoid label overlap" (`labelDeclutter.js`); nothing opted in ⇒ no tag is ever moved.
+  const endLabelPlacedRef = useRef(new Map())
+  const avoidOverlapIdsRef = useRef(new Set())
+  avoidOverlapIdsRef.current = avoidOverlapIdsOf(cs && cs.indicatorInstances)
   // ⚡ (2026-11-26) each tag's box, read once per text (chart/pane/endLabelSize.js); each tag's latest model, written as
   // the readout island renders it; the tags' refs, one function per key (`endLabelRefOf`); the queued re-pin pass.
   const endLabelSizeRef = useRef(null)
@@ -19357,7 +19363,7 @@ function StockChartBody({
    */
   const pinEndLabel = useCallback((el, key, model) => {
     if (!el) return
-    const hide = () => { if (!el.hasAttribute('data-hidden')) el.setAttribute('data-hidden', '') }
+    const hide = () => { endLabelPlacedRef.current.delete(key); if (!el.hasAttribute('data-hidden')) el.setAttribute('data-hidden', '') }
     try {
       const chart = chartRef.current, eng = engineRef.current
       if (!chart || !eng || !eng.binder) { hide(); return }
@@ -19394,7 +19400,8 @@ function StockChartBody({
         x, y, plotLeft: leftW, plotWidth: plotW, paneTop: band.top, paneHeight: band.height,
         width: box.w, height: box.h,
       })
-      if (place.hidden) { hide(); return }
+      if (place.hidden) { endLabelPlacedRef.current.delete(key); hide(); return }
+      endLabelPlacedRef.current.set(key, { el, top: place.top, height: box.h, pane: idx, bandTop: band.top, bandHeight: band.height })
       const left = `${place.left}px`, top = `${place.top}px`
       if (el.style.left !== left) el.style.left = left
       if (el.style.top !== top) el.style.top = top
@@ -19424,14 +19431,25 @@ function StockChartBody({
     }
     return cb
   }, [pinEndLabel])
+  // ⭐ visual step 16 — after a pass over every tag: the opted-in indicators' tags nudged
+  // vertically off any tag they overlap (top only; left, the value and the anchor untouched)
+  const declutterEndLabels = useCallback(() => {
+    const moves = declutterMoves(endLabelPlacedRef.current, avoidOverlapIdsRef.current)
+    moves.forEach((top, key) => {
+      const p = endLabelPlacedRef.current.get(key)
+      const t = `${top}px`
+      if (p && p.el && p.el.style.top !== t) p.el.style.top = t
+    })
+  }, [])
   const queueEndLabelPins = useCallback(() => {
     if (endLabelPinQueued.current) return
     endLabelPinQueued.current = true
     queueMicrotask(() => {
       endLabelPinQueued.current = false
       endLabelRefs.current.forEach((entry, key) => pinEndLabel(entry.el, key, entry.model))
+      declutterEndLabels()
     })
-  }, [pinEndLabel])
+  }, [pinEndLabel, declutterEndLabels])
   // After each commit of the island (`EndLabelsCommitted`): the committed models, then ONE queued pass for every commit
   // of the task (several commits in a task queue one pass).
   const commitEndLabels = useCallback((ends) => {
@@ -19655,6 +19673,7 @@ function StockChartBody({
           if (priceTableRef.current) pinPriceTable(priceTableRef.current)
           if (endLabelRefs.current.size) {
             endLabelRefs.current.forEach((entry, key) => pinEndLabel(entry.el, key, entry.model))
+            declutterEndLabels()
           }
           // …and the Price pane's own chrome, by the same rule, in the same frame.
           pinPriceChrome()
