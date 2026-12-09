@@ -166,6 +166,7 @@
         "api/services/wisdom/publish/adapters/routes.py"
       ],
       "is_paid_user": [
+        "api/chart_edge_token.py",
         "api/flow_explain.py",
         "api/flow_exposure_history.py",
         "api/live_chain_stream.py",
