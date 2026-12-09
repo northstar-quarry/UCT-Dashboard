@@ -1658,10 +1658,12 @@ DEEP = {"5": 20, "15": 40}
 
 
 def test_a_series_short_of_a_packs_depth_is_asked_from_further_back_and_its_derived_series_rebuilt(monkeypatch):
-    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_5", "400")
-    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_15", "200")
-    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_30", "100")
-    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_60", "50")
+    # (2026-12-09) a pack depth deeper than the whole answer holds in the regular session (20 days of 5m: 1,092 rows;
+    # 40 days of 15m: 728), so every row of it is needed and written (see `keep_from` for an answer that holds more)
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_5", "2000")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_15", "2000")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_30", "1000")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_60", "500")
     st, calls = FakeStore(), []
     for tf, rows in forming(FRI, 10, 16).items():
         st.put("THIN", tf, rows)                     # one morning's rows: short at every timeframe
