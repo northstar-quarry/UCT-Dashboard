@@ -1706,6 +1706,13 @@ def warm_breadth() -> dict:
         stats["indicators"] = _mip.warm_all()
     except Exception as e:      # noqa: BLE001
         _log.warning("[breadth_symbols] indicator warm failed: %s", e)
+    # ⭐ (2026-12-09) the intraday A/D series (NYAD / NSAD / USAD / UCTAD) resident, so a typed switch never pays a cold
+    # read of the minute store. Non-essential: never breaks the pass.
+    try:
+        from api.services import breadth_minute_bars as _bmb
+        stats["intraday"] = _bmb.warm_series()
+    except Exception as e:      # noqa: BLE001
+        _log.warning("[breadth_symbols] intraday warm failed: %s", e)
     # ⭐ the browser Breadth Pack from the series just warmed (a no-op when nothing changed)
     try:
         from api.services import breadth_pack as _bp
