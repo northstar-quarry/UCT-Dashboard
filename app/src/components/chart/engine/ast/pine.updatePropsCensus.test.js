@@ -32,9 +32,9 @@ describe('update:props — getter midpoint as a bar coordinate', () => {
     expect(setX.props.x.args[0].op).toBe('/')
   })
 
-  it('reads a getter scaled by a literal (`*`)', () => {
+  it('`*` over a getter stays refused (C43)', () => {
     const { dr } = drops(src('box.get_left(bx) * 1 + 2'))
-    expect(dr['update:props'], JSON.stringify(dr)).toBeUndefined()
+    expect(dr['update:props'], JSON.stringify(dr)).toBe(1)
   })
 })
 

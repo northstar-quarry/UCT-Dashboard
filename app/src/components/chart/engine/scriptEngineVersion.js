@@ -311,7 +311,7 @@
  *  reading `hi` (`update:props`). `selfOffsetLag` maps it to `self[k - 1]`, in the build and in `partialStateRead`'s
  *  partial update. Drawings move from dropped to drawn; re-keys translation caches. Rail:
  *  ast/pine.guardedSelfHistory.test.js (Pine replay from bar 0, synthetic bars). */
-/** NUMBER PENDING = (pinecov; fix/census-update-props) A SETTER'S BAR COORDINATE OVER GETTERS READS `*` AND `/`
+/** NUMBER PENDING = (pinecov; fix/census-update-props) A SETTER'S BAR COORDINATE OVER GETTERS READS `/` BY A LITERAL
  *  (`label.set_x(lb, (box.get_left(b) + box.get_right(b)) / 2)`, truncated as `math.avg` already was), and
  *  `ta.stdev(x, n, true)` is the two-argument (population) call; `biased = false` stays refused. Setters that
  *  dropped as `update:props` now draw; re-keys translation caches. Rail: ast/pine.updatePropsCensus.test.js. */

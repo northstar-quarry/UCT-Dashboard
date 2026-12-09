@@ -27390,11 +27390,16 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     if (!node || typeof node !== 'object' || depth > 16) return null
     const leaf = stateLeaf(node)
     if (leaf !== undefined) return leaf
-    // ⭐ (2026-12-08) — `*` and `/` too: a setter's bar coordinate halfway between two
-    // getters (`label.set_x(lb, (box.get_left(b) + box.get_right(b)) / 2)`) was the
-    // update:props drop of a whole script. The caller truncates (`trunc`) a bar
+    // ⭐ (2026-12-08) — `/` BY A NUMERIC LITERAL too: a setter's bar coordinate halfway
+    // between two getters (`label.set_x(lb, (box.get_left(b) + box.get_right(b)) / 2)`)
+    // was the update:props drop of a whole script. The caller truncates (`trunc`) a bar
     // coordinate, as it already did for `math.avg`, which is this same `/` by 2.
-    if (node.type === 'binary' && (node.op === '+' || node.op === '-' || node.op === '*' || node.op === '/')) {
+    // ⛔ `*` stays refused (C43, `vendorHarness.c43IntAvg.test.js`).
+    if (node.type === 'binary' && node.op === '/' && node.right && node.right.type === 'number') {
+      const a = stateArith(node.left, depth + 1)
+      return a ? { v: 'op', op: '/', args: [a, { v: 'const', value: Number(node.right.value) }] } : null
+    }
+    if (node.type === 'binary' && (node.op === '+' || node.op === '-')) {
       const a = stateArith(node.left, depth + 1)
       const b = a && stateArith(node.right, depth + 1)
       return a && b ? { v: 'op', op: node.op, args: [a, b] } : null

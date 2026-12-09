@@ -6,8 +6,8 @@
    "id": "UP-1",
    "mutant": "a getter midpoint's division is not read (the setter drops as update:props again)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "    if (node.type === 'binary' && (node.op === '+' || node.op === '-' || node.op === '*' || node.op === '/')) {",
-   "to": "    if (node.type === 'binary' && (node.op === '+' || node.op === '-')) {",
+   "from": "    if (node.type === 'binary' && node.op === '/' && node.right && node.right.type === 'number') {",
+   "to": "    if (false && node.type === 'binary' && node.op === '/' && node.right && node.right.type === 'number') {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsCensus.test.js -t \"truncated op over the two getters\"",
    "expectRed": "truncated op over the two getters"
   },
