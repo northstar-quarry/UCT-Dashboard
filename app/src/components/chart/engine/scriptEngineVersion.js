@@ -325,6 +325,13 @@
  *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
  *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-wave2-block-arrays) A NON-`var` ARRAY MADE AND PUSHED INSIDE A BLOCK IS READ IN THAT
+ *  BLOCK (`if barstate.islast` / `v = array.new_string(0)` or `v = array.from(…)` / `array.push(v, …)` / `for i = 0 to
+ *  array.size(v) - 1` / `table.cell(tb, 0, i, array.get(v, i))`): the object lane's block harvest binds the declaration
+ *  as a vector and each sibling push rebinds it with one more slot, in statement order; the object reader takes a push
+ *  as a new binding of the name. Only where every later mention is a read or a sibling push; a nested push, any other
+ *  write, a history-keeping call under a varying guard keep their refusal. Re-keys translation caches. Rail:
+ *  __tests__/objectBlockArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; census-wave2-var-isfirst) A `var` ARRAY FILLED ONCE ON THE FIRST BAR IS READ ON EVERY BAR
  *  BELOW THE FILL (`var a = array.new_string(0)` / `if barstate.isfirst` / `array.push(a, "x")` / `array.push(a, len)` /
  *  `for i = 0 to array.size(a) - 1` / `table.cell(tb, 0, i, array.get(a, i))`): a body of only pushes of bar-invariant
