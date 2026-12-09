@@ -3694,6 +3694,192 @@
      "type": "table"
     }
    }
+  },
+  {
+   "id": "rolling-win-rate",
+   "name": "Rolling win rate",
+   "group": "Edge",
+   "blurb": "Your win rate over your last 20 trades, day by day: is it holding, rising or slipping.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "rolling-expectancy",
+   "name": "Rolling expectancy",
+   "group": "Edge",
+   "blurb": "Your average result per trade over your last 20 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
+  },
+  {
+   "id": "rolling-profit-factor",
+   "name": "Rolling profit factor",
+   "group": "Edge",
+   "blurb": "Dollars won per dollar lost over your last 30 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "profit_factor"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 30
+    }
+   }
+  },
+  {
+   "id": "rolling-payoff",
+   "name": "Rolling payoff ratio",
+   "group": "Edge",
+   "blurb": "Average win against average loss over your last 30 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "payoff"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 30
+    }
+   }
+  },
+  {
+   "id": "rolling-edge-long",
+   "name": "Rolling expectancy, 50 trades",
+   "group": "Edge",
+   "blurb": "The slower read of your edge: average result per trade over your last 50 trades.",
+   "w": 12,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 50
+    }
+   }
+  },
+  {
+   "id": "rolling-r",
+   "name": "Rolling expectancy (R)",
+   "group": "Risk",
+   "blurb": "Your average R per trade over your last 20 trades, day by day.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "line"
+    },
+    "display": {
+     "rolling": 20
+    }
+   }
   }
  ]
 }

@@ -80,6 +80,7 @@ S_CAPPED_NOTICE_NOW = "Based on your newest {n:,} {unit}."
 S_CAPPED_RANGE = "From {day}, newest {n:,} {unit}"
 S_CAPPED_RANGE_NO_DAY = "Newest {n:,} {unit}"
 S_WITHIN_NEWEST = "{label}: within your newest {n:,} {unit}."
+S_ROLLING = "Each point covers your last {n} trades up to that day."
 S_YOU_HAVE = "{label} (you have {n:,})"
 
 #: Measures whose value depends on the ORDER of the rows read, so a capped scan changes their meaning.
@@ -662,6 +663,8 @@ def build_payload(*, result: Any, plan: dict, settings: dict | None, def_id: str
     w10_notices: list[str] = []
     if display.get("cumulative") and view == "line":
         _cumulative(parts["series"])
+    if waggregate.rolling_of(plan) and view == "line":
+        footnotes.append(S_ROLLING.format(n=waggregate.rolling_of(plan)))
     if w10 and view in waggregate.DRAWDOWN_VIEWS and getattr(result, "drawdown", None) is not None \
             and count:
         extra["drawdown"] = _drawdown(result.drawdown)
