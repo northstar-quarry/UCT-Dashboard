@@ -830,14 +830,6 @@ def line_label(L: Line) -> str:
 
 
 def channel_label(ch: Channel) -> str:
-    """r17 S2: named by the one rails namer (pattern.name_from_rails) on its two rails; a trend channel's rails are
-    parallel by construction (base + a constant offset), so it reads as a channel."""
-    L = ch.base
-    R = Line(L.side, L.a, L.b, L.pa + ch.offset, L.slope, touches=list(ch.opp_touches))
-    last = max([L.a + 1] + list(L.touches) + list(ch.opp_touches))
-    w = rails_name(L, R, last)
-    if w is not None:
-        return w
     return "Rising channel" if ch.base.slope > 0 else "Falling channel"
 
 
@@ -1455,39 +1447,17 @@ def _hand_flag(V: _View, L: Line):
     return R
 
 
-def rails_name(L: Line, R: Line, last: int) -> Optional[str]:
-    """r17 S2: ONE namer for two drawn rails (pattern.name_from_rails, the pattern area's namer): each rail over the span
-    both cover (from the later anchor to the last bar). "Falling wedge" / "Rising wedge" when they converge, else None
-    (a channel)."""
-    from . import pattern as PA
-    k0 = max(L.a, R.a)
-    if last <= k0:
-        return None
-    up0, up1, dn0, dn1 = L.at(k0), L.at(last), R.at(k0), R.at(last)
-    hi0, lo0 = max(up0, dn0), min(up0, dn0)
-    hi1, lo1 = max(up1, dn1), min(up1, dn1)
-    mid = max(1e-9, (hi1 + lo1) / 2)
-    top_first = up0 >= dn0
-    ru = ((up1 - up0) if top_first else (dn1 - dn0)) / mid
-    rd = ((dn1 - dn0) if top_first else (up1 - up0)) / mid
-    name = PA.name_from_rails(ru, rd, hi0 - lo0, hi1 - lo1, PA.NR_FLAT)
-    return name if name in ("Falling wedge", "Rising wedge") else None
-
-
 def _flag_mark(V: _View, L: Line, R: Line, priority: int) -> dict:
     ref = V.t(V.last)
     up, dn = L.at(V.last), R.at(V.last)
-    # r17 S2: the shape is read by the one rails namer; the LABEL stays "Falling channel" (gate: naming these
-    # "Falling wedge" lost 2 of 67 drawn channels, a gold one among them: the team draws them as channels)
-    kind = "wedge" if rails_name(L, R, V.last) == "Falling wedge" else "flag"
+    kind = "wedge" if R.slope > L.slope * 0.6 else "flag"
     title = "Falling channel · %s" % ("falling wedge" if kind == "wedge" else "flag")
     text = ("Flag from the %s high: %d touches on the top rail, %d on the lower. Top near %s, lower near %s; a close "
             "over the top rail breaks it out." % (C.md(V.t(L.a), ref), len(L.touches), len(R.touches), C.px(up),
                                                    C.px(max(dn, 0.0001))))
     last_pt = max(L.touches[-1], L.b)
-    return K.mark(AREA, "channel", "neutral", "Falling channel",
-                  anchors=(V.t(L.a), L.side, "channel"), priority=priority, status="active", hover_title=title,
-                  hover_text=text,
+    return K.mark(AREA, "channel", "neutral", "Falling channel", anchors=(V.t(L.a), L.side, "channel"),
+                  priority=priority, status="active", hover_title=title, hover_text=text,
                   pts=[(V.t(L.a), L.at(L.a)), (V.t(last_pt), L.at(last_pt))],
                   pts2=[(V.t(R.a), R.at(R.a)), (V.t(R.b), R.at(R.b))], d1=None, dash=False, ext_to=None,
                   detail={"scale": "linear", "base": "resistance", "trend": "down", "state": "inside", "tier": L.tier,

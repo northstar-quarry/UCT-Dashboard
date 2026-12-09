@@ -401,7 +401,7 @@ def c2_pattern_vs_trend(areas: dict, ctx, log: list) -> None:
                 log.append("C2a %s box yields to %s inside it" % (shape["label"], m["label"]))
             out.append(m)
             continue
-        if short and m["type"] == "channel" and a0 < s0 and end >= s0 and not primary and not _proved_rails(m):
+        if short and m["type"] == "channel" and a0 < s0 and end >= s0 and not primary:
             m = _rail_only(m)
             log.append("C2b channel reduced to its %s under %s" % (m["label"], shape["label"]))
         elif not named and m["type"] == "channel":
@@ -417,21 +417,6 @@ def c2_pattern_vs_trend(areas: dict, ctx, log: list) -> None:
 def _days_between_dates(a: str, b: str) -> int:
     import datetime as dt
     return (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
-
-
-PROVED_RAIL_TOUCHES = 2      # r17 S2: a channel whose two rails are each touched 2+ times ...
-PROVED_RAIL_DAYS = 42        # ... over 6+ weeks is drawn whole under a short pattern (C2b keeps both rails)
-
-
-def _proved_rails(m: dict) -> bool:
-    """r17 S2: both rails of a channel proved: each touched PROVED_RAIL_TOUCHES+ times and the touches span
-    PROVED_RAIL_DAYS+ calendar days (the structure library's falling channels were cut to one rail: 47 of 89)."""
-    t = (m.get("detail") or {}).get("touches") or {}
-    b, o = list(t.get("base") or []), list(t.get("opposite") or [])
-    if len(b) < PROVED_RAIL_TOUCHES or len(o) < PROVED_RAIL_TOUCHES:
-        return False
-    ds = sorted(b + o)
-    return _days_between_dates(ds[0], ds[-1]) >= PROVED_RAIL_DAYS
 
 
 def _rail_only(m: dict) -> dict:

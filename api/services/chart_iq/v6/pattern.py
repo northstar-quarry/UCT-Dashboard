@@ -1248,8 +1248,7 @@ def _classic(cx: _Ctx, ctx, atr: float) -> list:
         rd = ls_ * span / max(1e-9, mid)
         if u(n - 1) <= d(n - 1) or u(k0) <= d(k0):
             continue                                       # the lines crossed: the apex is behind us
-        kc = max(fu, fl)                                   # r17 S2: convergence over the span BOTH drawn rails cover
-        name = name_from_rails(ru, rd, u(kc) - d(kc), u(n - 1) - d(n - 1), CL_FLAT)
+        name = name_from_rails(ru, rd, u(k0) - d(k0), u(n - 1) - d(n - 1), CL_FLAT)
         if name is None:
             continue
         if name in ("Falling wedge", "Rising wedge", "Sym. triangle") and min(tu, td) < 3:
@@ -1691,9 +1690,7 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                 if RAIL_START_GUARD and abs(A - La) > RAIL_START_SHARE * span:
                     continue                              # r16 N7: both rails start in the first third of the span
                 w0, w1 = u(k0) - d(k0), u(end) - d(end)
-                kc = max(A, La)                           # r17 S2: the rails converge over the span BOTH cover (a
-                wc = u(kc) - d(kc)                        # floor anchored in the pole made parallel channels "wedges")
-                if w0 <= 0 or wc <= 0 or w1 < TL_APEX * w0 or w1 > TL_CONV * wc:
+                if w0 <= 0 or w1 < TL_APEX * w0 or w1 > TL_CONV * w0:
                     continue                              # parallel, or already at its apex
                 if w0 > TL_HEIGHT_DESC * u(k0):
                     continue                              # a 50%+ range is a collapse and a rebound, not a triangle
@@ -1701,7 +1698,7 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                     continue                              # an event chart, not a coil
                 mid = (u(end) + d(end)) / 2
                 ru, rd = su * span / mid, sl * span / mid
-                name = name_from_rails(ru, rd, wc, w1, TL_FLAT)
+                name = name_from_rails(ru, rd, w0, w1, TL_FLAT)
                 if name is None:
                     continue
                 if name == "Falling wedge" and 1 - min(S.l[k0:n]) / S.h[A] > WEDGE_DROP:
