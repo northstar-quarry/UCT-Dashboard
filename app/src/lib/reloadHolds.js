@@ -9,8 +9,10 @@
 //
 // ⛔ THE HAND LIST IS NOT THE GUARD (review of #4443, B1). A component nobody registered must not lose a member's typing
 // either, so there is a GENERIC hold under the hand ones: `watchFieldInput` (installed by lib/buildWatch.js when the app
-// shell mounts) records every text field, textarea and contenteditable that receives an `input` event; each one holds
-// the reload while it is still connected and non-empty, focused or not, until it is marked saved (`markFieldsSaved`,
+// shell mounts) records EVERY field that fires `input` or `change` (any input but a button or a hidden one, a textarea,
+// a select, a contenteditable: re-review of #4443, a <select> or a checkbox changed alone was lost); each one holds the
+// reload while it is still connected (a TEXT field also only while non-empty: emptied, there is nothing to lose),
+// focused or not, until it is marked saved (`markFieldsSaved`,
 // or the `useFieldsSaved` hook: an editor that autosaves says so), its form is submitted, it is emptied, or it leaves
 // the page. A field the member cannot lose (a symbol search box) opts out with `data-reload-safe` on it or an ancestor.
 //
@@ -34,19 +36,22 @@ export function addReloadCheck(fn) {
   return () => { _checks.delete(fn) }
 }
 
-// ── the generic hold: every field typed into since it was last saved ───────────────────────────────────────────────
-const _typed = new Set()          // elements that received input since their last save
+// ── the generic hold: every field changed since it was last saved ──────────────────────────────────────────────────
+const _typed = new Set()          // elements that received input or a change since their last save
 const _watched = new Map()        // doc -> uninstall
+/** Inputs whose value is TEXT: emptied, they hold nothing. */
 const TEXT_TYPES = /^(text|search|email|url|tel|number|password|)$/
+/** Inputs that are not a member's value at all. */
+const NOT_FIELDS = /^(hidden|submit|button|reset|image)$/
 const EDITABLE = '[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'
 
-/** The field an input event belongs to (the outermost contenteditable host for rich text), or null. */
+/** The field an input or change event belongs to (the outermost contenteditable host for rich text), or null. */
 export function fieldOf(t) {
   if (!t || t.nodeType !== 1) return null
   const tag = String(t.tagName || '').toUpperCase()
   let f = null
-  if (tag === 'TEXTAREA') f = t
-  else if (tag === 'INPUT') f = TEXT_TYPES.test(String(t.type || '').toLowerCase()) ? t : null
+  if (tag === 'TEXTAREA' || tag === 'SELECT') f = t
+  else if (tag === 'INPUT') f = NOT_FIELDS.test(String(t.type || '').toLowerCase()) ? null : t
   else {
     let h = t.closest?.(EDITABLE) || null
     while (h && h.parentElement?.closest?.(EDITABLE)) h = h.parentElement.closest(EDITABLE)
@@ -54,6 +59,14 @@ export function fieldOf(t) {
   }
   if (!f || f.closest?.('[data-reload-safe]')) return null
   return f
+}
+
+/** A field whose value is text (a text input, a textarea, rich text): only these stop holding when emptied. */
+function _isText(el) {
+  const tag = String(el.tagName || '').toUpperCase()
+  if (tag === 'TEXTAREA') return true
+  if (tag === 'INPUT') return TEXT_TYPES.test(String(el.type || '').toLowerCase())
+  return tag !== 'SELECT'
 }
 
 function _text(el) {
@@ -68,9 +81,11 @@ export function watchFieldInput(doc = typeof document !== 'undefined' ? document
   const onInput = (e) => { const f = fieldOf(e.target); if (f) _typed.add(f) }
   const onSubmit = (e) => { markFieldsSaved(e.target) }
   doc.addEventListener('input', onInput, true)
+  doc.addEventListener('change', onInput, true)
   doc.addEventListener('submit', onSubmit, true)
   const off = () => {
     doc.removeEventListener('input', onInput, true)
+    doc.removeEventListener('change', onInput, true)
     doc.removeEventListener('submit', onSubmit, true)
     _watched.delete(doc)
   }
@@ -86,18 +101,18 @@ export function markFieldsSaved(root) {
   }
 }
 
-/** What the generic hold says now: a reason while any typed field is connected and non-empty. Never throws. */
+/** What the generic hold says now: a reason while any changed field is connected (a text one: and non-empty). */
 export function typedFieldHolds() {
   let n = 0
   for (const f of [..._typed]) {
     try {
-      if (!f.isConnected || !_text(f)) { _typed.delete(f); continue }
+      if (!f.isConnected || (_isText(f) && !_text(f))) { _typed.delete(f); continue }
       n++
     } catch {
       n++                                                      // a field that cannot be read holds (fail closed)
     }
   }
-  return n ? [`text typed and not yet saved (${n} field${n === 1 ? '' : 's'})`] : []
+  return n ? [`a field changed and not yet saved (${n} field${n === 1 ? '' : 's'})`] : []
 }
 
 /** Every reason a reload must wait right now (empty: nothing would be lost by the registered sources). Never throws. */

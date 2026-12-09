@@ -9,6 +9,10 @@ TWO LAYERS, BOTH MUST SAY YES (`enabled()`), and `/api/health` answers it as `qu
   `PUT /api/admin/quiet-reload {"enabled": false|true}` (an admin session, or `Authorization: Bearer <PUSH_SECRET>`)
   and read on EVERY `/api/health` answer (one small file open; there is no cache to wait out).
 
+ONE REPLICA. A file is one switch only while web is ONE replica (railway.web.json `numReplicas: 1`): every web process
+on it shares the volume. A second replica would have its own volume and a PUT would reach only one of them. If that pin
+ever changes, move this switch to the database first (tests/test_quiet_reload_kill.py pins the two together).
+
 FAIL CLOSED. No file is the default (on). A file that exists but cannot be read, is not JSON, or does not say
 `"enabled": true` is OFF. The page side fails closed too: it reloads only on `quiet_reload === true`, read fresh.
 """

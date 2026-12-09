@@ -174,3 +174,19 @@ def test_a_switch_that_raises_is_off(monkeypatch):
 
     monkeypatch.setattr(quiet_reload_switch, "enabled", boom)
     assert main._quiet_reload_enabled() is False
+
+
+def test_the_flag_file_is_one_switch_only_while_web_is_one_replica():
+    """The runtime switch is a FILE on web's volume: every web process on the ONE replica reads the same file. A second
+    replica would have its own volume, and a PUT would reach only the replica that answered it, so the switch would be
+    half off. If web's `numReplicas` pin (railway.web.json, owner decision 2026-11-09) ever changes, move the switch
+    to the database (api/quiet_reload_switch.py) before this rail is relaxed."""
+    import json
+
+    with open(os.path.join(REPO, "railway.web.json"), encoding="utf-8") as f:
+        deploy = json.load(f)["deploy"]
+    regions = deploy.get("multiRegionConfig") or {}
+    replicas = sum(int((r or {}).get("numReplicas", 1)) for r in regions.values()) if regions else deploy.get("numReplicas", 1)
+    assert replicas == 1, "web runs more than one replica: the quiet reload's flag file is no longer one switch"
+    src = open(os.path.join(REPO, "api", "quiet_reload_switch.py"), encoding="utf-8").read()
+    assert "numReplicas" in src and "railway.web.json" in src

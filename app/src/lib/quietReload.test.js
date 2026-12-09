@@ -8,6 +8,7 @@
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
 //               H4 THE GENERIC HOLD: an UNLISTED component's typed field holds, focused or not, until saved, submitted,
 //                  emptied or gone; `data-reload-safe` opts out   H4b useFieldsSaved   H5 the Desk video, live voice
+//               H6 a <select> or checkbox changed alone holds too (any field that fires input or change)
 //   ARMED       A1 hidden + quiet: the server is asked, the restore written, the page reloaded
 //               A2 the server says no (or fails): no reload; asked again only after KILL_CHECK_MS
 //               A3 the world is read again after the wait: input during the ask stops it
@@ -167,7 +168,7 @@ describe('H the holds', () => {
 })
 
 describe('H4 the generic hold: any field typed into', () => {
-  const TYPED = (n) => [`text typed and not yet saved (${n} field${n === 1 ? '' : 's'})`]
+  const TYPED = (n) => [`a field changed and not yet saved (${n} field${n === 1 ? '' : 's'})`]
 
   it('H4 an UNLISTED component: its typed textarea holds while connected and non-empty, focused or not', async () => {
     const React = await import('react')
@@ -199,7 +200,7 @@ describe('H4 the generic hold: any field typed into', () => {
       <div id="ed"><input id="title" type="text"><div id="host" contenteditable="true"><p id="para">x</p></div></div>
       <form id="f"><input id="msg" type="text"></form>
       <div data-reload-safe><input id="sym" type="search"></div>
-      <input id="cb" type="checkbox">`
+      <input id="hid" type="hidden"><input id="go" type="submit">`
     const $ = (id) => document.getElementById(id)
     const type = (el, v) => { if ('value' in el && el.tagName === 'INPUT') el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }
     type($('title'), 'Q4 plan')
@@ -213,7 +214,37 @@ describe('H4 the generic hold: any field typed into', () => {
     $('f').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     expect(reloadHolds()).toEqual([])
     type($('sym'), 'NVDA')
-    type($('cb'), 'on')
+    type($('hid'), 'x')
+    type($('go'), 'Save')
+    expect(reloadHolds()).toEqual([])
+  })
+
+  it('H6 an UNLISTED component: a <select> or a checkbox changed alone holds, a blank choice included, until it leaves', async () => {
+    const React = await import('react')
+    const { render, fireEvent } = await import('@testing-library/react')
+    watchFieldInput(document)
+    // a profile editor no hand list names: only its select and its checkbox change
+    function SomeoneElsesProfile() {
+      const [style, setStyle] = React.useState('swing')
+      const [alerts, setAlerts] = React.useState(false)
+      return React.createElement('div', null,
+        React.createElement('select', { 'aria-label': 'style', value: style, onChange: (e) => setStyle(e.target.value) },
+          React.createElement('option', { value: '' }, '-'),
+          React.createElement('option', { value: 'swing' }, 'Swing'),
+          React.createElement('option', { value: 'day' }, 'Day')),
+        React.createElement('input', { type: 'checkbox', 'aria-label': 'alerts', checked: alerts, onChange: (e) => setAlerts(e.target.checked) }))
+    }
+    const a = render(React.createElement(SomeoneElsesProfile))
+    expect(reloadHolds()).toEqual([])
+    fireEvent.change(a.getByLabelText('style'), { target: { value: '' } })   // a `change` alone, to the blank choice
+    expect(reloadHolds()).toEqual(TYPED(1))
+    a.unmount()
+    expect(reloadHolds()).toEqual([])
+    const b = render(React.createElement(SomeoneElsesProfile))
+    fireEvent.click(b.getByLabelText('alerts'))
+    fireEvent.click(b.getByLabelText('alerts'))                               // back off: still a change not saved
+    expect(reloadHolds()).toEqual(TYPED(1))
+    b.unmount()
     expect(reloadHolds()).toEqual([])
   })
 
@@ -523,7 +554,7 @@ describe('W wired', () => {
       document.body.innerHTML = '<textarea id="t"></textarea>'
       const t = document.getElementById('t'); t.value = 'draft'
       t.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(rh.reloadHolds()).toEqual(['text typed and not yet saved (1 field)'])
+      expect(rh.reloadHolds()).toEqual(['a field changed and not yet saved (1 field)'])
     } finally { release(); __resetBuildWatchForTests(); rh.__resetReloadHoldsForTests() }
   })
 
