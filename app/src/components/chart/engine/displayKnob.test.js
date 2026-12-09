@@ -131,7 +131,9 @@ describe('e97 U6 — a script whose every output its author hid is served, drawi
   // so only the attemptedOps rule keeps it refused.
   it('⛔ CONTROL: a drawing WRITTEN but not carried still keeps the refusal (attemptedOps, not ops)', () => {
     const src = `${H}plot(close, "a", display = display.none)\n`
-      + 'f() =>\n    var float hi = na\n    hi := math.max(nz(hi), high)\n    label.new(bar_index, hi, "x")\nif barstate.islast\n    f()\n'
+      // ⭐ (2026-12-08) — `hi := math.max(nz(hi), high)` is carried now (a state scalar, census
+      // `pine:state`); a write this reader still cannot carry (`math.log(hi)`) keeps the control.
+      + 'f() =>\n    var float hi = na\n    hi := nz(math.log(hi)) + high\n    label.new(bar_index, hi, "x")\nif barstate.islast\n    f()\n'
     const t = translatePine(src, { strict: true })
     expect(((t.objects || {}).ops || []).length).toBe(0)
     expect(t.objectDiagnostics.attemptedOps).toBeGreaterThan(0)
