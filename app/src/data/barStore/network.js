@@ -393,6 +393,10 @@ export function createNetwork({
    *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
   const tailEnds = new Map()
+  /** ⛔ (2026-12-09) INTRADAY key -> the rows its entry held after the newest FULL (non-delta) tail answer of this page landed:
+   *  the server's whole answer for the key, not a `since=` delta over a saved copy (`fullAnswerHeld`). A delta changes
+   *  nothing (it only adds newer rows). Bounded, oldest out. */
+  const fullAnswers = new Map()
   /** keys whose last answer was a live pair's (pair-shaped, `live_poll_ms` present): `PAIR_MUTABLE_WINDOW_S` (bounded) */
   const livePairKeys = new Set()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -666,6 +670,12 @@ export function createNetwork({
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
+      // (2026-12-09) THE SERVER'S WHOLE ANSWER LANDED: a full intraday answer, not refused, not a window still filling
+      if (!delta && isIntradayTf(p.tf) && !refused && !after?.needsFull && json.filling !== true) {
+        fullAnswers.delete(r.key)
+        fullAnswers.set(r.key, after?.bars?.length ?? 0)
+        if (fullAnswers.size > 1000) fullAnswers.delete(fullAnswers.keys().next().value)
+      }
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
@@ -2674,6 +2684,13 @@ export function createNetwork({
     askedDelta(key) { return lastDelta.has(key) ? lastDelta.get(key) : null },
     /** (diagnostics) how `key`'s last tail request ended, or null (see `tailEnds`). */
     tailEnd(key) { return tailEnds.get(key) ?? null },
+    /** ⛔ (2026-12-09) Does `key`'s entry hold the newest full answer of this page (`fullAnswers`), every row of it still held
+     *  (an entry evicted and rebuilt from a shorter saved copy proves nothing)? */
+    fullAnswerHeld(key) {
+      const at = fullAnswers.get(key)
+      const s = at == null ? null : registry.peek(key)
+      return !!s && !!s.restSeen && s.bars.length >= at
+    },
     /** Listen to `tailExhausted(key)` flips. Returns the unsubscribe function. */
     subscribeTailBudget(key, cb) {
       let set = budgetSubs.get(key)

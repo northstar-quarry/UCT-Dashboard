@@ -1342,6 +1342,13 @@ export function createPrefetch(o = {}) {
       const lake = date ? Promise.resolve(false) : due ? due.promise : _lakeLoad(key, hyd, signal, frame)
       /** the lake load a report waits for (bounded, `_joined`): none for a depth-only view whose rows cover it */
       const join = due ? () => (short() ? due.start() : null) : () => lake
+      // ⛔ (2026-12-09) A COPY SHORT OF THE VIEW THAT IS NOT THE SERVER'S WHOLE ANSWER (_wholeAnswer: a saved copy, a delta over
+      // one) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and never covers the view, and
+      // the switch commits a short copy only on the server's whole answer (useSymbolHandoff paintsWholeNow). The report waits
+      // for it while the rows stay short. A copy that covers the view, the whole answer held, or no need named: no request.
+      const shortAsk = (from) => (short() && !_wholeAnswer(key)
+        ? ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
+        : null)
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
       if (s0 === undefined) {
         const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true })
@@ -1367,10 +1374,17 @@ export function createPrefetch(o = {}) {
         // answer (its answer still behind with no grace: one more ask, in full: _askOwn); the roll hold (_untilClosed) is at
         // most ROLL_HOLD_MAX_MS, its push stream racing the ask, and what paints after it says UPDATING while it lacks a bar.
         await _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended })
+        const ask = shortAsk(S().peek(key))
         await _joined(join())
+        if (ask && short()) await ask
         return _paintedOutcome(key)
       }
-      if (heldPaints) { await _joined(join()); return 'current' }
+      if (heldPaints) {
+        const ask = shortAsk(s0)
+        await _joined(join())
+        if (ask && short()) return _outcome(await ask, { aborted: !!signal?.aborted })
+        return 'current'
+      }
       if (localPaints) {
         // ⛔⛔ (2026-11-28, B9: the cold-coverage run, a 1m + 15m board zoomed out, CRAI typed: the 15m chart held the
         // previous symbol to the 4 s hang guard) A LOCAL COPY SHORT OF THE VIEW IS ASKED FOR, AT ONCE. The device's copy
@@ -1379,9 +1393,7 @@ export function createPrefetch(o = {}) {
         // of the view the handoff waits to cover (`need`, useSymbolHandoff viewNeed), and no request was ever made for
         // the rows that would. Short, the switch's own ask leaves beside the lake's join, and the report waits for its
         // answer when the join leaves the copy short. A copy that covers the view, or a caller naming no need: no request.
-        const ask = short()
-          ? ensure(key, { until: PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
-          : null
+        const ask = shortAsk(s0)
         await _joined(join())
         if (ask && short()) return _outcome(await ask, { aborted: !!signal?.aborted })
         return 'current'   // legacy: no request
@@ -1844,6 +1856,24 @@ export function createPrefetch(o = {}) {
   function historyComplete(sym, tf, { showExtended } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     return !!key && !!S().historyComplete?.(key)
+  }
+  /**
+   * ⛔ (2026-12-09) DOES THE STORE HOLD THE SERVER'S WHOLE ANSWER FOR THE VIEW'S KEY? The switch paints a copy short of its view
+   * at once only on this (useSymbolHandoff paintsWholeNow): "nothing more is coming" read only that the lake was not DUE, and
+   * a lake whose load FAILED is not due. A saved 300-row copy topped up by a `since=` delta, its lake failed, then painted
+   * short as if it were the whole series, although the server's full read would have covered the view. Proof is one of:
+   *   * the server's FULL answer of this page, every row of it still held (network.fullAnswerHeld): what the server has
+   *     for the view (a thin or young name's whole series; with the lake failed, all that is coming);
+   *   * the lake's join that took every older piece, settled at the depth held (store historyComplete).
+   * A delta, a saved, device or lake-seed copy alone proves nothing: the prepare then asks the full read (`_shortAsk`).
+   * Keyed as heldRows keys it (`viewWindow`: a dated view).
+   */
+  function holdsWholeAnswer(sym, tf, { showExtended, viewWindow = null } = {}) {
+    return _wholeAnswer(keyFor(sym, tf, { showExtended, window: viewWindow }))
+  }
+  function _wholeAnswer(key) {
+    if (!key) return false
+    try { return !!S().network?.fullAnswerHeld?.(key) || !!S().historyComplete?.(key) } catch { return false }
   }
 
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
@@ -3071,7 +3101,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeAnswer, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3107,6 +3137,7 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
+export function holdsWholeAnswer(sym, tf, opts = {}) { return _f().holdsWholeAnswer(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }

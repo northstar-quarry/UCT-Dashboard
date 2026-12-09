@@ -10,12 +10,13 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { deep: false, gone: true, rows: 30, answered: true, device: false, lake: false, lakeGone: false }
+const st = { deep: false, gone: true, rows: 30, answered: true, device: false, lake: false, lakeGone: false, whole: true }
 const watchers = new Set()
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true,
   lakePending: () => st.lake,
   lakeUnavailable: () => st.lakeGone,
+  holdsWholeAnswer: () => st.whole,
   deepPending: () => st.deep,
   deepUnavailable: () => st.gone,
   holdsBars: () => true,
@@ -41,7 +42,7 @@ import { HANDOFF_HANG_MS } from './handoffBudget'
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(st, { deep: false, gone: true, rows: 30, answered: true, device: false, lake: false, lakeGone: false })
+  Object.assign(st, { deep: false, gone: true, rows: 30, answered: true, device: false, lake: false, lakeGone: false, whole: true })
   watchers.clear()
 })
 afterEach(() => { vi.useRealTimers() })
@@ -81,11 +82,19 @@ describe('a symbol switch onto D/W/M whose deep history is unavailable', () => {
 // bound, so paintsWholeNow treats the depth as due only while pending AND not failed: the switch commits at once, and the
 // chart's first paint carries the note (useBarSnapshotBars `_historyUnavailable`, tfViewShortIntraday F7)
 describe('an intraday symbol switch whose lake load failed', () => {
-  it('L1 300 rows held and answered, the lake pending but its load REJECTED: committed at once', async () => {
+  // (2026-12-09) ...ON THE SERVER'S WHOLE ANSWER (prefetch.holdsWholeAnswer: its full read of this page): with the lake failed,
+  // that is all that is coming. A saved copy topped up by a delta is not it (L3): the prepare asks its full read first.
+  it('L1 300 rows held and answered (the full answer), the lake pending but its load REJECTED: committed at once', async () => {
     Object.assign(st, { rows: 300, lake: true, lakeGone: true })
     const { result } = flip('5')
     await wait(50)
     expect(result.current, 'held for a lake load that failed').toBe('BBB')
+  })
+  it('L3 the same rows NOT the whole answer of the server (a saved copy + a delta), the lake failed: the prepare decides', async () => {
+    Object.assign(st, { rows: 300, lake: true, lakeGone: true, whole: false })
+    const { result } = flip('5')
+    await wait(50)
+    expect(result.current, 'a saved copy and a delta painted short as the whole series').toBe('AAA')
   })
   it('L2 CONTROL: the lake still pending (not failed): held', async () => {
     Object.assign(st, { rows: 300, lake: true, lakeGone: false })
