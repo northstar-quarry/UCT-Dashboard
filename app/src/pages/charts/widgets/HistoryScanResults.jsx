@@ -82,11 +82,6 @@ const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h =
 export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = useWorkspace() || {}
   const widgetId = useId()
-  const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
-  const scopedSymContext = useMemo(
-    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
-    [groupSyms, groupTfs, color, setSym],
-  )
   const run = useAsOfRun(spec, date)
   const stale = run.state === 'done' && !run.result?.refused?.length && run.result?.entry_rule !== ENTRY_RULE
   const result = run.state === 'done' && !stale ? run.result : null
@@ -103,6 +98,22 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   // ⭐ "Replay this day" (owner 12-03): the workspace's replay cutoff set to the screened day, so every linked chart
   // stops at that close while the member walks the list. Back to today ends a replay this banner started.
   const day = result ? isoDay(result.session) : null
+  // (owner 12-09) while a replay is on, every stock picked from this list opens at the SCANNED day: steps taken on the
+  // last ticker (Nov 15 → Nov 27) don't carry to the next one, and after the scanner moves to another day the next pick
+  // replays from that new day, not the old one. No replay on → a pick only changes the ticker, as before.
+  // The replay is read through a ref so setSym stays stable while the step bar plays (no table re-render per candle).
+  const replayNow = useRef(null)
+  useEffect(() => { replayNow.current = { day, cutoff: replayCutoff, origin: replayOrigin, startReplayAt } })
+  const setSym = useCallback((s) => {
+    if (!color) return
+    setGroupSym?.(color, s)
+    const { day: d, cutoff, origin, startReplayAt: restart } = replayNow.current || {}
+    if (d && cutoff && (cutoff !== d || (origin ?? cutoff) !== d)) restart?.(d)
+  }, [color, setGroupSym])
+  const scopedSymContext = useMemo(
+    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
+    [groupSyms, groupTfs, color, setSym],
+  )
   // (owner 12-08) the scanner STAYS on its own day while the charts step: the chip reads "Replaying" for as long as the
   // replay that STARTED at this day is on (its origin), wherever the step bar has moved the charts since; it ends that
   // replay. A replay started at another day (Tools → Replay) leaves the chip off, as before.
