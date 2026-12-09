@@ -27,6 +27,7 @@ const SHOW_TICKERS = 18
 const WINDOW_S = 30 * 60
 
 const fmtValue = (v, measure) => {
+  if (typeof v === 'string' && v) return v                  // a name answer: "the top theme"
   if (v == null || !Number.isFinite(Number(v))) return '—'
   if (measure === 'pct') return `${Number(v).toFixed(1)}%`
   if (measure === 'net') return `${v > 0 ? '+' : ''}${Number(v).toLocaleString()}`

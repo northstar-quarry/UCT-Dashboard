@@ -2694,7 +2694,7 @@ def get_breadth_custom_path(mid: str, limit: int = Query(400, ge=2, le=400), use
     _custom_demo()
     p = bc.path(m["rule"])
     key = m["key"]
-    pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+    pts = [[pt["t"], pt["v"]] for pt in p["points"] if isinstance(pt["v"], (int, float))]  # a name answer has no line
     if not p["session"] or not pts:
         return {"ok": False, "date": p["session"], "key": key, "path": {}, "open": {}}
     return {"ok": True, "date": p["session"], "key": key,
@@ -2856,7 +2856,7 @@ async def post_breadth_custom_ask(request: Request, user: dict = Depends(require
     _custom_demo()
     try:
         p = bc.path(out["rule"])
-        pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+        pts = [[pt["t"], pt["v"]] for pt in p["points"] if isinstance(pt["v"], (int, float))]  # a name answer has no line
         who = bc.members(out["rule"], p["session"])
     except Exception as e:      # noqa: BLE001 - the read-back still answers
         print(f"[breadth_custom] ask failed: {e}")

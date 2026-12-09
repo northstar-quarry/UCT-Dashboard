@@ -19,6 +19,38 @@ const PCTS = [25, 10, 3]
 const EMPTY = Object.freeze([])
 
 const signed = (v, d) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`
+/** (owner 2026-12-09) a column whose answer is a NAME: the top / bottom theme, sector, industry or stock. */
+export const isPick = measure => measure === 'top' || measure === 'bottom'
+const OPS = { '>': (a, b) => a > b, '>=': (a, b) => a >= b, '<': (a, b) => a < b, '<=': (a, b) => a <= b }
+/** A number as the member's `show` words (✓ / ✗, or their own words for ranges), or null to show the number.
+ *  The same rule as the server's `breadth_custom.shown`. */
+export function shownOf(show, v) {
+  if (!show || v == null || !Number.isFinite(v)) return null
+  if (show.check) {
+    const [op, x] = show.check
+    return OPS[op]?.(v, x) ? '✓' : '✗'
+  }
+  if (Array.isArray(show.bands)) {
+    for (const [upper, words] of show.bands) if (v < upper) return words
+    return show.else ?? null
+  }
+  return null
+}
+/** The cell's text for any custom value: a name as it is, `show` words, else the measure's number format. */
+export function displayFor(measure, show) {
+  if (isPick(measure)) return v => (typeof v === 'string' ? v : '')
+  const num = fmtFor(measure)
+  if (!show) return num
+  return v => shownOf(show, v) ?? num(v)
+}
+/** Characters a custom column needs: a list of names is wide, a ✓ narrow, a label its longest words. */
+export function customCh(measure, rule) {
+  if (isPick(measure)) return (rule?.n ?? 1) > 1 ? 24 : 14
+  const show = rule?.show
+  if (show?.check) return 3
+  if (show?.bands) return Math.max(5, ...[...show.bands.map(b => b[1]), show.else ?? ''].map(w => String(w).length))
+  return measure === 'net' || measure === 'median' || measure === 'mean' ? 6 : 5
+}
 export function fmtFor(measure) {
   if (measure === 'pct') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(1))
   if (measure === 'ratio') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(2))
@@ -47,7 +79,7 @@ export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {
 }
 
 /** A metric that counts stocks meeting a condition has a list per day; a median / mean of a field does not. */
-export const listable = m => !!m?.rule?.when && !['median', 'mean'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
+export const listable = m => !!m?.rule?.when && !['median', 'mean', 'top', 'bottom'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
 
 /** True while any column's history is queued or being built. */
 export const historyFilling = d =>
@@ -69,7 +101,8 @@ export default function useMonitorCustomColumns(tip) {
     const columns = data?.columns ?? {}
     const cols = metrics.map(m => ({
       key: m.key, label: m.name, group: CUSTOM_COL_GROUP, custom: true, measure: m.measure, readback: m.readback,
-      better: m.better, fmt: fmtFor(m.measure), history: columns[m.key]?.history ?? { state: null },
+      better: m.better, fmt: displayFor(m.measure, m.rule?.show), history: columns[m.key]?.history ?? { state: null },
+      ch: customCh(m.measure, m.rule),
       // (owner 2026-12-08) a cell opens the stocks meeting the rule that day (liveDrill.drillTarget)
       customId: listable(m) ? m.id : null,
     }))
@@ -85,7 +118,8 @@ export default function useMonitorCustomColumns(tip) {
       const add = {}
       for (const c of cols) {
         const live = r._live ? tip?.custom?.[c.key] : undefined
-        add[c.key] = Number.isFinite(live) ? live : byDate[c.key].get(r.date) ?? null
+        const ok = Number.isFinite(live) || (typeof live === 'string' && live)
+        add[c.key] = ok ? live : byDate[c.key].get(r.date) ?? null
       }
       return { ...r, ...add }
     }
