@@ -140,6 +140,9 @@ def test_post_check_catches_a_served_config_that_disagrees_and_a_missing_record(
     m = _manifest({})
     del m["server_flags_set"]["UCT_AGENT_CARRYOVER"]
     assert ab.check_server_flags_set(m, {})                                             # the record lacks a name
+    m2 = _manifest({})
+    m2["server_flags_set"]["UCT_AGENT_NL1"] = "off"
+    assert ab.check_server_flags_set(m2, {})                                            # ... or names one this runner does not
     assert ab.check_server_flags_set({"arm": {"planner": "v1"}}, {})                     # no record at all
     assert ab.check_server_flags_set(_manifest({}), {"UCT_AGENT_CARRYOVER": "1"})        # an unlisted expectation
 
