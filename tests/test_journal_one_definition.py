@@ -176,3 +176,44 @@ def test_goal_progress_counts_net_results(conn, monkeypatch):
     month = _total(conn, "net_pnl", range={"from": "2026-10-01", "to": "2026-10-09"})[0]
     week = _total(conn, "net_pnl", range={"from": "2026-10-05", "to": "2026-10-09"})[0]
     assert (week, month) == (pytest.approx(384.0), pytest.approx(474.0))
+
+
+def test_the_setup_panel_agrees_is_net_and_leaves_out_what_the_member_left_out(conn):
+    from api.services.journal_two import setup_stats
+
+    aid = add_account(conn, UID, "Main", size=10_000)
+    for i, (day, pnl, fees, side, setup, *marked) in enumerate(BOOK):
+        add_trade(conn, UID, day=day, pnl=pnl, fees=fees, side=side, setup=setup, symbol=f"S{i}",
+                  result=marked[0] if marked else None, account=aid,
+                  exit_iso=f"{day}T{15 + i % 4}:00:00Z", commit=False)
+    # a Flag trade the member marked "leave out of my statistics"
+    add_trade(conn, UID, day="2026-10-09", pnl=-5000, fees=9.0, setup="Flag", symbol="OUT", account=aid,
+              excluded=1, commit=False)
+    conn.commit()
+    net, rate, count = (_split(conn, k, "setup") for k in ("net_pnl", "win_rate", "trades"))
+    for setup in ("Flag", "VCP"):
+        panel = setup_stats.get_setup_stats(UID, aid, setup, conn=conn)
+        assert panel["totalPnlDollar"] == pytest.approx(net[setup])
+        assert panel["winRate"] == pytest.approx(rate[setup])
+        assert panel["tradeCount"] == count[setup]
+    assert net["Flag"] == pytest.approx(390.0) and count["Flag"] == 5
+
+
+def test_a_rule_window_win_rate_leaves_breakevens_out_like_every_other_win_rate():
+    import sqlite3
+
+    from api.services.journal_two import rule_versions
+
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE t (id TEXT, external_id TEXT, source TEXT, position_id TEXT, result TEXT,"
+               " r_multiple REAL, symbol TEXT, entry_date TEXT, exit_date TEXT)")
+    for i, result in enumerate(["Win", "Loss", "BE", "BE", "Win", "Loss", "Win"]):
+        db.execute("INSERT INTO t VALUES (?, NULL, NULL, 'manual', ?, NULL, 'X', '2026-10-01', '2026-10-01')",
+                   (f"t{i}", result))
+    rows = [("2026-10-01", r) for r in db.execute("SELECT * FROM t").fetchall()]
+    got = rule_versions._window(rows, None, None, {})
+    assert (got["trades"], got["wins"]) == (7, 3)
+    assert got["winRate"] == pytest.approx(3 / 5)          # 3 wins, 2 losses; the two breakevens are neither
+    only_be = [("2026-10-01", r) for r in db.execute("SELECT * FROM t WHERE result = 'BE'").fetchall()]
+    assert rule_versions._window(only_be, None, None, {})["winRate"] is None
