@@ -140,6 +140,9 @@ const VIEW_WINDOW_WARM_MAX = 3
 const COOLDOWN_MAX_KEYS = 400
 /** The lane of the member's own ask (see `_hydrate`). */
 const URGENT = Object.freeze({ urgent: true })
+/** (2026-12-09) How long the member's own hydrate of a saved copy behind the clock waits for the device read that may
+ *  join it (prefetch `_hydrate`). The device answers in a few ms; a slower read never holds the switch's request back. */
+export const SAVED_DEVICE_WAIT_MS = 40
 /** ⚡ (2026-12-02) Nothing waits on this hydrate (persist.hydrate `warm`): its IndexedDB reads are held until input is
  *  quiet. Passed ONLY by a warm no display waits on: the list's background warm (`_warmOne` at 'background'),
  *  the list's warm from the edge (never the shown symbol's `own`), the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
@@ -544,9 +547,14 @@ export function createPrefetch(o = {}) {
     // waiting ~90 ms for the server) A SAVED COPY BEHIND THE CLOCK, FOR THE MEMBER'S OWN ASK, IS READ WITH THE DEVICE'S COPY:
     // the hydrate settles once the device read has (persist.savedBehind / _joinRefused: a fresh, newer copy on one price
     // basis joins it; anything else leaves the saved copy exactly as it was), so the switch judges ONE entry, joined or
-    // not, and paints it once. A warm, a copy that is current, one a chart shows: as before.
+    // not, and paints it once. A warm, a copy that is current, one a chart shows, a lake or pack copy: as before.
+    // ⛔ BOUNDED (SAVED_DEVICE_WAIT_MS): a device read slower than that never holds the switch's own request back; it
+    // still joins when it lands (before the answer: the prepare reports on the answer, one paint either way).
     const _withDevice = () => (lane?.urgent === true && st.persist.savedBehind?.(key) === true
-      ? Promise.resolve(st.persist.refreshDevice?.(key, lane)).catch(() => false).then(() => st.peek(key))
+      ? Promise.race([
+        Promise.resolve(st.persist.refreshDevice?.(key, lane)).catch(() => false),
+        new Promise((resolve) => setTimer(resolve, SAVED_DEVICE_WAIT_MS)),
+      ]).then(() => st.peek(key))
       : st.peek(key))
     if (s && (s.depth || s.restSeen || s.developing)) return !s.restSeen && lane?.urgent === true && st.persist.savedBehind?.(key) === true ? _withDevice() : Promise.resolve(s)
     // Pinned while it reads, so a herd hydrating more keys than the LRU holds cannot evict

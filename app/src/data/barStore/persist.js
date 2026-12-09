@@ -1091,10 +1091,11 @@ export function createPersist({
      * rows it holds (prefetch `_viewRows`). Read against the entry NOW: still the device's copy, still starting at that
      * first bar. False whenever it cannot say.
      */
-    /** (2026-12-09) Is `key`'s entry a saved copy behind the clock, on no chart, that a fresh device copy read for the
-     *  member's own ask may join (`_savedBehind`; the join is still `_joinRefused`'s and the reducer's)? */
+    /** (2026-12-09) Is `key`'s entry a saved copy behind the clock, on no chart, that ONLY the member's own ask reads the
+     *  device for (`_savedBehind`, and not a copy every read already may join: a lake or pack copy, `_claimless`)? The join
+     *  is still `_joinRefused`'s and the reducer's. */
     savedBehind(key) {
-      try { return _savedBehind(registry.peek(key)) } catch { return false }
+      try { const s = registry.peek(key); return _savedBehind(s) && !_deviceMay(s) } catch { return false }
     },
     deviceRthWhole(key) {
       const f = rthFirst.get(key)

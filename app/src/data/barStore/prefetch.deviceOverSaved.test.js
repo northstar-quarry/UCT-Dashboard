@@ -7,6 +7,8 @@
 //
 //   V1 the member's own ask (the switch's prepare) reads the device for a saved copy behind the clock, the copy joins it
 //      under the existing rules, and the prepare reports on that ONE entry: painted from the device, no server answer
+//   V1b ...bounded: a slow device read never holds the switch's request back (SAVED_DEVICE_WAIT_MS)
+//   V1c a lake / pack copy (no claim) is not this rule's: every read already may join it
 //   V2 a saved copy holding its OWN forming bar (as old as its save) is replaced where the device holds that bucket CLOSED:
 //      the device's complete bucket stands, never the saved partial one
 //   V2b ...and is refused where the device does not hold it closed (the device's own forming bar is that bucket)
@@ -111,6 +113,30 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     expect(pf.deviceVerdict('NEWB', '5')).toMatchObject({ paints: true, held: 'device' })
     expect(device.read).toHaveBeenCalled()
     ctl.abort()
+    store.dispose()
+  })
+
+  it("V1b a device read slower than the bound never holds the switch's own request back; it still joins when it lands", async () => {
+    vi.setSystemTime(NOW)
+    const device = fakeDevice(DEV, { through: THROUGH, delayMs: 200 })
+    const { store, pf, key } = boot(device)
+    saved(store, key, SAVED, et(FRI, 10, 0) * 1000)
+    const ctl = new AbortController()
+    const out = await reportWithin(pf.prepareForDisplay('NEWB', '5', { need: 50, showExtended: false, signal: ctl.signal }), 60)
+    expect(out).toBe('pending')
+    expect(store.network.inflight(key)).toBe(1)                // the request left at the bound, not after the read
+    await vi.advanceTimersByTimeAsync(200)
+    expect(store.peek(key).source).toBe('device')               // the read landed: joined, before any answer
+    ctl.abort()
+    store.dispose()
+  })
+
+  it("V1c a lake or pack copy (no claim) is not this rule's: every read already may join it", async () => {
+    vi.setSystemTime(NOW)
+    const { store, key } = boot(fakeDevice(DEV, { through: THROUGH }))
+    store.registry.dispatch(key, { type: ACTION.LAKE_HIT, key, payload: { sym: 'NEWB', bars: SAVED } })
+    expect(store.peek(key).source).toBe('lake')
+    expect(store.persist.savedBehind(key)).toBe(false)
     store.dispose()
   })
 
