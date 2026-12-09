@@ -28,6 +28,7 @@ import { routingV2Active } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
+import { notDoneLines } from './notDone'
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -244,7 +245,19 @@ export function resumedTurn(p, deps) {
   const stack = (deps?.undoRef?.current || []).map(e => e.id)
   const undoBefore = Array.isArray(p?.undoBefore) ? [...p.undoBefore] : stack.slice(0, Math.max(0, stack.length - 1))
   return { turnId: p?.turnId ?? null, refMap: {}, sources: {}, voice: false, chain: Promise.resolve(),
-    changeSteps: Math.max(1, Number(p?.changeSteps) || 0), undoBefore }
+    changeSteps: Math.max(1, Number(p?.changeSteps) || 0), undoBefore,
+    // a2x-08: the member's words and the actions this turn's steps carried, for its Not done lines (notDoneOfTurn)
+    text: typeof p?.text === 'string' ? p.text : '', steps: Math.max(1, Number(p?.steps) || 0), actions: Array.isArray(p?.actions) ? [...p.actions] : [] }
+}
+
+/** a2x-08 (12-09, real-model comparison: "buy 100 shares of X" on planner v2 — an answer in words, no outcome, a false "done"):
+ *  the fixed "Not done: …" lines of a FINISHED v2 turn — exactly v1's (useAgent: notDoneLines over the member's words and the
+ *  actions the plan carried; never model prose). `replace`: the turn made NO step at all — no action ran or was even tried, the
+ *  structural analogue of v1's `unsupported` — so the fixed line IS the reply and the model's prose is not shown. */
+export function notDoneOfTurn(turn) {
+  if (!turn || typeof turn.text !== 'string' || !turn.text.trim()) return { lines: [], replace: false }
+  const lines = notDoneLines(turn.text, { actions: turn.actions || [] })
+  return { lines, replace: lines.length > 0 && !(Number(turn.steps) > 0) }
 }
 
 /** review #782 (1): the outcome of EACH op of a plan group. The executor may commit only part of a plan — a deferred op
@@ -381,7 +394,7 @@ export function createStepRunner() {
         // the card waits: whatever the member does about it (approve / dismiss) is recorded for afterCard
         const al = run.map(r => r.al).filter(x => x?.kind).pop() || null
         paused = { turnId: last.ev.turnId, id: last.ev.id, memoryTurn: deps.memoryRef?.current?.currentTurn?.() ?? null, alias: al,
-          undoBefore: active.undoBefore, changeSteps: active.changeSteps }
+          undoBefore: active.undoBefore, changeSteps: active.changeSteps, text: active.text, steps: active.steps, actions: active.actions }
         tapRef.current = []
       }
       const each = groupOutcomes(bodies, ops, res)
@@ -409,6 +422,9 @@ export function createStepRunner() {
     const groups = new Map()
     return (ev) => {
       if (ev?.t !== 'step' || !active) return
+      // a2x-08: every step the server sent counts, and its action covers its part of the request (notDoneOfTurn)
+      active.steps = (active.steps || 0) + 1
+      if (typeof ev.action === 'string') (active.actions = active.actions || []).push(ev.action)
       const g = ev.group
       if (g && Number(g.size) > 1) {
         // V2-G2: hold a group's steps until all of them have arrived (the server emits them back to back)
@@ -436,7 +452,11 @@ export function createStepRunner() {
     const turn = active
     active = null
     const reply = String(env.reply || '').trim()
-    if (reply && !BARE_ACK.test(reply)) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
+    // (a question back is not a finished request: v1's model clarify says no Not done line either; a researched answer keeps
+    // its prose — the research ran even though no step did)
+    const nd = env.disposition === 'clarify' ? { lines: [], replace: false } : notDoneOfTurn(turn)
+    if (nd.replace && Number(data.usage?.research_calls) > 0) nd.replace = false
+    if (reply && !BARE_ACK.test(reply) && !nd.replace) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
     // V2 STRUCTURED ASK (UCT_AGENT_V2_ASK_ENABLED; the server's `ask_member`): a `clarify` is the model's question — shown as
     // a QUESTION with its choices (a click sends the choice as the answer), and the member's words stay with it for the
     // answer, exactly as v1's model clarify (useAgent): askedFor, askedAt, the turn context's `ask`
@@ -455,6 +475,11 @@ export function createStepRunner() {
         // (a turn whose steps all failed has nothing to read back: each refusal was said where it happened)
         for (const line of rb.lines) push({ role: 'outcome', text: line })
       } catch { /* a read-back never breaks the panel; nothing is claimed */ }
+    }
+    // a2x-08: what this request asked for that no action can do is said last, in UCT's own words, and recorded — as v1 does
+    if (nd.lines.length) {
+      for (const t of nd.lines) push({ role: 'refusal', text: t })
+      deps.record?.({ member: null, outcome: nd.lines.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice: !!turn?.voice } })
     }
   }
 
@@ -483,7 +508,7 @@ export function createStepRunner() {
         stepGroups: true,
       }
       active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0,
-        undoBefore: (deps.undoRef?.current || []).map(e => e.id) }
+        undoBefore: (deps.undoRef?.current || []).map(e => e.id), steps: 0, actions: [] }
       if (routingV2Active()) { active.stepRefs = true; active.stepLog = []; active.before = snapshotInstances(host) }
       mark?.('turn:sent')
       const res = await agentTurnV2(body, onEvent(deps))
