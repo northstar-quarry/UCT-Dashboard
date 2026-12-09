@@ -325,6 +325,11 @@
  *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
  *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; feat/census-cause-reassign-chain) A BLOCK-LOCAL NAME AN `if` CHAIN REASSIGNS IS READ AFTER
+ *  THE CHAIN (`if barstate.islast` / `t = "a"` / `if c` `t := "b"` `else` `t := "c"` / `table.cell(tb, 0, 0, t)`):
+ *  the harvest's fold records the chain's merged value at each of the chain's statements, so `scopeFor` no longer
+ *  reads the name opaque `pine:reassign`. A loop's write stays refused. Cells and labels that dropped now draw;
+ *  re-keys translation caches. Rail: __tests__/objectBlockLocalChain.test.js (object-runtime replays, synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

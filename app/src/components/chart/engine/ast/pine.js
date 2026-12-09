@@ -22172,9 +22172,27 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
         `${REFUSALS['pine:block']} — \`${first.value}\``, locate(first))
     }
     if (first.kind === 'ident' && first.value === 'if' && findTop(toks, (t) => isPunct(t, '=')) < 0) {
+      const beforeChain = ctx && ctx.bindingByStatement ? new Map(env) : null
       const folded = foldIfChain(stmts, i, ctx, env)
       consumeMutators(ctx, st.body)
       for (let k = i + 1; k < folded.next; k += 1) consumeMutators(ctx, stmts[k].body)
+      // ⭐⭐ CENSUS-CAUSES (pine:reassign) — A BLOCK-LOCAL NAME AN `if` CHAIN
+      // REASSIGNS IS RECORDED AT EVERY STATEMENT OF THE CHAIN. ⚰️ The fold bound it
+      // (the chain's merged value, the same `foldIfChain` the top level reads) and
+      // recorded nothing, so `scopeFor` met the chain's statements in an op's
+      // locals with no record and made the name opaque `pine:reassign`:
+      // `if barstate.islast` / `t = "a"` / `if c` `t := "b"` `else` `t := "c"` /
+      // `table.cell(tb, 0, 0, t)` lost its cell. The record is the value AFTER the
+      // whole chain, which is what any statement past the chain reads; the chain's
+      // own arms are separate blocks with locals of their own.
+      // ⛔ Only a name whose binding the chain CHANGED, and only one the fold
+      // could bind: a refused chain throws above and records nothing.
+      if (beforeChain) {
+        for (const [name, b] of env) {
+          if (beforeChain.get(name) === b) continue
+          for (let k = i; k < folded.next; k += 1) record(stmts[k], name)
+        }
+      }
       value = folded.value || value
       fresh = !!folded.value
       i = folded.next
