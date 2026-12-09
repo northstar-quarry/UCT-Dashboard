@@ -3,6 +3,7 @@
 // the last change (a drag fires many). Nothing is written before the preferences were read, and
 // nothing at all when the read failed: boards drawn from defaults must never replace stored ones.
 // The Screener scan board's hook (screener/focus/board/useScanBoard.js) is the pattern.
+import { lookOf } from './workspaceSettings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import * as model from './boardModel'
@@ -17,12 +18,17 @@ export const UNDO_DEPTH = 30
 const CTX = { presets: PRESETS, types: TYPES }
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 
+// "Open the Journal on my first board" (Journal settings): applied once, to the boards as they are first read.
+// Anything else opens on the board the member was last on, which is what is stored.
+const opened = state => (lookOf(state.settings).openOn === 'first' && state.boards[0] && state.boardId !== state.boards[0].id
+  ? { ...state, boardId: state.boards[0].id } : state)
+
 export default function useJournalBoards(enabled, tier = null) {
   const { prefs, setPref, loading, readFailed } = usePreferences()
   const tablet = tier === 'tablet'
   const stored = tablet ? prefs?.[BOARDS_PREF_TABLET] : prefs?.[BOARDS_PREF]
   const [ready] = useState(() => !!enabled && !loading && !readFailed)
-  const [state, setState] = useState(() => model.sanitize(ready ? stored : null, CTX))
+  const [state, setState] = useState(() => opened(model.sanitize(ready ? stored : null, CTX)))
   // Customize is where the member is right now, not part of a board: it is never stored.
   const [edit, setEdit] = useState(false)
   const [undoCount, setUndoCount] = useState(0)
@@ -55,7 +61,7 @@ export default function useJournalBoards(enabled, tier = null) {
     dirty.current = false
     clearTimeout(timer.current)
     undoRef.current = []
-    const next = model.sanitize(stored, CTX)
+    const next = opened(model.sanitize(stored, CTX))
     stateRef.current = next
     // Once per mount, when an external store (the preferences) answers.
     /* eslint-disable react-hooks/set-state-in-effect */

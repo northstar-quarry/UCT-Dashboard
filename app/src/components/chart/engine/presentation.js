@@ -479,9 +479,15 @@ export function presentedPlot(plot, instance, ctx) {
   // ⭐ visual step 9 — ONE marker output's own glyph and location (`presentation.plots[key]
   // .markerShape` / `.markerPosition`), over what its author declared
   const ownMark = effective === 'markers' && !styleChanged ? plotMarkerOverride(instance, plot) : null
-  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark) return plot
+  // ⭐ visual step 10 — ONE output's own colour, for an output whose colour no setting owns
+  // (a style preset applied in the settings panel writes it; a setting-owned colour is written
+  // to its setting instead, `instanceStylePreset.js`)
+  const ownColor = plotColorOverride(instance, plot)
+  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
+    && ownColor === null) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
+  if (ownColor !== null) next.color = ownColor
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
   // scale would show Commercials alone; each of the three reads its own net
@@ -595,6 +601,25 @@ export function plotMarkerOverride(instance, plot) {
   if (MARKER_SHAPE_CHOICES.includes(e.markerShape)) out.shape = e.markerShape
   if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition
   return Object.keys(out).length ? out : null
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/
+/** Is `v` a colour one output may store as its own (`#rrggbb` / `#rrggbbaa`)? */
+export const isPlotColor = (v) => typeof v === 'string' && HEX_COLOR_RE.test(v)
+
+/** Does ONE output's colour belong to no setting (so the member's choice is stored per output)? */
+export function plotColorEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.color) return false
+  return !(typeof plot.color === 'string' && plot.color.startsWith('$'))
+}
+
+/** The colour a member stored for ONE output, or `null`. */
+export function plotColorOverride(instance, plot) {
+  if (!plotColorEditable(null, plot)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.plots && pres.plots[plot.key]
+  return e && isPlotColor(e.color) ? e.color : null
 }
 
 /** The opacities a member may choose for one output (a multiplier on its colour). */

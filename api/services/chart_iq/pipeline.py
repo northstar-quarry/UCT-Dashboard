@@ -189,6 +189,36 @@ def _daily(ticker, asof, n=520):
     return [{"t": _ymd(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5] or 0} for r in rows if r[1] and r[4]]
 
 
+def sanitized(ticker, bars):
+    """r15 H1: the served-bars normalisation (api/services/bars_sanitize.sanitize_daily_bars: the corrections ledger, the
+    recycled-ticker cutoff, the missing-split heal, the lone-wick clamp, the no-trade filler drop) over the engine's raw
+    SQL read, which skipped it. Cache-only and never raising by its own contract; guarded here too, so a missing module
+    (the lab's engine copy carries only api/services/chart_iq) or any failure leaves the raw read. What it cannot fix
+    the engine's own guard (v6/common.data_break) reports. Returns bars in the engine's shape ({t, o, h, l, c, v})."""
+    if not bars:
+        return bars
+    try:
+        import importlib
+        BS = importlib.import_module("api.services.bars_sanitize")
+    except Exception:  # noqa: BLE001  not installed here: the raw read stands
+        return bars
+    try:
+        out = BS.sanitize_daily_bars(ticker, [dict(b) for b in bars], "D")
+    except Exception:  # noqa: BLE001  never blank a chart
+        logger.exception("chart_iq v6 sanitize failed for %s", ticker)
+        return bars
+    if not isinstance(out, list) or not out:
+        return bars
+    clean = []
+    for b in out:
+        try:
+            clean.append({"t": str(b["t"])[:10], "o": float(b["o"]), "h": float(b["h"]), "l": float(b["l"]),
+                          "c": float(b["c"]), "v": float(b.get("v") or 0)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return clean or bars
+
+
 def _analyze_v5(ticker, asof, opts):
     from .v5 import read as V5
     t0 = time.time()
@@ -232,7 +262,7 @@ def _analyze_v6(ticker, asof, opts):
     asof = asof or latest_day()
     if not asof:
         return {"error": "no daily bars available"}
-    bars = _daily(ticker, asof, V6.C.N_BARS)
+    bars = sanitized(ticker, _daily(ticker, asof, V6.C.N_BARS))
     if not bars:
         return {"error": "%s: no daily bars as of %s" % (ticker, asof)}
     last = bars[-1]["t"]

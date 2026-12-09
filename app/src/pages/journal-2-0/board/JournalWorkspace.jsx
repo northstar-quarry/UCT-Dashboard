@@ -10,6 +10,9 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
+import { BUILD_HREF, SAVED_GROUP, SAVED_TYPE } from './parts'
+import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
+import { loadWidgetList } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import useJournalBoards from './useJournalBoards'
@@ -70,6 +73,41 @@ function ListFilter({ list, chosen, onToggle, onClose, opener }) {
   )
 }
 
+const optionsOf = list => list.map(([value, label]) => ({ value, label }))
+function Choice({ name, hint, value, options, onChange }) {
+  return (
+    <div className={s.row} data-choice={name}>
+      <span className={s.rowText}><span className={s.rowName}>{name}</span>{hint && <span className={s.rowHint}>{hint}</span>}</span>
+      <ChoiceMenu ariaLabel={name} value={value} options={optionsOf(options)} onChange={onChange} />
+    </div>
+  )
+}
+// The Journal settings window. Each row writes one key of the boards' settings bag (workspaceSettings.js);
+// the page reads them back through lookOf, so a row and what it changes cannot disagree.
+function JournalSettings({ settings, api, onClose, opener }) {
+  const look = lookOf(settings)
+  const set = (key, value) => api.setSetting(...stored(key, value))
+  return (
+    <Panel title="Journal settings" onClose={onClose} opener={opener} testId="journal-settings"
+      foot={<><button type="button" className={s.quiet} disabled={!isCustom(settings)} onClick={() => LOOK_KEYS.forEach(k => api.setSetting(k, undefined))}>Restore UCT defaults</button><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+      <p className={s.group}>Look</p>
+      <div className={s.card}>
+        <Choice name="Spacing" hint="How much room there is between widgets." value={look.spacing} options={SPACING} onChange={v => set('spacing', v)} />
+        <Choice name="Widget style" value={look.style} options={STYLES} onChange={v => set('style', v)} />
+        <Choice name="Up and down colours" hint="Used on charts. A loss is also hatched or points down, never colour alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
+      </div>
+      <p className={s.group}>Boards</p>
+      <div className={s.card}>
+        <Choice name="Open the Journal on" value={look.openOn} options={OPEN_ON} onChange={v => set('openOn', v)} />
+      </div>
+      <p className={s.group}>Widgets</p>
+      <div className={s.card}>
+        <Tick name="Click a number to open its trades" hint="On every widget. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
+      </div>
+    </Panel>
+  )
+}
+
 function WidgetPicker({ board, api, onClose, opener }) {
   const [q, setQ] = useState('')
   const [said, setSaid] = useState('')
@@ -80,13 +118,28 @@ function WidgetPicker({ board, api, onClose, opener }) {
     if (api.addWidget(w.id)) setSaid(`${w.name} added to ${board.name}.`)
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
+  // The member's own widgets (built in the Notebook's widget builder), read when the picker opens.
+  const [mine, setMine] = useState(null)            // null = loading, false = could not read, else the list
+  useEffect(() => {
+    let live = true
+    loadWidgetList().then(list => { if (live) setMine(list) }, () => { if (live) setMine(false) })
+    return () => { live = false }
+  }, [])
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const mineFound = Array.isArray(mine) ? mine.filter(d => words.every(x => `${d.name || ''} ${SAVED_GROUP}`.toLowerCase().includes(x))) : []
+  const onBoardMine = id => board.widgets.filter(w => w.type === SAVED_TYPE && w.opts?.defId === id).length
+  const addMine = (d) => {
+    const name = String(d.name || 'My widget').slice(0, 60)
+    if (api.addWidget(SAVED_TYPE, { title: name, opts: { defId: d.id } })) setSaid(`${name} added to ${board.name}.`)
+    else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
+  }
   return (
     <Panel title="Add a widget" onClose={onClose} opener={opener} testId="widget-picker"
       foot={<><span className={s.rowCount}>{`${board.widgets.length} on this board · ${WIDGET_LIST.length} to choose from`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
       <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget or a stat" aria-label="Find a widget or a stat"
         onChange={e => setQ(e.target.value)} />
       <p className={s.said} role="status" aria-live="polite">{said}</p>
-      {!found.length && <p className={s.wNote}>No widget matches that.</p>}
+      {!found.length && !mineFound.length && <p className={s.wNote}>No widget matches that.</p>}
       {GROUPS.map((g) => {
         const rows = found.filter(w => w.group === g)
         if (!rows.length) return null
@@ -107,6 +160,27 @@ function WidgetPicker({ board, api, onClose, opener }) {
           </div>
         )
       })}
+      {(!words.length || mineFound.length > 0) && (
+        <div data-testid="my-widgets">
+          <p className={s.group}>{SAVED_GROUP}</p>
+          {mine === null && <p className={s.wNote} role="status">Loading</p>}
+          {mine === false && <p className={s.wNote}>Your own widgets could not be read. Try again in a moment.</p>}
+          {Array.isArray(mine) && !mine.length && <p className={s.wNote}>You have not built a widget yet. <a className={s.wLink} href={BUILD_HREF}>Build one in the Notebook</a> and it shows up here.</p>}
+          {mineFound.length > 0 && (
+            <div className={s.card}>
+              {mineFound.map((d) => {
+                const n = onBoardMine(d.id)
+                return (
+                  <button key={d.id} type="button" className={s.row} disabled={full} onClick={() => addMine(d)} data-my-widget={d.id}>
+                    <span className={s.rowText}><span className={s.rowName}>{d.name || 'My widget'}</span><span className={s.rowHint}>Built by you.</span></span>
+                    {n > 0 && <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </Panel>
   )
 }
@@ -116,7 +190,7 @@ function WidgetSettings({ widget, api, onClose, opener }) {
   const [title, setTitle] = useState(widget.title || '')
   const name = widgetTitle(widget)
   const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
-  const canTable = Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table'
+  const canTable = def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table')
   return (
     <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
       foot={<>
@@ -151,7 +225,7 @@ function WidgetSettings({ widget, api, onClose, opener }) {
       <p className={s.group}>Display</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
-        {def.plan && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
+        {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
         {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>This is the Journal's own view. It keeps its own filters and is not changed by the board's.</p>}
       </div>
     </Panel>
@@ -218,10 +292,11 @@ export default function JournalWorkspace() {
   const filters = filterCount(boards.settings)
   const openWidget = open?.kind === 'widget' ? board.widgets.find(w => w.id === open.id) : null
   const openList = open?.kind === 'list' ? LISTS.find(l => l.key === open.id) : null
+  const look = lookOf(boards.settings)
   const commitSymbol = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
 
   return (
-    <div className={s.page} data-testid="journal-workspace">
+    <div className={s.page} data-testid="journal-workspace" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
       <div className={s.top}>
         <div className={s.tabs} role="tablist" aria-label="Boards">
           {boards.boards.map(b => (
@@ -244,6 +319,7 @@ export default function JournalWorkspace() {
           {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>Undo</button>}
           {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}>{boards.edit ? 'Done' : 'Customize'}</button>}
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}>Add widget</button>
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'settings'} onClick={e => show('settings', e)}>Settings</button>
         </div>
       </div>
 
@@ -266,9 +342,10 @@ export default function JournalWorkspace() {
       </div>
 
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
-        failure={data.error && !data.refreshing ? data.error.message : null}
+        failure={data.error && !data.refreshing ? data.error.message : null} gap={GAPS[look.spacing]} drill={look.drill}
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
 
+      {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} />}
       {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} api={api} onClose={close} opener={open.opener} />}

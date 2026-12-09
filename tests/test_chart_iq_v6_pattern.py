@@ -614,7 +614,8 @@ def test_flat_top_retest_is_the_base_whatever_the_walk_called_inside_it():
     S, ctx, res = _run(flat_top())
     _valid(S, ctx, res)
     cur = _cur(res)
-    assert cur is not None and cur["label"].startswith("Flat base "), [m["label"] for m in res["marks"]]
+    # r15 H11: this retest is 20% deep, past the 15% a flat base allows: the same base, unnamed (Consolidation)
+    assert cur is not None and cur["label"].startswith("Consolidation "), [m["label"] for m in res["marks"]]
     k0 = S.idx()[cur["detail"]["start"]]
     assert abs(_pivot(res)["price"] - C.rp(S.h[k0])) < 0.02         # the line across the two tops is the pivot
     assert cur["detail"]["draw"] == "bracket"
