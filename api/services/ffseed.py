@@ -274,8 +274,9 @@ def next_session(asof: date) -> date:
 # split factor the store missed from FMP's split list (`bars_sanitize._fetch_meta` -> `_meta_cached`).
 # So a split is the only corporate action that rebases a served series, and the two lists that decide
 # one are the ones read here:
-#   1. Massive `/v3/reference/splits` for the next session's execution date
-#      (`reference_corp_actions.fetch_confirmed_splits_strict`): one paginated read for the whole
+#   1. Massive `/v3/reference/splits` for the execution dates that first price on the next session
+#      (`_split_window`: the day after `asof` through that session, so a split the vendor dates on a weekend
+#      or holiday is not missed) (`reference_corp_actions.fetch_confirmed_splits_strict`): one paginated read for the whole
 #      market. Announced splits carry their future execution date, so it can answer at build time. It is
 #      the PROOF source: only a complete answer (every page, no error) produces the field; any failure
 #      OMITS it, so "no list" never reads as "no split".
@@ -329,8 +330,22 @@ def _split_read(from_iso: str, to_iso: str, total: Optional[float] = None) -> Li
     return box["rows"]
 
 
+def _split_window(session_iso: str) -> Tuple[str, str]:
+    """The execution dates whose split first prices on `session_iso`: (the trading day before it, it], i.e. from the
+    calendar day after the previous session through the session itself. A row the vendor dates on a weekend or a
+    holiday (an effective date that is not a trading day) still rebases the series from that session's first print,
+    so an exact-date match would miss it (the device would keep a pre-split copy)."""
+    d = date.fromisoformat(session_iso) - timedelta(days=1)
+    for _ in range(30):
+        if is_trading_day(d):
+            break
+        d -= timedelta(days=1)
+    return (d + timedelta(days=1)).isoformat(), session_iso
+
+
 def _massive_split_rows(session_iso: str) -> List[dict]:
-    return _split_read(session_iso, session_iso)
+    """Massive's confirmed splits whose execution date falls in `_split_window(session_iso)`."""
+    return _split_read(*_split_window(session_iso))
 
 
 def _fmp_cached_splits(sym: str) -> List[Tuple[str, float]]:
@@ -361,8 +376,9 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
     for sym in symbols:
         by_vendor.setdefault(to_polygon_symbol(sym), []).append(sym)
     named: Dict[str, Optional[float]] = {}
+    lo, hi = _split_window(session)          # a weekend- or holiday-dated row prices on `session` too
     for r in rows:
-        if str(r.get("execution_date") or "")[:10] != session:
+        if not lo <= str(r.get("execution_date") or "")[:10] <= hi:
             continue
         for sym in by_vendor.get(str(r.get("ticker") or "").upper(), []):
             named[sym] = split_ratio(r.get("split_from"), r.get("split_to"))
@@ -371,7 +387,7 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
             if sym in named:
                 continue
             try:
-                hits = [ratio for d, ratio in fmp_cached(sym) if str(d)[:10] == session]
+                hits = [ratio for d, ratio in fmp_cached(sym) if lo <= str(d)[:10] <= hi]
             except Exception:  # noqa: BLE001 - the supplement can only add names
                 hits = []
             if hits:
