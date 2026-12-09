@@ -2637,9 +2637,13 @@ async def post_breadth_custom_internal_history(request: Request, _auth: None = D
         raise HTTPException(status_code=409, detail="superseded")
     rows = []
     for r in body.get("rows") or []:
-        if (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])
-                and isinstance(r[1], (int, float))):
+        if not (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str)
+                and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])):
+            continue
+        if isinstance(r[1], (int, float)) and not isinstance(r[1], bool):
             rows.append((r[0], float(r[1])))
+        elif isinstance(r[1], str) and r[1].strip():          # a name answer (owner 2026-12-09): "Semis, Solar"
+            rows.append((r[0], r[1].strip()[:200]))
     bcd.put(key, rows, "history")
     state = body.get("state")
     if state in ("running", "done", "failed", "today"):
