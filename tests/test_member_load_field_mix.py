@@ -77,7 +77,7 @@ def test_run_refuses_a_field_file_that_is_not_the_answer(tmp_path):
     bad.write_text(json.dumps({"rows": []}))
     with pytest.raises(SystemExit, match="cells"):
         ml.main(["run", "--target", "http://127.0.0.1:9", "--tokens", str(tokens), "--symbols", str(syms),
-                 "--field-mix", str(bad), "--out", str(tmp_path / "o.json")])
+                 "--field-mix", str(bad), "--steps", "1", "--out", str(tmp_path / "o.json")])
     assert not (tmp_path / "o.json").exists()
 
 
