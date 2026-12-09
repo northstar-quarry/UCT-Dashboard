@@ -730,7 +730,7 @@ def drawn_line(source: Any) -> str:
     outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
     kinds = {"marker": "markers", "histogram": "a histogram", "fill": "a fill", "background": "a background shade",
              "hline": "a level", "candles": "candles", "line": "a line", "area": "an area",
-             "barcolor": "candle colours"}
+             "barcolor": "candle colours", "arrow": "arrows"}
     parts = []
     for o in outputs[:6]:
         label = (o["label"] or o["key"]).strip()

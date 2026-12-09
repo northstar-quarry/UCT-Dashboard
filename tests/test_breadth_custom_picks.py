@@ -128,3 +128,23 @@ def test_show_is_presentation_only_the_history_is_shared():
 def test_show_grammar_rejects(bad):
     with pytest.raises(bc.RuleError):
         bc.validate({**PCT_UP, "show": bad})
+
+
+def test_a_name_history_travels_from_the_runner_as_text(tmp_path, monkeypatch):
+    """The runner posted float(value): every name answer's history failed. Text now travels and is kept."""
+    from fastapi.testclient import TestClient
+    from api.main import app
+    from api.services import breadth_custom_backfill as bf
+    monkeypatch.setenv("BREADTH_CUSTOM_DB", str(tmp_path / "c.db"))
+    monkeypatch.setenv("PUSH_SECRET", "s3cret")
+    bc.reset()
+    assert bf._wire("AI, Solar") == "AI, Solar" and bf._wire(3) == 3.0
+    rule = bc.validate({"measure": "top", "group": "theme", "of": CHG})
+    key = bc.rule_key(rule)
+    bcd.request_history(rule)
+    c = TestClient(app)
+    r = c.post("/api/breadth-monitor/custom/internal/history", headers={"Authorization": "Bearer s3cret"},
+               json={"key": key, "state": "running", "rows": [["2026-12-01", "AI"], ["2026-12-02", "Solar, Banks"]]})
+    assert r.status_code == 200
+    assert bcd.series(key) == [["2026-12-01", "AI"], ["2026-12-02", "Solar, Banks"]]
+    bc.reset()

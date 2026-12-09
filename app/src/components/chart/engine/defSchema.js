@@ -326,6 +326,16 @@ function validateMarker(plot, path, errors) {
   if (m.textFrom !== undefined && !(typeof m.textFrom === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.textFrom))) {
     errors.push(`${path}.marker.textFrom: the key of another output of this indicator, got ${fmt(m.textFrom)}`)
   }
+  // ⭐ (2026-12-09, visual step 14) Pine's plotarrow: each arrow long in proportion to |value of `of`|, between `min`
+  // and `max` px
+  if (m.arrow !== undefined) {
+    const a = m.arrow
+    const px = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 400
+    if (!isPlainObject(a) || !(typeof a.of === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(a.of)) || !px(a.min) || !px(a.max)
+      || a.min > a.max || !['arrowUp', 'arrowDown'].includes(m.shape)) {
+      errors.push(`${path}.marker.arrow: { of: <output key>, min, max } (px, 1 to 400, min <= max) on an arrowUp / arrowDown marker, got ${fmt(a)}`)
+    }
+  }
 }
 
 export const RESERVED_PLOT_STYLES = Object.freeze(['zones', 'bgband', 'barcolor', 'fill', 'cross'])
