@@ -247,7 +247,8 @@ const pathOf = (xy) => (xy.length ? `M ${xy.map((q) => `${q.x} ${q.y}`).join(' L
 // plan card used to climb over the read line and the context strip at the top of the same chart. This measures the
 // room between the dock's foot and the bottom of those two (found in the same chart, never another widget's) and
 // returns it, so the card scrolls inside that room instead of covering them. null = not measured: no cap.
-const TOP_STRIP_SEL = '[data-testid="chart-iq-panel"], [data-testid="chart-iq-context"]'
+const TOP_STRIP_SEL = '[data-testid="chart-iq-panel"], [data-testid="chart-iq-under"], [data-testid="chart-iq-context"], '
+  + '[data-testid="chart-iq-facts"]'
 export function dockRoom(dockRect, stripRects, gap = 6) {
   if (!dockRect) return null
   const tops = (stripRects || []).filter((r) => r && r.height > 0 && r.bottom <= dockRect.bottom).map((r) => r.bottom)
@@ -257,14 +258,38 @@ export function dockRoom(dockRect, stripRects, gap = 6) {
 function useDockRoom() {
   const ref = useRef(null)
   const [room, setRoom] = useState(null)
+  const roomRef = useRef(null)
+  roomRef.current = room
+  const hostOf = (el) => {
+    let host = el && el.parentElement
+    while (host && !(host.querySelector && host.querySelector('[data-testid="chart-iq-panel"]'))) host = host.parentElement
+    return host
+  }
+  const measure = (el, host) => {
+    const strips = host ? [...host.querySelectorAll(TOP_STRIP_SEL)] : []
+    const next = dockRoom(el.getBoundingClientRect(), strips.map((n) => n.getBoundingClientRect()))
+    const cur = roomRef.current
+    if (next !== cur && (next == null || cur == null || Math.abs(next - cur) > 1)) setRoom(next)
+  }
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) { if (room !== null) setRoom(null); return }
-    let host = el.parentElement
-    while (host && !(host.querySelector && host.querySelector('[data-testid="chart-iq-panel"]'))) host = host.parentElement
-    const strips = host ? [...host.querySelectorAll(TOP_STRIP_SEL)] : []
-    const next = dockRoom(el.getBoundingClientRect(), strips.map((n) => n.getBoundingClientRect()))
-    if (next !== room && (next == null || room == null || Math.abs(next - room) > 1)) setRoom(next)
+    measure(el, hostOf(el))
+  })
+  // r19 B1 (the panel covered an open plan card): the read line, the context strip and the fact row arrive and change
+  // height on their own renders (a payload landing, the switches closing), which never re-render this overlay. Watch them,
+  // and re-measure only when the room actually changes (a same-value set is no render, so this cannot loop).
+  useEffect(() => {
+    const el = ref.current
+    const host = hostOf(el)
+    if (!el || !host || typeof ResizeObserver === 'undefined') return undefined
+    let ro
+    try {
+      ro = new ResizeObserver(() => measure(el, host))
+      for (const n of host.querySelectorAll(TOP_STRIP_SEL)) ro.observe(n)
+      ro.observe(el)
+    } catch { return undefined }
+    return () => { try { ro.disconnect() } catch { /* gone */ } }
   })
   return [ref, room]
 }

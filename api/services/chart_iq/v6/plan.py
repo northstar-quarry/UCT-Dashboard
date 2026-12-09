@@ -74,6 +74,7 @@ LATE_STAGE = 3               # anatomy: a 3rd base or later is late stage
 STRUCT_KINDS = ("holding", "reclaimed", "breakout", "base-floor", "gap-low", "hve")
 FLAG_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Bull flag")
 LIVE_PIVOT = ("forming", "retest")
+TWT_ADDON = True             # r19 B1: 3 weeks tight's high is a trigger candidate (the add-on point)
 EDUCATION = "Education only, not advice."
 NO_TRIGGER = "no trigger"
 BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", "Wedge drop", "Down phase",
@@ -228,6 +229,17 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
                       "fail": float(cancel) if _num(cancel) else None,
                       "fail_why": "the candle read is cancelled on a close under it" if _num(cancel) else None,
                       "mark_id": cm["id"]})
+    # 6. r19 B1 item 6: 3 weeks tight drawn at the default level: a move over the tight weeks' high is the add-on
+    # point (IBD); it joins the same earliest-valid-call rule as a setup (its fail price is the tight weeks' low)
+    for m in _marks(payload, "pattern"):
+        d = m.get("detail") or {}
+        if not TWT_ADDON or d.get("kind") != "3wt" or not _num(d.get("top")) or downtrend:
+            continue
+        if close < d["top"] <= close * (1 + TRIGGER_REACH):
+            cands.append({"price": float(d["top"]), "source": "setup", "label": "3 weeks tight high", "state": "waiting",
+                          "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
+                          "fail": float(d["low"]) if _num(d.get("low")) else None,
+                          "fail_why": "the tight weeks end on a close under their low", "mark_id": m["id"]})
     # r15 H6: a candidate whose own fail price the close is already under has failed: it is not a live call
     cands = [c for c in cands if not (_num(c.get("fail")) and close < c["fail"])]
     if not cands:

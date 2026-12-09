@@ -1617,6 +1617,13 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     if brk is not None:
         payload["notice"] = brk["notice"]
         payload["read_line"] = brk["read"]
+    try:                                    # r19 B1: the fact row (template, stage, tightness, history, ants)
+        from . import facts as _facts
+        payload["facts"] = _facts.build(S, ctx, broken=brk is not None)
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: facts failed for %s %s", ticker, ctx.asof)
+        if dbg is not None:
+            dbg.setdefault("errors", []).append("facts: %s: %s" % (type(e).__name__, e))
     pl = build_plan(payload, dbg)           # the plan reads the default level's marks only
     if pl is not None:
         payload["plan"] = pl
