@@ -214,3 +214,10 @@
 /* "Row height: compact" on a table */
 .wInner [data-dense] td { padding-top: 3px; padding-bottom: 3px; }
 .wInner [data-dense] th { padding-bottom: 4px; }
+
+/* The column under the pointer or the keyboard, written between the chart's two end dates. */
+.colsAt { color: #ededed; white-space: nowrap; }
+.colsAt b { font-weight: 600; color: #f8f7f3; }
+.colsAt b[data-dir='up'] { color: var(--info, #3fbf9a); }
+.colsAt b[data-dir='down'] { color: var(--ind-warn, #e8665a); }
+.col[data-at] { background: rgba(248, 247, 243, 0.06); border-radius: 4px; }

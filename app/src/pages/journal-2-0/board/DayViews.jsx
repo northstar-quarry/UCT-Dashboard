@@ -2,7 +2,8 @@
 // upright columns around a zero line, and a calendar heat map. Every mark is a drill door with the keyboard the
 // Notebook's views have (cellGroup). Gain and loss are never colour alone: a column points up or down, and a
 // losing day's cell is hatched.
-import { tableModelOf, measuresOf, cellSpeech } from '../components/notebook/widgets/builtViews/builtModel'
+import { useState } from 'react'
+import { tableModelOf, measuresOf, cellSpeech, periodText, spansYears } from '../components/notebook/widgets/builtViews/builtModel'
 import { useCellGroup, drillFor } from '../components/notebook/widgets/builtViews/cellGroup'
 import { columnsOf, weeksOf, valueOf, stepOf, WEEKDAYS } from './dayMath'
 import s from './Board.module.css'
@@ -13,10 +14,15 @@ export function ColumnsView({ params, onDrill }) {
   const model = tableModelOf(params || {})
   const m = measuresOf(params || {})[0]
   const group = useCellGroup()
+  // The column under the pointer or the keyboard: its day and figure are written under the chart, between the ends.
+  const [at, setAt] = useState(null)
   if (!model.rows.length || !m) return <p className={s.wNote}>{NO_ROWS}</p>
   const { zero, columns } = columnsOf(model.rows)
   const first = columns[0].row.label
   const last = columns[columns.length - 1].row.label
+  const years = spansYears([first, last])
+  const shown = label => periodText(label, years)
+  const cur = at !== null && columns[at] ? columns[at] : null
   return (
     <div className={s.cols} data-testid="columns-view">
       <div className={s.colsPlot} role="group" aria-label={`${m.label || 'Value'} by ${first === last ? 'day' : 'period'}`} {...group.groupProps}>
@@ -24,8 +30,11 @@ export function ColumnsView({ params, onDrill }) {
         {columns.map(({ row, value, share }, i) => {
           const speech = `${row.label}: ${cellSpeech(row.values[0], m)}`
           const up = value != null && value >= 0
+          const item = group.itemProps(i, drillFor(onDrill, row, row.label), speech)
           return (
-            <div key={row.key} className={s.col} title={speech} {...group.itemProps(i, drillFor(onDrill, row, row.label), speech)}>
+            <div key={row.key} className={s.col} data-at={at === i ? '' : undefined} {...item}
+              onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(a => (a === i ? null : a))}
+              onFocus={(e) => { item.onFocus?.(e); setAt(i) }} onBlur={(e) => { item.onBlur?.(e); setAt(a => (a === i ? null : a)) }}>
               {value != null && (
                 <span className={up ? s.colUp : s.colDown} data-dir={up ? 'up' : 'down'}
                   style={up ? { bottom: `${(1 - zero) * 100}%`, height: `${share * 100}%` } : { top: `${zero * 100}%`, height: `${share * 100}%` }} />
@@ -34,7 +43,16 @@ export function ColumnsView({ params, onDrill }) {
           )
         })}
       </div>
-      <div className={s.colsEnds} aria-hidden="true"><span>{first}</span>{last !== first && <span>{last}</span>}</div>
+      <div className={s.colsEnds} aria-hidden="true">
+        <span>{shown(first)}</span>
+        {cur && (
+          <span className={s.colsAt} data-testid="columns-readout">
+            {shown(cur.row.label)}{' '}
+            <b data-dir={cur.value == null ? undefined : cur.value >= 0 ? 'up' : 'down'}>{cur.row.values[0]?.text ?? ''}</b>
+          </span>
+        )}
+        {last !== first && <span>{shown(last)}</span>}
+      </div>
     </div>
   )
 }

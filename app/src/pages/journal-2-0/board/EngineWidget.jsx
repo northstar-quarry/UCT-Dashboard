@@ -18,7 +18,8 @@ import { CoverageNote, Footnotes } from '../components/notebook/widgets/builtVie
 import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtModel'
 import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
-import { lookOf, shapeRows } from './widgetLook'
+import { lookOf, shapeRows, kindOf } from './widgetLook'
+import { progressNoticeOf } from '../components/notebook/widgets/builtViews/builtModel'
 import s from './Board.module.css'
 
 const VIEWS = {
@@ -74,7 +75,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   const raw = card.payload
   const view = typeof raw.view === 'string' && Object.hasOwn(VIEWS, raw.view) ? raw.view : 'number'
   // The member's own look for this widget (its settings window), and the rows in their order and count.
-  const fine = lookOf(asTable ? 'table' : view, opts)
+  const fine = lookOf(kindOf({ table: asTable, view, look }), opts)
   const p = shapeRows(raw, fine)
   const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
   const onDrill = drillable && !empty
@@ -94,7 +95,8 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
           ? <TableAlt params={p} onDrill={onDrill} look={fine} />
           : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} height={(view === 'line' || view === 'bar') && room ? room : undefined} />}
       {!empty && fine.notes && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
-      {typeof p.notice === 'string' && p.notice && <p className={s.wSmall}>{p.notice}</p>}
+      {/* A goal widget says its own notice in place of its bar (ProgressView): never twice. */}
+      {typeof p.notice === 'string' && p.notice && !(view === 'progress' && progressNoticeOf(p) !== null) && <p className={s.wSmall}>{p.notice}</p>}
       {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
       {!empty && fine.notes && <Footnotes params={p} />}

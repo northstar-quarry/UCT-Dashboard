@@ -7,8 +7,13 @@
 const tick = (key, group, name, hint, on) => Object.freeze({ key, group, name, hint, kind: 'tick', def: true, on })
 const choice = (key, group, name, hint, options, on) => Object.freeze({ key, group, name, hint, kind: 'choice', def: options[0][0], options: Object.freeze(options), on })
 
-/** Every kind of thing a board widget can be: the engine's views, and a piece of the Journal (`part`). */
-export const KINDS = Object.freeze(['number', 'compare', 'progress', 'bar', 'line', 'scatter', 'heat', 'table', 'list', 'part'])
+/** Every kind of thing a board widget can be: the engine's views, a bar payload drawn its own way (`columns`, the
+ *  calendar `months`: their rows are days in order, so they take no order or row count), and a piece of the
+ *  Journal (`part`). */
+export const KINDS = Object.freeze(['number', 'compare', 'progress', 'bar', 'columns', 'months', 'line', 'scatter', 'heat', 'table', 'list', 'part'])
+/** The kind a widget is drawn as: a table when shown as one, its own drawing of a bar payload, else its view. */
+export const kindOf = ({ part = false, table = false, view, look } = {}) => (part ? 'part' : table ? 'table'
+  : view === 'bar' && KINDS.includes(look) ? look : KINDS.includes(view) ? view : 'number')
 const ENGINE = KINDS.filter(k => k !== 'part')
 const ROWS = ['bar', 'table', 'list']
 

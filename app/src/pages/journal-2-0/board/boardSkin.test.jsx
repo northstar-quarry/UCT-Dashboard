@@ -1,7 +1,9 @@
 // The Journal board's look (the 2026-12-09 polish pass): what a board asks of the shared widget views, and that a
 // note's embedded widget (no `board`) is drawn as before. Asserted by the DOM drawn, never by component state.
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
+import CompareView from '../components/notebook/widgets/builtViews/CompareView'
+import { ColumnsView } from './DayViews'
 import NumberView from '../components/notebook/widgets/builtViews/NumberView'
 import TableView from '../components/notebook/widgets/builtViews/TableView'
 import ListView from '../components/notebook/widgets/builtViews/ListView'
@@ -138,5 +140,48 @@ describe('a period reads as a person writes it (a board)', () => {
     render(<LineView params={line(['2026-10-01', '2026-10-02', '2026-10-03'])} width={400} />)
     expect(screen.getByText('2026-10-01')).toBeTruthy()
     expect(screen.queryByText('Oct 1')).toBeNull()
+  })
+})
+
+describe('the remaining views on a board', () => {
+  it('compare: a count is plain on a board and a signed amount keeps its tone', () => {
+    const cmp = { ...NUM, view: 'compare', compare: { v1: 20, n1: 20, s1: '', v2: 80, n2: 20, s2: '', n: 20 }, compareLabel: 'the period before' }
+    const { unmount, container } = render(<CompareView params={cmp} board />)
+    const count = valueOf('28').className
+    expect(valueOf('+$120.00').className).not.toBe(count)
+    const bars = c => [...c.querySelectorAll('svg > rect:first-child')].map(b => b.getAttribute('class'))
+    expect(new Set(bars(container)).size).toBe(2)               // the count's bar is plain, the amount's is toned
+    unmount()
+    const note = render(<CompareView params={cmp} />)
+    expect(new Set(bars(note.container)).size).toBe(1)
+    expect(valueOf('28').className).not.toBe(count)             // a note's embed tones it, as it always has
+  })
+
+  it('a goal widget says its "set a goal" hint once, and any other widget still shows its notice', () => {
+    const hint = 'Set a monthly goal in your account settings to see progress.'
+    const goal = { ...BASE, view: 'progress', measures: [M('Net P&L', 'money')], value: { v1: 11, n1: 2, s1: '', n: 2 }, targetLabel: 'Monthly goal', notice: hint }
+    const a = render(<EngineWidget card={{ payload: goal }} />)
+    expect(screen.getAllByText(hint)).toHaveLength(1)
+    a.unmount()
+    render(<EngineWidget card={{ payload: { ...NUM, notice: hint } }} />)
+    expect(screen.getAllByText(hint)).toHaveLength(1)
+  })
+
+  it('columns: dates read short, and the column under the pointer or the keyboard is written out', () => {
+    const days = { ...BASE, view: 'bar', measures: [M('Net P&L', 'money')], value: {}, rows: ROWS.map((r, i) => ({ ...r, label: `2026-10-0${i + 1}` })) }
+    const { container } = render(<ColumnsView params={days} />)
+    expect(screen.getByText('Oct 1')).toBeTruthy()
+    expect(screen.getByText('Oct 2')).toBeTruthy()
+    expect(screen.queryByTestId('columns-readout')).toBeNull()
+    const cols = container.querySelectorAll('[data-testid="columns-view"] [role="group"] > div')
+    fireEvent.pointerEnter(cols[1])
+    expect(screen.getByTestId('columns-readout').textContent).toBe('Oct 2 -$200.00')
+    expect(screen.getByTestId('columns-readout').querySelector('b').getAttribute('data-dir')).toBe('down')
+    fireEvent.pointerLeave(cols[1])
+    expect(screen.queryByTestId('columns-readout')).toBeNull()
+    fireEvent.focus(cols[0])
+    expect(screen.getByTestId('columns-readout').textContent).toBe('Oct 1 +$1,500.00')
+    fireEvent.blur(cols[0])
+    expect(screen.queryByTestId('columns-readout')).toBeNull()
   })
 })

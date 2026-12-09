@@ -20,7 +20,7 @@ import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import JournalBoard from './JournalBoard'
-import { groupsFor, lookOf as lookOfWidget, storedLook, RESET_LOOK } from './widgetLook'
+import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
@@ -360,7 +360,7 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
   const canTable = def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table')
   // What this widget is drawn as decides which fine settings it has (widgetLook.js): the view the server answered
   // with, or the one its plan names while that is still loading; a piece of the Journal has the frame's only.
-  const kind = def.part ? 'part' : widget.opts?.table === true ? 'table' : (card?.payload?.view || def.plan?.view?.type || 'number')
+  const kind = kindOf({ part: Boolean(def.part), table: widget.opts?.table === true, view: card?.payload?.view || def.plan?.view?.type, look: def.look })
   const fine = lookOfWidget(kind, widget.opts)
   const setLook = (key, value) => api.setWidget(widget.id, { opts: { [key]: storedLook(key, value) } })
   return (

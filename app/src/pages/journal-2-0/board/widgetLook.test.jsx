@@ -2,7 +2,8 @@
 // each setting changes what is DRAWN. Asserted by the DOM, never by component state.
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { LOOK_OPTIONS, LOOK_KEYS, KINDS, optionsFor, groupsFor, lookOf, storedLook, shapeRows, RESET_LOOK } from './widgetLook'
+import { LOOK_OPTIONS, LOOK_KEYS, KINDS, optionsFor, groupsFor, lookOf, storedLook, shapeRows, kindOf, RESET_LOOK } from './widgetLook'
+import { LOOKS } from './DayViews'
 import { cleanBag } from './boardModel'
 import BarView, { THICKNESS, spreadRow, SPREAD_MAX } from '../components/notebook/widgets/builtViews/BarView'
 import EngineWidget from './EngineWidget'
@@ -39,6 +40,9 @@ describe('the table of fine settings', () => {
     expect(keys('list')).toEqual(['head', 'card', 'rows', 'sort', 'dense', 'bars', 'notes'])
     expect(keys('table')).toEqual(['head', 'card', 'rows', 'sort', 'dense', 'notes'])
     expect(keys('something new')).toEqual(['head', 'card'])
+    // a bar payload drawn as columns or a calendar: its rows are days in order, so no order, count or bar settings
+    for (const k of Object.keys(LOOKS)) expect(keys(k)).toEqual(['head', 'card', 'notes'])
+    for (const k of ['compare', 'progress', 'scatter', 'heat']) expect(keys(k)).toEqual(['head', 'card', 'notes'])
     expect(groupsFor('bar').map(g => g[0])).toEqual(['Frame', 'Rows', 'Bars', 'Notes'])
   })
 
@@ -61,6 +65,28 @@ describe('the table of fine settings', () => {
     const bag = {}
     for (const o of LOOK_OPTIONS) bag[o.key] = o.kind === 'tick' ? false : o.options.at(-1)[0]
     expect(cleanBag(bag)).toEqual(bag)                         // nothing dropped: fits the flat bag and its size
+  })
+})
+
+describe('kindOf: what a widget is drawn as', () => {
+  it('a table when shown as one, its own drawing of a bar payload, a piece, else its view', () => {
+    expect(kindOf({ view: 'bar' })).toBe('bar')
+    expect(kindOf({ view: 'bar', look: 'columns' })).toBe('columns')
+    expect(kindOf({ view: 'bar', look: 'months' })).toBe('months')
+    expect(kindOf({ view: 'bar', look: 'months', table: true })).toBe('table')
+    expect(kindOf({ view: 'line', look: 'columns' })).toBe('line')     // a look only redraws a bar payload
+    expect(kindOf({ view: 'bar', look: 'unknown' })).toBe('bar')
+    expect(kindOf({ part: true, view: 'bar' })).toBe('part')
+    expect(kindOf({})).toBe('number')
+    for (const k of Object.keys(LOOKS)) expect(KINDS).toContain(k)       // every look the board draws is a kind
+  })
+
+  it('a calendar keeps every day whatever row count a bar would have stored', () => {
+    const days = { ...BAR, rows: [1, 2, 3, 4, 5, 6, 7].map(d => row(`2026-10-0${d}`, d * 10)) }
+    render(<EngineWidget card={{ payload: days }} width={400} look="columns" opts={{ rows: '5', sort: 'high' }} />)
+    expect(screen.queryByText(/more not shown/)).toBeNull()
+    render(<EngineWidget card={{ payload: days }} width={400} opts={{ rows: '5' }} />)     // CONTROL: a plain bar chart does cut
+    expect(screen.getByText('2 more not shown.')).toBeTruthy()
   })
 })
 
