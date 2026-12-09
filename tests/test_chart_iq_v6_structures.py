@@ -24,8 +24,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       within 5 sessions; one that held is not); every word passes the label rules (<= 18 characters, no %, x, dates).
       S9 gate: Slingshot, Exhaustion gap and the gap-type words are measured and switched OFF (false names), 3 weeks
       tight is on
-  R   (rotation re-check) the round's word marks take only the default level's free room (3 pattern units, the shape
-      and its pivot one), else level 4; on a pinned tape Slingshot and 3 weeks tight are dropped like every setup
+  R   (rotation re-check) on a pinned tape Slingshot and 3 weeks tight are dropped like every setup; the word-room
+      rule (words only in the default level's free room) is measured and off (WORD_ROOM None), tested when set
 """
 from __future__ import annotations
 
@@ -480,9 +480,14 @@ def _busy_stub(S, with_setup):
     return rd
 
 
+def test_r_no_room_rule_by_default():
+    assert P.WORD_ROOM is None
+
+
 def test_r_word_marks_take_only_free_room(monkeypatch):
     S, ctx = _series(_bars(_path((100, 150), (90, 30), start=50)))
     monkeypatch.setattr(P, "SLINGSHOT_ON", True)
+    monkeypatch.setattr(P, "WORD_ROOM", 3)
     monkeypatch.setattr(P, "read", _busy_stub(S, True))
     res = P.find(S, ctx)
     labs = [m["label"] for m in res["marks"]]
@@ -493,6 +498,7 @@ def test_r_word_marks_take_only_free_room(monkeypatch):
 def test_r_word_marks_show_when_there_is_room(monkeypatch):
     S, ctx = _series(_bars(_path((100, 150), (90, 30), start=50)))
     monkeypatch.setattr(P, "SLINGSHOT_ON", True)
+    monkeypatch.setattr(P, "WORD_ROOM", 3)
     monkeypatch.setattr(P, "read", _busy_stub(S, False))
     labs = [m["label"] for m in P.find(S, ctx)["marks"]]
     assert "Failed breakout" in labs and "Slingshot" in labs

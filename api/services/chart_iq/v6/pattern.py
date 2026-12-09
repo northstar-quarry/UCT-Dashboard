@@ -263,7 +263,9 @@ PRIORITY = {"shape": 95, "pivot": 92, "second": 88, "setup": 82, "failed_bo": 80
 FB_CUT = 0.03                    # r17 S7: a failed breakout = the first close 3%+ back under the pivot ...
 FB_WINDOW = 15                   # ... within 15 sessions of the breakout (the traders' failure; FAIL_CUT 8% stays the sell rule)
 FB_RECENT = 20                   # ... marked while it is in the last 4 weeks
-WORD_ROOM = 3                    # the pattern area's default-level units (BUDGET sens ladder for pattern at level 3)
+WORD_ROOM = None                 # r17 S9 gate: no room rule. With 3 (the pattern ladder at level 3) failed breakout fell
+                                 # 35.8 -> 13.4% and 3 weeks tight 70 -> 30%; the PEG it protected was lost to the
+                                 # Slingshot / Exhaustion words, now off (None = every word at the default level)
 # r17 S9: the traders' words the engine lacked
 SLING_UNDER = 3                  # Slingshot: a close over the 4-EMA of the highs after 3+ closes under it, in an uptrend
                                  # (21 EMA over a rising 50-day, close over the 50-day), in the last SETUP_LOOK sessions
@@ -2919,7 +2921,7 @@ def find(S, ctx, prev=None) -> dict:
         if m["id"] in seen:
             continue
         seen.add(m["id"])
-        if units < WORD_ROOM:
+        if WORD_ROOM is None or units < WORD_ROOM:
             out.append(m)
             units += 1
         else:
