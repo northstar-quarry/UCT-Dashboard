@@ -75,9 +75,12 @@ describe('per-output marker text', () => {
     expect(presentedPlot(p1, inst).marker.text).toBe('Buy')
     expect(presentedPlot(p2, inst).marker.text).toBe('S')
     expect(presentedPlot(p1, instOf(before)).marker.text).toBe('B')
-    // emptying the box returns the output to its author's text
+    // emptying the box returns the output to its author's text (both: one with, one without)
     typeInto(k2, '')
     expect(instOf(latest).presentation.plots[k2]).toBeUndefined()
+    typeInto(k1, '')
+    expect((instOf(latest).presentation || {}).plots).toBeUndefined()
+    expect(presentedPlot(p1, instOf(latest)).marker.text).toBe('B')
     let cur = latest
     const want = JSON.stringify(instOf(mergeChartSettings(JSON.stringify(before))))
     for (let n = 0; n < 4 && JSON.stringify(instOf(cur)) !== want; n++) {
