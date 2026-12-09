@@ -179,7 +179,7 @@ EF_WEDGE, EF_WEDGE_MIN = 0.55, 5 # both rails falling and the width shrinking un
 # sessions whose least-squares line through every high falls PN_SLOPE+ ATR a session, through every low after the
 # high rises PN_SLOPE+, the two converging to under PN_CONV of the start width, is the pennant. (r17's slope test on
 # the drawn rails renamed bull flags one for one; on 123 bull flag rows this test names 1.)
-PN_ON = False
+PN_ON = True
 PN_MIN, PN_SLOPE, PN_CONV = 4, 0.03, 0.60
 # r17 S1: the bear flag (Bulkowski: a sharp drop, then a 1-4 week drift up or sideways retracing under half of it).
 # Library ranges (ledger): pole drop p25/50/75 13/20/31%, pole 10-29 sessions, flag 5-22 sessions, retrace p50 40%.
