@@ -30,7 +30,9 @@ BARS_STATUS = {"enabled": True, "stream_alive": True, "epoch_ms": 1_765_000_000_
                "checkpoint": {"path": "/data/private"}, "token_hint": SECRET}
 INGEST_STATUS = {"epoch": 3, "uptime_s": 99.0, "vendor_socket": "connected", "secret_configured": True,
                  "clients": {"web-1": {}, "edge-1": {}},
-                 "runtime": {"upstream": {"connected": True,
+                 "runtime": {"no_trade_watermark": {"enabled": False, "wm_late": 4},
+                             "upstream": {"connected": True, "am_lag_ms": {"this_minute_max": 800, "last_minute_max": 1200,
+                                                                         "worst": 61000},
                                           "universe": {"epoch_ms": 1_765_000_000_500, "watermark_ms": 1_765_000_060_000,
                                                        "minute_frames": {"am_first_lag_ms": {"<=1000": 40, ">60000": 1},
                                                                          "r2_key": SECRET}}}}}
@@ -84,6 +86,7 @@ def test_H1_a_member_is_refused_and_an_admin_reads_both_sides(upstream):
     assert i["ok"] and i["am_first_lag_ms"] == {"<=1000": 40, ">60000": 1}
     assert i["vendor_epoch_ms"] == 1_765_000_000_500 and i["feed_epoch"] == 3 and i["vendor_socket"] == "connected"
     assert i["upstream_connected"] is True and i["clients"] == 2
+    assert i["am_lag_ms"]["worst"] == 61000 and i["wm_late"] == 4
     assert sorted(u for u, _ in seen) == sorted([BARS + "/internal/live-status",
                                                  "http://stream-ingest.railway.internal:8080/status"])
     assert {a for _, a in seen} == {f"Bearer {SECRET}"}
@@ -117,7 +120,7 @@ def test_H3_only_aggregates_leave_the_route(upstream):
                                      "proof_unnamed_batches", "m1_alive"}
     assert set(body["stream_ingest"]) == {"ok", "error", "ms", "feed_epoch", "uptime_s", "vendor_socket",
                                           "upstream_connected", "clients", "vendor_epoch_ms", "watermark_ms",
-                                          "am_first_lag_ms", "no_trade_watermark"}
+                                          "am_first_lag_ms", "am_lag_ms", "wm_late", "no_trade_watermark"}
     assert body["configured"] == {"PUSH_SECRET": True, "BARS_ORIGIN_URL": True, "STREAM_INGEST_URL": False}
 
 

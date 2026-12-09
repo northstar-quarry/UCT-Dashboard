@@ -121,6 +121,10 @@ def _ingest_view(st: dict) -> dict:
         "vendor_epoch_ms": _get(uni, "epoch_ms"),
         "watermark_ms": _get(uni, "watermark_ms"),
         "am_first_lag_ms": _get(uni, "minute_frames", "am_first_lag_ms"),   # None while the publisher is off
+        # the AM bars' lag past their minute's end (bar_stream): this minute's max, the last minute's, the worst seen
+        "am_lag_ms": _get(st, "runtime", "upstream", "am_lag_ms"),
+        # #4354: AMs that came for a minute the watermark had already stated (each voids its key's stamp); None before
+        "wm_late": _get(st, "runtime", "no_trade_watermark", "wm_late"),
         "no_trade_watermark": _get(st, "runtime", "no_trade_watermark"),   # #4354 onward; None before
     }
 
