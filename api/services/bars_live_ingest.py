@@ -48,6 +48,14 @@ KEEP_BUCKETS = 2
 #: Unflushed buckets held per ticker before giving up and starting a new epoch (the
 #: serving tier then repairs the gap from the provider). 24 = two hours of outage.
 MAX_HELD_BUCKETS = 24
+#: ⛔ ACCURACY (2026-12-09 review): an evicted bucket's minutes are RETIRED, not forgotten: this many per ticker (the
+#: newest evicted ones), so a LATE minute of one rebuilds the bucket from ALL its minutes plus the late one. Before, the
+#: late minute made a new bucket of ONE minute (`per.setdefault`), pushed as the 5m row and written OVER the stored full
+#: bar (bars_sqlite.put_bars_many is INSERT OR REPLACE). A minute older than this window is never forwarded as a row: it
+#: is counted (`late_unrepaired`) and logged. Cost: ~1.4 KB per retired bucket of a ticker printing every minute.
+RETIRED_BUCKETS = max(1, int(os.environ.get("BARS_LIVE_RETIRED_BUCKETS", "3") or 3))
+#: At most one `late_unrepaired` log line per this many seconds (the line counts the ones it stands for).
+LATE_LOG_S = float(os.environ.get("BARS_LIVE_LATE_LOG_S", "10"))
 
 _epoch_ms: Optional[int] = None
 _first_full_bucket_s: Optional[int] = None
@@ -58,6 +66,11 @@ _dirty: set[tuple[str, int]] = set()
 _b0_bucket_s: Optional[int] = None
 _b0_minutes: dict[str, dict[int, tuple]] = {}
 _b0_dirty: set[str] = set()
+#: sym -> bucket_s -> ((minute_ms, row), ...) of its evicted buckets, the newest RETIRED_BUCKETS (see RETIRED_BUCKETS).
+_retired: dict[str, dict[int, tuple]] = {}
+#: sym -> the newest bucket evicted for it in this epoch: a minute of a bucket at or before it is LATE.
+_evicted_floor: dict[str, int] = {}
+_late_log = {"at": None, "unlogged": 0}
 #: Buckets carried by the flush in flight (not prunable until it is acknowledged).
 _inflight: set[tuple[str, int]] = set()
 
@@ -84,7 +97,8 @@ PUSH_OLDEST_SHARE = 0.1
 _epoch_flushes: int = 0
 _watermark_ms: int = 0
 _stats = {"events": 0, "flushes": 0, "flush_errors": 0, "rows_sent": 0, "minutes_sent": 0,
-          "resyncs": 0, "overflows": 0, "last_flush_ok": None, "skipped_marked": 0}
+          "resyncs": 0, "overflows": 0, "last_flush_ok": None, "skipped_marked": 0,
+          "late_rebuilt": 0, "late_same": 0, "late_unrepaired": 0}
 _flush_task: Optional[asyncio.Task] = None
 _m1_stats = {"m1_sent": 0}
 
@@ -134,6 +148,8 @@ def _new_epoch(now_ms: Optional[int], carry: bool) -> None:
     _b0_bucket_s = b0
     _epoch_flushes = 0
     _minutes.clear()
+    _retired.clear()
+    _evicted_floor.clear()
     _dirty.clear()
     _inflight.clear()
     _b0_minutes.clear()
@@ -166,18 +182,66 @@ def on_am(sym: str, bar: dict) -> None:
             _b0_dirty.add(s)
         return
     per = _minutes.setdefault(s, {})
-    per.setdefault(bucket, {})[t_ms] = row  # a repeated minute replaces itself
+    if bucket not in per and bucket <= _evicted_floor.get(s, -1):
+        # ⛔ A LATE minute of a bucket already evicted: never a bucket of this one minute (see RETIRED_BUCKETS)
+        if not _revive(s, bucket, t_ms, row, per):
+            return
+    else:
+        per.setdefault(bucket, {})[t_ms] = row  # a repeated minute replaces itself
     _dirty.add((s, bucket))
     if len(per) > KEEP_BUCKETS:
         # Only buckets the tier has acknowledged may go; an unflushed one is kept.
         for old in sorted(per)[:-KEEP_BUCKETS]:
             if (s, old) not in _dirty and (s, old) not in _inflight:
-                per.pop(old, None)
+                _retire(s, old, per.pop(old, None))
         if len(per) > MAX_HELD_BUCKETS:
             _stats["overflows"] += 1
             _log.warning("[bars-live-ingest] %d unflushed buckets held for %s; starting a "
                          "new epoch so the tier repairs the gap", len(per), s)
             resync()
+
+
+def _retire(sym: str, bucket: int, mins: Optional[dict]) -> None:
+    """An acknowledged bucket leaves the held set: its minutes are kept, compact, for a late minute (RETIRED_BUCKETS)."""
+    if bucket > _evicted_floor.get(sym, -1):
+        _evicted_floor[sym] = bucket
+    if not mins:
+        return
+    ret = _retired.setdefault(sym, {})
+    ret[bucket] = tuple(sorted(mins.items()))
+    while len(ret) > RETIRED_BUCKETS:
+        ret.pop(min(ret), None)
+
+
+def _revive(sym: str, bucket: int, t_ms: int, row: tuple, per: dict) -> bool:
+    """A late minute of an evicted bucket. True: the bucket is held again with ALL its minutes and this one (it is
+    pushed whole); False: nothing to push (an exact repeat, or a bucket older than the retired window: counted, logged)."""
+    ret = _retired.get(sym) or {}
+    held = ret.get(bucket)
+    if held is None:
+        _stats["late_unrepaired"] += 1
+        _log_late(sym, bucket, t_ms)
+        return False
+    mins = dict(held)
+    if mins.get(t_ms) == row:
+        _stats["late_same"] += 1
+        return False
+    mins[t_ms] = row
+    ret.pop(bucket, None)
+    per[bucket] = mins
+    _stats["late_rebuilt"] += 1
+    return True
+
+
+def _log_late(sym: str, bucket: int, t_ms: int, now: Optional[float] = None) -> None:
+    now = time.monotonic() if now is None else now
+    _late_log["unlogged"] += 1
+    if _late_log["at"] is None or now - _late_log["at"] >= LATE_LOG_S:
+        _log.warning("[bars-live-ingest] late minute %s %d (bucket %d) older than the %d retired buckets: not forwarded, "
+                     "the stored bar is left as it is (%d such minute(s) since the last line, %d this epoch)",
+                     sym, t_ms // 1000, bucket, RETIRED_BUCKETS, _late_log["unlogged"], _stats["late_unrepaired"])
+        _late_log["at"] = now
+        _late_log["unlogged"] = 0
 
 
 def universe_am_handler():
@@ -476,6 +540,9 @@ def _reset_for_tests() -> None:
     _watermark_ms = 0
     _epoch_flushes = 0
     _minutes.clear()
+    _retired.clear()
+    _evicted_floor.clear()
+    _late_log.update(at=None, unlogged=0)
     _dirty.clear()
     _inflight.clear()
     _b0_minutes.clear()
