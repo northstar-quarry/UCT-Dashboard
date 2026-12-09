@@ -203,9 +203,11 @@ def test_L7_a_rebuilt_older_bucket_re_derives_the_15m_bucket_containing_it():
     five = [_stored(T0 + 300 * k) for k in range(3)]
     fifteen = {"t": T0, "o": five[0][0], "h": max(r[1] for r in five), "l": min(r[2] for r in five), "c": five[2][3],
                "v": sum(r[4] for r in five)}
-    sq.put_bars("AAA", "15", [fifteen])                     # the 15m the read path derived from the stream's 5m
     _am(T0 + 900, 10.6, 10.7, 10.5, 10.6, 10)
     _flush()
+    # the 15m the read path derived from the stream's 5m: T0's, and the newer T0+900 one (the read re-derives only from
+    # the newest stored 15m onward, so T0's is left to this tier)
+    sq.put_bars("AAA", "15", [fifteen, {"t": T0 + 900, "o": 10.6, "h": 10.7, "l": 10.5, "c": 10.6, "v": 10}])
     _am(T0 + 1200, 10.6, 10.7, 10.5, 10.6, 10)
     _flush()
     assert T0 in (ing._retired.get("AAA") or {}), "NON-VACUITY: T0 evicted"
