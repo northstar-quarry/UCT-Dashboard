@@ -10,7 +10,7 @@ import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
-import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
+import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, stripScroll } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
@@ -484,11 +484,21 @@ export default function JournalWorkspace() {
   const auth = useContext(AuthContext)           // read optionally: no account, no kept draft, still a builder
   const navigate = useNavigate()
   const build = useBuildYourOwn({ api, board, uid: auth?.user?.id, navigate, onSaid: setBuilt })
+  // The open board's tab is always in view: a board made, duplicated or opened from the Boards window may sit
+  // past the edge of the strip. Only the strip scrolls, never the page.
+  const tabStrip = useRef(null)
+  useEffect(() => {
+    const strip = tabStrip.current
+    const tab = strip?.querySelector('[role="tab"][aria-selected="true"]')
+    if (!strip || !tab) return
+    const next = stripScroll(strip.scrollLeft, strip.clientWidth, tab.offsetLeft - strip.offsetLeft, tab.offsetWidth)
+    if (next !== strip.scrollLeft) strip.scrollLeft = next
+  }, [board.id, boards.boards.length])
 
   return (
     <div className={s.page} data-testid="journal-workspace" data-jboard="" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
       <div className={s.top}>
-        <div className={s.tabs} role="tablist" aria-label="Boards">
+        <div className={s.tabs} role="tablist" aria-label="Boards" ref={tabStrip}>
           {boards.boards.map(b => (
             <button key={b.id} type="button" role="tab" className={s.tab} aria-selected={b.id === board.id} tabIndex={b.id === board.id ? 0 : -1}
               onClick={() => api.pickBoard(b.id)}
