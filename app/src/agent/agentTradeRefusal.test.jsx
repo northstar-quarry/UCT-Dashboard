@@ -106,6 +106,19 @@ describe('planner v2', () => {
     expect(v2Records().map(r => r.outcomeData.kind)).toEqual(['applied', 'not-done'])
   }, 60000)
 
+  it('a part a step\'s ACTION covers (the server\'s own step report) is never said — whatever that step came to', async () => {
+    // the digest covers "email" (notDone.js coveredBy); the step here names no real target, so the browser refuses it — the
+    // action was still the turn's, as the server reports it (envelope.steps), and no email line is added
+    v2([{ action: 'settings.setWatchlistDigest', target: 'no_such_ref', args: { frequency: 'daily' }, mode: 'apply' }, { reply: 'Digest noted.' }])
+    const m = p.mount(...TWO())
+    await m.say('email me the watchlist digest every day')
+    await settled()
+    expect(srv.bodies).toHaveLength(1)
+    expect(p.transcript()).toContain('Digest noted.')
+    expect(p.transcript()).not.toMatch(/I can.t send email/)
+    expect(v2Records().filter(r => /I can.t send email/.test(r.outcome || ''))).toEqual([])
+  }, 60000)
+
   it('control: no not-done part — the reply is shown as it was, nothing recorded', async () => {
     v2([{ reply: 'Gap fills tend to be quicker.' }])
     const m = p.mount(...TWO())
