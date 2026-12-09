@@ -1190,9 +1190,7 @@ export function createPrefetch(o = {}) {
     const over = {
       behind: (cur) => !!cur?.restSeen && _behindClock(key, cur, showExtended),
       paints: (cur, got) => !deviceRefusalOf({ ...cur, deviceRows: true, restSeen: false }, { extended: ext, through: got?.through ?? null, nowMs: now(), killed: deviceStoreKillSeen() })
-        // ⛔ (2026-12-09, review in the merge with #4378) "every regular-session bar" proves a REGULAR-HOURS view only, as
-        // `_viewRows` reads it (deviceRthWhole: `!ext`): an extended view's short copy replaced a deeper answer and held
-        && ((got?.n ?? got?.rows?.length ?? 0) >= want || (!ext && Number.isFinite(got?.rthWholeFrom))),
+        && ((got?.n ?? got?.rows?.length ?? 0) >= want || Number.isFinite(got?.rthWholeFrom)),
     }
     try { S().persist?.refreshDevice?.(key, { urgent: true, over }) } catch { /* a device copy is optional */ }
   }

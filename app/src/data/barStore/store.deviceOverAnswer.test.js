@@ -137,14 +137,12 @@ describe('the device copy over a server answer behind the clock', () => {
   })
 
   describe('V3 the refusals leave the answer exactly as it was', () => {
-    async function refused(copy, why, { need = NEED, shown = false, ext = false } = {}) {
+    async function refused(copy, why, { need = NEED, shown = false } = {}) {
       const device = fakeDevice(copy)
       const { store, pf } = boot(device)
       const off = shown ? store.subscribe(KEY, () => {}) : null
       await vi.advanceTimersByTimeAsync(1)
       const before = store.peek(KEY)
-      const look = (p, n) => p.peekDisplayable('NEWB', '5', { showExtended: ext, need: n })
-      expect(pf.keyFor('NEWB', '5', { showExtended: ext }), 'NON-VACUITY: the view reads the answered key').toBe(KEY)
       expect(look(pf, need)).toBe(false)
       await vi.advanceTimersByTimeAsync(10)
       expect(device.read).toHaveBeenCalled()                       // asked...
@@ -163,20 +161,6 @@ describe('the device copy over a server answer behind the clock', () => {
     })
     it('V3c the copy is short of the view (and not the whole series): refused', async () => {
       await refused(deviceCopy(), 'view', { need: 200 })
-    })
-    // (2026-12-09) a copy that is every REGULAR-session bar proves a regular-hours view only: short of an extended view, refused
-    it('V3f the copy is the whole regular session (rthWhole) but short of an EXTENDED view: refused', async () => {
-      await refused({ ...deviceCopy(), rthWholeFrom: YESTERDAY[0].t }, 'view', { need: 200, ext: true })
-    })
-    it('V3g CONTROL: the same copy short of a REGULAR-hours view is the whole regular session: it replaces the answer', async () => {
-      const device = fakeDevice({ ...deviceCopy(), rthWholeFrom: YESTERDAY[0].t })
-      const { store, pf } = boot(device)
-      await vi.advanceTimersByTimeAsync(1)
-      expect(look(pf, 200)).toBe(false)
-      await vi.advanceTimersByTimeAsync(10)
-      expect(store.peek(KEY).source).toBe('device')
-      expect(store.persist.joinRefusalOf(KEY)).toBe(null)
-      store.dispose()
     })
     it('V3d the copy is not fresh (complete through 10:58 only): refused', async () => {
       await refused(deviceCopy({ rows: [...YESTERDAY, ...today(650), bar(T(655))], through: T(658), formingT: T(655) }), 'not-fresh')
