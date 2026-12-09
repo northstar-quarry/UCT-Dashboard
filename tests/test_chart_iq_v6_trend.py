@@ -833,7 +833,7 @@ def test_v8_the_line_price_just_broke_out_of_is_drawn_dashed_until_it_is_old():
     assert bo and (bo[0]["status"], bo[0]["dash"], bo[0]["ext_to"]) == ("broken", True, S.t(118))
     assert bo[0]["detail"]["touches"] == [S.t(60), S.t(80), S.t(100)]
     assert "broke out" in bo[0]["hover"]["title"]
-    S, ctx, marks = run(_breakout(extra=((140, 149),)))                # 22 bars after the break: history
+    S, ctx, marks = run(_breakout(extra=((152, 149),)))                # 34 bars after the break (r13 keep: 30)
     assert not [m for m in marks if m["id"] == "trend:%s:resistance" % S.t(60)]
 
 

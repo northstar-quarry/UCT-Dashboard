@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A non-`var` array rebuilt each bar by top-level pushes, read per bar and per loop pass (census loop:bounds / pine:collection). Each rule, broken once, must turn the synthetic-fixture rail red.",
+ "mutants": [
+  {
+   "id": "PBA-1",
+   "mutant": "no top-level push is modelled per bar (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      const pb = perBarPushOf(toks, env)\n",
+   "to": "      const pb = null && perBarPushOf(toks, env)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"text cells\"",
+   "expectRed": "text cells"
+  },
+  {
+   "id": "PBA-2",
+   "mutant": "this bar's pushes are never applied to the slots",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      for (const p of vec.tail) vec.slots.push(exprBinding(p.node, p.env, p.at))",
+   "to": "      for (const p of []) vec.slots.push(exprBinding(p.node, p.env, p.at))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"numbers\"",
+   "expectRed": "numbers"
+  },
+  {
+   "id": "PBA-3",
+   "mutant": "a read above a later push counts that push as an unmodelled writer",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      .filter((w) => !(vec.perBarStmts && vec.perBarStmts.has(w.stmt)))",
+   "to": "      .filter((w) => !(false && vec.perBarStmts && vec.perBarStmts.has(w.stmt)))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"statement order\"",
+   "expectRed": "statement order"
+  },
+  {
+   "id": "PBA-4",
+   "mutant": "the per-bar cap is off by one",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        if (tail.length > VEC.MAX_PER_BAR_SLOTS) {",
+   "to": "        if (tail.length > VEC.MAX_PER_BAR_SLOTS + 1) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"past\"",
+   "expectRed": "past"
+  },
+  {
+   "id": "PBA-5",
+   "mutant": "the text pick takes the wrong arm (slot j on every pass but j's)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "then: out, else: t }",
+   "to": "then: t, else: out }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"text cells\"",
+   "expectRed": "text cells"
+  },
+  {
+   "id": "PBA-6",
+   "mutant": "a per-bar array's counter pick reads Pine index order reversed",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return { v: 'wget', order: 'unshift', args: [k, { v: 'const', value: pb.n }, ...slots] }",
+   "to": "return { v: 'wget', order: 'push', args: [k, { v: 'const', value: pb.n }, ...slots] }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"numbers\"",
+   "expectRed": "numbers"
+  },
+  {
+   "id": "PBA-7",
+   "mutant": "a top-level `for` body's locals are not bound",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (word === 'for') harvestBlockLocals([stmt], env, true, false)",
+   "to": "      if (false && word === 'for') harvestBlockLocals([stmt], env, true, false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"TOP-LEVEL loop body local\"",
+   "expectRed": "TOP-LEVEL loop body local"
+  },
+  {
+   "id": "PBA-8",
+   "mutant": "a string array is not created (`array.new_string`)",
+   "file": "app/src/components/chart/engine/ast/arrayVectors.js",
+   "from": "  'new_string',\n]))",
+   "to": "]))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectPerBarArray.test.js -t \"text cells\"",
+   "expectRed": "text cells"
+  }
+ ]
+}

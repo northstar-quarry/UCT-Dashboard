@@ -392,7 +392,7 @@ def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, c
         if b is None:
             continue
         with _timed("math"):
-            vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"])
+            vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"], tickers=b["names"])
         rows = [(d, val) for d, val, k in zip(b["target"], vals, b["known"]) if k and val is not None]
         out += rows
         if on_chunk:
@@ -531,7 +531,7 @@ def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None)
                     col[i] = codes_of[k][name]
             meta_rows[f"{k}_code"] = col
         fr, lv = bcd.block(o, h, lo, c, v, len(days) - len(target), {u: mask}, meta_rows)
-        vals = bcd.values(rule, fr, lv, vocab)
+        vals = bcd.values(rule, fr, lv, vocab, tickers=tickers)
         rows = [(d, val) for d, val in zip(target, vals) if mem_by_day.get(d) is not None and val is not None]
         out += rows
         if on_chunk:
@@ -632,7 +632,7 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 n[0] += len(rows)
                 if rows:
                     _call("/api/breadth-monitor/custom/internal/history",
-                          {"key": key, "state": "running", "rows": [[d, float(v)] for d, v in rows]})
+                          {"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
             got = history_cube(rule, cube, meta, on_chunk=push) if cube is not None else history(
                 rule, src, meta, on_chunk=push)
             _call("/api/breadth-monitor/custom/internal/history",
@@ -656,6 +656,11 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 pass
     _STATUS["current"] = None
     return finished
+
+
+def _wire(v):
+    """A value as posted: a number as a float, a name answer ("the top theme", owner 2026-12-09) as its text."""
+    return v if isinstance(v, str) else float(v)
 
 
 def loop() -> None:

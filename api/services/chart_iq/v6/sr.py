@@ -113,6 +113,10 @@ BIG_BONUS = 1.0
 CROSS_PEN = 0.4
 AGE_PEN, AGE_DIV = 0.75, 250.0
 STICKY_BONUS = 0.5
+RECENT_REACT_BONUS = 0.0    # r19 B2 item 9: a real reaction (a pivot, SEED_REACT+) in the last RECENT_REACT_BARS sessions
+RECENT_REACT_BARS = 63      # ... would rank a level over an equal one whose last reaction is older. MEASURED at 0.4: the
+                            # truth gate's Focus S/R credit fell 81.70 -> 80.00 (over its one-object limit), so it is OFF;
+                            # touch count and recency already rank through the recency-weighted count (_w) and AGE_PEN
 STICKY_TOL = 0.25           # ATR: yesterday's line or band within this of today's
 MIN_SCORE = 3.0
 MIN_NEAR = 2.5              # the nearest level per side (and an anchor) may be a little weaker
@@ -188,6 +192,7 @@ LINES_ONLY = True           # fix round 12/07: a zone of touches is drawn as one
 ZONE_KEEP_ATR = 0.6         # ... unless it is this narrow (a tight shelf reads as one thick line)
 ZONE_KEEP_PCT = 0.02        # ... and this narrow in percent (GLW's 162-170 on a 9% ATR is a scatter, not a shelf)
 LINE_AT = "price"           # ... at the edge facing price ('near') or the medoid / extreme ('price')
+RAY_FRAME = 126             # r13 fix 11: compose.DEFAULT_VIEW_BARS (sr cannot import compose)
 RAY_STUB = 3                # a line whose history starts before the window starts this many bars before its
                             # first in-window test (TradingView rays start at the pivot, not the chart's left edge)
 
@@ -653,8 +658,25 @@ def _score(lv: Level, k: int) -> float:
          + (EXT_BONUS if any(t.startswith(("52w", "ath")) for t in tags) else 0.0)
          + (BIG_BONUS if "big" in tags else 0.0)
          - CROSS_PEN * max(0, lv.crosses - 1)
-         - AGE_PEN * (k - last) / AGE_DIV)
+         - AGE_PEN * (k - last) / AGE_DIV
+         + (RECENT_REACT_BONUS if any(t.kind in PIV and t.react >= SEED_REACT and k - t.k <= RECENT_REACT_BARS
+                                      for t in tests) else 0.0))
     return s
+
+
+def touch_facts(x: "Level", k: int) -> dict:
+    """r19 B2 item 9: the level's history as numbers: touches (episodes), reactions (pivot turns among them), the last
+    touch and how many sessions ago it was."""
+    tests = sorted(x.tests, key=lambda t: t.k)
+    last = tests[-1].k if tests else None
+    return {"touches": len(tests), "reactions": sum(1 for t in tests if t.kind in PIV),
+            "last_k": last, "last_ago": (k - last) if last is not None else None}
+
+
+def _ago(n: Optional[int]) -> str:
+    if n is None:
+        return ""
+    return "today" if n == 0 else "1 session ago" if n == 1 else "%d sessions ago" % n
 
 
 def _band_of(prices: list, center: float, a_here: float) -> tuple:
@@ -1271,8 +1293,12 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
     asof = S.t(k)
     tests = sorted(x.tests, key=lambda t: t.k)
     piv = [t for t in tests if t.kind in PIV]
+    tf = touch_facts(x, k)
     if len(tests) >= 2:
-        head = "Tested %d times since %s" % (len(tests), _day(S.t(tests[0].k), asof))
+        r = tf["reactions"]
+        head = "Tested %d times since %s%s, last %s" % (
+            len(tests), _day(S.t(tests[0].k), asof),
+            " (%d reaction%s)" % (r, "" if r == 1 else "s") if r and r != len(tests) else "", _ago(tf["last_ago"]))
     else:
         t = tests[0]
         word = {"H": "Swing high", "L": "Swing low", "G": "Gap edge", "V": "Heaviest-volume close",
@@ -1329,8 +1355,8 @@ def _ray_start(x: Level, S: C.Series, k: int, start: int) -> int:
     TradingView ray). One whose history is older starts RAY_STUB bars before its first test inside the window, else
     before the first window bar that traded at it: no full-width line through a year of unrelated price action (the
     years-old tests stay in detail.tests and the hover)."""
-    w0 = max(start, k - C.WINDOW + 1)
-    ks = sorted(t.k for t in x.tests)
+    w0 = max(start, k - RAY_FRAME + 1)      # r13 fix 11: the default FRAME, not the 252-bar window (a level whose first
+    ks = sorted(t.k for t in x.tests)       # counted test is older ran full width from the frame's left edge)
     if ks[0] >= w0:
         return ks[0]
     inside = [j for j in ks if j >= w0]
@@ -1409,6 +1435,9 @@ def to_mark(x: Level, S: C.Series, k: int, start: int, priority: int) -> dict:
     detail = {"tests": [S.t(t.k) for t in tests], "flip": x.flip, "tags": sorted(x.tags),
               "strength": round(x.score, 2), "near": C.rp(near), "touch_prices": [C.rp(t.p) for t in tests],
               "first_test": S.t(tests[0].k)}
+    tf = touch_facts(x, k)                     # r19 B2 item 9: touch count + recency (hover history, card)
+    detail.update({"touches": tf["touches"], "reactions": tf["reactions"],
+                   "last_touch": S.t(tf["last_k"]) if tf["last_k"] is not None else None, "last_ago": tf["last_ago"]})
     if x.sticky:
         detail["held_over"] = True
     if x.beyond:
@@ -1448,6 +1477,11 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
         if m["id"] not in seen:
             seen.add(m["id"])
             uniq.append(m)
+    if prev and HOLD_IDS:
+        try:
+            uniq = hold_identity(uniq, prev, S, k)
+        except Exception:  # noqa: BLE001  stability is a refinement; today's levels still ship
+            pass
     try:
         tag_structural(uniq, S, k)
     except Exception:  # noqa: BLE001  a tag is a hint; the levels still ship
@@ -1471,6 +1505,70 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
             out["extra"] = sens_extras(S, prev, k, uniq)
         except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
             out["extra"] = []
+    return out
+
+
+# r15 H8 (stress audit: S/R day-over-day survival 59.6%, 29 levels re-issued under a new id within 2%, on-off-on
+# flicker): one-step identity and keep rules over yesterday's drawn levels (`prev`, the composer's yesterday run on the
+# same bars minus one: still a pure function of the bars). (1) A level today within HOLD_TOL of yesterday's level of
+# the same role takes yesterday's id (the same level, not a new one; its price is today's measurement: moving it to
+# yesterday's price cost Focus truth). (2) Yesterday's level that today
+# lost only on ranking is kept while no hard rule kills it: the close has not crossed it by HOLD_CROSS_ATR, it is within
+# HOLD_MAX_DIST of the close, and its side has room (MAX_PER_SIDE).
+HOLD_IDS = True
+HOLD_TOL_ATR, HOLD_TOL_PCT = 0.5, 0.02   # match: within max(0.5 ATR, 1%), never more than 2% of price
+HOLD_CROSS_ATR = 0.25
+HOLD_MAX_DIST = 0.15
+
+
+def _near_of(m: dict) -> float:
+    if m.get("lo") is not None and m.get("hi") is not None:
+        return float(m["hi"] if m["role"] == "support" else m["lo"])
+    return float(m["price"])
+
+
+def hold_identity(marks: list, prev: list, S: C.Series, k: int) -> list:
+    """H8 (module note above). Pure over today's marks, yesterday's and the bars."""
+    a = S.atr[k] or 1e-9
+    close = S.c[k]
+    olds = [m for m in prev or [] if m.get("area") == "sr" and m.get("type") in ("level", "band")
+            and not (m.get("detail") or {}).get("trigger")]
+    today_ids = {m["id"] for m in marks}
+    claimed = set()
+    out = []
+    for m in marks:
+        if m["id"] in {o["id"] for o in olds} or (m.get("detail") or {}).get("trigger") or m.get("type") not in ("level", "band"):
+            claimed.add(m["id"])
+            out.append(m)
+            continue
+        p = _near_of(m)
+        tol = min(HOLD_TOL_PCT * p, max(HOLD_TOL_ATR * a, 0.01 * p))
+        best = None
+        for o in olds:
+            if o["role"] != m["role"] or o["id"] in claimed or o["id"] in today_ids:
+                continue
+            d = abs(_near_of(o) - p)
+            if d <= tol and (best is None or d < best[0]):
+                best = (d, o)
+        if best is None:
+            out.append(m)
+            continue
+        o = best[1]
+        claimed.add(o["id"])
+        out.append(dict(m, id=o["id"]))       # the same level: yesterday's id, today's measured price
+    # (2) yesterday's levels lost only on ranking
+    for o in olds:
+        if o["id"] in claimed or any(x["id"] == o["id"] for x in out):
+            continue
+        p = _near_of(o)
+        side = [x for x in out if x["role"] == o["role"] and not (x.get("detail") or {}).get("trigger")]
+        crossed = (close < p - HOLD_CROSS_ATR * a) if o["role"] == "support" else (close > p + HOLD_CROSS_ATR * a)
+        if crossed or abs(p / close - 1) > HOLD_MAX_DIST or len(side) >= MAX_PER_SIDE:
+            continue
+        if any(abs(_near_of(x) - p) <= HOLD_TOL_ATR * a for x in out):
+            continue
+        out.append(dict(o, priority=min([x["priority"] for x in side] or [PRIORITIES[-1]]) - 1,
+                        detail=dict(o.get("detail") or {}, held=True)))
     return out
 
 
@@ -1539,7 +1637,8 @@ def trigger_level(S: C.Series, k: int) -> Optional[dict]:
     return K.mark("sr", "level", "resistance", label, anchors=(C.rp(p), "trigger"), price=p, priority=PRIORITIES[-1],
                   hover_title="Resistance %s" % label[2:], hover_text=text, d0=S.t(j),
                   detail={"tests": [S.t(j)], "flip": False, "tags": ["trigger"], "trigger": kind,
-                          "structural": "pressing", "reason": kind})
+                          "structural": "pressing", "reason": kind,
+                          "touches": 1, "reactions": 0, "last_touch": S.t(j), "last_ago": k - j})
 
 
 STRUCT_TAG_ATR = 0.35       # v11: a drawn level this near a structural one (or within 1%) carries its kind

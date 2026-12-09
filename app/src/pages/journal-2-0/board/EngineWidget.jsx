@@ -1,0 +1,74 @@
+// One engine widget on a journal board, LIVE: it draws the payload the board's one request brought
+// back (useBoardData) with the Notebook's own views, and a click or Enter on a number, bar, point,
+// cell or row opens the trades behind it (DrillPanel, the only request a widget itself makes).
+// A Notebook embed of the same widget is a frozen snapshot; this is not. Nothing here fetches on mount.
+import { useEffect, useRef, useState } from 'react'
+import NumberView from '../components/notebook/widgets/builtViews/NumberView'
+import TableView from '../components/notebook/widgets/builtViews/TableView'
+import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
+import CompareView from '../components/notebook/widgets/builtViews/CompareView'
+import BarView from '../components/notebook/widgets/builtViews/BarView'
+import LineView from '../components/notebook/widgets/builtViews/LineView'
+import ScatterView from '../components/notebook/widgets/builtViews/ScatterView'
+import HeatView from '../components/notebook/widgets/builtViews/HeatView'
+import ListView from '../components/notebook/widgets/builtViews/ListView'
+import ProgressView from '../components/notebook/widgets/builtViews/ProgressView'
+import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
+import { CoverageNote, Footnotes } from '../components/notebook/widgets/builtViews/Counts'
+import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtModel'
+import { LOOKS } from './DayViews'
+import { FAILED_SENTENCE, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
+import s from './Board.module.css'
+
+const VIEWS = {
+  number: NumberView, compare: CompareView, table: TableView, bar: BarView, line: LineView,
+  scatter: ScatterView, heat: HeatView, list: ListView, progress: ProgressView,
+  // A board widget may draw a bar payload its own way (catalogue `look`): upright columns or a calendar heat map.
+  ...Object.fromEntries(Object.entries(LOOKS).map(([k, V]) => [`bar:${k}`, V])),
+}
+const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null }) {
+  const [drill, setDrill] = useState(null)
+  const seq = useRef(0)
+  const wrap = useRef(null)
+  const refocus = useRef(null)
+  useEffect(() => {
+    if (drill || !refocus.current) return
+    const el = refocus.current
+    refocus.current = null
+    if (el.isConnected && typeof el.focus === 'function') el.focus()
+  }, [drill])
+
+  if (!card) return <p className={s.wNote} role="status">{LOADING_SENTENCE}</p>
+  if (!card.payload) return <p className={s.wNote} role="status">{(typeof card.message === 'string' && card.message) || FAILED_SENTENCE}</p>
+  const p = card.payload
+  const view = typeof p.view === 'string' && Object.hasOwn(VIEWS, p.view) ? p.view : 'number'
+  const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
+  const onDrill = drillable && !empty
+    ? (cell, what, opener) => {
+      if (drill && opener && drill.opener === opener) return
+      seq.current += 1
+      setDrill({ cell, what, opener, n: seq.current })
+    }
+    : null
+  const View = VIEWS[viewKey(view, look)]
+  const skipped = unappliedScope(asked, p.scope)
+  return (
+    <div className={s.wInner} ref={wrap} data-testid="engine-widget" data-view={view}>
+      {empty
+        ? <p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p>
+        : asTable && view !== 'table'
+          ? <TableAlt params={p} onDrill={onDrill} />
+          : <View params={p} onDrill={onDrill} width={width} />}
+      {!empty && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
+      {typeof p.notice === 'string' && p.notice && <p className={s.wSmall}>{p.notice}</p>}
+      {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}
+      {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
+      {!empty && <Footnotes params={p} />}
+      {drill && (
+        <DrillPanel key={drill.n} params={{ ...p, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
+          onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} />
+      )}
+    </div>
+  )
+}

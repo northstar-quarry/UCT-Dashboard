@@ -51,8 +51,8 @@
    "id": "D1-6",
    "mutant": "get_bars does not ask the refusal",
    "file": "api/routers/bars.py",
-   "from": "    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider",
-   "to": "    _unserved = None",
+   "from": "    if _fam == \"unserved\":              # (2026-12-01, lane D1) by name, before proxy or provider",
+   "to": "    if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k every_bars_door",
    "expectRed": "every_bars_door"
   },

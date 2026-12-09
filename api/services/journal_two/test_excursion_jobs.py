@@ -318,3 +318,116 @@ def test_upgrade_cap_bounds_the_nightly_spend(monkeypatch):
         get_excursion("u1", f"id:{s}", conn)["dataQuality"] for s in ("s1", "s2")
     )
     assert quals == ["option_daily", "underlying"]  # one upgraded, one queued
+
+
+# ── the day-time catch-up (Journal workspace, 1d) ────────────────────────
+from datetime import datetime, timedelta, timezone   # noqa: E402
+
+_NOW = datetime(2026, 12, 9, 16, 0, tzinfo=timezone.utc)
+
+
+def _no_bars(symbol, entry_ts, exit_ts, tf_code):
+    return []
+
+
+def test_the_catchup_reads_only_recent_closes_and_leaves_the_prune_alone():
+    conn = _conn()
+    _seed_trade(conn, "old", symbol="NVDA")                                  # closed 2026-01-05
+    _seed_trade(conn, "new", symbol="AMD", entry_date="2026-12-09T14:30:00+00:00",
+                exit_date="2026-12-09T15:30:00Z")
+    _seed_trade(conn, "edge", symbol="TSLA", entry_date="2026-12-03T14:30:00+00:00",
+                exit_date="2026-12-04T15:59:00+00:00")                       # just outside 5 days
+    _seed_option_strategy(conn, "s-old")
+    _seed_option_strategy(conn, "s-new", entry_date="2026-12-08T14:30:00+00:00",
+                          closed_at="2026-12-08T20:00:00+00:00")
+    upsert_excursion("u1", "ext:bk:RETIRED", {"symbol": "OLD"}, conn)
+    counts = excursion_jobs.run_backfill(bar_fetch=_synthetic_fetch, conn=conn, now=_NOW,
+                                         since_days=excursion_jobs.CATCHUP_DAYS, retry_insufficient=True)
+    assert (counts["trades_done"], counts["options_done"], counts["pruned"]) == (1, 1, 0)
+    assert get_excursion("u1", "id:new", conn) is not None
+    assert get_excursion("u1", "id:s-new", conn) is not None
+    assert get_excursion("u1", "id:old", conn) is None and get_excursion("u1", "id:edge", conn) is None
+    assert get_excursion("u1", "ext:bk:RETIRED", conn) is not None           # the nightly run prunes
+
+
+def test_a_trade_whose_bars_were_late_is_tried_again_but_not_every_pass():
+    conn = _conn()
+    _seed_trade(conn, "t1", symbol="NVDA", entry_date="2026-12-09T14:30:00+00:00",
+                exit_date="2026-12-09T15:30:00+00:00")
+    kw = dict(conn=conn, since_days=excursion_jobs.CATCHUP_DAYS, retry_insufficient=True)
+    first = excursion_jobs.run_backfill(bar_fetch=_no_bars, now=_NOW, **kw)
+    assert first["trades_done"] == 1 and first["insufficient"] == 1
+    conn.execute("UPDATE j2_trade_excursions SET computed_at = ?", (_NOW.isoformat(),))
+    conn.commit()
+    # twenty minutes later: too soon, nothing is fetched again
+    soon = excursion_jobs.run_backfill(bar_fetch=_synthetic_fetch, now=_NOW + timedelta(minutes=20), **kw)
+    assert soon["trades_done"] == 0
+    # the nightly run never retries a stored row, however old
+    nightly = excursion_jobs.run_backfill(bar_fetch=_synthetic_fetch, conn=conn, now=_NOW + timedelta(days=1))
+    assert nightly["trades_done"] == 0
+    # past the wait, with bars: computed for real
+    later = excursion_jobs.run_backfill(bar_fetch=_synthetic_fetch,
+                                        now=_NOW + timedelta(seconds=excursion_jobs.CATCHUP_RETRY_AFTER_S + 60), **kw)
+    assert later["trades_done"] == 1 and later["insufficient"] == 0
+    assert get_excursion("u1", "id:t1", conn)["dataQuality"] != "insufficient"
+    # a good row is never recomputed by the catch-up
+    again = excursion_jobs.run_backfill(bar_fetch=_synthetic_fetch, now=_NOW + timedelta(days=2), **kw)
+    assert again["trades_done"] == 0
+
+
+def test_the_catchup_runs_in_the_jobs_process_never_as_a_job_beside_members(monkeypatch):
+    from api.services import jobs_split
+    monkeypatch.setenv("EXCURSION_ENGINE_ENABLED", "1")
+    added = []
+
+    class Sched:
+        def add_job(self, fn, trigger, **kw):
+            added.append(kw["id"])
+
+    assert excursion_jobs.register_jobs(Sched()) is True
+    assert added == ["j2_excursion_backfill"]                     # the leader gains no job
+    assert jobs_split.MOVABLE["j2_excursion_catchup"][0] == \
+        "api.services.journal_two.excursion_jobs:start_catchup_in_jobs"
+    assert "j2_excursion_catchup" in jobs_split.MOVED_BY_DEFAULT   # live with the jobs process, no variable
+
+
+def test_the_loop_runs_a_bounded_pass_in_the_window_only_and_outlives_a_bad_pass(monkeypatch):
+    monkeypatch.setenv("EXCURSION_ENGINE_ENABLED", "1")
+    ny = timezone(timedelta(hours=-5))
+    clock = iter([datetime(2026, 12, 9, 8, 59, tzinfo=ny),     # Wed, before the window
+                  datetime(2026, 12, 9, 9, 0, tzinfo=ny),      # in: this pass raises
+                  datetime(2026, 12, 9, 20, 59, tzinfo=ny),    # in
+                  datetime(2026, 12, 9, 21, 0, tzinfo=ny),     # after
+                  datetime(2026, 12, 12, 12, 0, tzinfo=ny)])   # Saturday
+    calls, slept = [], []
+
+    def fake(**k):
+        calls.append(k)
+        if len(calls) == 1:
+            raise RuntimeError("bars down")
+
+    monkeypatch.setattr(excursion_jobs, "run_backfill", fake)
+    excursion_jobs._catchup_loop(sleep=slept.append, now_et=lambda: next(clock), passes=5)
+    assert calls == [{"since_days": 5, "retry_insufficient": True, "limit": 300}] * 2
+    assert slept == [20 * 60] * 5
+    # engine off: the loop idles, and the starter starts nothing
+    monkeypatch.setenv("EXCURSION_ENGINE_ENABLED", "0")
+    excursion_jobs._catchup_loop(sleep=slept.append, now_et=lambda: datetime(2026, 12, 9, 10, 0, tzinfo=ny), passes=1)
+    assert len(calls) == 2
+    assert excursion_jobs.start_catchup_in_jobs() is False
+
+
+def test_the_nightly_run_fills_missing_regimes_and_survives_a_failed_fill(monkeypatch):
+    from api.services.journal_two import regime_backfill
+    order = []
+    monkeypatch.setattr(excursion_jobs, "run_backfill", lambda **k: order.append(("excursions", k)))
+    monkeypatch.setattr(regime_backfill, "backfill_regime", lambda **k: order.append(("regime", k)) or {"updated": 0})
+    excursion_jobs._nightly()
+    assert order == [("excursions", {}), ("regime", {"limit": excursion_jobs.REGIME_FILL_LIMIT})]
+
+    def boom(**k):
+        raise RuntimeError("breadth store down")
+
+    monkeypatch.setattr(regime_backfill, "backfill_regime", boom)
+    excursion_jobs._nightly()                                   # does not raise
+    assert [o[0] for o in order] == ["excursions", "regime", "excursions"]

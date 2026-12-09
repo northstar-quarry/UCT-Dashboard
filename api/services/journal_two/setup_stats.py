@@ -38,8 +38,11 @@ def get_setup_stats(
     conn = conn or get_connection()
     try:
         sql = (
-            "SELECT result, pnl_dollar, r_multiple, exit_date FROM j2_trades "
+            "SELECT result, pnl_dollar, fees, r_multiple, exit_date FROM j2_trades "
             " WHERE user_id = ? AND account_id = ? AND setup = ?"
+            # One definition (journal_two.measures): a trade left out of the statistics is left
+            # out of these too, and a result is net of its fees.
+            "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
         )
         params: list[Any] = [user_id, account_id, setup]
         if spec is not None:
@@ -63,7 +66,7 @@ def get_setup_stats(
         avg_r = (sum(rs) / len(rs)) if rs else None
         total_r = sum(rs) if rs else 0.0
 
-        total_pnl = sum(float(r["pnl_dollar"] or 0) for r in rows)
+        total_pnl = sum(float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows)
 
         last_five = [_RESULT_LETTER.get(r["result"], "?") for r in rows[-5:]]
 

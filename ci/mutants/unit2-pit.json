@@ -60,7 +60,7 @@
    "id": "P7",
    "mutant": "the route serves the chart's reconstructed history to a pit=1 read",
    "file": "api/routers/bars.py",
-   "from": "    if isinstance(pit, int) and pit == 1:",
+   "from": "    if isinstance(pit, int) and pit == 1 and _fam == \"breadth_published\":",
    "to": "    if False:",
    "rail": "python -m pytest -q -x -p no:warnings tests/test_breadth_published.py",
    "expectRed": "test_the_route"

@@ -49,7 +49,7 @@ _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "the
 # tests/test_chart_iq_router.py holds this equal to the contract, so the two cannot drift.
 _V6_FIELDS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state", "cycle_now",
               "candle_now", "notes", "card", "budget", "series", "areas", "validated", "requested", "built_s", "notice",
-              "context", "plan")
+              "context", "plan", "facts")
 ENGINES = ("v6", "v5", "v4")
 DEFAULT_ENGINE = "v6"
 

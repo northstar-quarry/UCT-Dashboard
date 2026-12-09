@@ -32,8 +32,14 @@ export function closeMinuteOf(iso) {
 
 const dayUnix = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
 
+// ⛔ (2026-12-08) NO DEFAULT CLOCK. Both rules below take the time from their caller, who reads the SERVER'S clock
+// (lib/serverClock.serverNow: the bar store's registry, prefetch, persist, the chart). A default `Date.now()` was the
+// member's clock, 48 s fast on the bench PC: a copy read 48 s older than it was, and a bucket began 48 s early. A
+// caller that names no time gets "no": never fresh, never in session (the server's answer is waited for, as before).
+
 /** Is the regular session open at `nowMs` (a session day, 09:30 to its close: 13:00 on an early-close day)? */
-export function inRegularSession(nowMs = Date.now()) {
+export function inRegularSession(nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
   const nowSec = Math.floor(nowMs / 1000)
   const today = etDateLabel(nowSec)
   const mod = etMinuteOfDay(nowSec)
@@ -43,10 +49,11 @@ export function inRegularSession(nowMs = Date.now()) {
 /**
  * @param {number} through   unix s the copy is complete up to
  * @param {string} tf        store tf ('1' ... '60', 'D', 'W', 'M')
- * @param {number} [nowMs]
+ * @param {number} nowMs    the SERVER'S time now (lib/serverClock.serverNow), never the member's clock
  */
-export function deviceCopyFresh(through, tf, nowMs = Date.now()) {
+export function deviceCopyFresh(through, tf, nowMs) {
   if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
   const nowSec = Math.floor(nowMs / 1000)
   const today = etDateLabel(nowSec)
   const mod = etMinuteOfDay(nowSec)

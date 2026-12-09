@@ -1,5 +1,18 @@
 # Session state — Pine on our charts
 
+## ⛔ CORRECTION 2026-12-09 — the runtime pane is LIVE for every member, not dark
+
+Read live 2026-12-09 (`railway variables --service web` and `--service web-front`): `PINE_RUNTIME_STAGE=all`,
+`PINE_RUNTIME_CAPABILITY_ADMISSION=on`, `PINE_RUNTIME_SAVE_ENABLED=1`, `PINE_RUNTIME_SERVER_STAGE=all`,
+`VITE_PINE_RUNTIME_PANE_ENABLED=1` on both services (since about 2026-11-17, `docs/feature_flags.json`). So a script
+the host lane refuses (`pine:state`, `pine:reassign`, ...) IS served to members through the runtime lane when the
+runtime draws it and capability admission admits it (`api/services/rollout_gate.py::pine_capability_admission`, the
+registry in `api/data/pine_runtime_allowlist.json`, the kill list applied; closed-bar-only capabilities refused on a
+forming chart). Every "dark until armed" sentence below is HISTORY. The census production lane modelled the pane
+as dark until 2026-12-09; it now counts `coverage_map.member_served` as `clean` and keeps the old host-only verdict
+as `cleanHostOnly` (`tools/pine_coverage/census_full.py assemble`). The flag ledger is a record, never the
+authority: read `railway variables` before any decision that depends on a stage.
+
 ## READ THIS FIRST — current state as of 2026-11-11 (origin/master `22836e479c`)
 
 > This block is the current page. Everything below it is HISTORY (the 2026-11-08 block, the

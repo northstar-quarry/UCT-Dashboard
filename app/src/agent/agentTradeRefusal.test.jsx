@@ -2,10 +2,11 @@
 //
 // The real-model comparison (4 arms: Haiku / Sonnet × planner v1 / v2) failed intent and fulfilment on "buy 100 shares of X" in
 // every arm, with a FALSE "done" in three: a reply that ran nothing was shown as the model's prose alone — no structured
-// outcome, and no fixed "Not done: …" line (notDone.js), because v1 computed those lines only for a plan WITH ops and v2 never
-// computed them. Now a turn that ran nothing says the same fixed line a plan with ops says, and records it ('not-done').
-// Structural, not a phrase list: the part is no action's (notDone.js coveredBy), and the model's prose is replaced only when
-// the turn's own STRUCTURE says nothing was attempted — v1: the model declared the request `unsupported`; v2: no step at all.
+// outcome, and no fixed "Not done: …" line (notDone.js), because v1 computed those lines only for a plan WITH ops and v2 only for
+// a turn that ran steps. Now a turn that ran nothing says the same fixed line a plan with ops says, and records it ('not-done').
+// v1 replaces the prose only when the MODEL declares the request `unsupported`; on an 'answer' the prose is kept and the line
+// follows it. v2 has no `unsupported`: a v2 answer-only turn behaves EXACTLY as v1's 'answer' (coordinator 12-09, strict parity;
+// the PARITY block below runs the same words through both planners and expects the same outcome).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
@@ -79,17 +80,18 @@ describe('planner v1', () => {
 })
 
 describe('planner v2', () => {
-  it('a turn with NO step: the fixed line IS the reply (the model prose is not shown), recorded as not-done; nothing changed', async () => {
-    v2([{ reply: PROSE }])
+  it('a turn with NO step (an answer in words): as v1\'s answer — the prose is kept, the fixed line follows it, recorded; nothing changed', async () => {
+    v2([{ reply: 'Orders go through your broker.' }])
     const m = p.mount(...TWO())
     const before = JSON.stringify(m.board.state)
     await m.say(TRADE)
     await settled()
     expect(srv.bodies).toHaveLength(1)
     const t = p.transcript()
-    expect(t).toContain(LINE)
-    expect(t).not.toContain('price alert')
+    expect(t).toContain('Orders go through your broker.')
+    expect(t.indexOf(LINE)).toBeGreaterThan(t.indexOf('Orders go through your broker.'))
     expect(v2Records().map(r => r.outcomeData.kind)).toEqual(['not-done'])
+    expect(v2Records()[0].outcome).toBe(LINE)
     expect(JSON.stringify(m.board.state)).toBe(before)
   }, 60000)
 
@@ -126,13 +128,60 @@ describe('planner v2', () => {
 })
 
 describe('notDoneOfTurn', () => {
-  it('lines from the member words minus what the turn\'s actions cover; replace only when no step was made', () => {
-    expect(notDoneOfTurn({ text: TRADE, steps: 0, actions: [] })).toEqual({ lines: [LINE], replace: true })
-    expect(notDoneOfTurn({ text: TRADE, steps: 1, actions: ['chart.setTimeframe'] })).toEqual({ lines: [LINE], replace: false })
+  it('lines from the member words minus what the turn\'s actions cover (never the prose; no replace on v2)', () => {
+    expect(notDoneOfTurn({ text: TRADE, actions: [] })).toEqual([LINE])
+    expect(notDoneOfTurn({ text: TRADE, actions: ['chart.setTimeframe'] })).toEqual([LINE])
     // a part an action covers is never said (the watchlist digest covers "email")
-    expect(notDoneOfTurn({ text: 'email me the digest', steps: 1, actions: ['settings.setWatchlistDigest'] })).toEqual({ lines: [], replace: false })
-    expect(notDoneOfTurn({ text: 'what does RSI measure', steps: 0, actions: [] })).toEqual({ lines: [], replace: false })
-    expect(notDoneOfTurn(null)).toEqual({ lines: [], replace: false })
-    expect(notDoneOfTurn({ text: '', steps: 0 })).toEqual({ lines: [], replace: false })
+    expect(notDoneOfTurn({ text: 'email me the digest', actions: ['settings.setWatchlistDigest'] })).toEqual([])
+    expect(notDoneOfTurn({ text: 'what does RSI measure', actions: [] })).toEqual([])
+    expect(notDoneOfTurn(null)).toEqual([])
+    expect(notDoneOfTurn({ text: '' })).toEqual([])
   })
+})
+
+// ── PARITY (coordinator 12-09): the same words, an answer in words that ran nothing, on BOTH planners → the same outcome ──
+const EXPORT = 'Not done: I can’t export to Excel or other files from UCT Agent.'
+const ANSWER = 'Here is how that works.'
+const PARITY = [
+  // (1) control: a plain question — no line, the prose kept, nothing recorded
+  ['what does RSI measure?', null],
+  // (2) a trade request answered in words — the fixed line after the prose, recorded
+  ['buy 100 shares of AAPL', LINE],
+  // (3) how-to questions that mention a part without asking for it — no line today (notDone.js reads them as no request)
+  ['how do I export my watchlist?', null],
+  ['can you explain how email alerts work?', null],
+  // ⚠ KNOWN WORD-RULE DEFECT (today's behaviour, pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): the
+  // trading rule needs "N shares/contracts" or a symbol right after the verb, so a bare "buy 100 AAPL" gets NO line
+  ['buy 100 AAPL', null],
+  // ⚠ KNOWN WORD-RULE DEFECT (today's behaviour, pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): a how-to
+  // QUESTION that names a part is read as the request itself, so the answer gets a "Not done" line appended
+  ['how do I export my watchlist to Excel?', EXPORT],
+  ['how do I place a trade?', LINE],
+]
+
+describe('parity: planner v1 (model answer)', () => {
+  it.each(PARITY)('%s', async (words, line) => {
+    p.st.envelopes.push({ disposition: 'answer', reply: ANSWER, question: null, ops: [], unsupported_category: null })
+    const m = p.mount(...TWO())
+    const out = await m.say(words)
+    expect(out).toContain(ANSWER)
+    if (line) expect(out.indexOf(line)).toBeGreaterThan(out.indexOf(ANSWER))
+    else expect(out).not.toContain('Not done:')
+    expect(records().map(r => r.outcomeData.kind)).toEqual(line ? ['not-done'] : [])
+  }, 60000)
+})
+
+describe('parity: planner v2 (an answer-only turn)', () => {
+  it.each(PARITY)('%s', async (words, line) => {
+    v2([{ reply: ANSWER }])
+    const m = p.mount(...TWO())
+    await m.say(words)
+    await settled()
+    expect(srv.bodies).toHaveLength(1)
+    const t = p.transcript()
+    expect(t).toContain(ANSWER)
+    if (line) expect(t.indexOf(line)).toBeGreaterThan(t.indexOf(ANSWER))
+    else expect(t).not.toContain('Not done:')
+    expect(v2Records().map(r => r.outcomeData.kind)).toEqual(line ? ['not-done'] : [])
+  }, 60000)
 })
