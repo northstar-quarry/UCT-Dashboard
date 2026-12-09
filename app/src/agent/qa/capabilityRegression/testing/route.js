@@ -6,13 +6,14 @@ import { studyArmed } from '../../../capabilities/study'
 import { routeManifest, routingNames } from '../../../routing'
 import { correctTypos, lexiconFor } from '../../../nl/lexicon'
 import { routeManifestV2 } from '../../../nlm1/routingV2'
+import { routingBudget } from '../../../routing59'
 
 // NLM-1 D1: `v2: true` routes with routing v2 (the dark UCT_AGENT_ROUTING_V2 path); `after` = the pending question's groups
 // `armed`: the armed-admin study gate (default: studyArmed(), as useAgent reads it); `outside: false` = the budgeted
 // selection alone (what the outside-budget rail compares)
 export function routedNames(text, { host = null, recentActions = [], pendingActions = [], v2 = false, after = null, surface = host?.surface || 'charts', armed = studyArmed(), outside = true } = {}) {
   const { pool: full, extras } = plannerV1Manifest(manifestFor({ surface, createIndicator: true, manageIndicators: true }), { armed })   // as useAgent's v1 request
-  const opts = { enabled: true, pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
+  const opts = { enabled: true, pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: routingBudget({ extras: extras.length }),
     names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text) }
   if (after) opts.after = after
   const selected = (v2 ? routeManifestV2 : routeManifest)(full, text, opts)

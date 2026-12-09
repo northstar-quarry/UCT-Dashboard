@@ -142,6 +142,8 @@ export const TOPICS = [
     id: 'charts', title: 'Chart symbol, timeframe, type, scale and session',
     words: [/\b(timeframe|symbol|ticker|chart type|log scale|percent scale|extended hours|pre-?market|post-?market|weekly|daily|monthly|intraday|tabs?|compare|overlay|go to|scroll)\b/],
     caps: ['chart.setSymbol', 'chart.setTimeframe', 'chart.addCustomTimeframe', 'chartSetup.removeTimeframe', 'chartSetup.favoriteTimeframe', 'chart.setType', 'chart.setScale', 'chart.setSession', 'chart.goToDate', 'chart.replay', 'chartReplay.playback', 'chartSetup.setRange', 'chartSetup.resetView', 'chartSetup.stepBars', 'chartSetup.zoom', 'chartSetup.autoScale', 'chartSetup.setIndicatorsHidden', 'chartSetup.setMovingAverages', 'chart.compare', 'chartSetup.compareDisplay', 'chartSetup.compareGroup', 'chart.addTab', 'chart.selectTab', 'chart.closeTab', 'chart.renameTab', 'chart.linkTab', 'chartMenu.askAi', 'compare.openView'], productHas: true,
+    // registered only behind UCT_AGENT_ROUTING_59_ENABLED (routing59.js): offered by this topic only while registered
+    flagCaps: ['chart.setETF'],
     canDo: 'change a chart’s symbol, timeframe (including custom ones like 45 minutes or 2 days — and remove or star them), chart type, scale and regular vs extended hours; put symbols on several charts at once (“NVDA on the left, AMD on the right”, “NVDA and AMD side by side”); scroll it to a past date, replay it from a date, play its bar replay (start, play, pause, step, jump to a date or an end, 1× / 5× / 20×, exit), show a range (3M, 6M, YTD, 1Y, 5Y, Origin), step it back or forward by bars, zoom it in or out (like the + / - keys), put its price scale back on auto-scale, or reset the view (views only); hide or show every moving average or every indicator at once; overlay comparison symbols or a whole theme, sector or industry group, set their scale or Group only, and remove a compared group; and add, switch, rename, link and close chart tabs — with Undo; and open Ask the UCT Agent about a chart’s stock (its right-click “Ask the UCT Agent about …”); and open the Compare panel on its Rotation tab (the RRG-style rotation map, for a stock’s theme, sector or industry or a named group) or its Overlay tab, or switch between them (a view, nothing saved)',
     known: () => ['squeezing or stretching the price axis by hand'],
     planned: null,
@@ -246,7 +248,7 @@ export function plannedDone(t, reg = registeredSet()) {
 /** A topic's status from the LIVE registry (a cap that isn't registered doesn't count). */
 export function topicStatus(t, reg = registeredSet()) {
   const done = plannedDone(t, reg)
-  const live = [...(t.caps || []), ...(done ? t.planned.doneBy : [])].filter(c => reg.has(c))
+  const live = [...(t.caps || []), ...(t.flagCaps || []), ...(done ? t.planned.doneBy : [])].filter(c => reg.has(c))
   const more = (t.known ? t.known() : []).length > 0 || (!!t.planned && !done)
   if (live.length) return more ? 'partial' : 'available'
   if (t.productHas) return 'known'

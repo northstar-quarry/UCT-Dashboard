@@ -242,6 +242,17 @@ def carryover_enabled() -> bool:
     return str(os.environ.get(CARRYOVER_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
 
 
+#: ROUTING BUDGET 59 (owner 12-07, S4; app/src/agent/routing59.js): OFF unless set to 1/true/on/yes. On, the browser routes
+#: each request under a budget of 59 actions (manifest.contract.json routingThreshold otherwise) and registers the chart
+#: actions that need it (chart.setETF). Off, the config body is byte for byte the base's (the key is absent), so the catalog
+#: and every request are too. Turning it on needs the real-AI validation result (57 arm vs 59 arm) and both AUDITs.
+ROUTING_59_ENV = "UCT_AGENT_ROUTING_59_ENABLED"
+
+
+def routing_59_enabled() -> bool:
+    return str(os.environ.get(ROUTING_59_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
 @router.get("/api/agent/config")
 def agent_config(user: dict = Depends(require_admin_dark)):
     """What the browser needs to know about this server's Agent: whether turns stream, and whether it serves
@@ -270,7 +281,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"carryover": True} if carryover_enabled() else {}),
             # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
             # browser sends no `choose` and the manifest is master's
-            **({"choose_lines": True} if turn.choose_lines_enabled() else {})}
+            **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
+            # routing budget 59 (UCT_AGENT_ROUTING_59_ENABLED, default OFF): ABSENT while off, so the browser's budget, catalog and
+            # requests are the base's
+            **({"routing_59": True} if routing_59_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

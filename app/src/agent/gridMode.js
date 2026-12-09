@@ -74,7 +74,7 @@ export function screenGridOps(ops, host) {
     if (!cap) continue
     if (BOARD_KINDS.has(cap.target) || (cap.target === 'layouts' && !cap.query)) return { refuse: GRID_BOARD_REFUSAL }
     if (behindMaximized(o, cap, host, grid?.maximized?.())) return { refuse: GRID_HIDDEN_REFUSAL }
-    if (o.action === 'chart.setSymbol' && grid?.groupsMode()) return { refuse: GRID_GROUPS_REFUSAL }
+    if ((o.action === 'chart.setSymbol' || o.action === 'chart.setETF') && grid?.groupsMode()) return { refuse: GRID_GROUPS_REFUSAL }
     if (o.action === 'chart.setSetting' && String(o.args?.setting).startsWith('watermark.')) return { refuse: GRID_WATERMARK_REFUSAL }
     // pl-auto u-workspace-09 (BROWSER-MOCK-MODEL): "log scale in the empty cell" was receipted as changed while the cell, with no
     // ticker, draws no chart at all. Only what an empty cell shows can change on it (its ticker, its timeframe); the rest is refused

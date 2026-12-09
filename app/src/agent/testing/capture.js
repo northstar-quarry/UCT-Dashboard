@@ -10,6 +10,7 @@
 
 import { buildContext, manifestFor, getCapability, getTargetKind, MANIFEST_VERSION, MANIFEST_CONTRACT } from '../capabilities'
 import { GROUPS, routeManifest, routingNames } from '../routing'
+import { routingBudget } from '../routing59'
 import { NL1_MAX_NEED, nl1GroupOf } from '../nl1/selection'
 import { correctTypos, lexiconFor } from '../nl/lexicon'
 import { createMemory } from '../memory'
@@ -35,7 +36,7 @@ function legacyRequest({ host, text, memory }) {
   const full = manifestFor({ ...CAP_CTX, manageIndicators: managesIndicators(host) })
   const routed = routeManifest(full, text, {
     enabled: true, pendingActions: [], recentActions: (memory.lastChange()?.ops || []).map(o => o.action),
-    limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
+    limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: routingBudget(),
     names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text),
   })
   const { context, refMap } = buildContext(host, { ...CAP_CTX, message: text })

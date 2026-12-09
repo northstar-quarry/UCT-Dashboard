@@ -9,10 +9,25 @@
 // The excluded-chart gate (spatialCheck.withoutExcludedCharts) reads this, so a chart the words exclude is never changed through
 // a chart it shares drawings or a link group with. never throws; an unreadable landing is `unknown` and the gate drops it.
 import { chartRefOf } from './deixis'
+import { getCapability } from './capabilities'
 
 /** Actions whose change FOLLOWS the target chart's color link group onto every chart in it. (A rail —
- *  agentExcludedSharedLanding.test.js — fails when a chart capability says linked widgets follow and is not listed here.) */
-export const LINK_FOLLOWING = new Set(['chart.setSymbol', 'watchlist.step'])
+ *  agentExcludedSharedLanding.test.js — fails when a chart capability says linked widgets follow and is not listed here.)
+ *  A link-following action registered only behind a flag (chart.setETF, UCT_AGENT_ROUTING_59_ENABLED) is a member only while
+ *  it is REGISTERED (read live from the registry), so with the flag off this set is the base's. No import of the capability
+ *  modules here: the registry lookup is capabilities.getCapability (a leaf module), so no import cycle is added. */
+const FLAG_LINK_FOLLOWING = Object.freeze(['chart.setETF'])
+class LinkFollowingSet extends Set {
+  #live() { return [...super.values(), ...FLAG_LINK_FOLLOWING.filter(n => !super.has(n) && !!getCapability(n))] }
+  has(n) { return super.has(n) || (FLAG_LINK_FOLLOWING.includes(n) && !!getCapability(n)) }
+  get size() { return this.#live().length }
+  values() { return this.#live()[Symbol.iterator]() }
+  keys() { return this.values() }
+  entries() { return this.#live().map(n => [n, n])[Symbol.iterator]() }
+  forEach(fn, self) { for (const n of this.#live()) fn.call(self, n, n, this) }
+  [Symbol.iterator]() { return this.values() }
+}
+export const LINK_FOLLOWING = new LinkFollowingSet(['chart.setSymbol', 'watchlist.step'])
 
 /** A chart's link group key, or null when it is unlinked ('N' / 'N:<id>', as host.buildChartSource and the fixture board use). */
 export const linkGroupOf = (c) => (typeof c?.group === 'string' && c.group && !c.group.startsWith('N') ? c.group : null)

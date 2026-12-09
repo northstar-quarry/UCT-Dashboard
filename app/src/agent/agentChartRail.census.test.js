@@ -4,8 +4,10 @@
 // its own args schema. Every capability whose plan can re-symbol an existing chart, remove one (fewer panels) or switch the
 // charts away is listed with what it can do — and the rail must refuse each of them for a KEPT chart and for an ADDITIVE
 // request. A capability that gains such an effect without the rail seeing it fails here.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { registerBuiltins } from './builtins'
+import { registerChartRouting59Capabilities } from './capabilities/chart'
+import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { makeBoard } from './__fixtures__/board'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { allCapabilityNames, getCapability, getTargetKind } from './capabilities'
@@ -13,6 +15,17 @@ import { planOps, collectTargets } from './executor'
 import { chartEffects, chartRailRefusal, RAIL_KINDS } from './chartRail'
 
 registerBuiltins()
+// routing budget 59 (UCT_AGENT_ROUTING_59_ENABLED, default OFF): the census covers the flag-ON registry too, so a chart action
+// registered only behind that flag (chart.setETF) is planned and railed like every other
+{
+  _resetAgentConfig()
+  const saved = globalThis.fetch
+  globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ routing_59: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  await loadAgentConfig()
+  registerChartRouting59Capabilities()
+  globalThis.fetch = saved
+  _resetAgentConfig()
+}
 
 const settings = () => ({ settings: mergeChartSettings(null) })
 const BOARD = () => [[
@@ -84,7 +97,11 @@ function* combos(schema, cap = 4000) {
     if (i < 0) return
   }
 }
-const ENV = { mcGroups: [{ id: 'semis', name: 'Semis' }, { id: 'soft', name: 'Software' }] }
+// chart.setETF (#4153): its fund family is read by its async prepare (GET /api/single-stock-etfs), which planOps does not
+// run — the census hands the planner one invented family for the fixture's SPY chart (c1), so the real planner plans the
+// symbol switch and the rail's symbol effect is SEEN (never hidden by a refusal). Made-up fund tickers.
+const CENSUS_FUND_FAMILY = { underlying: 'SPY', long: [{ ticker: 'SPYU', factor: 2 }, { ticker: 'SPY3', factor: 3 }], short: [{ ticker: 'SPYD', factor: 2 }], bestLong: 'SPYU', bestShort: 'SPYD' }
+const ENV = { mcGroups: [{ id: 'semis', name: 'Semis' }, { id: 'soft', name: 'Software' }], fundFamilies: { get: () => CENSUS_FUND_FAMILY } }
 
 function census() {
   const rows = []
@@ -186,6 +203,7 @@ describe('CHART RAIL census — by tool, from the registry', () => {
   })
   it('the set is exactly what the rail is tested against (a new tool with a chart effect fails here until it is covered)', () => {
     expect(Object.fromEntries(hits.map(r => [r.name, r.effects]))).toEqual({
+      'chart.setETF': ['symbol'],
       'chart.setSymbol': ['symbol'],
       'chartGrid.set': ['remove', 'symbol'],
       'layout.open': ['switch'],

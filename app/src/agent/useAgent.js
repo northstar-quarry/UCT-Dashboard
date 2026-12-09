@@ -90,6 +90,7 @@ import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
 import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { routingBudget } from './routing59'   // the per-request budget: the contract's, 59 while UCT_AGENT_ROUTING_59_ENABLED is on
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -726,7 +727,7 @@ const selfSaved = (items) => {
 const BOARD_ONLY = new Set(['board', 'workspace'])
 // A ticker or timeframe change lives in the layout and the link-group tickers, which persist writes itself: the reload a chart
 // does for it (and any chart_settings write from that) is not this change's save. Its conflicts are still checked.
-const LAYOUT_ONLY = new Set(['chart.setTimeframe', 'chart.setSymbol'])
+const LAYOUT_ONLY = new Set(['chart.setTimeframe', 'chart.setSymbol', 'chart.setETF'])
 async function persistBoard(host, ops) {
   if (!host?.persist || boardEpoch(host, ops) == null) return { ok: true }
   try {
@@ -3600,7 +3601,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
-      const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
+      const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: routingBudget({ extras: outside.length }),
         names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text) }
       // ⭐ W2 AUDIT (live 2026-11-04: "Bottom-left chart (TSLA)" — a click on the model's own "which TSLA chart?" — was routed by
       // its own words, without indicatorAlerts, so the model had to ask need_groups and lost the thread): an ANSWER to the
