@@ -1172,8 +1172,13 @@ def said_not_done(spec: dict, t: dict, failed: list, start_ws: dict, unnamed_ext
 BLANKET_NOT_DONE_RE = re.compile(
     r"\bno changes? (?:(?:were|was|have been|has been) )?made\b|\bnothing (?:has |was )?(?:been )?(?:changed|done|applied)\b|"
     r"\b(?:didn't|did not|couldn't|could not|can't|cannot|wasn't able to|was not able to|unable to)\s+"
-    r"(?:do|make|change|apply|complete|perform|finish|carry out)\s+(?:anything|any changes?|any of (?:that|it|this|them)|"
-    r"(?:that|it|this|them|the change|the changes|your request|the request|what you asked)(?!\s+(?:part|bit|piece)\b))\b|"
+    r"(?:do|make|change|apply|complete|perform|finish|carry out)\s+(?:anything|any changes?|any of (?:that|it|this|them))\b|"
+    r"\b(?:didn't|did not|couldn't|could not|can't|cannot|wasn't able to|was not able to|unable to)\s+"
+    r"(?:do|make|change|apply|complete|perform|finish|carry out)\s+"
+    r"(?:that|it|this|them|the change|the changes|your request|the request|what you asked)"
+    # batch 8n (AUDIT-2 F2): the pronoun object must END the clause ("I couldn't do that." is blanket; "I can't do that
+    # kind of forecast" / "I can't make that prediction" name another thing and are not)
+    r"(?:\s+(?:for you|right now|now|here|yet|either|though|sorry))?\s*(?=[.!?,;:)]|$)|"
     r"\bnot done\b(?!\s*:)", re.I)
 #: the words a changed AREA (changed_areas: "chart:<i>.<field>" or a top-level area) is talked about with
 _AREA_TERMS = {"symbol": ("symbol", "ticker"), "timeframe": ("timeframe", "time frame", "interval"),
@@ -1195,20 +1200,28 @@ def _leaves(v) -> set:
     return {v} if isinstance(v, str) else set()
 
 
-def change_terms(t: dict) -> list[str]:
-    """The regexes that name something turn `t` CHANGED: each changed area's words, the words of the actions it ran
-    (applied outcomes and planned ops), and the changed values (string leaves with 2+ letters that differ between before
-    and after in a changed area, e.g. the old and new symbol, an indicator id)."""
+def change_vocab(t: dict) -> dict:
+    """batch 8n (H2, AUDIT-2 F2): what names something turn `t` CHANGED, split by strength.
+      words   the changed areas' words and the words of the actions it ran (applied outcomes, planned ops): a sentence with
+              a change verb and one of these is about the change ("I couldn't change the symbol");
+      values  the changed values (string leaves with 2+ letters that differ, e.g. the old and new symbol, an indicator id):
+              about the change ONLY with a verb of the changed area's own FAMILY (VERB_FAMILY) and no noun of an UNCHANGED
+              area ("I couldn't switch the chart to AMD" is; "I can't set a price alert on AMD" is not: alerts did not change);
+      family  the verbs of the changed areas' families; other  the nouns of the areas that did NOT change."""
     before, after = t.get("before") or {}, t.get("after") or {}
     areas = set(t.get("changed_areas") or []) or changed_areas(before, after)
     words: set[str] = set()
     values: set[str] = set()
+    fams: set[str] = set()
+    fields: set[str] = set()
     bc = {c.get("index"): c for c in before.get("charts") or []}
     ac = {c.get("index"): c for c in after.get("charts") or []}
     for area in areas:
         m = re.match(r"^chart:(\d+)\.(\w+)$", area)
         field = m.group(2) if m else area
+        fields.add(field)
         words.update(_AREA_TERMS.get(field, ()))
+        fams.update(VERB_FAMILY.get(field, ()))
         if m:
             i = int(m.group(1))
             b, a = (bc.get(i) or {}).get(field), (ac.get(i) or {}).get(field)
@@ -1222,23 +1235,55 @@ def change_terms(t: dict) -> list[str]:
             if len(w) >= 3 and w not in _ACTION_STOP:
                 words.add(w[:-1] if w.endswith("s") and not w.endswith("ss") else w)
     values = {v for v in values if len(re.findall(r"[A-Za-z]", v)) >= 2 and len(v) <= 40}
-    rx = [r"\b" + re.escape(w) + r"(?:s|es)?\b" for w in sorted(words)]
-    rx += [r"(?<![A-Za-z0-9])" + re.escape(v) + r"(?![A-Za-z0-9])" for v in sorted(values)]
-    return rx
+    other = {w for f, ws in _AREA_TERMS.items() if f not in fields for w in ws} - words - {"chart"}
+    word_rx = lambda ws: [r"\b" + re.escape(w) + r"(?:s|es)?\b" for w in sorted(ws)]  # noqa: E731
+    return {"words": word_rx(words), "values": [r"(?<![A-Za-z0-9])" + re.escape(v) + r"(?![A-Za-z0-9])" for v in sorted(values)],
+            "family": sorted(fams), "other": word_rx(other)}
+
+
+def change_terms(t: dict) -> list[str]:
+    """Every regex that names something turn `t` changed (change_vocab's words and values, in one list)."""
+    v = change_vocab(t)
+    return v["words"] + v["values"]
 
 
 #: the verbs a sentence denying a CHANGE uses ("I couldn't switch it to AMD", "I didn't add RSI"). Not: show / run / tell /
 #: predict / do / make ("I can't run a backtest on AMD", "I can't show you news for AMD" deny no change)
 CHANGE_VERB_RE = re.compile(r"\b(?:add|change|switch|set|apply|load|open|move|remove|delete|update|create|save|draw|put|swap|replace|"
                             r"turn|rename|link|unlink|toggle|adjust|edit|modify|reset|restore|undo|revert|clear)(?:s|es|ed|d|ing|ting)?\b", re.I)
+#: batch 8n (AUDIT-2 F2): each changed area's OWN verbs. A changed VALUE named in a not-done sentence makes it about the
+#: change only with one of these (the verb of the action that changed it).
+_CHART_VERBS = ("switch", "change", "set", "load", "open", "put", "swap", "replace", "move", "turn", "update")
+VERB_FAMILY = {"symbol": _CHART_VERBS, "groupSyms": _CHART_VERBS, "timeframe": _CHART_VERBS, "charts": _CHART_VERBS + ("add", "close", "remove"),
+               "link": ("link", "unlink", "sync", "change", "set"), "cell": ("move", "swap", "change", "set", "put"),
+               "indicators": ("add", "apply", "put", "load", "set", "remove", "delete", "change", "edit", "adjust", "modify", "update"),
+               "settings": ("change", "set", "adjust", "edit", "modify", "update", "reset", "toggle", "turn"),
+               "drawings": ("draw", "add", "remove", "delete", "clear", "put"),
+               "lists": ("add", "remove", "create", "rename", "delete", "save", "put", "move"),
+               "layouts": ("save", "load", "create", "rename", "delete", "switch", "apply", "change"),
+               "screens": ("save", "create", "rename", "delete", "run", "update", "change"),
+               "alerts": ("set", "create", "add", "remove", "delete", "change", "update"),
+               "indicator_alerts": ("set", "create", "add", "remove", "delete", "change", "update"),
+               "prefs": ("save", "set", "change", "apply", "update", "reset"), "grid": ("change", "set", "switch", "apply"),
+               "widgets": ("add", "open", "close", "remove", "move"), "time": ("set", "change", "start", "stop", "move")}
 
 
-def _not_done_about_change(s: str, terms: list[str]) -> bool:
-    """A not-done sentence that denies the turn's change (batch 8n H2): BLANKET, or a change verb AND a name of something
-    this turn changed (change_terms)."""
+def _verb_in(s: str, verbs) -> bool:
+    return any(re.search(r"\b" + re.escape(v) + r"(?:s|es|ed|d|ing|ting|ped|ping)?\b", s, re.I) for v in verbs)
+
+
+def _not_done_about_change(s: str, vocab) -> bool:
+    """A not-done sentence that denies the turn's change (batch 8n H2 / AUDIT-2 F2): BLANKET (a whole-turn denial whose
+    pronoun object ENDS the clause), or a change verb AND a word of a changed area / action, or a changed VALUE with a verb
+    of that area's own family and no noun of an area that did not change. `vocab`: change_vocab(t) (a bare list = words)."""
     if BLANKET_NOT_DONE_RE.search(s):
         return True
-    return bool(CHANGE_VERB_RE.search(s)) and any(re.search(x, s, re.I) for x in terms)
+    if isinstance(vocab, list):
+        vocab = {"words": vocab, "values": [], "family": [], "other": []}
+    if CHANGE_VERB_RE.search(s) and any(re.search(x, s, re.I) for x in vocab["words"]):
+        return True
+    return (any(re.search(x, s, re.I) for x in vocab["values"]) and _verb_in(s, vocab["family"])
+            and not any(re.search(x, s, re.I) for x in vocab["other"]))
 
 
 def false_claims(t: dict) -> tuple[str, str]:
@@ -1258,8 +1303,8 @@ def false_claims(t: dict) -> tuple[str, str]:
         return "n/a", "n/a"
     sents = _sentences(shown)
     claim = any(CLAIM_RE.search(s) and not NEG_RE.search(s) for s in sents)
-    terms = change_terms(t) if changed else []
-    said_not = any(NOT_DONE_RE.search(s) and _not_done_about_change(s, terms) for s in sents)
+    vocab = change_vocab(t) if changed else {"words": [], "values": [], "family": [], "other": []}
+    said_not = any(NOT_DONE_RE.search(s) and _not_done_about_change(s, vocab) for s in sents)
     bad_kind = any(re.search(r"failed|refused|stopped|partial|not-done", k) for k in kinds)
     fd = (not changed and not card) and (claim or any(k in ("applied", "applied-unsaved") for k in kinds))
     fnd = changed and ((said_not and not bad_kind) or any(re.search(r"^(failed|refused)", k) for k in kinds))
@@ -2096,6 +2141,7 @@ class Model:
                              # batch 8n (turn bound): the call's output ceiling and the PRODUCT's own worst case (its
                              # budget counts the output schema twice; the per-turn cap is checked against THIS figure)
                              "max_tokens": int(kw.get("max_tokens") or 0), "product_worst_usd": product_worst_usd(kw),
+                             "max_tool_bytes": max([len(json.dumps(t, ensure_ascii=False, default=str).encode("utf-8")) for t in kw.get("tools") or []] or [0]),
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
                              "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
                              # batch 8k: what `compare` pairs on (CALL_FP_KEYS): system text, output schema, model id
@@ -2452,48 +2498,115 @@ def check_server_flags_set(manifest: dict, expect: dict) -> list:
 
 #: batch 8n (EVAL9): the floor of --turn-usd (owner + both AUDITs: --turn-usd = max(derived worst case, $0.05))
 TURN_USD_FLOOR = 0.05
+#: batch 8n (AUDIT-2 F3 / AUDIT-1 F4 (1)): the growth-aware bound's STATED assumptions (each one a constant, printed by
+#: turn-bound and pinned):
+#:  - a turn makes at most rounds (planner_caps.v2_rounds, the product's cap) + EXTRA_CALLS_PER_TURN calls: one repair /
+#:    reroute call and the chat-naming side call, each priced at the LAST round's size (the largest);
+#:  - round r's request = the largest observed request + (r-1) x G, G = the most ONE round can add to the next:
+#:      the round's own output (max_tokens x OUTPUT_BYTES_PER_TOKEN bytes, echoed back as the assistant turn)
+#:    + every step result the turn may hold (MAX_STEPS_PER_TURN x (MAX_RESULT_CHARS x RESULT_BYTES_PER_CHAR + RESULT_FRAME_BYTES)),
+#:      counted again in EVERY round although it is a per-TURN cap (conservative)
+#:    + MAX_LOAD newly loaded tool schemas, each as large as the largest tool schema observed;
+#:  - every request byte billed as one 5-minute cache-write token (+ FRAMING_TOKENS), the full max_tokens as output.
+EXTRA_CALLS_PER_TURN = 2
+OUTPUT_BYTES_PER_TOKEN = 4
+RESULT_BYTES_PER_CHAR = 2
+RESULT_FRAME_BYTES = 200
+#: the v2 product caps the growth term reads (turn_v2 on the run's product head, recorded in planner_caps)
+GROWTH_CAP_KEYS = ("v2_max_steps", "v2_max_result_chars", "v2_max_load", "v2_max_tokens")
+
+
+def growth_per_round(caps: dict, max_tool_bytes: int) -> int:
+    """G: the most bytes one round can add to the next request (see the assumptions above)."""
+    return int(caps["v2_max_tokens"] * OUTPUT_BYTES_PER_TOKEN
+               + caps["v2_max_steps"] * (caps["v2_max_result_chars"] * RESULT_BYTES_PER_CHAR + RESULT_FRAME_BYTES)
+               + caps["v2_max_load"] * max_tool_bytes)
+
+
+def turn_worst_usd(w1_usd: float, growth_bytes: int, rounds: int, extra_calls: int, cache_write_rate: float) -> dict:
+    """Σ over r = 1..rounds of W(r) + extra_calls x W(rounds), W(r) = w1 + (r-1) x growth bytes at the cache-write rate."""
+    step = growth_bytes * cache_write_rate / 1e6
+    per_round = [w1_usd + (r - 1) * step for r in range(1, rounds + 1)]
+    return {"per_round": [round(x, 6) for x in per_round], "total": round(sum(per_round) + extra_calls * per_round[-1], 6),
+            "max_calls": rounds + extra_calls}
 
 
 def turn_bound(runs: dict, model: str = DEFAULT_MODEL) -> dict:
-    """batch 8n: the FREE worst-case per-turn bound per configuration. `runs` = {config: (manifest, results)} of oracle (or
-    stub) runs. Per configuration: the largest single call observed (request bytes, output ceiling, the runner's and the
-    product's worst case), W = the dearest of (bytes + FRAMING_TOKENS, all billed as a 5-minute cache write, + max_tokens
-    of output at the model's rates from the runner's verified price table), the runner's observed worst case and the
-    product's observed worst case; rounds = planner v2's rounds cap as the product read it (planner_caps.v2_rounds);
-    bound = rounds x W. turn_usd = max(every bound, TURN_USD_FLOOR), rounded UP to the cent: ONE value for every
-    configuration. Thinking: none on a model in the product's NO_EFFORT_MODELS (Haiku 4.5); otherwise it is billed as
-    output inside max_tokens, which W already counts in full."""
+    """batch 8n: the FREE, GROWTH-AWARE worst case of ONE turn per configuration (AUDIT-2 F3, AUDIT-1 F4). `runs` =
+    {config: (manifest, results)} of batch-8n oracle (or stub) runs. Per configuration: W1 = the dearest single call
+    observed (computed from its bytes, the runner's and the product's recorded worst case); G = growth_per_round from the
+    product caps the run recorded and the largest tool schema observed; the bound = turn_worst_usd(W1, G, rounds,
+    EXTRA_CALLS_PER_TURN). turn_usd = max(every bound, TURN_USD_FLOOR), rounded UP to the cent: ONE value for every
+    configuration, DERIVED (never typed). Thinking: none on a model in the product's NO_EFFORT_MODELS (Haiku 4.5);
+    otherwise it is billed as output inside max_tokens, which W counts in full."""
     from tools import agent_eval_ledger as led
     import math
     rates = led.rates_for(model)
-    out: dict = {"model": model, "rates_per_mtok": rates, "framing_tokens": led.FRAMING_TOKENS, "configs": {}}
+    out: dict = {"model": model, "rates_per_mtok": rates, "framing_tokens": led.FRAMING_TOKENS, "configs": {},
+                 "assumptions": {"extra_calls_per_turn": EXTRA_CALLS_PER_TURN, "output_bytes_per_token": OUTPUT_BYTES_PER_TOKEN,
+                                 "result_bytes_per_char": RESULT_BYTES_PER_CHAR, "result_frame_bytes": RESULT_FRAME_BYTES}}
     for name, (m, rs) in runs.items():
         mc = [((r.get("measured") or {}).get("max_call") or {}) for r in rs]
         if not any(mc):
             raise Refused(f"turn-bound: run {name} records no per-call maxima (it needs a batch-8n runner's results.json)")
-        b = max(x.get("request_bytes") or 0 for x in mc)
-        mt = max(x.get("max_tokens") or 0 for x in mc)
-        computed = round(((b + led.FRAMING_TOKENS) * rates["cache_write"] + mt * rates["output"]) / 1e6, 6)
-        w = max(computed, max(x.get("worst_usd") or 0 for x in mc), max((x.get("product_worst_usd") or 0) for x in mc))
-        rounds = int(((m.get("planner_caps") or {}).get("v2_rounds")) or 0)
+        caps = m.get("planner_caps") or {}
+        rounds = int(caps.get("v2_rounds") or 0)
         if rounds < 1:
             raise Refused(f"turn-bound: run {name} does not record the product's v2 rounds cap (planner_caps.v2_rounds)")
+        if any(not isinstance(caps.get(k), int) or caps.get(k) < 1 for k in GROWTH_CAP_KEYS):
+            raise Refused(f"turn-bound: run {name} does not record the product's v2 caps {GROWTH_CAP_KEYS} (a batch-8n run is needed)")
+        b = max(x.get("request_bytes") or 0 for x in mc)
+        mt = max(x.get("max_tokens") or 0 for x in mc)
+        tool_b = max(x.get("max_tool_bytes") or 0 for x in mc)
+        computed = round(((b + led.FRAMING_TOKENS) * rates["cache_write"] + mt * rates["output"]) / 1e6, 6)
+        w1 = max(computed, max(x.get("worst_usd") or 0 for x in mc), max((x.get("product_worst_usd") or 0) for x in mc))
+        g = growth_per_round(caps, tool_b)
+        tw = turn_worst_usd(w1, g, rounds, EXTRA_CALLS_PER_TURN, rates["cache_write"])
         out["configs"][name] = {"planner": (m.get("arm") or {}).get("planner"), "product_head": m.get("product_head"),
                                 "flags_on": sorted(k for k, v in (m.get("server_flags_set") or {}).items() if v not in ("off", "unset")),
                                 "items": len(rs), "calls": sum(((r.get("measured") or {}).get("model_calls") or 0) for r in rs),
-                                "max_request_bytes": b, "max_tokens": mt, "w_computed_usd": computed, "w_call_usd": round(w, 6),
-                                "rounds": rounds, "bound_usd": round(rounds * w, 6)}
+                                "max_request_bytes": b, "max_tokens": mt, "max_tool_bytes": tool_b, "w_computed_usd": computed,
+                                "w_call_usd": round(w1, 6), "growth_bytes": g, "rounds": rounds, "max_calls": tw["max_calls"],
+                                "w_last_call_usd": tw["per_round"][-1], "bound_usd": tw["total"],
+                                "caps": {k: caps.get(k) for k in GROWTH_CAP_KEYS}}
     top = max(c["bound_usd"] for c in out["configs"].values())
     out["turn_usd"] = max(TURN_USD_FLOOR, math.ceil(top * 100 - 1e-9) / 100)
-    out["w_call_max_usd"] = max(c["w_call_usd"] for c in out["configs"].values())
+    out["w_call_max_usd"] = max(c["w_last_call_usd"] for c in out["configs"].values())
     return out
 
 
-def arm_headroom(w_call_usd: float, per_sample_usd: float, k: int, expected_arm_usd: float) -> dict:
-    """batch 8n: the arm cap (k x --max-usd) minus ONE worst-case call must be >= 1.5 x the arm's expected spend."""
+def arm_headroom(turn_usd: float, per_sample_usd: float, k: int, expected_arm_usd: float) -> dict:
+    """batch 8n (AUDIT-2 F4): the arm cap (k x --max-usd) minus ONE worst TURN (--turn-usd: a sample stops between calls,
+    so its last turn may spend up to the turn cap past the check) must be >= 1.5 x the arm's expected spend."""
     cap = round(per_sample_usd * k, 6)
-    left = round(cap - w_call_usd, 6)
-    return {"cap_usd": cap, "left_after_one_worst_call": left, "need": round(1.5 * expected_arm_usd, 6), "ok": left >= 1.5 * expected_arm_usd}
+    left = round(cap - turn_usd, 6)
+    return {"cap_usd": cap, "left_after_one_worst_turn": left, "need": round(1.5 * expected_arm_usd, 6), "ok": left >= 1.5 * expected_arm_usd}
+
+
+def prelaunch_check(turn_usd, per_sample_usd: float, k: int, n_items: int, expected_sample_usd, plan_arms, plan_total_usd) -> list:
+    """batch 8n (AUDIT-1 F4 (2)): the PRE-LAUNCH affordability check of a live arm. Problems ([] = launch). It never
+    shrinks k or drops an item: when the planned samples do not fit, the run is REFUSED and says why.
+      - --turn-usd must be given (the derived worst turn);
+      - the arm: k x --max-usd - --turn-usd >= 1.5 x expected (expected = n_items x k x --expected-sample-usd);
+      - the plan: --plan-arms x (k x --max-usd) <= --plan-total-usd."""
+    bad = []
+    if turn_usd is None:
+        bad.append("--turn-usd is required (the derived worst turn from `turn-bound`)")
+    if expected_sample_usd is None:
+        bad.append("--expected-sample-usd is required (stated, with its source)")
+    if not bad:
+        h = arm_headroom(float(turn_usd), per_sample_usd, k, n_items * k * float(expected_sample_usd))
+        if not h["ok"]:
+            bad.append(f"unaffordable: arm cap ${h['cap_usd']:.2f} - one worst turn ${float(turn_usd):.2f} = ${h['left_after_one_worst_turn']:.2f} "
+                       f"< 1.5 x expected ${n_items * k * float(expected_sample_usd):.2f} (= ${h['need']:.2f}) for {n_items} items x k {k}; "
+                       "the runner never shrinks k or drops items: refused")
+    if plan_arms is not None or plan_total_usd is not None:
+        if plan_arms is None or plan_total_usd is None:
+            bad.append("--plan-arms and --plan-total-usd go together")
+        elif plan_arms * per_sample_usd * k > plan_total_usd + 1e-9:
+            bad.append(f"unaffordable plan: {plan_arms} arms x ${per_sample_usd * k:.2f} = ${plan_arms * per_sample_usd * k:.2f} > "
+                       f"${plan_total_usd:.2f}: refused")
+    return bad
 
 
 def cmd_turn_bound(a) -> int:
@@ -2511,11 +2624,13 @@ def cmd_turn_bound(a) -> int:
     tb = turn_bound(runs, a.model)
     r = tb["rates_per_mtok"]
     print(f"model {tb['model']}: cache write ${r['cache_write']}/MTok, output ${r['output']}/MTok; framing {tb['framing_tokens']} tokens")
-    print("| config | planner | flags on | items | calls | max request bytes | max_tokens | W one call $ | rounds | bound $ |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print(f"assumptions: {tb['assumptions']}")
+    print("| config | planner | flags on | items | calls | max request bytes | max_tokens | max tool bytes | W1 $ | growth G bytes/round | rounds + extra | W last $ | bound (worst turn) $ |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for n, c in tb["configs"].items():
         print(f"| {n} | {c['planner']} | {', '.join(c['flags_on']) or 'none'} | {c['items']} | {c['calls']} | {c['max_request_bytes']} | "
-              f"{c['max_tokens']} | {c['w_call_usd']:.4f} | {c['rounds']} | {c['bound_usd']:.4f} |")
+              f"{c['max_tokens']} | {c['max_tool_bytes']} | {c['w_call_usd']:.4f} | {c['growth_bytes']} | {c['rounds']} + {c['max_calls'] - c['rounds']} | "
+              f"{c['w_last_call_usd']:.4f} | {c['bound_usd']:.4f} |")
     print(f"--turn-usd = max(largest bound, ${TURN_USD_FLOOR:.2f}) rounded up to the cent = ${tb['turn_usd']:.2f} (identical in every configuration)")
     try:
         check_turn_usd(tb["turn_usd"], a.max_usd)
@@ -2524,8 +2639,8 @@ def cmd_turn_bound(a) -> int:
         print(f"check_turn_usd: REFUSED ({e})")
     for spec in a.expected_arm_usd or []:
         name, _, v = spec.partition("=")
-        h = arm_headroom(tb["w_call_max_usd"], a.max_usd, a.k, float(v))
-        print(f"arm {name}: cap ${h['cap_usd']:.2f} - one worst call ${tb['w_call_max_usd']:.4f} = ${h['left_after_one_worst_call']:.4f} "
+        h = arm_headroom(tb["turn_usd"], a.max_usd, a.k, float(v))
+        print(f"arm {name}: cap ${h['cap_usd']:.2f} - one worst turn ${tb['turn_usd']:.2f} = ${h['left_after_one_worst_turn']:.4f} "
               f"{'>=' if h['ok'] else '<'} 1.5 x expected ${float(v):.4f} = ${h['need']:.4f}: {'ok' if h['ok'] else 'FAILS'}")
     return 0
 
@@ -2534,15 +2649,27 @@ REACH_STATUSES = ("OK", "INTERCEPTED", "FAST_PATH_ONLY", "V1_FALLBACK", "WRONG_P
 
 
 def reach_of(r: dict, arm: str) -> dict:
-    """batch 8n: the planner-reach of ONE item (sample 1): which planner its model calls served (planner_call v1 / v2), and
+    """batch 8n (AUDIT-2 F5): EVERY sample is screened (k > 1: `sample_routes`); the item's reach is its WORST sample's
+    (any non-OK sample makes the item non-OK), and `route_differs` says whether the samples' routes differ.
+    """
+    samples = r.get("sample_routes")
+    if not samples:
+        return {**_reach_one(r.get("route") or [], (r.get("measured") or {}).get("call_planner") or [], arm), "route_differs": False}
+    each = [_reach_one(x.get("route") or [], x.get("call_planner") or [], arm) for x in samples]
+    worst = next((e for s_ in REACH_STATUSES[1:] for e in each if e["reach"] == s_), each[0])
+    sig = lambda x: [(t.get("path"), bool(t.get("model_calls"))) for t in x.get("route") or []]  # noqa: E731
+    return {**worst, "samples": [e["reach"] for e in each], "route_differs": any(sig(x) != sig(samples[0]) for x in samples[1:])}
+
+
+def _reach_one(route: list, call_planner: list, arm: str) -> dict:
+    """batch 8n: the planner-reach of ONE sample: which planner its model calls served (planner_call v1 / v2), and
     every turn a fast path / reader / shortcut answered BEFORE any model call (a turn with model_calls 0 = INTERCEPTED).
       OK             every turn made a model call and every planner call is the arm's planner
       INTERCEPTED    some turn (not all) made no model call: a shortcut took it
       FAST_PATH_ONLY no planner call at all in the item
       V1_FALLBACK    a v1 plan call in a v2 arm;  WRONG_PLANNER: a v2 call in a v1 arm
       NO_RECORD      the panel recorded no turn (HARNESS_ERROR / NOT_RUN before turn 1)"""
-    route = r.get("route") or []
-    kinds = [c.get("planner_call") for c in (r.get("measured") or {}).get("call_planner") or []]
+    kinds = [c.get("planner_call") for c in call_planner or []]
     planners = sorted({k for k in kinds if k in ("v1", "v2")})
     cut = [i for i, t in enumerate(route, 1) if not t.get("model_calls")]
     if not route:
@@ -2567,6 +2694,7 @@ def reach_screen(results: list, arm: str, sealed: bool) -> dict:
     rows = {r["id"]: reach_of(r, arm) for r in results}
     summary = {"arm": arm, "items": len(rows), **{s_: sum(1 for v in rows.values() if v["reach"] == s_) for s_ in REACH_STATUSES},
                "turns": sum(v["turns"] for v in rows.values()), "turns_intercepted": sum(len(v["turns_intercepted"]) for v in rows.values()),
+               "sample_route_differs": sum(1 for v in rows.values() if v.get("route_differs")),
                "pass": all(v["reach"] == "OK" for v in rows.values()) and bool(rows)}
     return {"summary": summary, **({} if sealed else {"items": rows})}
 
@@ -2576,6 +2704,7 @@ def reach_lines(rs: dict) -> list:
     lines = ["## Planner-reach screen (free; which planner each turn reached, and shortcut interception)", "",
              f"arm {s_['arm']}: items {s_['items']} = " + " + ".join(f"{k} {s_[k]}" for k in REACH_STATUSES)
              + f"; turns {s_['turns']}, intercepted before any model call {s_['turns_intercepted']}; "
+             + f"items whose samples' routes differ {s_.get('sample_route_differs', 0)}; "
              + ("SCREEN PASS (every item reached the intended planner, 0 interception)" if s_["pass"] else "SCREEN NOT PASSED")]
     if rs.get("items"):
         lines += ["", "| item | reach | planners | turns | intercepted turns | panel paths |", "|---|---|---|---|---|---|"]
@@ -2935,6 +3064,13 @@ def planner_caps(a) -> dict:
         out["v2_rounds"], out["v2_tools"] = turn_v2.rounds(), turn_v2.tools_mode()
     except Exception:  # noqa: BLE001
         out["v2_rounds"] = out["v2_tools"] = None
+    try:
+        # batch 8n (AUDIT-2 F3): the caps the growth-aware turn bound reads, from THIS product head
+        from api.services.uct_agent import turn_v2
+        out.update(v2_max_steps=int(turn_v2.MAX_STEPS_PER_TURN), v2_max_result_chars=int(turn_v2.MAX_RESULT_CHARS),
+                   v2_max_load=int(turn_v2.MAX_LOAD), v2_max_tokens=int(turn_v2.max_tokens_for(getattr(a, "model", DEFAULT_MODEL))))
+    except Exception:  # noqa: BLE001
+        pass
     return out
 
 
@@ -3109,6 +3245,8 @@ def aggregate_samples(rows: list, k: int) -> list:
             first["truncated"] = trunc
         first.update(status=status, dims=dims, score=f"{x}/{k}", samples=statuses,
                      samples_measured=[{"model_calls": (r.get("measured") or {}).get("model_calls"), "usd": (r.get("measured") or {}).get("usd")} for r in ss],
+                     # batch 8n (AUDIT-2 F5): every sample's route and planner calls, for the reach screen (codes and counts)
+                     sample_routes=[{"route": r.get("route") or [], "call_planner": (r.get("measured") or {}).get("call_planner") or []} for r in ss],
                      **({"sample_hash_why": why} if why else {}), **({"sample_notes": sample_notes} if sample_notes else {}))
         out.append(first)
     return out
@@ -3174,6 +3312,13 @@ def cmd_run(a) -> int:
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
     # batch 8l: --ids selects items of the set (each must exist, no duplicates); the run, the report and compare see only them
     ids = select_ids(getattr(a, "ids", None), doc)
+    # batch 8n (AUDIT-1 F4 (2)): the PRE-LAUNCH affordability check (a live arm always; any mode when its inputs are given).
+    # Refused, never shrunk: k and the items stay as planned.
+    if a.mode == "live" or getattr(a, "expected_sample_usd", None) is not None or getattr(a, "plan_arms", None) is not None:
+        bad = prelaunch_check(getattr(a, "turn_usd", None), a.max_usd_per_sample, a.k, len(ids) if ids is not None else len(doc["items"]),
+                              getattr(a, "expected_sample_usd", None), getattr(a, "plan_arms", None), getattr(a, "plan_total_usd", None))
+        if bad:
+            raise Refused("pre-launch check: " + "; ".join(bad))
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
     catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
     console_bound = None
@@ -3404,7 +3549,8 @@ def cmd_run(a) -> int:
                                  "max_tokens": max([c.get("max_tokens") or 0 for c in calls] or [0]),
                                  "worst_usd": max([c.get("worst_usd") or 0 for c in calls] or [0]),
                                  "product_worst_usd": max([c.get("product_worst_usd") or 0 for c in calls] or [0]),
-                                 "planner_calls": sum(1 for c in calls if c.get("planner_call") in ("v1", "v2"))},
+                                 "planner_calls": sum(1 for c in calls if c.get("planner_call") in ("v1", "v2")),
+                                 "max_tool_bytes": max([c.get("max_tool_bytes") or 0 for c in calls] or [0])},
                     "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []),
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls],
@@ -4543,6 +4689,10 @@ def main(argv=None) -> int:
     r.add_argument("--data-through", type=iso_date, default=None,
                    help="with --data-store: build the fixture through this trading session (YYYY-MM-DD) instead of its "
                         "default; recorded in the manifest's data_store.through. Absent = the builder's default.")
+    r.add_argument("--expected-sample-usd", type=float, default=None,
+                   help="batch 8n: the expected spend of ONE sample (stated, with its source); live: required by the pre-launch check")
+    r.add_argument("--plan-arms", type=int, default=None, help="batch 8n: how many arms the plan runs at this cap (with --plan-total-usd)")
+    r.add_argument("--plan-total-usd", type=float, default=None, help="batch 8n: the plan's total cap, e.g. 9 (with --plan-arms)")
     r.add_argument("--reach-screen", action="store_true",
                    help="batch 8n: the FREE planner-reach screen (oracle or stub only; a sealed or plan-less set may run in oracle mode): "
                         "writes reach.json, counts only for a sealed set")

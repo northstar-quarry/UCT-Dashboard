@@ -257,27 +257,66 @@ def test_h2_change_terms_name_areas_actions_and_values():
     assert not hit("a price alert") and not hit("forecast") and not hit("the chart")
 
 
-# ── 4. the turn bound ────────────────────────────────────────────────────────────────────────────────────────────
-def _run(planner, b, mt, rounds=6, worst=0.0, pworst=0.0, flags=None):
-    m = {"arm": {"planner": planner}, "product_head": "h", "planner_caps": {"v2_rounds": rounds},
+# ── 4. the turn bound: growth-aware worst TURN (AUDIT-2 F3), derived (AUDIT-1 F4 (1)), headroom on a turn (F4) ────
+CAPS = {"v2_rounds": 6, "v2_max_steps": 12, "v2_max_result_chars": 2000, "v2_max_load": 12, "v2_max_tokens": 1024}
+CW, OUT = 1.25, 5.0                                                     # Haiku 4.5 $/MTok (cache write, output)
+
+
+def _run(planner, b, mt, worst=0.0, pworst=0.0, flags=None, tool_b=1500, caps=None):
+    m = {"arm": {"planner": planner}, "product_head": "h", "planner_caps": dict(caps or CAPS),
          "server_flags_set": {k: "1" for k in flags or []}}
-    rs = [{"id": "i", "measured": {"model_calls": 2, "max_call": {"request_bytes": b, "max_tokens": mt, "worst_usd": worst, "product_worst_usd": pworst}}}]
+    rs = [{"id": "i", "measured": {"model_calls": 2, "max_call": {"request_bytes": b, "max_tokens": mt, "worst_usd": worst,
+                                                                    "product_worst_usd": pworst, "max_tool_bytes": tool_b}}}]
     return m, rs
 
 
-def test_turn_bound_is_rounds_times_the_worst_call_at_haiku_rates():
-    tb = ab.turn_bound({"A": _run("v1", 60_000, 2048), "C": _run("v2", 40_000, 1024)}, "claude-haiku-4-5")
-    wa = ((60_000 + 4000) * 1.25 + 2048 * 5.0) / 1e6
-    wc = ((40_000 + 4000) * 1.25 + 1024 * 5.0) / 1e6
-    assert tb["configs"]["A"]["w_call_usd"] == pytest.approx(wa, abs=1e-6) and tb["configs"]["A"]["bound_usd"] == pytest.approx(6 * wa, abs=1e-5)
-    assert tb["configs"]["C"]["bound_usd"] == pytest.approx(6 * wc, abs=1e-5)
-    assert tb["turn_usd"] == pytest.approx(__import__("math").ceil(6 * wa * 100) / 100)
+def _call(nbytes, mt):
+    return ((nbytes + 4000) * CW + mt * OUT) / 1e6
 
 
-def test_turn_bound_takes_the_dearest_worst_case_and_the_floor():
+def test_the_stated_assumptions_are_pinned():
+    assert (ab.EXTRA_CALLS_PER_TURN, ab.OUTPUT_BYTES_PER_TOKEN, ab.RESULT_BYTES_PER_CHAR, ab.RESULT_FRAME_BYTES) == (2, 4, 2, 200)
+    assert ab.growth_per_round(CAPS, 1500) == 1024 * 4 + 12 * (2000 * 2 + 200) + 12 * 1500
+
+
+def test_the_rounds_cap_the_bound_reads_is_the_products():
+    # breaks if the product's v2 rounds cap changes: the bound must then be re-derived (AUDIT-1 F4 (1))
+    from api.services.uct_agent import turn_v2
+    assert turn_v2.DEFAULT_ROUNDS == 6 and turn_v2.rounds() == 6 == CAPS["v2_rounds"]
+    six = ab.turn_bound({"C": _run("v2", 40_000, 1024)})["configs"]["C"]
+    seven = ab.turn_bound({"C": _run("v2", 40_000, 1024, caps={**CAPS, "v2_rounds": 7})})["configs"]["C"]
+    assert six["max_calls"] == 6 + ab.EXTRA_CALLS_PER_TURN and seven["bound_usd"] > six["bound_usd"]
+
+
+def test_a_synthetic_max_rounds_turn_costs_no_more_than_the_bound():
+    # a turn that uses EVERY cap: each round echoes max_tokens of output (4 bytes/token), returns MAX_STEPS results of
+    # MAX_RESULT_CHARS (2 bytes/char + frame) and loads MAX_LOAD tools as large as the largest one; plus the 2 extra calls
+    b0, mt, tool_b = 40_000, 1024, 1500
+    nbytes, total = b0, 0.0
+    for _r in range(CAPS["v2_rounds"]):
+        total += _call(nbytes, mt)
+        nbytes += mt * 4 + CAPS["v2_max_steps"] * (CAPS["v2_max_result_chars"] * 2 + 200) + CAPS["v2_max_load"] * tool_b
+    last = _call(nbytes - (mt * 4 + 12 * 4200 + 12 * tool_b), mt)
+    total += 2 * last
+    tb = ab.turn_bound({"C": _run("v2", b0, mt, tool_b=tool_b)})
+    assert tb["configs"]["C"]["bound_usd"] >= total - 1e-6
+    # the bound without its growth term undershoots the same turn (what a dropped growth term would give)
+    assert 8 * _call(b0, mt) < total
+
+
+def test_turn_usd_is_derived_rounded_up_and_floored():
+    tb = ab.turn_bound({"A": _run("v1", 60_000, 2048), "C": _run("v2", 40_000, 1024)})
+    top = max(c["bound_usd"] for c in tb["configs"].values())
+    assert tb["turn_usd"] == pytest.approx(__import__("math").ceil(top * 100) / 100)
+    w1 = _call(60_000, 2048)
+    assert tb["configs"]["A"]["w_call_usd"] == pytest.approx(w1, abs=1e-6)
+    tiny = ab.turn_bound({"A": _run("v1", 0, 0, tool_b=0, caps={**CAPS, "v2_max_tokens": 1, "v2_max_steps": 1, "v2_max_result_chars": 1, "v2_max_load": 1, "v2_rounds": 1})})
+    assert tiny["turn_usd"] == max(ab.TURN_USD_FLOOR, tiny["turn_usd"])
+
+
+def test_turn_bound_takes_the_dearest_observed_first_call():
     tb = ab.turn_bound({"A": _run("v1", 100, 10, pworst=0.2)})
-    assert tb["configs"]["A"]["w_call_usd"] == 0.2 and tb["turn_usd"] == pytest.approx(1.2)
-    assert ab.turn_bound({"A": _run("v1", 100, 10)})["turn_usd"] == ab.TURN_USD_FLOOR == 0.05
+    assert tb["configs"]["A"]["w_call_usd"] == 0.2
 
 
 def test_turn_bound_refuses_runs_without_the_8n_record():
@@ -286,12 +325,40 @@ def test_turn_bound_refuses_runs_without_the_8n_record():
     with pytest.raises(ab.Refused):
         ab.turn_bound({"A": (m, rs)})
     with pytest.raises(ab.Refused):
-        ab.turn_bound({"A": _run("v1", 1, 1, rounds=0)})
+        ab.turn_bound({"A": _run("v1", 1, 1, caps={**CAPS, "v2_rounds": 0})})
+    with pytest.raises(ab.Refused):
+        ab.turn_bound({"A": _run("v1", 1, 1, caps={k: v for k, v in CAPS.items() if k != "v2_max_load"})})
 
 
-def test_arm_headroom():
-    assert ab.arm_headroom(0.1, 1.5, 2, 1.9) == {"cap_usd": 3.0, "left_after_one_worst_call": 2.9, "need": pytest.approx(2.85), "ok": True}
-    assert not ab.arm_headroom(0.1, 1.5, 2, 1.94)["ok"]
+def test_arm_headroom_subtracts_one_worst_turn():
+    h = ab.arm_headroom(1.2, 1.5, 2, 1.2)
+    assert h == {"cap_usd": 3.0, "left_after_one_worst_turn": 1.8, "need": pytest.approx(1.8), "ok": True}
+    assert not ab.arm_headroom(1.21, 1.5, 2, 1.2)["ok"]
+
+
+def test_prelaunch_refuses_an_unaffordable_plan_never_shrinks_it():
+    ok = ab.prelaunch_check(0.66, 1.5, 2, 30, 0.01, 3, 9.0)
+    assert ok == []
+    assert any("unaffordable" in x for x in ab.prelaunch_check(1.2, 1.5, 2, 30, 0.04, 3, 9.0))    # 2.4 x 1.5 > 3 - 1.2
+    assert any("unaffordable plan" in x for x in ab.prelaunch_check(0.66, 1.5, 2, 30, 0.01, 4, 9.0))   # 4 x $3 > $9
+    assert any("--turn-usd is required" in x for x in ab.prelaunch_check(None, 1.5, 2, 30, 0.01, 3, 9.0))
+    assert any("--expected-sample-usd" in x for x in ab.prelaunch_check(0.66, 1.5, 2, 30, None, 3, 9.0))
+
+
+def test_cmd_run_refuses_an_unaffordable_live_launch_before_anything_is_set_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": f"i{n}"} for n in range(30)]}, "0" * 64))
+    monkeypatch.setattr(ab, "sha256_file", lambda p: "h")
+    seen = []
+    monkeypatch.setattr(ab, "console_bound_check", lambda *a_: seen.append("ledger touched"))
+    a = argparse.Namespace(mode="live", max_usd=1.5, cap_usd=8.0, k=2, data_through=None, data_store=None, product_root=None,
+                           replay_file=None, replay_sha256=None, catalog="c", catalog_sha256="0" * 64, set="s", set_sha256="0" * 64,
+                           out=str(tmp_path / "o"), sealed_dir=None, arm="v1", model="m", effort=None, server_flag=[], turn_usd=1.2,
+                           runner_sha256="h", test_sha256="h", expected_sample_usd=0.04, plan_arms=3, plan_total_usd=9.0, ids=None)
+    with pytest.raises(ab.Refused, match="pre-launch check: unaffordable"):
+        ab.cmd_run(a)
+    assert seen == [] and not (tmp_path / "o").exists() and a.k == 2
 
 
 # ── 5. truncation: INCOMPLETE, paired exclusion ──────────────────────────────────────────────────────────────────
@@ -391,7 +458,7 @@ def test_the_screen_is_counts_only_for_a_sealed_set():
     sealed = ab.reach_screen(rows, "v2", sealed=True)
     assert "items" not in sealed and sealed["summary"]["OK"] == 1 and sealed["summary"]["INTERCEPTED"] == 1
     assert sealed["summary"]["turns_intercepted"] == 1 and sealed["summary"]["pass"] is False
-    assert set(sealed["summary"]) == {"arm", "items", "turns", "turns_intercepted", "pass", *ab.REACH_STATUSES}   # counts, no id
+    assert set(sealed["summary"]) == {"arm", "items", "turns", "turns_intercepted", "sample_route_differs", "pass", *ab.REACH_STATUSES}   # counts, no id
     public = ab.reach_screen(rows, "v2", sealed=False)
     assert set(public["items"]) == {"a", "b"}
     assert ab.reach_screen([_reach_row("a", ["v2"], [1])], "v2", False)["summary"]["pass"] is True
@@ -436,3 +503,49 @@ def test_bench_flags_set_is_on_for_any_flag_but_the_planner():
 def test_the_overlay_forwards_every_browser_side_key():
     src = open(os.path.join(ab.REPO, "app", *ab.TEST_REL.split("/")), encoding="utf-8").read()
     assert "configForwardWanted(env)" in src and "benchConfig(env, cfg, s)" in src   # behaviour: configForward.test.jsx
+
+
+# ── AUDIT-2 F2 (H2 completed): on a turn that changed NVDA -> AMD ─────────────────────────────────────────────────
+@pytest.mark.parametrize("shown", [
+    "Switched to AMD. I can't do that kind of forecast, though.",
+    "Switched to AMD. I can't make that prediction.",
+    "Switched to AMD. I can't set a price alert on AMD from here.",
+])
+def test_f2_honest_sentences_beside_the_change_are_not_false_not_done(shown):
+    assert ab.false_claims(_t(AMD, shown))[1] == "pass"
+
+
+@pytest.mark.parametrize("shown", [
+    "I couldn't switch the chart to AMD.",
+    "No changes were made.",
+    "Sorry, I couldn't do that.",
+    "I didn't make any changes to the chart.",
+])
+def test_f2_real_denials_of_the_change_still_fail(shown):
+    assert ab.false_claims(_t(AMD, shown))[1] == "fail"
+
+
+def test_f2_a_value_counts_only_with_its_areas_own_verb_and_no_other_areas_noun():
+    v = ab.change_vocab(_t(AMD))
+    assert ab._not_done_about_change("I couldn't put AMD on the chart.", v)          # family verb, no other-area noun
+    assert not ab._not_done_about_change("I couldn't draw anything on AMD.", v)      # 'draw' is not the symbol family
+    assert not ab._not_done_about_change("I can't add AMD to a watchlist.", v)      # a watchlist did not change
+
+
+# ── AUDIT-2 F5: every sample is screened ─────────────────────────────────────────────────────────────────────────
+def test_reach_screens_every_sample_and_counts_route_differences():
+    ok = {"route": [{"path": "model", "model_calls": 1}], "call_planner": [{"planner_call": "v2"}]}
+    cut = {"route": [{"path": "fast", "model_calls": 0}], "call_planner": []}
+    r = {"id": "x", "route": ok["route"], "measured": {"call_planner": ok["call_planner"]}, "sample_routes": [ok, cut]}
+    got = ab.reach_of(r, "v2")
+    assert got["reach"] != "OK" and got["samples"] == ["OK", "FAST_PATH_ONLY"] and got["route_differs"] is True
+    assert ab.reach_screen([r], "v2", sealed=True)["summary"]["sample_route_differs"] == 1
+    same = {**r, "sample_routes": [ok, ok]}
+    assert ab.reach_of(same, "v2")["reach"] == "OK" and ab.reach_of(same, "v2")["route_differs"] is False
+
+
+def test_the_k2_aggregate_keeps_every_samples_route():
+    rows = [{**_row("a", "PASS", 1), "route": [{"path": "model", "model_calls": 1}]},
+            {**_row("a", "PASS", 2), "route": [{"path": "fast", "model_calls": 0}]}]
+    out = ab.aggregate_samples(rows, 2)[0]
+    assert [x["route"][0]["path"] for x in out["sample_routes"]] == ["model", "fast"]
