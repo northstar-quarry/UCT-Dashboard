@@ -3513,6 +3513,44 @@ def rescore_guard() -> "callable":
     return restore
 
 
+RESCORE_VERDICTS = ("pass", "fail", "n/a", "not-scored", None)
+RESCORE_REPORT_KEYS = {"tool", "runner_sha256", "set_sha256", "visibility", "items", "rescored", "kept_as_run", "missing",
+                       "offline_scoped_targets", "counts", "cells", "status"}
+
+
+def rescore_out_check(set_sha: str, sealed: bool, set_path: str, out_dir: str, roots: dict | None = None) -> None:
+    """AUDIT-1 (12-09): a SEALED set's rescore output goes ONLY under the sealed root its sha maps to (sealed_root_of: its
+    SEALED_SET_ROOT entry, else the default root), never under another root; the set file must not sit under another root
+    either. A public set's output is never written under any sealed root."""
+    roots = SEALED_ROOTS if roots is None else roots
+    if not sealed:
+        for key, root in roots.items():
+            if _under(out_dir, root):
+                raise Refused(f"a public rescore never writes under the sealed root {key}")
+        return
+    own_key = sealed_root_of(set_sha)
+    own = roots[own_key]
+    if not _under(out_dir, own):
+        raise Refused(f"a sealed set of root {own_key} is rescored only into --out under {own}")
+    for key, root in roots.items():
+        if key != own_key and _under(set_path, root):
+            raise Refused(f"this set belongs to root {own_key} but its file is under {root}")
+
+
+def rescore_content_free(report: dict) -> None:
+    """AUDIT-1 (12-09): the --out file holds ids, dimensions and verdicts only — never item text, plan args or replies.
+    Checked on the report itself before it is written; anything else refuses the write."""
+    ok = (set(report) == RESCORE_REPORT_KEYS
+          and all(set(c) == {"id", "dim", "old", "new"} and c["dim"] in DIMENSIONS and c["old"] in RESCORE_VERDICTS
+                  and c["new"] in RESCORE_VERDICTS and isinstance(c["id"], str) and ID_RE.match(c["id"]) for c in report["cells"])
+          and all(set(x) == {"id", "old", "new"} and isinstance(x["id"], str) and ID_RE.match(x["id"])
+                  and all(v is None or (isinstance(v, str) and re.fullmatch(r"[A-Z_]{2,40}", v)) for v in (x["old"], x["new"]))
+                  for x in report["status"])
+          and all(set(x) <= {"dim", "old", "new", "n"} for x in report["counts"]["dims"] + report["counts"]["status"]))
+    if not ok:
+        raise Refused("the rescore report is not ids, dimensions and verdicts only: not written")
+
+
 def cmd_rescore(a) -> int:
     """FREE RESCORE (D1; AUDIT-1 condition 1, AUDIT-2 conditions 1-4): an existing run's raw records (raw.jsonl) re-scored offline
     with THIS scorer — no model call (rescore_guard), no panel, no key. READ-ONLY on the raw and results dirs; it writes ONLY
@@ -3527,6 +3565,7 @@ def cmd_rescore(a) -> int:
     for d in (raw_dir, res_dir):
         if os.path.normcase(out_dir) == os.path.normcase(d) or os.path.normcase(out_dir).startswith(os.path.normcase(d) + os.sep):
             raise Refused(f"--out {out_dir} is inside a dir rescore only reads ({d}): give another directory")
+    rescore_out_check(set_sha, sealed, os.path.abspath(a.set), out_dir)
     if os.path.isdir(out_dir) and os.listdir(out_dir):
         raise Refused(f"--out {out_dir} is not empty")
     raw = os.path.join(raw_dir, "raw.jsonl")
@@ -3553,6 +3592,7 @@ def cmd_rescore(a) -> int:
               "items": len(doc["items"]), "rescored": len(out["rows"]), "kept_as_run": out["kept"], "missing": out["missing"],
               "offline_scoped_targets": ({"filled": out["filled"], "unresolved": out["unresolved"]} if a.offline_scoped_targets else None),
               "counts": counts, "cells": cells, "status": status}
+    rescore_content_free(report)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "rescore.json"), "w", encoding="utf-8", newline="\n") as fh:
         json.dump(report, fh, indent=1)

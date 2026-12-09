@@ -145,11 +145,81 @@ def test_cmd_rescore_is_read_only_and_writes_only_out(tmp_path, capsys, no_guard
     assert ITEM["id"] in capsys.readouterr().out                                   # public: the cells with ids on stdout
 
 
-def test_cmd_rescore_SEALED_stdout_carries_counts_only(tmp_path, capsys, no_guard):
+@pytest.fixture
+def temp_roots(tmp_path, monkeypatch):
+    """Two SYNTHETIC sealed roots under the test's temp dir, through the runner's own mapping (SEALED_ROOTS / SEALED_SET_ROOT /
+    sealed_root_of) — no real sealed path is ever named or touched."""
+    roots = {"aud2-sealed": tmp_path / "rootA", "aud-probes": tmp_path / "rootB"}
+    for r in roots.values():
+        r.mkdir()
+    monkeypatch.setattr(ab, "SEALED_ROOTS", {k: str(v) for k, v in roots.items()})
+    monkeypatch.setattr(ab, "SEALED_SET_ROOT", {})
+    return roots
+
+
+def _sealed_run(tmp_path, root):
     s, run = _write_run(tmp_path, visibility="sealed")
-    assert ab.main(_args(s, run, tmp_path / "out", extra=["--offline-scoped-targets"])) == 0
+    s2 = root / "set.json"                        # a sealed set lives under its own root
+    s2.write_bytes(s.read_bytes())
+    return s2, run
+
+
+def test_cmd_rescore_SEALED_stdout_carries_counts_only(tmp_path, capsys, no_guard, temp_roots):
+    s, run = _sealed_run(tmp_path, temp_roots["aud2-sealed"])
+    assert ab.main(_args(s, run, temp_roots["aud2-sealed"] / "out", extra=["--offline-scoped-targets"])) == 0
     so = capsys.readouterr().out
     assert ITEM["id"] not in so and "dim target: fail -> pass: 1" in so
+
+
+def test_SEALED_out_only_under_the_root_its_sha_maps_to(tmp_path, capsys, no_guard, temp_roots):
+    s, run = _sealed_run(tmp_path, temp_roots["aud2-sealed"])
+    # CONTROL: under its own (default) root, accepted
+    assert ab.main(_args(s, run, temp_roots["aud2-sealed"] / "ok")) == 0
+    # under the other root, or anywhere outside a sealed root: refused, nothing written
+    for out in (temp_roots["aud-probes"] / "no", tmp_path / "elsewhere"):
+        assert ab.main(_args(s, run, out)) == 2
+        assert not out.exists()
+    assert "REFUSED" in capsys.readouterr().out
+
+
+def test_SEALED_a_registered_set_maps_to_its_registered_root(tmp_path, monkeypatch, no_guard, temp_roots):
+    s, run = _sealed_run(tmp_path, temp_roots["aud-probes"])
+    monkeypatch.setattr(ab, "SEALED_SET_ROOT", {ab.sha256_file(str(s)): "aud-probes"})
+    assert ab.main(_args(s, run, temp_roots["aud-probes"] / "ok")) == 0
+    assert ab.main(_args(s, run, temp_roots["aud2-sealed"] / "no")) == 2
+
+
+def test_a_public_rescore_never_writes_under_a_sealed_root(tmp_path, no_guard, temp_roots):
+    s, run = _write_run(tmp_path)
+    assert ab.main(_args(s, run, temp_roots["aud2-sealed"] / "no")) == 2
+
+
+def test_the_written_file_is_ids_dims_and_verdicts_only(tmp_path, no_guard):
+    s, run = _write_run(tmp_path)
+    out = tmp_path / "out"
+    assert ab.main(_args(s, run, out, extra=["--offline-scoped-targets"])) == 0
+    rep = json.loads((out / "rescore.json").read_text(encoding="utf-8"))
+    assert set(rep) == ab.RESCORE_REPORT_KEYS
+    for c in rep["cells"]:
+        assert set(c) == {"id", "dim", "old", "new"} and c["dim"] in ab.DIMENSIONS and {c["old"], c["new"]} <= set(ab.RESCORE_VERDICTS)
+    blob = json.dumps(rep)
+    for content in ("rsi on nvda", "Added RSI", "defId", "inputs", "i7", "NVDA", "wrong_if", "planned_ops", "reply"):
+        assert content not in blob, content
+
+
+@pytest.mark.parametrize("bad", [
+    lambda r: r["cells"].append({"id": "x", "dim": "target", "old": "fail", "new": "pass", "say": "rsi on nvda"}),
+    lambda r: r["cells"].append({"id": "x", "dim": "target", "old": "fail", "new": "Added RSI"}),
+    lambda r: r["status"].append({"id": "x", "old": "FAIL", "new": "the reply said done"}),
+    lambda r: r.update(record={"args": {"defId": "rsi"}}),
+])
+def test_the_content_check_refuses_anything_but_ids_dims_and_verdicts(bad):
+    rep = {k: None for k in ab.RESCORE_REPORT_KEYS}
+    rep.update(cells=[], status=[], counts={"dims": [], "status": []})
+    ab.rescore_content_free(rep)                                  # the clean report passes
+    bad(rep)
+    with pytest.raises(ab.Refused):
+        ab.rescore_content_free(rep)
 
 
 @pytest.mark.parametrize("where", ["inside", "same", "nonempty"])
