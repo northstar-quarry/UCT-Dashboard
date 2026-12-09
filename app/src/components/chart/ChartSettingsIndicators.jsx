@@ -225,7 +225,8 @@ import SourceField from './SourceField'
 // FT-070 / COV-11 — save / apply indicator templates (renders nothing unless
 // VITE_INDICATOR_TEMPLATES_ENABLED=1; see IndicatorTemplatesBar.jsx).
 import IndicatorTemplatesBar from './IndicatorTemplatesBar'
-import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable } from './engine/presentation'
+import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
+  plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES } from './engine/presentation'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
 // about a symbol that may now come from either catalogue, so asking the breadth-only
@@ -240,7 +241,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3459,7 +3460,36 @@ export default function ChartSettingsIndicators({
           </span>
         </div>
       )
-      return strokeRow ? [styleRow, strokeRow] : [styleRow]
+      // ⭐ visual step 8 — the output's own Line width (line / step, where no setting owns
+      // the width) and Opacity (any shape), the same per-output entry and "As drawn" rule.
+      const lookRow = (field, labelWord, value, options) => (
+        <div className={styles.insField} data-field={`__${field}__:${plot.key}`} data-measure="compact"
+          key={`${field}-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{single ? labelWord : `${nameOf(plot)} ${labelWord.toLowerCase()}`}</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect}
+              value={value === null ? '' : String(value)}
+              aria-label={`${row.label} ${single ? labelWord.toLowerCase() : `${spoken.get(plot.key)} ${labelWord.toLowerCase()}`}`}
+              onChange={(e) => {
+                const v = e.target.value === '' ? null : Number(e.target.value)
+                const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, v, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">As drawn</option>
+              {options.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
+            </select>
+          </span>
+        </div>
+      )
+      const widthRow = (style === 'line' || style === 'step') && plotLineWidthEditable(def, plot)
+        ? lookRow('lineWidth', 'Line width', plotLineWidthOverride(inst, plot), LINE_WIDTH_CHOICES.map((n) => [n, `${n}px`]))
+        : null
+      const opacityRow = plotOpacityEditable(def, plot)
+        ? lookRow('opacity', 'Opacity', plotOpacityOverride(inst, plot), PLOT_OPACITY_CHOICES.map((o) => [o, `${Math.round(o * 100)}%`]))
+        : null
+      return [styleRow, strokeRow, widthRow, opacityRow].filter(Boolean)
     })
     if (dots.length) {
       // ⭐ U8 #11 (2026-11-07): "Mixed" while a per-dot size disagrees with the
