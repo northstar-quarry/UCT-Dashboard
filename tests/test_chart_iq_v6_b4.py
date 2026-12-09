@@ -163,7 +163,9 @@ def test_read_market_is_fail_soft_and_cached(monkeypatch):
         def get_history(days, end=None, anchor="le"):
             calls.append((days, end))
             return ROWS
-    monkeypatch.setitem(sys.modules, "api.services.breadth_monitor", BM)
+    import api.services as _svc                                         # `from api.services import breadth_monitor`
+    monkeypatch.setitem(sys.modules, "api.services.breadth_monitor", BM)    # reads the package attribute first once
+    monkeypatch.setattr(_svc, "breadth_monitor", BM, raising=False)        # another test imported the real module
     monkeypatch.setattr(CX, "_held_regime_label", lambda: None)
     assert CX.read_market("2026-12-08", latest=False)["dist_days"]["nasdaq"] == 4
     CX.read_market("2026-12-08", latest=False)
@@ -175,6 +177,7 @@ def test_read_market_is_fail_soft_and_cached(monkeypatch):
         def get_history(*a, **k):
             raise RuntimeError("no breadth db")
     monkeypatch.setitem(sys.modules, "api.services.breadth_monitor", Boom)
+    monkeypatch.setattr(_svc, "breadth_monitor", Boom, raising=False)
     assert CX.read_market("2026-12-08", latest=True) is None
     CX._MARKET_CACHE.clear()
 
