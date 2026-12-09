@@ -238,34 +238,11 @@ const _srcOf = (ok) => (ok?.src && Number.isSafeInteger(ok.src.bytes) && typeof 
  */
 /** The splits list of the manifest, as the engine keeps it: {session, symbols: Set} or null. */
 export const SPLITS_FILE = 'splits.json'
-function _splitListOf(sp) {
+function _splitsOf(m) {
+  const sp = m?.splits
   if (!sp || typeof sp.session !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(sp.session) || !sp.symbols || typeof sp.symbols !== 'object') return null
   return { session: sp.session, symbols: new Set(Object.keys(sp.symbols).map((x) => x.toUpperCase().replace(/\./g, '-'))) }
 }
-/** (2026-12-09) `following`: the same list for the session AFTER `session` (api/services/ffseed.py next_session_splits),
- *  kept only when it is well formed and really names that next session; otherwise dropped (the guard ends as before). */
-function _splitsOf(m) {
-  const out = _splitListOf(m?.splits)
-  if (!out) return null
-  const f = _splitListOf(m.splits.following)
-  if (f && f.session === nextSessionISO(out.session)) out.following = f
-  return out
-}
-/** SPLITS_FILE as written: {session, symbols: [...], following?: {session, symbols: [...]}} (null: no list). */
-const _listToDisk = (l) => ({ session: l.session, symbols: [...l.symbols] })
-function _splitsToDisk(sp) {
-  if (!sp) return null
-  return sp.following ? { ..._listToDisk(sp), following: _listToDisk(sp.following) } : _listToDisk(sp)
-}
-const _listFromDisk = (j) => j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) }
-function _splitsFromDisk(j) {
-  const out = _listFromDisk(j)
-  if (out && j.following) out.following = _listFromDisk(j.following)
-  return out
-}
-/** The first extended-hours minute of a session, ET minutes after midnight (04:00): the earliest a split executing on
- *  that session can show in the server's store (the split guard's extension past the next session ends here). */
-export const FIRST_PRINT_MINUTE = 4 * 60
 
 /**
  * (2026-12-06) THE ABSENT LIST of the manifest, as the engine keeps it: {asof, tfs: Set, symbols: string[]} or null.
@@ -325,21 +302,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  seed, and a joined copy would paint a fake cliff the server's answer then resets. The manifest names
    *  the symbols whose split executes on the session after `asof` (`splits: {session, symbols}`); a copy
    *  is used on a later date only when that list covers the session after its `asof` and does not name
-   *  the symbol. No list, or one for another session: no device copy past `asof` (fail closed).
-   *  ⭐ (2026-12-09) PAST THAT SESSION, UNTIL THE FIRST PRINT OF THE ONE AFTER IT, ONLY WHEN THE LIST PROVES IT. A copy
-   *  as of A, with the list for N (the session after A), used to end at ET midnight after N. The next build (as of N)
-   *  is published around that midnight (20261208T0213Z at 23:59:37 ET; the 12-08 build was still packing at 00:39 ET),
-   *  and a page takes it only on a load or a 30-minute visible recheck: from midnight every read answered 'split'.
-   *  A split executing on N2 (the session after N) rebases the server's series once the store holds an N2 bar (the
-   *  heal fires on the cliff: api/services/adjustment_basis.py, bars_sanitize.intraday_unadjusted_splits over session
-   *  closes, extended hours included), so N2's first extended-hours minute, 04:00 ET, bounds it. The vendor may adjust
-   *  its history earlier (overnight), and a store miss fetched then would be on the new basis already, so the
-   *  extension is taken only when the manifest's `following` list covers N2 and names the symbol in neither
-   *  list: then N2 moves no basis of it at all, and the copy is used until N2's 04:00 ET (weekends and
-   *  holidays between N and N2 included). A symbol named for N2 is refused from midnight after N, never at its open
-   *  only. No `following` (a build before this field, or its read failed): the rule above, unchanged. The 09:30 open
-   *  is NOT the bound for a regular-hours view: the store's heal sees the first extended-hours bar, and the copy's
-   *  overlay continues N only until N2's first minute frame. */
+   *  the symbol. No list, or one for another session: no device copy past `asof` (fail closed). */
   let splits = null
   /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
    *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
@@ -436,39 +399,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await io.remove(name) } catch { /* busy or gone: the next ingest retries */ }
     }
   }
-  /** Is the ET clock at `t` (epoch s) before the first extended-hours minute (04:00 ET) of session `iso`? */
-  function _beforeFirstPrint(iso, t) {
-    const day = etDateLabel(t)
-    return day < iso || (day === iso && etMinuteOfDay(t) < FIRST_PRINT_MINUTE)
-  }
-  /** The list for the session after `next` when it is held and the clock is past `next` but before that session's first
-   *  print (the extension in the split guard's doc above); else null. */
-  function _followingNow(next, today, t) {
-    const f = splits?.following
-    if (!f || today <= next || !_beforeFirstPrint(f.session, t)) return null
-    return f
-  }
   /** Does a copy adjusted as of `asof` pass the split guard today for SOME symbol (_basisHolds without a symbol)? */
   function _dayHolds(asof) {
-    const t = Math.floor(now() / 1000)
-    const today = etDateLabel(t)
+    const today = etDateLabel(Math.floor(now() / 1000))
     if (today <= asof) return true
     const next = nextSessionISO(asof)
-    if (!splits || splits.session !== next) return false
-    return today <= next || !!_followingNow(next, today, t)
+    return !!splits && splits.session === next && today <= next
   }
   /** May the seed copy of `sym` (adjusted as of `asof`) be used today? See the split guard above. */
   function _basisHolds(sym, asof) {
-    const t = Math.floor(now() / 1000)
-    const today = etDateLabel(t)
+    const today = etDateLabel(Math.floor(now() / 1000))
     if (today <= asof) return true                       // still the as-of day: the seed's own basis
     const next = nextSessionISO(asof)
-    if (!splits || splits.session !== next) return false
-    const S = sym.replace(/\./g, '-')
-    if (splits.symbols.has(S)) return false              // it splits on the next session (from its midnight)
-    if (today <= next) return true
-    const f = _followingNow(next, today, t)              // past it: until the following session's first print, proven
-    return !!f && !f.symbols.has(S)
+    if (!splits || splits.session !== next || today > next) return false
+    return !splits.symbols.has(sym.replace(/\./g, '-'))
   }
   /**
    * ⛔ A SEED COPY THAT STOPS BEFORE ITS AS-OF SESSION'S LAST BUCKET IS NOT COMPLETE THROUGH THAT SESSION
@@ -657,7 +601,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const listing = (async () => {
         const all = await io.list()
         if (all.includes(SPLITS_FILE)) {
-          try { splits = _splitsOf({ splits: _splitsFromDisk(await _readJson(SPLITS_FILE)) }) } catch { splits = null }
+          try { const j = await _readJson(SPLITS_FILE); splits = _splitsOf({ splits: j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) } }) } catch { splits = null }
         }
         if (all.includes(ABSENT_FILE)) {
           try { absent = _absentOf({ absent: await _readJson(ABSENT_FILE) }) } catch { absent = null }
@@ -713,7 +657,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     async setSplits(manifest) {
       const sp = _splitsOf(manifest)
       splits = sp
-      try { await _writeJson(SPLITS_FILE, _splitsToDisk(sp)) } catch { /* memory still holds it */ }
+      try { await _writeJson(SPLITS_FILE, sp ? { session: sp.session, symbols: [...sp.symbols] } : null) } catch { /* memory still holds it */ }
     },
 
     /** (2026-12-06) The manifest's absent list (see ABSENT_FILE); kept on disk so a reload keeps it. A manifest without
@@ -797,8 +741,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
     /**
      * M2: does any held timeframe still pass the split guard today, for some symbol? Its newest as-of session is today
-     * or later, or today is the next session and the manifest's split list covers it, or (its `following` list covering
-     * the session after that) it is before that session's first print (_basisHolds without a symbol).
+     * or later, or today is the next session and the manifest's split list covers it (_basisHolds without a symbol).
      * False: every read() answers null ('split') until a newer seed lands, so the leader stops the minute feed.
      */
     serves() {
