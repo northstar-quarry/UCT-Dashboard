@@ -396,8 +396,9 @@ def test_S1_a_bad_ref_retried_in_the_NEXT_round_is_decided_by_the_retry():
                     R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 2)), R(tx("Weekly."))),
               waiter({"status": "refused", "refusal": "that chart is locked"}))
     assert out["envelope"]["not_done"] == ["Not done: Change the timeframe — that chart is locked."]
-# ── OWNER 12-09: the short v2 conversation_memory rule ────────────────────────────────────────
+# ── OWNER 12-09: the short v2 conversation_memory rule (since agent/pl/v2-model-facing: under UCT_AGENT_V2_TARGETING_RULE=1) ──
 def test_the_SHORT_memory_rule_is_in_every_v2_system_prompt_both_layouts_exactly_once(monkeypatch):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
     rule = v2.V2_MEMORY_RULE
     assert rule.startswith("MEMORY. <workspace_context>.conversation_memory") and len(rule.encode()) == 519
     for needle in ("symbols_in_order", "subject_chart", "last_change", "recent_indicators", "recent_corrections", "question_set_aside"):
@@ -408,7 +409,8 @@ def test_the_SHORT_memory_rule_is_in_every_v2_system_prompt_both_layouts_exactly
     assert turn.CONVERSATION_MEMORY_RULE not in v2.V2_SYSTEM          # v2 carries its own short wording, not v1's paragraph
 
 
-def test_a_turn_WITH_conversation_memory_sends_the_rule_and_the_memory_a_turn_WITHOUT_it_keeps_the_same_system_prefix():
+def test_a_turn_WITH_conversation_memory_sends_the_rule_and_the_memory_a_turn_WITHOUT_it_keeps_the_same_system_prefix(monkeypatch):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
     mem = {**CTX, "conversation_memory": {"subject_chart": "c1", "recent_results": [{"set": "latest", "symbols_in_order": ["AAA", "BBB"]}]}}
     c1, c2 = model(R(tx("ok"))), model(R(tx("ok")))
     v2.run_turn_v2(message="the second one", context=mem, history=[], capabilities=CAPS, caller=c1, meter=None)
