@@ -124,7 +124,7 @@ function seriesDisplayable(bars, tf) {
   if (!INTRADAY.has(String(tf))) return true
   const lastT = bars[bars.length - 1]?.t
   if (typeof lastT !== 'number') return false
-  return isCurrentEnoughForPaint(lastT, tf)
+  return isCurrentEnoughForPaint(lastT, tf, { nowMs: serverNow() })   // (the server's clock: review of #4330)
 }
 
 /** SYNCHRONOUS readiness — the fast path. A neighbour the warmer already

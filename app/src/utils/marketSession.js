@@ -655,10 +655,10 @@ export function expectedFormingBar(tf, nowMs = Date.now(), { session = 'rth' } =
   return _bucketStartUnix(nowSec, tfMin)
 }
 
-export function classifyIntradayTail(lastTUnixSec, tf) {
+export function classifyIntradayTail(lastTUnixSec, tf, nowArg = undefined) {
   if (typeof lastTUnixSec !== 'number' || !Number.isFinite(lastTUnixSec)) return 'gapped'
   const tailDate = _etDateOfUnix(lastTUnixSec)
-  const expected = expectedLatestDailySessionET()   // last CLOSED trading session
+  const expected = expectedLatestDailySessionET(Number.isFinite(nowArg) ? nowArg : undefined)   // last CLOSED trading session
   if (tailDate < expected) return 'gapped'          // missing a whole closed session
   if (tailDate > expected) {                        // inside today's still-open session
     // ⛔⛔ BUCKETS, NOT WALL-CLOCK SECONDS (2026-11-10). The old `max(3*tf, 180s)` age
@@ -669,7 +669,8 @@ export function classifyIntradayTail(lastTUnixSec, tf) {
     // RTH frontier first; before the first RTH bucket closes (pre-market, or 09:30-09:35
     // on 5m) there is no RTH expectation, so the EXTENDED frontier judges a same-day
     // pre-market tail instead of waving it through.
-    const nowMs = Date.now()
+    // (the caller's clock when it names one: the bar store's paths name the server's, lib/serverClock; review of #4330)
+    const nowMs = Number.isFinite(nowArg) ? nowArg : Date.now()
     let behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session: 'rth' })
     if (behind == null) behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session: 'extended' })
     return (behind == null || behind <= 1) ? 'fresh' : 'behind'

@@ -21,7 +21,7 @@ function harness() {
   const w = fakeWorker()
   const clock = { t: 1_800_000_000_000 }
   const c = createDeviceClient({
-    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => URL_, now: () => clock.t,
+    makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => URL_, now: () => clock.t, serverClock: () => clock.t,
     visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 77, clearIntervalFn: () => {},
   })
   /** The worker answers the k-th `absent` question (0-based) with `res`. */

@@ -495,7 +495,7 @@ export async function prepareForDisplay(sym, tf) {
     // repair, the window when we have nothing. Same URLs the warmer uses, so
     // this shares its dedupe and its shed-ability rather than opening a door.
     const asked = (hasBars && typeof lastT === 'number'
-      && classifyIntradayTail(lastT, tf) !== 'gapped')
+      && classifyIntradayTail(lastT, tf, serverNow()) !== 'gapped')
     const url = asked ? _sinceUrl(sym, tf, lastT) : _url(sym, tf)
     const startedAt = Date.now()
     const json = _noteWarmResult(await _warmLoad(url))
@@ -1080,7 +1080,7 @@ async function _idbWarmOne({ sym, tf, visible = false }) {
     // symbol is CURRENT", which is the only one the member can see.
     const behindIntraday = _INTRADAY_TFS.has(String(tf)) && have?.bars?.length
       && typeof have.lastT === 'number'
-      && classifyIntradayTail(have.lastT, tf) !== 'gapped'
+      && classifyIntradayTail(have.lastT, tf, serverNow()) !== 'gapped'
       && !_paintCurrent(have.lastT, tf, have.bars)
       && !_shortIntraday(sym, k, tf, have.bars)     // a short series gets the window, below
     if (behindIntraday) {

@@ -39,6 +39,7 @@
 
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
 import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock'
+import { serverNow } from '../../lib/serverClock'
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
@@ -1864,7 +1865,7 @@ export function createNetwork({
     const livePollMs = res?.livePollMs ?? null
     const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null, livePollMs })
     _noteBudget(r.key, spent0, _exhausted(r))
-    const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus, livePollMs })
+    const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf, serverNow()) : null, tailStatus: s.tailStatus, livePollMs })
     const out = Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
     // ⭐ (2026-12-08) A KEY ONLY HIDDEN LAYERS HOLD DOES NOT TICK LIVE. The double buffer keeps a hidden chart at the
     // habitual next timeframe; it followed the server's live cadence (`live_poll_ms`, ~2 s on breadth), so every breadth

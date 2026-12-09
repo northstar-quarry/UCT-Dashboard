@@ -11,7 +11,7 @@
  */
 
 import { classifyIntradayTail } from './marketSession'
-import { serverStampNow } from '../lib/serverClock'
+import { serverNow, serverStampNow } from '../lib/serverClock'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
 import { mergeDelta, mergeMonotonic, _closeMismatch } from './barsMerge'
 import {
@@ -388,7 +388,7 @@ export function _entryReadable(entry, tf, nowMs = Date.now(), { history = false 
   }
   if (isIntraday) {
     // Only a GAPPED tail is discarded (a BEHIND one is a sound repair base — see idbGet).
-    if (classifyIntradayTail(entry.lastT, logicTfOf(tf)) === 'gapped') return false
+    if (classifyIntradayTail(entry.lastT, logicTfOf(tf), serverNow()) === 'gapped') return false
   } else if ((nowMs - (entry.savedAt || 0)) > DAILY_MAX_AGE_MS) {
     // D/W/M: save-time bound catches corrupted historical bars delta can't heal
     // (wrong company / pre-split); refetched within DAILY_MAX_AGE_MS.
@@ -632,7 +632,7 @@ function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOv
 
 /** How many times a chunked write reads again when another writer committed between its read and its commit. */
 export const CHUNKED_WRITE_ATTEMPTS = 3
-const _tailGappedFor = (tf) => (lastT) => classifyIntradayTail(lastT, logicTfOf(String(tf))) === 'gapped'
+const _tailGappedFor = (tf) => (lastT) => classifyIntradayTail(lastT, logicTfOf(String(tf)), serverNow()) === 'gapped'
 // (a columnar CHUNK record also says layout 3: a manifest is the one that lists chunks)
 const _isManifest = (x) => !!x && isChunkedLayout(x.layout) && Array.isArray(x.chunks) && !Array.isArray(x.bars)
 

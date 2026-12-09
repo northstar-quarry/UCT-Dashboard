@@ -248,7 +248,7 @@ export function heldRowsWhole(rows, tf, need, snap = null) {
     const step = PERIOD_SEC[String(tf)]
     if (!Number.isFinite(step)) return true
     const tail = rows[rows.length - 1].t
-    if (classifyIntradayTail(tail, String(tf)) === 'gapped') return false
+    if (classifyIntradayTail(tail, String(tf), serverNow()) === 'gapped') return false
     const n = Math.min(rows.length, Math.max(Number(need) || 0, 120))
     const from = rows[rows.length - n].t
     const spans = Array.isArray(snap?.sealedSpans) ? snap.sealedSpans : []
