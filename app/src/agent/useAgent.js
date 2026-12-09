@@ -46,7 +46,7 @@ import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
 import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
-import { listedTickers, forStateRail, countCovered, previousTurnApplied, revertOps } from './railStructure'
+import { listedTickers, forStateRail, countCovered, previousTurnApplied, revertOps, excludedLine } from './railStructure'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
@@ -1905,10 +1905,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return undefined
         }
+        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card —
+        // (a78c4 oracle finding, 12-09) NAMED, and true after Apply: never "nothing has changed yet" (Apply changes the rest)
+        const leftOut = excludedLine(opsIn, g.ops, host?.charts?.list?.() || [])
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
-        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card
-        push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
+        push({ role: 'agent', text: leftOut })
       }
     }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —

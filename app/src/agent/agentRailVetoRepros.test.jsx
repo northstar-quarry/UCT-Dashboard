@@ -9,14 +9,14 @@
 //              targeted plan → R1 "challenge, don't veto" (UCT_AGENT_RAIL_REPAIR_ENABLED, admin, default OFF): ONE reroute with
 //              the rail's finding; the model re-sending the same targets runs; anything else keeps today's ask
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { pinClock } from './qa/capabilityRegression/testing/clock'
 import { mountCase, faithful, refusals, resolveOps, BOARDS } from './qa/capabilityRegression/testing/harness'
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { screenModelOps } from './capabilities/indicatorAuthoring'
 import { spatialConstraints } from './spatialCheck'
-import { previousTurnApplied, revertOps, forStateRail } from './railStructure'
+import { previousTurnApplied, revertOps, forStateRail, excludedLine } from './railStructure'
 
 pinClock()
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -311,5 +311,35 @@ describe('AUDIT-1 change-revert pins', () => {
   it('(c) unit: the previous turn changed a DIFFERENT chart than the op’s target — refused', () => {
     expect(revertOps([SYM('c1', 'QQQ')], previousTurnApplied(mem(4, 5), recv('c2'))).size).toBe(0)
     expect(revertOps([SYM('c1', 'QQQ')], previousTurnApplied(mem(4, 5), recv('c1'))).size).toBe(1)          // (same receipt, same chart: passes)
+  })
+})
+
+// ── the exclusion gate's partial-drop line (a78c4 oracle finding, 12-09): it NAMES the chart left out, and stays true after the
+// member applies the card (never "nothing has changed yet": Apply changes the rest) ──
+describe('exclusion gate: the left-out line names the chart and survives Apply', () => {
+  it('panel: SPY left out is NAMED; Apply lands QQQ weekly and the line is still true', async () => {
+    const m = await playV1('FOUR', [SPY_W, [MEANT, MEANT_OPS, [MEANT_OPS]]], { railRepair: true })
+    const line = last(MEANT)
+    expect(line).toMatch(/I left part of this out: the change to the SPY chart/)
+    expect(line).not.toMatch(/nothing has changed/i)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply' }).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(tfOf(m, 'c2')).toBe('W'), { timeout: 4000 })
+    expect(tfOf(m, 'c1')).toBe('W')                                              // SPY: as the previous turn left it
+    expect(said()).not.toMatch(/nothing has changed/i)
+  }, 60000)
+  const C = [{ ref: 'c1', symbol: 'SPY', position: 'top-left' }, { ref: 'c2', symbol: 'QQQ', position: 'top-right' },
+    { ref: 'c3', symbol: 'SPY', position: 'bottom-left' }, { ref: 'c4', symbol: 'NVDA', position: 'bottom-right' }]
+  it('unit: one chart, by symbol; two, joined and plural; a shared symbol gets its place', () => {
+    expect(excludedLine([TF('c2', 'W'), TF('c4', 'W')], [TF('c2', 'W')], C)).toBe('I left part of this out: the change to the NVDA chart — your request leaves it alone — so it isn’t on the card.')
+    expect(excludedLine([TF('c2', 'W'), TF('c4', 'W')], [], C)).toMatch(/the changes to the QQQ chart and the NVDA chart — your request leaves them alone — so they aren’t on the card/)
+    expect(excludedLine([TF('c1', 'W'), TF('c2', 'W')], [TF('c2', 'W')], C)).toMatch(/the change to the top left SPY chart —/)
+  })
+  it('unit: an addTo chart removed from a kept op is named; an unreadable target gets the generic clause', () => {
+    const inOp = { action: 'indicator.save', target: 'x', args: { addTo: ['chart:c2', 'chart:c4'] } }
+    const keptOp = { ...inOp, args: { addTo: ['chart:c2'] } }
+    expect(excludedLine([inOp], [keptOp], C)).toMatch(/the change to the NVDA chart/)
+    expect(excludedLine([TF('zz', 'W')], [], C)).toBe('I left part of this out: it would have changed a chart your request leaves alone, so that part isn’t on the card.')
+    for (const t of [excludedLine([TF('c4', 'W')], [], C), excludedLine([TF('zz', 'W')], [], C)]) expect(t).not.toMatch(/nothing has changed/i)
   })
 })

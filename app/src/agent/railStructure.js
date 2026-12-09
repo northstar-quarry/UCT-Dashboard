@@ -115,3 +115,35 @@ export function countCovered(count, ops, chartOf) {
   }
   return [...by.values()].some(set => set.size === count)
 }
+
+/**
+ * The exclusion gate's member-facing line when it drops PART of a plan (a78c4 oracle finding, 12-09): it NAMES the chart(s)
+ * whose change was left out, and stays true after the member applies the card (it never says "nothing has changed" — the
+ * card's own Apply changes the rest). `opsIn` the plan before the gate, `kept` after it, `charts` host.charts.list().
+ * A chart is named by its symbol (with its place when two charts share the symbol); an op whose target cannot be read is
+ * covered by the generic clause. Pure: a78c4's onExcluded hook (D3) can say the same sentence.
+ */
+export function excludedLine(opsIn, kept, charts) {
+  const keptTargets = new Set((kept || []).map(o => String(o?.target ?? '')))
+  const strip = (r) => String(r).replace(/^[a-z]+:/i, '')
+  const keptAdd = new Set((kept || []).flatMap(o => (Array.isArray(o?.args?.addTo) ? o.args.addTo.map(strip) : [])))
+  const refs = []
+  for (const o of opsIn || []) {
+    const t = String(o?.target ?? '')
+    if (t && !keptTargets.has(t)) refs.push(t)
+    if (Array.isArray(o?.args?.addTo)) for (const r of o.args.addTo.map(strip)) if (!keptAdd.has(r)) refs.push(r)
+  }
+  const list = charts || []
+  const byRef = new Map(list.map(c => [String(c?.ref), c]))
+  const name = (c) => {
+    const pos = c?.position ? String(c.position).replace(/-/g, ' ') : ''
+    if (!c?.symbol) return pos ? `the ${pos} chart` : null
+    const twin = list.filter(x => x?.symbol === c.symbol).length > 1
+    return twin && pos ? `the ${pos} ${c.symbol} chart` : `the ${c.symbol} chart`
+  }
+  const names = [...new Set([...new Set(refs)].map(r => name(byRef.get(r))).filter(Boolean))]
+  if (!names.length) return 'I left part of this out: it would have changed a chart your request leaves alone, so that part isn’t on the card.'
+  const joined = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  const many = names.length > 1
+  return `I left part of this out: the change${many ? 's' : ''} to ${joined} — your request leaves ${many ? 'them' : 'it'} alone — so ${many ? 'they aren’t' : 'it isn’t'} on the card.`
+}
