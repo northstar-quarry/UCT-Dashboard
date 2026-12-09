@@ -65,3 +65,55 @@ def test_assemble_rewrites_production_rows_and_keeps_the_host_verdict(tmp_path):
     assert (a["clean"], a["cleanHostOnly"], a["servedBy"]) == (True, False, "runtime")
     assert (b["clean"], b["cleanHostOnly"], b["servedBy"]) == (True, True, "host")
     assert (c["clean"], c["cleanHostOnly"], c["servedBy"]) == (False, False, None)
+
+
+# ⭐ 2026-12-09 (coordinator) — a run half that served on the runtime-on census is production's answer too.
+def rh(**over):
+    r = rt(lane="host", lossVerdict="partial")
+    r["steps"][0]["lane"] = "host"
+    r["cleanByRunHalf"] = True
+    r.update(over)
+    return r
+
+
+def test_a_served_run_half_is_credited_as_runtime_run_half():
+    assert CM.served_by(host(False), rh(), IND, None, ADMITTED) == "runtime-run-half"
+    assert CM.member_served(host(False), rh(), IND, None, ADMITTED) is True
+
+
+def test_a_run_half_that_did_not_serve_is_not_credited():
+    assert CM.served_by(host(False), rh(cleanByRunHalf=False), IND, None, ADMITTED) is None
+
+
+def test_a_run_half_answers_to_the_runtime_lanes_gates():
+    for adm in ({"status": "not-admitted", "missing": ["x"]}, {"status": "killed", "missing": []}, None,
+                dict(ADMITTED, historyOnly=True)):
+        assert CM.served_by(host(False), rh(), IND, None, adm) is None, adm
+    assert CM.served_by(host(False), rh(), STRAT_ORDERS, None, ADMITTED) is None
+
+
+def test_a_run_half_on_a_host_listed_script_is_not_credited():
+    assert CM.served_by(host(False), rh(), IND, None, ADMITTED, host_listed=True) is None
+
+
+def test_assemble_records_runtime_run_half_and_keeps_the_host_verdict(tmp_path):
+    import json
+    import census_full as CF
+    src = tmp_path / "s.pine"
+    src.write_text("//@version=5\nindicator('synthetic')\nplot(close)\n", encoding="utf-8")
+    line = lambda r: json.dumps(r) + "\n"  # noqa: E731
+    out = CF.member_served_rows({"a": line(host(False)), "b": line(host(False))},
+                                {"a": rh(), "b": rh(cleanByRunHalf=False)}, {"a": str(src), "b": str(src)})
+    a, b = json.loads(out["a"]), json.loads(out["b"])
+    assert (a["clean"], a["cleanHostOnly"], a["servedBy"]) == (True, False, "runtime-run-half")
+    assert (b["clean"], b["cleanHostOnly"], b["servedBy"]) == (False, False, None)
+
+
+def test_assemble_asks_the_host_known_divergence_list_for_a_run_half(tmp_path, monkeypatch):
+    import json
+    import census_full as CF
+    src = tmp_path / "s.pine"
+    src.write_text("//@version=5\nindicator('synthetic')\nplot(close)\n", encoding="utf-8")
+    monkeypatch.setattr(CM, "is_host_listed", lambda s, listed=None: True)
+    out = CF.member_served_rows({"a": json.dumps(host(False)) + "\n"}, {"a": rh()}, {"a": str(src)})
+    assert json.loads(out["a"])["servedBy"] is None

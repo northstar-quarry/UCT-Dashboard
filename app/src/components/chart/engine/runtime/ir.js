@@ -984,8 +984,9 @@ export const fieldSet = (of, name, value) => (
  *  and `to` is the walked list's LENGTH, an EXCLUSIVE bound RE-READ before every pass (C48,
  *  `vw-forin-collections` F03 / F04: a body that shifts or pushes changes the pass count). It
  *  never counts down: an empty list runs no pass. */
-export const forStmt = ({ slot, toSlot, stepSlot, from, to, step, body, live = false }) => (
-  { kind: STMT.FOR, slot, toSlot, stepSlot, from, to, step, body, ...(live ? { live: true } : {}) })
+export const forStmt = ({ slot, toSlot, stepSlot, from, to, step, body, live = false, retest = false }) => (
+  { kind: STMT.FOR, slot, toSlot, stepSlot, from, to, step, body, ...(live ? { live: true } : {}),
+    ...(retest ? { retest: true } : {}) })
 /** `while test` — C18.
  *
  *  ⭐⭐ THE TEST IS RE-EVALUATED BEFORE EVERY PASS, and that is the whole

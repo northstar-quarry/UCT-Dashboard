@@ -1463,8 +1463,31 @@ export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, reg
  * as `setInstancePlotLineStyle`. A width is refused where a setting owns it
  * (`plotLineWidthEditable`).
  */
+/**
+ * ⭐ visual step 16 — "Avoid label overlap", an OPT-IN per indicator (`presentation.avoidLabelOverlap`,
+ * only `true` stored; off is the absent key, today's placement exactly: `engine/labelDeclutter.js`).
+ */
+export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst) return cs
+  const was = !!(inst.presentation && inst.presentation.avoidLabelOverlap === true)
+  if (was === !!on) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (on) presentation.avoidLabelOverlap = true
+      else delete presentation.avoidLabelOverlap
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
-  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText'].includes(field)) return cs
+  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)
 }
 
@@ -1473,6 +1496,8 @@ const PLOT_ENTRY_RULES = {
   lineWidth: { ok: (v) => LINE_WIDTH_CHOICES.includes(v), editable: (def, plot) => plotLineWidthEditable(def, plot) },
   precision: { ok: (v) => PLOT_PRECISION_CHOICES.includes(v), editable: () => true },
   valueFormat: { ok: (v) => PLOT_VALUE_FORMAT_CHOICES.includes(v), editable: () => true },
+  // the neon Look's glow: only `true` is stored, on a line-like output
+  glow: { ok: (v) => v === true, editable: () => true },
   // only `true` is stored: shown is the absent key
   hidden: { ok: (v) => v === true, editable: () => true },
   color: { ok: (v) => isPlotColor(v), editable: (def, plot) => plotColorEditable(def, plot) },

@@ -54,6 +54,11 @@ export function frozenWorkspaceValue({ symbol = null } = {}) {
     onPeriodSelected: () => {},
     onPeriodCancel: () => {},
     replayCutoff: null,
+    // the Replay step bar (2026-12-08): a frozen chart is never replaying, so nothing is loaded, playing or sped up
+    replayLoadCutoff: null,
+    replayOrigin: null,
+    replayPlayId: null,
+    replaySpeed: 1,
     exitReplay: () => {},
     replayArmPick: false,
     onReplayCutoffPicked: () => {},

@@ -14352,6 +14352,18 @@ export class Resolver {
 
     if (own(LEGACY_BARE_NAMESPACE, name)) {
       const guard = NAMESPACE_GUARD[LEGACY_BARE_NAMESPACE[name]]
+      // ⭐ CENSUS-CAUSE — a v3/v4 bare `security(…)` that `securityAsNode` declined names WHY, by the
+      // same reader `request.security` uses (one door, one sentence): it refused here unstamped, so 74
+      // census8 scripts read as one undifferentiated `pine:request|security` group.
+      if (name === 'security') {
+        const decline = this.securityDeclineReason(node)
+        if (decline) {
+          throw new PineRefusal(guard,
+            decline.message || `${REFUSALS[guard]} — \`${name}\`: ${decline.why}`,
+            locate(node.tok), decline.suggest)
+            .withCause(decline.cause || 'request:declined', decline.subject)
+        }
+      }
       throw new PineRefusal(guard, `${REFUSALS[guard]} — \`${name}\``, locate(node.tok))
     }
     return this.resolveTableCall(name, base, node.args, node.tok)

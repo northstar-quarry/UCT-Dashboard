@@ -161,6 +161,8 @@ export const BACKGROUND_READS_MAX = 2
  *  key, and with two such reads the whole background lane, for the page's life. Only reads time out: an ingest
  *  downloads for minutes. */
 export const READ_TIMEOUT_MS = 8000
+/** (2026-12-08) The switch report's `ds` facts are asked again when a switch reads facts older than this (client.dsOf). */
+export const DS_TTL_MS = 60_000
 /** Background reads that may wait their turn; past it the oldest is dropped (answers null). */
 export const WAITING_READS_MAX = 256
 const SERVED = new Set(WORKER_SERVED_TFS)
@@ -243,6 +245,7 @@ export function createDeviceClient({
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
   let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
+  const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
   const cache = new Map()        // `${tf}|${SYM}` → {cols, at, bytes} (LRU: Map order)
   let cacheBytes = 0             // the columns' bytes the cache holds (SYNC_CACHE_MAX_BYTES)
@@ -260,6 +263,12 @@ export function createDeviceClient({
    *  generation, a new list); `isAbsent` reads it synchronously, in a key press. One ask in flight, the newest wins. */
   let absent = new Map()
   let absentAsking = false
+  /** (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS, as the leader last answered (workerCore `_dsFacts`): null until
+   *  the first answer. Asked at start, after every pack generation, and when a switch reads facts older than DS_TTL_MS;
+   *  one ask in flight. `dsOf` reads it synchronously. Field data only: read by no decision. */
+  let dsFacts = null
+  let dsAsking = false
+  let dsAskedAt = -Infinity
   let absentAgain = false
   /** (2026-12-08) The reason lists can be long (`no_provider_data`: the index names, about ten thousand) and are mostly
    *  the same list in every timeframe and in every answer (a pack generation asks again): a symbol -> reason map is built
@@ -325,6 +334,17 @@ export function createDeviceClient({
       if (absentAgain) { absentAgain = false; _refreshAbsent() }
     })
   }
+  /** One `ds` ask, unless one is in flight (the newest answer wins; a null, an old leader or a timeout, keeps the last). */
+  function _refreshDs() {
+    if (dsAsking || dead) return
+    dsAsking = true
+    dsAskedAt = now()
+    _call({ op: 'ds' }, readTimeoutMs).then((r) => {
+      dsAsking = false
+      if (r && r.supported === false) dsFacts = { supported: false }
+      else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true }
+    }, () => { dsAsking = false })
+  }
   /** navigator.storage persistence: looked at once per page, ASKED at most once per browser (lib/storagePersist). */
   const persist = { asked: false, persisted: null, granted: null, error: null }
   let persistLooked = false
@@ -377,8 +397,10 @@ export function createDeviceClient({
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
         // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
         if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
+        if (m.event?.type === 'gen') _refreshDs()
       } else if (m.type === 'status') {
         status = m
+        if (m.supported === false) dsFacts = { supported: false }
         if (_holdsSeed(m.info)) { _maybePersist(); _noteFiles() }
       }
     }
@@ -386,6 +408,7 @@ export function createDeviceClient({
       dead = true
       for (const r of pending.values()) r(null)
       pending.clear()
+      sentOf.clear()
       try { worker.terminate() } catch { /* gone */ }
       worker = null
     }
@@ -400,13 +423,15 @@ export function createDeviceClient({
     const id = nextId++
     return new Promise((resolve) => {
       let timer = null
-      const done = (v) => { if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
+      const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
       pending.set(id, done)
+      sentOf.set(id, { op: msg?.op ?? null, sym: msg?.sym ?? null, tf: msg?.tf ?? null, at: now() })
       if (timeoutMs > 0) {
         timer = setTimer(() => {
           timer = null
           if (pending.get(id) !== done) return
           pending.delete(id)
+          sentOf.delete(id)
           readTimeouts++
           resolve(null)
         }, timeoutMs)
@@ -586,6 +611,7 @@ export function createDeviceClient({
       if (!ingestAsked) {
         ingestAsked = true
         _refreshAbsent()   // (2026-12-06) one small question, answered once the leader's packs are open
+        _refreshDs()       // (2026-12-08) ...and the switch report's `ds` facts, so the first switch reads them
         // this browser now runs the store: its worker may write files (removed later only for the member's '0', a
         // purge, or 30 days unused off by default: source.js); the stamp is the stale rule's clock
         try { noteFiles(now()) } catch { /* storage blocked */ }
@@ -683,11 +709,47 @@ export function createDeviceClient({
       return absent.get(String(tf)).why?.get(String(sym).toUpperCase()) || null
     },
     info() { return _call({ op: 'info' }) },
+    /**
+     * ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FOR A CHART OF `tf` (a file timeframe: '1', '5', ... 'D', W / M packs),
+     * from what this page last heard (no worker question in the call: facts older than DS_TTL_MS ask again, after it):
+     *   'off:stored-0'  the member's Off stopped this client     'no-worker'  the worker failed
+     *   'starting'      no answer yet                            'no-opfs'    the leader has no engine (no OPFS sync access)
+     *   'no-quota'      the pack is not held for want of room    'seeding'    the pack is not held yet
+     *   'gap'           held, but the minute feed has a regular-session hole today (no intraday copy is served)
+     *   'ready'         held, no hole
+     * Field data only: read by no decision.
+     */
+    dsOf(tf) {
+      if (offStopped) return 'off:stored-0'
+      if (dead) return 'no-worker'
+      if (ingestAsked && !(now() - dsAskedAt < DS_TTL_MS)) _refreshDs()   // (never the ask that starts a worker)
+      const f = dsFacts
+      if (!f) return 'starting'
+      if (f.supported === false) return 'no-opfs'
+      const T = String(tf)
+      if (!f.held.has(T)) return f.noRoom.has(T) ? 'no-quota' : 'seeding'
+      return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
+    },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
      *  in phases, the overlay's `through` now), or null. */
     liveTiming() { return _call({ op: 'liveTiming' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */
     inFlight() { return pending.size + askOf.size },
+    /** (diagnostics, 2026-12-09: the 12-09 miss ledger's 4 s hangs and switches with no record) WHAT THE WORKER STILL
+     *  OWES THIS PAGE, AND WHERE: `sent` the unanswered messages in the order sent (`pos` 0 = the oldest: what the worker
+     *  is most likely working on), each {op, sym, tf, ms since sent, pos}, at most `max`; `sentN` all of them; `waiting`
+     *  the background reads not sent yet (their asks, client TWO LANES). Read by the switch's record (useSymbolHandoff
+     *  noteDeviceFor), by nothing that decides. */
+    pendingOps(max = 8) {
+      const t = now()
+      const sent = []
+      let pos = 0
+      for (const o of sentOf.values()) {
+        if (sent.length < max) sent.push({ op: o.op, sym: o.sym, tf: o.tf, ms: Math.max(0, Math.round(t - o.at)), pos })
+        pos++
+      }
+      return { sent, sentN: sentOf.size, waiting: askOf.size }
+    },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
@@ -720,6 +782,7 @@ export function createDeviceClient({
       for (const w of left) w.drop()
       for (const r of pending.values()) r(null)
       pending.clear()
+      sentOf.clear()
       cache.clear()
       cacheBytes = 0
       absent = new Map()

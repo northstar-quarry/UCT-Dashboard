@@ -1,4 +1,4 @@
-// ── REPLAY STEPPER: one candle (D/W/M) or one trading day (intraday) per step (owner 12-08) ─────────────────────────
+// ── REPLAY STEPPER: one candle per step, every timeframe (owner 12-08 D/W/M; 12-09 intraday) ──────────────────────────
 //
 // Date replay (Tools → Replay, the Scanner's "Replay this day", the chart toolbar's Replay button) keeps ONE shared
 // cutoff day: every linked chart hides the bars after it. The step bar's ‹ › (and ← →, and ▶ playback) move that
@@ -7,12 +7,16 @@
 //   · D / W / M: the cutoff moves to the NEXT / PREVIOUS loaded bar's own date, so exactly one candle appears or
 //     disappears. A W/M bar's `t` is its period's first day and StockChart keeps a bar whose `t` is on or before the
 //     cutoff, so the cutoff always lands on a bar's own `t`: a period is never cut part-way by the stepper.
-//   · Intraday: the window is fetched ENDING at the cutoff day (useBarSnapshotBars.chartKeyFor `to=`), so the bars
-//     after it are not loaded. A step moves one trading DAY: back = the previous loaded day (no fetch); forward = the
-//     next loaded day, or past the window the next weekday with `load` (the chart loads a window ending there).
-//   · `load` (the fetch anchor) is only ever named when the loaded bars cannot answer: past the window's end while the
-//     window ends before today. D/W/M on the BarStore read the plain full-depth key (`load` is never needed); the
-//     legacy selector fetches D/W/M `to=` the cutoff, so its first step past the start loads through today once.
+//   · Intraday (owner 12-09): ONE CANDLE too. The cutoff then carries a New York time, 'YYYY-MM-DDTHH:MM' (the newest
+//     shown candle's START), and the chart keeps the bars starting at or before it. A plain 'YYYY-MM-DD' cutoff is that
+//     day's close (every bar of it). The window is fetched ENDING at `load` (useBarSnapshotBars.chartKeyFor `to=`), so
+//     StockChart keeps `load` ONE SESSION AHEAD of the shown day (replayPrefetchLoad): the next candle is always held,
+//     and a step never waits on the server. A step onto the newest loaded session names the next `load` with it.
+//   · Linked D/W/M charts under a timed cutoff: the cutoff day's candle shows once that session closed (16:00); before,
+//     the chart ends on the day before. W/M keep their period's candle (its `t` is the period's first day), as before.
+//   · `load` (the fetch anchor) only ever moves forward. D/W/M on the BarStore read the plain full-depth key (`load` is
+//     never needed); the legacy selector fetches D/W/M `to=` the cutoff, so its first step past the start loads
+//     through today once.
 
 export const REPLAY_SPEEDS = [1, 2, 5, 10]
 /** One step per 1000/speed ms (candles — or intraday days — per second). */
@@ -25,6 +29,43 @@ const etDay = (unixSec) => {
 }
 /** A bar's calendar day ('YYYY-MM-DD'): D/W/M `t` is a date string, intraday `t` is unix seconds (its New York day). */
 export const barDay = (b) => (typeof b?.t === 'number' ? etDay(b.t) : String(b?.t ?? '').slice(0, 10))
+const _ET_HM = typeof Intl !== 'undefined'
+  ? new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : null
+const etHM = (unixSec) => {
+  const d = new Date(unixSec * 1000)
+  return _ET_HM ? _ET_HM.format(d) : d.toISOString().slice(11, 16)
+}
+/** A bar's replay key: D/W/M its date ('YYYY-MM-DD'); intraday its New York start, 'YYYY-MM-DDTHH:MM'. */
+export const barKey = (b) => (typeof b?.t === 'number' ? `${etDay(b.t)}T${etHM(b.t)}` : String(b?.t ?? '').slice(0, 10))
+/** Does the cutoff carry a time ('YYYY-MM-DDTHH:MM')? */
+export const cutoffHasTime = (c) => typeof c === 'string' && c.length > 10
+/** The cutoff's day. */
+export const cutoffDay = (c) => (c ? String(c).slice(0, 10) : null)
+/** Unix seconds of a New York 'YYYY-MM-DDTHH:MM' (the first match of the EDT / EST offsets). */
+export function etKeyToUnix(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(key || ''))
+  if (!m) return NaN
+  const asUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 1000
+  for (const off of [4, 5]) { const u = asUtc + off * 3600; if (barKey({ t: u }) === key.slice(0, 16)) return u }
+  return asUtc + 5 * 3600
+}
+/**
+ * The bar filter: is bar `b` shown under `cutoff`? (StockChart's replay filter and every step read this one rule.)
+ * Build it once per cutoff (`replayBarFilter`): a timed cutoff compares intraday bars by unix seconds.
+ */
+export function replayBarFilter(cutoff, tf) {
+  if (!cutoff) return () => true
+  const day = cutoffDay(cutoff)
+  if (!cutoffHasTime(cutoff)) return (b) => (typeof b?.t === 'number' ? etDay(b.t) <= day : String(b?.t ?? '').slice(0, 10) <= day)
+  const u = etKeyToUnix(cutoff)
+  const closed = cutoff.slice(11, 16) >= '16:00'
+  const period = String(tf) === 'W' || String(tf) === 'M'
+  return (b) => {
+    if (typeof b?.t === 'number') return b.t <= u
+    const d = String(b?.t ?? '').slice(0, 10)
+    return d < day || (d === day && (period || closed))
+  }
+}
 /** Today in New York. */
 export const etToday = (nowMs = Date.now()) => etDay(Math.floor(nowMs / 1000))
 
@@ -57,15 +98,33 @@ export function nextPeriodStart(iso, tf) {
   return nextWeekday(iso)
 }
 
-/** Index of the last loaded bar on or before `cutoff` (-1 when none). Bars are in time order. */
-export function lastShownIndex(bars, cutoff) {
+/** Index of the last loaded bar shown under `cutoff` (-1 when none). Bars are in time order. */
+export function lastShownIndex(bars, cutoff, tf) {
   if (!Array.isArray(bars) || !bars.length || !cutoff) return -1
+  const shown = replayBarFilter(cutoff, tf)
   let lo = 0, hi = bars.length - 1, ans = -1
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
-    if (barDay(bars[mid]) <= cutoff) { ans = mid; lo = mid + 1 } else hi = mid - 1
+    if (shown(bars[mid])) { ans = mid; lo = mid + 1 } else hi = mid - 1
   }
   return ans
+}
+
+/**
+ * The intraday window's anchor to hold ONE session past the shown candle, or null when it already does (or there is
+ * nothing newer than today). StockChart asks this once the bars are in and steps `load` to it, the view unchanged.
+ */
+export function replayPrefetchLoad({ bars, cutoff, load, today = etToday(), force = false }) {
+  if (!cutoff || !load || !Array.isArray(bars) || !bars.length || load >= today) return null
+  const lastDay = barDay(bars[bars.length - 1])
+  const shownDay = cutoffDay(cutoff)
+  if (lastDay > shownDay) return null                       // the next session is already held
+  // the window ending at `load` has not landed yet: never a run of anchors ahead of the data. (`force`: a step past
+  // every loaded candle, which also moves past a market holiday's empty window; playback waits for its bars.)
+  if (lastDay < load && !force) return null
+  const next = nextWeekday(lastDay > load ? lastDay : load)
+  const to = next > today ? today : next
+  return to > load ? to : null
 }
 
 /**
@@ -83,22 +142,23 @@ export function lastShownIndex(bars, cutoff) {
 export function replayStepTarget({ bars, intraday = false, tf = 'D', cutoff, load = null, dir, today = etToday() }) {
   if (!cutoff || !Array.isArray(bars) || !bars.length || (dir !== 1 && dir !== -1)) return null
   const n = bars.length
-  const i = lastShownIndex(bars, cutoff)
+  const i = lastShownIndex(bars, cutoff, tf)
   if (!intraday) {
     if (dir < 0) return i > 0 ? { view: barDay(bars[i - 1]), load: null } : null
     if (i + 1 < n) return { view: barDay(bars[i + 1]), load: null }
     return pastWindow({ bars, load, today, next: nextPeriodStart(cutoff, tf), loadTo: today })
   }
-  // intraday: one trading day
-  if (dir < 0) {
-    if (i < 0) return null
-    const shownDay = barDay(bars[i])
-    for (let k = i; k >= 0; k--) { const d = barDay(bars[k]); if (d < shownDay) return { view: d, load: null } }
-    return null
+  // intraday: one candle. Back = the candle before the newest shown one; forward = the next loaded candle, and when that
+  // lands on the newest loaded session, the window's next anchor with it (the session after stays held).
+  if (dir < 0) return i > 0 ? { view: barKey(bars[i - 1]), load: null } : null
+  if (i + 1 < n) {
+    const view = barKey(bars[i + 1])
+    const ahead = replayPrefetchLoad({ bars, cutoff: view, load, today })
+    return { view, load: ahead }
   }
-  for (let k = Math.max(0, i + 1); k < n; k++) { const d = barDay(bars[k]); if (d > cutoff) return { view: d, load: null } }
-  const next = nextWeekday(cutoff)
-  return pastWindow({ bars, load, today, next, loadTo: next })
+  // past every loaded candle (the prefetch has not landed yet): ask for the next session, the view unchanged
+  const ahead = replayPrefetchLoad({ bars, cutoff, load, today, force: true })
+  return ahead ? { view: cutoff, load: ahead } : null
 }
 
 // Past the newest loaded bar: load more only when the loaded bars END at the window's anchor and that anchor is
@@ -115,19 +175,26 @@ export function replayStepMany({ bars, intraday, tf, cutoff, load, dir, steps, t
   let at = cutoff
   for (let s = 0; s < steps; s++) {
     const t = replayStepTarget({ bars, intraday, tf, cutoff: at, load, dir, today })
-    if (!t || t.load) break
+    if (!t || t.view === at) break
     at = t.view
+    if (t.load) break
   }
   return at !== cutoff ? at : null
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-/** The step bar's date: "Mar 14, 2008"; a month chart "Mar 2008"; a week chart "Week of Mar 10, 2008". */
+/** The step bar's date: "Mar 14, 2008"; a month chart "Mar 2008"; a week chart "Week of Mar 10, 2008"; an intraday
+ *  candle "Mar 14, 2008 · 10:35 AM" (its New York start). */
 export function replayDateLabel(iso, tf) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return ''
   const y = iso.slice(0, 4), m = MONTHS[Number(iso.slice(5, 7)) - 1], d = Number(iso.slice(8, 10))
   if (String(tf) === 'M') return `${m} ${y}`
   if (String(tf) === 'W') return `Week of ${m} ${d}, ${y}`
+  const hm = /T(\d{2}):(\d{2})/.exec(iso)
+  if (hm) {
+    const h = Number(hm[1]), h12 = h % 12 || 12
+    return `${m} ${d}, ${y} · ${h12}:${hm[2]} ${h < 12 ? 'AM' : 'PM'}`
+  }
   return `${m} ${d}, ${y}`
 }
 
