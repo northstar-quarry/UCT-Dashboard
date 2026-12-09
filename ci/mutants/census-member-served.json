@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The census production lane as production runs it (2026-12-09): a host-refused script counts clean only when the runtime lane's own result is clean AND the server admits it (not killed, not closed-bar-only, not placing orders); the host verdict is kept as cleanHostOnly. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "MS-1",
+   "mutant": "admission is not asked",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "runtime_own_clean(rt_row) and a.get(\"status\") in SERVED_ADMISSION",
+   "to": "runtime_own_clean(rt_row)",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_not_admitted_killed_or_unknown_is_not_served"
+  },
+  {
+   "id": "MS-2",
+   "mutant": "the closed-bar-only rule is dropped",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and not a.get(\"historyOnly\"))",
+   "to": "            )",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_closed_bar_history_only_is_not_served_on_a_forming_chart"
+  },
+  {
+   "id": "MS-3",
+   "mutant": "a runtime-lane refusal of its own is ignored",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and not any(str((x or {}).get(\"guard\") or \"\").startswith(\"runtime:\") for x in st.get(\"refusals\") or []))",
+   "to": "            )",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_runtime_result_must_itself_be_clean"
+  },
+  {
+   "id": "MS-4",
+   "mutant": "a lossy runtime result counts",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and st.get(\"lossVerdict\") in (\"clean\", None) and not st.get(\"withheldObjects\")",
+   "to": "            and not st.get(\"withheldObjects\")",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_runtime_result_must_itself_be_clean"
+  },
+  {
+   "id": "MS-5",
+   "mutant": "an order-placing strategy is credited by the runtime branch",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "    return (not places_orders(u) and runtime_own_clean(rt_row)",
+   "to": "    return (runtime_own_clean(rt_row)",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_an_order_placing_strategy_is_never_served_by_the_runtime_branch"
+  },
+  {
+   "id": "MS-6",
+   "mutant": "the host-only verdict is not kept",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": "        r[\"cleanHostOnly\"] = host_only\r\n",
+   "to": "",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_assemble_rewrites_production_rows_and_keeps_the_host_verdict"
+  }
+ ]
+}
