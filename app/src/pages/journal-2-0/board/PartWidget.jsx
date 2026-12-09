@@ -5,6 +5,7 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useScope from '../hooks/useScope'
 import lazyChunk from '../lib/lazyChunk'
+import { BoardPartContext } from '../lib/tabHotkey'
 import { LOADING_SENTENCE } from './boardWords'
 import s from './Board.module.css'
 
@@ -71,7 +72,9 @@ export default function PartWidget({ part }) {
   return (
     <div className={s.part} data-testid="part-widget" data-part={part}>
       <Suspense fallback={<p className={s.wNote} role="status">{LOADING_SENTENCE}</p>}>
-        <Draw settings={ctx?.settings} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)} />
+        <BoardPartContext.Provider value>
+          <Draw settings={ctx?.settings} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)} />
+        </BoardPartContext.Provider>
       </Suspense>
     </div>
   )
