@@ -114,7 +114,10 @@ STALE_PIVOT_PCT = 0.08       # ... and this share of its price is not drawn as a
 GENERIC_BOX_BARS = 100       # C15b (v11): an unnamed range box longer than this (sessions) ...
 GENERIC_BOX_DEPTH = 30.0     # ... or deeper than this (%) is not drawn
 FOCUS_MAX = 4                # Focus (roadmap item 1): at most 4 items (the base + its pivot are one item) ...
-FOCUS_AREAS = ("sr", "pattern", "gap")   # ... from these areas only: no trendline, candle or cycle ink in Focus
+FOCUS_AREAS = ("sr", "pattern", "gap", "trend")   # ... from these areas only: no candle or cycle ink in Focus
+FOCUS_TREND_MAX = 1          # r13 fix 1: Focus also draws the top-priority trendline (the traders' second most drawn object)
+FOCUS_SUPPORT2_ATR = 1.5     # r13 fix 2: plus a second support (base floor / breakout shelf) this far from every drawn
+FOCUS_SUPPORT2_DEPTH = 0.40  # horizontal and within this share of the close, a structural one first, else the nearest
 FOCUS_DUP_ATR = LEVEL_DUP_ATR  # ... a nearest S/R this close to a drawn horizontal is that horizontal
 FOCUS_GAP_ATR = 2.0          # ... plus the unfilled gaps within 2 ATR of the close ...
 FOCUS_GAPS_MAX = 2           # ... at most this many, nearest first
@@ -1197,8 +1200,11 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
       3. the structural stop level: the plan's structure stop mark, else the nearest support sr.tag_structural named;
       4. the nearest resistance, 5. the nearest support (by near edge; when the nearest one is already drawn, or within
          FOCUS_DUP_ATR of a drawn horizontal, it IS that horizontal and the slot is filled: no farther level comes in).
-    Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no slivers).
-    Candles, cycle and trendlines get no ink here: candle_now / cycle_now go to the now chip. The reference for the
+    Plus (r13), outside the FOCUS_MAX items: 6. the top-priority trendline (FOCUS_TREND_MAX); 7. a second support, the
+    base floor / breakout shelf under the drawn ones: a support under the close, more than FOCUS_SUPPORT2_ATR from
+    every drawn horizontal and within FOCUS_SUPPORT2_DEPTH of the close, a structural one (detail.structural) first,
+    else the nearest. Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no
+    slivers). Candles and cycle get no ink here: candle_now / cycle_now go to the now chip. The reference for the
     client's focusMarks (chartIqPlan.js); the two must agree."""
     A = default_areas(payload.get("areas"))         # v6.13: the default level's marks (all the gaps, as before)
     on = {a for a, v in levels_of(on).items() if v} & set(FOCUS_AREAS)
@@ -1248,6 +1254,14 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
             if near is not None and near["id"] not in used and not dup(near):
                 add(near)                    # the nearest one already drawn, or at a drawn price, fills the slot
     marks = [m for it in items[:FOCUS_MAX] for m in it]
+    if "trend" in on:
+        tr = A.get("trend") or []
+        best = None
+        for m in tr:                                   # the first of the highest priority (the client's reduce)
+            if best is None or (m.get("priority") or 0) > (best.get("priority") or 0):
+                best = m
+        if best is not None and FOCUS_TREND_MAX:
+            marks.append(best)
     if "gap" in on:
         gaps = [m for m in A.get("gap") or [] if not (m.get("detail") or {}).get("sliver")
                 and m.get("lo") is not None and _gap_dist(m, close) <= FOCUS_GAP_ATR * atr]

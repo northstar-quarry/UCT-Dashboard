@@ -160,7 +160,10 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap'])   // no trendline, candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend'])   // no candle or cycle ink in Focus
+export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
+export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
+export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
 export const FOCUS_DUP_ATR = 0.5        // compose.FOCUS_DUP_ATR (= LEVEL_DUP_ATR)
 export const FOCUS_GAP_ATR = 2.0        // compose.FOCUS_GAP_ATR
 export const FOCUS_GAPS_MAX = 2         // compose.FOCUS_GAPS_MAX
@@ -304,8 +307,10 @@ function horizontalSpan(m) {
 
 /** The Focus view (compose.focus_marks; the two must agree): the current base + its pivot, the plan's trigger, its
  * structural stop level, the nearest R then the nearest S (one within FOCUS_DUP_ATR of a drawn horizontal is that
- * horizontal), at most FOCUS_MAX items, plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas switched off stay
- * off; trendlines, candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
+ * horizontal), at most FOCUS_MAX items; then (r13) the top-priority trendline and a second support (the base floor /
+ * breakout shelf: under the close, more than FOCUS_SUPPORT2_ATR from every drawn horizontal, within FOCUS_SUPPORT2_DEPTH of
+ * the close, a structural one first, else the nearest); plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas
+ * switched off stay off; candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
 export function focusMarks(payload, areas = defaultAreas()) {
   const A = (payload && payload.areas) || {}
   const bars = Array.isArray(payload && payload.bars) ? payload.bars : []
@@ -354,6 +359,10 @@ export function focusMarks(payload, areas = defaultAreas()) {
     }
   }
   const marks = items.slice(0, FOCUS_MAX).flat()
+  if (on.has('trend') && FOCUS_TREND_MAX) {
+    const best = list('trend').reduce((a, b) => (a == null || (b.priority || 0) > (a.priority || 0) ? b : a), null)
+    if (best) marks.push(best)
+  }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     const gaps = list('gap').filter((m) => !(m.detail && m.detail.sliver) && fx(m.lo) != null && fx(m.hi) != null && gd(m) <= FOCUS_GAP_ATR * atr)
