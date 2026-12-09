@@ -639,7 +639,7 @@ export function expectedBarsBehind(lastTUnixSec, tf, nowMs = Date.now(), { sessi
 export function barsBehindFrontier(lastTUnixSec, tf, nowMs = Date.now(), { session = 'rth' } = {}) {
   const n = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session })
   if (n != null) return n
-  const close = closedSessionCloseUnix(Math.floor(nowMs / 1000), session === 'extended')
+  const close = closedSessionCloseUnix(Math.floor(nowMs / 1000), false)
   return close == null ? null : expectedBarsBehind(lastTUnixSec, tf, close * 1000, { session })
 }
 
