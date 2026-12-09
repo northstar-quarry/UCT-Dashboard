@@ -91,6 +91,17 @@ BIG_OPEN_PCT, BIG_VM = 5.0, 2.0     # every gap that opened >= 5% away on >= 2x 
 # ---- events (PEG / ER Gapper / HVE) ----------------------------------------------------------------------------------
 VM_LOOK, VM_MIN = 50, 10            # volume multiple vs the prior 50 sessions (IPO fallback: >= 10 sessions)
 ER_OPEN_PCT, ER_VM = 3.0, 2.0       # an earnings reaction: opened >= 3% away AND traded >= 2x volume
+ER_MIN_ATR, ER_MIN_VM = 0.75, 1.5    # r16 N4: a CONFIRMED report session prints an ER word only on a real gap: it opened at
+                                     # least max(3%, 0.75 prior ATR) away on 1.5x+ volume (a -0.4% open read "ER gap down")
+
+
+def real_er_gap(S: C.Series, k: int) -> bool:
+    """r16 N4: session k opened far enough away on enough volume to carry an earnings word."""
+    if not (1 <= k < S.n) or S.c[k - 1] <= 0:
+        return False
+    move = abs(S.o[k] - S.c[k - 1])
+    need = max(ER_OPEN_PCT / 100.0 * S.c[k - 1], ER_MIN_ATR * C.atr_prior(S, k))
+    return move >= need and volume_mult(S, k) >= ER_MIN_VM
 PEG_OPEN_PCT = 4.0                  # PEG: an earnings gap UP that opened >= 4% over the prior close ...
 PEG_VM = 2.0                        # ... on >= 2x the 50-day average volume ...
 PEG_CLOSE_POS = 0.5                 # ... and closed in the upper half of its range, at or above the prior close
@@ -355,7 +366,7 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
         big = abs(g.open_pct) >= ER_OPEN_PCT and g.vm >= ER_VM
         g.hve = k == hve_k and k >= HVE_MIN_HISTORY and S.v[k] > 0 and g.vm >= ER_VM
         er = None
-        if k in conf and (abs(g.open_pct) >= ER_OPEN_PCT or g.vm >= ER_VM):
+        if k in conf and real_er_gap(S, k):
             er = "confirmed"
         elif big and not covered(earnings, ords[k]):
             # outside the confirmed calendar (or with none routed): a likely report session, for the hover only

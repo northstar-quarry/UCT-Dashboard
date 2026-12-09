@@ -1815,8 +1815,8 @@ def _events(S, ctx) -> list:
         gap = S.o[k] / S.c[k - 1] - 1
         vm = G.volume_mult(S, k)
         er = cal.get(k)
-        if er == "confirmed" and not (abs(gap) >= EV_PARTNER_GAP or vm >= EV_VOL):
-            er = None
+        if er == "confirmed" and not G.real_er_gap(S, k):
+            er = None               # r16 N4: the word only on a real gap (the gap area's one rule)
         if er == "inferred" and not (100 * abs(gap) >= G.ER_OPEN_PCT and vm >= EV_VOL):
             er = None               # an inferred report is drawn only when it GAPPED on big volume
         if er == "inferred" and not _quarter_partner(S, cal, k):

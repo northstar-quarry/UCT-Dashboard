@@ -269,6 +269,20 @@ def test_earnings_gap_down_is_er_gap_down_never_an_er_gapper():
     assert at(res, du)["detail"]["tag_text"] == "ER Gapper"          # the up side keeps its word
 
 
+def test_a_confirmed_report_session_prints_an_er_word_only_on_a_real_gap():
+    # r16 N4: a -0.4% / +1% open on a report day is not an "ER gap down" / "ER Gapper": the word needs an open at least
+    # max(3%, 0.75 prior ATR) away on 1.5x+ volume
+    small, ds = gap_up(o=101.0, h=101.6, l=100.8, c=101.2, v=3 * M)       # a 1% Drendel gap on big volume
+    _, _, res = run(small, opts={"earnings": [ds]})
+    assert at(res, ds)["detail"]["event"] is None and not at(res, ds)["label"].startswith(("ER", "PEG"))
+    quiet, dq = gap_up(v=int(1.2 * M))                                    # a 6% gap on ordinary volume
+    _, _, res = run(quiet, opts={"earnings": [dq]})
+    assert at(res, dq)["detail"]["event"] is None
+    big, db = gap_up(v=3 * M)
+    _, _, res = run(big, opts={"earnings": [db]})
+    assert at(res, db)["detail"]["event"] == "PEG"
+
+
 def test_after_close_report_reacts_next_session():
     bars, d = gap_up(v=3 * M)
     prev = bars[[b["t"] for b in bars].index(d) - 1]["t"]
