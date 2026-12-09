@@ -24,8 +24,13 @@ ONE MEMBER (what a signed-in desktop browser on /charts does in a live session; 
                  utils/barsBackfill.js: 5/15 -> 1152, 60 -> 1138, D -> 1000), a D chart also its sealed deep history
                  /api/bars-history/<sym>?tf=D&bars=12500&r=4 (network.js barsHistoryUrl), the chart's metadata
                  /api/ticker-meta/<sym>, /api/ticker-ipo/<sym>, /api/chart/markers/<sym>?days=36500
-                 (components/chart/chartMetaStore.js), --neighbors rows of the list prefetched (/api/bars of the next row),
+                 (components/chart/chartMetaStore.js), the side reads every chart page makes for its symbol
+                 /api/delisted/<sym> (hooks/delistedKey.js), /api/research/snapshot/<sym>, /api/single-stock-etfs/<sym>,
+                 --neighbors rows of the list prefetched (/api/bars of the next row) with --side-rows of the side reads,
                  and the bars stream rebuilt on the new pair.
+                 Measured on production 2026-12-08 (owner board trace, 33 first-visit clicks, 3,006 responses): 10.3
+                 ORIGIN requests a click; /api/delisted/* 61 of 61 at the origin (never edge-cached), /api/chart/* 64 of
+                 66, /api/research/* 61 of 63: about 2 of each a click, hence --side-rows 2 (the shown row + the next).
 In production /api/bars and /api/bars-history are answered at the edge or by bars-api, and /api/stream/bars and
 /api/stream/quotes by stream-edge (edge/bars-edge-router); /api/live-prices, /api/stream/prices and /api/auth/me reach
 web. A local run sends ALL of it to one process: the serving path's worst case. `--bars-target` / `--stream-target`
@@ -136,6 +141,14 @@ HISTORY_URL_REV = "4"
 TF_MIX = (("D", 0.40), ("5", 0.25), ("60", 0.20), ("15", 0.15))
 LIST_TICKERS = 40          # the list prices a chart page shows (watchlist rail + header)
 AHEAD_ROWS = 2
+# Per-symbol side reads of a chart switch: (path template, report row). The first three families are the ones the
+# production trace measured at the origin about twice a click (shown row + the row ahead).
+SIDE_READS = (("/api/delisted/{s}", "delisted"), ("/api/chart/markers/{s}?days=36500", "chart/markers"),
+              ("/api/research/snapshot/{s}", "research/snapshot"))
+META_READS = (("/api/ticker-meta/{s}", "ticker-meta"), ("/api/ticker-ipo/{s}", "ticker-ipo"),
+              ("/api/single-stock-etfs/{s}", "single-stock-etfs"))
+SIDE_PREFIXES = ("/api/ticker-meta/", "/api/ticker-ipo/", "/api/chart/markers/", "/api/delisted/",
+                 "/api/research/snapshot/", "/api/single-stock-etfs/")
 
 
 def bars_url(sym: str, tf: str, bars: int, since: int | None = None) -> str:
@@ -153,7 +166,7 @@ def route_of(path: str) -> str:
     if p.startswith("/api/bars/"):
         tf = (re.search(r"(?:^|&)tf=([^&]+)", q) or [None, "?"])[1]
         return "bars tail-poll" if "since=" in q else f"bars tf={tf}"
-    for pre in ("/api/ticker-meta/", "/api/ticker-ipo/", "/api/chart/markers/"):
+    for pre in SIDE_PREFIXES:
         if p.startswith(pre):
             return pre.strip("/").replace("api/", "")
     return p
@@ -170,6 +183,7 @@ def pct(v, q):
 
 class Stats:
     def __init__(self):
+        self.open_now: dict = {}     # streams held open right now, by kind (a gauge: never reset by a step)
         self.reset()
 
     def reset(self):
@@ -191,6 +205,10 @@ class Stats:
         self.reset()
         return out
 
+
+# A live-prices 503 whose body says the provider gave nothing (no quote source: every local run). Reported in its own
+# column, not counted as a failure: the request was authenticated and served its answer path; only the quotes are absent.
+NO_QUOTE_SOURCE = "503-no-quote-source"
 
 _SRV = re.compile(r"app;dur=([\d.]+)")
 
@@ -294,7 +312,10 @@ async def get(client, tg: Targets, token: str, path: str, stats: Stats, parse=Fa
         r = await client.get(tg.base_for(path) + path, headers={"Cookie": f"uct_session={token}"})
         body = r.content
         m = _SRV.search(r.headers.get("server-timing", ""))
-        stats.add(route_of(path), r.status_code, (time.monotonic() - t0) * 1000, float(m.group(1)) if m else None)
+        status = r.status_code
+        if status == 503 and path.startswith("/api/live-prices") and b"Pricing service unavailable" in body:
+            status = NO_QUOTE_SOURCE   # the provider answered nothing and nothing was cached (a local run has no quote feed)
+        stats.add(route_of(path), status, (time.monotonic() - t0) * 1000, float(m.group(1)) if m else None)
         if parse and r.status_code == 200:
             try:
                 return json.loads(body)
@@ -309,17 +330,20 @@ async def get(client, tg: Targets, token: str, path: str, stats: Stats, parse=Fa
 async def hold_stream(client, tg: Targets, token: str, kind: str, path: str, stats: Stats, stop: asyncio.Event):
     """One SSE held until `stop`. Records the open (status), the first complete frame's latency and frames received.
     Never parses prices."""
-    st = stats.stream(kind)
+    stats.stream(kind)   # looked up at EVERY record: a step boundary (Stats.take) replaces the dict
     t0 = time.monotonic()
+    held = False
     try:
         async with client.stream("GET", tg.base_for(path) + path,
                                  headers={"Cookie": f"uct_session={token}", "Accept": "text/event-stream"}) as r:
             if r.status_code != 200:
-                st["refused"][r.status_code] = st["refused"].get(r.status_code, 0) + 1
+                stats.stream(kind)["refused"][r.status_code] = stats.stream(kind)["refused"].get(r.status_code, 0) + 1
                 await r.aread()
                 return
-            st["opened"] += 1
-            st["open_ms"].append((time.monotonic() - t0) * 1000)
+            stats.stream(kind)["opened"] += 1
+            stats.stream(kind)["open_ms"].append((time.monotonic() - t0) * 1000)
+            stats.open_now[kind] = stats.open_now.get(kind, 0) + 1
+            held = True
             first = True
             buf = b""
             it = r.aiter_raw().__aiter__()
@@ -336,24 +360,27 @@ async def hold_stream(client, tg: Targets, token: str, kind: str, path: str, sta
                     chunk = nxt.result()
                 except StopAsyncIteration:
                     if not stop.is_set():
-                        st["dropped"] += 1
+                        stats.stream(kind)["dropped"] += 1
                     return
                 buf += chunk
                 n = buf.count(b"\n\n") + buf.count(b"\r\n\r\n")
                 if n:
                     if first:
-                        st["first_ms"].append((time.monotonic() - t0) * 1000)
+                        stats.stream(kind)["first_ms"].append((time.monotonic() - t0) * 1000)
                         first = False
-                    st["frames"] += n
+                    stats.stream(kind)["frames"] += n
                     buf = buf[max(buf.rfind(b"\n\n"), buf.rfind(b"\r\n\r\n")) + 2:]
     except asyncio.CancelledError:
         raise
     except Exception as e:  # noqa: BLE001
         if not stop.is_set():
-            if st["opened"] == 0 or (time.monotonic() - t0) < 1:
-                st["refused"][type(e).__name__] = st["refused"].get(type(e).__name__, 0) + 1
+            if not held:
+                stats.stream(kind)["refused"][type(e).__name__] = stats.stream(kind)["refused"].get(type(e).__name__, 0) + 1
             else:
-                st["dropped"] += 1
+                stats.stream(kind)["dropped"] += 1
+    finally:
+        if held:
+            stats.open_now[kind] -= 1
 
 
 def pick_tf(rnd: random.Random) -> str:
@@ -398,8 +425,10 @@ async def member(i, client, tg: Targets, token, syms, stats, quit_all, a):
         reads = [get(client, tg, token, bars_url(sym, tf, FIRST_PAINT_BARS[tf]), stats, parse=True)]
         if tf == "D":
             reads.append(get(client, tg, token, f"/api/bars-history/{sym}?tf=D&bars={DEEP_D_BARS}&r={HISTORY_URL_REV}", stats))
-        reads += [get(client, tg, token, p, stats) for p in (
-            f"/api/ticker-meta/{sym}", f"/api/ticker-ipo/{sym}", f"/api/chart/markers/{sym}?days=36500")]
+        reads += [get(client, tg, token, t.format(s=sym), stats) for t, _ in META_READS]
+        for k in range(max(1, a.side_rows)):
+            s_k = lst[(row + k) % len(lst)]
+            reads += [get(client, tg, token, t.format(s=s_k), stats) for t, _ in SIDE_READS]
         for k in range(1, a.neighbors + 1):
             reads.append(get(client, tg, token, bars_url(lst[(row + k) % len(lst)], tf, FIRST_PAINT_BARS[tf]), stats))
         body = (await asyncio.gather(*reads))[0]
@@ -438,9 +467,34 @@ async def member(i, client, tg: Targets, token, syms, stats, quit_all, a):
 
 # ── THE RAMP ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def summarize(n, secs, rows, streams, samples):
+async def warm(client, tg: Targets, token: str, syms, budget_s: float, conc: int = 8) -> dict:
+    """One unmeasured pass over every symbol's first-paint bars (each tf) and side reads, so the ramp measures a warm
+    server (a production pod's caches are kept warm by its warmers and bars-api), bounded by `budget_s`."""
+    paths = [bars_url(s, tf, FIRST_PAINT_BARS[tf]) for s in syms for tf, _ in TF_MIX]
+    paths += [t.format(s=s) for s in syms for t, _ in SIDE_READS + META_READS]
+    q: asyncio.Queue = asyncio.Queue()
+    for p in paths:
+        q.put_nowait(p)
+    end = time.monotonic() + budget_s
+    junk, done = Stats(), [0]
+
+    async def worker():
+        while time.monotonic() < end:
+            try:
+                p = q.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            await get(client, tg, token, p, junk)
+            done[0] += 1
+    t0 = time.monotonic()
+    await asyncio.gather(*(worker() for _ in range(conc)))
+    return {"requests": done[0], "of": len(paths), "secs": round(time.monotonic() - t0, 1)}
+
+
+def summarize(n, secs, rows, streams, samples, open_now=None):
     tot = sum(sum(r["st"].values()) for r in rows.values())
-    bad = sum(v for r in rows.values() for k, v in r["st"].items() if not (isinstance(k, int) and k < 500))
+    bad = sum(v for r in rows.values() for k, v in r["st"].items()
+              if not (isinstance(k, int) and k < 500) and k != NO_QUOTE_SOURCE)
     cores = [c for _, c, _, _ in samples if c is not None]
     rss = [m for _, _, m, _ in samples if m is not None]
     lag = [x for _, _, _, x in samples]
@@ -451,7 +505,7 @@ def summarize(n, secs, rows, streams, samples):
         "server_cores_max": round(max(cores), 2) if cores else None,
         "server_rss_mb_max": round(max(rss)) if rss else None,
         "generator_lag_ms_p95": round(pct(lag, .95) or 0, 1),
-        "routes": {}, "streams": {},
+        "routes": {}, "streams": {}, "streams_open_at_end": dict(open_now or {}),
     }
     for k, r in sorted(rows.items(), key=lambda kv: -len(kv[1]["ms"])):
         out["routes"][k] = {"n": len(r["ms"]), "p50": round(pct(r["ms"], .5), 1), "p95": round(pct(r["ms"], .95), 1),
@@ -470,7 +524,8 @@ def summarize(n, secs, rows, streams, samples):
 def print_step(s):
     print(f"\n== {s['members']} members, {s['secs']:.0f} s: {s['requests']} requests ({s['rps']}/s), failed/5xx "
           f"{s['failed_or_5xx']} ({s['failed_pct']}%) | server cores mean {s['server_cores_mean']} max "
-          f"{s['server_cores_max']} rss {s['server_rss_mb_max']} MB | generator lag p95 {s['generator_lag_ms_p95']} ms",
+          f"{s['server_cores_max']} rss {s['server_rss_mb_max']} MB | generator lag p95 {s['generator_lag_ms_p95']} ms"
+          f" | streams open {s['streams_open_at_end']}",
           flush=True)
     for k, r in s["routes"].items():
         codes = " ".join(f"{c}:{v}" for c, v in sorted(r["status"].items()))
@@ -511,12 +566,16 @@ async def run(a):
     stop_sampler = asyncio.Event()
     sampler = asyncio.create_task(sample_loop(ProcSampler(a.server_pid), samples, stop_sampler))
     meta = {"target": web, "bars_target": tg.bars, "stream_target": tg.stream, "steps": steps, "switch_s": a.switch_s,
-            "poll_s": a.poll_s, "neighbors": a.neighbors, "quotes_push": a.quotes_push, "symbols": len(syms),
+            "poll_s": a.poll_s, "neighbors": a.neighbors, "side_rows": a.side_rows, "quotes_push": a.quotes_push, "symbols": len(syms),
             "started": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     stop_reason = None
     async with httpx.AsyncClient(limits=limits, timeout=timeout, cookies=jar, http2=False,
                                  headers={"User-Agent": "uct-member-load/1"}) as client:
         try:
+            if a.warm_s > 0:
+                meta["warm"] = await warm(client, tg, tokens[0], syms, a.warm_s, a.warm_conc)
+                print(f"warm pass: {meta['warm']}", flush=True)
+                deadline = time.monotonic() + a.max_minutes * 60
             for n in steps:
                 if time.monotonic() + a.ramp_s + a.settle_s + a.hold_s > deadline:
                     stop_reason = f"time budget ({a.max_minutes} min) reached before step {n}"
@@ -532,7 +591,7 @@ async def run(a):
                 t0 = time.monotonic()
                 await asyncio.sleep(a.hold_s)
                 rows, streams = stats.take()
-                s = summarize(n, time.monotonic() - t0, rows, streams, list(samples))
+                s = summarize(n, time.monotonic() - t0, rows, streams, list(samples), stats.open_now)
                 results.append(s)
                 print_step(s)
                 Path(a.out).write_text(json.dumps({"meta": meta, "steps": results}, indent=1), encoding="utf-8")
@@ -576,6 +635,10 @@ def seed(a):
         if not row:
             c.execute("INSERT INTO users (id, email, password_hash, display_name, created_at, email_verified) "
                       "VALUES (?, ?, ?, ?, ?, 1)", (uid, email, pw, f"load {i}", created))
+        if not c.execute("SELECT 1 FROM subscriptions WHERE user_id = ?", (uid,)).fetchone():
+            # a paying member's row (plan pro, active), so the chart-data gate admits them as it admits members
+            c.execute("INSERT INTO subscriptions (id, user_id, plan, status) VALUES (?, ?, 'pro', 'active')",
+                      (str(uuid.uuid4()), uid))
         c.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
         tok = secrets.token_urlsafe(48)
         c.execute("INSERT INTO sessions (token, user_id, expires_at, user_agent, ip_address, last_seen_at) "
@@ -600,6 +663,12 @@ LOCAL_ENV = {
     "WORKER_ENABLED": "0", "CATALYST_ENGINE_ENABLED": "0", "TWITTERAPI_IO_ENABLED": "0",     # run-local.ps1
     "BARS_PREWARM_DISABLED": "1", "TICKER_NAMES_PREWARM_DISABLED": "1", "COT_SEED_DISABLED": "1",
     "STREAM_BARS_ENABLED": "1",         # production serves the bars stream; off, every bars stream is a 503
+    # NO OUTBOUND HTTP: every proxy-honouring client (requests, httpx, urllib) goes to a closed local port and fails at
+    # once. A load backend has no business calling a vendor, and on a data copy whose bars are not current every chart
+    # request would otherwise start a vendor top-up (bars_fetch `_bg_delta` -> yfinance), measuring Yahoo, not us.
+    "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+    "http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+    "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
     "PYTHONIOENCODING": "utf-8",
 }
 
@@ -617,12 +686,32 @@ def serve_env(data_dir: Path, extra=()) -> dict:
     return env
 
 
+def _server_pid(pid: int) -> int:
+    """The process that serves. A Windows venv's python.exe is a launcher that starts the base interpreter as its child:
+    the launcher's own CPU and memory are ~0, so the sampler must read the child."""
+    if sys.platform != "win32":
+        return pid
+    for _ in range(50):
+        try:
+            out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                  f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={int(pid)}' | "
+                                  "Where-Object Name -like 'python*').ProcessId"],
+                                 capture_output=True, text=True, timeout=20).stdout.split()
+            if out:
+                return int(out[0])
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.2)
+    return pid
+
+
 def serve_local(a):
-    data = check_data_dir(a.data_dir)
+    check_data_dir(a.data_dir)          # resolved: a subst drive is followed to its folder, so U: -> C:\ is caught here
+    data = Path(os.path.abspath(a.data_dir))   # as written: the drive the backend's `/data` will resolve against
     # Every default `/data/...` path in the backend resolves against the CURRENT DRIVE on Windows. Run from the data
     # dir's drive root, so `/data` IS this data dir: on Windows the data dir must be `<drive>:/data` (a `subst` drive).
     if sys.platform == "win32":
-        if data.name.lower() != "data" or data.parent != Path(data.anchor):
+        if data.name.lower() != "data" or data.parent != Path(data.anchor) or data.drive.upper() == "C:":
             raise TargetRefused(f"refused: {data} must be <drive>:\\data on a drive of its own (subst X: <folder>), so the "
                                 "backend's default /data paths land in it and not in C:\\data")
         cwd = data.anchor
@@ -635,9 +724,10 @@ def serve_local(a):
     env["PYTHONPATH"] = str(repo)
     log = open(a.log, "ab") if a.log else subprocess.DEVNULL
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT)
+    pid = _server_pid(p.pid)
     if a.pid_file:
-        Path(a.pid_file).write_text(str(p.pid), encoding="utf-8")
-    print(f"backend pid {p.pid} on 127.0.0.1:{a.port}, data {data}, cwd {cwd}", flush=True)
+        Path(a.pid_file).write_text(str(pid), encoding="utf-8")
+    print(f"backend pid {pid} (launched {p.pid}) on 127.0.0.1:{a.port}, data {data}, cwd {cwd}", flush=True)
     return p.wait()
 
 
@@ -661,10 +751,13 @@ def main(argv=None):
     r.add_argument("--switch-s", type=float, default=20, help="mean seconds between a member's chart switches")
     r.add_argument("--poll-s", type=float, default=LIVE_PRICES_POLL_S)
     r.add_argument("--neighbors", type=int, default=1)
+    r.add_argument("--side-rows", type=int, default=2, help="rows whose delisted/chart/research side reads a switch makes")
     r.add_argument("--quotes-push", action="store_true")
     r.add_argument("--timeout-s", type=float, default=30)
     r.add_argument("--stop-fail-pct", type=float, default=25)
-    r.add_argument("--max-minutes", type=float, default=10)
+    r.add_argument("--max-minutes", type=float, default=10, help="the ramp's budget (after the warm pass)")
+    r.add_argument("--warm-s", type=float, default=0, help="an unmeasured warm pass of at most this many seconds first")
+    r.add_argument("--warm-conc", type=int, default=2, help="the warm pass's concurrency (cold reads pile up past ~2)")
     r.add_argument("--out", required=True)
     s = sub.add_parser("seed", help="create load members + sessions in an ISOLATED auth.db")
     s.add_argument("--auth-db", required=True)

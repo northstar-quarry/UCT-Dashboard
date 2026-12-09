@@ -102,4 +102,6 @@ def test_the_backend_never_gets_the_vendor_socket_opt_in(tmp_path):
     env = ml.serve_env(tmp_path)
     assert "ALLOW_LOCAL_VENDOR_SOCKETS" not in env
     assert env["LOCAL_LIGHT_MODE"] == "1"
+    # no outbound HTTP: every proxy-honouring client is sent to a closed local port
+    assert env["HTTPS_PROXY"].startswith("http://127.0.0.1:") and env["HTTP_PROXY"].startswith("http://127.0.0.1:")
     assert env["DATA_DIR"] == str(tmp_path)
