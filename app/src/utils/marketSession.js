@@ -649,7 +649,6 @@ export function isCurrentEnoughForPaint(lastTUnixSec, tf, { nowMs = Date.now(), 
   // ⛔ (2026-12-08) NO SESSION RUNNING: the frontier is the view's last close (barsBehindFrontier), and a tail short
   // of it never fills in by waiting, so the one-bucket tolerance (a name that may still print in the newest bucket) is 0:
   // only a tail holding the last bucket before the close paints here (this rule has no server proof to read).
-  if (behind != null && !sessionRunningAt(Math.floor(nowMs / 1000), session === 'extended')) return behind === 0
   // No expectation (market shut, pre-open, unbucketable) → nothing to be stale
   // against, so the cache is as current as anything can be. Refusing here would
   // block every weekend and pre-market paint on a network round-trip that cannot
