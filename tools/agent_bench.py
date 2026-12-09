@@ -2410,6 +2410,12 @@ def arm_server_flags(a) -> list:
     return given
 
 
+def bench_flags_set(server_flags_set: dict) -> str:
+    """batch 8n: "1" when the run set any allowlisted flag besides the planner selector (the panel overlay then forwards
+    each flag's browser-side config key as the bench server serves it), else "0"."""
+    return "1" if any(v not in ("off", "unset") for k, v in server_flags_set.items() if k != "UCT_AGENT_PLANNER") else "0"
+
+
 def check_server_flags_set(manifest: dict, expect: dict) -> list:
     """batch 8n: the per-configuration POST-CHECK, against a run's REAL manifest.json. `expect` = {name: value} of the
     configuration's flags (the ones it turns on; --arm v2 implies UCT_AGENT_PLANNER=v2). Problems ([] = ok):
@@ -3318,7 +3324,9 @@ def cmd_run(a) -> int:
     env = {k: v for k, v in os.environ.items() if k not in (ledger.EVAL_KEY_ENV, ledger.PROD_KEY_ENV)}
     env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
                BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0",
-               BENCH_DATA="1" if data_store is not None else "0")
+               BENCH_DATA="1" if data_store is not None else "0",
+               # batch 8n: any allowlisted flag besides the planner selector → the overlay forwards the browser-side keys
+               BENCH_FLAGS_SET=bench_flags_set(server_flags_set))
     if ids is not None:
         env["BENCH_IDS"] = ",".join(ids)          # batch 8l: the panel runs only the selected items
     npx = "npx.cmd" if os.name == "nt" else "npx"
