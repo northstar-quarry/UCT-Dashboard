@@ -84,7 +84,7 @@ import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSi
          CANDLE_COLOR_KEYS, LINE_WIDTH_CHOICES, LINE_STYLE_CHOICES,
          DEFAULT_LINE_WIDTH_CHOICE, DEFAULT_LINE_STYLE_CHOICE, plotLineStyleEditable,
          plotLineWidthEditable, plotOpacityEditable, PLOT_OPACITY_CHOICES,
-         plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
+         plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES, isMarkerText,
          isPlotColor, plotColorEditable, PLOT_PRECISION_CHOICES, PLOT_VALUE_FORMAT_CHOICES } from './presentation'
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
@@ -1464,7 +1464,7 @@ export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, reg
  * (`plotLineWidthEditable`).
  */
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
-  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat'].includes(field)) return cs
+  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)
 }
 
@@ -1478,6 +1478,7 @@ const PLOT_ENTRY_RULES = {
   color: { ok: (v) => isPlotColor(v), editable: (def, plot) => plotColorEditable(def, plot) },
   markerShape: { ok: (v) => MARKER_SHAPE_CHOICES.includes(v), editable: (def, plot) => plotMarkerEditable(def, plot) },
   markerPosition: { ok: (v) => MARKER_POSITION_CHOICES.includes(v), editable: (def, plot) => plotMarkerEditable(def, plot) },
+  markerText: { ok: (v) => isMarkerText(v), editable: (def, plot) => plotMarkerEditable(def, plot) },
   opacity: { ok: (v) => PLOT_OPACITY_CHOICES.includes(v), editable: (def, plot) => plotOpacityEditable(def, plot) },
 }
 
