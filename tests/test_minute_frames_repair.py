@@ -87,12 +87,16 @@ class Vendor:
         return out
 
 
+def _no_sleep(s):
+    pass
+
+
 def _sync_repair(vendor, calls=None):
     def repair(job, done):
         if calls is not None:
             calls.append(job)
         done(mfp.build_repair(job, get=vendor.get, get_next=vendor.get_next,
-                              to_vendor=lambda s: s.replace("-", "."), workers=2))
+                              to_vendor=lambda s: s.replace("-", "."), workers=2, per_min=6e6, sleep=_no_sleep))
     return repair
 
 
@@ -361,24 +365,50 @@ def test_r5_late_news_daily_and_later_corrections_around_a_repaired_minute():
                                        (m[5], mf.KIND_REPLACE, {"MSFT": row(51.0)})])
     vendor = Vendor({"AAPL": [_vendor_minute(m[k], "AAPL", 10.0 + k) for k in (6, 7, 8)]})
     job = {"day": day, "seqs": [S0 + 6, S0 + 7, S0 + 8], "epochs": {S0 + 6: 43, S0 + 7: 43, S0 + 8: 43},
-           "originals": {S0 + 8: orig}, "followers": {S0 + 9: follower}, "symbols": ["AAPL", "MSFT"]}
-    res = mfp.build_repair(job, get=vendor.get, get_next=vendor.get_next, to_vendor=lambda s: s, workers=1)
+           "originals": {S0 + 8: orig}, "symbols": ["AAPL", "MSFT"]}
+    res = mfp.build_repair(job, get=vendor.get, get_next=vendor.get_next, to_vendor=lambda s: s, workers=1,
+                           per_min=6e6, sleep=_no_sleep)
     assert res["ok"], res
     f8 = mf.decode_frame(res["frames"][S0 + 8])
     assert [(bl["minute"], bl["kind"]) for bl in f8["blocks"]] == [(m[8], mf.KIND_ONTIME), (m[5], mf.KIND_LATE)]
     assert f8["blocks"][0]["rows"] == {"AAPL": mfp.server_minute_row(_vendor_minute(m[8], "AAPL", 18.0))}
     assert f8["daily"] == {"AAPL": (10.0, 20.0, 9.0, 18.0, 5000.0, 9.5)} and f8["prev_seq"] == S0 + 7
-    f9 = mf.decode_frame(res["frames"][S0 + 9])
-    assert [(bl["minute"], bl["kind"]) for bl in f9["blocks"]] == [(m[9], mf.KIND_ONTIME), (m[5], mf.KIND_REPLACE)]
-    assert f9["prev_seq"] == S0 + 8 and f9["flags"] & mf.FLAG_INCOMPLETE == 0
     # MSFT is in today's frames but not in the snapshot: asked all the same (it traded today)
     assert any("/ticker/MSFT/" in p for p in vendor.asked)
-    # a follower with nothing about a repaired minute is not re-encoded
+    # a later frame: its correction of a repaired minute (09:56) is taken out, the rest kept exactly
+    f9 = mf.decode_frame(mfp.strip_repaired_minutes(follower, {m[6], m[7], m[8]}))
+    assert [(bl["minute"], bl["kind"]) for bl in f9["blocks"]] == [(m[9], mf.KIND_ONTIME), (m[5], mf.KIND_REPLACE)]
+    assert f9["prev_seq"] == S0 + 8 and f9["flags"] & mf.FLAG_INCOMPLETE == 0
+    assert f9["blocks"][1]["rows"] == {"MSFT": row(51.0)}
     quiet = mf.encode_frame(day=day, seq=S0 + 10, prev_seq=S0 + 9, epoch=43, minute=m[10],
                             blocks=[(m[10], mf.KIND_ONTIME, {"AAPL": row(20.0)})])
-    res2 = mfp.build_repair({**job, "followers": {S0 + 10: quiet}}, get=vendor.get, get_next=vendor.get_next,
-                            to_vendor=lambda s: s, workers=1)
-    assert S0 + 10 not in res2["frames"]
+    assert mfp.strip_repaired_minutes(quiet, {m[6], m[7], m[8]}) is None      # nothing to take out: kept as is
+
+
+def test_r5d_a_frame_encoded_while_the_repair_ran_loses_its_correction_of_a_repaired_minute():
+    """The race (review of #4396): today.bin is read when the repair STARTS, so a frame encoded after that and carrying
+    a REPLACE for a repaired minute must be stripped when the repair is APPLIED."""
+    holder = {}
+    r2, clock, b, vendor = _restart_day(repair=True)
+    real = b.repair
+    b.repair = lambda job, done: holder.update(job=job, done=done, real=real)
+    for k in (10, 11):
+        b.on_am("AAPL", _am(M0 + k - 1, 30.0 + k))
+        _run_to(b, clock, (M0 + k) * 60 + 5)
+    assert "job" in holder
+    held, b.repairing = b.repairing, frozenset()            # the race: news for 09:58 slips into a later frame
+    b.on_am("AAPL", _am(M0 + 8, 77.0))
+    b.on_am("AAPL", _am(M0 + 11, 31.0))
+    built = _run_to(b, clock, (M0 + 12) * 60 + 5)
+    assert (M0 + 8, mf.KIND_REPLACE) in [(bl[0], bl[1]) for bl in built[0]["blocks"]]
+    b.repairing = held
+    holder["real"](holder["job"], holder["done"])           # the repair answers now
+    b.on_am("AAPL", _am(M0 + 12, 32.0))
+    _run_to(b, clock, (M0 + 13) * 60 + 5)
+    assert b.stats.get("repaired") == 1 and b.stats.get("repair_stripped") == 1
+    by = {f["seq"]: f for f in _today(r2)["frames"]}
+    assert [(bl["minute"], bl["kind"]) for bl in by[S0 + 11]["blocks"]] == [(M0 + 11, mf.KIND_ONTIME)]
+    assert by[S0 + 8]["blocks"][0]["rows"]["AAPL"] == mfp.server_minute_row(_vendor_minute(M0 + 8, "AAPL", 18.0))
 
 
 def test_r5b_the_streams_late_news_for_a_minute_under_repair_is_not_carried():
@@ -389,7 +419,8 @@ def test_r5b_the_streams_late_news_for_a_minute_under_repair_is_not_carried():
         b.on_am("AAPL", _am(M0 + k - 1, 30.0 + k))
         _run_to(b, clock, (M0 + k) * 60 + 5)
     assert "job" in holder and (M0 + 8) in b.repairing
-    b.on_am("AAPL", _am(M0 + 8, 77.0))                 # a rebroadcast of 09:58 (published incomplete)
+    b.on_am("AAPL", _am(M0 + 8, 77.0))                 # a rebroadcast of 09:58 (published incomplete): REPLACE
+    b.on_am("MSFT", _am(M0 + 8, 50.0))                 # a bar 09:58 never carried: LATE
     b.on_am("AAPL", _am(M0 + 11, 31.0))
     built = _run_to(b, clock, (M0 + 12) * 60 + 5)
     assert [bl[0] for bl in built[0]["blocks"]] == [M0 + 11]
@@ -463,13 +494,21 @@ def test_the_child_reads_the_vendor_on_its_own_budget_and_answers_once(monkeypat
     monkeypatch.setattr(massive_adapter, "get", lambda path, **kw: (seen.update(kw), _Res(vendor.get(path, kw["params"])))[1])
     monkeypatch.setattr(massive_adapter, "get_next", lambda url, **kw: _Res(vendor.get_next(url)))
     q = queue.Queue()
-    mfp._repair_child(q, jobs[0], 1800.0, 2)
+    monkeypatch.setattr(massive, "_bucket_tokens", 300.0)
+    assert jobs[0]["per_min"] == mfp.REPAIR_PER_MIN_RTH == 600.0            # 10:01 ET: the regular session's pace
+    mfp._repair_child(q, jobs[0], 2)
     res = q.get_nowait()
     assert res["ok"] and sorted(res["frames"]) == [S0 + 6, S0 + 7, S0 + 8] and q.empty()
-    assert massive._MASSIVE_RATE_LIMIT_PER_MIN == 1800.0 and seen["data_class"] == "bars"
+    assert massive._MASSIVE_RATE_LIMIT_PER_MIN == pytest.approx(660.0) and seen["data_class"] == "bars"
+    assert massive._bucket_tokens <= 1.0                                    # never a full bucket: no burst
     # a child that breaks answers too (the waiter is never left without an answer)
-    monkeypatch.setattr(massive_adapter, "get", lambda path, **kw: 1 / 0)
-    mfp._repair_child(q, jobs[0], 1800.0, 2)
+    from api.services import provider_errors as pe
+
+    def refused(path, **kw):
+        raise pe.ProviderAuthError("key refused", vendor="massive", status=403)
+
+    monkeypatch.setattr(massive_adapter, "get", refused)
+    mfp._repair_child(q, jobs[0], 2)
     assert q.get_nowait()["ok"] is False
 
 
@@ -486,3 +525,166 @@ def test_r5c_late_news_held_when_a_repair_starts_is_not_carried_either():
     b.on_am("AAPL", _am(M0 + 11, 32.0))
     built = _run_to(b, clock, (M0 + 12) * 60 + 5)
     assert b.repair_job is not None and [bl[0] for bl in built[0]["blocks"]] == [M0 + 11]
+
+
+# ── pacing (review of #4396): never a burst, a local refusal waits, a 429 backs off, the first failure stops ──────
+
+def _market(n):
+    """n symbols, each with one 1m bar in a 09:56 hole: a full-market answer set made on the fly."""
+    syms = [f"S{i:05d}" for i in range(n)]
+    return syms, [S0 + 6]
+
+
+class _BucketVendor:
+    """The vendor behind the REAL massive bucket: every read takes a token the way `_typed_get` does, and a refusal
+    raises what it raises (ProviderRateLimited, no status)."""
+
+    def __init__(self, syms, fail_at=None):
+        from api.services import massive, provider_errors as pe
+        self.massive, self.pe, self.syms = massive, pe, syms
+        self.sheds = self.served = 0
+        self.fail_at = fail_at
+        import threading
+        self.lock = threading.Lock()
+
+    def _token(self):
+        if not self.massive._take_token():
+            with self.lock:
+                self.sheds += 1
+            raise self.pe.ProviderRateLimited("local Massive budget exhausted", vendor="massive")
+        with self.lock:
+            self.served += 1
+
+    def get(self, path, params):
+        self._token()
+        if path == mfp.SNAPSHOT_PATH:
+            return {"status": "OK", "count": len(self.syms), "tickers": [{"ticker": t} for t in self.syms]}
+        t = path.split("/")[4]
+        if self.fail_at is not None and t == self.syms[self.fail_at]:
+            return {"status": "DELAYED", "resultsCount": 0}
+        m = M0 + 6
+        return {"status": "OK", "resultsCount": 1,
+                "results": [{"t": m * 60000, "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.25, "v": 300}]}
+
+    def get_next(self, url):
+        raise AssertionError("one page each")
+
+
+def _job(seqs, syms=()):
+    return {"day": DAYI, "seqs": seqs, "epochs": {s: 43 for s in seqs}, "originals": {}, "symbols": list(syms)}
+
+
+class _VClock:
+    """Virtual time for the bucket AND the pacer: a sleep moves it on (a thread never moves it back)."""
+
+    def __init__(self):
+        import threading
+        self.t, self.lock, self.mine = 1000.0, threading.Lock(), threading.local()
+
+    def now(self):
+        with self.lock:
+            self.mine.seen = self.t
+            return self.t
+
+    def sleep(self, d):
+        # until (the time this thread last read) + d: the pacer's own target, whatever other threads did meanwhile
+        with self.lock:
+            self.t = max(self.t, getattr(self.mine, "seen", self.t) + max(0.0, d))
+
+
+def test_p1_a_full_market_repair_through_the_real_bucket_is_paced_and_never_starved(monkeypatch):
+    """12,000 symbols through the REAL `massive._take_token` at the child's setting (the bucket a tenth above the pace,
+    never starting full), at the production RTH pace, on virtual time. Paced, the bucket refuses (almost) nothing,
+    every symbol is proven, and the reads take what the pace says: 12,001 reads at 600/min, 20 minutes. (Unpaced, 8
+    workers emptied a full bucket in ~20 s and every later symbol was refused at once: review of #4396.)"""
+    import types
+    from api.services import massive
+    vc = _VClock()
+    rate = mfp.REPAIR_PER_MIN_RTH
+    monkeypatch.setattr(massive, "time", types.SimpleNamespace(monotonic=vc.now))
+    monkeypatch.setattr(massive, "_MASSIVE_RATE_LIMIT_PER_MIN", rate * 1.1)
+    monkeypatch.setattr(massive, "_bucket_tokens", 1.0)
+    monkeypatch.setattr(massive, "_bucket_updated", vc.now())
+    syms, seqs = _market(12_000)
+    v = _BucketVendor(syms)
+    t0 = vc.now()
+    res = mfp.build_repair(_job(seqs), get=v.get, get_next=v.get_next, to_vendor=lambda s: s, workers=4,
+                           per_min=rate, clock=vc.now, sleep=vc.sleep)
+    took = vc.now() - t0
+    assert res["ok"], res["why"]
+    assert res["rows"] == 12_000 and v.served == 12_001
+    assert v.sheds <= 12, v.sheds                        # paced: the bucket (almost) never says no
+    assert 12_000 / (rate / 60) * 0.99 <= took <= 12_001 / (rate / 60) * 1.01     # 20 minutes, never faster
+
+
+def test_p2_a_local_refusal_waits_a_token_and_a_429_backs_off_1_4_10():
+    from api.services import provider_errors as pe
+    slept = []
+    tries = {"n": 0}
+
+    def shedding():
+        tries["n"] += 1
+        if tries["n"] <= 50:
+            raise pe.ProviderRateLimited("local", vendor="massive")          # our bucket: never an attempt
+        return ["ok"]
+
+    assert mfp._read_proven(shedding, "X", sleep=slept.append, shed_wait=0.1) == ["ok"]
+    assert slept == [0.1] * 50
+    slept.clear()
+    tries["n"] = 0
+
+    def throttled():
+        tries["n"] += 1
+        raise pe.ProviderRateLimited("429", vendor="massive", status=429)
+
+    with pytest.raises(mfp.RepairUnproven):
+        mfp._read_proven(throttled, "X", sleep=slept.append, shed_wait=0.1)
+    assert tries["n"] == 3 and slept == [1.0, 4.0]
+    tries["n"] = 0
+    with pytest.raises(mfp.RepairUnproven):            # a refused key is never asked again
+        mfp._read_proven(lambda: (tries.__setitem__("n", tries["n"] + 1),
+                                  (_ for _ in ()).throw(pe.ProviderAuthError("403", vendor="massive")))[1],
+                         "X", sleep=slept.append, shed_wait=0.1)
+    assert tries["n"] == 1
+
+
+def test_p3_the_first_unproven_symbol_stops_the_repair(monkeypatch):
+    from api.services import massive
+    monkeypatch.setattr(massive, "_MASSIVE_RATE_LIMIT_PER_MIN", 1e9)
+    monkeypatch.setattr(massive, "_bucket_tokens", 1e9)
+    syms, seqs = _market(3_000)
+    v = _BucketVendor(syms, fail_at=100)
+    res = mfp.build_repair(_job(seqs), get=v.get, get_next=v.get_next, to_vendor=lambda s: s, workers=4,
+                           per_min=6e6)
+    assert res["ok"] is False and "S00100" in res["why"]
+    assert v.served < 200, v.served                       # not 3,001 reads for a repair already lost
+
+
+def test_p4_a_symbol_the_snapshot_proves_quiet_since_the_hole_began_is_not_read():
+    lo = (M0 + 6) * 60000
+    ns = lambda ms: ms * 1_000_000                       # noqa: E731
+    snap = {"status": "OK", "tickers": [
+        {"ticker": "QUIET", "lastTrade": {"t": ns(lo) - 1}, "min": {"t": lo - 60000}},
+        {"ticker": "BUSY", "lastTrade": {"t": ns(lo)}},                       # a print at the hole's start
+        {"ticker": "NOLT"},                                                   # no last trade: proves nothing
+        {"ticker": "FLOAT", "lastTrade": {"t": float(ns(lo) - 1)}},           # not the vendor's integer ns
+        {"ticker": "MINSAYS", "lastTrade": {"t": ns(lo) - 1}, "min": {"t": lo}},   # its newest bar is in the hole
+        {"ticker": "BCpC", "lastTrade": {"t": 1}},                            # no app symbol: never read anyway
+    ]}
+    assert mfp.snapshot_quiet(snap, lo) == {"QUIET"}
+    vendor = Vendor({"BUSY": [], "NOLT": [], "FLOAT": [], "MINSAYS": [], "QUIET": []})
+    vendor.get = (lambda orig: (lambda p, q: {**snap, "count": len(snap["tickers"])} if p == mfp.SNAPSHOT_PATH
+                                else orig(p, q)))(vendor.get)
+    res = mfp.build_repair(_job([S0 + 6, S0 + 7], ["QUIET", "FRAMEONLY"]), get=vendor.get, get_next=vendor.get_next,
+                           to_vendor=lambda s: s, workers=1, per_min=6e6, sleep=_no_sleep)
+    assert res["ok"] and res["quiet"] == 1
+    read = sorted(p.split("/")[4] for p in vendor.asked if p != mfp.SNAPSHOT_PATH)
+    assert read == ["BUSY", "FLOAT", "FRAMEONLY", "MINSAYS", "NOLT"]          # QUIET was proven, not skipped on silence
+
+
+def test_p5_the_pace_is_the_regular_sessions_inside_it():
+    at = lambda hh, mm, day=DAY: fx._unix(day, hh, mm) * 1000                 # noqa: E731
+    assert mfp.repair_rate(at(10, 0)) == mfp.REPAIR_PER_MIN_RTH == 600.0
+    assert mfp.repair_rate(at(15, 59)) == 600.0
+    assert mfp.repair_rate(at(8, 0)) == mfp.REPAIR_PER_MIN == 1800.0
+    assert mfp.repair_rate(at(16, 0)) == 1800.0 and mfp.repair_rate(at(11, 0, "2026-11-21")) == 1800.0
