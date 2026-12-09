@@ -56,6 +56,7 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "calendar_enrichment_rewarm",        # (2026-12-01) payloads + weeks on the volume
                                "market_tide_rth_warm",              # (2026-12-08) each scope's answer on the volume
                                "theme_index_prewarm",               # (2026-12-08) each theme's base on the volume
+                               "breadth_live_tip",                  # (2026-12-08) the tip + minute sample, reads on the volume
                                "company_news_fmp"}                  # (2026-12-08) company_news.db only
 
 
@@ -1120,15 +1121,17 @@ def test_moved_by_default_follows_the_listed_tasks_once(monkeypatch):
     monkeypatch.setenv(js.ENV_ON, "1")
     monkeypatch.delenv(js.ENV_KEEP, raising=False)
     monkeypatch.setenv(js.ENV_MOVED, "group_stats_build,company_news_fmp")
-    assert js.moved() == ["group_stats_build", "company_news_fmp"]        # listed order first, never twice
+    listed = ["group_stats_build", "company_news_fmp"]
+    assert js.moved() == listed + [n for n in js.MOVED_BY_DEFAULT if n not in listed]   # listed order first, never twice
 
 
 def test_keep_holds_any_task_on_the_leader(monkeypatch):
     monkeypatch.setenv(js.ENV_ON, "1")
     monkeypatch.setenv(js.ENV_MOVED, "group_stats_build")
-    monkeypatch.setenv(js.ENV_KEEP, " company_news_fmp , group_stats_build")
+    monkeypatch.setenv(js.ENV_KEEP, " , ".join(["group_stats_build", *js.MOVED_BY_DEFAULT]))
     assert js.moved() == []
     assert js.leader_runs("company_news_fmp") and js.leader_runs("group_stats_build")
+    assert all(js.leader_runs(n) for n in js.MOVED_BY_DEFAULT)
 
 
 # ── company_news_fmp ────────────────────────────────────────────────────────────────────────────────────────────

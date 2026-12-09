@@ -1,35 +1,41 @@
-// CIQ's pure half (2026-11-28): Chart IQ's read of one daily chart, in words and lists. No React.
+// CIQ's pure half (2026-11-28; v6.11 port 2026-12-08): Chart IQ's read of one daily chart, in words and lists. No React.
 //
-// GET /api/chart-iq/{SYM} (api/routers/chart_iq.py; the engine is api/services/chart_iq): the drawn objects
-// (`clean`: levels, zones, trendlines, bases, double bottoms), the thesis, the read box (`card`), the context
-// line, key candles, cycle stages, buy days at support, unfilled gaps, what is setting up (`watches`) and the
-// market line. The chart's own Chart IQ toggle draws the same answer over StockChart; this panel lists it.
+// GET /api/chart-iq/{SYM}?engine=v6 (api/routers/chart_iq.py; the engine is api/services/chart_iq/v6). The URL is the chart's
+// own SWR key (hooks/useChartIq.chartIqKey on the daily timeframe), so the Terminal panel and the chart's Chart IQ toggle
+// share ONE cached read: opening `NVDA CIQ` after the chart (or the chart after the panel) asks the server nothing.
+//
+// What the panel lists, each from the chart's own pure helpers (components/chart/chartIq/chartIqPlan.js), never restated:
+//   - the one-line read (readLine: the engine's read_line) and the now chip (nowChip: base anatomy, Kell cycle, today's candle)
+//   - the Focus marks (focusMarks: the current base + its pivot, the plan's trigger and structure stop, the nearest
+//     resistance and support, the near unfilled gaps), each in the engine's hover words
+//   - the context strip (ChartIqContextStrip.contextItems: RS, RS line, group rank, earnings, ADR, stretch, $Vol)
+//   - the plan card (planRows: "The chart's levels" at the member's own risk %, kept on this device)
 //
 // Gates, read per call on the server: CHART_IQ_ENABLED (unset: 404 for everyone) and CHART_IQ_MEMBERS_ENABLED
 // (paid members too; without it only admins). The sign-in payload carries the same answer (`chartIqEnabled`,
 // api/routers/auth.py::_chart_iq_flag), so the panel says "switched off" without asking the route at all.
 // 402: not a paid plan. 404 once allowed: the engine could not read this chart (too little daily history, no
-// recent trading). 503: the engine is busy (2 reads at once, 25 s each); ask again.
+// recent trading). 503: the engine is busy; the chart's fetch policy (chartIqRetry) asks again on its own.
 //
 // ⛔ EDUCATION ONLY: automated pattern recognition, not advice. The panel says so, as the chart does.
-// ⛔ A level the engine did not give a price is left out, never drawn at 0.
+// ⛔ No odds, no win rates, no score. Never "EP": every label goes through scrubEP / displayLabel.
+// ⛔ A mark the engine gave no price is listed by its words, never drawn at 0.
+import { chartIqKey } from '../../../hooks/useChartIq'
+import { contextItems } from '../../../components/chart/chartIq/ChartIqContextStrip'
+import {
+  defaultAreas, displayLabel, focusMarks, loadRisk, nearPrice, nowChip, planRows, readLine, scrubEP,
+} from '../../../components/chart/chartIq/chartIqPlan'
 
 export const CIQ_CODE = 'CIQ'
 export const CIQ_WHAT = 'Chart IQ'
 export const CIQ_SOURCE = "UCT Chart IQ (pattern recognition over UCT's stored daily bars)"
-export const ciqUrl = (sym) => {
-  const s = String(sym || '').trim().toUpperCase()
-  // The route's default is now v6 (a different payload); this panel reads the v4 shape, so it names v4 until it is ported.
-  return s ? `/api/chart-iq/${encodeURIComponent(s)}?engine=v4` : null
-}
+/** The Terminal reads the daily chart: the chart's own key on 'D', so both share one cached read. */
+export const CIQ_TF = 'D'
+export const ciqUrl = (sym, engine) => chartIqKey(String(sym || '').trim().toUpperCase(), CIQ_TF, true, engine)
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
-const fin = (v) => typeof v === 'number' && Number.isFinite(v)
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
-
-/** '$123.45'. */
-export const priceText = (v) => (fin(v) ? `$${v.toFixed(2)}` : null)
 
 /** Plain words for a failed read. */
 export function ciqFailure(err) {
@@ -45,93 +51,62 @@ export function ciqFailure(err) {
   return { state: 'error', kind: 'error', retry: true, title: 'Chart IQ could not read this chart just now.' }
 }
 
-const resistance = (o) => o.role === 'Resistance' || /Resistance|Swing high/i.test(o.ptype || '')
+const SIDE = { support: 'Support', resistance: 'Resistance', pivot: 'Pivot' }
+const sideOf = (m) => (m.area === 'gap' ? 'Gap' : m.area === 'pattern' && m.type !== 'pivot' ? 'Pattern' : SIDE[m.role] || 'Level')
 
-/** The engine's price levels, highest first: [{ key, what, side, price, priceText, note }]. Trendlines are counted
- *  apart (a sloped line has no one price): `{ levels, trendlines }`. */
-export function ciqLevels(clean) {
-  const levels = []
-  let trendlines = 0
-  const add = (what, side, price, note = null, top = null) => {
-    if (!fin(price)) return
-    levels.push({ key: `${what} ${price} ${levels.length}`, what, side, price, priceText: top != null && fin(top) ? `${priceText(price)} to ${priceText(top)}` : priceText(price), note })
-  }
-  for (const o of Array.isArray(clean) ? clean : []) {
-    if (!isObj(o)) continue
-    if (o.kind === 'trendline') { trendlines += 1; continue }
-    const name = str(o.ptype)
-    if (o.kind === 'hline') add(name || (resistance(o) ? 'Resistance' : 'Support'), resistance(o) ? 'Resistance' : 'Support', o.price)
-    else if (o.kind === 'zone' && fin(o.bot)) add(`${name || (resistance(o) ? 'Resistance' : 'Support')} zone`, resistance(o) ? 'Resistance' : 'Support', o.bot, null, o.top)
-    else if (o.kind === 'base') {
-      const buy = fin(o.buy_point) ? o.buy_point : o.line
-      add(`${name || 'Base'}: buy point`, 'Buy point', buy, isDay(o.start) ? `Base from ${o.start}${isDay(o.end) ? ` to ${o.end}` : ''}` : null)
-      if (fin(o.low)) add(`${name || 'Base'}: low`, 'Support', o.low)
-    } else if (o.kind === 'double_bottom') add(`${name || 'Double bottom'}: pivot`, 'Buy point', o.pivot)
-  }
-  levels.sort((a, b) => b.price - a.price)
-  return { levels, trendlines }
+/** The Focus view's marks (the chart's focusMarks at the default switches), as rows: [{ key, side, title, note, tag }].
+ *  Highest price first; a mark with no single price (the base's box) leads, by its words. `tag` names the plan's trigger
+ *  or structure stop when the mark is one. */
+export function ciqFocus(payload) {
+  const plan = isObj(payload?.plan) ? payload.plan : null
+  const trig = plan?.trigger?.mark_id || null
+  const stops = new Set((Array.isArray(plan?.stops) ? plan.stops : []).filter((s) => s && s.kind === 'structure' && s.mark_id).map((s) => s.mark_id))
+  const rows = focusMarks(payload, defaultAreas()).map((m, i) => {
+    const hover = isObj(m.hover) ? m.hover : {}
+    const p = nearPrice(m)
+    return {
+      key: String(m.id || i),
+      side: sideOf(m),
+      title: scrubEP(str(hover.title) || displayLabel(m)),
+      note: str(hover.text) ? scrubEP(hover.text) : null,
+      tag: m.id === trig ? 'trigger' : stops.has(m.id) ? 'structure stop' : null,
+      price: typeof p === 'number' && Number.isFinite(p) ? p : null,
+      order: i,
+    }
+  })
+  rows.sort((a, b) => (a.price == null ? -Infinity : -a.price) - (b.price == null ? -Infinity : -b.price) || a.order - b.order)
+  return rows.map(({ price: _p, order: _o, ...r }) => r)
 }
 
-/** What is setting up: [{ kind, text, trigger, stop, risk, atr }] (prices as given; nothing invented). */
-export function ciqWatches(watches) {
-  return (Array.isArray(watches) ? watches : []).filter(isObj).map((w, i) => ({
-    key: `${w.kind || 'watch'} ${i}`,
-    kind: str(w.kind) || 'Setup',
-    text: str(w.text),
-    trigger: fin(w.trigger) ? priceText(w.trigger) : str(w.trigger),
-    stop: fin(w.stop) ? priceText(w.stop) : str(w.stop),
-    risk: fin(w.risk_pct) ? `${w.risk_pct}% risk` : null,
-    atr: fin(w.dist_atr) ? `${w.dist_atr} ATR away` : null,
-  }))
+/** "The chart's levels" (the plan card) at the member's own risk %: { title, none, rows: [{ k, v, note, warn }], foot },
+ *  or null when the payload carries no plan (a v4/v5 compare, an older cached read). */
+export function ciqPlan(payload, riskPct = loadRisk()) {
+  if (!isObj(payload?.plan)) return null
+  const card = planRows(payload.plan, riskPct)
+  return { ...card, none: card.none ? scrubEP(card.none) : null, rows: card.rows.map((r) => ({ ...r, note: r.note ? scrubEP(r.note) : null })) }
 }
 
-/** The newest events: key candles, cycle stages (the ones the chart shows), buy days and unfilled gaps, newest first. */
-export function ciqEvents(body, { limit = 8 } = {}) {
-  const out = []
-  for (const c of Array.isArray(body.candles) ? body.candles : []) {
-    if (isObj(c) && isDay(c.d) && str(c.name)) out.push({ d: c.d, what: 'Key candle', name: c.name, note: str(c.why), bear: !!c.bear })
-  }
-  for (const c of Array.isArray(body.cycle) ? body.cycle : []) {
-    if (isObj(c) && isDay(c.d) && str(c.stage) && c.shown !== false) out.push({ d: c.d, what: 'Cycle', name: c.stage, note: str(c.why), bear: !!c.bear })
-  }
-  for (const b of Array.isArray(body.buydays) ? body.buydays : []) {
-    if (!isObj(b) || !isDay(b.d) || !str(b.name)) continue
-    const held = b.held === true ? 'its low has held' : isDay(b.failed_on) ? `closed below its low on ${b.failed_on}` : null
-    out.push({ d: b.d, what: b.best ? 'Best buy day' : 'Buy day', name: b.name, note: [priceText(b.price) && `close ${priceText(b.price)}`, held].filter(Boolean).join(', ') || null, bear: false })
-  }
-  for (const g of Array.isArray(body.gaps) ? body.gaps : []) {
-    if (!isObj(g) || !isDay(g.d) || !fin(g.top) || !fin(g.bot)) continue
-    const state = g.state === 'support' ? 'tested and held as support' : g.state === 'resistance' ? 'tested and held as resistance' : 'not tested yet'
-    out.push({ d: g.d, what: 'Unfilled gap', name: `${g.up ? 'Gap up' : 'Gap down'} ${priceText(g.bot)} to ${priceText(g.top)}`, note: state, bear: !g.up })
-  }
-  out.sort((a, b) => b.d.localeCompare(a.d))
-  return { events: out.slice(0, limit), more: Math.max(0, out.length - limit) }
-}
-
-/** The answer -> what the panel draws. `bad_shape` for an answer that is not the route's. */
-export function ciqRead(body) {
+/** The answer -> what the panel draws. `bad_shape` for an answer that is not the route's; `other_engine` for an admin's
+ *  v4/v5 comparison (`?ciq=v5`), which this panel does not read. */
+export function ciqRead(body, { riskPct } = {}) {
   if (!isObj(body) || !isDay(body.asof)) return { state: 'bad_shape' }
-  const { levels, trendlines } = ciqLevels(body.clean)
-  const card = (Array.isArray(body.card) ? body.card : []).filter((p) => Array.isArray(p) && str(String(p[0] ?? '')) && p[1] != null)
-    .map(([k, v]) => ({ k: String(k), v: String(v) }))
+  if (body.engine !== 'v6') return { state: 'other_engine', engine: str(body.engine) }
   return {
     state: 'ok',
     ticker: str(body.ticker),
     asof: body.asof,
-    thesis: str(body.thesis),
-    context: str(body.context),
-    market: str(body.market),
-    watches: ciqWatches(body.watches),
-    levels,
-    trendlines,
-    card,
-    ...ciqEvents(body),
+    readLine: scrubEP(readLine(body)) || null,
+    trend: str(body.trend_state?.label),
+    now: nowChip(body) || null,
+    context: contextItems(body).map((i, k) => ({ key: i.key || String(k), text: i.text })),
+    focus: ciqFocus(body),
+    plan: ciqPlan(body, riskPct),
     version: str(body.version),
   }
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-/** '2026-10-30' -> 'Oct 30 close' (every read is built from a finished session). */
+/** '2026-10-30' -> 'Oct 30, 2026 close' (every read is built from a finished session). */
 export function closeWords(asof) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asof || '')
   return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}, ${m[1]} close` : ''

@@ -349,7 +349,7 @@ def drill_queue(limit: int = 5) -> list:
     with bc._conn() as c:
         _drill_schema(c)
         rows = c.execute("SELECT rule_key, date, rule FROM metric_drill WHERE state='queued' OR "
-                         "(state='sent' AND updated_at < ?) ORDER BY updated_at DESC LIMIT ?",
+                         "(state='sent' AND updated_at < ?) ORDER BY updated_at DESC, rowid DESC LIMIT ?",
                          (time.time() - DRILL_STALE_S, limit)).fetchall()
     return [(k, d, json.loads(r)) for k, d, r in rows]
 

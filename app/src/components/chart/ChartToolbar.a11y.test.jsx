@@ -54,7 +54,7 @@ describe('ChartToolbar — icon-only controls have accessible names', () => {
     expect(screen.getByRole('button', { name: 'Customize drawing tools' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Magnet: off' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Repeat drawing: off' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Replay / Time Machine' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument()   // (owner 12-08) opens the date replay
     expect(screen.getByRole('button', { name: 'Hide toolbar' })).toBeInTheDocument()
   })
 

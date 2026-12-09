@@ -53,7 +53,7 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
+import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { _closeMismatch } from '../../utils/barsMerge'
@@ -80,6 +80,8 @@ export const PRESS_JOIN_DEADLINE_MS = 700
 /** A prefetch (a tail sent while no chart subscribed the key) is aborted after this long: marked timed out, so the next
  *  ask sends again instead of joining a request that will never answer. */
 export const PREFETCH_TIMEOUT_MS = 8000
+/** (diagnostics) how many keys' last tail ends are kept (`tailEnd`). */
+export const TAIL_ENDS_MAX = 300
 /** ⛔ (2026-12-01, the deploy window) A SHOWN KEY'S OWN REQUEST, while the key has no answer in this life, is HEDGED after
  *  this long: a second request goes out beside it (never instead: a slow cold read still lands), whichever answers first
  *  paints, and never more than two are out. #3487 gave a press joining a hung PREFETCH a deadline; a chart's own request had
@@ -387,6 +389,10 @@ export function createNetwork({
   if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
+  /** (2026-12-08, diagnostics) key -> how its last tail request ended: 'answered' | 'refused:<gen|history_rev|foreign>' |
+   *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
+   *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
+  const tailEnds = new Map()
   /** keys whose last answer was a live pair's (pair-shaped, `live_poll_ms` present): `PAIR_MUTABLE_WINDOW_S` (bounded) */
   const livePairKeys = new Set()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -628,10 +634,12 @@ export function createNetwork({
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     return _send(r, 'tail', url, priority, async (json) => {
       if (json?.no_data) {
+        _noteEnd(r.key, 'no-data')
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true, reason: typeof json.reason === 'string' ? json.reason : null } })
         return { noData: true }
       }
       if (!json || !Array.isArray(json.bars) || json.error) {
+        _noteEnd(r.key, `bad-answer:${json?.error || '-'}`)
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: json?.error || 'bad_answer' } })
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
@@ -648,6 +656,8 @@ export function createNetwork({
       // (persist.flushJoins)
       try { beforeAnswer?.(r.key, json) } catch { /* a device copy is optional */ }
       const landed = staged && !staged.failed ? staged : null
+      // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
+      const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
@@ -655,6 +665,7 @@ export function createNetwork({
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
       // which stages the re-read again, until it covers or the rise ENDS
+      _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
@@ -1651,6 +1662,7 @@ export function createNetwork({
         limitRounds.delete(r.key)
         const gen = registry.getSnapshot(r.key).gen
         if (kind === 'tail') {
+          _noteEnd(r.key, `error:${e?.warming ? 'warming' : String(e?.status || 'network')}`)
           registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: e?.warming ? 'warming' : String(e?.status || 'network') } })
           // (re-review of #3187, S2) an error is not an answer IN a session: only a successful tail answer releases a
           // session-switch hold (network.answeredIn); a failed or warming one leaves it to its bound
@@ -1709,7 +1721,22 @@ export function createNetwork({
       if (r.side?.promise === promise) r.side = null
       _drain(r)
     })
+    // (2026-12-08, diagnostics) a tail that ended without reaching the store (the answered / refused / failed ends are
+    // noted where they happen)
+    if (kind === 'tail') {
+      promise.then((res) => {
+        if (res?.aborted) _noteEnd(r.key, res.timedOut ? 'timed-out' : res.evicted ? 'evicted' : 'aborted')
+        else if (res?.warmShed || res?.limited) _noteEnd(r.key, res.limited ? 'limited' : 'warm-shed')
+      }, () => _noteEnd(r.key, 'threw'))
+    }
     return promise
+  }
+
+  /** How `key`'s last tail request ended (diagnostics only: prefetch.prepareErrorWhy; `tailEnds`). */
+  function _noteEnd(key, why) {
+    tailEnds.delete(key)
+    tailEnds.set(key, why)
+    if (tailEnds.size > TAIL_ENDS_MAX) tailEnds.delete(tailEnds.keys().next().value)
   }
 
   /** Run the next queued job once the slot is free. */
@@ -2049,7 +2076,7 @@ export function createNetwork({
       }
       return stop
     },
-    /** Drop one ref; the last one aborts the request in flight and clears the timer. */
+    /** Drop one ref; the last one aborts the request in flight (unless a one-shot ask still rides it) and clears the timer. */
     stop(key) {
       const r = keys.get(key)
       if (!r) return
@@ -2060,13 +2087,24 @@ export function createNetwork({
       // (2026-12-04) ...and the depth reads it had already started (`_payShown`): cancelled, never applied
       if (r.leaveCtl) { try { r.leaveCtl.abort() } catch { /* gone */ } r.leaveCtl = null }
       if (r.timer != null) { clearTimer(r.timer); r.timer = null }
-      if (r.inflight) { r.inflight.ac?.abort(); r.inflight = null }
-      if (r.side) { r.side.ac?.abort(); r.side = null }
+      // ⛔⛔ (2026-12-08, production A/B runs B2/A3: 22 switches reported `outcome=error` while every bars read answered 200)
+      // A ONE-SHOT ASK STILL RIDING THE REQUEST KEEPS IT. A row press names its row the hidden layer's next symbol, so the
+      // layer subscribes the key and its tail leaves ~45 ms before the click; the switch's prepare (fetchOnce) then joins
+      // that request, and the layer leaves the key a moment later (the double buffer refused it: 'shadow-other-row'). The
+      // last subscriber's stop ABORTED the request (bars-api logged 499) under the prepare, whose entry still held only
+      // the saved copy: it reported 'error', and the chart asked the same rows again after its commit. While a one-shot
+      // waits (`once`, the same rule as fetchOnce's own abort), its tail (in flight, beside, or queued) stays; the
+      // record is collected when it settles (fetchOnce `_gc`). The subscriber's own work (its timer, its depth reads, a
+      // queued scroll-back, a non-tail read in flight) still goes now.
+      const riding = r.once > 0
+      if (r.inflight && !(riding && r.inflight.kind === 'tail')) { r.inflight.ac?.abort(); r.inflight = null }
+      if (r.side && !riding) { r.side.ac?.abort(); r.side = null }
       _dropPartial(r)
-      for (const j of r.queue.splice(0)) j.resolve({ aborted: true })
+      for (const j of r.queue.splice(0)) { if (riding && j.waiters > 0) r.queue.push(j); else j.resolve({ aborted: true }) }
       // (review of #2947, LOW) the last chart left: a window's filling repeat goes with it unless the entry is still pinned
       const f = fillRounds.get(key)
       if (f && !((registry.refs?.(key) ?? 0) > 0)) { if (f.timer != null) clearTimer(f.timer); fillRounds.delete(key) }
+      if (riding) { _drain(r); _tellFirstAnswer(); return }
       const spent = _exhausted(r)
       keys.delete(key)
       _tellFirstAnswer()   // a shown chart that left waits no longer
@@ -2634,6 +2672,8 @@ export function createNetwork({
     /** Was `key`'s last tail request a `since=` delta? null when none is known. (prefetch._reaskWhole: a full read is
      *  never followed by another full read, review of #2708 LOW a) */
     askedDelta(key) { return lastDelta.has(key) ? lastDelta.get(key) : null },
+    /** (diagnostics) how `key`'s last tail request ended, or null (see `tailEnds`). */
+    tailEnd(key) { return tailEnds.get(key) ?? null },
     /** Listen to `tailExhausted(key)` flips. Returns the unsubscribe function. */
     subscribeTailBudget(key, cb) {
       let set = budgetSubs.get(key)

@@ -7,10 +7,14 @@
 //   CA3 no claim past the list's `until`
 //   CA4 a pack generation and a new list each ask again; one question in flight at a time, the newest answer replaces
 //   CA5 a stopped client claims nothing and asks nothing
+//   CA6 (2026-12-08) held to the proof's own end (sessions.absentProofUntil of its as-of: the next session's open)
+//       whatever `until` the leader names (a tab on older code may lead); no as-of, or no date: no claim
 import { describe, it, expect, vi } from 'vitest'
 import { createDeviceClient } from './client'
 
 const URL_ = 'https://x.test/seed/latest.json'
+/** Fri 2026-11-27 21:00 ET: the evening of the lists' as-of session (a leader vouches for a list only then). */
+const T0 = Date.UTC(2026, 10, 28, 2, 0)
 function fakeWorker() {
   const w = { posted: [], onmessage: null, onerror: null, terminate: vi.fn() }
   w.postMessage = (m) => { w.posted.push(m) }
@@ -19,7 +23,7 @@ function fakeWorker() {
 const ops = (w, op) => w.posted.filter((m) => m.op === op)
 function harness() {
   const w = fakeWorker()
-  const clock = { t: 1_800_000_000_000 }
+  const clock = { t: T0 }
   const c = createDeviceClient({
     makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => URL_, now: () => clock.t, serverClock: () => clock.t,
     visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 77, clearIntervalFn: () => {},
@@ -117,5 +121,30 @@ describe('the absent list on the page', () => {
     const n = h.w.posted.length
     h.c.start()
     expect(h.w.posted.length).toBe(n)
+  })
+
+  it("CA6 held to the proof's own end whatever the leader names: nothing from the next session's first minute on", async () => {
+    const h = harness()
+    h.c.start()
+    // a leader tab on older code names the WHOLE next session (Mon 2026-11-30, to 23:00 ET) as covered
+    await h.answer(0, { tfs: { '5': { asof: '2026-11-27', until: Date.UTC(2026, 11, 1, 4, 0), symbols: ['NOBARS'] } } })
+    expect(h.c.isAbsent('NOBARS', '5'), 'CONTROL: Friday evening, the weekend ahead').toBe(true)
+    h.clock.t = Date.UTC(2026, 10, 30, 7, 59)                    // Mon 02:59 EST: the session has not begun
+    expect(h.c.isAbsent('NOBARS', '5')).toBe(true)
+    h.clock.t = Date.UTC(2026, 10, 30, 8, 0)                     // Mon 03:00 EST: the proof's end
+    expect(h.c.isAbsent('NOBARS', '5')).toBe(false)
+    h.clock.t = Date.UTC(2026, 10, 30, 14, 31)                   // Mon 09:31 ET: a listed symbol may have a minute today
+    expect(h.c.isAbsent('NOBARS', '5')).toBe(false)
+    // a list that names no as-of session, or one that is no date: no claim at all
+    h.clock.t = T0
+    let k = 1
+    for (const asof of [undefined, null, 20261127, '2026-11-27T00:00', '2026-13-45', 'x']) {
+      h.event({ type: 'absent' })
+      await h.answer(k++, listOf(h.clock))
+      expect(h.c.isAbsent('NOBARS', '5'), 'CONTROL').toBe(true)
+      h.event({ type: 'absent' })
+      await h.answer(k++, { tfs: { '5': { asof, until: h.clock.t + 3_600_000, symbols: ['NOBARS'] } } })
+      expect(h.c.isAbsent('NOBARS', '5'), String(asof)).toBe(false)
+    }
   })
 })

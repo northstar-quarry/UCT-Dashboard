@@ -336,6 +336,7 @@
         "api/routers/calendar_depth.py",
         "api/routers/catalysts.py",
         "api/routers/chart_iq.py",
+        "api/routers/chart_iq_daily.py",
         "api/routers/congress_trades.py",
         "api/routers/corporate_actions.py",
         "api/routers/cot.py",

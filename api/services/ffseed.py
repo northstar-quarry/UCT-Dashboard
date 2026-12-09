@@ -1019,6 +1019,38 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     return entry
 
 
+def absent_delisted_enabled() -> bool:
+    return os.environ.get("FFSEED_ABSENT_DELISTED", "1").strip() != "0"
+
+
+def _absent_reasons(delisted: Optional[Callable[[set], Optional[List[str]]]], symbols: List[str],
+                    ext_syms: List[str], packed: set) -> Optional[dict]:
+    """(2026-12-08) The `absent` list's symbols that the server answers with ANOTHER no-data reason than "the provider
+    has none", by that reason: `{delisted_registry.NO_DATA_REASON: [...]}` (the dead entities every intraday ask
+    answers `reason: "delisted"` for, routers/bars.delisted_intraday_symbols), so a device says what the server says.
+    Kept apart from `symbols`: a client that does not read this field never claims one of them at all.
+    ⛔ FAIL CLOSED: only when the build knows the ACTIVE universe (its ext universe is the barspack universe, the active
+    reference feed; without it, by default, nothing is listed), never a symbol of that universe or one a pack of this
+    build holds (a dead record for a symbol trading again stays the server's to answer), never with the switch off,
+    and nothing on any error (the build is published without the field)."""
+    if not absent_delisted_enabled() or (delisted is None and not ext_syms):
+        return None
+    try:
+        from api.services.delisted_registry import NO_DATA_REASON
+        active = {str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed
+        if delisted is None:
+            from api.routers import bars as _bars_router
+            delisted = _bars_router.delisted_intraday_symbols
+        got = delisted(active)
+        if got is None:
+            return None
+        dead = sorted({str(s).upper() for s in got if s} - active)
+        return {NO_DATA_REASON: dead} if dead else None
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the delisted list could not be read (the absent list is published without it)")
+        return None
+
+
 def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           asof: Optional[date] = None, comp: str = "gzip", read=store_read,
           now: Optional[datetime] = None, min_symbols: Optional[int] = None,
@@ -1027,7 +1059,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           complete: Optional[Callable[[str, str], bool]] = None,
           ext_symbols: Optional[List[str]] = None,
           on_ext: Optional[Callable[[str, bytes, dict], None]] = None,
-          absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None) -> dict:
+          absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None,
+          delisted: Optional[Callable[[set], Optional[List[str]]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1167,6 +1200,10 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     except Exception:  # noqa: BLE001 - no proof, no claim: the build is published without the field
         log.exception("[ffseed] the absent list could not be read (published without it)")
         manifest.pop("absent", None)
+    if "absent" in manifest:
+        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed)
+        if by_reason:
+            manifest["absent"]["reasons"] = by_reason
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
     if refused:

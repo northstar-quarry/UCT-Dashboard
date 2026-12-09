@@ -446,6 +446,8 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
 
 /** The refusals of a delta answer that only a full read repairs (reducer.applyRest), and that prefetch.ensure repairs. */
 export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 'adj_basis', 'restored_seal']))
+/** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
+export const ERR_WHY_MAX = 300
 
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
@@ -1261,7 +1263,40 @@ export function createPrefetch(o = {}) {
     return isCacheCurrentForView(rows, lastT, normTf(tf), { session: extOf(showExtended) ? 'extended' : 'rth', nowMs: now() })
   }
 
-  async function prepareForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, need = 0 } = {}) {
+  /** (2026-12-08, diagnostics) Why `_outcome` read the settled snapshot `s` of `key` as 'error': 'left' (the switch's own
+   *  signal), 'no-entry', 'absent-provisional', 'rest-error:<error>', 'no-answer:<how the key's last tail ended>'
+   *  (network `tailEnd`: aborted, refused:gen, ...), else 'other'. */
+  function _errorWhy(key, s, aborted) {
+    if (aborted) return 'left'
+    if (!s) return 'no-entry'
+    if (s.status === STATUS.UNAVAILABLE && s.absentProvisional) return 'absent-provisional'
+    if (s.error) return `rest-error:${s.error}`
+    if (!s.restSeen) { let end = null; try { end = S().network?.tailEnd?.(key) ?? null } catch { end = null } return `no-answer:${end ?? 'none'}` }
+    return 'other'
+  }
+  /** key → why its last prepare reported 'error' (diagnostics: prepareErrorWhy; bounded, oldest out). */
+  const errWhy = new Map()
+  function _noteErrWhy(key, why) {
+    errWhy.delete(key)
+    errWhy.set(key, why)
+    if (errWhy.size > ERR_WHY_MAX) errWhy.delete(errWhy.keys().next().value)
+  }
+  /** (diagnostics, the switch's record: hooks/useSymbolHandoff noteDeviceFor) why the last prepare of (sym, tf) reported
+   *  'error', or null (it did not, or no key). Read by nothing that decides. */
+  function prepareErrorWhy(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return key ? errWhy.get(key) ?? null : null
+  }
+
+  async function prepareForDisplay(sym, tf, opts = {}) {
+    const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
+    if (key) errWhy.delete(key)
+    const out = await _prepareForDisplay(sym, tf, opts)
+    if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
+    return out
+  }
+
+  async function _prepareForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, need = 0 } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return 'error'
     if (typed && typed.key === key) typed.kept = true   // Enter on a typed text: never abort its warm
@@ -1364,7 +1399,8 @@ export function createPrefetch(o = {}) {
       if (s === LAKE_PAINTS) return 'lake'
       if (!date) s = await _wholeUntilClosed(key, s, { signal, showExtended })
       return _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join)
-    } catch {
+    } catch (e) {
+      _noteErrWhy(key, `threw:${e?.name || 'error'}`)
       return 'error'
     } finally {
       due?.end()
@@ -1748,7 +1784,16 @@ export function createPrefetch(o = {}) {
     return outcome
   }
 
-  async function prepareDailyForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, cover = 0 } = {}) {
+  /** (diagnostics) prepareForDisplay's 'error' reason note, for the D/W/M prepare too (`prepareErrorWhy`). */
+  async function prepareDailyForDisplay(sym, tf, opts = {}) {
+    const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
+    if (key) errWhy.delete(key)
+    const out = await _prepareDailyForDisplay(sym, tf, opts)
+    if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
+    return out
+  }
+
+  async function _prepareDailyForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, cover = 0 } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return 'error'
     if (typed && typed.key === key) typed.kept = true   // Enter on a typed text: never abort its warm
@@ -1782,7 +1827,8 @@ export function createPrefetch(o = {}) {
       const s = await ensure(key, { until: DAILY_PREPARED, depth, priority: 'visible', signal, local: false, _s0: s0 ?? S().peek(key) ?? {}, cover })
       if (!signal?.aborted && s?.restSeen && !s.error) await S().deepJoined?.(key, Math.max(0, DEEP_JOIN_WAIT_MS - (now() - t0)))
       return _outcome(S().peek(key) ?? s, { aborted: !!signal?.aborted, date: true })
-    } catch {
+    } catch (e) {
+      _noteErrWhy(key, `threw:${e?.name || 'error'}`)
       return 'error'
     } finally {
       _release(key)
@@ -3025,7 +3071,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3050,6 +3096,8 @@ export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opt
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }
 export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDisplay(sym, tf, opts) }
+/** (diagnostics) why the last prepare of (sym, tf) reported 'error', or null (createPrefetch `prepareErrorWhy`). */
+export function prepareErrorWhy(sym, tf, opts = {}) { return _f().prepareErrorWhy(sym, tf, opts) }
 export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, tf, opts) }
 export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts) }
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }
