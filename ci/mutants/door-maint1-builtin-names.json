@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (7): every census built-in name, two-word Title-Case ones with a length appended included, reaches the model.",
+  "mutants": [
+    {
+      "id": "MB-1",
+      "mutant": "a length appended to a built-in name makes it unknown",
+      "file": "api/services/definition_concierge.py",
+      "from": "        return bool(bare) and bare != key and bare in _TV_BUILTINS[0]",
+      "to": "        return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_builtin_names.py",
+      "expectRed": "test_a_builtin_name_with_its_length_appended_is_the_builtin"
+    },
+    {
+      "id": "MB-2",
+      "mutant": "the census built-ins on unserved data drop out of the names file",
+      "file": "api/data/tradingview_builtin_names.json",
+      "from": "   \"slug\": \"net-volume\"",
+      "to": "   \"slug\": \"net-volume-gone\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_a8476a4_planner.py tests/test_door_maint1_builtin_names.py",
+      "expectRed": "test_the_builtin_names_file_covers_every_census_builtin"
+    }
+  ]
+}

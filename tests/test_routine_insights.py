@@ -791,3 +791,22 @@ def test_a_day_with_only_an_open_option_gets_no_loss_limit_suggestion(I):
         strategy_at(c, A, day=d, pnl=0.0, entry=f"{d}T14:00:00Z", account=acc, status="open")
         c.commit()
     assert _sug(I, LIMIT, d) == []
+
+
+def test_a_trade_marked_breakeven_is_not_a_loss_for_the_cool_off_and_revenge_rules(I):
+    """The one definition: a loss is the trade's stored result. A scratch the member marked
+    breakeven, a few dollars under after fees, starts no cool-off and no revenge window."""
+    cool = [{"text": "Cool off", "suggest": {"rule": "no_trade_after_loss", "n": 10}}]
+    revenge = [{"text": "No revenge", "suggest": {"rule": "no_revenge"}}]
+    d = "2026-10-26"
+    with _conn() as c:
+        trade(c, A, day=d, pnl=-3.0, result="BE", entry="T14:00:00Z", exit_="T14:30:00Z", symbol="AMD")
+        trade(c, A, day=d, pnl=20.0, entry="T14:35:00Z", exit_="T15:00:00Z", symbol="AMD")   # 5 min later
+        c.commit()
+    assert _sug(I, cool, d) == ["i0"] and _sug(I, revenge, d) == ["i0"]
+    d2 = "2026-10-27"
+    with _conn() as c:                                   # the same two trades, the first a Loss
+        trade(c, A, day=d2, pnl=-3.0, result="Loss", entry="T14:00:00Z", exit_="T14:30:00Z", symbol="AMD")
+        trade(c, A, day=d2, pnl=20.0, entry="T14:35:00Z", exit_="T15:00:00Z", symbol="AMD")
+        c.commit()
+    assert _sug(I, cool, d2) == [] and _sug(I, revenge, d2) == []

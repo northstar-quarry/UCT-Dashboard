@@ -21,6 +21,11 @@ vi.mock('./flag', async (orig) => {
 registerBuiltins()
 
 let p
+// ONE fixed local day for every render compared (the CI flake of 2026-12-05: a run that crossed midnight UTC stamped one
+// transcript "Yesterday at", the other not). Only Date is faked and it still advances, so the harness's real timers run;
+// the day label stays IN the comparison — it is the same day for both renders, never stripped.
+const NOON = new Date(2026, 5, 15, 12, 0, 0, 0)
+const pinClock = () => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(NOON) }
 async function routingV2() {
   const inner = globalThis.fetch
   globalThis.fetch = vi.fn(async (url, init = {}) => (url === '/api/agent/config'
@@ -31,8 +36,8 @@ async function routingV2() {
   await loadAgentConfig()
   expect(routingV2Active()).toBe(true)
 }
-beforeEach(async () => { p = setupPanel(); _resetLedger(); _clearAccountingSide(); await routingV2() })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+beforeEach(async () => { pinClock(); p = setupPanel(); _resetLedger(); _clearAccountingSide(); await routingV2() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
 const blocks = () => screen.queryAllByTestId('agent-accounting').map(n => [...n.querySelectorAll('[data-testid="agent-accounting-summary"], li')].map(x => x.textContent))
 const mount = (syms) => {
   const widgets = syms.map((_, i) => ({ id: `w${i}`, x: i * 12, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } }))
@@ -66,7 +71,7 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('taken back (G1/G2 F2 shape, rout
   }, 60000)
   it('off and shadow: no block, the same transcript', async () => {
     const off = await run('off')
-    cleanup(); p = setupPanel(); _resetLedger(); _clearAccountingSide(); await routingV2()
+    cleanup(); pinClock(); p = setupPanel(); _resetLedger(); _clearAccountingSide(); await routingV2()
     const sh = await run('shadow')
     expect(off.blocks).toEqual([])
     expect(sh.blocks).toEqual([])

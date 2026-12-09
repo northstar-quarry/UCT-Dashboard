@@ -716,6 +716,10 @@ class ConverseIn(BaseModel):
     #: answer this conversation last gave or a saved script indicator opened to be changed. Untrusted and optional;
     #: `definition_conversation.carried_script` decides whether it is used (a malformed one is ignored, never a 422).
     script: Optional[Any] = None
+    #: ⭐⭐ (2026-12-08) -- the WHOLE working formula an edit changes (the view is compact), so the door can run the
+    #: patched definition on the chart's bars like a new build. Untrusted and optional; `door_self_verify.working_of`
+    #: keeps it only when it is a definition within ``WORKING_MAX_CHARS`` (else the edit is not checked), never a 422.
+    working: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -767,13 +771,15 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     # the global member budget -- is the same for everyone.
     chart = body.chart if isinstance(body.chart, dict) else {}
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
+    import time as _time
+    _started = _time.monotonic()
     result = definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
-        readings=body.readings, script=body.script,
+        readings=body.readings, script=body.script, working=body.working,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
@@ -781,6 +787,15 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     # ⭐ E2 -- the demand loop: a refusal, question, stand-in or failed build is one row (never raises)
     from api.services import indicator_demand
     indicator_demand.record_turn(user, body.message, result, chart)
+    # ⭐ LEARNING LOOP P1 -- the wider trouble net (refusal, transport, empty build, browser refusal, re-edit, "that's
+    # wrong", slow turn): one row per kind, scrubbed, keyed by hash (never raises)
+    indicator_demand.record_trouble_turn(user, body.message, result,
+                                         latency_ms=int((_time.monotonic() - _started) * 1000),
+                                         conversation_id=body.conversationId, browser_refusal=body.browser_refusal,
+                                         script_refusal=body.script_refusal,
+                                         # ⭐ LEARNING LOOP P2 -- a build right after a build: its closed DIFF, and the
+                                         # member's preference once they repeat it (said on this reply)
+                                         view=body.view, memory=indicator_memory.Memory(user["id"]))
     return result
 
 

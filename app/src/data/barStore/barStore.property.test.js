@@ -355,4 +355,36 @@ describe('S4 across a cache restore (seeded)', () => {
       }
     })
   })
+  // (2026-12-06) THE PROVISIONAL NO-DATA CLAIM (ACTION.DEVICE_ABSENT, reducer applyAbsent) IS INVISIBLE TO EVERYTHING THAT
+  // COMES AFTER IT. A session that starts from the claim takes only legal transitions (`run` checks every step: the claim
+  // is `unavailable`, and rows by any route leave it, a local copy's to `provisional` too) and ends holding exactly what
+  // the same session holds without it: the same rows, seals, status and error, and no trace of the claim.
+  it(`a session that starts from the provisional no-data claim ends exactly as one that never had it (${N} seeds)`, () => {
+    let left = 0
+    forSeeds(N, 9000, (r, seed) => {
+      const sim = simulateIntraday(r)
+      const nowMs = sim.nowSec * 1000
+      vi.setSystemTime(nowMs)
+      const claim = { at: 0, action: { type: 'device-absent', key: sim.key } }
+      // a saved copy of the session's first closed buckets, landing before any answer (unavailable -> a local-only state)
+      const local = { at: 0, action: { type: 'idb-hit', payload: { bars: [...sim.truth.values()].slice(0, 3) } } }
+      for (const [name, head] of [['the claim first', []], ['the claim, then a saved copy', [local]]]) {
+        const events = r.chance(0.5) ? sim.events : withDuplicates(r, shuffled(r, sim.events), 0.25)
+        const want = run(sim, [...head, ...events], { nowMs })
+        const got = run(sim, [claim, ...head, ...events], { nowMs })
+        // (a session that lands nothing at all leaves the claim standing: that IS the difference the claim makes)
+        if (!(want.bars.length || want.developing || want.restSeen)) { check(got.absentProvisional === true && got.status === 'unavailable', `${name}: nothing landed, the claim stands`); continue }
+        check(canon(got) === canon(want), () => `${name}: diverged (seed ${seed})
+want ${canon(want)}
+ got ${canon(got)}`)
+        check(got.status === want.status && got.error === want.error && got.restSeen === want.restSeen && got.source === want.source,
+          () => `${name}: status / error / restSeen / source differ (seed ${seed}): ${got.status}/${got.error}/${got.restSeen} vs ${want.status}/${want.error}/${want.restSeen}`)
+        if (got.bars.length || got.developing || got.restSeen) { left++; check(!got.absentProvisional && (got.error === 'no_data' || got.noDataReason == null), `${name}: the claim outlived what ended it`) }
+      }
+      // ...and the claim alone is the claim: unavailable, never a server answer
+      const alone = run(sim, [claim], { nowMs })
+      check(alone.status === 'unavailable' && alone.absentProvisional === true && alone.restSeen === false && alone.depth === 0, 'the claim alone')
+    })
+    expect(left, 'NON-VACUITY: the claim was ended by a session in most seeds').toBeGreaterThan(N)
+  })
 })

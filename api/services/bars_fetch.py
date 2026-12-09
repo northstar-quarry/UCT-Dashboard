@@ -1467,7 +1467,7 @@ def _local_tail_repair(ticker_up: str, tf: str, last_ts: int):
                                       _bm.get("sealed_checked_at") or _time.time())
         new_last = max(int(b["t"]) for b in d["rows"])
         current = (not _needs_fresh(new_last, tf)
-                   and intraday_tail_status(ticker_up, tf, new_last)["tail_status"] != "unverified")
+                   and intraday_tail_status(ticker_up, tf, new_last)["tail_status"] in TAIL_STATUSES_PROVEN)
         return new_last, current, d["rows"]
     except Exception as _e:               # noqa: BLE001 — fall back to the provider path
         import logging as _log_ld
@@ -1613,21 +1613,36 @@ def _wm_period_start(tf: str, key: int) -> int:
     return int(s[:6] + "01")
 
 
-def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int):
-    """The W/M periods the stored daily derives from the period holding `wm_last` onward (iso bars), or None."""
+def _wm_note(note, reason: str) -> None:
+    """Tell `note` (the seed builder's counter, ffseed.py `OVERLAY_REASONS`) why nothing was derived. Never raises."""
+    if note is not None:
+        try:
+            note(reason)
+        except Exception:                  # noqa: BLE001 - a counter never changes an answer
+            pass
+
+
+def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int, note=None):
+    """The W/M periods the stored daily derives from the period holding `wm_last` onward (iso bars), or None
+    (`note`, when given, is told why: `_wm_note`)."""
     start = _wm_period_start(tf, wm_last)
     rows = _sqlite.get_bars_since(ticker_up, "D", start - 1)
     if not rows:
+        _wm_note(note, "daily-empty")
         return None
     # ⛔⛔ (delta review of #3001) a daily with a hole in the span derives NOTHING: deriving rewrote an EARLIER, completed
     # week/month from the holed daily over a correct stored row (`_wm_ahead_of_daily` checks only the last period)
     if not _wm_daily_contiguous(rows, start):
         _ls = _wm_listing_start(ticker_up, tf)
         if not (_ls and _ls > start and _wm_daily_contiguous(rows, _ls)):
+            _wm_note(note, "daily-hole")
             return None
     daily = _fmt_sqlite_bars(rows, "D", ticker_up)
     periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
-    return [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
+    out = [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
+    if out is None:
+        _wm_note(note, "no-period")
+    return out
 
 
 def _wm_differs(held, p) -> bool:
@@ -1653,7 +1668,7 @@ def _wm_ahead_of_daily(held, p) -> bool:
 
 
 def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
-                daily_current: bool = False, write: bool = True):
+                daily_current: bool = False, write: bool = True, note=None):
     """READ PATH (review of #2742): (rows, last_ts) with the periods the stored LIVE daily derives laid over the stored
     W/M rows, from the period holding the stored tail onward, when that reaches the daily tail's period; None otherwise.
     The answer carries them whatever happens to their write: the differing periods are written on a deduped background
@@ -1664,25 +1679,35 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read.
     `daily_current` / `write` (the seed builder, api/services/ffseed.py `wm_full_window`): the caller itself vouches
     that the stored daily runs through the session it builds for (so this process's live-daily state is not asked:
-    the worker runs no daily poll), and asks for the answer ONLY: no background write is started."""
+    the worker runs no daily poll), and asks for the answer ONLY: no background write is started. `note` (the seed
+    builder's counter): told the ONE reason this answers None (`_wm_note`); it changes no answer."""
     try:
         if d_last is _D_UNREAD:
             d_last = _sqlite.get_last_ts(ticker_up, "D")
         source = "stored" if daily_current else _wm_daily_source(ticker_up, d_last)
         if source is None or not d_last:
+            _wm_note(note, "no-source")
             return None
         wm_last = int(stored_rows[-1][0])
-        periods = _wm_derived_periods(ticker_up, tf, wm_last)
-        if not periods or int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
+        periods = _wm_derived_periods(ticker_up, tf, wm_last, note)
+        if not periods:
+            return None
+        if int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
+            _wm_note(note, "tail-period")
             return None
         by = {int(r[0]): tuple(r) for r in stored_rows}
         # (review of #3023) on BOTH sources: a stored row holding trading the daily lacks is never served over or
         # written over with the daily's partial bar
-        if _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
+        _held1 = by.get(int(periods[-1]["t"].replace("-", "")))
+        if _wm_ahead_of_daily(_held1, periods[-1]):
+            # which half of the rule: a range the daily does not reach, or only more volume inside the daily's range
+            _wm_note(note, "ahead-range" if (float(_held1[2]) > float(periods[-1]["h"])
+                                             or float(_held1[3]) < float(periods[-1]["l"])) else "ahead-volume")
             return None
         _held0 = by.get(int(periods[0]["t"].replace("-", "")))
         if _held0 is not None and not _wm_same_basis(
                 periods[0]["o"], _held0[1], ticker_up, _wm_period_start(tf, int(periods[0]["t"].replace("-", "")))):
+            _wm_note(note, "basis")
             return None                    # (follow-up to #3001) the daily is on another price basis than the W/M table
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
@@ -1700,6 +1725,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
                 todo.append(p)
             by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
+        _wm_note(note, "error")
         return None
     if write and todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",
@@ -2050,6 +2076,17 @@ def normalize_session(session) -> str | None:
 
 _VT_UNSET = object()
 
+#: ⭐ THE TAIL JUDGEMENTS (2026-12-09), the ONE definition: every `tail_status` an intraday answer carries
+#: (`intraday_tail_status`, then the router's downgrade, routers/bars.py `_apply_tail_status`), and the ones that say the
+#: served tail is PROVEN through the frontier it was judged against:
+#:   current    AT the frontier, or ONE bucket short with `verified_through` reaching that bucket's end (any other
+#:              one-short tail, and a pending one, the router answers `unverified`);
+#:   verified   further behind, the provider asked after the frontier closed and had nothing newer.
+#: The client reads THESE lines (app marketSession `tailStatusProven`; its rail, marketSession.tailStatus.test.js).
+TAIL_STATUS_UNPROVEN = "unverified"
+TAIL_STATUSES_PROVEN = ("current", "verified")
+TAIL_STATUSES = TAIL_STATUSES_PROVEN + (TAIL_STATUS_UNPROVEN,)
+
 
 def intraday_tail_status(ticker: str, tf: str, tail_ts, now: float | None = None,
                          session: str | None = None, verified_through=_VT_UNSET) -> dict:
@@ -2066,7 +2103,7 @@ def intraday_tail_status(ticker: str, tf: str, tail_ts, now: float | None = None
     # `verified_through` given = judge THAT proof (the bar contract passes the one it
     # attached to the payload, read before the payload's rows — never a newer one).
     vt = tail_verified_through(ticker, tf) if verified_through is _VT_UNSET else verified_through
-    out = {"tail_status": "unverified", "verified_through": vt}
+    out = {"tail_status": TAIL_STATUS_UNPROVEN, "verified_through": vt}
     try:
         tail = int(tail_ts) if tail_ts is not None else None
     except (TypeError, ValueError):
@@ -2243,7 +2280,7 @@ def _needs_fresh(last_ts: int | None, tf: str, ticker: str | None = None) -> boo
                 # while the stream's proof makes the tail current/verified; otherwise
                 # fall through so the normal rules (incl. the extended re-ask, which
                 # marks verified) can repair it — e.g. a new epoch with no minute yet.
-                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] != "unverified":
+                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] in TAIL_STATUSES_PROVEN:
                     return False
                 if _live_proof_in_boundary_grace(ticker, tf):
                     return False
@@ -3356,7 +3393,7 @@ def _grid_from(frm: str, multiplier: int) -> str:
 
 
 def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
-                          raise_errors: bool = False) -> list[dict]:
+                          raise_errors: bool = False, facts: "dict | None" = None) -> list[dict]:
     """Deep intraday OHLCV for an EXPLICIT date range [from_ymd, to_ymd] (YYYY-MM-DD),
     split-ADJUSTED, next_url-paginated. Unlike `_fetch_intraday_massive` there is NO per-TF
     lookback ceiling — the date range IS the bound — so Replay Mode can reach the provider's
@@ -3401,6 +3438,14 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
             sep = "&" if "?" in next_url else "?"
             url = f"{next_url}{sep}apiKey={client._api_key}"
         if not all_results:
+            if facts is not None:
+                # (2026-12-06) AN EMPTY LIST IS NOT ALWAYS AN EMPTY ANSWER. `data.get("results") or []` above reads a
+                # 200 body with no `results` as no rows whatever else it says (an error or delayed status, a message, a
+                # page cap reached). A caller that RECORDS emptiness (ffseed_intraday's absent ledger) is told here
+                # whether the provider answered cleanly and completely that it holds nothing: one page, status OK, a
+                # result count of zero, nothing more to read.
+                facts["clean_empty"] = bool(_page == 0 and not next_url and data.get("status") == "OK"
+                                            and data.get("resultsCount") == 0 and data.get("results") in (None, []))
             return []
         return [
             {"t": int(bar["t"] / 1000), "o": _px(bar["o"]), "h": _px(bar["h"]),
@@ -3763,23 +3808,50 @@ _OVERLAP_MIN_SHARED = 5
 _OVERLAP_RECENT_SESSIONS = 2
 
 
+# The newest bars of a payload that must agree with the stored anchor (see `_desc_chain_valid`).
+_ANCHOR_AGREE_BARS = 10
+
+
 def _desc_chain_valid(bars, anchor) -> bool:
-    """The chained per-bar check run NEWEST → OLDEST, seeded with `anchor` (the stored
-    tail's close). Each bar's CLOSE is compared to the next-newer bar's OPEN (the bar is
-    handed to `validate_bar` with o/c swapped, so the same rules apply mirrored), and the
-    reference walks back only across valid bars. ≥ `_PARTIAL_VALIDATION_THRESHOLD` valid
-    passes — the threshold `_payload_passes_validation` uses."""
+    """The chained per-bar check run NEWEST → OLDEST. Each bar's CLOSE is compared to the next-newer bar's OPEN
+    (the bar is handed to `validate_bar` with o/c swapped, so the same rules apply mirrored). ≥
+    `_PARTIAL_VALIDATION_THRESHOLD` valid passes — the threshold `_payload_passes_validation` uses.
+
+    ⭐ (2026-12-07) THE REFERENCE WALKS BACK ACROSS EVERY BAR, valid or not: each step is judged against its
+    NEIGHBOUR. It used to move only across valid bars, so one refused bar (a thin ticker's 300-share bar 6% from its
+    neighbour) froze the reference; the price then drifted away from it and every older bar failed against a price
+    weeks newer. Production 2026-12-07: the whole intraday history of thin tickers was refused on every fetch with
+    the newest bar EQUAL to the stored close (CDLR, GMM, QH, HCAI, EYPT, DOX 15m); on real bars the frozen walk
+    passed 38-43% of CDLR/DOX and the neighbour walk 100%.
+    "Agrees with today" is asked separately and first: at least half of the newest `_ANCHOR_AGREE_BARS` closes are
+    within the deviation limit (50%) of `anchor` (the stored close), so a payload on another price basis is still
+    refused whole, and one phantom newest bar is not. The 5% low-volume rule is a NEIGHBOUR rule and is not asked of
+    the anchor: the stored close can be days old, and a thin ticker 12% from it is an ordinary gap (production
+    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it)."""
+    rows = [b for b in bars if isinstance(b, dict)]
+    if not rows:
+        return False
+    if anchor is not None and anchor > 0:
+        head = rows[-_ANCHOR_AGREE_BARS:]
+        agree = 0
+        for b in head:
+            try:
+                if abs(float(b.get("c")) - anchor) / anchor <= _bar_validation._DEVIATION_THRESHOLD:
+                    agree += 1
+            except (TypeError, ValueError):
+                pass
+        if agree * 2 < len(head):
+            return False
     pc = anchor
-    valid = total = 0
-    for bar in reversed(bars):
-        if not isinstance(bar, dict):
-            continue
-        total += 1
+    valid = 0
+    for bar in reversed(rows):
         ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc)
         if ok:
             valid += 1
-            pc = bar.get("o", pc)
-    return total > 0 and (valid / total) >= _PARTIAL_VALIDATION_THRESHOLD
+        nxt = bar.get("o")
+        if isinstance(nxt, (int, float)) and nxt > 0:
+            pc = nxt
+    return (valid / len(rows)) >= _PARTIAL_VALIDATION_THRESHOLD
 
 
 def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
@@ -3823,6 +3895,53 @@ def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
         return False
 
 
+# ⭐ (2026-12-07) THE ANCHOR MUST BE NEAR THE PAYLOAD'S NEWEST BAR. The chain below takes the stored tail's close as
+# "today". A tail weeks old is not today: once the price is 5% away from it every bar under 1,000 shares fails the
+# low-volume gate against it (50% away: every bar), the payload is refused, nothing is stored and the tail stays
+# stale, so every later fetch meets the same anchor. Production 2026-12-07: seven liquid tickers were served intraday
+# bars ending weeks to months ago beside a current daily, with "all sources failed validation" logged on every fetch.
+# A stored close this far (or less) before the payload's newest bar may speak for it: a long weekend plus a holiday.
+_ANCHOR_NEAR_S = int(float(_os.environ.get("BARS_ANCHOR_NEAR_DAYS", "5")) * 86400)
+
+
+def _payload_anchor(ticker: str, src_tf: str, anchor_tfs, bars):
+    """The stored close the backward chain starts from, or None: the newest stored row of `src_tf` (then of each of
+    `anchor_tfs`) when it is within `_ANCHOR_NEAR_S` of the payload's newest bar; else the stored DAILY's newest
+    close when its date is; else None (the chain starts at the payload's own newest bar, and `_overlap_disagrees`
+    still refuses another basis). Never raises."""
+    try:
+        newest = int(bars[-1]["t"])
+    except Exception:                      # noqa: BLE001
+        newest = None
+    t_up = str(ticker).upper()
+    for tf_ in (src_tf, *anchor_tfs):
+        try:
+            rows = _sqlite.get_bars(t_up, tf_, 1)
+        except Exception:                  # noqa: BLE001
+            rows = None
+        if not rows:
+            continue
+        try:
+            # (a payload that ends AT or BEFORE the stored tail, a deep scroll-back answer, keeps the tail as its anchor)
+            if newest is None or newest - int(rows[0][0]) <= _ANCHOR_NEAR_S:
+                return float(rows[0][4])
+        except Exception:                  # noqa: BLE001
+            return None
+        break                              # a stale tail: the daily below, never an older derived series
+    else:
+        return None                        # nothing stored at all: no anchor, as before
+    try:
+        day = _sqlite.get_bars(t_up, "D", 1)
+        if day:
+            ymd = int(day[0][0])
+            d_end = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, tzinfo=timezone.utc).timestamp() + 86400
+            if abs(newest - d_end) <= _ANCHOR_NEAR_S:
+                return float(day[0][4])
+    except Exception:                      # noqa: BLE001
+        pass
+    return None
+
+
 def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) -> bool:
     """THE validity question for an intraday provider payload (`fetch_with_validation`'s
     `validate_for`).
@@ -3842,14 +3961,27 @@ def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) ->
     bars = [b for b in (bars or []) if isinstance(b, dict) and isinstance(b.get("t"), (int, float))]
     if not bars:
         return False
-    anchor = None
-    for tf_ in (src_tf, *anchor_tfs):
-        anchor = _last_known_close(ticker, tf_)
-        if anchor is not None:
-            break
+    anchor = _payload_anchor(ticker, src_tf, anchor_tfs, bars)
+    # (2026-12-07) a payload that HAD bars and is refused says which rule refused it: "all sources failed validation"
+    # alone could not tell a refusal from an empty answer (TCBI, KOYN: stale beside a current daily, cause not known)
     if not _desc_chain_valid(bars, anchor):
+        _note_refused(ticker, src_tf, "chain", bars, anchor)
         return False
-    return not _overlap_disagrees(ticker, src_tf, bars)
+    if _overlap_disagrees(ticker, src_tf, bars):
+        _note_refused(ticker, src_tf, "overlap", bars, anchor)
+        return False
+    return True
+
+
+def _note_refused(ticker, src_tf, rule, bars, anchor) -> None:
+    """One log line for a refused intraday payload. Never raises."""
+    try:
+        import logging as _lg
+        _lg.getLogger(__name__).warning(
+            "[bars-refused] %s tf=%s rule=%s bars=%d newest_t=%s newest_c=%s anchor=%s",
+            ticker, src_tf, rule, len(bars), bars[-1].get("t"), bars[-1].get("c"), anchor)
+    except Exception:                      # noqa: BLE001 - a log line only
+        pass
 
 
 def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
@@ -4896,6 +5028,70 @@ def _normalize_since_param(since_str: str, date_tf: bool):
         return "" if date_tf else 0
 
 
+# ── A DEAD RECORD NEVER ANSWERS FOR A SYMBOL THAT TRADES AGAIN (2026-12-08) ──────────────────────
+# ⛔ MEASURED ON PRODUCTION 2026-12-08: AGII (now the REX AI Growth & Income ETF), NLST (Netlist, back on
+# Nasdaq), MAPS and SBDS (both still trading, MAPS 1.8M shares on 12-07) answered every intraday tf with
+# `{"bars": [], "no_data": true, "reason": "delisted"}` while tf=D served rows dated 12-07/12-08 -- from
+# the SAME frozen branch, which reads whatever the store holds under the bare key. The registry
+# (`delisted_tickers_bulk.json`, enumerated once) still keys their dead records by the bare symbol
+# (AGII delisted 2018-05-07, NLST 2018-09-27, MAPS 2026-04-27, SBDS 2026-04-06). MAPS and SBDS are not in
+# the vendor's active reference list either, so no list-based exclusion catches them.
+# ⭐ THE RULE, one for every timeframe: the registry's record answers only while the store shows NO trade
+# for the requested symbol after BOTH the record's last date AND the start of the recent window. A recent
+# trade after the delisting means the symbol trades again (a reused ticker or the same company relisted):
+# the request takes the normal live path. The recent window keeps a record whose date is merely early
+# (BK: registry 2026-05-21, last trade 2026-07-17) dead. Verdict cached per symbol per ET day (one index
+# seek per symbol per day); a registry correction (another last date) re-asks at once.
+# ⛔ A store fault is not evidence: the registry's answer stands and nothing is cached.
+_TRADING_AGAIN_DAYS = 14   # calendar days: longer than any market closure and a thin name's quiet week
+_trading_again: dict = {}  # SYMBOL -> ((et_day, last_date), verdict); bounded by the registry's size
+
+
+def delisted_serve_record(ticker: str, now: datetime | None = None) -> dict | None:
+    """The delisted record `/api/bars/{ticker}` serves from, or None when the symbol is not a
+    registered dead entity OR trades again (the live path answers it then)."""
+    from api.services import delisted_registry as _dr
+    rec = _dr.resolve(ticker)
+    if rec is None:
+        return None
+    last = str(rec.get("last_date") or rec.get("delisted_date") or "").replace("-", "")
+    if not last.isdigit():
+        return rec
+    t = str(ticker or "").strip().upper()
+    today = (now or datetime.now(_ZI("America/New_York"))).date()
+    key = (today.isoformat(), last)
+    hit = _trading_again.get(t)
+    if hit is not None and hit[0] == key:
+        return None if hit[1] else rec
+    floor = max(int(last), int((today - timedelta(days=_TRADING_AGAIN_DAYS)).strftime("%Y%m%d")))
+    try:
+        again = bool(_sqlite.has_daily_trade_after(t, floor))
+    except Exception:
+        return rec
+    _trading_again[t] = (key, again)
+    return None if again else rec
+
+
+def delisted_never_traded_after(ticker: str):
+    """(2026-12-08) True when `ticker` is a registered dead entity and THIS store holds no daily row with a trade
+    (v > 0) after its record's last date, at any time since and in any spelling (stricter than
+    `delisted_serve_record`'s recent window); False when it holds one; None on any doubt (no record, no date, a store
+    that cannot be read). The device seed lets a delisted claim hold all session only on True."""
+    from api.services import delisted_registry as _dr
+    try:
+        rec = _dr.resolve(ticker)
+        if rec is None:
+            return None
+        last = str(rec.get("last_date") or rec.get("delisted_date") or "").replace("-", "")
+        if not (len(last) == 8 and last.isdigit()):
+            return None
+        t = str(ticker or "").strip().upper()
+        spells = {s for s in (t, t.replace(".", "-"), t.replace("-", ".")) if s}
+        return not any(_sqlite.has_daily_trade_after(s, int(last)) for s in spells)
+    except Exception:  # noqa: BLE001 - doubt
+        return None
+
+
 def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str | None = None) -> JSONResponse:
     """Serve a DELISTED entity's FROZEN historical bars.
 
@@ -4937,9 +5133,10 @@ def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str 
     # shape is the router's `_no_data_response`: 200, an empty list, `no_data`, the reason.
     # Not cached: the registry decides, so a registry correction takes effect at once.
     if not date_tf:
+        from api.services.delisted_registry import NO_DATA_REASON
         _mark_serve("delisted-no-intraday")
         return JSONResponse(content={"ticker": serve_key, "tf": tf, "bars": [],
-                                     "no_data": True, "reason": "delisted"},
+                                     "no_data": True, "reason": NO_DATA_REASON},
                             headers={"Cache-Control": "no-store"})
     _mark_serve("delisted")
 
@@ -5109,9 +5306,44 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     called partial and refetched on every poll. The hole behind a cut is filled by the
     chart's own scroll-back (`to=`, `_fill_to_window`) and the background deepfill."""
     t = str(ticker).upper()
-    raw = _sqlite.get_bars(t, tf, n)
-    rows = _contiguous_tail(t, tf, raw)
-    return (rows, len(raw or ())) if with_raw else rows
+    # ⭐ (2026-12-07) THE NEWEST `n` ROWS THE SERVE PATH KEEPS. `_fmt_sqlite_bars` drops an equity's rows outside its
+    # extended session (20:00-04:00 ET, weekends, holidays), and the store holds such rows (overnight prints). Read
+    # first and clamped after, a small ask was emptied all night (production 2026-12-07 08:08Z: AAPL tf=5 bars=60 -> 0
+    # rows, MSFT -> 1; the chart's ~1,152-row ask lost ~90) while the depth test called the series whole. So the rows
+    # the clamp would drop are dropped HERE and the read goes deeper while the store has more (bounded:
+    # `_READ_NEWEST_CAP`). `stored_n` counts the kept rows: the depth a chart can draw. No off-session rows: one read.
+    clamp = False
+    if tf in _INTRADAY_TFS_SET and n > 0:
+        try:
+            clamp = not _clamp_exempt(t)       # the serve path's own switch (`_fmt_sqlite_bars`): one answer for both
+        except Exception:                  # noqa: BLE001 - a clamp that cannot be read: the read as it was
+            clamp = False
+    k, cap = n, _READ_NEWEST_CAP(n)
+    while True:
+        raw = _sqlite.get_bars(t, tf, k)
+        if not clamp or not raw:
+            kept = raw
+            break
+        try:
+            kept = [r for r in raw if in_extended_session(r[0])]
+        except Exception:                  # noqa: BLE001 - an unreadable stamp: the rows as read
+            kept = raw
+            break
+        if len(kept) == len(raw):
+            kept = raw                     # (the common case: the very list the store returned)
+            break
+        if len(kept) >= n or len(raw) < k or k >= cap:
+            break
+        k = min(cap, max(k * 2, k + (n - len(kept)) * 2))
+    if kept and len(kept) > n:
+        kept = kept[-n:]
+    rows = _contiguous_tail(t, tf, kept)
+    return (rows, len(kept or ())) if with_raw else rows
+
+
+def _READ_NEWEST_CAP(n: int) -> int:
+    """How deep `read_newest` may read for an ask of `n` while off-session rows stand in the way."""
+    return max(int(n) * 4, int(n) + 2000)
 
 
 def _et_day_bounds(ymd: str) -> tuple[int, int]:
@@ -5306,9 +5538,24 @@ def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
     return False
 
 
-def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) -> bool:
-    """A fill of `win_key` ended "gap". True when this settles the window (marked final, `none`): an earlier gap end at
-    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff."""
+def _run_first_t(ticker_up: str, tf: str, bars: int, to_key: int):
+    """The oldest stored row of the window's run (`_window_read`), or None when it holds none."""
+    try:
+        rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
+        return int(rows[0][0]) if rows else None
+    except Exception:  # noqa: BLE001 - no run read: the probe stays at the cutoff, which can only refuse
+        return None
+
+
+def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, first_t=None) -> bool:
+    """A fill of `win_key` ended "gap". True when this settles the window (marked final): an earlier gap end at
+    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff (`none`: the window
+    is empty for good).
+    (2026-12-06, production: BLZRU 5m `to=` its first session answered `filling` on every ask, for good, with a
+    vendor refetch every ~20 s) A SHORT WINDOW THAT HOLDS ROWS asks the vendor for anything OLDER THAN ITS OWN RUN
+    (`first_t`: the run's oldest stored row). Asked at the cutoff, the run itself answered yes every time, so a
+    listing's first sessions never settled where the rounds stay under _TO_LISTING_EMPTY_DAYS (1m, 5m, 15m) and the
+    daily rule does not say "no". Final, never `none`: the window has rows."""
     gap_key = "towingap_" + win_key[len("towin_"):]
     first = cache.get(gap_key)
     now = _time.time()
@@ -5317,9 +5564,12 @@ def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) ->
         return False
     if now - float(first) < _TO_WINDOW_FAIL_TTL:
         return False
-    if _vendor_has_intraday_before(ticker_up, tf, to_key):
+    held = bool(n) and first_t is not None
+    # (30m / 60m are built from the 15m series: its bars are the ones that could be older than the run)
+    probe_tf = "15" if held and str(tf) in ("30", "60") else tf
+    if _vendor_has_intraday_before(ticker_up, probe_tf, int(first_t) - 1 if held else to_key):
         return False                         # the vendor HAS earlier bars: a temporary gap, keep warming
-    cache.set(win_key, {"n": int(n), "final": True, "none": True}, ttl=_TO_WINDOW_TTL)
+    cache.set(win_key, {"n": int(n), "final": True, **({} if held else {"none": True})}, ttl=_TO_WINDOW_TTL)
     return True
 
 
@@ -5645,7 +5895,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                                 cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
                                           ttl=_TO_WINDOW_TTL)
                                 _window_warming_reset(_win_key)
-                            elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n):
+                            elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n,
+                                                                 _run_first_t(ticker_up, tf, eff_bars, to_key) if _n else None):
                                 _window_warming_reset(_win_key)   # settled: no vendor intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
@@ -5708,7 +5959,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
-            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": NO_PROVIDER_DATA_REASON}
             if not date_tf:
                 content.update(_window_signal(ticker_up, tf, _to_window_final(cache.get(_win_key))))
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
@@ -6175,6 +6426,12 @@ _cold_negative: dict[str, float] = {}     # key -> monotonic expiry
 _cold_negative_lock = _threading.Lock()
 
 
+#: (2026-12-08) The `reason` of the no-data answer a cold-negative (ticker, tf) gets (routers/bars `_serve_bars_impl`, and
+#: a proven empty replay window here). ONE spelling: the device seed's `absent` list names its structural no-provider
+#: symbols under this same key (ffseed._absent_reasons), and the chart's note keys on it.
+NO_PROVIDER_DATA_REASON = "no_provider_data"
+
+
 def _cold_neg_key(ticker: str, tf: str) -> str:
     return f"{(ticker or '').strip().upper()}_{tf}"
 
@@ -6203,6 +6460,57 @@ def cold_negative(ticker: str, tf: str) -> bool:
         return True
 
 
+def _cold_fetch_raw(ticker_up: str, tf: str, bars: int, deep: bool):
+    """The cold provider fetch itself, `(rows, clean)`: what the providers answered for (ticker, tf) and whether none
+    of them faulted (`provider_fault_scope`). ONE copy: `_do_cold_fetch` stores or negative-caches from it, and
+    `cold_fetch_finds_none` gives its verdict."""
+    with _provider_fault_scope.scope() as _faults:
+        if tf in ("1", "5", "15", "30", "60"):
+            raw = _fetch_intraday(ticker_up, tf, bars)
+        elif tf == "W":
+            raw = _fetch_weekly(ticker_up, bars, deep=deep)
+        elif tf == "M":
+            raw = _fetch_monthly(ticker_up, bars, deep=deep)
+        else:
+            raw = _fetch_daily(ticker_up, bars, deep=deep)
+    return raw, _faults.clean
+
+
+def cold_chain_unconfigured() -> list:
+    """(2026-12-08) The providers of the cold fetch's chain (`fetch_with_validation`: Massive, FMP, yfinance) that THIS
+    process has no key for, so the chain would skip them without a fault (`_fetch_intraday_fmp` answers [] with no key).
+    yfinance needs none."""
+    missing = []
+    if not _os.environ.get("MASSIVE_API_KEY", "").strip():
+        missing.append("massive")
+    if not _os.environ.get("FMP_API_KEY", "").strip():
+        missing.append("fmp")
+    return missing
+
+
+def cold_fetch_finds_none(ticker: str, tf: str, bars: int = 300):
+    """(2026-12-08) The cold fetch's own verdict on (ticker, tf), asked now: True when every provider answered nothing
+    and none faulted (exactly when `_do_cold_fetch` negative-caches, so `/api/bars` answers `no_provider_data`), False
+    when one answered rows (stale ones included: they are no proof of "none"), None on a fault, any error, or a
+    provider of the chain this process has no key for (`cold_chain_unconfigured`: no verdict). Stores nothing and caches nothing. The device seed's no_provider_data list proves its premise with it
+    (routers/bars.no_provider_data_intraday_symbols)."""
+    missing = cold_chain_unconfigured()
+    if missing:
+        # a provider the chain would skip says nothing: "none" from the rest is no proof (fail closed)
+        import logging as _log
+        _log.getLogger(__name__).warning("[bars] cold_fetch_finds_none %s tf=%s: no verdict, provider(s) not configured: %s",
+                                         ticker, tf, ",".join(missing))
+        return None
+    try:
+        t = str(ticker or "").strip().upper()
+        raw, clean = _cold_fetch_raw(t, tf, bars, _is_deep_request(bars))
+    except Exception:  # noqa: BLE001 - no verdict
+        return None
+    if raw:
+        return False
+    return True if clean else None
+
+
 def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
     """The cold provider fetch, run OFF the request thread → warms bars.db so the
     client's next poll is a SQLite hit. Same fetch + persist as the old inline path.
@@ -6214,15 +6522,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
     try:
         _deep = _is_deep_request(bars)
         _t0 = _time.time()                # this fetch's provider check instant
-        with _provider_fault_scope.scope() as _faults:
-            if tf in ("1", "5", "15", "30", "60"):
-                raw = _fetch_intraday(ticker_up, tf, bars)
-            elif tf == "W":
-                raw = _fetch_weekly(ticker_up, bars, deep=_deep)
-            elif tf == "M":
-                raw = _fetch_monthly(ticker_up, bars, deep=_deep)
-            else:
-                raw = _fetch_daily(ticker_up, bars, deep=_deep)
+        raw, _clean = _cold_fetch_raw(ticker_up, tf, bars, _deep)
         if raw and (date_tf or not _is_intraday_stale(raw)):
             if date_tf:
                 _sqlite.put_bars(ticker_up, tf, raw, date_tf=date_tf)
@@ -6232,7 +6532,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
                 _record_full_cover(ticker_up, tf, raw, _t0)
             if _deep:
                 _mark_history_complete(ticker_up, tf, bars)
-        elif not raw and _faults.clean:
+        elif not raw and _clean:
             _record_cold_negative(ticker_up, tf)
             _lg.info("[bars] cold bg fetch %s tf=%s: no provider has data — "
                      "negative-cached %.0fs", ticker_up, tf, _COLD_NEGATIVE_TTL_S)
@@ -6347,7 +6647,7 @@ def _start_bounded_delta(ticker_up: str, tf: str, last_ts: int, date_tf: bool):
             _lt_now = None
         if _lt_now and int(_lt_now) > int(last_ts):
             if (not _needs_fresh(int(_lt_now), tf)
-                    and intraday_tail_status(ticker_up, tf, _lt_now)["tail_status"] != "unverified"):
+                    and intraday_tail_status(ticker_up, tf, _lt_now)["tail_status"] in TAIL_STATUSES_PROVEN):
                 _mark_serve("derived-local")
                 _kick_tail_gapfill(ticker_up, tf)   # interior holes: provider, background
                 done_now = _threading.Event()

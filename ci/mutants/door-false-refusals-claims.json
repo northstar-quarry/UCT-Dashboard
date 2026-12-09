@@ -42,7 +42,7 @@
       "id": "FC-5",
       "mutant": "the stub check never runs at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "            envelope = fail_soft(envelope, _refuse_a_stub_answer, message, final=final, softened=stub_softened)\n",
+      "from": "            envelope = fail_soft(envelope, _refuse_a_stub_answer, message, final=soft_final, softened=stub_softened)\n",
       "to": "            pass\n",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_REVIEW_S1_on_the_last_attempt",
       "expectRed": "test_REVIEW_S1_on_the_last_attempt"

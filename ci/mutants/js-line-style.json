@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A JavaScript line draws its declared dash style and width (2026-12-07 visual plan step 3).",
+  "mutants": [
+    {"id": "JS-1", "mutant": "the sandbox stops reporting a line's style",
+     "file": "app/src/components/chart/engine/jsLane/prelude.js",
+     "from": "&& (t3 === \"line\" || t3 === \"step\" || t3 === \"hline\")) m3.lineStyle = String(ls3);",
+     "to": "&& (t3 === \"nothing\")) m3.lineStyle = String(ls3);",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLineStyle.test.js", "expectRed": "dashed"},
+    {"id": "JS-2", "mutant": "the plot row drops the declared width",
+     "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+     "from": ": { style: 'line', width: o.width || 2,",
+     "to": ": { style: 'line', width: 2,",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLineStyle.test.js", "expectRed": "width"},
+    {"id": "JS-3", "mutant": "a level's style is dropped",
+     "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+     "from": "        ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })",
+     "to": "        })",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLineStyle.test.js", "expectRed": "solid"},
+    {"id": "JS-4", "mutant": "the honesty list stops saying a line style the chart cannot draw",
+     "file": "api/services/style_capabilities.py",
+     "from": "                     or style.group(1) not in table()[\"lineStyles\"])):",
+     "to": "                     or False)):",
+     "rail": "python -m pytest tests/test_style_capabilities.py -q -p no:cacheprovider", "expectRed": "failed"}
+  ]
+}

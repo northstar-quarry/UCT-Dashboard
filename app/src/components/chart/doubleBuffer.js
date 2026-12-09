@@ -331,6 +331,20 @@ export function tfMirrorFrameFor(front, shadow, ctx = {}) {
 
 // ─── the flip rule ──────────────────────────────────────────────────────────────────────────────────────────────
 /**
+ * (2026-12-06) THE SESSION A SYMBOL PRESS ASKS OF THE HIDDEN CHART (`want.ext`). A chart whose symbol fixes its session
+ * (a currency pair: every hour, ChartPane `forceExtendedHours`) reports `forced`; any other draws the member's setting.
+ * The normal switch redraws the front as the NEXT symbol's chart, so the session it gives is:
+ *  - the hidden chart's own, when its symbol fixes it (the front would fix it the same way);
+ *  - else the member's setting: the front's, unless the front's symbol fixes its session, then the setting the front
+ *    last reported on a symbol that does not (`memberExt`; unknown: the front's, which refuses as before).
+ * @returns {boolean}
+ */
+export function symbolSession(front, shadow, memberExt) {
+  if (shadow && shadow.forced) return !!shadow.ext
+  if (front && front.forced) return memberExt == null ? !!front.ext : !!memberExt
+  return !!(front && front.ext)
+}
+/**
  * Show the shadow, or switch the front as today?
  * ⭐ (review of #2922, F3) THE SHADOW PROVES WHAT IT SHOWS: its chart REPORTS every pass it committed (chart/layerPaint.js:
  * the symbol, its resolved timeframe and session, and the very bars array it handed the library), and the flip asks the
@@ -595,6 +609,8 @@ export function noteDecision(d, sym, extra = {}) {
   try { if (typeof window !== 'undefined') window[INTERACTION_GLOBAL]?.buffer?.(extra.press ?? 'sym', d.why) } catch { /* a measurement only */ }
 }
 export function noteRetarget() { _stats.retargets += 1 }
+/** (2026-12-06) a press applied the rest of a hidden pass's split in its own task (StockChart finishSplit). */
+export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinished || 0) + 1 }
 export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0

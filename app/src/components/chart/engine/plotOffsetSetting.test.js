@@ -188,7 +188,7 @@ describe('e98 E3 — every draw-shift reader asks with the instance\'s inputs (s
     const binder = stripComments(fs.readFileSync(path.join(HERE, 'binder.js'), 'utf8'))
     const harness = stripComments(fs.readFileSync(path.join(HERE, '__tests__/vendorHarness/ourSide.js'), 'utf8'))
     const sites = [...calls(binder), ...calls(harness)]
-    expect(sites.length).toBe(10)
+    expect(sites.length).toBe(11)   // + the neon glow (visual step 15)
     for (const c of sites) expect(c.args, c.text).toBe(3)
   })
 })

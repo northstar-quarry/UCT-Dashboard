@@ -72,6 +72,20 @@ export const LABEL_ANCHOR = Object.freeze({
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
+import { parseHex, contrastRatio } from './oklab.js'
+
+/** ⭐⭐ visual step 12 — AUTO-CONTRAST LABEL TEXT. A label that names no text colour is written in white
+ *  (TradingView's default), which vanishes on a light body (a yellow or white label). When the body is a
+ *  solid colour (`#rrggbb`, or an alpha of at least 0.8) and white reads below WCAG's 3:1 on it, the text
+ *  is written in the dark ink instead. A label that NAMES its text colour is never changed. */
+export const LABEL_DARK_INK = '#131722'
+export function autoLabelTextColor(body) {
+  const c = parseHex(body)
+  if (!c || c.a < 204) return '#FFFFFF'
+  const hex = body.slice(0, 7)
+  const white = contrastRatio(hex, '#ffffff')
+  return white !== null && white < 3 && contrastRatio(hex, LABEL_DARK_INK) > white ? LABEL_DARK_INK : '#FFFFFF'
+}
 
 /** ⭐⭐ A BOX's TEXT and a TABLE cell, MEASURED ON TRADINGVIEW (queue row Q-LB3, 2026-11-17): probe
  *  `tools/visual_conformance/probes/vw-lb3-box-table-sizes.pine` on NYSE:RDDT 1D, TradingView's own
@@ -219,8 +233,10 @@ function drawGlyphBox(ctx, style, x, y, [w, h, top], c) {
   }
 }
 
-/** One glyph centred at (cx, cy), filled (and stroked, for the line glyphs) in `c`. */
-function drawShape(ctx, style, cx, cy, s, c) {
+/** One glyph centred at (cx, cy), filled (and stroked, for the line glyphs) in `c`.
+ *  ⭐ Exported (visual step 3c): the marker glyph primitive (`markerPrimitive.paintGlyphMarkers`) draws the
+ *  shapes lightweight-charts' own markers cannot (diamond, triangles, crosses, flag, labels) with these glyphs. */
+export function drawShape(ctx, style, cx, cy, s, c) {
   const h = s / 2
   ctx.fillStyle = c
   ctx.strokeStyle = c
@@ -278,6 +294,20 @@ function drawShape(ctx, style, cx, cy, s, c) {
       ctx.moveTo(cx - h, cy - h); ctx.lineTo(cx + h, cy - h * 0.5); ctx.lineTo(cx - h, cy)
       ctx.closePath(); ctx.fill()
       return
+    case 'labelup':
+    case 'labeldown': {
+      // a body with a pointer: `labelup` points up at its bar (it sits below), `labeldown` points down
+      const d = style === 'labelup' ? -1 : 1
+      const bw = s * 1.2
+      const bh = s * 0.75
+      const top = d < 0 ? cy - h + s * 0.25 : cy - h
+      ctx.fillRect(cx - bw / 2, top, bw, bh)
+      ctx.beginPath()
+      const base = d < 0 ? top : top + bh
+      ctx.moveTo(cx - s * 0.2, base); ctx.lineTo(cx, base + d * s * 0.25); ctx.lineTo(cx + s * 0.2, base)
+      ctx.closePath(); ctx.fill()
+      return
+    }
     default:
   }
 }
@@ -314,8 +344,11 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
  * @returns {{drawn:object, skipped:object}}
  */
 export function paintObjects(ctx, state, m) {
-  const drawn = { line: 0, label: 0, box: 0, linefill: 0, table: 0 }
-  const skipped = { line: 0, label: 0, box: 0, linefill: 0, table: 0 }
+  // ⛔ the polyline counters appear only when the state HOLDS a polyline: the painter's report is pinned by
+  // golden (labelSingleLine / objectNonLabel), and a state with no polyline paints and reports exactly as before.
+  const hasPolylines = !!(state && Array.isArray(state.polylines) && state.polylines.length > 0)
+  const drawn = { line: 0, label: 0, box: 0, linefill: 0, table: 0, ...(hasPolylines ? { polyline: 0 } : {}) }
+  const skipped = { line: 0, label: 0, box: 0, linefill: 0, table: 0, ...(hasPolylines ? { polyline: 0 } : {}) }
   // ⭐⭐ WHERE IT DREW, NOT JUST THAT IT DREW. A count says the loop ran; a
   // bounding box says whether anything landed on the pane. The first live run
   // reported `drawn: 2` beside an empty raster, and the two facts together are
@@ -502,6 +535,48 @@ export function paintObjects(ctx, state, m) {
     drawn.linefill += 1
   }
 
+  // ⭐⭐ ENGINE 102 — polylines, in creation order: the fill (a `closed` shape's inside) under its
+  // own outline. `curved = false` is straight segments point to point; `curved = true` passes
+  // through every point on a Catmull-Rom curve (drawn as cubic Béziers).
+  for (const pl of state.polylines || []) {
+    const pts = []
+    for (const q of pl.points || []) {
+      const at = xy(q.x, q.y, q.bx)
+      if (!at || at.y === null) { pts.length = 0; break }
+      pts.push(at)
+    }
+    if (pts.length < 2) { skipped.polyline += 1; continue }
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(pts[0].x, pts[0].y)
+    const n = pts.length
+    const ring = pl.closed
+    const segs = ring ? n : n - 1
+    for (let i = 0; i < segs; i += 1) {
+      const p1 = pts[i]
+      const p2 = pts[(i + 1) % n]
+      if (!pl.curved) { ctx.lineTo(p2.x, p2.y); continue }
+      const p0 = i > 0 ? pts[i - 1] : (ring ? pts[n - 1] : p1)
+      const p3 = i + 2 < n ? pts[i + 2] : (ring ? pts[(i + 2) % n] : p2)
+      ctx.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
+        p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y)
+    }
+    if (ring) ctx.closePath()
+    if (pl.fill_color && ring) {
+      ctx.fillStyle = pl.fill_color
+      ctx.fill()
+    }
+    if (pl.line_width > 0 && pl.line_color) {
+      ctx.strokeStyle = pl.line_color
+      ctx.lineWidth = pl.line_width
+      ctx.setLineDash(DASH[pl.line_style] || [])
+      ctx.stroke()
+    }
+    ctx.restore()
+    for (const q of pts) seen(q.x, q.y)
+    drawn.polyline += 1
+  }
+
   for (const lb of state.labels || []) {
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
@@ -605,7 +680,7 @@ export function paintObjects(ctx, state, m) {
       }
     }
     if (text) {
-      ctx.fillStyle = lb.textcolor || '#FFFFFF'
+      ctx.fillStyle = lb.textcolor || autoLabelTextColor(lb.color)
       const inset = g.padW / 2
       const tx = ctx.textAlign === 'left' ? bx + inset : ctx.textAlign === 'right' ? bx + w - inset : bx + w / 2
       const lineTop = (i) => by + h / 2 + g.centredTop + (i - (n - 1) / 2) * g.pitch

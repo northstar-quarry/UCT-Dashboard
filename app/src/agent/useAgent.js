@@ -44,13 +44,23 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps } from './executor'
+import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
-import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
+import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId, turnContext, currentTurnContext } from './trace'
+import { contextDigest, askCode, outsideCounts } from './contextDigest'
+import { takeProxyNotes, clearProxyNotes } from './marketdata/client'
+// RESEARCH QUALITY: a stand-in any read of the turn used (the server's proxy sentence on the read) is said once, as its own
+// visible line, at the turn's ONE end (every turnEnd below), whatever path read it: an answer, a producer at Apply, a step.
+// Taking the turn's notes also clears them, so nothing is left behind in marketdata/client.js.
+const sayProxyNotes = (pushFn) => {
+  const id = currentTurnId()
+  if (!id) return
+  for (const s of takeProxyNotes(id)) pushFn?.({ role: 'outcome', text: s })
+}
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
@@ -64,7 +74,9 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn, v2TargetCheckMode, targetRolesOn } from './carryover'
+import { targetRoleVerdict } from './targetRoles'
+import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
@@ -88,7 +100,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -779,8 +791,10 @@ const atCommitOrder = (stack, entry) => {
 const PREFIX_SAID = /^I didn['’]t (?:change|add) (?:it|anything):\s*/
 const SUFFIX_SAID = /\s*Nothing (?:was|has) changed(?: yet)?\.?$/
 const bareReason = (r) => String(r ?? '').replace(PREFIX_SAID, '').replace(SUFFIX_SAID, '')
-export function refusalText(refusals) {
-  const reasons = [...new Set(refusals.map(r => bareReason(r.reason)))]
+// `nameOf(refusal)` (12-06): which change a refusal of ONE op is about (executor.refusedOpName) — said before its reason
+export function refusalText(refusals, nameOf = null) {
+  const named = (r) => { const n = nameOf && Number.isInteger(r?.index) && r.index >= 0 ? nameOf(r) : null; return n ? `for ${n}, ${bareReason(r.reason)}` : bareReason(r.reason) }
+  const reasons = [...new Set(refusals.map(named))]
   return reasons.length === 1
     ? `I didn't change anything: ${reasons[0]}`
     : `I didn't change anything:\n${reasons.map(r => `- ${r}`).join('\n')}`
@@ -898,10 +912,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (lockRef.current) { L().busy(entry); return undefined }
     lockRef.current = true
     const traced = turnStart('click')
+    if (traced) clearProxyNotes()
     L().open(entry, null)
     setBusy(true)
     // (AUDIT P1: never an `await` while off — a verify that returns nothing costs no tick before the lock opens)
-    try { return await fn(...args) } finally { const lv = L().verify(host); if (lv) await lv; const acct = L().accounting(); if (acct?.item) accountPushRef.current?.(acct.item); L().close(); releaseLock(); if (traced) turnEnd() }
+    try { return await fn(...args) } finally { const lv = L().verify(host); if (lv) await lv; const acct = L().accounting(); if (acct?.item) accountPushRef.current?.(acct.item); if (traced) sayProxyNotes(accountPushRef.current); L().close(); releaseLock(); if (traced) turnEnd() }
   }, [releaseLock, host])
   const [conversationId, setConversationIdState] = useState(() => readLocal(AGENT_CONVERSATION_KEY))
   const conversationRef = useRef(conversationId)
@@ -916,11 +931,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const interruptedRef = useRef(null)       // { sig, lines, at } from a mark found at load
   const undoRef = useRef([])                // newest last
   const lastActionsRef = useRef([])         // actions of the last plan (routing keeps follow-ups' groups)
+  const carryRef = useRef(null)             // (2026-12-07) carry-over tools: what the LAST turn planned or ran (carryover.js)
+  if (!carryRef.current) carryRef.current = createCarryover()
   const saidRef = useRef('')                // the member's words this turn (how much an answer shows)
   const memoryRef = useRef(null)            // GATE C session memory (agent/memory.js) — this chat only
   const tapRef = useRef(null)               // ⭐ PHASE 2: outcome kinds recorded while one step of a multi-step request runs
   const undoAfterRef = useRef(null)         // hotfix 2026-11-03: a model plan "change …, then undo it" — the Undo waits for the change
   const undoneFirstRef = useRef(false)      // review F3: a planned Undo ran FIRST this turn — a later "didn't change anything" isn't true
+  const committedRef = useRef(false)        // (12-06 #4071) something of this turn was committed — a refusal then never adds "Not done either"
+  const ranThisTurn = () => committedRef.current || undoneFirstRef.current
   const createdRef = useRef(null)           // review #771: { turn, refs } — the charts the latest committing request created
   const referentsRef = useRef(null)         // NLM-1 D3 (dark): member turn id → the text it was read as (nlm1/followups.js)
   const stepPlanRef = useRef(null)          // NLM-1 step plans (dark): the structured plan now running { ops, steps, before }
@@ -1188,6 +1207,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
     if (v2TapRef.current) v2TapRef.current.push(body)
+    // carry-over tools (carryover.js): what this turn RAN, by action name only
+    if (Array.isArray(body?.outcomeData?.actions)) carryRef.current?.note(body.outcomeData.actions)
+    // P0: who asked (a rail / reader's clarify kind, or a demoting card) joins the turn's context codes, and the codes ride the
+    // record's telemetry (the server keeps only its known columns; a harness reads `ctx` from the request body)
+    try {
+      const ask = askCode(body?.outcomeData?.kind)
+      if (ask) turnContext({ ask })
+      const ctx = currentTurnContext()
+      if (ctx && body?.telemetry) body = { ...body, telemetry: { ...body.telemetry, ctx } }
+    } catch { /* observability never breaks a record */ }
     // a local turn's time to its first useful output (content-free: one number) rides the telemetry row
     const ms = turnOutputMs()
     if (body?.telemetry && body.telemetry.latency_ms == null && ms != null) body = { ...body, telemetry: { ...body.telemetry, latency_ms: ms } }
@@ -1251,6 +1280,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
     // first, so "save + apply" reads as ONE confirmation; `lead.used` tells the caller it was said.
     const leadLines = lead && !lead.used ? lead.lines : []
+    // (12-06) which change a validation refusal is about: its target among the plan's own targets, else — an op whose action
+    // names no kind (an unknown capability) — among every kind's targets, read once and only when a refusal needs it
+    let everyTarget = null
+    const namerFor = (tg, list) => (r) => refusedOpName(tg, list[r.index]) || refusedOpName((everyTarget ||= collectTargets(host, allTargetKindNames())), list[r.index])
     const refusalPush = (text, { onScreen = false } = {}) => {
       const full = boardRefusalIn(text)
       if (full) { try { host?.widgets?.raiseBound?.(full) } catch { /* the words below still say it */ } }
@@ -1391,9 +1424,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           const producersNow = consumedProducers(allOps)
           const rest = allOps.filter(o => !producersNow.includes(o) && !getCapability(o?.action)?.query)
           if (rest.length) {
-            const gate = planOps(collectTargets(host, kindsOf(rest)), rest, await prepareOps(rest), capCtx)
+            const gateTargets = collectTargets(host, kindsOf(rest))
+            const gate = planOps(gateTargets, rest, await prepareOps(rest), capCtx)
             if (!gate.ok) {
-              const text = refusalText(gate.refusals)
+              const text = refusalText(gate.refusals, namerFor(gateTargets, rest))
               refusalPush(text)
               record({ member, outcome: text, outcomeData: { kind: 'refused', actions: rest.map(o => o.action) }, telemetry: { path, refused: true, voice } })
               return
@@ -1495,12 +1529,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const binds = []
       let needsCard = suggested !== 'apply'
       for (const o of fan) {
-        const one = planOps(collectTargets(host, kindsOf([o])), [o], { ...(await prepareOps([o])), keepTickers: keepTickers(railWordsRef.current, host, createdTickers([o])) }, capCtx)
+        const oneTargets = collectTargets(host, kindsOf([o]))
+        const one = planOps(oneTargets, [o], { ...(await prepareOps([o])), keepTickers: keepTickers(railWordsRef.current, host, createdTickers([o])) }, capCtx)
         if (one.ok) binds.push(approvalBinding(one, host))
         const guard = one.ok ? protectionRefusal(host, one, one.normalizedOps || [o]) : null   // W1.1 review NB-3: normalized
         // ⛔ CHART RAIL (hotfix 11-13): each chart's plan, before anything is proposed or written
         const railed = one.ok && !guard ? railOf(one, suggested === 'approved' ? 'approved' : decideMode(suggested, one)) : null
-        const why = !one.ok ? refusalText(one.refusals) : (guard ? `I didn't change anything: ${guard}` : railed)
+        const why = !one.ok ? refusalText(one.refusals, namerFor(oneTargets, [o])) : (guard ? `I didn't change anything: ${guard}` : railed)
         if (why) {
           refusalPush(why)
           record({ member, outcome: why, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
@@ -1545,7 +1580,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     mark('prepared')
     // A read in THIS request (a screen just run) is visible to the writes after it ("find … and save it"):
     // targets are re-read once the request's own queries have answered.
-    const plan = planOps(queries.length ? collectTargets(host, kindsOf(ops)) : targets, ops, env, capCtx)
+    const planTargets = queries.length ? collectTargets(host, kindsOf(ops)) : targets
+    const plan = planOps(planTargets, ops, env, capCtx)
     mark('planned')
     const actions = ops.map(o => o.action)
     if (!plan.ok) {
@@ -1560,8 +1596,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (!sp) return 'unsafe'
           const pre = []
           for (const part of sp.parts) {
-            const pp = planOps(collectTargets(host, kindsOf(part.ops)), part.ops, env, capCtx)
-            if (!pp.ok) return { text: refusalText(pp.refusals) }
+            const ppTargets = collectTargets(host, kindsOf(part.ops))
+            const pp = planOps(ppTargets, part.ops, env, capCtx)
+            if (!pp.ok) return { text: refusalText(pp.refusals, namerFor(ppTargets, part.ops)) }
             const g = protectionRefusal(host, pp, pp.normalizedOps || part.ops)
             if (g) return { text: `I didn't change anything: ${g}` }
             const rg = railOf(pp, 'apply', suggested === 'approved' ? 'approved' : 'apply')
@@ -1582,7 +1619,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
         return
       }
-      const text = refusalText(plan.refusals)
+      // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
+      const why0 = refusalText(plan.refusals, namerFor(planTargets, ops))
+      const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
       return
@@ -1591,7 +1630,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // proposal's Apply (which re-plans here) and a composed plan alike — and before anything writes.
     const guarded = protectionRefusal(host, plan, plan.normalizedOps || ops)   // W1.1 review NB-3: the NORMALIZED ops
     if (guarded) {
-      const text = `I didn't change anything: ${guarded}`
+      const why0 = `I didn't change anything: ${guarded}`
+      const text = `${why0}${notRunLine(why0, plan.lines, ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused-protected', actions }, telemetry: { path, refused: true, actions, voice } })
       return
@@ -1610,8 +1650,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: railed, outcomeData: { kind: 'clarify-target', actions, reason: STATE_RAIL_MARK }, telemetry: { path, clarified: true, actions, voice } })
         return
       }
-      refusalPush(railed)
-      record({ member, outcome: railed, outcomeData: { kind: 'refused', actions, reason: railMarkRef.current }, telemetry: { path, refused: true, actions, voice } })
+      // (12-06 pl-c) a rail refuses the WHOLE plan: what else it would have done is named as not done (its own receipt lines)
+      const text = `${railed}${notRunLine(railed, plan.lines, ops.length, { ran: ranThisTurn() })}`
+      refusalPush(text)
+      record({ member, outcome: text, outcomeData: { kind: 'refused', actions, reason: railMarkRef.current }, telemetry: { path, refused: true, actions, voice } })
       return
     }
     // ⛔ F6: a sealed approval runs only if the plan still reads EXACTLY as the card the member approved
@@ -1698,6 +1740,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (D19) the rows as they stand before this change: "do the same" next finds what the changed one WAS
       noteBeforeRows(memoryRef.current, plan)
       res = await commitPlan(host, plan, { env, ctx: capCtx, ...L().commitHooks() })
+      committedRef.current = true                 // (#4071) any commit attempt — landed or compensated — counts: never "not done either" after it
       mark('commit:end')
       if (res.ok && wholly) {
         res.lines = expansion.lines
@@ -2605,6 +2648,77 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       },
     }
   }
+  // ⭐ V2 TARGET CHECK (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; planner v2 only — steps.js runGroup; C:/w/pl-notes/
+  // V2-WRONG-CHART-SAFETY-1208.md): v1's chart-target rails (deictic, unnamed, spatial, target ticker — targetRailsRef, no new
+  // reader) read as VERDICTS on one v2 step group's ops, never asked in the browser. → null (nothing to object to) |
+  // { tier: 'H' | 'S', rails: [...], wrote: [real refs], candidates: [real refs] }. TIER H: on 2+ charts the member referred to no
+  // chart at all (no chart the change words name, no click, no subject), or a ticker the words name is on exactly ONE chart and
+  // the step writes another — never run; TIER S: every other objection — the model may correct it, or insist once.
+  const v2TargetCheckRef = useRef(null)
+  v2TargetCheckRef.current = async (ops, text, { declared = null } = {}) => {
+    try {
+      const live = host?.charts?.list?.() || []
+      // (one chart: no deictic / unnamed / spatial objection can arise, but the TARGET TICKER can — "retune the AAPL chart" on a
+      // QQQ-only board — so the rails run on any board with a chart; AUDIT-2 T9 review 12-08)
+      if (!ops?.length) return null                                     // (no chart written → `written` is empty, below)
+      const written = chartsWrittenOn(host, ops)
+      // TARGET vs REFERENCE (UCT_AGENT_TARGET_ROLES_ENABLED too; targetRoles.js): FIRST — a subject, a click or words that ground
+      // the write never excuse writing the chart named only as the reference. R1 (a copy onto itself) and a unique target are HARD
+      if (targetRolesOn()) {
+        const role = targetRoleVerdict({ host, ops, text, memory: memoryRef.current, epoch: epochOf(host), declared })
+        if (role) {
+          return { tier: role.rule === 'R1' || role.unique ? 'H' : 'S', why: role.rule === 'R1' ? 'self-copy' : role.rule === 'D' ? 'declared' : 'reference', rails: [`roles-${role.rule}`],
+            wrote: role.wrote, candidates: role.targets.filter(c => !role.wrote.includes(c)), reference: role.reference }
+        }
+      }
+      if (!written.size) return null
+      const rails = targetRailsRef.current(text)
+      if (rails.onSubject(ops)) return null
+      const sel = selectedChart(host)
+      const named = chartsNamedBy(changeWordsOf(text), live, sel)
+      // EXACT grounding: the words themselves name every chart written (by ticker, place, order, relation, or a plural place such as
+      // "the bottom two" — wordsGroundWrites), and name no chart OUTSIDE what is written (a ticker on two charts names neither)
+      const grounded = wordsGroundWrites(text, live, sel, written)
+      if (grounded && [...named].every(c => written.has(c))) return null
+      const found = []
+      const cands = new Set()
+      const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
+      const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
+      if (d?.ask || d?.refuse) take('deictic', d.ask?.choices)
+      else if (d?.aim && d.aim.some((o, i) => o.target !== ops[i]?.target)) take('deictic', d.aim.map(o => ({ ref: o.target })))
+      const u = rails.unnamed(ops)
+      if (u?.ask || u?.propose) take('unnamed', u.ask?.choices)
+      const sp = rails.spatial(ops)
+      if (sp?.ask) take('spatial', sp.ask.choices)
+      const tk = await rails.ticker(ops)
+      if (tk?.failed) return { tier: 'H', why: 'unread', rails: ['ticker-unread'], wrote: [...written], candidates: [] }      // ⛔ fail closed
+      let uniqueTicker = null
+      if (tk?.ask) {
+        const sym = (c) => String(c?.symbol || '').toUpperCase()
+        for (const t of targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)) {
+          const on = live.filter(c => sym(c) === t)
+          // (H-b only when no chart the step writes is one the words name: a plan that writes a named chart and misses another is SOFT)
+          if (on.length === 1 && !written.has(on[0].ref) && ![...written].some(c => named.has(c))) uniqueTicker = on[0].ref
+          for (const c of on) cands.add(String(c.ref))
+        }
+        found.push('ticker')
+      }
+      if (!found.length) return null
+      const subj = chartSubjectOf(memoryRef.current, host)
+      // "referred to no chart": no chart the change words name, no ticker of the board in them (a ticker on two charts names
+      // neither, yet it IS a reference — soft), no place / line / count the words state ("the bottom two": spatialCheck), no
+      // plural place that grounds the writes, no click, no subject
+      const boardTickers = targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)
+        .filter(t => live.some(c => String(c?.symbol || '').toUpperCase() === t))
+      let placed = false
+      try { const k = spatialConstraints(text, live, sel, { subject: subj }); placed = !!(k.allowed?.size || k.excluded?.size || k.count != null) } catch { placed = true }
+      // (a plural place such as "the bottom two" grounds SOME chart even when the step writes another: still a reference)
+      const groundsAny = grounded || live.some(c => wordsGroundWrites(text, live, sel, new Set([c.ref])))
+      const noReference = !named.size && !boardTickers.length && !placed && !groundsAny && !sel && !subj
+      return { tier: noReference || uniqueTicker ? 'H' : 'S', why: noReference ? 'no-reference' : uniqueTicker ? 'unique-ticker' : 'soft', rails: [...new Set(found)], wrote: [...written],
+        candidates: uniqueTicker ? [uniqueTicker] : [...cands].filter(c => !written.has(c)) }
+    } catch { return { tier: 'H', why: 'unread', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
+  }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
   // explicit form (a rewrite, steps, a follow-up over referents) and writes it instantly — it never ran the rails the model's plan
   // runs, so a deictic with no referent, or a click the words do not name, was written over silently. The same rails, on the
@@ -2869,7 +2983,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)
   v2DepsRef.current = () => ({ host, push, record, execute, memoryRef, conversationRef, setConversationId, capCtx, tapRef: v2TapRef, mark, patchItem, pendingRef,
     // v2-readiness-2: a v2 agent.undo step runs the receipt's own Undo (steps.js runUndoStep)
-    doUndo, undoTurn, undoRef })
+    doUndo, undoTurn, undoRef,
+    // V2 STRUCTURED ASK: a v2 `clarify` keeps the member's words with its question, as v1's model clarify does
+    askedForRef, askedAtRef, carriedWordsRef,
+    // V2 TARGET CHECK (dark): the mode (null = off) and the check itself (above)
+    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text, opts) => v2TargetCheckRef.current?.(ops, text, opts) })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
@@ -2878,7 +2996,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // pl-teach round 6 (pl-auto new-command): a new request, from any input path, ends a walkthrough on screen (a guide request
     // then starts its own; "do it for me" still finds it: guideStore keeps what was last shown)
     endForNewRequest()
-    turnStart('send')
+    if (turnStart('send')) clearProxyNotes()
+    // carry-over tools: the turn that just ended (its planned + run actions) is what this one's request is guaranteed — never older
+    carryRef.current.begin(lastActionsRef.current)
     L().open('send', text)
     saidRef.current = text
     // ⛔ PENDING TASK: "yes" / "no" typed to "Is that your answer to my question about …?" — exactly as the two choices
@@ -2932,6 +3052,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const q = continueQuestion(askedFor0)
       push({ role: 'question', text: q, choices: [...CONTINUE_CHOICES, { label: 'Cancel', cancel: true }], local: true })
       record({ member: text, outcome: q, outcomeData: { kind: 'clarify-referent' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
+      sayProxyNotes(push)
       L().close()
       releaseLock()
       turnEnd()
@@ -2954,6 +3075,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     try {
       // a layout opened since the last turn drops the board's refs — on BOTH paths: NL-1 sends memory to the model
       memoryRef.current.seeBoard(visitOf(host))
+      // P0 (contextDigest.js): what context this turn starts with — codes only, on the turn trace; changes nothing
+      try { turnContext(contextDigest({ memory: memoryRef.current, host, epoch: epochOf(host) })) } catch { /* observability never breaks a turn */ }
       // ⭐ NLM-1 D2/D3 (dark, two keys — nlm1/flag.js): an elliptical request ("same for QQQ", "now the right one too",
       // "add a chart for AMD with RSI") is READ as its explicit form, made from the last committing message (the referent
       // tracker); only when no reader reads it as typed, and only when a reader reads the explicit form. Everything after
@@ -3570,7 +3693,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
       // ⭐ option B (11-30): `full` = v1's budgeted pool (never an outside-budget domain); `outside` (study.*, an armed admin
       // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
-      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
+      // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
+      const chooseLines = chooseLinesOn()
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3583,8 +3708,18 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
       const router = pickRouter()
-      const route = (m, t, o, x) => withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities)
+      // (2026-12-07) carry-over tools, ⛔ only while UCT_AGENT_CARRYOVER is on (default OFF; off = master's request byte for
+      // byte): what the LAST turn planned or ran rides along, outside the budget (carryover.js: tools only — no context, refs
+      // or targets; marked `routing.carried`; first to drop on a new subject). A size drop's code is marked either way.
+      const carryOn = carryoverOn()
+      const carried = carryOn ? carryRef.current.carried() : []
+      const route = routeWith({ router, append: (r) => withOutsideBudget(r, outside, MANIFEST_CONTRACT.limits.maxCapabilities),
+        limit: MANIFEST_CONTRACT.limits.maxCapabilities, on: carryOn, carried,
+        newSubject: carryOn && isNewSubject(text, carried, { names: routeOpts.names, correct: routeOpts.correct }),
+        available: carryOn ? [...full, ...outside] : [], onCode: (c) => mark('usage', c) })
       let routed = route(full, text, routeOpts)
+      // P0: were the outside-budget actions (study.*) offered with this request, or dropped for size? (counts only)
+      try { turnContext({ outside: outsideCounts(routed.manifest, outside) }) } catch { /* observability only */ }
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')
       // Data that can change outside this panel is re-read first (bounded) — Phase 2: only for the
@@ -3615,6 +3750,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const b = {
           conversationId: conversationRef.current, message: text, voice, pending,
           context: mem ? { ...context, conversation_memory: mem } : context, capabilities: r.manifest, manifestVersion: MANIFEST_VERSION, routing: r.routing, ...extra,
+        }
+        // PLAN REPAIR a3k (12-07; blind review F1): for each short ref, the offered actions' target ADAPTERS that accept it, beside
+        // the context (never in it: the model reads nothing new) — the server's plan validator tells an op aimed at a ref no
+        // adapter of its action takes from one aimed at an unknown ref. An adapter that cannot be read: nothing is sent.
+        // ⛔ blind review B1 (#4152): ONLY while the server says it repairs plans — off, no adapter is asked and the request is master's
+        if (serverPlanRepair()) {
+          const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
+          if (accepts) b.refTargets = accepts
         }
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }
@@ -3651,6 +3794,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!res.ok) { live.settle(null); push({ role: 'error', text: res.error }); return }
       if (res.data.conversationId !== conversationRef.current) setConversationId(res.data.conversationId)
       let env = res.data.envelope
+      // ledger (12-06, plan repair): a plan the server sent back through its ONE repair round is marked on the row (codes only)
+      if (res.data.usage?.repaired === 'server') L().onPath('repair')
       // ⭐ NL-1 REPAIR (owner decision 6): if UCT's planner would refuse the model's plan, the plan goes back
       // to the model ONCE with the planner's reasons — as a reroute of this same request, so the server's
       // 2-call ceiling bounds it (and a plan the server already repaired is never repaired again). The new
@@ -3671,6 +3816,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           mark('repair:received', r2.ok ? stagesOf(r2.data) : r2.status || 'error')
           if (r2.ok) {
             res = r2
+            L().onPath('repair')
             env = { ...r2.data.envelope, disposition: repairedDisposition(first, r2.data.envelope.disposition) }
             // a QUESTION back is not a drop (nothing runs; the answer continues the request); an answer in words drops all
             if (env.disposition !== 'clarify') {
@@ -3700,7 +3846,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       // the member's words this question is about stay with it, for the answer (screenUnnamedTargets)
-      if (env.disposition === 'clarify') { askedForRef.current = [askedFor, text].filter(Boolean).join(' '); askedAtRef.current = Date.now() }
+      if (env.disposition === 'clarify') { askedForRef.current = [askedFor, text].filter(Boolean).join(' '); askedAtRef.current = Date.now(); turnContext({ ask: 'model' }) }
       if (env.disposition === 'clarify' && nl1) {
         // NL-1: choices carry the context ref they stand for; kept (as real refs) for the next message, so
         // a click on a choice — or "the right one", "2", "AMD" typed — is read against them
@@ -3984,6 +4130,42 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // verdict (groundSymbols, cached; bounded like nameSearch — no answer in time is "not known here").
       // (targetRailsRef: the grounding of lowercase words first; ⛔ fail closed — an unread check never writes)
       const tgtTicker = await rails.ticker(screened.ops)
+      // ⭐ TARGET vs REFERENCE (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; targetRoles.js — no new words): a plan that copies a
+      // chart onto itself is refused (R1); one that writes the chart the words name only as the REFERENCE (R2), or a copy that
+      // misses the destination they name (R3), is ASKED — the charts named as targets first, the reference last; a pick re-aims
+      // THIS plan (chooseTarget). Nothing runs before the answer.
+      if (targetRolesOn()) {
+        // (option 3) the reference the model DECLARED (envelope `roles.reference`, a context ref) as the real ref, else null
+        const declaredRef = typeof env.roles?.reference === 'string' ? (refMap?.[env.roles.reference]?.ref || null) : null
+        const role = targetRoleVerdict({ host, ops: screened.ops, text, memory: memoryRef.current, epoch: epochOf(host), declared: declaredRef })
+        if (role?.rule === 'R1') {
+          const said = 'I didn’t change anything: that would copy a chart onto itself. Which chart should it go to?'
+          push({ role: 'refusal', text: said })
+          record({ member: null, outcome: said, outcomeData: { kind: 'refused', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', refused: true, voice } })
+          return
+        }
+        if (role) {
+          const live = host?.charts?.list?.() || []
+          const lab = (r) => live.find(c => c.ref === r)?.label || r
+          const q = role.rule === 'D'
+            ? `I read ${lab(role.reference)} as the chart to follow, not the one to change — which chart should change?`
+            : `You named ${role.targets.map(lab).join(', ') || 'another chart'} as the chart to change` +
+              `${role.reference ? ` and ${lab(role.reference)} as the one to match` : ''} — which chart should change?`
+          const kinds = kindsOf(screened.ops)
+          const k = kinds.length === 1 ? getTargetKind(kinds[0]) : null
+          const order = [...new Set([...role.targets, ...(role.reference ? [role.reference] : [])])]
+          const list = k ? (k.list(host) || []) : []
+          const choices = order.map(c => list.find(snap => chartRefOf(k, snap) === c)).filter(Boolean).map(snap => ({ ref: snap.ref, label: snap.label }))
+          if (choices.length) {
+            pendingRef.current = { kind: 'target', ops: screened.ops, path: 'model', mode: disposition, member: text, voice, epoch: epochOf(host) }
+            push({ role: 'question', text: q, choices, local: true })
+          } else {
+            push({ role: 'agent', text: `${q} Nothing has changed yet.` })
+          }
+          record({ member: null, outcome: q, outcomeData: { kind: 'clarify-target-role', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+          return
+        }
+      }
       if (tgtTicker?.ask) {
         push({ role: 'agent', text: tgtTicker.ask.text })
         record({ member: null, outcome: tgtTicker.ask.text, outcomeData: { kind: 'clarify-target-ticker', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
@@ -4100,7 +4282,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (!dropHeldForUndo(held)) push({ role: 'agent', text: UNDO_AFTER_NOTHING })
       }
       undoneFirstRef.current = false
+      committedRef.current = false
       questionSetAsideRef.current = false
+      sayProxyNotes(push)
       // W2 audit: a partly-possible request never reads as complete — what wasn't done is said last, in UCT's own words
       const notDoneIds = L().seed(notDoneSeeds(notDoneRef.current))
       labelSteps(ledgerOwner.current, notDoneIds, notDoneRef.current)                                                       // M1 PR3: each said by its own sentence

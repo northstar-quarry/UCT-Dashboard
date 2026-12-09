@@ -55,6 +55,24 @@
 //       then this browser is asked nothing (the leader does not even fetch the manifest, workerCore). One attempt per
 //       period, never a loop on a browser that cannot hold the seed (a private window, a tiny quota, a full disk).
 //       Any other write failure removes the partial too, without the marker.
+//       ⭐ MAIN WINS ON A REFUSED WRITE TOO (2026-12-08): a main pack (or its delta) whose write the disk refuses first
+//       removes the ext packs (_evictExt) and tries once more; only a second refusal records "no room". In a browser
+//       that is the real full-disk signal: Chrome's estimate() is not the disk (M5b).
+//   M5b THE PC'S OWN FREE DISK (2026-12-08, owner: "make sure they have the space and can handle it on their PCs").
+//       ⛔ estimate().quota IS NOT THE DISK'S FREE SPACE. Chrome reports usage + 10 GiB to every page (the static
+//       reported quota, chromium storage/browser/quota/quota_manager_impl.cc CalculateReportedQuota, feature
+//       kStaticStorageQuota, on by default); before that it was 60% of the disk's TOTAL size. Firefox (min(10% of the
+//       disk's total, 10 GiB)) and Safari (~60% of the total) also count the total, on purpose (fingerprinting). So M5
+//       guards the origin's quota and never the PC. Where the real free bytes ARE known (`setDisk`, the desktop app),
+//       no download (nor delta) may leave fewer than diskFloorOf(total) free: Chrome's own "should remain available",
+//       min(2 GiB, 10% of the disk) (chromium storage/browser/quota/quota_settings.cc + quota_features.cc), below
+//       which Chrome starts evicting sites' data (quota_temporary_storage_evictor.cc `diskspace_shortage`). An ext pack
+//       needs EXT_FLOOR_EXTRA_BYTES more, so it never takes the room the main packs' next generation needs, and held ext
+//       packs go (_evictExt) once the free disk is under the main floor. A floor refusal records NOTHING: the measure
+//       costs nothing, so every next ingest asks again, and the full set comes back as soon as the room does.
+//       Unknown free disk (every browser) changes nothing: the PC is then guarded by the browser's own eviction of
+//       best-effort data (the store asks persist() only for a member who set it ON by hand: client.js) and by the
+//       refused write above.
 //   M7  A PACK THAT FAILS ITS CHECKS (sha256, size, trailer, build, the probe record) is discarded whole, as before,
 //       and recorded with its build: tried again after BAD_PACK_RETRY_MS[0], then [1], then never again for that
 //       build + sha256 (BAD_PACK_MAX_TRIES). A new build clears it. A bad object at the edge costs a member at most
@@ -73,7 +91,7 @@ import { decodeRecord, trailerLengthOf, parseTrailer, PACK_TAIL_BYTES, DeviceFor
 import { parseDelta, applyDelta, newSetOf } from './delta'
 import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
-import { isoOfYmd, nextSessionISO } from './sessions'
+import { isoOfYmd, nextSessionISO, absentClaimUntil } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
@@ -111,6 +129,21 @@ export const HEADROOM_MARGIN_BYTES = 256 * 1024 * 1024
 /** M5: how long a "no room" stands before this browser tries once more. A wrong "no room" costs a member the speed
  *  feature for a few days; a wrong retry costs up to a whole pack of download and disk churn: at most ~10 a month. */
 export const NO_ROOM_RETRY_MS = 3 * 24 * 3_600_000
+/** M5b: the free disk a download must leave, where it is known: Chrome's own `should_remain_available` (2 GiB, or 10%
+ *  of a disk smaller than 20 GiB). EXT_FLOOR_EXTRA_BYTES more for an ext pack: main matters most. */
+export const DISK_FLOOR_BYTES = 2 * 1024 ** 3
+export const DISK_FLOOR_RATIO = 0.1
+export const EXT_FLOOR_EXTRA_BYTES = 1024 ** 3
+/** M5b: the floor for a disk of `total` bytes (unknown: the fixed 2 GiB), for a main pack or (`ext`) an ext pack. */
+export function diskFloorOf(total, ext = false) {
+  const t = Number(total)
+  const base = Number.isFinite(t) && t > 0 ? Math.min(DISK_FLOOR_BYTES, Math.floor(t * DISK_FLOOR_RATIO)) : DISK_FLOOR_BYTES
+  return base + (ext ? EXT_FLOOR_EXTRA_BYTES : 0)
+}
+/** A pack download stops reading its body while the worker's page is busy (`busy()`, a chart read just asked): at most
+ *  this long per pause, then at least one chunk before the next one (it always finishes). */
+export const DOWNLOAD_PAUSE_MAX_MS = 10_000
+export const DOWNLOAD_PAUSE_STEP_MS = 100
 /** M7: wait after the 1st and the 2nd failure of a pack (same build + sha256); the 3rd is the last try for that build. */
 export const BAD_PACK_RETRY_MS = Object.freeze([3_600_000, 6 * 3_600_000])
 export const BAD_PACK_MAX_TRIES = 3
@@ -211,12 +244,59 @@ function _splitsOf(m) {
   return { session: sp.session, symbols: new Set(Object.keys(sp.symbols).map((x) => x.toUpperCase().replace(/\./g, '-'))) }
 }
 
+/**
+ * (2026-12-06) THE ABSENT LIST of the manifest, as the engine keeps it: {asof, tfs: Set, symbols: string[]} or null.
+ * `absent: {asof, tfs, symbols}` names the symbols the nightly build PROVED have no intraday bars at the provider (about
+ * one in ten of its universe), as of its session `asof`, for the timeframes `tfs`. A malformed field is no list at all.
+ * (2026-12-08) `reasons: {reason: symbols[]}` (optional): symbols the server answers with ANOTHER no-data reason, by that
+ * reason, exactly as its answer spells it (`delisted`: a registered dead entity, api/services/ffseed.py _absent_reasons).
+ * Kept as `reasons`, apart from `symbols`. A reason that is not a plain word, or a malformed list, is dropped; a symbol
+ * named in two lists is claimed by neither (the build never does that: a list that does is not believed).
+ */
+export const ABSENT_FILE = 'absent.json'
+function _absentOf(m) {
+  const a = m?.absent
+  if (!a || typeof a.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.asof) || !Array.isArray(a.tfs) || !Array.isArray(a.symbols)) return null
+  const up = (list) => list.filter((x) => typeof x === 'string' && x).map((x) => x.toUpperCase())
+  const lists = [['', up(a.symbols)]]
+  if (a.reasons && typeof a.reasons === 'object' && !Array.isArray(a.reasons)) {
+    for (const r of Object.keys(a.reasons).sort()) if (/^[a-z][a-z_]*$/.test(r) && Array.isArray(a.reasons[r])) lists.push([r, up(a.reasons[r])])
+  }
+  const seen = new Map()
+  for (const [, l] of lists) for (const s of new Set(l)) seen.set(s, (seen.get(s) || 0) + 1)
+  const once = (l) => l.filter((s) => seen.get(s) === 1)
+  const symbols = once(lists[0][1])
+  const reasons = {}
+  for (const [r, l] of lists.slice(1)) { const k = once(l); if (k.length) reasons[r] = k }
+  // (2026-12-08) `allSession: {reason: symbols[]}` (optional): the symbols of a reason list the build vouches may hold
+  // through the END of the next session (its whole reference, api/services/ffseed.py _absent_reasons); only symbols that
+  // list itself names. Every other reason symbol ends where the plain list does.
+  const allSession = {}
+  if (a.allSession && typeof a.allSession === 'object' && !Array.isArray(a.allSession)) {
+    for (const r of Object.keys(reasons)) {
+      if (!Array.isArray(a.allSession[r])) continue
+      const named = new Set(reasons[r])
+      const k = [...new Set(up(a.allSession[r]))].filter((s) => named.has(s))
+      if (k.length) allSession[r] = k
+    }
+  }
+  const tfs = new Set(a.tfs.map(String))
+  return (symbols.length || Object.keys(reasons).length) && tfs.size ? { asof: a.asof, tfs, symbols, reasons, allSession } : null
+}
+
 /** `codeId`: the client code running this engine (deviceStore.worker.js passes its own chunk's path; '' unknown). */
 export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEvent = null, flushEvery = 8 << 20, now = () => Date.now(), deltaSliceMs = DELTA_SLICE_MS,
-  estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '' } = {}) {
+  estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '',
+  busy = null, pauseMaxMs = DOWNLOAD_PAUSE_MAX_MS, pauseStepMs = DOWNLOAD_PAUSE_STEP_MS, pauseWait = (ms) => _sleep(ms) } = {}) {
   if (!io) throw new Error('device engine: no io')
   /** M5 / M7 records (INGEST_STATE_FILE), read at open(). */
   let state = _emptyState()
+  /** M5b: the PC's real free disk where the host can tell (setDisk: {free, total, at}), less what downloads since then
+   *  were allowed to write (`spent`); null: unknown (every browser). */
+  let disk = null
+  let spent = 0
+  /** Diagnostics: the last room verdict ({at, slot, verdict: 'ok' | 'headroom' | 'disk-floor', ...}). */
+  let lastRoom = null
   /** ⭐ THE SPLIT GUARD (review of #2189). The seed is split-adjusted AS OF its session (`asof`); a split
    *  executing on a LATER session puts the server (and today's raw minutes) on another basis than the
    *  seed, and a joined copy would paint a fake cliff the server's answer then resets. The manifest names
@@ -224,6 +304,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  is used on a later date only when that list covers the session after its `asof` and does not name
    *  the symbol. No list, or one for another session: no device copy past `asof` (fail closed). */
   let splits = null
+  /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
+   *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
+  let absent = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
   /** live.js overlay of today's bars (attachLive), or null */
@@ -429,6 +512,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // older exists for a history join to add (source.js `wholeFrom`; the bar store skips the deep join). Today's
     // overlay only appends, so the flag survives _append below.
     const whole = isWhole(L.index, S)
+    // RTH_WHOLE (codec.rthWholeOf): the copy is every regular-session bar the server can serve of the symbol. Said only
+    // of a copy handed out complete (never a cut or behind one below); today's overlay only appends, so it survives.
+    const rthWhole = L.index.rthWhole?.has(S) === true
     // the seed is complete through the end of its as-of day (built after that day's 20:00 ET close)
     seed.through = Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 86400
     // ...unless its rows stop before that session's last bucket (_shortOfClose). Then:
@@ -451,6 +537,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return { out: seed, why: 'seed-short' }
     }
     if (whole) seed.whole = true
+    if (rthWhole) seed.rthWhole = true
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
@@ -472,6 +559,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const out = add.cols ? _append(seed, add.cols) : seed
     out.through = Math.max(seed.through, add.through)
     if (whole) out.whole = true
+    if (rthWhole) out.rthWhole = true
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
     return { out, why: 'ok' }
@@ -514,6 +602,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         const all = await io.list()
         if (all.includes(SPLITS_FILE)) {
           try { const j = await _readJson(SPLITS_FILE); splits = _splitsOf({ splits: j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) } }) } catch { splits = null }
+        }
+        if (all.includes(ABSENT_FILE)) {
+          try { absent = _absentOf({ absent: await _readJson(ABSENT_FILE) }) } catch { absent = null }
         }
         if (all.includes(INGEST_STATE_FILE)) {
           try { state = _stateOf(await _readJson(INGEST_STATE_FILE), now()) } catch { state = _emptyState() }
@@ -569,6 +660,85 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await _writeJson(SPLITS_FILE, sp ? { session: sp.session, symbols: [...sp.symbols] } : null) } catch { /* memory still holds it */ }
     },
 
+    /** (2026-12-06) The manifest's absent list (see ABSENT_FILE); kept on disk so a reload keeps it. A manifest without
+     *  the field (the build could not prove it, or the feature is off) clears the one held: never yesterday's list.
+     *  Tells the page (`{type: 'absent'}`) only when the list held changed. */
+    async setAbsent(manifest) {
+      const a = _absentOf(manifest)
+      const sameList = (x, y) => x.length === y.length && x.every((s, i) => s === y[i])
+      const rk = (v) => Object.keys(v.reasons)
+      const same = (!a && !absent) || (!!a && !!absent && a.asof === absent.asof && sameList(a.symbols, absent.symbols)
+        && a.tfs.size === absent.tfs.size && [...a.tfs].every((t) => absent.tfs.has(t))
+        && sameList(rk(a), rk(absent)) && rk(a).every((r) => sameList(a.reasons[r], absent.reasons[r]))
+        && sameList(Object.keys(a.allSession), Object.keys(absent.allSession || {}))
+        && Object.keys(a.allSession).every((r) => sameList(a.allSession[r], absent.allSession[r])))
+      absent = a
+      if (same) return
+      const file = a ? { asof: a.asof, tfs: [...a.tfs], symbols: a.symbols, ...(rk(a).length ? { reasons: a.reasons } : {}),
+        ...(Object.keys(a.allSession).length ? { allSession: a.allSession } : {}) } : null
+      try { await _writeJson(ABSENT_FILE, file) } catch { /* memory still holds it */ }
+      try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
+    },
+
+    /**
+     * (2026-12-06) THE SYMBOLS PROVED TO HAVE NO BARS AT `tf`, as this engine can vouch for them NOW:
+     * {asof, until, symbols} or null. ⛔ FAIL CLOSED, every guard or nothing:
+     *   - `tf` is one the list covers (the build's `absent.tfs`: never 1m, D, W or M);
+     *   - the MAIN pack of `tf` is held and its newest as-of session IS the list's `asof` (the list and the pack are of one
+     *     build's session: a list beside an older or newer pack, or beside none, claims nothing);
+     *   - now is before the claim's own end, ONE predicate (sessions.absentClaimUntil of `asof` and the list's reason):
+     *       - the plain list: before the session after `asof` OPENS (04:00 ET of that date or earlier). The proof is
+     *         through `asof`; from the next session's first minute the symbol may trade, and a claim then would paint
+     *         "no data" ahead of the server's candles (2026-12-08: six listed through 12/07 traded on 12/08). From then
+     *         until the next build's list lands, such a symbol waits on the server exactly as any symbol in no pack does;
+     *       - (2026-12-08) a STRUCTURAL reason (`delisted`, `no_provider_data`): through the END of that session, which
+     *         no trade in it can undo (the server answers it so all session); the next build's list replaces it;
+     *   - a symbol the main pack or the held ext pack of `tf` holds, in either spelling, is never listed (the build drops
+     *     those itself; held here too, against a list and a pack that disagree).
+     * `until` (epoch ms): the plain list's bound, so a page that asks nothing again stops claiming no later than this
+     * engine would (a page on code before the per-reason bound holds EVERY symbol to it). `untilBy` {reason: ms}: each
+     * reason list's own bound (only with `reasons`).
+     */
+    absentFor(tf) {
+      const T = String(tf)
+      if (!absent || !absent.tfs.has(T)) return null
+      const M = live.get(T)
+      if (!M || M.asofMax !== absent.asof) return null
+      const until = absentClaimUntil(absent.asof, '')
+      if (until == null) return null
+      const t = now()
+      const X = EXT_TFS.includes(T) ? live.get(extSlot(T)) : null
+      const unheld = (s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null)
+      const symbols = until > t ? absent.symbols.filter(unheld) : []
+      // (2026-12-08) the reason lists under the same guards, apart (`reasons`: a page that does not read it claims none).
+      // A symbol the build vouched for all session (`allSession`) to its reason's own bound; every other one to the
+      // plain list's. `allSession` / `untilBy` name the long-held ones and that bound.
+      const reasons = {}
+      const untilBy = {}
+      const allSession = {}
+      for (const r of Object.keys(absent.reasons || {})) {
+        const long = new Set((absent.allSession || {})[r] || [])
+        const u = absentClaimUntil(absent.asof, r)
+        const k = absent.reasons[r].filter((s) => unheld(s) && (until > t || (long.has(s) && u > t)))
+        if (!k.length) continue
+        reasons[r] = k
+        const kl = u > until ? k.filter((s) => long.has(s)) : []
+        if (kl.length) { allSession[r] = kl; untilBy[r] = u }
+      }
+      const anyReason = Object.keys(reasons).length > 0
+      if (!symbols.length && !anyReason) return null
+      const anyLong = Object.keys(allSession).length > 0
+      return { asof: absent.asof, until, symbols, ...(anyReason ? { reasons } : {}), ...(anyLong ? { untilBy, allSession } : {}) }
+    },
+    /** (2026-12-06) `absentFor` of every timeframe the list covers, as the page keeps it: {tfs: {tf: {asof, until,
+     *  symbols}}} (a timeframe that claims nothing is left out), or null with no list. */
+    absentAll() {
+      if (!absent) return null
+      const tfs = {}
+      for (const tf of absent.tfs) { const a = api.absentFor(tf); if (a) tfs[tf] = a }
+      return { tfs }
+    },
+
     /**
      * M2: does any held timeframe still pass the split guard today, for some symbol? Its newest as-of session is today
      * or later, or today is the next session and the manifest's split list covers it (_basisHolds without a symbol).
@@ -577,6 +747,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     serves() {
       for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
       return false
+    },
+    /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
+     *  what the leader compares with the build it expects (successor.js). */
+    heldAsof() {
+      let m = null
+      for (const [slot, L] of live) if (!isExtSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
+      return m
     },
     /**
      * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
@@ -606,6 +783,39 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
     /** Diagnostics: the M5 / M7 records (a copy). */
     ingestState() { return JSON.parse(JSON.stringify(state)) },
+
+    /** M5b: the PC's real free disk as the host measured it now ({free, total} bytes, and `at`: the host's measure time),
+     *  or null (unknown). A malformed measure is unknown, the safe direction for the member's speed (M5 and the refused write still hold). */
+    setDisk(d) {
+      // ⛔ a NUMBER or nothing (review of #4332): Number(null) / Number('') / Number(false) is 0, a "full disk" that would
+      // evict every ext pack
+      const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+      const free = num(d?.free), total = num(d?.total)
+      // ⭐ (2026-12-08) `at`: when the HOST measured (the desktop shell's statfs time, ms). A measure no newer than the
+      // one applied (another window's cached answer, or an older one arriving late) is IGNORED: it predates bytes this
+      // engine already counted in `spent`, so applying it would hand that room out twice. No `at`: applied as before.
+      const measuredAt = num(d?.at)
+      if (measuredAt !== null && disk?.measuredAt != null && measuredAt <= disk.measuredAt) return
+      disk = free !== null && free >= 0 ? { free, total: total !== null && total > 0 ? total : null, at: now(), measuredAt } : null
+      spent = 0
+    },
+    /** Diagnostics (workerCore `info`.space): what is held, the free-space verdict and the records that keep a pack away. */
+    space() {
+      const held = { main: {}, ext: {} }
+      let bytes = 0
+      let packs = 0
+      for (const [slot, L] of live) { (isExtSlot(slot) ? held.ext : held.main)[tfOfSlot(slot)] = L.bytes; bytes += Number(L.bytes) || 0; packs++ }
+      const d = _diskNow()
+      return {
+        packs, bytes, held,
+        disk: d ? { free: d.free, total: d.total, floor: diskFloorOf(d.total), extFloor: diskFloorOf(d.total, true), at: d.at } : null,
+        // ⛔ a browser never tells a page the disk's free space (M5b): `disk` null says exactly that
+        diskKnown: !!d,
+        lastRoom: lastRoom ? { ...lastRoom } : null,
+        noRoom: state.noRoom ? { ...state.noRoom } : null,
+        packNoRoom: JSON.parse(JSON.stringify(state.packNoRoom || {})),
+      }
+    },
 
     /** Attach (or detach, null) today's overlay (live.js), read by every read() after this. */
     attachLive(o) { overlay = o || null },
@@ -675,7 +885,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       await api.open()
       const blocked = api.ingestBlocked()
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
+      // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
+      const d = _diskNow()
+      if (d && d.free < diskFloorOf(d.total)) await _evictExt('disk')
       await api.setSplits(manifest)
+      await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
       const out = []
       for (const tf of SLOTS) {
         const x = isExtSlot(tf)
@@ -732,7 +946,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   /** ⛔ IF BOTH DO NOT FIT, MAIN WINS: a main pack found no room, so every ext pack (held or partly downloaded) goes, each
    *  with its own "no room" record (no ext download for NO_ROOM_RETRY_MS: never a nightly download-and-evict loop).
-   *  True when something was removed (the caller asks the room again). */
+   *  True when something was removed (the caller asks the room again). `forTf` 'disk': the PC's free disk fell under
+   *  the main floor (M5b). The records expire on the usual schedule, and the next ingest after that asks again: the
+   *  full set comes back once there is room (never a one-way downgrade). */
   async function _evictExt(forTf) {
     let all
     try { all = _scan(await io.list()) } catch { return false }
@@ -740,6 +956,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const at = now()
     for (const slot of SLOTS) {
       if (!isExtSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
+      spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
       state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
       any = true
@@ -777,29 +994,52 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _saveState() {
     try { await _writeJson(INGEST_STATE_FILE, state) } catch { /* memory still holds it: one try per page load */ }
   }
+  /** The "no room" answers a refusal of THIS attempt produced (_noRoom), never one a stored record answers (_ingestAny). */
+  const _fresh = new WeakSet()
   /** M5: the browser has no room (`why` 'headroom' | 'write'): recorded for NO_ROOM_RETRY_MS. The status to answer. */
   async function _noRoom(tf, why, extra = {}) {
     const at = now()
     // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
-    if (_ownRoom(tf)) {
-      const rec = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
-      state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
-      await _saveState()
-      return { tf, status: 'no-room', why, until: rec.until, ...extra }
-    }
-    state.noRoom = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
+    const own = _ownRoom(tf)
+    const until = at + NO_ROOM_RETRY_MS
+    if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: { at, until, tf, why, ...extra } }
+    else state.noRoom = { at, until, tf, why, ...extra }
     await _saveState()
-    return { tf, status: 'no-room', why, until: state.noRoom.until, ...extra }
+    const out = { tf, status: 'no-room', why, until, ...extra }
+    _fresh.add(out)
+    return out
   }
-  /** M5: is there room for `bytes` more plus the margin? `ok` when the browser cannot tell. */
-  async function _room(bytes) {
+  /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictExt). */
+  function _clearNoRoom(tf) {
+    if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
+  }
+  const _isBusy = () => { try { return busy() === true } catch { return false } }
+  /** M5b: the PC's free disk now, as far as this engine knows it (the host's measure less what it let downloads write). */
+  function _diskNow() {
+    return disk ? { free: Math.max(0, disk.free - spent), total: disk.total, at: disk.at } : null
+  }
+  /** M5: is there room for `bytes` more plus the margin? `ok` when the browser cannot tell. M5b: and, where the PC's free
+   *  disk is known, do `bytes` more leave its floor free (diskFloorOf; an ext slot's is higher)? `why` 'headroom' |
+   *  'disk-floor' when not. */
+  async function _room(bytes, slot = null) {
     let est = null
     try { est = await estimate() } catch { est = null }
     const quota = Number(est?.quota), usage = Number(est?.usage)
-    if (!Number.isFinite(quota) || !Number.isFinite(usage)) return { ok: true, free: null, need: null }
-    const free = quota - usage
-    const need = bytes + headroomBytes
-    return { ok: free >= need, free, need }
+    let out
+    if (!Number.isFinite(quota) || !Number.isFinite(usage)) out = { ok: true, free: null, need: null }
+    else {
+      const free = quota - usage
+      const need = bytes + headroomBytes
+      out = free >= need ? { ok: true, free, need } : { ok: false, why: 'headroom', free, need }
+    }
+    const d = _diskNow()
+    if (out.ok && d) {
+      const floor = diskFloorOf(d.total, isExtSlot(slot))
+      if (d.free - bytes < floor) out = { ok: false, why: 'disk-floor', free: d.free, need: bytes + floor, floor }
+    }
+    lastRoom = { at: now(), slot, bytes, verdict: out.ok ? 'ok' : out.why, quotaFree: Number.isFinite(quota - usage) ? quota - usage : null,
+      ...(d ? { diskFree: d.free, floor: diskFloorOf(d.total, isExtSlot(slot)) } : {}) }
+    return out
   }
   /** M5 (review of #2563, LOW-4): the bytes of THIS build's resumable partial download of `tf` already on disk (its
    *  .prog names exactly this entry), so the room check asks only for the rest. 0 for none, and for a gzip pack (it
@@ -850,7 +1090,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     await _saveState()
   }
 
+  /** ⭐ MAIN WINS ON A REFUSED WRITE TOO (M5, 2026-12-08): a main pack whose write the disk refused takes the ext packs'
+   *  room (_evictExt) and tries ONCE more; only the second refusal stands as "no room". ⛔ ONLY A REFUSAL OF THIS
+   *  ATTEMPT (`_fresh`, review of #4332): a "no room" a stored record answers (ingestBlocked) is never retried, or every
+   *  ingest on a full disk would evict the ext packs, clear the record and download again. */
   async function _ingestAny(entry, opts = {}) {
+    const r = await _ingestOnce(entry, opts)
+    const tf = String(entry?.tf)
+    if (!_fresh.has(r) || r.why !== 'write' || isExtSlot(tf) || !(await _evictExt(tf))) return r
+    _clearNoRoom(tf)
+    await _saveState()
+    return _ingestOnce(entry, opts)
+  }
+
+  async function _ingestOnce(entry, opts = {}) {
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
@@ -865,10 +1118,26 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // needs only the rest of it (LOW-4 of the review of #2563)
     const deltaFirst = entry.delta != null && !_deltaRefusal(entry, cur)
     const want = entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry))
-    let room = await _room(want)
+    let room = await _room(want, tf)
     // a MAIN pack short of room takes the ext packs' (_evictExt), then asks once more
-    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want)
-    if (!room.ok) { await _dropUncommitted(tf); return _noRoom(tf, 'headroom', { need: room.need, free: room.free }) }
+    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want, tf)
+    if (!room.ok) {
+      await _dropUncommitted(tf)
+      // M5b: under the PC's free-disk floor: nothing recorded, the next ingest measures again
+      if (room.why === 'disk-floor') return { tf, status: 'no-room', why: 'disk-floor', need: room.need, free: room.free, floor: room.floor }
+      return _noRoom(tf, 'headroom', { need: room.need, free: room.free })
+    }
+    // M5b: the disk this download may take; all of it goes back when nothing lands (a refusal, a failure, a throw), and
+    // a new generation gives back the old one's bytes (it is deleted)
+    spent += want
+    let r
+    try { r = await _writeAny(tf, entry, cur, opts) } catch (e) { spent -= want; throw e }
+    if (r?.status === 'ingested') { if (cur) spent -= Number(cur.bytes) || 0 } else spent -= want
+    return r
+  }
+
+  /** The write half of _ingestOnce, room granted: the delta first where it applies, else (or on any doubt) the full pack. */
+  async function _writeAny(tf, entry, cur, opts) {
     let why = null
     if (entry.delta != null) {
       why = _deltaRefusal(entry, cur)
@@ -975,6 +1244,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         fields: [...SEED_FIELDS], grid: dt.grid, kind: 'ffseed', symbols, tf: dt.tf, tunit: dt.tunit, v: 1, via: 'delta',
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
+        ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -993,6 +1263,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const index = _indexOf(h, tf)
       if (index.whole !== (dt.whole === true) || index.partial.size !== dt.partial.size || [...dt.partial].some((x) => !index.partial.has(x))) {
         throw new IngestError('delta: the new file reads back another whole / partial')
+      }
+      if (index.rthWhole.size !== dt.rthWhole.size || [...dt.rthWhole].some((x) => !index.rthWhole.has(x))) {
+        throw new IngestError('delta: the new file reads back another rth_whole')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {
@@ -1086,6 +1359,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         let sliceT0 = _clock()
         try {
           for (;;) {
+            // ⭐ (2026-12-08) A CHART READ PAUSES THE DOWNLOAD: while the page is busy (`busy`, a chart read just asked)
+            // the body is not read, so the browser stops pulling it (stream backpressure) and the member's own bars and
+            // stream requests have the connection. At most pauseMaxMs a pause, then one chunk: it always finishes, and
+            // what arrived stays on disk for the resume (.prog).
+            if (busy) for (let k = 0; k * pauseStepMs < pauseMaxMs && _isBusy(); k++) await pauseWait(pauseStepMs)
             const { value, done } = await reader.read()
             if (done) break
             if (signal?.aborted) throw new IngestError('ingest: aborted')

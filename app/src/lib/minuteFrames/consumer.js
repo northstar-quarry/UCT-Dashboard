@@ -57,6 +57,39 @@
 //   • a minute file that is not there yet is asked again every `retryMs`, at most `tailRetries` times, then given up
 //     (the next minute starts a new run).
 // Off (the default), nothing here changes: the device store's consumer is the code above, as it was.
+//
+// ⭐ WHEN TO READ A MINUTE FILE: WHEN THE PUBLISHER SAYS IT IS OUT (2026-12-08, perf/minute-frame-lag). The device store's
+// overlay is complete only through the newest minute applied (deviceStore/live.js `through`), and while the regular
+// session is open a 5m-60m copy short of the bucket that just ended never paints (barStore/prefetch.deviceRefusalOf):
+// every second between a bucket's end and its last minute's frame landing here is a switch that asks the server. The
+// publisher builds a frame its grace after the minute (api/services/minute_frame_publisher.py MINUTE_FRAMES_GRACE_S,
+// 5 s) and puts it up within a few hundred ms; this consumer used to ask 7 s + up to 3 s of jitter after the minute
+// (~8.5 s on average: ~3 s of it waiting for a file that was already there). A head that names the grace
+// (`grace_ms`) now sets the read: grace + PUBLISH_MARGIN_MS + up to TIMED_JITTER_MS, and a file not there yet is asked
+// again after FIRST_RETRY_MS once, then every `retryMs` as before (a publisher that is down costs no more requests than
+// it did). A head without it (an older publisher), or a caller that names `pollDelayMs`, keeps the fixed timing. It
+// changes WHEN a frame is read, never what is applied: the same bytes, through the same check.
+//
+// ⭐ A REPAIRED HOLE IS TAKEN (2026-12-09). A gap the PUBLISHER has (`not-published`, `incomplete`,
+// `before-first-frame`) used to last the day: today.bin held it too. The publisher now repairs its own holes from the
+// vendor's 1m aggregates, strictly, and DECLARES it in head.json (`repaired_at_ms`, and the seq ranges still
+// `unproven`; api/services/minute_frame_publisher.py). While this device holds such a gap it reads the head at most
+// every `repairCheckMs` (and at every catch-up); when the head names a repair and none of the gap's seqs is unproven
+// any more and today.bin reaches past it, it tells the sink (`repaired`): the device store re-syncs through today.bin
+// (deviceStore/liveFeed.js), which now holds the repaired minutes, so its overlay is whole again. A head that does not
+// name a repair (an older publisher) changes nothing. tailOnly never reads the head, so never takes one.
+//
+// ⭐ EACH CATCH-UP IS TIMED, IN PHASES (2026-12-08, diagnostics only: a mid-session open missed 60 ms on its first ~33 s of
+// switches with the device copy refused not-fresh, and nobody knew WHERE that time goes). `status().catchUps` holds the
+// newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
+//   at          wall ms (`now`) the catch-up began
+//   headMs      head.json's round trip
+//   today       null, or the day file: { reqMs (from `at`), ms (request -> bytes inflated), bytes }
+//   apply       null, or its replay: { ms (wall, first frame -> last), workMs, waitMs (yielded: other worker tasks ran,
+//               a read included), yields, frames (applied), symbols (the rollup holds after it) }
+//   minutes     { n (minute files asked), ms }
+//   ms          the whole catch-up; lagS: `now - through` (s) at its end (through = the end of the newest minute applied)
+// Read by no decision: the `stamp` clock and these numbers change nothing of what is fetched, applied or when.
 
 import {
   decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
@@ -67,8 +100,25 @@ import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { isAppVisible } from '../deskVisibility'
 
 export const DEFAULT_BASE = '/api/hist/live1m/v1'
+/** Fixed timing (a head that does not name the publisher's grace): ask this long after a minute's end, plus jitter. */
+export const POLL_DELAY_MS = 7000
+export const JITTER_MS = 3000
+export const RETRY_MS = 2000
+/** Timed by the head (see the header): the grace plus this (the publisher's build, encode and upload), plus jitter. */
+export const PUBLISH_MARGIN_MS = 700
+export const TIMED_JITTER_MS = 500
+/** Timed by the head: the FIRST ask again for a file not there yet (later ones: `retryMs`). */
+export const FIRST_RETRY_MS = 1000
+/** A head's grace is taken only inside this (ms): anything else keeps the fixed timing. */
+export const MAX_HEAD_GRACE_MS = 30_000
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
 export const FEED_FETCH_PRIORITY = 'low'
+/** The gaps the PUBLISHER has (in today.bin too): only its declared repair can lift them (see the header). */
+export const PUBLISHER_GAPS = new Set(['not-published', 'incomplete', 'before-first-frame'])
+/** While such a gap is held: how often head.json is read for a repair (ms). */
+export const REPAIR_CHECK_MS = 60_000
+/** The timed catch-ups `status()` keeps (see the header). */
+export const CATCHUP_LOG = 8
 
 class HttpError extends Error {
   constructor(status, url) { super(`${status} ${url}`); this.status = status }
@@ -92,6 +142,7 @@ class HttpError extends Error {
  * @param {Function} [o.elapsed]           a monotonic ms clock for the slices (default performance.now)
  * @param {boolean} [o.tailOnly]           follow the newest minute only: never head.json, never today.bin (see the header)
  * @param {number} [o.tailRetries]         tailOnly: asks again for a minute file that is not there yet, before giving it up
+ * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
  * @param {number|Function} [o.recheckMs]  while `isVisible` says no: when to look again (default a minute; a function
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
@@ -99,26 +150,39 @@ class HttpError extends Error {
  */
 export function createMinuteFrameConsumer({
   sink, base = DEFAULT_BASE, fetchImpl = (...a) => fetch(...a), now = () => Date.now(),
-  isVisible = isAppVisible, rollup: rollupOpts = {}, maxMinuteFetches = 20, pollDelayMs = 7000,
-  jitterMs = 3000, retryMs = 2000, setTimer = (fn, ms) => setTimeout(fn, ms),
+  isVisible = isAppVisible, rollup: rollupOpts = {}, maxMinuteFetches = 20, pollDelayMs: pollDelayOpt,
+  jitterMs: jitterOpt, retryMs = RETRY_MS, setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  tailOnly = false, tailRetries = 3, recheckMs = 60_000,
+  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS,
+  stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
+  // the read's timing: fixed, or set by the head's `grace_ms` when the caller named no delay (see the header)
+  let pollDelayMs = pollDelayOpt ?? POLL_DELAY_MS
+  let jitterMs = jitterOpt ?? JITTER_MS
+  let timed = false
+  let misses = 0            // asks in a row that found no file (or failed): the first again is FIRST_RETRY_MS when timed
   let day = null            // 'YYYY-MM-DD' being followed
   let lastSeq = null        // newest seq applied (null = none today)
   let timer = null
   let running = false
   let busy = null
   const st = { frames: 0, refused: 0, todayLoads: 0, bytes: 0, gaps: [], errors: 0, lastError: null, lastAppliedAt: 0 }
+  /** The timed catch-ups (see the header), newest last; `cu` the one in progress. */
+  const catchUps = []
+  let cu = null
+  let lastMinute = null     // unix minute of the newest frame applied (its `through` is the end of that minute)
   /** The DAILY trust of the epoch being followed (see the header). */
   const dly = { epoch: null, knownStart: false, seen: false, ok: false }
   /** tailOnly: the seq being asked for and how often it was not there. */
   const tail = { want: null, tries: 0 }
   /** askMinute: the reads asked so far, one after the other. */
   let asking = Promise.resolve()
+  /** The publisher gaps this device holds today ({fromSeq, toSeq}) and when the head was last read for their repair. */
+  const pubGaps = []
+  let repairCheckedAt = -Infinity
 
   const visible = () => {
     // A gate that THROWS: the device store's consumer goes on as it always did (its gate is only "is a tab visible").
@@ -145,6 +209,7 @@ export function createMinuteFrameConsumer({
   function gap(fromSeq, toSeq, reason, minuteOf) {
     if (toSeq < fromSeq) return
     const info = { day, fromSeq, toSeq, reason }
+    if (PUBLISHER_GAPS.has(reason)) pubGaps.push({ fromSeq, toSeq })
     st.gaps.push(info)
     if (st.gaps.length > 50) st.gaps.shift()
     rollup.markGap(minuteOf(fromSeq), minuteOf(toSeq), info)
@@ -193,6 +258,7 @@ export function createMinuteFrameConsumer({
       }
     }
     lastSeq = f.seq
+    if (Number.isFinite(f.minute) && (lastMinute == null || f.minute > lastMinute)) lastMinute = f.minute
     st.frames++
     st.lastAppliedAt = now()
     // withAv: the frame carried the vendor's accumulated day volume (FLAG_AV); the device store's forming
@@ -208,10 +274,46 @@ export function createMinuteFrameConsumer({
     if (day === d) return
     day = d
     lastSeq = null
+    lastMinute = null
     rollup.reset()
     Object.assign(dly, { epoch: null, knownStart: false, seen: false, ok: false })
     st.gaps = []
+    pubGaps.length = 0
+    repairCheckedAt = -Infinity
     sink.reset?.({ day: d })
+  }
+
+  /** Does `head` declare a repair of EVERY publisher gap held here (see the header)? Fails closed on anything else. */
+  function repairCovers(head) {
+    if (!pubGaps.length || !head || !Number.isFinite(head.repaired_at_ms) || !Array.isArray(head.unproven)) return false
+    if (head.day != null && String(head.day) !== day.replaceAll('-', '')) return false
+    if (!Number.isInteger(head.today_seq)) return false
+    for (const g of pubGaps) {
+      if (g.toSeq > head.today_seq) return false                     // today.bin does not reach past it yet
+      for (const r of head.unproven) {
+        if (!Array.isArray(r) || !(g.fromSeq > r[1] || g.toSeq < r[0])) return false   // still unproven (or unreadable)
+      }
+    }
+    return true
+  }
+
+  /** A head was read: tell the sink when it declares the repair of what this device holds. */
+  function noteHead(head) {
+    repairCheckedAt = now()
+    if (tailOnly || !repairCovers(head)) return false
+    st.repairs = (st.repairs || 0) + 1
+    sink.repaired?.({ day, repairedAt: head.repaired_at_ms, todaySeq: head.today_seq, gaps: pubGaps.map((g) => ({ ...g })) })
+    return true
+  }
+
+  /** A head naming the publisher's grace times the reads from it (see the header); a caller's own delay wins. */
+  function learnTiming(head) {
+    if (pollDelayOpt !== undefined) return
+    const g = head?.grace_ms
+    if (!Number.isFinite(g) || g < 0 || g > MAX_HEAD_GRACE_MS) return
+    pollDelayMs = g + PUBLISH_MARGIN_MS
+    jitterMs = jitterOpt ?? TIMED_JITTER_MS
+    timed = true
   }
 
   /** The seq whose frame should exist by `ms` (its minute ended pollDelayMs ago), or -1. */
@@ -222,48 +324,91 @@ export function createMinuteFrameConsumer({
     return Math.min(s, SESSION_MINUTES - 1)
   }
 
-  async function loadToday(upTo) {
+  async function loadToday(upTo, rec = null) {
+    const r0 = stamp()
     const raw = await getBytes(`${base}/${day}/today.bin`)
+    const r1 = stamp()
     const info = todayInfo(raw)
     st.todayLoads++
+    if (rec) { rec.today = { reqMs: Math.round(r0 - rec.t0), ms: Math.round(r1 - r0), bytes: raw.length }; rec.worked = true }
     // ⭐ (2026-11-21, the cold switch) THE REPLAY YIELDS. A day file is up to 960 minutes of the whole universe;
     // applied in one go it held the worker for the whole replay, and every device read a switch made in that
     // time waited behind it. Now it gives the thread back every `sliceMs` of work (a read answers in between,
     // from the minutes applied so far: its `through` says how far that is).
+    const ap = { ms: 0, workMs: 0, waitMs: 0, yields: 0, frames: 0, symbols: null }
+    if (rec) rec.apply = ap
+    const a0 = stamp()
     let t0 = elapsed()
     for (const f of todayFrames(raw, { refused: true })) {
       if (f.seq > upTo) break
-      applyChecked(f)
-      if (elapsed() - t0 >= sliceMs) { await yieldTo(); t0 = elapsed() }
+      if (applyChecked(f)) ap.frames++
+      if (elapsed() - t0 >= sliceMs) {
+        const y0 = stamp()
+        await yieldTo()
+        ap.waitMs += stamp() - y0
+        ap.yields++
+        t0 = elapsed()
+      }
     }
+    ap.ms = Math.round(stamp() - a0)
+    ap.waitMs = Math.round(ap.waitMs)
+    ap.workMs = Math.max(0, ap.ms - ap.waitMs)
+    try { ap.symbols = rollup.stats().symbols } catch { ap.symbols = null }
     return info.seq
   }
 
-  /** Bring this device up to `head.seq`. */
+  /** Open a timed record for the catch-up beginning now (see the header). */
+  function _cuBegin() { cu = { at: now(), t0: stamp(), headMs: null, today: null, apply: null, minutes: { n: 0, ms: 0 }, ms: null, lagS: null } }
+  /** ...and keep it when it had work to do (a step that found the device current is not logged). */
+  function _cuEnd(c) {
+    if (cu === c) cu = null
+    if (!c || c.worked !== true) return
+    c.ms = Math.round(stamp() - c.t0)
+    c.lagS = lastMinute == null ? null : Math.round(now() / 1000 - (lastMinute + 1) * 60)
+    delete c.t0
+    delete c.worked
+    catchUps.push(c)
+    if (catchUps.length > CATCHUP_LOG) catchUps.shift()
+  }
+
+  /** Bring this device up to `head.seq` (timed: see the header). */
   async function catchUp() {
+    _cuBegin()
+    const mine = cu
+    try { return await _catchUp() } finally { _cuEnd(mine) }
+  }
+
+  async function _catchUp() {
+    const rec = cu        // this catch-up's timed record (another one may begin while this one awaits)
     const d = etDateLabel(Math.floor(now() / 1000))
     startDay(d)
     let head
+    const h0 = stamp()
     try {
       head = await getJson(`${base}/${day}/head.json`)
     } catch (e) {
       if (e.status === 404) return { idle: true }       // nothing published today (yet)
       throw e
-    }
+    } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
+    learnTiming(head)
+    noteHead(head)
     const target = head.seq
     if (target == null || (lastSeq != null && lastSeq >= target)) return { current: true }
     let from = lastSeq == null ? 0 : lastSeq + 1
     if (target - from + 1 > maxMinuteFetches && head.today_seq != null && head.today_seq >= from) {
-      await loadToday(target)
+      await loadToday(target, rec)
       from = lastSeq == null ? 0 : lastSeq + 1
     }
     // Still far behind (no today file yet): only the newest minutes are fetched one by one; the
     // older ones become a gap when the first of these is applied (applyChecked).
     if (target - from + 1 > maxMinuteFetches) from = target - maxMinuteFetches + 1
+    const m0 = stamp()
     for (let s = from; s <= target; s++) {
+      if (rec) rec.minutes.n++
       const f = await fetchFrame(s)
       if (f) applyChecked(f, true)  // a seq that is not there becomes a gap when the next one lands
     }
+    if (rec) { rec.minutes.ms = Math.round(stamp() - m0); rec.worked = true }
     return { current: lastSeq != null && lastSeq >= target }
   }
 
@@ -308,6 +453,15 @@ export function createMinuteFrameConsumer({
     if (tailOnly) return stepTail()
     const d = etDateLabel(Math.floor(now() / 1000))
     if (d !== day || lastSeq == null) return catchUp()
+    if (pubGaps.length && now() - repairCheckedAt >= repairCheckMs) {
+      // a publisher gap is held: has the publisher repaired it? (see the header) A failed read is asked next time.
+      repairCheckedAt = now()
+      try {
+        const head = await getJson(`${base}/${day}/head.json`)
+        learnTiming(head)
+        if (noteHead(head)) return { current: true, repaired: true }
+      } catch { /* the step goes on */ }
+    }
     const due = dueSeq(now())
     if (due < 0 || lastSeq >= due) return { current: true }
     if (due - lastSeq > 1) return catchUp()             // more than one behind: let head decide
@@ -323,7 +477,8 @@ export function createMinuteFrameConsumer({
   }
 
   function nextDelay(result) {
-    if (result?.retry) return retryMs
+    if (result?.retry) return ++misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : retryMs
+    misses = 0
     const t = now()
     const sec = Math.floor(t / 1000)
     const mod = etMinuteOfDay(sec)
@@ -411,7 +566,8 @@ export function createMinuteFrameConsumer({
     },
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
-    status: () => ({ day, lastSeq, running, ...st, gaps: st.gaps.map((g) => ({ ...g })), rollup: rollup.stats() }),
+    status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, ...st, gaps: st.gaps.map((g) => ({ ...g })),
+      rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }
 }

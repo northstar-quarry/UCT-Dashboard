@@ -1059,6 +1059,7 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     if live:
         _live_fields(body, pair, prov_from, False,
                      entry["series"][-1].get("c") if entry.get("series") else None)
+        _refreshing_cadence(body, key)
     return 200, body
 
 
@@ -1190,6 +1191,11 @@ def health() -> dict:
                             "plan_monthly_credits": b.get("plan_monthly_credits")}
     except Exception as e:                        # noqa: BLE001
         out["stream"] = {"error": type(e).__name__}
+    try:
+        from api.services import crypto_fmp_live
+        out["fmp_live"] = crypto_fmp_live.status()       # the first live source (2026-12-07): counts, ages, the day's bytes
+    except Exception as e:                        # noqa: BLE001
+        out["fmp_live"] = {"error": type(e).__name__}
     try:
         from api.services import crypto_markets
         out["markets"] = crypto_markets.status()
@@ -1381,35 +1387,128 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     if live:
         _live_fields(body, pair, prov_from, True,
                      entry["series"][-1].get("c") if entry.get("series") else None)
+        _refreshing_cadence(body, pair)
     return 200, body
+
+
+#: (2026-12-06, production) While a viewed pair's stale copy is being re-read, the chart asks again this soon.
+#: Seen on BTCUSD: the first answer after hours unviewed served a 7-hour-old day bar (close 43,746, high 44,387) while
+#: the live price was 45,824 and the day's high 47,126; the refresh it started landed within a second, but the chart
+#: kept the old bar until its next 5 s poll. The bars it re-reads cost no vendor call (the copy is in memory once read).
+REFRESHING_POLL_MS = 1000
+
+
+def _refreshing_cadence(body: dict, key: str) -> None:
+    """A viewed pair's answer served from a stale copy whose refresh is running: ask again in `REFRESHING_POLL_MS`."""
+    if body.get("refresh_state") != "stale":
+        return
+    with _lock:
+        running = key in _inflight
+    if running:
+        cur = body.get("live_poll_ms")
+        body["live_poll_ms"] = min(int(cur), REFRESHING_POLL_MS) if isinstance(cur, (int, float)) else REFRESHING_POLL_MS
 
 
 # ── the live feed (CoinGecko, `api/services/crypto_live.py`) ─────────────────────────────
 
 def _live_watch(pair: str) -> Optional[str]:
-    """Mark `pair` as viewed by the live feed; its coin id, or None (no key, switch off, no coin).
-    Never raises: a feed problem leaves the answer exactly as it was."""
+    """Mark `pair` as viewed by the live feeds; a truthy name when one will price it, else None (no key, switch
+    off, no coin). Never raises: a feed problem leaves the answer exactly as it was.
+    ⭐ (2026-12-07) FMP's own quote first (`crypto_fmp_live`: 1-2 s old, every pair, no day allowance). CoinGecko's
+    stream is asked only while FMP's feed is not healthy, so its day allowance is kept for the day it is needed."""
     try:
-        from api.services import crypto_live
-        return crypto_live.watch(pair)
+        from api.services import crypto_fmp_live, crypto_live
+        armed = crypto_fmp_live.watch(pair)
+        if armed and crypto_fmp_live.healthy():
+            return crypto_fmp_live.SOURCE
+        return crypto_live.watch(pair) or (crypto_fmp_live.SOURCE if armed else None)
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] live watch failed: %s", type(e).__name__)
         return None
 
 
+#: (2026-12-06) A held FMP quote read within this long is the live prices' reference: a chart reads the pair's quote
+#: every 10 s while it is open, so a viewed pair always has one. It is never fetched for this (no vendor call).
+LIVE_REF_MAX_AGE_S = 300
+#: An intraday copy stored longer ago than this has an OLD newest close (a disk copy from the preload, a refresh
+#: that failed): measured against it, the live prices get the wide band (`crypto_live.STALE_REF_BAND`).
+STALE_CLOSE_S = 900
+
+
+def _live_ref(pair: str, now: float) -> Optional[float]:
+    """FMP's own live quote price for `pair` when one was read within `LIVE_REF_MAX_AGE_S`, else None."""
+    with _lock:
+        held = _quotes.get(pair)
+    if not held:
+        return None
+    price, at = _num(held.get("price")), _num(held.get("fetched_at"))
+    if price is None or price <= 0 or at is None or now - at > LIVE_REF_MAX_AGE_S:
+        return None
+    return price
+
+
 def _live_fold_intraday(pair, series, step, saved_at, now):
     try:
         from api.services import crypto_live
-        return crypto_live.overlay_intraday(pair, series, step, saved_at, now)
+        ref = _live_ref(pair, now)
+        band = None
+        if ref is None and saved_at is not None and now - float(saved_at) > STALE_CLOSE_S:
+            band = crypto_live.STALE_REF_BAND           # the newest close is old: only a wrong match is refused
+        return crypto_live.overlay_intraday(pair, series, step, saved_at, now, ref=ref, band=band)
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
         return series, None
 
 
+#: A held quote read longer ago than this does not describe today's candle any more.
+LIVE_DAY_MAX_AGE_S = 60
+#: For this long after 00:00 UTC the quote's day fields may still be yesterday's: not used.
+DAY_ROLL_GRACE_S = 120
+
+
+def _live_day(pair: str, series: List[dict], now: float) -> Optional[dict]:
+    """Today's own open / high / low / price from FMP's held quote (`{o, h, l, c}`), or None.
+
+    WHY (2026-12-07, measured): FMP starts a day's END-OF-DAY row hours after 00:00 UTC (at 04:31 UTC the newest
+    row was still yesterday's), so until then today's candle was opened from yesterday's close and its high and
+    low were only the prices seen since somebody opened the chart. The quote's `open` / `dayHigh` / `dayLow` ARE
+    the UTC day's (checked against the 5-minute bars since 00:00 UTC: open 47,401.7 vs 47,391.7, high 47,523 vs
+    47,541, low 46,555 vs 46,537; the rolling 24 h range was 46,049-48,705).
+    ⭐ AND ITS VOLUME (`v`, measured again 2026-12-08 06:20 UTC): the quote's `volume` is the UTC day's volume so
+    far. It equalled the sum of the day's 5-minute bars since 00:00 UTC within 2% (ETH 971.6M vs 968.2M, XRP
+    190.4M vs 187.2M, PEPE 29.5M vs 29.2M, DOGE 43.9M vs 43.5M) and FMP's own row for today once FMP had started
+    it (BTC 2.634B vs 2.585B, the row being minutes older). (The 2026-12-07 note here said it matched neither:
+    that reading was taken before FMP had started the day's row, against a finished day's.) A finished day's
+    volume stays FMP's end-of-day row.
+    Refused when the quote is old, in the first minutes of a UTC day, when its numbers do not hold together, or
+    when its open is still the newest SETTLED day's open (the quote has not rolled to today yet)."""
+    with _lock:
+        q = _quotes.get(pair)
+    if not q:
+        return None
+    at = _num(q.get("fetched_at"))
+    today = int(now) - int(now) % DAY_S
+    if at is None or now - at > LIVE_DAY_MAX_AGE_S or at < today + DAY_ROLL_GRACE_S:
+        return None
+    o, h, l, c = (_num(q.get(k)) for k in ("open", "day_high", "day_low", "price"))
+    if None in (o, h, l, c) or min(o, h, l, c) <= 0 or h < l or not (l <= o <= h):
+        return None
+    settled = [b for b in series[-2:] if b["t"] < today]
+    if settled and abs(o - settled[-1]["o"]) <= 1e-9 * max(1.0, abs(o)):
+        return None
+    out = {"o": o, "h": max(h, c), "l": min(l, c), "c": c}
+    v = _num(q.get("volume"))
+    if v is not None and v > 0:
+        out["v"] = v
+    return out
+
+
 def _live_fold_daily(pair, series, now):
     try:
         from api.services import crypto_live
-        return crypto_live.overlay_daily(pair, series, now, DAY_S)
+        # FMP's live quote when held; else the overlay measures against the newest daily close with the wide band
+        return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now),
+                                         day=_live_day(pair, series, now))
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
         return series, None
@@ -1467,19 +1566,36 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
         row = crypto_live.latest(pair)
     except Exception:                             # noqa: BLE001
         return
-    if row is not None and fmp_close is not None:
-        check = price_check(pair, fmp_close, row.get("price"))
+    # (2026-12-06) checked against FMP's LIVE quote when held: against a daily close (yesterday's until FMP starts
+    # today) the check measured the day's move and logged every 3%+ day as a disagreement. A daily answer with no
+    # held quote is not checked; an intraday one falls back to FMP's newest bar close (about two minutes old).
+    ref = _live_ref(pair, _now())
+    if ref is None and not daily:
+        ref = fmp_close
+    # (2026-12-07) a live price that IS FMP's quote is not checked against FMP's quote
+    from_coingecko = row is not None and row.get("source", coingecko.SOURCE) == coingecko.SOURCE
+    if from_coingecko and ref is not None:
+        check = price_check(pair, ref, row.get("price"))
         if check:
             body["price_check"] = check
             body["price_divergence_pct"] = _diverge.get(pair, {}).get("pct")
     if prov_from is not None:
-        body["live_source"] = coingecko.SOURCE
-        body["live_attribution"] = coingecko.ATTRIBUTION
+        # whose prices rebuilt the forming candle: FMP's own quote, or CoinGecko's stream (its plan's credit
+        # travels with a candle its stream priced, and only with it)
+        if from_coingecko or crypto_live.stream_priced(pair, float(prov_from)):
+            body["live_source"] = coingecko.SOURCE
+            body["live_attribution"] = coingecko.ATTRIBUTION
+        else:
+            body["live_source"] = SOURCE
         body["provisional_from"] = _label("D", prov_from) if daily else prov_from
     if row is not None:
         body["live_price"] = row["price"]
         body["live_as_of"] = row.get("as_of")
         body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
+    elif crypto_live.connecting(pair):
+        # (2026-12-05) the first price is seconds away: ask again at the live cadence, not in 30 s
+        body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
+        body["live_state"] = "connecting"
 
 
 def _contract_fields(pair: str, tf: str, developing: Optional[dict], now: float) -> dict:
@@ -1514,11 +1630,15 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
         return None
     rows = res.value
     q = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    return _quote_payload(pair, q, _num(res.provenance.source_observed_at), now)
+
+
+def _quote_payload(pair: str, q: Optional[dict], as_of: Optional[float], now: float) -> Optional[dict]:
+    """One FMP quote row -> the payload a member's client reads, or None (no usable price)."""
     price = _num(q.get("price")) if q else None
     if price is None or price <= 0:
         return None
     p = _info(pair)
-    as_of = _num(res.provenance.source_observed_at)
     return {"symbol": pair, "name": p["name"], "base": p["base"], "quote": p["quote"],
             "price": price, "change": _num(q.get("change")),
             "change_pct": _num(q.get("changePercentage")),
@@ -1527,6 +1647,24 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
             "year_high": _num(q.get("yearHigh")), "year_low": _num(q.get("yearLow")),
             "volume": _num(q.get("volume")),
             "as_of": as_of, "fetched_at": now, "source": SOURCE}
+
+
+def accept_quote(pair: str, row: dict, now: Optional[float] = None) -> bool:
+    """Hold a quote row the live feed just read for `pair` (`crypto_fmp_live._poll`: one FMP call prices every
+    viewed pair). It becomes the pair's held quote exactly as a read of this module's own would, so the header,
+    the watchlist rows and the day candle read one answer and no second call is made for it. False when the
+    row carries no usable price or `pair` is not a pair served here."""
+    t = _now() if now is None else now
+    if not is_pair(pair):
+        return False
+    payload = _quote_payload(pair, row if isinstance(row, dict) else None,
+                             _num(row.get("timestamp")) if isinstance(row, dict) else None, t)
+    if not payload:
+        return False
+    with _lock:
+        _quotes[pair] = payload
+        _quote_failed_at.pop(pair, None)
+    return True
 
 
 def _spawn(job) -> None:
@@ -1587,6 +1725,10 @@ def _with_live_price(pair: str, q: dict) -> dict:
         return q
     if not row:
         return q
+    if row.get("source", coingecko.SOURCE) != coingecko.SOURCE:
+        # (2026-12-07) FMP's own live price: the feed already made it the held quote (`accept_quote`), so `q`
+        # carries it with FMP's time for it. Nothing is laid over and no credit is owed.
+        return q
     ref = _num(q.get("price"))
     check = price_check(pair, ref, row.get("price"))
     if check:
@@ -1605,17 +1747,79 @@ def _with_live_price(pair: str, q: dict) -> dict:
     return out
 
 
-def _fmp_quote(pair: str) -> dict:
-    """The FMP quote with its `state` (the quote before the live feed existed)."""
+#: A live price further than this from FMP's own price is never shown in its place (`crypto_live.MAX_JUMP`).
+LIVE_MAX_JUMP = 0.10
+
+
+def live_now(symbol) -> Optional[dict]:
+    """The newest live price row (`{price, as_of, ...}`) of a pair a chart is streaming RIGHT NOW, else None. Never
+    starts a stream and never raises: the coin board (`crypto_board`) reads it, and only this module reads the feed."""
+    try:
+        from api.services import crypto_live
+        return crypto_live.latest(normalize(symbol))
+    except Exception:                             # noqa: BLE001
+        return None
+
+
+def list_quote(symbol) -> dict:
+    """`quote()` for a ROW of a list (a watchlist, a board: `/api/live-prices`). It never makes the pair's coin streamed
+    (a list naming twenty pairs would spend the live feed's day allowance, which the charts need), and it never waits on
+    a vendor read: a stale FMP quote starts its re-read and this answer carries the held one. A coin a chart is
+    streaming right now still gives its live price."""
+    pair = normalize(symbol)
+    if not _list_watch([pair]):
+        return _with_live_price(pair, _fmp_quote(pair, wait=False))
+    # (2026-12-07) the live feed prices every list pair in ONE call every few seconds and holds the answer
+    # (`accept_quote`); this row's own read is started only while the feed has not delivered one
+    return _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair)))
+
+
+def _list_watch(pairs) -> bool:
+    """Tell the live feed that list rows show `pairs`. True when it will price them. Never raises."""
+    try:
+        from api.services import crypto_fmp_live
+        return crypto_fmp_live.watch_list(pairs) and crypto_fmp_live.healthy()
+    except Exception as e:                        # noqa: BLE001
+        logger.warning("[crypto_bars] list watch failed: %s", type(e).__name__)
+        return False
+
+
+#: A held quote older than this was not delivered by the live feed lately (its list read comes every ~6 s).
+LIST_QUOTE_MISSING_S = 30
+#: The live feed prices a pair new to a list on its next read (well under a second). A row starts its OWN quote
+#: read only when the feed has had this long and delivered nothing (FMP's batch did not answer for the pair).
+LIST_FEED_GRACE_S = 8
+
+
+def _quote_missing(pair: str) -> bool:
+    """Has the live feed failed to deliver `pair`'s quote: none held (or an old one) although list rows have
+    shown the pair for `LIST_FEED_GRACE_S`? (2026-12-07: a watchlist of twenty pairs started twenty single reads
+    in the instant before the feed's one call answered for all of them.)"""
+    with _lock:
+        held = _quotes.get(pair)
+    if held is not None and _now() - float(held.get("fetched_at") or 0) <= LIST_QUOTE_MISSING_S:
+        return False
+    try:
+        from api.services import crypto_fmp_live
+        shown = crypto_fmp_live.listed_for(pair)
+    except Exception:                             # noqa: BLE001
+        return True
+    return shown is None or shown > LIST_FEED_GRACE_S
+
+
+def _fmp_quote(pair: str, wait: bool = True, kick: bool = True) -> dict:
+    """The FMP quote with its `state` (the quote before the live feed existed). `wait` False: start the read, never
+    wait for it. `kick` False: start no read at all (the live feed delivers this pair's quote)."""
     now = _now()
     with _lock:
         held = _quotes.get(pair)
     failed = _quote_failed_at.get(pair)
     age = None if not held else now - float(held.get("fetched_at") or 0)
     retry_ok = failed is None or now - failed >= RETRY_S
-    if (held is None or age > QUOTE_TTL_S) and retry_ok:
+    if (held is None or age > QUOTE_TTL_S) and retry_ok and kick:
         ev = _kick_quote(pair)
-        ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
+        if wait:
+            ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
         with _lock:
             held = _quotes.get(pair)
         failed = _quote_failed_at.get(pair)

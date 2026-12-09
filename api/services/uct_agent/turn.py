@@ -129,12 +129,18 @@ MAX_CAPABILITIES = 60
 # never trimmed — NL-1 cannot be turned on until the owner decides its limit.
 MAX_CAPABILITIES_NL1 = MAX_CAPABILITIES
 NL1_ENV = "UCT_AGENT_NL1"
+# PLAN REPAIR (12-06, DESIGN-PLAN-REPAIR-1206.md; OFF unless UCT_AGENT_PLAN_REPAIR=1): the default (non-NL-1) path gets NL-1's ONE
+# server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
+# refusal). Off: run_turn is byte-identical to before.
+PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
 #: (app/src/agent/capabilityTextLimits.test.js) reads the limit from HERE, never a retyped copy.
 MAX_SUMMARY = 400
 MAX_SHAPE = 600          # W1.1: a capability's exact-shape example (manifest `shape`), printed under its catalog line
+#: 2026-12-07 a capability's tool-choice lines (manifest `choose`: "Use it for: … Not for: …"), printed on its catalog line
+MAX_CHOOSE = 500
 _CAP_NAME = re.compile(r"^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$")
 _SCHEMA_KEYS = {"type", "properties", "required", "additionalProperties", "enum", "const",
                 "items", "anyOf", "description"}
@@ -239,6 +245,35 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
     return out
 
 
+#: TOOL-CHOICE LINES (2026-12-07, app/src/agent/qa/toolChoiceLint.test.js): OFF unless set to 1/true/on/yes. On, a manifest
+#: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
+#: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
+CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+#: TARGET vs REFERENCE (2026-12-08, C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md): the browser's role check on a model plan's chart
+#: writes (R1 a copy onto itself; R2 a "make X match Y" plan that writes Y; R3 a copy op that misses the named destination) —
+#: v1's model path asks / refuses, v2's target check refuses the step. Exactly "1" = on; off, the config key is ABSENT.
+TARGET_ROLES_ENV = "UCT_AGENT_TARGET_ROLES_ENABLED"
+#: DECLARED ROLES (option 3, same flag): the envelope property and the one planner sentence the flag adds (v1).
+ROLES_SCHEMA = {"anyOf": [{"type": "null"},
+                          {"type": "object", "properties": {"reference": {"type": "string"}},
+                           "required": ["reference"], "additionalProperties": False}]}
+ROLES_RULE = ("ROLES: when the member names one chart ONLY as the model to follow (like / match / the same as / copy from), "
+              "put that chart's ref in roles.reference and never change that chart unless they ask; otherwise roles is null.")
+
+
+def target_roles_enabled() -> bool:
+    return os.environ.get(TARGET_ROLES_ENV, "") == "1"
+
+
+def choose_lines_enabled() -> bool:
+    return str(os.environ.get(CHOOSE_LINES_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def plan_repair_enabled() -> bool:
+    """The default path's plan repair: served only when the server's own flag is exactly "1"."""
+    return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
+
+
 def nl1_enabled() -> bool:
     """NL-1 model-first interpretation: served only when the server's own flag is on."""
     return os.environ.get(NL1_ENV, "").strip() == "1"
@@ -299,6 +334,11 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
             "args": args,
             # W1.1 R-01 (LT-3): the capability's exact-shape example for the catalog (see _catalog_lines)
             "shape": str(c.get("shape"))[:MAX_SHAPE] if c.get("shape") else None,
+            # 2026-12-07 (app/src/agent/qa/toolChoiceLint.test.js): when to pick this action and when another one that claims
+            # the same words — kept only when the browser sent it (every other entry is as before)
+            # ⛔ only while UCT_AGENT_CHOOSE_LINES is on (default OFF): off, the entry is master's
+            **({"choose": str(c.get("choose"))[:MAX_CHOOSE]}
+               if choose_lines_enabled() and isinstance(c.get("choose"), str) and c.get("choose").strip() else {}),
             # W1.1 R-01 (LT-3): the capability's OWN tolerance declarations, honoured by normalize_args — never
             # invented here. A malformed declaration is dropped (logged), never the capability.
             **_tolerance_of(name, args, c),
@@ -440,6 +480,12 @@ _JSON_TYPES = {"string": str, "boolean": bool, "null": type(None), "object": dic
 def _value_ok(spec: dict, v: Any) -> bool:
     types = spec.get("type")
     types = [types] if isinstance(types, str) else list(types or [])
+    # null is "absent": where the schema's type allows null, None passes BEFORE any structural check (enum, items, a
+    # nested object's required properties apply only to a PRESENT value). Before, a nullable object with properties
+    # (screener.runSaved `compare`) refused its own null, and every model-planned runSaved was unreadable (capreg server
+    # replay, 2026-12-05). Only None is affected: every non-null value is checked exactly as before.
+    if v is None and "null" in types:
+        return True
 
     def is_t(t: str) -> bool:
         if t == "number":
@@ -950,6 +996,12 @@ def envelope_schema(capabilities: list[dict], unselected: list[dict] | None = No
     }
     # The chat's name in History (server-side only: stripped before the browser sees the envelope).
     schema["properties"]["title"] = {"type": ["string", "null"]}
+    if target_roles_enabled():
+        # DECLARED ROLES (option 3, UCT_AGENT_TARGET_ROLES_ENABLED; C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md section 7): the chart
+        # the member named ONLY as the model to follow, as a context ref - checked by the browser's role check (targetRoles.js),
+        # never a plan. Required-but-nullable (strict). Off: the schema is master's, byte for byte.
+        schema["properties"]["roles"] = ROLES_SCHEMA
+        schema["required"] = [*schema["required"], "roles"]
     if nl1:
         # NL-1: a choice names the context ref it stands for, so an answer (clicked OR typed) resumes the
         # plan; `correction` says the plan replaces the Agent's previous change (the browser decides
@@ -1004,6 +1056,10 @@ Only the actions listed below exist. Do not invent actions or arguments. Indicat
 AVAILABLE ACTIONS (ops[].action, with args exactly as the schema says)
 """
 
+#: v1's conversation_memory rules, SHARED with planner v2 (turn_v2._start): one wording serves both planners
+CONVERSATION_MEMORY_RULE = """<workspace_context> may carry `conversation_memory`, written by UCT (never by you): `recent_results` are tickers UCT showed this chat, `symbols_in_order` in the order the member saw them — "the third one" is the third ticker of the latest set, "the others" the rest of it; `subject_chart` is the chart ref this chat last changed — "it" for a chart when none is `selected`; `last_change` names the actions of the last change ("do the same on the right one"); `recent_corrections` are the member's own corrections — follow them. `recent_indicators` are the indicators UCT's latest adding change put on charts, in that order (`target` = that chart's indicatorEdits ref, `id` = the instance): "the first one" / "the second one" follow that order, "the fast one" is the shortest length, "those" / "them" are all of them. "My other charts", "the others", "the rest" mean every chart in <workspace_context> except the one(s) this conversation is about. A ticker taken from `recent_results` is used exactly as listed. If a reference does not fit what is there (no such position, an expired set), clarify. `question_set_aside: true` means the member did NOT answer your last question and moved on (LT-6): read this message as a NEW request on its own — never as the answer to, or a continuation of, that question."""
+
+
 _SYSTEM_TAIL = """
 UNDO. An action marked "permanent -- no Undo" or "no Undo" cannot be undone from UCT Agent: never say or imply the member can undo it.
 Undoing YOUR OWN earlier change ("undo that", "undo the last change you made", "revert the timeframe change", "…, then undo it") is an action when AVAILABLE ACTIONS lists one that undoes your own last change: plan it (after the change it undoes, when both are asked for). Never say you cannot undo, and never send the member to another Undo, while that action is listed; UCT reports what was actually undone.
@@ -1015,7 +1071,7 @@ When <research_results> are provided, answer from them, mention sources briefly 
 FOLLOW-UPS
 When the screener entry in <workspace_context> has a `lastScreen` and the member narrows, re-sorts or refers to its results ("now only above $20", "sort those by…", "exclude ETFs", "the first four", "those", "put the top 15 into…"), that last screen is what they mean: refine it (screener.run mode refine) or use {"from": "lastScreen", "top": N}. Do not ask which screen unless the conversation shows another result set that fits equally well.
 A request that names its own stocks and conditions and does not point at the earlier results is a NEW screen (screener.run mode new), even right after a screen. Never copy `lastScreen` filters into it.
-<workspace_context> may carry `conversation_memory`, written by UCT (never by you): `recent_results` are tickers UCT showed this chat, `symbols_in_order` in the order the member saw them — "the third one" is the third ticker of the latest set, "the others" the rest of it; `subject_chart` is the chart ref this chat last changed — "it" for a chart when none is `selected`; `last_change` names the actions of the last change ("do the same on the right one"); `recent_corrections` are the member's own corrections — follow them. `recent_indicators` are the indicators UCT's latest adding change put on charts, in that order (`target` = that chart's indicatorEdits ref, `id` = the instance): "the first one" / "the second one" follow that order, "the fast one" is the shortest length, "those" / "them" are all of them. "My other charts", "the others", "the rest" mean every chart in <workspace_context> except the one(s) this conversation is about. A ticker taken from `recent_results` is used exactly as listed. If a reference does not fit what is there (no such position, an expired set), clarify. `question_set_aside: true` means the member did NOT answer your last question and moved on (LT-6): read this message as a NEW request on its own — never as the answer to, or a continuation of, that question.
+""" + CONVERSATION_MEMORY_RULE + """
 "It", "that list", "the watchlist you just made" and similar mean what the latest [UCT executed] lines name (e.g. Created the watchlist “X”): find X in <workspace_context> by that name and act on it — do not ask which one.
 If <pending_proposal> is present and the member adjusts it ("leave Volume", "only the left one"), return a new propose with the adjusted ops; return apply only if they clearly approved the adjusted version. Approving a proposal as-is ("do it") never reaches you.
 
@@ -1062,7 +1118,7 @@ def system_parts(capabilities: list[dict], unselected: list[dict] | None = None,
         return [system_prompt(capabilities, unselected, compact)]
     head, heading, _ = _SYSTEM_HEAD.partition(_ACTIONS_HEADING)
     catalog = "\n".join(_catalog_lines(capabilities)) if capabilities else "(none available here -- answer, clarify or say unsupported)"
-    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n"
+    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n" + (ROLES_RULE + "\n" if target_roles_enabled() else "")
     actions = heading + catalog + "\n"
     note = _routing_note(unselected)
     lead, rest = _split_actions(rules, actions)
@@ -1210,6 +1266,8 @@ def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, l
     lines = _catalog_lines(capabilities, lean)
     if compact_ops(capabilities, force=bool(compact)):
         lines.append(_COMPACT_OPS_RULE)
+    if target_roles_enabled():
+        lines.append(ROLES_RULE)                                # DECLARED ROLES (option 3; flag on only)
     return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
 
 
@@ -1227,6 +1285,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         line = f"- {a['name']}({props}) [target: {a['target']}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
+        if a.get("choose") and choose_lines_enabled():   # 2026-12-07 (UCT_AGENT_CHOOSE_LINES, default OFF): tool-choice lines, lean too
+            line += f" {a['choose']}"
         lines.append(line)
         if a.get("shape") and not lean:
             # W1.1 R-01 (LT-3): the capability's OWN exact-shape example (manifest `shape`), under its line — the
@@ -2595,6 +2655,9 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         "unsupported_category": (str(env.get("unsupported_category"))[:40]
                                  if env.get("unsupported_category") and (disp == "unsupported" or (disp in MUTATING and ops)) else None),
         **({"local_notice": True} if local_notice else {}),
+        # DECLARED ROLES (option 3): kept only as a valid context ref on a plan (else absent, as master's envelope)
+        **({"roles": {"reference": env["roles"]["reference"]}} if (disp in MUTATING and ops and isinstance(env.get("roles"), dict)
+           and isinstance(env["roles"].get("reference"), str) and env["roles"]["reference"] in valid_refs) else {}),
     }
 
 
@@ -2672,6 +2735,138 @@ def nl1_coerce_ops(env: Any, capabilities: list[dict]) -> Any:
                     o = {**o, "args_json": json.dumps(fixed)}
         ops.append(o)
     return {**env, "ops": ops}
+
+
+#: the CLOSED set of plan faults the default path repairs (DESIGN-PLAN-REPAIR-1206.md). Anything else — a rail, a refusal, a
+#: claim, `unsupported`, more than MAX_OPS, an unreadable reply — is never a fault here and is served exactly as before.
+#: ⛔ AUDIT-1 (#4074, the REF-SHIFT door): an UNKNOWN TARGET REF is never repaired. Told "ref X is unknown", the model's cheapest
+#: fix is ANOTHER live ref — a safe ask turned into a wrong-object write. A plan holding one is not repaired at all (even beside
+#: another fault): it keeps today's outcome (sanitize_envelope asks "Which one do you mean?").
+#: a3k (12-07, real-model baseline): a KNOWN ref no target adapter of the action accepts (the browser's `ref_targets`: per ref, the
+#: offered adapters whose list holds it, against the manifest's declared `target` — the ADAPTER's kind, blind review F1). Unlike an
+#: unknown ref it names a live object the model can read off the context; its repair is a card.
+PLAN_FAULTS = ("a1_empty_plan", "a2_unknown_action", "a3k_target_kind", "a4_args_schema", "a5_talk_with_writes")
+
+
+#: refTargets bounds (blind review F1 (4)): at most this many entries (and never more than the context publishes refs), a ref key
+#: of at most MAX_REF_KEY chars that the context publishes, at most MAX_REF_KINDS kinds per ref of at most MAX_KIND chars each
+MAX_REF_TARGETS = 512
+MAX_REF_KEY = 24
+MAX_REF_KINDS = 64
+MAX_KIND = 40
+
+
+def bounded_ref_targets(raw: Any, valid_refs: set[str]) -> dict | None:
+    """The browser's refTargets as plan_faults may read it, or None (then no a3k): a dict of at most MAX_REF_TARGETS entries
+    (and so never more than the context's refs), each a ref the context publishes (≤ MAX_REF_KEY chars) → a list of ≤ MAX_REF_KINDS kind names
+    (strings, ≤ MAX_KIND chars). Anything else anywhere in it: the WHOLE map is dropped (never half-read). A copy."""
+    # (never more entries than the context publishes refs: every key must be one of them, and keys are distinct)
+    if not isinstance(raw, dict) or len(raw) > MAX_REF_TARGETS:
+        return None
+    out: dict[str, list[str]] = {}
+    for k, v in raw.items():
+        if not (isinstance(k, str) and len(k) <= MAX_REF_KEY and k in valid_refs and isinstance(v, list) and len(v) <= MAX_REF_KINDS
+                and all(isinstance(x, str) and len(x) <= MAX_KIND for x in v)):
+            return None
+        out[k] = list(v)
+    return out
+
+
+def _writes_in_talk(ops: list, cap_names: set[str]) -> list[str]:
+    """The actions of a TALK reply's ops that WRITE (not a data read, not a knowledge read, offered to this request)."""
+    return [str(o.get("action")) for o in ops if isinstance(o, dict) and o.get("action") in cap_names
+            and o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+
+
+def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str], ref_targets: dict | None = None) -> tuple[list[str], list[str]]:
+    """Why UCT would reject this plan, from its STRUCTURE only (never the member's words): (fault codes, error sentences the
+    model can act on, at most MAX_REPAIR_ERRORS). ([], []) = nothing to repair. Reads embedded ({args}) and compact
+    ({args_json}) ops alike, after the same normalisation expand_compact_ops / normalize_embedded_ops apply.
+    `ref_targets` ({short ref: [target kind…]}, already bounded: bounded_ref_targets; absent from an older browser): an op whose
+    target is a ref none of whose accepting adapters is its action's declared `target` is a3k. A ref not in the map (an absent
+    map, an alias the plan creates) and an action that declares no target are never a3k."""
+    accepts_of = ref_targets if isinstance(ref_targets, dict) else {}
+    if not isinstance(env, dict) or env.get("need_groups"):
+        return [], []
+    disp = env.get("disposition")
+    ops = [o for o in (env.get("ops") if isinstance(env.get("ops"), list) else []) if isinstance(o, dict)]
+    if len(ops) > MAX_OPS:
+        return [], []                         # the size limit is said as before, never repaired
+    by_name = {c["name"]: c for c in capabilities}
+    codes: list[str] = []
+    errors: list[str] = []
+
+    def fault(code: str, sentence: str) -> None:
+        if code not in codes:
+            codes.append(code)
+        errors.append(sentence)
+    known = set(valid_refs)
+    for o in ops:
+        if str(o.get("target") or "") not in known:
+            return [], []                     # an unknown ref anywhere: never repaired (the ref-shift door), asked as before
+        a = o.get("args") if isinstance(o.get("args"), dict) else None
+        if a is None and "args_json" in o:
+            try:
+                a = json.loads(o.get("args_json") or "{}")
+            except (TypeError, ValueError):
+                a = None
+        if isinstance(a, dict) and isinstance(a.get("as"), str) and a["as"]:
+            known.add(a["as"])
+    if disp in ("answer", "clarify"):
+        writes = _writes_in_talk(ops, set(by_name))
+        if writes and not (writes == [UNDO_ACTION] and len(ops) == 1):
+            fault("a5_talk_with_writes", f"Your disposition is {disp} but ops holds changes ({', '.join(sorted(set(writes)))}): "
+                                         "a reply in words never runs ops. If the member asked for that change, use disposition "
+                                         "propose with those ops; if not, leave ops empty.")
+    elif disp in MUTATING:
+        if not ops:
+            fault("a1_empty_plan", f"Your disposition is {disp} but ops is empty, so nothing would change. Plan the change the "
+                                   "member asked for with ops, or answer / clarify if they asked for no change.")
+        for o in ops:
+            name = str(o.get("action") or "")
+            cap = by_name.get(name)
+            if cap is None:
+                fault("a2_unknown_action", f"An op used the action {_clean(name, 40)!r}, which is not in AVAILABLE ACTIONS.")
+                continue
+            want, accepts = str(cap.get("target") or ""), accepts_of.get(str(o.get("target") or ""))
+            if want and isinstance(accepts, list) and want not in accepts:
+                took = ", ".join(_clean(k, 40) for k in accepts) or "no action offered here"
+                fault("a3k_target_kind", f"{name} targets {_clean(o.get('target'), 24)!r}, which only {took} take(s); its target must "
+                                         f"be a ref a {_clean(want, 40)} target takes, listed in <workspace_context>.")
+            if isinstance(o.get("args"), dict) and "args_json" not in o:
+                args = o["args"]
+            else:
+                try:
+                    args = json.loads(o.get("args_json") or "{}")
+                except (TypeError, ValueError):
+                    args = None
+            if isinstance(args, dict):
+                args, _ = normalize_args(cap, _wrap_lone_argument(cap["args"], args))
+                args = _fill_absent_nullables(cap["args"], args)
+            if not (isinstance(args, dict) and args_match(cap["args"], args)):
+                fault("a4_args_schema", f"The arguments for {name} do not match its schema (its args: "
+                                        f"{', '.join(sorted(cap['args'].get('properties') or {}))}).")
+    return codes, errors[:MAX_REPAIR_ERRORS]
+
+
+def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = None) -> dict:
+    """A repaired plan never runs at once when the repair could have changed WHAT it writes. Never makes anything LESS guarded.
+    ⛔ AUDIT-2 condition 1 (a5), and a2 (blind review): repaired from a TALK reply that carried writes, or from an unknown action,
+    a plan that keeps a write is a card (propose).
+    ⛔ AUDIT-1 (#4074, a4): repaired from args off schema, a plan whose write targets any ref the faulted plan did not name
+    (`from_targets`: the first plan's op targets) is a card — only a plan that fixes the args on the SAME targets applies."""
+    cause = usage.get("repair_cause") or []
+    if not isinstance(envelope, dict) or envelope.get("disposition") != "apply":
+        return envelope
+    writes = [o for o in envelope.get("ops") or [] if isinstance(o, dict) and o.get("action") not in DATA_READ_ACTIONS]
+    # ⛔ blind review (#4074, a2): repaired from an UNKNOWN action, the model may SUBSTITUTE another action — a write the member
+    # never asked for, the same class as the ref-shift door. Like a5, a repaired plan that keeps a write is a card (propose).
+    # a3k (12-07): fixing a target's KIND changes WHAT the plan writes — like a5 / a2, a repaired plan that keeps a write is a card
+    if ("a5_talk_with_writes" in cause or "a2_unknown_action" in cause or "a3k_target_kind" in cause) and writes:
+        return {**envelope, "disposition": "propose"}
+    if "a4_args_schema" in cause and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
+        return {**envelope, "disposition": "propose"}
+    return envelope
 
 
 def study_dates_problem(env: Any, msg: str | None) -> str | None:
@@ -2791,13 +2986,17 @@ def _needs_current_facts(message: str) -> bool:
 
 
 def _context_refs(context: dict) -> set[str]:
-    """Every `ref` any context provider published (any section, any kind)."""
+    """Every `ref` any context provider published (any section, any kind), in BOTH section shapes a provider builds: a
+    LIST of entries ([{"ref": "c1", ...}]) and ONE object ({"ref": "m1", ...}: the Multi Chart grid). Reading lists only
+    made the grid's ref invalid, so every model-planned multiChart.set was asked "Which one do you mean?" (bench prod-path
+    finding, 2026-12-05). Exactly those two positions, nothing deeper: a `ref` nested inside an entry (the screener
+    entry's lastScreen output source) is not a target. tests/test_uct_agent_context_refs.py holds this to the census of
+    what the real client providers publish (tests/fixtures/agent_context_refs_census.json)."""
     refs: set[str] = set()
     for section in (context or {}).values():
-        if isinstance(section, list):
-            for item in section:
-                if isinstance(item, dict) and item.get("ref"):
-                    refs.add(str(item["ref"]))
+        for item in section if isinstance(section, list) else [section]:
+            if isinstance(item, dict) and item.get("ref"):
+                refs.add(str(item["ref"]))
     return refs
 
 
@@ -2860,7 +3059,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
-             v2: dict | None = None, _e1: bool | str = False, items: bool = False) -> dict:
+             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
     `v2` (Wave 1 A-04; the router passes it ONLY when UCT_AGENT_PLANNER=v2 and the turn streams): the planner v2
     arguments {wait_step, turn_token[, resume, resume_result]} — the turn is served by turn_v2.run_turn_v2, the
@@ -3026,6 +3225,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     kn_ref = next((str(r.get("ref")) for r in ((context or {}).get("playbook") or [])
                    if isinstance(r, dict) and str(r.get("ref") or "") in valid_refs), None) if kn_caps else None
     repaired = bool(repair_in)               # a repair request (or one already made here) is never repaired again
+    repair_from: set[str] = set()            # plan repair: the faulted first plan's op targets (clamp_repair)
     if repair_in:
         usage["repaired"] = "browser"
     for round_ in range(MAX_RESEARCH_CALLS + 1):
@@ -3133,6 +3333,28 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     # checked exactly like a first answer (sanitize, the browser's planner, policy, approval)
                     repaired = True
                     usage["repaired"] = "server"
+                    messages = messages + extra
+                    continue
+        if (not nl1 and round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn
+                and not usage.get("hidden_phrase") and plan_repair_enabled() and isinstance(env, dict)
+                and not false_capability_claim(env, cap_names, unselected_ids)):
+            # PLAN REPAIR (default path, flag on): ONE round for a plan UCT itself would reject, in the closed fault set
+            # (plan_faults). Shared with every other repair (`repaired`), inside the request's call ceiling and the turn cap;
+            # nothing has run yet (this is the first model reply). Whatever comes back is checked exactly like a first answer.
+            causes, problems = plan_faults(env, caps, valid_refs, bounded_ref_targets(ref_targets, valid_refs))
+            if causes:
+                usage["plan_fault"] = causes
+                extra = [{"role": "assistant", "content": text},
+                         {"role": "user", "content": _block("validation_error", {"errors": problems})}]
+                if meter is not None and meter.calls_left() < 1:
+                    usage["repair_skipped"] = "no_call"
+                elif not _affords_next(meter, call_kw, extra):
+                    usage["repair_skipped"] = "turn_cap"
+                else:
+                    repaired = True
+                    usage["repaired"] = "server"
+                    usage["repair_cause"] = causes
+                    repair_from = {str(o.get("target") or "") for o in env.get("ops") or [] if isinstance(o, dict)}
                     messages = messages + extra
                     continue
         if kn_on and not asks_groups and not usage.get("hidden_phrase") and isinstance(env, dict):
@@ -3289,6 +3511,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             envelope = enforce_approval(finish(sanitize_envelope(env, valid_refs, cap_names, unselected_ids,
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
+            envelope = clamp_repair(envelope, usage, repair_from)
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
             usage["latency_ms"] = int((time.monotonic() - started) * 1000)
@@ -3318,6 +3541,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              claim_repaired=bool(usage.get("false_claim")),
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
+        envelope = clamp_repair(envelope, usage, repair_from)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
         usage["latency_ms"] = int((time.monotonic() - started) * 1000)

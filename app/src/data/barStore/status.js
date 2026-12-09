@@ -65,6 +65,7 @@ export function deriveStatus(s, ctx = {}) {
     session: ctx.session === 'eth' ? 'extended' : 'rth',
     verifiedThrough: s.verifiedThrough,
     serverStatus: s.tailStatus,
+    verifiedAt: s.verifiedAt,   // (2026-12-09) the after-close lag guard (marketSession TAIL_LAG_WINDOW_MS)
     pending: true,
   })
   const settled = c === CURRENTNESS.CURRENT || c === CURRENTNESS.NO_EXPECTATION
@@ -101,7 +102,9 @@ export const TRANSITIONS = Object.freeze({
   context: Object.freeze(['provisional', 'current', 'updating', 'unavailable', 'empty']),
   current: Object.freeze(['context', 'updating', 'unavailable', 'empty']),
   updating: Object.freeze(['context', 'current', 'unavailable', 'empty']),
-  unavailable: Object.freeze(['context', 'current', 'updating', 'empty']),
+  // (2026-12-06) `provisional`: a no-data state the build's proof claimed ahead of the server (reducer applyAbsent, never
+  // `restSeen`) is left by a LOCAL copy's rows too; a server-held `unavailable` still never returns to local-only
+  unavailable: Object.freeze(['provisional', 'context', 'current', 'updating', 'empty']),
 })
 
 export function isLegalTransition(from, to) {

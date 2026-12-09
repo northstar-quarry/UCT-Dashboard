@@ -217,7 +217,9 @@ def list_trader_summaries(
                 wins / (wins + losses) * 100 if wins + losses > 0 else None
             )
 
-            # Profit factor on pnl_percent (scale-independent). Null denom
+            # Profit factor on pnl_percent (scale-independent), deliberately: no dollar amount is
+            # shared. It is NOT the Journal's profit factor (net dollars, journal_two.measures), so the
+            # page labels it "Profit factor (%)" (one-definition worklist item 11). Null denom
             # with wins > 0 → infinity; null wins → 0.
             win_sum = float(r["win_sum"] or 0)
             loss_sum = float(r["loss_sum"] or 0)

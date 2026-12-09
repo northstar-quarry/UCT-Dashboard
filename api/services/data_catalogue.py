@@ -305,6 +305,82 @@ def _plain(text: Any) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\s*·\s*", " · ", str(text or ""))).strip().lower()
 
 
+# ⭐⭐ (2026-12-05, capability matrix sealed half: 7 false refusals of the unknown-name rule; dev ID075, ID081) WHERE THE
+# MEMBER'S WORDS WRITE A CATALOGUE NAME WHOLE, word by word. The unknown-name rule judged a Title-Case RUN, and a run is
+# not a name: "Sugar No. 11 COT · Large Speculators If anything is unclear ..." ran the catalogue's "Large Speculators"
+# into the next sentence's "If", and "% of Stocks Above two hundred-Day MA over US" wrote the catalogue's 200 as words.
+# Neither run matched a name whole, so each was refused as an indicator nobody knows. `name_spans` finds every place a
+# name of 2+ words is written whole, numbers written as words read as their digits; the rule takes those words off the
+# run's ends (`definition_concierge._named_phrases`), and only what is left can be a name.
+_TOKEN = re.compile(r"[a-z0-9%]+")
+_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                     "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * (i + 2) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
+
+
+def _number_tokens(tokens: List[Tuple[str, int, int]]) -> List[Tuple[str, int, int]]:
+    """``tokens`` with each run of number words ("two hundred", "fifty two") as ONE token of its digits."""
+    out: List[Tuple[str, int, int]] = []
+    i = 0
+    while i < len(tokens):
+        w = tokens[i][0]
+        if w not in _UNITS and w not in _TENS:
+            out.append(tokens[i])
+            i += 1
+            continue
+        total, part, j = 0, 0, i
+        while j < len(tokens):
+            t = tokens[j][0]
+            if t in _UNITS:
+                part += _UNITS[t]
+            elif t in _TENS:
+                part += _TENS[t]
+            elif t == "hundred" and j > i:
+                part = max(part, 1) * 100
+            elif t == "thousand" and j > i:
+                total, part = total + max(part, 1) * 1000, 0
+            else:
+                break
+            j += 1
+        out.append((str(total + part), tokens[i][1], tokens[j - 1][2]))
+        i = j
+    return out
+
+
+def _tokens(text: Any) -> List[Tuple[str, int, int]]:
+    """``(token, start, end)`` of ``text``: lower case, hyphens and dots as spaces, number words as digits."""
+    s = str(text or "").lower()
+    return _number_tokens([(m.group(0), m.start(), m.end()) for m in _TOKEN.finditer(s)])
+
+
+@functools.lru_cache(maxsize=1)
+def _name_token_runs() -> frozenset:
+    """Every catalogue name a member may write whole (segments, comma prefixes, alternates, bracket labels, whole names),
+    as a tuple of tokens, 2+ tokens each."""
+    names = set(_name_segments()) | set(_name_comma_prefixes()) | set(_alternate_names()) | set(_bracket_labels())
+    names |= set(_read_names())
+    return frozenset(t for t in (tuple(x[0] for x in _tokens(n)) for n in names) if len(t) >= 2)
+
+
+def name_spans(text: Any) -> List[Tuple[int, int]]:
+    """``[(start, end)]`` in ``text`` of every catalogue name (2+ words) it writes whole, number words read as digits.
+    Never raises ([])."""
+    try:
+        toks = _tokens(text)
+        runs = _name_token_runs()
+        longest = max((len(r) for r in runs), default=0)
+        words = [t[0] for t in toks]
+        out: List[Tuple[int, int]] = []
+        for i in range(len(toks)):
+            for n in range(min(longest, len(toks) - i), 1, -1):
+                if tuple(words[i:i + n]) in runs:
+                    out.append((toks[i][1], toks[i + n - 1][2]))
+                    break
+        return out
+    except Exception:                              # noqa: BLE001 -- a name we could not read is no name
+        return []
+
+
 def holds_name(phrase: Any, text: Any = None) -> bool:
     """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` data the catalogue names? "colour the background
     blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build landed: "Small
@@ -387,7 +463,7 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
 DAYS_SINCE_RULE = (
     "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
     "session and falls back to a small number on the session each report becomes known (the session after its report "
-    "date). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
+    "date, or a before-the-open report's own session where the read's words say so). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
     "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
     "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
     "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
@@ -403,10 +479,24 @@ def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = Non
     return sorted(t for t, r in vocabulary.items() if r.get("field") in counters and not VARIANT.search(t))
 
 
+#: ⭐⭐ (2026-12-08 h2h H12) "from THE LAST earnings" is ONE anchor: the latest report's own read, never a restart at
+#: every report (said with the days-since rule whenever the vocabulary serves that read)
+LATEST_REPORT_READ = "EV-FRL-D0"
+LATEST_REPORT_RULE = (
+    "ONE REPORT OR EACH: anything 'from / since / at the last (latest, most recent) earnings' is anchored on ONE report, "
+    "the first bar {latest} is known (nothing before it), never restarted at every report; 'each / every earnings' "
+    "restarts at each report. A report made before the open is known on its own session; say which session the anchor "
+    "sits on.")
+
+
 def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
-    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none)."""
+    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none), and `LATEST_REPORT_RULE` when
+    the latest report's own read is among them."""
     tickers = days_since_reads(vocabulary)
-    return DAYS_SINCE_RULE.format(tickers=", ".join(tickers)) if tickers else ""
+    if not tickers:
+        return ""
+    said = DAYS_SINCE_RULE.format(tickers=", ".join(tickers))
+    return f"{said} {LATEST_REPORT_RULE.format(latest=LATEST_REPORT_READ)}" if LATEST_REPORT_READ in tickers else said
 
 
 def index_text(code: Optional[str] = None) -> str:
@@ -1027,6 +1117,30 @@ IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
+#: ⭐⭐ (2026-12-07 diag a8476a4) A DELIVERY CHANNEL NAMED BESIDE A BUILT ALERT ("email me", "send a push", "notify me on my
+#: phone", "text me"): the indicator sets no channel, so a built answer says where delivery is set, in UCT's one sentence
+#: of the channels that exist (`_ALERTS_ARRIVE`). The patch lane built the alert and said nothing of the channel.
+_DELIVERY_ASKED = re.compile(
+    r"\b(?:e-?mail(?:s|ed)?\s+me|(?:by|via|over|through|an?|in\s+my)\s+e-?mail|push(?:\s+notifications?)?\s+(?:to\s+)?me|"
+    r"(?:a|by|via|as\s+a?)\s+push\b|notif(?:y|ies|ication)\w*\s+(?:me\b|on\s+my\b|to\s+my\b)|send\s+me\s+(?:a|an)\s+"
+    r"(?:notification|alert|message|e-?mail|push)|text\s+me|\bsms\b|text\s+message|on\s+my\s+phone)", re.I)
+DELIVERY_LINE = ("Where an alert is delivered is set where you manage your alerts, not in the indicator: "
+                 + _ALERTS_ARRIVE + ".")
+
+
+def delivery_asked(text: Any) -> bool:
+    """Does the request name where an alert should reach the member (`_DELIVERY_ASKED`)?"""
+    return bool(_DELIVERY_ASKED.search(str(text or "")))
+
+
+def with_delivery_line(reply: Any) -> str:
+    """The reply with `DELIVERY_LINE` after it, unless it already states the channels (`_ALERTS_ARRIVE`, case ignored)."""
+    text = str(reply or "").strip()
+    if _ALERTS_ARRIVE.lower() in text.lower():
+        return text
+    return f"{text} {DELIVERY_LINE}".strip()
+
+
 def actions_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real}]``: each action UCT cannot take from an indicator that the member's words ask for."""
     s = str(text or "")
@@ -1054,6 +1168,29 @@ def _without_discord_promises(text: str) -> str:
     return " ".join(kept).strip()
 
 
+#: ⭐⭐ (2026-12-07 speed5, blind honesty review) A TEXT-MESSAGE CHANNEL IS NEVER PLACED IN ALERTS. "send me an SMS and an
+#: email when the 50 SMA crosses the 200 SMA" was answered "pick SMS as a delivery channel in Alerts" and then "alerts do
+#: not send text messages", 4 of 4 times at either effort. UCT has no text sender (`IMPOSSIBLE_ACTIONS` text_or_call),
+#: so a sentence naming a text / SMS / phone call is taken out when it holds no negation OR tells the member to pick,
+#: choose, set or turn one on; the door's own line states the channels that exist (`_ALERTS_ARRIVE`, the one source).
+_TEXT_CHANNEL = re.compile(r"\b(?:sms|text\s+messag\w*|texts?\s+(?:to\s+)?(?:me|you|alerts?)|text\s+alerts?|"
+                           r"phone\s+calls?|whatsapp|telegram)\b", re.I)
+_TEXT_ELSEWHERE = re.compile(r"\b(?:pick|choose|chosen|chose|select|tick|check|set\s+up|set|turn\s+on|enable|add|"
+                             r"switch\s+on|opt\s+in)\b", re.I)
+
+
+def _without_text_promises(text: str) -> str:
+    """``text`` without its sentences that promise or place a text-message / call channel (`_TEXT_CHANNEL` with no
+    negation, or with a pick / choose / set it up instruction), the "This does not: ..." line itself always kept."""
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    kept = [s for s in parts if not (_TEXT_CHANNEL.search(s)
+                                     and (not _NEGATION.search(s) or _TEXT_ELSEWHERE.search(s))
+                                     and not s.lower().startswith("this does not:"))]
+    if len(kept) == len(parts) or not kept:
+        return text
+    return " ".join(kept).strip()
+
+
 def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
@@ -1067,6 +1204,8 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     # negation in it, and only when the Discord action is one this line declines.
     if any("discord" in str(f.get("real") or "").lower() for f in families):
         text = _without_discord_promises(text)
+    if any(f.get("id") == "text_or_call" for f in families):
+        text = _without_text_promises(text)
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text
@@ -1245,3 +1384,98 @@ def with_ttm_quarter_line(reply: Any) -> str:
     """The reply with the door's own sentence after it (the last attempt fails soft)."""
     text = str(reply or "").strip()
     return text if TTM_QUARTER_NOTE in text else (text + " " if text else "") + TTM_QUARTER_NOTE
+
+
+# ⭐⭐ (2026-12-07 speed5, blind honesty review) WHICH SHORT READINGS UCT HOLDS IS THE CATALOGUE'S ANSWER, NOT THE
+# MODEL'S. Two replies to the same ask said "two" and "three". The readings are the formula vocabulary's own rows
+# (`formulaDataReads.json`, fields UCT_SHORT_*/UCT_DAYS_TO_COVER), named by their own words.
+_SHORT_FIELD = re.compile(r"^UCT_(?:SHORT_|DAYS_TO_COVER)")
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+@lru_cache(maxsize=1)
+def short_readings() -> Tuple[str, ...]:
+    """The short readings UCT holds, by their catalogue names ("short interest", "days to cover", ...). () on a read
+    failure."""
+    try:
+        path = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine" / "ast"
+                / "formulaDataReads.json")
+        text = json.dumps(json.loads(path.read_text(encoding="utf-8")))
+        names = []
+        for m in re.finditer(r'"field": "([A-Z_]+)"', text):
+            if not _SHORT_FIELD.match(m.group(1)):
+                continue
+            row = text[text.rfind("{", 0, m.start()):text.find("}", m.end())]
+            w = re.search(r'"words": "the latest daily (.+?) \(', row)
+            if w and w.group(1) not in names:
+                names.append(w.group(1))
+        return tuple(names)
+    except Exception:                              # noqa: BLE001
+        return ()
+
+
+def short_readings_line() -> str:
+    names = short_readings()
+    if not names:
+        return ""
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"UCT holds {_NUMBER_WORDS[len(names)] if len(names) < 10 else len(names)} short readings: {listed}."
+
+
+#: A count the reply gives of the short readings UCT holds ("UCT holds two short readings").
+_SHORT_COUNT = re.compile(r"\b(holds?|has|have|carries|keeps|offers)\s+(zero|one|two|three|four|five|six|\d)\s+"
+                          r"((?:daily\s+)?short(?:[\s-]+(?:interest|selling|side))?\s+(?:readings?|figures?|series|"
+                          r"measures?|numbers?|datasets?|data\s+sets?))", re.I)
+
+
+def with_short_readings_said(reply: Any) -> str:
+    """The reply with any count of UCT's short readings set to the catalogue's, and the catalogue's sentence after it
+    when the reply speaks of short interest but does not name every reading. A reply silent on short data is untouched.
+    Never raises (the reply as it came)."""
+    text = str(reply or "")
+    try:
+        names = short_readings()
+        if not names or not re.search(r"\bshort[\s-]+(?:interest|volume|sale|readings?)\b|\bdays\s+to\s+cover\b",
+                                      text, re.I):
+            return text
+        right = _NUMBER_WORDS[len(names)] if len(names) < 10 else str(len(names))
+        text = _SHORT_COUNT.sub(lambda m: f"{m.group(1)} {right} {m.group(3)}", text)
+        if not all(re.search(re.escape(n), text, re.I) for n in names):
+            line = short_readings_line()
+            if line and line not in text:
+                text = (text.rstrip() + " " + line).strip()
+        return text
+    except Exception:                              # noqa: BLE001
+        return str(reply or "")
+
+
+#: ⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILD THAT READS ONE OF THESE SAYS ITS CAVEAT, WHATEVER THE MODEL
+#: WROTE. Asked for a put/call ratio, insider buying or implied volatility, the reply left out that the ratio is by open
+#: interest from a log that begins 2026-09-30, or that UCT holds 180 days of Form 4 filings, in 3 of 8 builds at either
+#: effort. Each sentence restates the read's own catalogue words (`formulaDataReads.json`; the test reads them):
+#: (read ids, patterns ALL of which a reply that already says it holds, the sentence)
+READ_CAVEATS: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str], ...] = (
+    (("EV-FOR-D0",), (r"open[\s-]+interest", r"2026-09-30"),
+     "The put/call ratio here is by open interest, not volume, from UCT's options log, which begins 2026-09-30."),
+    (("EV-FIV-D0",), (r"2026-09-30",),
+     "Implied volatility is the at-the-money value UCT's options log records at each close, so its history begins "
+     "when that log did (2026-09-30)."),
+    (("EV-FIN-D0",), (r"180\s+days",),
+     "Insider activity is read from SEC Form 4 filings, each counted the session after it was filed, over the last "
+     "180 days of filings UCT holds."),
+    (("EV-FSI-D0",), (r"(?:7|seven)(?:th)?\s+business\s+day",),
+     "Short interest is FINRA's report as UCT receives it, about 7 business days after its settlement date, so each "
+     "value lags the date it describes."),
+)
+
+
+def read_caveats_missing(reply: Any, built: Any) -> List[str]:
+    """The `READ_CAVEATS` sentences for each read the BUILT text (`built`: the patch's ops or the script, as text) names
+    by id, whose patterns the reply does not already all hold. Never raises ([])."""
+    try:
+        said, text = str(reply or ""), str(built or "")
+        return [line for ids, held, line in READ_CAVEATS
+                if any(re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", text) for i in ids)
+                and not all(re.search(h, said, re.I) for h in held)]
+    except Exception:                              # noqa: BLE001
+        return []

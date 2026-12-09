@@ -111,7 +111,7 @@ describe('the brand logo holds its box before it loads', () => {
     const { join } = await import('node:path')
     const root = globalThis.process.cwd()
     const jsx = readFileSync(join(root, 'src/components/NavBar.jsx'), 'utf8')
-    expect(jsx).toMatch(/<img className=\{styles\.brandLogo\}[^>]*\bwidth=\{400\}[^>]*\bheight=\{400\}/)
+    expect(jsx).toMatch(/<img className=\{styles\.brandLogo\}[^>]*\bwidth=\{138\}[^>]*\bheight=\{138\}/)
     const css = readFileSync(join(root, 'src/components/NavBar.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const rule = css.match(/\.brandLogo\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(rule).toMatch(/aspect-ratio:\s*1\s*\/\s*1/)

@@ -17,6 +17,32 @@
 
 import { seriesCacheTf, logicTfOf } from '../../components/chart/barTime'
 
+/**
+ * ⭐ (2026-12-08) ONE STORE ENTRY PER SERIES, WHATEVER NAME IT WAS ASKED BY. A breadth alias (`NSAD`, `NYAD`, `$USAD`)
+ * names the same series as its canonical id (`NASDAQ:NA`). Only ChartPane used to canonicalize, so every warm and
+ * prefetch above it (typed warm, handoff, dwell warms, boot) keyed — and FETCHED — the bare alias: the 12-08 audit saw
+ * every NSAD request sent twice, the bare word going to the stock tier. The key is now canonical, so every URL built
+ * from it is too. The breadth registry (`hooks/useBreadthSymbols`) installs the mapping; this module stays
+ * dependency-light, and with nothing installed (tests, a registry not loaded yet) a symbol is its own id.
+ */
+let _ids = { canonical: (s) => s, isBreadth: () => false }
+export function installSymbolIds({ canonical, isBreadth } = {}) {
+  _ids = { canonical: typeof canonical === 'function' ? canonical : (s) => s,
+           isBreadth: typeof isBreadth === 'function' ? isBreadth : () => false }
+}
+/** The id a store entry and its requests use for `sym` (upper-case; a breadth alias → its canonical id). */
+export function canonicalSymbolId(sym) {
+  const S = String(sym ?? '').trim().toUpperCase()
+  if (!S) return S
+  let c
+  try { c = _ids.canonical(S) } catch { c = S }
+  return c ? String(c).trim().toUpperCase() : S
+}
+/** A breadth series (served by the breadth pod; never in the stock history lake). */
+export function isBreadthSymbol(sym) {
+  try { return !!_ids.isBreadth(canonicalSymbolId(sym)) } catch { return false }
+}
+
 /** Timeframes a store can hold. */
 export const TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
 export const INTRADAY_TFS = Object.freeze(['1', '5', '15', '30', '60'])
@@ -58,6 +84,9 @@ export const ACTION = Object.freeze({
   SCROLL_BACK: 'scroll-back',
   INVALIDATE: 'invalidate',
   DEVICE_KILLED: 'device-killed', // a kill seen on this page: the device copy's stamp vouches for nothing (persist)
+  // (2026-12-06) the nightly build PROVED this symbol has no intraday bars (the seed manifest's `absent` list, read by the
+  // device store): a PROVISIONAL no-data state on an empty entry, never a server answer (reducer applyAbsent; persist)
+  DEVICE_ABSENT: 'device-absent',
   // the switch painted this copy while it still lacked the closed bucket `t` (its hold ran out): UPDATING until it holds it
   // or a server answer lands (prefetch._untilClosed, review of #2721)
   AWAIT_CLOSED: 'await-closed',
@@ -162,7 +191,7 @@ const _normSession = (s) => (s === 'eth' || s === 'extended' ? 'eth' : 'rth')
  * @param {KeySpec} spec
  */
 export function keyOf({ sym, tf, session = 'rth', window = null } = {}) {
-  const S = String(sym ?? '').trim().toUpperCase()
+  const S = canonicalSymbolId(sym)
   const T = normTf(tf)
   if (!S) throw new Error('barStore.keyOf: empty symbol')
   if (!T) throw new Error(`barStore.keyOf: unknown tf ${tf}`)

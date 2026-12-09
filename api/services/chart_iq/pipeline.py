@@ -161,11 +161,62 @@ def analyze_v5(ticker, asof=None, opts=None):
         return {"error": "%s: %s" % (ticker, type(e).__name__)}
 
 
+V5_BEAR = ("Wedge drop", "Exhaustion extension", "Downtrend (no long)")
+CYCLE_LEGS = 6          # the latest legs of the cycle; older history is noise on the chart
+
+
+def _v5_cycle(read, first_day):
+    """The cycle of price action on the chart (2026-12-05: v5 named the current state in text only). Each state change in the
+    window becomes a marker in the v4 shape the overlay already draws: a bear stage above the bar, a bull stage below it."""
+    out = []
+    for e in (read.get("cycle") or {}).get("events") or []:
+        if e["d"] < first_day or (out and out[-1]["stage"] == e["state"]):      # a repeat of the same state is not a new leg
+            continue
+        out.append({"d": e["d"], "stage": e["state"], "why": e.get("why", ""), "shown": True, "bear": e["state"] in V5_BEAR})
+    return out[-CYCLE_LEGS:]
+
+
+def _v5_watches(read):
+    """What would make this a trade from here, as trigger / stop lines (v4 shape). The pivot is left out: the base draws it."""
+    return [{"kind": w["kind"], "trigger": round(w["price"], 2), "stop": round(w["stop"], 2) if w.get("stop") else None}
+            for w in read.get("watch") or [] if w.get("price") and w["kind"] != "pivot"]      # the base already draws its pivot
+
+
 def _daily(ticker, asof, n=520):
     rows = _db.bars().execute(
         "SELECT ts,o,h,l,c,v FROM (SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf='D' AND ts<=? ORDER BY ts DESC LIMIT ?) ORDER BY ts",
         (ticker, int(asof.replace("-", "")), n)).fetchall()
     return [{"t": _ymd(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5] or 0} for r in rows if r[1] and r[4]]
+
+
+def sanitized(ticker, bars):
+    """r15 H1: the served-bars normalisation (api/services/bars_sanitize.sanitize_daily_bars: the corrections ledger, the
+    recycled-ticker cutoff, the missing-split heal, the lone-wick clamp, the no-trade filler drop) over the engine's raw
+    SQL read, which skipped it. Cache-only and never raising by its own contract; guarded here too, so a missing module
+    (the lab's engine copy carries only api/services/chart_iq) or any failure leaves the raw read. What it cannot fix
+    the engine's own guard (v6/common.data_break) reports. Returns bars in the engine's shape ({t, o, h, l, c, v})."""
+    if not bars:
+        return bars
+    try:
+        import importlib
+        BS = importlib.import_module("api.services.bars_sanitize")
+    except Exception:  # noqa: BLE001  not installed here: the raw read stands
+        return bars
+    try:
+        out = BS.sanitize_daily_bars(ticker, [dict(b) for b in bars], "D")
+    except Exception:  # noqa: BLE001  never blank a chart
+        logger.exception("chart_iq v6 sanitize failed for %s", ticker)
+        return bars
+    if not isinstance(out, list) or not out:
+        return bars
+    clean = []
+    for b in out:
+        try:
+            clean.append({"t": str(b["t"])[:10], "o": float(b["o"]), "h": float(b["h"]), "l": float(b["l"]),
+                          "c": float(b["c"]), "v": float(b.get("v") or 0)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return clean or bars
 
 
 def _analyze_v5(ticker, asof, opts):
@@ -188,5 +239,207 @@ def _analyze_v5(ticker, asof, opts):
     w = bars[-WINDOW:]
     return {"ticker": ticker, "asof": last, "requested": asof, "window": [w[0]["t"], last], "bars": bars,
             "clean": r["clean"], "card": r["card"], "thesis": r["thesis"], "read": r["read"], "context": "", "rs": [],
-            "candles": [], "cycle": [], "buydays": [], "gaps": [], "watches": [], "market": "", "raw": [],
-            "timing": {}, "engine": "v5", "version": r["version"], "built_s": round(time.time() - t0, 2)}
+            "candles": [], "cycle": _v5_cycle(r["read"], w[0]["t"]), "buydays": [], "gaps": [], "watches": _v5_watches(r["read"]),
+            "market": "", "raw": [], "timing": {}, "engine": "v5", "version": r["version"], "built_s": round(time.time() - t0, 2)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# v6 (api/services/chart_iq/v6): the rebuild, the DEFAULT engine for everyone (BUILD-PLAN 1.2). Six areas through one composer,
+# one JSON contract (v6/contract.py). Same point-in-time read as v5 (the last 520 daily bars up to the day); no 120-bar floor:
+# under 30 bars the payload is valid and empty with a notice. Never raises.
+
+def analyze_v6(ticker, asof=None, opts=None):
+    try:
+        return _analyze_v6(ticker.upper().strip(), asof, opts)
+    except Exception as e:  # noqa: BLE001  one chart never takes the caller down
+        logger.exception("chart_iq v6 analyze failed for %s %s", ticker, asof)
+        return {"error": "%s: %s" % (ticker, type(e).__name__)}
+
+
+def _analyze_v6(ticker, asof, opts):
+    from .v6 import compose as V6
+    latest = asof is None
+    asof = asof or latest_day()
+    if not asof:
+        return {"error": "no daily bars available"}
+    bars = sanitized(ticker, _daily(ticker, asof, V6.C.N_BARS))
+    if not bars:
+        return {"error": "%s: no daily bars as of %s" % (ticker, asof)}
+    last = bars[-1]["t"]
+    if latest and _days(last, asof) > STALE_LATEST_DAYS:
+        return {"error": "%s: no daily bars since %s" % (ticker, last)}
+    # The payload is the contract's whole (v6/contract.py): `bars` stays the full read, because marks anchored before the
+    # visible window (an S/R level's first test, a trendline's origin) are sessions of THESE bars and validate against them.
+    opts = dict(opts or {})
+    cal = None
+    if "earnings" not in opts:
+        cal = earnings_calendar(ticker, last)
+        if cal["past"]:
+            opts["earnings"] = cal["past"]
+    # r19 B1: the held RS reads the engine quotes (breakout day's RS new high, the trend template's RS 70+): the ONE RS
+    # line (relative_strength.compute_phase1_columns over SPY's bars from the same bars.db) and the nightly rating
+    # r19 B2: SPY's bars come from a short per-session cache (every chart of a session reads the same SPY), the RS
+    # columns are computed ONCE here and handed to the context strip, and SPY's closes reach the engine as the market
+    # (pattern.bear_bars: a 15%+ market drop restarts the base count)
+    spy = None
+    rs_cols = None
+    if opts.get("context", True):
+        try:
+            spy = _spy_daily(last, V6.C.N_BARS) if ticker != "SPY" else bars
+            from .v6 import context as CX
+            rs_cols = CX.rs_columns(bars, spy_bars=spy) if ticker != "SPY" else None
+        except Exception:  # noqa: BLE001  a missing benchmark leaves the RS facts unsaid
+            logger.exception("chart_iq v6 rs columns failed for %s %s", ticker, last)
+        if rs_cols is not None and "rs" not in opts:
+            opts["rs"] = {"nh": [b["t"] for b, x in zip(bars, rs_cols["rsNH"]) if x == 1.0]}
+        if spy and "market" not in opts:
+            opts["market"] = {"closes": {b["t"]: b["c"] for b in spy if b.get("c")}}
+        if "rs_rating" not in opts:
+            from .v6 import context as CX
+            opts["rs_rating"] = CX.read_rs_rating(ticker, last)
+    out = V6.analyze(ticker, asof=asof, bars=bars, opts=opts)
+    if isinstance(out, dict) and "error" not in out and opts.get("context", True):
+        try:
+            ctx = _v6_context(ticker, last, latest, bars, cal, spy=spy if ticker != "SPY" else None,
+                              rs_rating=opts.get("rs_rating"), rs_cols=rs_cols)
+        except Exception:  # noqa: BLE001  the strip is an extra: a failure leaves the read whole
+            logger.exception("chart_iq v6 context failed for %s %s", ticker, last)
+            ctx = None
+        if ctx:
+            out["context"] = ctx
+    return out
+
+
+_SPY_CACHE: dict = {}            # (last session, n) -> (monotonic time, bars); r19 B2
+_SPY_TTL_S = 300.0
+
+
+def _spy_daily(last, n):
+    """SPY's daily bars up to `last`: one read per session per 5 minutes, not one per chart (the B1 profile: a full
+    1260-bar SPY read on every request). The intraday bar can move, so the cache is short; callers never mutate it."""
+    import time as _t
+    key = (last, n)
+    hit = _SPY_CACHE.get(key)
+    now = _t.monotonic()
+    if hit and now - hit[0] < _SPY_TTL_S:
+        return hit[1]
+    bars = _daily("SPY", last, n)
+    if len(_SPY_CACHE) > 8:
+        _SPY_CACHE.clear()
+    _SPY_CACHE[key] = (now, bars)
+    return bars
+
+
+def _v6_context(ticker, last, latest, bars, cal, spy=None, rs_rating=None, rs_cols=None):
+    """The context strip (v6/context.py) from HELD reads only: the bars already read, the RS line columns (one RS
+    authority: relative_strength), the nightly RS rating table, GRPS's held group rank (latest session only) and the
+    earnings calendar."""
+    from .v6 import context as CX
+    if cal is None:
+        cal = earnings_calendar(ticker, last)
+    if spy is None and ticker != "SPY":
+        spy = _daily("SPY", last, 300)
+    return CX.build(bars, ticker, last, spy_bars=spy, rs_cols=rs_cols,
+                    rs_rating=rs_rating if rs_rating is not None else CX.read_rs_rating(ticker, last),
+                    group=CX.read_group(ticker, last, latest), earnings_next=cal.get("next"))
+
+
+def _earnings_path():
+    import os
+    return os.environ.get("CHART_IQ_EARNINGS_DB") or os.path.join(os.environ.get("DATA_DIR", "/data"), "calendar_dates.db")
+
+
+def _earnings_history_path():
+    """The screener's SEC report-date table (api/services/screener/earnings_history.py, `reports(ticker, report_date,
+    session)`, every Item 2.02 8-K since 2001). CHART_IQ_EARNINGS_HISTORY_DB overrides; else that module's own path."""
+    import os
+    p = os.environ.get("CHART_IQ_EARNINGS_HISTORY_DB")
+    if p:
+        return p
+    try:
+        from api.services.screener import earnings_history as EH
+        return EH.db_path()
+    except Exception:  # noqa: BLE001
+        return os.path.join(os.environ.get("DATA_DIR", "/data"), "earnings_history.db")
+
+
+def _ro(path):
+    import sqlite3
+    return sqlite3.connect("file:%s?mode=ro" % path.replace("\\", "/"), uri=True, timeout=2)
+
+
+def _history_reports(ticker):
+    """[(YYYY-MM-DD, 'bmo'|'amc'|None)] from the SEC report-date table, every year it holds. [] when it is absent."""
+    import os
+    p = _earnings_history_path()
+    if not p or not os.path.exists(p):
+        return []
+    names = [ticker]
+    for alt in (ticker.replace("-", "."), ticker.replace(".", "-")):
+        if alt not in names:
+            names.append(alt)
+    try:
+        con = _ro(p)
+        try:
+            rows = con.execute("SELECT report_date, session FROM reports WHERE ticker IN (%s) ORDER BY report_date"
+                               % ",".join("?" * len(names)), names).fetchall()
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001  a missing table never takes the chart down
+        return []
+    out = []
+    for d, sess in rows:
+        if isinstance(d, str) and len(d) >= 10:
+            out.append((d[:10], sess if sess in ("bmo", "amc") else None))
+    return out
+
+
+def _calendar_reports(ticker):
+    """[(YYYY-MM-DD, None)] from the platform's earnings calendar (calendar_date_history: the latest `report_date`, which
+    may be ahead, and the `prev_date` it replaced). [] when absent."""
+    import os
+    p = _earnings_path()
+    if not os.path.exists(p):
+        return []
+    try:
+        con = _ro(p)
+        try:
+            row = con.execute("SELECT report_date, prev_date FROM calendar_date_history WHERE sym = ?",
+                              (ticker,)).fetchone()
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001
+        return []
+    return [(d[:10], None) for d in row or () if isinstance(d, str) and len(d) >= 10]
+
+
+def earnings_calendar(ticker, asof):
+    """Confirmed report dates for one ticker around `asof`: {"past": [...], "next": {...} | None}.
+
+    past  every confirmed report ON or before `asof`, all years held, as {"date", "timing"?} dicts (timing bmo / amc
+          when the SEC filing time says so): the SEC Item 2.02 table (earnings_history.db, five years and more) joined
+          with the platform calendar (calendar_date_history). This is what the gap and pattern areas read
+          (ctx.opts["earnings"]): PEG / ER Gapper are printed only on these sessions; outside their span the areas
+          infer and say so. Point in time: nothing after `asof` is in it.
+    next  the first report after `asof` (or on it, unless it was before the open and so already traded): the ER clock
+          of the context strip. Never fed to the gap area.
+    Fail-soft: empty when neither file is there."""
+    by_day = {}
+    for d, timing in _history_reports(ticker) + _calendar_reports(ticker):
+        if d not in by_day or (timing and not by_day[d]):
+            by_day[d] = timing
+    past, nxt = [], None
+    for d in sorted(by_day):
+        timing = by_day[d]
+        row = {"date": d, "timing": timing} if timing else {"date": d}
+        if d <= asof:
+            past.append(row)
+        if nxt is None and (d > asof or (d == asof and timing != "bmo")):
+            nxt = row
+    return {"past": past, "next": nxt}
+
+
+def earnings_dates(ticker, asof):
+    """The confirmed report dates on or before `asof`, all years held (earnings_calendar's "past"): what the v6 gap and
+    pattern areas print PEG / ER Gapper on. Kept as its own name for its callers."""
+    return earnings_calendar(ticker, asof)["past"]

@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 the cookbook's JS snippets are value-checked in the script lane (cookbookJs.values.test.js).",
+  "mutants": [
+    {
+      "id": "CJ-1",
+      "mutant": "a gap up counts a touch of the prior high",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "bar.low > ph",
+      "to": "bar.low >= ph",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "gap_detection"
+    },
+    {
+      "id": "CJ-2",
+      "mutant": "the opening range never resets",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "s.hi = null; s.lo = null",
+      "to": "s.hi = s.hi; s.lo = s.lo",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "session_range"
+    },
+    {
+      "id": "CJ-3",
+      "mutant": "the long stop adds the ATR",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "hh - bar.input.multiplier * a",
+      "to": "hh + bar.input.multiplier * a",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "atr_bands_stops"
+    },
+    {
+      "id": "CJ-4",
+      "mutant": "regular divergence reads the oscillator the wrong way",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "p < s.pl && o > s.ol",
+      "to": "p < s.pl && o < s.ol",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "divergence"
+    },
+    {
+      "id": "CJ-5",
+      "mutant": "a confirmed cross accepts a bar already above",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "d1 <= 0",
+      "to": "d1 < 1e9",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "cross_confirmed"
+    },
+    {
+      "id": "CJ-6",
+      "mutant": "the event list is never trimmed",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "if (s.ev.length > bar.input.count) s.ev.shift()",
+      "to": "if (false) s.ev.shift()",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "last_n_events"
+    },
+    {
+      "id": "CJ-7",
+      "mutant": "the machine never times out",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "s.since > bar.input.timeout",
+      "to": "s.since > 1e9",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "state_machine"
+    },
+    {
+      "id": "CJ-8",
+      "mutant": "the point of control is the bin's floor",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "(bins.indexOf(Math.max(...bins)) + 0.5)",
+      "to": "(bins.indexOf(Math.max(...bins)) + 0)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "volume_profile_slice"
+    },
+    {
+      "id": "CJ-9",
+      "mutant": "CONTROL: the every-block rail is gone and a block loses its harness",
+      "file": "app/src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "from": "  gap_detection: {\n    returns:",
+      "to": "  gap_detection_gone: {\n    returns:",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "every block in the cookbook has a harness"
+    }
+  ]
+}

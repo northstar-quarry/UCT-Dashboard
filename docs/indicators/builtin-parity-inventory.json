@@ -1,0 +1,695 @@
+{
+ "_": "TradingView built-ins (docs/pine/census-full/population.json, population=builtin) against UCT's named catalogue (api/data/named_indicators.json), native built-ins (builtInNames.json), recipes and the cookbook, 2026-12-07. formula-gap: expressible today, defaults from TradingView's public documentation, NOT yet value-checked (capture needed before an entry is added). tests/test_builtin_parity_inventory.py keeps every census slug classified. A `covered` built-in with `recipe` resolves to that assistant recipe's asks (assistantRecipes/index.json); `capture: needed` on one marks it reference-checked, capture pending.",
+ "version": 1,
+ "builtins": [
+  {
+   "slug": "24-hour-volume",
+   "status": "needs-data",
+   "why": "crypto 24h volume"
+  },
+  {
+   "slug": "accumulationdistribution",
+   "status": "covered"
+  },
+  {
+   "slug": "advance-decline-line",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "advance-decline-ratio",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "advance-decline-ratio-bars",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "arnaud-legoux-moving-average",
+   "status": "formula-gap",
+   "defaults": "ALMA 9, offset 0.85, sigma 6, close; overlay",
+   "formula": "alma(close, 9, 0.85, 6)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `alma()`, which the assistant already builds; the capture should grade that function"
+  },
+  {
+   "slug": "aroon",
+   "status": "covered"
+  },
+  {
+   "slug": "aroon-oscillator",
+   "status": "covered",
+   "as": "aroon oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "auto-fib-extension",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "auto-fib-retracement",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "auto-pitchfork",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "average-daily-range",
+   "status": "covered",
+   "as": "ADR %"
+  },
+  {
+   "slug": "average-directional-index",
+   "status": "covered"
+  },
+  {
+   "slug": "average-true-range",
+   "status": "covered"
+  },
+  {
+   "slug": "awesome-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "balance-of-power",
+   "status": "covered"
+  },
+  {
+   "slug": "bar-updown-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "bbtrend",
+   "status": "covered",
+   "as": "BBTrend",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "bollinger-bands",
+   "status": "covered"
+  },
+  {
+   "slug": "bollinger-bands-b",
+   "status": "covered",
+   "as": "Bollinger %B"
+  },
+  {
+   "slug": "bollinger-bands-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "bollinger-bands-strategy-directed",
+   "status": "strategy"
+  },
+  {
+   "slug": "bollinger-bandwidth",
+   "status": "covered"
+  },
+  {
+   "slug": "bollinger-bars",
+   "status": "covered",
+   "recipe": "bollinger-bars",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+  },
+  {
+   "slug": "bull-bear-power",
+   "status": "covered"
+  },
+  {
+   "slug": "chaikin-money-flow",
+   "status": "covered"
+  },
+  {
+   "slug": "chaikin-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "chande-kroll-stop",
+   "status": "covered"
+  },
+  {
+   "slug": "chande-momentum-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "chandelier-exit",
+   "status": "covered"
+  },
+  {
+   "slug": "channel-breakout-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "chop-zone",
+   "status": "covered",
+   "recipe": "chop-zone",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+  },
+  {
+   "slug": "choppiness-index",
+   "status": "covered"
+  },
+  {
+   "slug": "commodity-channel-index",
+   "status": "covered"
+  },
+  {
+   "slug": "connors-rsi",
+   "status": "covered"
+  },
+  {
+   "slug": "consecutive-updown-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "coppock-curve",
+   "status": "covered"
+  },
+  {
+   "slug": "correlation-coefficient",
+   "status": "formula-gap",
+   "defaults": "symbol GOOG, close, length 20; pane",
+   "formula": "correlation(close, sym(\"GOOG\", close), 20)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: its default reads a second symbol (GOOG); the named library's value rail runs on one symbol's bars"
+  },
+  {
+   "slug": "cumulative-volume-delta",
+   "status": "needs-data",
+   "why": "intrabar volume"
+  },
+  {
+   "slug": "cumulative-volume-index",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "detrended-price-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "directional-movement-index",
+   "status": "covered"
+  },
+  {
+   "slug": "donchian-channels",
+   "status": "covered"
+  },
+  {
+   "slug": "double-exponential-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "ease-of-movement",
+   "status": "covered"
+  },
+  {
+   "slug": "elder039s-force-index",
+   "status": "covered"
+  },
+  {
+   "slug": "envelope",
+   "status": "covered"
+  },
+  {
+   "slug": "exponential-moving-average",
+   "status": "covered",
+   "as": "Moving Average"
+  },
+  {
+   "slug": "fisher-transform",
+   "status": "covered"
+  },
+  {
+   "slug": "gaps",
+   "status": "covered",
+   "recipe": "gap-zones",
+   "as": "gaps",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
+  },
+  {
+   "slug": "greedy-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "historical-volatility",
+   "status": "covered"
+  },
+  {
+   "slug": "hull-moving-average",
+   "status": "formula-gap",
+   "defaults": "HMA 9, close; overlay",
+   "formula": "hma(close, 9)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `hma()`, which the assistant already builds; the capture should grade that function"
+  },
+  {
+   "slug": "ichimoku-cloud",
+   "status": "covered"
+  },
+  {
+   "slug": "inside-bar-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "kaufman039s-adaptive-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "keltner-channels",
+   "status": "covered"
+  },
+  {
+   "slug": "keltner-channels-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "klinger-oscillator",
+   "status": "covered",
+   "as": "Klinger Oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "know-sure-thing",
+   "status": "covered"
+  },
+  {
+   "slug": "least-squares-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "linear-regression-channel",
+   "status": "covered",
+   "recipe": "regression-channel",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
+  },
+  {
+   "slug": "macd-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "mass-index",
+   "status": "covered"
+  },
+  {
+   "slug": "mcginley-dynamic",
+   "status": "covered"
+  },
+  {
+   "slug": "median",
+   "status": "covered",
+   "as": "Median ATR Bands",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "momentum",
+   "status": "covered"
+  },
+  {
+   "slug": "momentum-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "money-flow-index",
+   "status": "covered"
+  },
+  {
+   "slug": "moon-phases",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "moving-average-convergence-divergence",
+   "status": "covered",
+   "as": "MACD"
+  },
+  {
+   "slug": "moving-average-crossover",
+   "status": "strategy"
+  },
+  {
+   "slug": "moving-average-ribbon",
+   "status": "formula-gap",
+   "defaults": "SMA 20/50/100/200, close; overlay",
+   "formula": "sma(close, 20|50|100|200)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: each of its lines is a formula another entry already owns (the library holds a formula once: checkedLibrary.test.js)"
+  },
+  {
+   "slug": "multi-time-period-charts",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "negative-volume-index",
+   "status": "covered"
+  },
+  {
+   "slug": "net-volume",
+   "status": "needs-data",
+   "why": "intrabar volume (current TV version)"
+  },
+  {
+   "slug": "on-balance-volume",
+   "status": "covered"
+  },
+  {
+   "slug": "open-interest",
+   "status": "needs-data",
+   "why": "futures open interest"
+  },
+  {
+   "slug": "outside-bar-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "parabolic-sar",
+   "status": "covered"
+  },
+  {
+   "slug": "parabolic-sar-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "percentage-volume-oscillator",
+   "status": "covered",
+   "as": "Percentage Volume Oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "performance",
+   "status": "needs-data",
+   "why": "table of returns"
+  },
+  {
+   "slug": "pivot-extension-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "pivot-points-high-low",
+   "status": "covered",
+   "recipe": "market-structure",
+   "as": "pivot points high low",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
+  },
+  {
+   "slug": "pivot-points-standard",
+   "status": "covered"
+  },
+  {
+   "slug": "pivot-reversal-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "positive-volume-index",
+   "status": "covered"
+  },
+  {
+   "slug": "price-channel-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "price-momentum-oscillator",
+   "status": "covered",
+   "recipe": "price-momentum-oscillator",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+  },
+  {
+   "slug": "price-oscillator",
+   "status": "covered",
+   "as": "Percentage Price Oscillator"
+  },
+  {
+   "slug": "price-target",
+   "status": "needs-data",
+   "why": "analyst targets"
+  },
+  {
+   "slug": "price-volume-trend",
+   "status": "covered"
+  },
+  {
+   "slug": "pring039s-special-k",
+   "status": "formula-gap",
+   "defaults": "ROC 10..530 weighted SMAs, signal SMA 100; pane",
+   "formula": "sum of weighted sma(roc(close, n), m)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: its longest term needs over 725 bars, beyond the named library's 620-bar value rail"
+  },
+  {
+   "slug": "rank-correlation-index",
+   "status": "formula-gap",
+   "defaults": "length 10, close; pane",
+   "formula": "rci(close, 10)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `rci()`, which the assistant already builds; the capture should grade that function"
+  },
+  {
+   "slug": "rate-of-change",
+   "status": "covered"
+  },
+  {
+   "slug": "rci-ribbon",
+   "status": "formula-gap",
+   "defaults": "lengths 10, 30, 50; pane",
+   "formula": "rci(close, 10), rci(close, 30), rci(close, 50)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: its lines are the Rank Correlation Index entry's formula at three lengths (the library holds a formula once)"
+  },
+  {
+   "slug": "relative-strength-index",
+   "status": "covered"
+  },
+  {
+   "slug": "relative-vigor-index",
+   "status": "covered"
+  },
+  {
+   "slug": "relative-volatility-index",
+   "status": "covered"
+  },
+  {
+   "slug": "relative-volume-at-time",
+   "status": "covered",
+   "recipe": "time-of-day-volume",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
+  },
+  {
+   "slug": "rob-booker-adx-breakout",
+   "status": "covered",
+   "recipe": "rob-booker-adx-breakout",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+  },
+  {
+   "slug": "rob-booker-ziv-ghost-pivots",
+   "status": "covered",
+   "recipe": "rob-booker-ziv-ghost-pivots",
+   "capture": "needed",
+   "note": "recipe redesigned 2026-12-08 (own swing helper and ghost projection; it had shared 0.71 of market-structure's tokens): reference-checked, capture pending"
+  },
+  {
+   "slug": "rsi-divergence-indicator",
+   "status": "covered",
+   "recipe": "rsi-divergence",
+   "as": "rsi divergence indicator",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
+  },
+  {
+   "slug": "rsi-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "seasonality",
+   "status": "needs-data",
+   "why": "multi-year table"
+  },
+  {
+   "slug": "simple-moving-average",
+   "status": "covered",
+   "as": "Moving Average"
+  },
+  {
+   "slug": "smi-ergodic-indicator",
+   "status": "covered",
+   "as": "SMI Ergodic Indicator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "smi-ergodic-oscillator",
+   "status": "covered",
+   "as": "SMI Ergodic Oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
+  },
+  {
+   "slug": "smoothed-moving-average",
+   "status": "formula-gap",
+   "defaults": "SMMA 7, close; overlay (Wilder/RMA)",
+   "formula": "rma(close, 7)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `rma()`, which the assistant already builds; the capture should grade that function"
+  },
+  {
+   "slug": "stochastic",
+   "status": "covered",
+   "as": "Stochastic Oscillator"
+  },
+  {
+   "slug": "stochastic-momentum-index",
+   "status": "covered"
+  },
+  {
+   "slug": "stochastic-rsi",
+   "status": "covered"
+  },
+  {
+   "slug": "stochastic-slow-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "supertrend",
+   "status": "covered"
+  },
+  {
+   "slug": "supertrend-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "technical-ratings",
+   "status": "needs-data",
+   "why": "TV ratings"
+  },
+  {
+   "slug": "technical-ratings-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "time-weighted-average-price",
+   "status": "covered",
+   "recipe": "time-weighted-average-price",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+  },
+  {
+   "slug": "trading-sessions",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "trend-strength-index",
+   "status": "formula-gap",
+   "defaults": "length 14; pane",
+   "formula": "correlation of close with the bar index over 14",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: correlation(close, barindex, n) sits inside the Linear Regression R-Squared entry's formula (test_every_entry_holds_itself_and_no_other_entry)"
+  },
+  {
+   "slug": "triple-exponential-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "trix",
+   "status": "covered"
+  },
+  {
+   "slug": "true-strength-index",
+   "status": "covered"
+  },
+  {
+   "slug": "two-moving-averages-crossover",
+   "status": "strategy"
+  },
+  {
+   "slug": "ulcer-index",
+   "status": "covered"
+  },
+  {
+   "slug": "ultimate-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "updown-volume",
+   "status": "needs-data",
+   "why": "intrabar volume (TradingView's; UCT's Up/Down Volume Ratio is a different measure)"
+  },
+  {
+   "slug": "visible-average-price",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "volatility-expansion-close-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "volatility-stop",
+   "status": "covered",
+   "recipe": "volatility-stop",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+  },
+  {
+   "slug": "volume-delta",
+   "status": "needs-data",
+   "why": "intrabar volume"
+  },
+  {
+   "slug": "volume-weighted-average-price",
+   "status": "covered",
+   "as": "Session VWAP"
+  },
+  {
+   "slug": "volume-weighted-moving-average",
+   "status": "formula-gap",
+   "defaults": "VWMA 20, close; overlay",
+   "formula": "vwma(close, 20)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `vwma`, which the assistant already builds; the capture should grade that function"
+  },
+  {
+   "slug": "vortex-indicator",
+   "status": "covered"
+  },
+  {
+   "slug": "weighted-moving-average",
+   "status": "covered",
+   "as": "Moving Average"
+  },
+  {
+   "slug": "williams-alligator",
+   "status": "covered"
+  },
+  {
+   "slug": "williams-fractal",
+   "status": "covered"
+  },
+  {
+   "slug": "williams-percent-range",
+   "status": "covered",
+   "as": "Williams %R"
+  },
+  {
+   "slug": "woodies-cci",
+   "status": "formula-gap",
+   "defaults": "CCI 14 and turbo CCI 6 on hlc3; pane",
+   "formula": "cci(14), cci(6)",
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: both its lines are the CCI's own formula (the library holds a formula once)"
+  },
+  {
+   "slug": "zigzag",
+   "status": "covered",
+   "recipe": "zigzag-percent",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
+  }
+ ]
+}

@@ -1,11 +1,20 @@
-// app/src/hooks/useChartIq.js — the Chart IQ read of one daily chart (GET /api/chart-iq/{sym}).
+// app/src/hooks/useChartIq.js — the Chart IQ read of one daily chart (GET /api/chart-iq/{sym}?engine=v6).
 //
-// The engine reads DAILY bars, so the request is made only on a daily chart and only while `enabled` (the toggle is on and the
-// viewer is allowed): otherwise the SWR key is null and nothing is fetched. The read changes once a session, so there is no
-// polling; the server caches it too.
+// The engine reads DAILY bars, so the request is made only on a daily (or weekly) chart and only while `enabled` (the toggle
+// is on and the viewer is allowed): otherwise the SWR key is null and nothing is fetched. The read changes once a session,
+// so there is no polling; the server caches it too.
+//
+// Engine: v6 for everyone (BUILD-PLAN 1.2). The member engine switch and the "chart like" styles are gone. One admin
+// override stays until the owner signs off (U10): `?ciq=v5` (or `?ciq=v4`) in the page URL asks the old engine for a
+// comparison and is remembered under the existing key `uct.chartIq.engine`; `?ciq=v6` clears it. The server decides who
+// may use the override. The key's old value from the removed member switch ('v4', written by anyone) is read and ignored,
+// so no member is left on the old engine by a stale choice.
 import { useSyncExternalStore } from 'react'
 import useSWR from 'swr'
 import { CHART_IQ_TFS } from '../components/chart/chartIq/chartIqPlan'
+
+export const CHART_IQ_ENGINE = 'v6'
+const OVERRIDES = ['v5', 'v4']
 
 // A failed read carries the server's reason (`detail`) and status, so the panel can say WHY instead of a bare failure.
 const fetcher = (url) =>
@@ -21,38 +30,43 @@ const fetcher = (url) =>
     return r.json()
   })
 
-// Which engine to ask for: '' (v4, the default) or 'v5' (the rebuilt engine). An ADMIN-only switch: the server honours
-// ?engine=v5 for admins only and answers v4 to anyone else, so a member with the key set still gets v4. Kept in localStorage
-// so it survives a reload; a change re-keys every open chart's read at once.
 const ENGINE_KEY = 'uct.chartIq.engine'
 const ENGINE_EVENT = 'uct-chart-iq-engine'
+const STORED = (e) => `admin:${e}`
 
-export function getChartIqEngine() {
-  try { return window.localStorage.getItem(ENGINE_KEY) === 'v5' ? 'v5' : '' } catch { return '' }
-}
-
-export function setChartIqEngine(engine) {
+/** The engine to ask for: 'v6', or an admin override ('v5' | 'v4') from `?ciq=` (remembered) or the remembered value. */
+export function getChartIqEngine(search) {
   try {
-    if (engine === 'v5') window.localStorage.setItem(ENGINE_KEY, 'v5')
-    else window.localStorage.removeItem(ENGINE_KEY)
-  } catch { /* storage unavailable: the switch simply does not stick */ }
-  window.dispatchEvent(new Event(ENGINE_EVENT))
+    const q = new URLSearchParams(search != null ? search : window.location.search).get('ciq')
+    if (q) {
+      const want = String(q).toLowerCase()
+      if (OVERRIDES.includes(want)) { window.localStorage.setItem(ENGINE_KEY, STORED(want)); return want }
+      window.localStorage.removeItem(ENGINE_KEY)
+      return CHART_IQ_ENGINE
+    }
+    const s = window.localStorage.getItem(ENGINE_KEY) || ''
+    const hit = OVERRIDES.find((e) => s === STORED(e))
+    return hit || CHART_IQ_ENGINE                         // '' or the removed member switch's 'v4': v6
+  } catch { return CHART_IQ_ENGINE }
 }
 
 function subscribeEngine(cb) {
   window.addEventListener(ENGINE_EVENT, cb)
   window.addEventListener('storage', cb)
-  return () => { window.removeEventListener(ENGINE_EVENT, cb); window.removeEventListener('storage', cb) }
+  window.addEventListener('popstate', cb)
+  return () => {
+    window.removeEventListener(ENGINE_EVENT, cb); window.removeEventListener('storage', cb); window.removeEventListener('popstate', cb)
+  }
 }
 
 export function useChartIqEngine() {
-  return useSyncExternalStore(subscribeEngine, getChartIqEngine, () => '')
+  return useSyncExternalStore(subscribeEngine, () => getChartIqEngine(), () => CHART_IQ_ENGINE)
 }
 
-export function chartIqKey(sym, tf, enabled, engine = '') {
+export function chartIqKey(sym, tf, enabled, engine = CHART_IQ_ENGINE) {
   if (!(enabled && sym && CHART_IQ_TFS.includes(String(tf || '')))) return null
-  const url = `/api/chart-iq/${encodeURIComponent(String(sym).toUpperCase())}`
-  return engine === 'v5' ? `${url}?engine=v5` : url
+  const e = OVERRIDES.includes(engine) ? engine : CHART_IQ_ENGINE
+  return `/api/chart-iq/${encodeURIComponent(String(sym).toUpperCase())}?engine=${e}`
 }
 
 export function chartIqRetry(error, _key, _config, revalidate, { retryCount }) {

@@ -442,6 +442,91 @@ def _laguerre_rsi(a: List[Any]) -> Optional[Dict[str, Any]]:
     return _op("+", [_num(0.5), _op("/", [_op("*", [_num(0.5), _op("-", [L(1), L(4)])]), gaps])])
 
 
+def _release_average(a: List[Any]) -> Optional[Dict[str, Any]]:
+    """(2026-12-06, door stability A1443) The average of a release series' last n releases, each new value counted
+    once however many bars it is held (`callExpansions.js::releaseAverage`, byte-identical)."""
+    n = _window(a[1], 1)
+    if n is None:
+        return None
+    src = a[0]
+    is_new = _op("!=", [src, {"type": "offset", "value": 1, "args": [src]}])
+    total = _call("cum", [_call("nz", [_op("?:", [is_new, src, _num(0)]), _num(0)])])
+    before = _call("valuewhenOccurrence", [is_new, {"type": "offset", "value": 1, "args": [total]}, _num(n - 1)])
+    return _op("/", [_op("-", [total, before]), _num(n)])
+
+
+#: ⭐ COOKBOOK (2026-12-07): the building blocks a member's ask is assembled from (`api/data/cookbook_blocks.json`),
+#: each an exact closed form over functions the closed table declares, mirrored node for node in
+#: `callExpansions.js` (the parity test). TradingView's ATR (`atrPine`, RMA of the true range seeded as ta.atr).
+def _atr_of(n: int) -> Dict[str, Any]:
+    return _call("atrPine", [_series("high"), _series("low"), _series("close"), _num(n)])
+
+
+def _atr_band(sign: str) -> Callable[[List[Any]], Optional[Dict[str, Any]]]:
+    """``source ± mult × ATR(n)``: the ATR band around any line (`callExpansions.js::atrBandUpper`)."""
+    def build(a: List[Any]) -> Optional[Dict[str, Any]]:
+        n = _window(a[1], 1)
+        if n is None or not a[2]:
+            return None
+        return _op(sign, [a[0], _op("*", [a[2], _atr_of(n)])])
+    return build
+
+
+def _chandelier(long: bool) -> Callable[[List[Any]], Optional[Dict[str, Any]]]:
+    """The chandelier ATR trailing stop: highest high of n bars − mult × ATR(n) (long), lowest low + mult × ATR(n)
+    (short). Reads THIS bar by definition (`door_build_rules`: never the SAR's prior-bar clamp)."""
+    def build(a: List[Any]) -> Optional[Dict[str, Any]]:
+        n = _window(a[0], 1)
+        if n is None or not a[1]:
+            return None
+        if long:
+            return _op("-", [_call("highest", [_series("high"), _num(n)]), _op("*", [a[1], _atr_of(n)])])
+        return _op("+", [_call("lowest", [_series("low"), _num(n)]), _op("*", [a[1], _atr_of(n)])])
+    return build
+
+
+def _cross_confirmed(over: bool) -> Callable[[List[Any]], Optional[Dict[str, Any]]]:
+    """A cross CONFIRMED by ``bars`` closes: true on the bar where ``a`` has been on the new side of ``b`` for ``bars``
+    bars in a row counted from the cross bar itself (bars = 1 is the plain cross). Fires once per cross."""
+    def build(a: List[Any]) -> Optional[Dict[str, Any]]:
+        k = _window(a[2], 1)
+        if k is None:
+            return None
+        cross = _call("crossOver" if over else "crossUnder", [a[0], a[1]])
+        if k == 1:
+            return cross
+        held = (_op(">", [_call("lowest", [_op("-", [a[0], a[1]]), _num(k)]), _num(0)]) if over else
+                _op("<", [_call("highest", [_op("-", [a[0], a[1]]), _num(k)]), _num(0)]))
+        return _op("&&", [{"type": "offset", "value": k - 1, "args": [cross]}, held])
+    return build
+
+
+def _gap_pct(a: List[Any]) -> Optional[Dict[str, Any]]:
+    """The opening gap in percent of the prior close: 100 × (open − close[1]) / close[1]."""
+    prev = {"type": "offset", "value": 1, "args": [_series("close")]}
+    return _op("/", [_op("*", [_num(100), _op("-", [_series("open"), prev])]), prev])
+
+
+def _full_gap(up: bool) -> Callable[[List[Any]], Optional[Dict[str, Any]]]:
+    """A full (window) gap: this bar's low above the prior bar's high (up), its high below the prior low (down)."""
+    def build(a: List[Any]) -> Optional[Dict[str, Any]]:
+        side, other = ("low", "high") if up else ("high", "low")
+        return _op(">" if up else "<", [_series(side), {"type": "offset", "value": 1, "args": [_series(other)]}])
+    return build
+
+
+def _rs_return(a: List[Any]) -> Optional[Dict[str, Any]]:
+    """Relative strength vs a benchmark over n bars, in percentage points: the source's n-bar return minus the
+    benchmark's (each 100 × (x / x[n] − 1))."""
+    n = _window(a[2], 1)
+    if n is None:
+        return None
+
+    def ret(x: Any) -> Dict[str, Any]:
+        return _op("*", [_num(100), _op("-", [_op("/", [x, {"type": "offset", "value": n, "args": [x]}]), _num(1)])])
+    return _op("-", [ret(a[0]), ret(a[1])])
+
+
 #: name -> (min args, max args, signature, builder). Same order and words as the JS module.
 CALL_EXPANSIONS: Dict[str, tuple] = {
     "roc": (2, 2, "roc(source, length)", _roc),
@@ -463,6 +548,17 @@ CALL_EXPANSIONS: Dict[str, tuple] = {
     "fisher": (1, 1, "fisher(length)", _fisher),
     "laguerre": (2, 2, "laguerre(source, gamma)", _laguerre),
     "laguerreRsi": (2, 2, "laguerreRsi(source, gamma)", _laguerre_rsi),
+    "releaseAverage": (2, 2, "releaseAverage(source, count)", _release_average),
+    "atrBandUpper": (3, 3, "atrBandUpper(source, length, multiplier)", _atr_band("+")),
+    "atrBandLower": (3, 3, "atrBandLower(source, length, multiplier)", _atr_band("-")),
+    "chandelierLong": (2, 2, "chandelierLong(length, multiplier)", _chandelier(True)),
+    "chandelierShort": (2, 2, "chandelierShort(length, multiplier)", _chandelier(False)),
+    "crossOverConfirmed": (3, 3, "crossOverConfirmed(a, b, bars)", _cross_confirmed(True)),
+    "crossUnderConfirmed": (3, 3, "crossUnderConfirmed(a, b, bars)", _cross_confirmed(False)),
+    "gapPct": (0, 0, "gapPct()", _gap_pct),
+    "gapUp": (0, 0, "gapUp()", _full_gap(True)),
+    "gapDown": (0, 0, "gapDown()", _full_gap(False)),
+    "rsReturn": (3, 3, "rsReturn(source, benchmark, length)", _rs_return),
 }
 
 EXPANSION_NAMES = tuple(CALL_EXPANSIONS)
@@ -547,6 +643,12 @@ MEMBER_NAMES: Dict[str, str] = {
     "supertrend": "SuperTrend", "supertrendDirection": "SuperTrend direction",
     "sar": "Parabolic SAR", "sarDirection": "Parabolic SAR direction",
     "fisher": "Fisher Transform", "laguerre": "Laguerre filter", "laguerreRsi": "Laguerre RSI",
+    "releaseAverage": "average of the last releases",
+    "atrBandUpper": "ATR upper band", "atrBandLower": "ATR lower band",
+    "chandelierLong": "chandelier long stop", "chandelierShort": "chandelier short stop",
+    "crossOverConfirmed": "confirmed cross above", "crossUnderConfirmed": "confirmed cross below",
+    "gapPct": "opening gap percent", "gapUp": "gap up", "gapDown": "gap down",
+    "rsReturn": "relative strength return",
 }
 
 

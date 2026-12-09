@@ -588,3 +588,156 @@ def test_the_ledger_note_names_every_reason_a_symbol_is_left_out():
     note = ledger["knobs"]["FFSEED_WM"]["note"]
     missing = sorted(r for r in reasons if r not in note)
     assert not missing, f"FFSEED_WM's ledger note does not name: {missing}"
+
+
+# ── 2026-12-06: `overlay` says which of the overlay's rules refused ─────────────────────────────────────────────────
+# One build left 2,044 symbols out of the M pack under `overlay` alone (W: 9), and that one word covers every rule the
+# overlay has. Each rule now counts beside it as `overlay-<reason>` (ffseed.OVERLAY_REASONS). COUNTERS ONLY: what is
+# packed and what is left out is unchanged, which the rails below also pin.
+
+def _daily_through(last=WED):
+    return [{"t": d.isoformat(), "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100.5 + i, "v": 1000 + i}
+            for i, d in enumerate(_sessions_through(last))]
+
+
+def _put(tf, daily, stored, sym="AAA"):
+    bars_sqlite.put_bars(sym, "D", daily, date_tf=True)
+    bars_sqlite.put_bars(sym, tf, stored, date_tf=True)
+
+
+def _refusal(tf):
+    why = {}
+    bars, _raw, derived = ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS, why)
+    assert derived is False and bars, "a refused symbol was derived"
+    assert ffseed.wm_full_window("AAA", tf, 60000, WED_YMD, recent=NO_SPLITS) == ([], False, False)
+    return why
+
+
+def _ahead_volume(tf):
+    daily = _daily_through()
+    stored = [dict(p) for p in _resample(tf, daily)]
+    stored[-1]["v"] = int(stored[-1]["v"]) + 5                # the same range, five more shares than the daily holds
+    _put(tf, daily, stored)
+
+
+def _ahead_range(tf):
+    daily = _daily_through()
+    stored = [dict(p) for p in _resample(tf, daily)]
+    stored[-1]["h"] = float(stored[-1]["h"]) + 1.0            # the same volume, a high the daily never reached
+    _put(tf, daily, stored)
+
+
+def _ahead_low_and_volume(tf):
+    daily = _daily_through()
+    stored = [dict(p) for p in _resample(tf, daily)]
+    stored[-1]["l"] = float(stored[-1]["l"]) - 1.0
+    stored[-1]["v"] = int(stored[-1]["v"]) + 5                # more volume AND a lower low: the range is what is named
+    _put(tf, daily, stored)
+
+
+def _daily_hole(tf):
+    daily = _daily_through()
+    stored = [dict(p) for p in _resample(tf, daily)]
+    stored[-1]["v"] = int(stored[-1]["v"]) - 1
+    _put(tf, [b for b in daily if b["t"] != TUE.isoformat()], stored)      # the daily lacks a session of the period
+
+
+def _daily_empty(tf):
+    daily = _daily_through()
+    later = {"W": "2026-11-27", "M": "2026-12-01"}[tf]        # a stored row of the period AFTER the daily's last
+    _put(tf, daily, [dict(p) for p in _resample(tf, daily)] + [{"t": later, "o": 230, "h": 231, "l": 229, "c": 230, "v": 9}])
+
+
+def _basis(tf):
+    daily = _daily_through()
+    stored = [dict(p) for p in _resample(tf, daily)][:-1]     # the stored tail is the period BEFORE the one in progress
+    for k in ("o", "h", "l", "c"):
+        stored[-1][k] = float(stored[-1][k]) / 3.0            # and it sits a 3:1 step under the daily
+    _put(tf, daily, stored)
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+@pytest.mark.parametrize("seed, reason", [
+    (_ahead_volume, "ahead-volume"), (_ahead_range, "ahead-range"), (_ahead_low_and_volume, "ahead-range"),
+    (_daily_hole, "daily-hole"), (_daily_empty, "daily-empty"), (_basis, "basis")])
+def test_a_refused_overlay_is_counted_under_the_rule_that_refused_it(store, tf, seed, reason):
+    seed(tf)
+    assert _refusal(tf) == {"overlay": 1, "overlay-" + reason: 1}
+    # through the build: still left out, still ONE underived symbol, and the manifest carries both counts
+    data, stats = ffseed.build_tf(tf, ["AAA"], WED, BUILD, comp="raw")
+    assert stats["symbols"] == 0 and stats["underived"] == 1
+    assert stats["underived_why"] == {"overlay": 1, "overlay-" + reason: 1}
+    entry = ffseed.manifest_entry(tf, BUILD, data, stats)
+    assert entry["skipped"]["underived"] == 1 and entry["underived_why"] == {"overlay": 1, "overlay-" + reason: 1}
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_a_symbol_the_overlay_derives_is_counted_under_no_reason(store, tf):
+    """No change for a symbol that was fine: packed as before, and nothing is counted."""
+    _, periods, _ = _seed(tf)
+    why = {}
+    bars, _raw, derived = ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS, why)
+    assert derived is True and why == {} and _rows(bars) == _rows(periods)
+    _data, stats = ffseed.build_tf(tf, ["AAA"], WED, BUILD, comp="raw")
+    assert stats["symbols"] == 1 and stats["underived"] == 0 and stats["underived_why"] == {}
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_the_reason_is_told_and_changes_no_answer(store, tf):
+    """`note` is a counter: with it and without it the overlay answers the same, refused or derived."""
+    _seed(tf)
+    rows = bars_sqlite.get_bars("AAA", tf, 600)
+    ask = lambda **k: bars_fetch._wm_overlay("AAA", tf, rows, 600, WED_YMD, daily_current=True, write=False, **k)   # noqa: E731
+    said = []
+    assert ask(note=said.append) == ask() and ask() is not None and said == []
+    # a note that raises is swallowed: the refusal stands, and nothing escapes into the read
+    down = lambda r: (_ for _ in ()).throw(RuntimeError("counter down"))   # noqa: E731
+    assert bars_fetch._wm_overlay("AAA", tf, rows, 600, WED_YMD, write=False, note=down) is None
+    # the two rules the build's own read cannot reach on a real store, asked directly:
+    said = []
+    assert bars_fetch._wm_overlay("AAA", tf, rows, 600, WED_YMD, write=False, note=said.append) is None
+    assert said == ["no-source"]                               # the request path's way on a process with no live daily
+    said = []
+    assert bars_fetch._wm_overlay("AAA", tf, rows, 600, 20261231, daily_current=True, write=False, note=said.append) is None
+    assert said == ["tail-period"]                             # a daily tail claimed for a period the rows do not reach
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_an_overlay_that_raises_or_derives_no_period_is_counted_as_that(store, tf, monkeypatch):
+    _seed(tf)
+    with monkeypatch.context() as mp:
+        mp.setattr(bars_fetch, "_resample_weekly_iso" if tf == "W" else "_resample_monthly_iso", lambda *a, **k: [])
+        assert _refusal(tf) == {"overlay": 1, "overlay-no-period": 1}
+    with monkeypatch.context() as mp:
+        mp.setattr(bars_fetch, "_wm_key_of", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+        assert _refusal(tf) == {"overlay": 1, "overlay-error": 1}
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_a_refusal_with_no_known_reason_is_counted_unknown_never_dropped(store, tf, monkeypatch):
+    _seed(tf)
+    monkeypatch.setattr(bars_fetch, "_wm_overlay", lambda *a, **k: None)                        # tells nothing
+    assert _refusal(tf) == {"overlay": 1, "overlay-unknown": 1}
+    monkeypatch.setattr(bars_fetch, "_wm_overlay", lambda *a, note=None, **k: note("a-new-rule"))   # a word not listed
+    assert _refusal(tf) == {"overlay": 1, "overlay-unknown": 1}
+
+
+def test_a_refused_pack_carries_the_overlay_reasons_too(store):
+    _ahead_volume("M")
+    m = ffseed.build(tfs=("D", "M"), symbols=["AAA"], asof=WED, comp="raw", min_symbols=0,
+                     splits=lambda a, s: None)["manifest"]
+    assert set(m["tfs"]) == {"D"} and m["refused_wm"]["M"]["underived"] == 1
+    assert m["refused_wm"]["M"]["underived_why"] == {"overlay": 1, "overlay-ahead-volume": 1}
+
+
+def test_every_overlay_reason_is_one_the_overlay_tells_and_the_ledger_names():
+    import json
+    src = (REPO / "api" / "services" / "bars_fetch.py").read_text(encoding="utf-8")
+    seg = src[src.index("def _wm_derived_periods("):src.index("#: how far behind the tail the overlay re-derives")]
+    told = set(re.findall(r'_wm_note\(note, "([a-z-]+)"', seg)) | set(re.findall(r'else "([a-z-]+)"\)', seg))
+    assert told == set(ffseed.OVERLAY_REASONS) - {"unknown"}, told
+    assert seg.count("return None") == len(re.findall(r"_wm_note\(note,", seg)) + 1, (
+        "a `return None` of the overlay tells no reason (the one allowed: the derive's own refusal, already told)")
+    note = json.loads((REPO / "docs" / "feature_flags.json").read_text(encoding="utf-8"))["knobs"]["FFSEED_WM"]["note"]
+    missing = sorted(r for r in ffseed.OVERLAY_REASONS if "overlay-" + r not in note)
+    assert not missing, f"FFSEED_WM's ledger note does not name: {missing}"

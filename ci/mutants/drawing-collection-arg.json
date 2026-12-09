@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A drawing collection (`line.all` / `box.all` / `polyline.all`) handed to a drawing call (box.set_text) is refused at build time by name in both lanes. Each guard, removed once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "DC1",
+   "mutant": "the runtime lane lowers a drawing collection argument as a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (coll && scope.lookup(coll) === null) refuseObject(",
+   "to": "      if (false && coll && scope.lookup(coll) === null) refuseObject(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/drawingCollectionArg.test.js",
+   "expectRed": "runtime lane refuses box.set_text"
+  },
+  {
+   "id": "DC2",
+   "mutant": "the host lane places a drawing collection argument",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "    if (coll) return { refused: drawingCollectionRefusal(coll, a.name || null) }",
+   "to": "    if (false) return { refused: drawingCollectionRefusal(coll, a.name || null) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/drawingCollectionArg.test.js",
+   "expectRed": "host lane refuses box.set_text"
+  }
+ ]
+}

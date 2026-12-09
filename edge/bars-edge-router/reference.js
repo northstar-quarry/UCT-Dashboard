@@ -1,6 +1,7 @@
 /**
- * The per-symbol REFERENCE reads at the edge: ticker meta, ticker IPO, chart markers, research snapshot and the
- * single-stock ETF family (NOT YET: see REFERENCE_ROUTES), answered from Cloudflare's cache for an ENTITLED member.
+ * The per-symbol REFERENCE reads at the edge: ticker meta, ticker IPO, chart markers, research snapshot, and (2026-12-08,
+ * GATED: see REFERENCE_ROUTES) the delisted lookup and the single-stock ETF family, answered from Cloudflare's cache for
+ * an ENTITLED member.
  *
  * WHY (2026-12-01, the 500-member load test). These five answers do not depend on who asks (the symbol only; the
  * ETF family needs a paid plan, which the edge entitlement already is), yet every member's chart flip asked web's
@@ -16,26 +17,42 @@
  *     `api/services/reference_cache.py` sets it only on a COMPLETE answer: a final IPO day, a built marker history,
  *     a non-empty meta), with no Set-Cookie. An error, an empty or still-resolving answer, or anything per-member is
  *     never stored. The stored copy lives min(N, the route's cap) seconds.
- *   * The cache key is the URL alone (no cookie, no header), the edge cookie and the service header are stripped
- *     before the origin, and the member's answer keeps the origin's own `private, max-age` for their browser.
+ *   * The cache key is the URL alone (no cookie, no header; a gated route's adds its gate class, `cacheKeyOf`), the
+ *     edge cookie and the service header are stripped before the origin, and the member's answer keeps the origin's
+ *     own `private, max-age` for their browser, LESS the copy's age on a hit (`browserCacheControl`): edge plus browser
+ *     never keep an answer longer than the origin said, counted from when the origin made it.
  *
  * ⛔ THE ZONE ONLY: from any other hostname (workers.dev) the answer is 404.
  */
 
-/** Route prefix -> the longest the shared copy may live (s), whatever the origin says. */
+/**
+ * Route prefix -> the longest the shared copy may live (s), whatever the origin says, and the GATE CLASS a member must
+ * hold for the copy (none: the origin answers anyone the same).
+ *
+ * THE GATED ROUTES (2026-12-08). `/api/delisted/<sym>` and `/api/single-stock-etfs/<sym>` are PAID at the origin
+ * (`require_paid` -> `is_paid_user` -> is_paid_or_trial), which refuses a `comped` plan that the edge entitlement
+ * (`meets_plan_gate`) admits (review of #3549, N1). So the member token carries a second, signed statement: `g:"paid"`,
+ * minted from THAT SAME predicate (api/chart_edge_token.py `gate_class`). Only a token that says so meets the copy of a
+ * gated route, and the copy's key carries the class (`cacheKeyOf`), so no other class can ever read it. A comped
+ * member (no `g`), a token minted before the claim existed, a service header: the origin answers, uncached, as before.
+ * The answers themselves take no member input (delisted_registry.resolve(sym); ss.lookup(symbol)).
+ */
+export const GATE_PAID = "paid";
 export const REFERENCE_ROUTES = [
   { prefix: "/api/ticker-meta/", capS: 3600 },
   { prefix: "/api/ticker-ipo/", capS: 86400 },
   { prefix: "/api/chart/markers/", capS: 3600 },
   { prefix: "/api/research/snapshot/", capS: 600 },
+  // the registry changes only with a release (or a manual overlay import): the origin says 1 h (reference_cache.DELISTED_S)
+  { prefix: "/api/delisted/", capS: 3600, gate: GATE_PAID },
+  // a family the server rebuilds; the origin says 5 min (reference_cache.SINGLE_STOCK_ETFS_S)
+  { prefix: "/api/single-stock-etfs/", capS: 300, gate: GATE_PAID },
 ];
-// ⛔ NOT /api/single-stock-etfs/ (review of #3549, N1): its origin gate (`require_paid` -> is_paid_or_trial) refuses a
-// `comped` plan that the edge entitlement (meets_plan_gate) admits, so a comped member would be 402 at the origin and
-// a hit here. It joins when the two gates are one predicate (follow-up), never before.
 export const ZONE_HOST_RE = /(^|\.)uctintelligence\.com$/i;
-/** One path segment after the prefix: `/api/ticker-meta/batch` (a POST) and anything deeper are never ours. */
+/** One path segment after the prefix: `/api/ticker-meta/batch` (a POST), `/api/delisted/list` (the whole registry) and
+ *  anything deeper are never ours. */
 const SYMBOL_SEGMENT_RE = /^[A-Za-z0-9.\-:^=_]{1,24}$/;
-const NEVER = new Set(["batch", "status", "rebuild"]);
+const NEVER = new Set(["batch", "status", "rebuild", "list"]);
 
 /** The route `pathname` belongs to, or null. */
 export function referenceRouteOf(pathname) {
@@ -58,8 +75,36 @@ export function originMaxAge(cacheControl) {
 }
 
 /**
+ * The Cache API key of one read. An ungated route: the URL alone (unchanged since 2026-12-01). A gated route: the URL
+ * under `/__ref-gate/<class>/`, a path no route reaches and no client URL can equal, so a copy filled for one gate class
+ * can never be read under another (and never under the bare URL).
+ */
+export function cacheKeyOf(url, route, gate) {
+  if (!route || !route.gate) return new Request(url.toString(), { method: "GET" });
+  return new Request(`${url.origin}/__ref-gate/${encodeURIComponent(String(gate))}${url.pathname}${url.search}`,
+                     { method: "GET" });
+}
+
+/**
+ * The member's browser lifetime for a copy `ageS` seconds old: the origin's own `max-age` LESS the copy's age, so the
+ * edge and the browser together never hold an answer longer than the origin said it may be kept from the moment it was
+ * made (a direct origin read's own bound). `private` is kept from the origin's header; 0 when nothing is left.
+ */
+export function browserCacheControl(originCC, ageS) {
+  const n = originMaxAge(originCC);
+  const left = Math.max(0, n - Math.max(0, Math.floor(Number(ageS) || 0)));
+  return `private, max-age=${left}`;
+}
+
+/** classify's answer, either the old string form or `{ entitled, gate }`. */
+function readClass(c) {
+  if (c && typeof c === "object") return { entitled: c.entitled === true || c.entitled === "entitled", gate: c.gate || null };
+  return { entitled: c === "entitled", gate: null };
+}
+
+/**
  * Answer one reference read.
- *   classify(request) -> Promise<"entitled" | "not-entitled">
+ *   classify(request) -> Promise<{ entitled: boolean, gate: "paid" | null }>  (or the old "entitled" | "not-entitled")
  *   strip(headers)     removes the edge cookie and the service header
  *   cache              the Cache API store (caches.default); a parameter so the rails can see it
  *   waitUntil(p)       ctx.waitUntil, so the store finishes after the answer is sent
@@ -72,8 +117,10 @@ export async function handleReference(request, { classify, strip, cache, waitUnt
       status: 404, headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
   }
-  let entitled = false;
-  try { entitled = (await classify(request)) === "entitled"; } catch (_e) { entitled = false; }
+  let cls = { entitled: false, gate: null };
+  try { cls = readClass(await classify(request)); } catch (_e) { cls = { entitled: false, gate: null }; }
+  // ⛔ A gated route meets the copy only for a member whose signed token holds that route's gate class.
+  const entitled = cls.entitled && (!route.gate || cls.gate === route.gate);
   const headers = new Headers(request.headers);
   headers.delete("host");
   try { strip(headers); } catch (_e) { /* the origin ignores both */ }
@@ -87,12 +134,14 @@ export async function handleReference(request, { classify, strip, cache, waitUnt
     return res;
   }
 
-  const key = new Request(url.toString(), { method: "GET" });
+  const key = cacheKeyOf(url, route, cls.gate);
   let hit = null;
   try { hit = await cache.match(key); } catch (_e) { hit = null; }
   if (hit) {
     const res = new Response(hit.body, hit);
-    res.headers.set("Cache-Control", res.headers.get("X-Ref-Browser-CC") || "private, max-age=60");
+    const storedAt = Number(res.headers.get("X-Ref-Stored-At"));
+    const age = Number.isFinite(storedAt) && storedAt > 0 ? Math.floor(now() / 1000) - storedAt : 0;
+    res.headers.set("Cache-Control", browserCacheControl(res.headers.get("X-Ref-Browser-CC"), age));
     res.headers.delete("X-Ref-Browser-CC");
     res.headers.set("X-Ref-Edge", "hit");
     return res;

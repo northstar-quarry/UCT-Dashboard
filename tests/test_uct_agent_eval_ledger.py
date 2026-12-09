@@ -51,8 +51,8 @@ KW = {"model": "claude-haiku-5-5", "max_tokens": 4096, "system": [{"type": "text
 
 # ── the cap: min(code, the owner's file); the file alone can only lower it ─────────────────────────
 def test_cap_is_the_minimum_of_the_code_constant_and_the_owner_file(led):
-    assert L.CUMULATIVE_CAP_USD == 50.0
-    assert led.cap() == 21.0                      # the fixture's file (21) is below the code's 50: the file governs
+    assert L.CUMULATIVE_CAP_USD == 50.0               # owner 2026-12-07 (was 21.0)
+    assert led.cap() == 21.0                          # the fixture's owner file (21) is lower: min wins
     _write_cap(led, 500.0)                        # MUTATION: the file alone cannot raise it past the code
     assert led.cap() == 50.0
     _write_cap(led, 1.5)                          # …but it can lower it, at once
@@ -60,6 +60,35 @@ def test_cap_is_the_minimum_of_the_code_constant_and_the_owner_file(led):
     with pytest.raises(L.LedgerRefused) as e:
         led.reserve("r", 2.0)
     assert e.value.reason == "cap"
+
+
+def test_the_50_cap_counts_prior_spend_and_refuses_past_it(led):
+    """Owner 2026-12-07: the cap is $50 IN TOTAL, prior spend included (no reset, no extra allowance). A ledger that
+    already holds settled spend and an open reservation refuses a call whose worst case would take committed past $50."""
+    _write_cap(led, 50.0)
+    assert led.cap() == 50.0
+    done = led.reserve("prior-run", 30.0)
+    led.settle(done, 30.0)                            # $30 already SPENT (settled), from before the raise
+    led.reserve("open-run", 15.0)                     # $15 still open
+    assert led.remaining() == pytest.approx(5.0)
+    with pytest.raises(L.LedgerRefused) as e:
+        led.reserve("next", 5.01)                     # $45 committed + $5.01 = $50.01 > $50
+    assert e.value.reason == "cap"
+    assert led.remaining() == pytest.approx(5.0)      # a refusal reserves nothing
+
+
+def test_the_50_cap_boundary_exactly(led):
+    """committed + worst <= cap is allowed; one cent over is refused (reserve's rule, rounded to 6 places)."""
+    _write_cap(led, 50.0)
+    done = led.reserve("prior", 49.99)
+    led.settle(done, 49.99)
+    with pytest.raises(L.LedgerRefused) as e:
+        led.reserve("over", 0.02)                     # $50.01
+    assert e.value.reason == "cap"
+    led.reserve("exact", 0.01)                        # exactly $50.00: allowed
+    assert led.remaining() == pytest.approx(0.0)
+    with pytest.raises(L.LedgerRefused):
+        led.reserve("any-more", 0.000001)
 
 
 def test_a_missing_or_broken_cap_file_refuses_every_reservation(led):

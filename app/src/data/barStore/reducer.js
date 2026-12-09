@@ -51,8 +51,9 @@ import { isSaneLivePriceFor } from '../../components/chart/liveTickBaseline'
 import {
   mergePushBar, reconcileWithServerTail, foldPrice, provisionalOpen, isCompleteOhlc,
 } from '../../lib/liveBarMerge'
+import { seriesIsSigned } from './seriesDomain'
 import {
-  ACTION, DEV_SRC, isDateTf, parseKey, dateLabelToUnix,
+  ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
 import { clampToExtendedSession } from './extendedSession'
@@ -77,8 +78,13 @@ export function initialState(key, ctx = {}) {
   const s = {
     key, sym: p.sym, tf: p.tf,
     bars: EMPTY_BARS, developing: null,
-    completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
+    completeThrough: null, verifiedThrough: null, verifiedAt: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
+    // ⭐ (2026-12-09) THE OLDEST ROW OF THE NAME'S WHOLE SERIES (unix s), or null: the server's newest full intraday answer
+    // STATED it (`series_from`: every row an ask that deep can bring starts there). The series is whole while the
+    // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
+    // it; persist saves it with the copy (decodeEntry restores it)
+    wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
@@ -159,7 +165,10 @@ function toBar(r, tf, extra) {
   if (!r || typeof r !== 'object') return null
   const t = normT(r.t ?? r.time, tf)
   const o = Number(r.o ?? r.open), h = Number(r.h ?? r.high), l = Number(r.l ?? r.low), c = Number(r.c ?? r.close)
-  if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c })) return null
+  // ⛔⛔ (2026-12-07, owner: NYAD never below zero) ANY FINITE SERVER ROW IS A BAR. Price sanity (a non-positive price
+  // dropped) is the server's (`bars_fetch._fmt_sqlite_bars`); a breadth count is signed, and the positive-only rule here
+  // dropped 3,307 of NYAD's 4,399 days. Not by registry: a row must not depend on whether the registry has landed.
+  if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
   return { t, o, h, l, c, v: _vol(r.v ?? r.volume), ...extra }
 }
 
@@ -449,9 +458,22 @@ function _sameBar(a, b) {
 /** Sort + dedupe (last wins) + fold off-grid strays (intraday) — ONCE, at ingest. */
 function ingestRows(raw, state, extra) {
   if (!Array.isArray(raw) || raw.length === 0) return []
+  // (preIngestLocal) the same rows, built ahead of this dispatch in tasks of their own: used once, only for the very
+  // series, grid and stamps they were built for
+  const pre = _preIngested.get(raw)
+  if (pre) {
+    _preIngested.delete(raw)
+    if (pre.sig === _ingestSig(state, extra)) return pre.rows
+  }
+  const rows = []
+  _toBars(raw, 0, raw.length, state.tf, extra, rows)
+  return _finishRows(rows, state)
+}
+function _toBars(raw, from, to, tf, extra, rows) {
+  for (let i = from; i < to; i++) { const b = toBar(raw[i], tf, extra); if (b) rows.push(b) }
+}
+function _finishRows(rows, state) {
   const tf = state.tf
-  let rows = []
-  for (const r of raw) { const b = toBar(r, tf, extra); if (b) rows.push(b) }
   if (!isDateTf(tf)) {
     const p = parseKey(state.key)
     rows = foldOffGridBars(rows, tf, { showExtended: _gridFor(state) === 'clock' || p?.session === 'eth' })
@@ -468,13 +490,49 @@ function ingestRows(raw, state, extra) {
   return out
 }
 
+// ⚡ (2026-12-08, production: a walk's key pressed while a background lake join ran waited 26-37 ms for it; CPU profile
+// of 30 presses: 662 ms inside the joins' dispatches, 703 ms of all dispatches in `ingestRows`) A BACKGROUND JOIN'S ROWS
+// ARE BUILT BEFORE ITS DISPATCH, IN SHORT TASKS. `ingestRows` is a pure function of the raw rows, the entry's series
+// (key, timeframe, grid) and the stamps a local copy carries, and it was about 70% of a join's one task. A caller with a
+// copy nothing waits on (network.lakeSeed) builds it here first, PRE_INGEST_CHUNK rows a task (`yieldTask`: the lake
+// load's own, which stops yielding the moment a press waits on the load), then the fold, the clamp and the sort in one
+// more task; the dispatch that follows finds the rows made (`_preIngested`, keyed by the raw array itself, used once)
+// and only merges them. A copy whose entry changed series, grid or stamp meanwhile is built again in the dispatch,
+// exactly as before: the signature decides, never the caller.
+export const PRE_INGEST_CHUNK = 2000
+const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
+const _ingestSig = (state, extra) =>
+  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
+/** Build a LOCAL copy's rows (a lake load, a saved copy) ahead of its dispatch. Resolves true when they were built. */
+export async function preIngestLocal(raw, state, yieldTask = null) {
+  if (!Array.isArray(raw) || raw.length === 0 || !state) return false
+  // exactly the stamps `_applyLocal` gives a payload that carries none ({ sym, bars }: a lake load)
+  const extra = { rev: null, fin: false, src: 'local' }
+  const sig = _ingestSig(state, extra)
+  const rows = []
+  for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
+    if (i > 0 && yieldTask) await yieldTask()
+    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), state.tf, extra, rows)
+  }
+  if (yieldTask) await yieldTask()
+  _preIngested.set(raw, { sig, rows: _finishRows(rows, state) })
+  return true
+}
+/** Tests: whether a raw array has rows built and waiting. */
+export function __preIngestedFor(raw) { return _preIngested.has(raw) }
+
 // ── identity (S7) ────────────────────────────────────────────────────────────
 
-function _cacheKeyParts(ck) {
+// ⛔⛔ (2026-12-06, owner: NSAD daily blank while the server sent 600 bars) THE TICKER IS THE MIDDLE, READ FROM BOTH
+// ENDS. The server's key is `<version>:<TICKER>:<tf>:<grid>` (`bar_contract.cache_key`), and a breadth or market-indicator
+// id carries its own colon (`NASDAQ:NA`, `US:MCO`). Reading `parts[1]` / `parts[2]` turned `b1:NASDAQ:NA:D:plain` into
+// ticker `NASDAQ`, tf `NA`, so every answer for a colon id was judged foreign and dropped. Version, tf and grid never
+// hold a colon, so they are the first part and the last two; everything between is the ticker.
+export function _cacheKeyParts(ck) {
   if (typeof ck !== 'string') return null
   const parts = ck.split(':')
   if (parts.length < 4) return null
-  return { ticker: parts[1].toUpperCase(), tf: parts[2], grid: parts.slice(3).join(':') }
+  return { ticker: parts.slice(1, -2).join(':').toUpperCase(), tf: parts[parts.length - 2], grid: parts[parts.length - 1] }
 }
 
 /** True when `obj` (payload/frame) names a different series than `state.key`. */
@@ -490,7 +548,7 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom']
+const META_FIELDS = ['verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -506,6 +564,14 @@ function finalize(prev, next, ctx) {
   if (n.awaitingClosed != null) {
     const last = n.bars && n.bars.length ? n.bars[n.bars.length - 1].t : null
     if ((last != null && last >= n.awaitingClosed) || (n.developing && n.developing.t > n.awaitingClosed)) n.awaitingClosed = null
+  }
+  // (2026-12-06) THE PROVISIONAL NO-DATA STATE (applyAbsent) ENDS WITH THE FIRST THING THAT KNOWS BETTER, whatever route it
+  // came by: rows or a developing bar (a server answer, a local copy, a push frame, a tick) take the claim's error and its
+  // reason with them, and any server answer ends the claim (an empty one too: then the entry says what the server said).
+  if (n.absentProvisional && (n.restSeen || n.bars.length || n.developing)) {
+    n.absentProvisional = false
+    if ((n.bars.length || n.developing) && n.error === 'no_data') n.error = null
+    if (n.error !== 'no_data') n.noDataReason = null   // (a confirming no_data keeps the server's own reason: applyError)
   }
   let { bars } = n
   // Depth cap: trims the OLDEST rows on tail growth, but never below the depth the user
@@ -709,6 +775,14 @@ function staleReason(state, p, action) {
   const held = Math.max(proven ? revOf(state.historyRev) : -Infinity, revOf(state.pendingHistoryRev))
   if (h != null && finite(held) && h < held) return 'history_rev'
   return null
+}
+
+/** (2026-12-08, diagnostics only) Why the reducer refuses server answer `p` dispatched as `action` on `state` whole:
+ *  'foreign' (another symbol / timeframe), 'gen', 'history_rev', or null. The tests applyRest starts with. Pure. */
+export function answerRefusal(state, p, action) {
+  if (!state || !p) return null
+  if (isForeign(state, p)) return 'foreign'
+  return staleReason(state, p, action || {})
 }
 
 // ── REST answers ─────────────────────────────────────────────────────────────
@@ -1059,7 +1133,7 @@ function applyRest(state, action, ctx, kind) {
   if (devIn) {
     if (!dev || devIn.t > dev.t) {
       if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
-      const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym })
+      const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
       dev = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
     } else if (devIn.t === dev.t) {
       const shown = dev   // the forming bar as painted before this answer
@@ -1073,7 +1147,7 @@ function applyRest(state, action, ctx, kind) {
         // unverified / delta-deadline / stale-swr serve): H/L merge monotonically (S4 — a
         // developing bar's high never falls, its low never rises), volume never falls. Only a
         // bar live ticks have touched since (`ticked`) keeps its close (Writer D's rule below).
-        const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym })
+        const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
         const srv = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
         const vt = numOrNull(p.verified_through)
         const covers = finite(dev.seenAt) && vt != null && vt >= dev.seenAt
@@ -1082,7 +1156,7 @@ function applyRest(state, action, ctx, kind) {
         })
       } else if (devIn.legacy && !finite(dev.rev)) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
-        const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym })
+        const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
         dev = fromChartDev(r.bar, dev.rev, dev.src === DEV_SRC.TICK || dev.src === DEV_SRC.LOCAL ? DEV_SRC.SERVER : dev.src)
       } else if (dev.provisional || dev.ticked || revOf(devIn.rev) > revOf(dev.rev)) {
         // ⛔ (2026-11-28, review of #2956, F2) AN ANSWER OLDER THAN THE LAST TICK NEVER MOVES THE CLOSE BACK. The edge
@@ -1090,7 +1164,7 @@ function applyRest(state, action, ctx, kind) {
         // time it was merged as newer and its close replaced the live one until the next tick. The answer's as-of time
         // (`_asOfMs`, utils/prefetchBars _chartLaneFetch) orders it against the bar's last trade (mergePushBar `older`).
         const asOf = numOrNull(p._asOfMs)
-        const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
+        const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym), ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
         // (review of #2967) `asOf` is serverNow() at the send, an ESTIMATE that can run ahead of the trade clock: it ORDERS
         // the answer and is never kept as the bar's trade time. Left on the bar, a real tick traded between the send and
         // the estimate was judged older and its close dropped. The bar keeps its last REAL trade time (the answer's own, if newer).
@@ -1128,6 +1202,13 @@ function applyRest(state, action, ctx, kind) {
     // (review of #3448) the oldest row a SERVER answer carried: never lowered by a lake or device copy
     serverFrom: rows.length ? Math.min(state.serverFrom ?? Infinity, rows[0].t) : state.serverFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through)),
+    // (2026-12-08, review of #4348 F3) WHEN THE ANSWER THAT SET `verifiedThrough` LANDED (ms, the store's clock): the after-close
+    // lag guard (prefetch `_closeProofLanded`) times THAT answer, never a later one that set nothing (a delta refused above
+    // returns before this line). Stamped when the answer RAISES the proof (or brings the first landing a held proof has):
+    // one restating it keeps the earlier landing, the conservative one, and a re-applied answer stays a no-op (S10).
+    verifiedAt: numOrNull(p.verified_through) != null
+      && (state.verifiedThrough == null || state.verifiedAt == null || numOrNull(p.verified_through) > state.verifiedThrough)
+      ? (ctx?.nowMs ?? Date.now()) : state.verifiedAt,
     seriesRev: inSeries != null ? Math.max(inSeries, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: inHist != null ? Math.max(inHist, state.historyRev ?? -Infinity) : state.historyRev,
     // the epoch the copy's history_rev is in (the bar contract's `history_epoch`); an answer naming none: unknown
@@ -1142,6 +1223,14 @@ function applyRest(state, action, ctx, kind) {
     tailStatus: (p.tail_status != null && (inSeries == null || state.seriesRev == null || inSeries >= state.seriesRev))
       ? p.tail_status : state.tailStatus,
     source: 'rest', restSeen: true, needsFull: false, error: null,
+    // ⭐ (2026-12-09, second review of #4378) THE WHOLE SERIES IS THE SERVER'S STATEMENT, NEVER A ROW COUNT: a FULL intraday
+    // answer's `series_from` (api/routers/bars.py `_stamp_series_from`: the oldest row the server holds or would fetch,
+    // stamped only where a full fetch that deep is recorded). A count lied both ways: every ETH 60m answer is read from a
+    // capped 15m slice (short of its ask, ~300 of 600 hours), and the store serves what it holds while it backfills. A
+    // full answer without the stamp clears it (an older server, a backfill: not proven, as on master); a delta keeps it.
+    wholeFrom: kind === 'full'
+      ? (isIntradayTf(state.tf) && p.filling !== true && finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : null)
+      : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent
     ...(backoff ? { historyRev: state.historyRev, historyEpoch: state.historyEpoch,
@@ -1284,7 +1373,7 @@ export function lakeCopyAddsNothing(state, raw) {
     if (!r || typeof r !== 'object') continue
     const t = normT(r.t ?? r.time, tf)
     const o = Number(r.o ?? r.open), h = Number(r.h ?? r.high), l = Number(r.l ?? r.low), c = Number(r.c ?? r.close)
-    if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c })) continue
+    if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) continue   // toBar's rule
     if (intraday && offGrid(t, tf)) return false
     let lo = 0, hi = held.length - 1, at = -1
     while (lo <= hi) {
@@ -1450,7 +1539,7 @@ function _applyLocal(state, action, ctx, source) {
   let st = { ...working, bars, sealedSpans: spans }
   if (devIn && (!dev || devIn.t > dev.t)) {
     if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
-    dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym }).bar, devIn.rev, DEV_SRC.LOCAL)
+    dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar, devIn.rev, DEV_SRC.LOCAL)
     // When the copy was READ (the cache record's savedAt, unix s): what a server answer must be
     // verified through to replace its extremes (applyRest, restored forming bar).
     const seenMs = numOrNull(p.saved_at ?? p.savedAt)
@@ -1471,7 +1560,12 @@ function _applyLocal(state, action, ctx, source) {
     restFrom: C != null ? (state.restFrom ?? (bars[0]?.t ?? null)) : state.restFrom,
     // (review of #3448) a restored copy's own marker (persist meta `serverFrom`; a lake / device copy names none: unchanged)
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
+    // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
+    // judged the series yet; a lake, device or older copy names none: unchanged
+    wholeFrom: !state.restSeen && finite(numOrNull(p.whole_from)) ? numOrNull(p.whole_from) : state.wholeFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
+    // (review of #4348 F3) a local copy's proof has no landing time here: one that raises the held proof leaves none
+    verifiedAt: numOrNull(p.verified_through ?? p.verifiedThrough) > (state.verifiedThrough ?? -Infinity) ? null : state.verifiedAt,
     seriesRev: rev != null ? Math.max(rev, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: hist ?? state.historyRev,
     // ⭐ (review of #3438, E2) the epoch the copy's history_rev was in, persisted with it (an optional meta field: a copy
@@ -1571,7 +1665,7 @@ function applyPush(state, action, ctx, isFinal) {
       const shut = closeDeveloping(st, bars)
       return finalize(state, { bars: mergeRows({ ...st, bars: shut.bars }, [row]), developing: null, ...closed }, ctx)
     }
-    const m = mergePushBar(toChartBar(dev, sym), inc, { sym, final, tradeTs: f.tradeTs })
+    const m = mergePushBar(toChartBar(dev, sym), inc, { sym, final, tradeTs: f.tradeTs, signed: seriesIsSigned(sym) })
     if (m.kind !== 'update') return state
     const rev = Math.max(revOf(dev.rev), revOf(f.rev))
     if (final) {
@@ -1587,7 +1681,7 @@ function applyPush(state, action, ctx, isFinal) {
     const row = { t: f.t, o: f.o, h: f.h, l: f.l, c: f.c, v: f.v, rev: f.rev, fin: true, src: 'final' }
     return finalize(state, { bars: mergeRows({ ...st, bars }, [row]), developing: null }, ctx)
   }
-  const m = mergePushBar(null, inc, { sym, tradeTs: f.tradeTs })
+  const m = mergePushBar(null, inc, { sym, tradeTs: f.tradeTs, signed: seriesIsSigned(sym) })
   if (m.kind !== 'new') return state
   return finalize(state, { bars, developing: fromChartDev(m.bar, f.rev, DEV_SRC.PUSH) }, ctx)
 }
@@ -1837,14 +1931,39 @@ export function invalidate(state, reason, ctx = {}) {
     needsFull: true, invalidatedFor: reason || 'invalidate', gen: state.gen + 1,
     // the device rows go with the rest (only an entry that held them carries the mark: never with the store off)
     ...(state.deviceRows ? { deviceRows: false, deviceThrough: null } : {}),
+    // (2026-12-06) ...and so does a provisional no-data claim (only an entry that carried one: applyAbsent)
+    ...(state.absentProvisional ? { absentProvisional: false, noDataReason: null } : {}),
   }, ctx)
+}
+
+/**
+ * (2026-12-06) THE BUILD PROVED THIS SYMBOL HAS NO INTRADAY BARS (ACTION.DEVICE_ABSENT: the seed manifest's `absent` list,
+ * as the device store vouches for it today; persist.js asks). About one typed ticker in ten is such a symbol: it is in no
+ * device pack, so its chart waited a server round trip (200-700 ms) to say "no data". The entry takes the server's own
+ * no-data shape NOW (`error: 'no_data'`, the reason the server gives such a symbol), marked `absentProvisional`.
+ * ⛔ IT IS NOT A SERVER ANSWER: `restSeen` stays false, so every request still leaves and nothing is persisted, and the
+ * server's answer always wins (rows replace it, finalize; its own no_data confirms it and records its reason, applyError).
+ * ⛔ ONLY AN ENTRY THAT KNOWS NOTHING: no answer, no row, no developing bar, no error of any kind. Anything else: unchanged.
+ * (2026-12-08) `action.reason`: the server's own no-data reason the list names for the symbol (`delisted`, as the server's
+ * answer spells it: the manifest carries it, deviceStore engine `reasons`), so the note is the one its answer will keep.
+ */
+function applyAbsent(state, action, ctx) {
+  if (action.gen != null && action.gen !== state.gen) return state
+  if (state.restSeen || state.bars.length || state.developing || state.error != null) return state
+  const noDataReason = typeof action.reason === 'string' && action.reason ? action.reason : 'no_provider_data'
+  return finalize(state, { error: 'no_data', noDataReason, absentProvisional: true }, ctx)
 }
 
 function applyError(state, action, ctx) {
   const p = action.payload || {}
   if (action.gen != null && action.gen !== state.gen) return state
   const error = p.terminal || p.error === 'no_data' ? 'no_data' : String(p.error || p.status || 'error')
-  if (error === state.error) return state
+  // (2026-12-06) a provisional no-data claim (applyAbsent) holds `error: 'no_data'` with no server answer: the server's
+  // confirming no_data is NOT a repeat (it must land: `restSeen`, the server's reason, the claim over), and an error that
+  // is not an answer (warming, a network failure: the request is retried) leaves the claim as it is (no flicker)
+  const confirms = error === 'no_data' && !state.restSeen
+  if (error === state.error && !confirms) return state
+  if (state.absentProvisional && error !== 'no_data') return state
   // ⛔ (review of #2554, P3-L1) THE SERVER HAS NO DATA FOR A KEY HOLDING DEVICE ROWS (a seed symbol renamed or delisted
   // after the build): those rows go with the answer. Kept, they read as answered (`restSeen`: every device rule off),
   // painted, and persist wrote them as a server-backed copy. Only an entry holding device rows and no answer yet: never
@@ -1855,6 +1974,7 @@ function applyError(state, action, ctx) {
     return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null, noDataReason }, ctx)
   }
   // A terminal no-data answer IS a server answer (the entry never returns to local-only).
+  // (it ends a provisional claim: finalize, on `restSeen`)
   return finalize(state, error === 'no_data' ? { error, restSeen: true, noDataReason } : { error }, ctx)
 }
 
@@ -1906,6 +2026,7 @@ export function reduce(state, action, ctx = {}) {
     // marker stays: the refusal ('killed') keys on it. Only an entry holding device rows; never with the store off.
     case ACTION.DEVICE_KILLED:
       return state.deviceRows && state.deviceThrough != null ? Object.freeze({ ...state, deviceThrough: null }) : state
+    case ACTION.DEVICE_ABSENT: return applyAbsent(state, action, ctx)
     default: return state
   }
 }

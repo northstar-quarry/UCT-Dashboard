@@ -60,10 +60,11 @@ ANSWER_TIMEOUT_S = 40.0
 RETRY_AFTER_S = 60.0
 
 #: Column order on the wire. The dict key order of a row is ROW_KEYS (the order callers always saw).
-FLOAT_KEYS = ("last_price", "prev_close", "day_high", "day_low", "day_open", "day_c", "min_c", "last_trade_p")
+FLOAT_KEYS = ("last_price", "prev_close", "day_high", "day_low", "day_open", "day_c", "min_c", "last_trade_p",
+              "day_vw", "prev_high", "prev_low")
 INT_KEYS = ("prev_vol", "today_vol", "min_av", "min_v")
 ROW_KEYS = ("last_price", "prev_close", "prev_vol", "today_vol", "day_high", "day_low", "day_open", "day_c",
-            "min_c", "last_trade_p", "min_av", "min_v")
+            "min_c", "last_trade_p", "min_av", "min_v", "day_vw", "prev_high", "prev_low")
 
 _OK, _FETCH_ERROR = 0, 1
 
@@ -93,6 +94,8 @@ def row(t: dict) -> dict:
       min_av        min.av, accumulated volume for the CURRENT day: grows across pre/RTH/post
                     (unlike day.v, which is RTH-only), so a rate off it works in every session
       min_v         min.v, the last minute's volume
+      day_vw        day.vw, today's volume-weighted average price (0 pre-open; owner 2026-12-06, Breadth Lab VWAP)
+      prev_high/low prevDay.h / prevDay.l, yesterday's high / low (owner 2026-12-06, Breadth Lab)
     """
     day = t.get("day", {})
     prev_day = t.get("prevDay", {})
@@ -112,6 +115,9 @@ def row(t: dict) -> dict:
         "last_trade_p": round(float(last.get("p") or 0.0), 4),
         "min_av": int(minute.get("av") or 0),
         "min_v": int(minute.get("v") or 0),
+        "day_vw": round(float(day.get("vw") or 0.0), 4),
+        "prev_high": round(float(prev_day.get("h") or 0.0), 4),
+        "prev_low": round(float(prev_day.get("l") or 0.0), 4),
     }
 
 

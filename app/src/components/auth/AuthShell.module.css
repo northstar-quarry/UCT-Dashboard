@@ -1,0 +1,128 @@
+/* The sign-in frame: owner's pick D5 (2026-12-05). Colours come from AuthForm.module.css `.page` (UCT Signature,
+   always dark). Layout: the mark on the left and the window on the right ONLY on wide landscape screens; every
+   narrower screen (phones, tablets, small laptops) centres both. */
+
+.root {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 20px;
+}
+
+.column {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+}
+
+.window {
+  background: var(--sig-panel);
+  border: 1px solid var(--sig-border);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  padding: 32px 32px 28px;
+}
+
+.lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+  color: var(--sig-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.lockupMark { flex: none; }
+
+.below {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 18px;
+  font-size: 11.5px;
+}
+.below a { color: var(--sig-faint); text-decoration: none; }
+.below a:hover { color: var(--sig-text); }
+
+/* ---------------------------------------------------------------- the mark */
+.mark {
+  --sz: min(125vmax, 1400px);
+  position: absolute;
+  z-index: 0;
+  width: var(--sz);
+  height: var(--sz);
+  left: calc(50% - var(--sz) / 2);
+  top: calc(50% - var(--sz) / 2);
+  opacity: 0.36;
+  pointer-events: none;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s ease-out;
+}
+.breath, .focus { position: absolute; inset: 0; }
+.ring, .still { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* Idle: a strong 6 s breath (strength + a 5% swell) and the ring turning once every 120 s. transform/opacity only. */
+.breath {
+  opacity: 0.62;
+  will-change: transform, opacity;
+  animation: breathe 6s ease-in-out infinite;
+}
+.ring {
+  will-change: transform;
+  animation: turn 120s linear infinite;
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.62; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.05); }
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* Intro, once per visit: out of a soft blur, slightly large and dim, into focus; then each arc flares in turn.
+   The idle waits until it is over. */
+.intro .focus { animation: focus 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.intro .breath { animation-delay: 2.8s; }
+.intro .ring { animation-delay: 2.8s; }
+.intro .arc { animation: flare 0.7s ease-out both; }
+.intro .arc:nth-child(1) { animation-delay: 1.6s; }
+.intro .arc:nth-child(2) { animation-delay: 1.8s; }
+.intro .arc:nth-child(3) { animation-delay: 2s; }
+.intro .arc:nth-child(4) { animation-delay: 2.2s; }
+@keyframes focus {
+  0%   { filter: blur(28px) brightness(0.4); transform: scale(1.18); opacity: 0; }
+  100% { filter: none; transform: none; opacity: 1; }
+}
+@keyframes flare {
+  0%, 100% { filter: none; }
+  35%      { filter: brightness(2); }
+}
+
+/* Success (a correct log in): the mark swells and brightens for a moment as the app opens. */
+.celebrating { opacity: 0.6; transform: scale(1.08); }
+
+/* Wide landscape screens: the mark fills the left, cropped by the edge; the window sits right. */
+@media (min-width: 1100px) and (orientation: landscape) {
+  .root { justify-content: flex-end; padding-right: max(40px, 11vw); }
+  /* The offset follows the size (review #3): with a fixed -38vmax the capped mark slid off-screen on 1440p+. */
+  .mark { --sz: min(115vmax, 1700px); left: calc(var(--sz) * -0.33); }
+}
+
+/* Touch tier: the lockup and the legal links hold the 44 px floor (wave 15 measured the old brand link at 29 px). */
+@media (max-width: 1024px) {
+  .lockup { min-height: var(--tap-min); }
+  .below a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 6px; }
+}
+
+@media (max-width: 640px) {
+  .root { align-items: flex-start; padding: 40px 16px 32px; }
+  .window { padding: 26px 22px 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark, .mark * { animation: none !important; transition: none !important; }
+  .breath { opacity: 0.8; }
+}

@@ -253,3 +253,46 @@
   .settingsGrid { grid-template-columns: 1fr; }
   .settingsCol + .settingsCol { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 6px; }
 }
+
+/* (owner 2026-12-08) the grab line between two panes: invisible until hovered, then a quiet rule */
+.paneHandle {
+  position: absolute; left: 56px; right: 0; height: 12px; transform: translateY(-50%); z-index: 4;
+  cursor: row-resize; touch-action: none;
+}
+.paneHandle::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%);
+  border-radius: 1px; background: transparent; transition: background 0.12s;
+}
+.paneHandle:hover::after, .paneHandle:active::after {
+  background: color-mix(in srgb, var(--text-bright) 28%, transparent);
+}
+
+/* (owner 2026-12-08) a line's look: the legend's color dot opens it */
+.legendSlot { position: relative; display: inline-flex; align-items: center; }
+.swatchBtn {
+  display: grid; place-items: center; width: 18px; height: 26px; margin-right: -6px; padding: 0; border: 0;
+  border-radius: 6px; background: transparent; cursor: pointer;
+}
+.swatchBtn:hover { background: var(--br-hover); }
+.swatchBtn:hover .swatch { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-bright) 30%, transparent); }
+.swatchBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: -2px; }
+.styleEditor { left: 0; right: auto; width: 248px; padding: 6px 5px 8px; }
+.styleHead { display: flex; align-items: center; gap: 8px; padding: 4px 10px 2px; }
+.styleTitle { font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); }
+.styleSwatches { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 10px 4px; }
+.styleSwatch {
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+}
+.styleSwatch[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ut-gold, #dcbb5e); }
+.styleCustom {
+  position: relative; width: 18px; height: 18px; border-radius: 50%; overflow: hidden; cursor: pointer;
+  background: conic-gradient(#e8665a, #dcbb5e, #6fbf73, #5aa9e8, #b07be8, #e8665a);
+}
+.styleCustom input { position: absolute; inset: -6px; width: 30px; height: 30px; opacity: 0; cursor: pointer; }
+.styleRange { width: calc(100% - 20px); margin: 2px 10px 4px; accent-color: var(--text-bright); }
+.dashPreview { display: inline-block; width: 26px; margin-right: 8px; vertical-align: middle; border-top-width: 2px; }
+.styleWidths { display: flex; gap: 4px; padding: 2px 10px 4px; }
+.styleWidth { flex: 1 1 0; height: 28px; padding: 0 6px; gap: 6px; font-size: 11.5px; }
+.styleWidth span { display: inline-block; width: 12px; border-radius: 2px; }
+.styleWidth[aria-pressed='true'] { background: color-mix(in srgb, var(--text-bright) 11%, transparent); color: var(--text-bright); }
+.styleFoot { display: flex; justify-content: flex-end; padding: 8px 10px 0; }

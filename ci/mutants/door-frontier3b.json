@@ -61,8 +61,8 @@
       "id": "F3-R29",
       "mutant": "an output line of a named indicator the request names is an unknown name again (C0161 'Stop Long')",
       "file": "api/services/definition_concierge.py",
-      "from": "            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))\n",
-      "to": "            held = strict_lexicon is not None and _catalogue_holds(phrase, text)\n",
+      "from": "(_catalogue_holds(phrase, text) or _named_output_line(phrase, text)\n",
+      "to": "(_catalogue_holds(phrase, text)\n",
       "rail": "python -m pytest tests/test_door_named_output_line.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_C0161_a_named_indicators_own_line_is_understood"
     },
@@ -70,7 +70,7 @@
       "id": "F3-R30",
       "mutant": "all three declined: Pine's reason is heard over the JavaScript turn's again (A0391)",
       "file": "api/services/definition_conversation.py",
-      "from": "    if written is not None and js_said_why(written):\n",
+      "from": "    if written is not None and js_said_why(written) and not built_stand_in:\n",
       "to": "    if False:\n",
       "rail": "python -m pytest tests/test_three_declined_says_the_js_reason.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_javascript_reason_is_heard_over_pines"

@@ -1145,6 +1145,27 @@ export function barInvariantParams(stmts, h, names) {
  *  the converter's question (`getterRef`); this reads only the shape. */
 const GETTER_FN_RE = /^(line|label|box)\.get_[a-z0-9_]+$/
 const GETTER_METHOD_RE = /^[A-Za-z_][A-Za-z0-9_]*\.get_[a-z0-9_]+$/
+/** ⭐ (2026-12-08, census update:props) — a method-form getter on a collection's element, at
+ *  `toks[i]`: `bs.get(k).get_top()` (8 tokens) or `array.get(bs, k).get_top()` (10), `k` a
+ *  number or a plain name → its token count, else 0. Which collection and property are real is
+ *  the converter's (`pine.js::getterRef`). */
+const ELEM_GET_RE = /^[A-Za-z_][A-Za-z0-9_]*\.get$/
+const GETTER_NAME_ONLY_RE = /^get_[a-z0-9_]+$/
+const plainIdx = (x) => !!x && (x.kind === 'number' || (x.kind === 'ident' && !String(x.value).includes('.')))
+function elemGetterLen(t, i, h) {
+  const head = t[i]
+  if (!head || head.kind !== 'ident' || !h.isPunct(t[i + 1], '(')) return 0
+  let j = -1
+  if (head.value === 'array.get') {
+    const c = t[i + 2]
+    if (c && c.kind === 'ident' && !String(c.value).includes('.') && h.isPunct(t[i + 3], ',')
+        && plainIdx(t[i + 4]) && h.isPunct(t[i + 5], ')')) j = i + 6
+  } else if (ELEM_GET_RE.test(String(head.value)) && plainIdx(t[i + 2]) && h.isPunct(t[i + 3], ')')) j = i + 4
+  if (j < 0) return 0
+  const g = t[j + 1]
+  return h.isPunct(t[j], '.') && g && g.kind === 'ident' && GETTER_NAME_ONLY_RE.test(String(g.value))
+    && h.isPunct(t[j + 2], '(') && h.isPunct(t[j + 3], ')') ? j + 4 - i : 0
+}
 export function isBareGetterAt(toks, from, h) {
   const t = toks || []
   const n = t.length - from
@@ -1174,6 +1195,8 @@ export function isGetterArithAt(toks, from, h) {
   for (let i = from; i < t.length;) {
     const tk = t[i]
     if (tk && tk.kind === 'ident' && h.isPunct(t[i + 1], '(')) {
+      const e = elemGetterLen(t, i, h)
+      if (e) { getters += 1; i += e; continue }
       const name = String(tk.value)
       const a = t[i + 2]
       if (GETTER_FN_RE.test(name) && a && a.kind === 'ident' && !String(a.value).includes('.') && h.isPunct(t[i + 3], ')')) {
@@ -1297,6 +1320,80 @@ export function getterScalars(stmts, h) {
   const out = new Map()
   for (const [nm, d] of info) {
     if (d.bad || d.decls.length !== 1 || d.getterWrites < 1) continue
+    out.set(nm, d.decls[0])
+  }
+  return out
+}
+
+/**
+ * ⭐⭐ (2026-12-08, census update:props, `pine:state`) — TOP-LEVEL `var` NUMBERS A DRAWING MAY
+ * READ FROM THE OBJECT RUNTIME: `var float hi = na` / `hi := na(hi) ? high : math.max(hi, high)`.
+ * A running max with no window is a state the columnar grammar refuses by ruling (`REFUSALS
+ * ['pine:state']`); the object runtime already runs every bar in order, so it can hold the
+ * number exactly as Pine does, written where each `:=` stands. This reads only the SHAPE: a
+ * top-level `var` with a literal (or `na`) initialiser, declared once, every write a whole
+ * `x := …` statement outside any loop or function body. Whether each write's value can be
+ * carried — and whether the columnar lane already reads the name, which then keeps it — is the
+ * converter's (`pine.js`, state scalars). A getter-fed scalar (`getterScalars`) is not one.
+ *
+ * @returns {Map<string, {init: number|null, top: true}>}
+ */
+export function stateScalarCandidates(stmts, h, getterMap = new Map()) {
+  const info = new Map()
+  const at = (nm) => {
+    let d = info.get(nm)
+    if (!d) { d = { decls: [], writes: 0, bad: false }; info.set(nm, d) }
+    return d
+  }
+  const scan = (list, ctx) => {
+    for (const st of splitCommaStatements(list || [], h)) {
+      const t = st.header || []
+      if (!t.length) { scan(st.sub, { ...ctx, top: false }); continue }
+      const def = definitionHeader(t, h)
+      if (def) {
+        for (const tk of t.slice(def.open + 1, def.arrow)) if (tk.kind === 'ident') at(String(tk.value)).bad = true
+        const body = t.slice(def.arrow + 1)
+        if (body.length) scan([{ header: body, sub: [] }], { top: false, inFn: true, inLoop: ctx.inLoop })
+        scan(st.sub, { top: false, inFn: true, inLoop: ctx.inLoop })
+        continue
+      }
+      const w = t[0].kind === 'ident' ? t[0].value : null
+      if (w === 'for' || w === 'while') {
+        for (const tk of t) if (tk.kind === 'ident') at(String(tk.value)).bad = true
+        scan(st.sub, { top: false, inFn: ctx.inFn, inLoop: true })
+        continue
+      }
+      if (h.isPunct(t[0], '[')) {
+        for (const tk of t) {
+          if (h.isPunct(tk, ']')) break
+          if (tk.kind === 'ident') at(String(tk.value)).bad = true
+        }
+      }
+      for (let i = 1; i < t.length; i += 1) {
+        if (!isMutator(t[i]) || !t[i - 1] || t[i - 1].kind !== 'ident') continue
+        const d = at(String(t[i - 1].value))
+        if (t[i].value === ':=' && i === 1 && !ctx.inFn && !ctx.inLoop) d.writes += 1
+        else d.bad = true
+      }
+      const eq = h.findTop(t, (x) => h.isPunct(x, '='))
+      if (eq > 0 && h.findTop(t, (x) => h.isPunct(x, '=>')) < 0) {
+        const nameTok = h.boundName(t, eq)
+        if (nameTok) {
+          const d = at(String(nameTok.value))
+          const typed = w === 'var' && eq === 3 ? String(t[1].value) : null
+          const lit = w === 'var' ? literalInit(t, eq + 1, h) : null
+          if (w === 'var' && ctx.top && !ctx.inFn && !ctx.inLoop && lit && (typed === null || typed === 'float' || typed === 'int')) {
+            d.decls.push({ init: lit.init, top: true })
+          } else d.bad = true
+        }
+      }
+      if (st.sub && st.sub.length) scan(st.sub, { ...ctx, top: false })
+    }
+  }
+  scan(stmts, { top: true, inFn: false, inLoop: false })
+  const out = new Map()
+  for (const [nm, d] of info) {
+    if (d.bad || d.decls.length !== 1 || d.writes < 1 || getterMap.has(nm)) continue
     out.set(nm, d.decls[0])
   }
   return out

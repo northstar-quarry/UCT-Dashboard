@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 614fe0d wrong refusal: the formula lane's lookback refusal hands off by the gate or rule that produced it, never its wording. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "LB-1",
+      "mutant": "the router never reads the lookback limit",
+      "file": "api/services/definition_conversation.py",
+      "from": "    lookback_limit = not ok_with_lane_limit(result) and ok_with_lookback_limit(result, trace, words)",
+      "to": "    lookback_limit = False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_lookback.py",
+      "expectRed": "the_reworded_refusal_goes_to_the_script_lane"
+    },
+    {
+      "id": "LB-2",
+      "mutant": "the lookback gate is not read",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if gates & SCRIPT_HANDOFF_GATES:\n            return True",
+      "to": "        if False:\n            return True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_lookback.py",
+      "expectRed": "the_lookback_gate_refusing_an_attempt"
+    },
+    {
+      "id": "LB-3",
+      "mutant": "the opening-range rule is not read (wording only)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return bool(_OPENING_RANGE_ASK.search(ask) or _OPENING_RANGE_ASK.search(str(result.get(\"reply\") or \"\")))",
+      "to": "        return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_lookback.py",
+      "expectRed": "any_phrasing_of_the_opening_range_refusal"
+    },
+    {
+      "id": "LB-4",
+      "mutant": "a question about the opening range is handed off",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if result.get(\"disposition\") == \"answer\" and ask.rstrip().endswith(\"?\"):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_lookback.py",
+      "expectRed": "CONTROL_a_build_a_question"
+    }
+  ]
+}

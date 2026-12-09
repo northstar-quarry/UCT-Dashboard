@@ -10,7 +10,7 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { displayable: true, lake: false, deep: false, device: true, held: true, verdict: null }
+const st = { displayable: true, lake: false, deep: false, device: true, held: true, verdict: null, prepared: null, errWhy: null }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.displayable,
   lakePending: () => st.lake,
@@ -18,7 +18,8 @@ vi.mock('../data/barStore/prefetch', () => ({
   holdsBars: () => st.held,
   devicePaints: () => st.device,
   deviceVerdict: () => st.verdict,
-  prepareForDisplay: () => new Promise(() => {}),
+  prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
+  prepareErrorWhy: () => st.errWhy,
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
   heldRows: () => 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
@@ -30,7 +31,8 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 const sw = { on: true }
 vi.mock('../data/deviceStore/switch', () => ({ deviceStoreEnabled: () => sw.on }))
 const why = vi.fn(async () => 'split')
-vi.mock('../data/deviceStore/source', () => ({ deviceSource: () => ({ why: (...a) => why(...a) }) }))
+const liveTiming = vi.fn(async () => null)
+vi.mock('../data/deviceStore/source', () => ({ deviceSource: () => ({ why: (...a) => why(...a), liveTiming: (...a) => liveTiming(...a) }) }))
 
 let useSymbolHandoff
 let diag
@@ -52,9 +54,11 @@ const switchTo = (tf, to = 'B') => {
 }
 
 beforeEach(() => {
-  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' } })
+  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null })
   sw.on = true
   why.mockClear()
+  liveTiming.mockReset()
+  liveTiming.mockImplementation(async () => null)
 })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem(DIAG_KEY); localStorage.removeItem(STORE_KEY) })
 
@@ -70,6 +74,27 @@ describe('the switch records whether the device painted it', () => {
     expect(why).not.toHaveBeenCalled()
   })
 
+  it('(2026-12-08) every record carries the live overlay lag at its commit: wall s since its through; null without one', async () => {
+    const through = Math.floor(Date.now() / 1000) - 95
+    liveTiming.mockImplementation(async () => ({ through, day: '2026-12-08' }))
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const [rec] = window.__uctDeviceDiag.log()
+    expect(rec.lag).toBeGreaterThanOrEqual(95)
+    expect(rec.lag).toBeLessThanOrEqual(97)
+    expect(liveTiming).toHaveBeenCalled()
+    // the overlay holds no minute yet: null
+    liveTiming.mockImplementation(async () => ({ through: null }))
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(window.__uctDeviceDiag.log()[0].lag).toBeNull()
+    // ...and the feed's own timing is one read on the same object
+    liveTiming.mockImplementation(async () => ({ gate: { startedBy: 'page-open' } }))
+    expect(await window.__uctDeviceDiag.liveTiming()).toEqual({ gate: { startedBy: 'page-open' } })
+  })
+
   it('a switch the device did not paint: the refusing rule, then the worker\'s rule', async () => {
     st.verdict = { paints: false, reason: 'held:idb', held: 'idb' }
     st.device = false
@@ -79,6 +104,35 @@ describe('the switch records whether the device painted it', () => {
     const [rec] = window.__uctDeviceDiag.log()
     expect(rec).toMatchObject({ sym: 'B', tf: '60', painted: 'idb', reason: 'held:idb', why: 'split' })
     expect(why).toHaveBeenCalledWith('B', '60')
+  })
+
+  // (2026-12-08, production A/B B2/A3: 22 records said only `outcome=error` while every bars read answered 200) an 'error'
+  // the prepare reported names its reason (prefetch.prepareErrorWhy): `error:<reason>`; any other outcome is recorded as is
+  it('a prepare that reported error: the record names its reason (error:<reason>)', async () => {
+    Object.assign(st, { displayable: false, device: false, held: false, verdict: { paints: false, reason: 'held:idb', held: 'idb' } })
+    st.prepared = 'error'
+    st.errWhy = 'no-answer:refused:gen'
+    await load()
+    const { result } = switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(result.current).toBe('B')
+    const [rec] = window.__uctDeviceDiag.log()
+    expect(rec).toMatchObject({ sym: 'B', tf: '5', outcome: 'error:no-answer:refused:gen' })
+  })
+
+  it('...no reason known: error:unknown; a painting outcome is recorded unchanged', async () => {
+    Object.assign(st, { displayable: false, device: false, held: false, verdict: { paints: false, reason: 'held:idb', held: 'idb' } })
+    st.prepared = 'error'
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(window.__uctDeviceDiag.log()[0].outcome).toBe('error:unknown')
+    st.prepared = 'nodata'
+    st.errWhy = 'never-read'
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(window.__uctDeviceDiag.log()[0].outcome).toBe('nodata')
   })
 
   it('D: the device poll lands the switch: still ONE record', async () => {

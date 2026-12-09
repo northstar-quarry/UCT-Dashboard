@@ -55,7 +55,18 @@ CASES = [
     ("laguerre", [HL2, n(0.8)]), ("laguerreRsi", [CLOSE, n(0.5)]),
     ("laguerre", [CLOSE, n(0.6)]), ("laguerre", [CLOSE, n(0.85)]), ("laguerreRsi", [CLOSE, n(0.95)]),
     ("laguerreRsi", [HL2, n(0.2)]),
+    # (2026-12-06) the average of a release series' last n releases: the shortest, a usual count, a formula source
+    ("releaseAverage", [CLOSE, n(1)]), ("releaseAverage", [CLOSE, n(30)]), ("releaseAverage", [HL2, n(8)]),
+    # (2026-12-07) the cookbook blocks: ATR bands, chandelier stops, confirmed crosses, gaps, relative strength
+    ("atrBandUpper", [CLOSE, n(14), n(2)]), ("atrBandLower", [HL2, n(10), n(1.5)]),
+    ("chandelierLong", [n(22), n(3)]), ("chandelierShort", [n(22), n(3)]),
+    ("crossOverConfirmed", [CLOSE, {"type": "call", "name": "ema", "args": [CLOSE, n(21)]}, n(3)]),
+    ("crossOverConfirmed", [CLOSE, n(100), n(1)]), ("crossUnderConfirmed", [CLOSE, HL2, n(2)]),
+    ("gapPct", []), ("gapUp", []), ("gapDown", []), ("rsReturn", [CLOSE, SPY, n(63)]),
+    ("atrBandUpper", [CLOSE, n(0), n(2)]), ("chandelierLong", [n(2.5), n(3)]),
+    ("crossOverConfirmed", [CLOSE, HL2, n(0)]), ("rsReturn", [CLOSE, SPY, n(0)]),
     # declined (null) in both lanes
+    ("releaseAverage", [CLOSE, n(0)]), ("releaseAverage", [CLOSE, n(2.5)]),
     ("dpo", [CLOSE, n(0)]), ("dpo", [CLOSE, n(20.5)]),
     ("fisher", [n(1)]), ("fisher", [n(9.5)]), ("fisher", [{"type": "series", "name": "len"}]),
     # a gamma that is 0, past the largest that settles, or not a number; a source that is itself a running value
@@ -85,7 +96,7 @@ def test_the_two_lanes_build_byte_identical_trees():
     server = [ce.expand_call({"type": "call", "name": name, "args": args}) for name, args in CASES]
     assert json.dumps(server, sort_keys=True) == json.dumps(browser, sort_keys=True)
     # 9 -> 14 (2026-10-30): five SAR settings outside the measured domain.
-    assert sum(1 for t in server if t is None) == 26    # declined in both: 15, dpo's 2, fisher's 3, the Laguerre pair's 6
+    assert sum(1 for t in server if t is None) == 32    # declined in both: 15, dpo's 2, fisher's 3, the Laguerre pair's 6, the cookbook's 4
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
@@ -367,3 +378,127 @@ def test_every_chart_function_word_names_a_real_expansion_or_declared_function()
     # non-vacuity: both halves are really used
     assert keys & set(ce.EXPANSION_NAMES)
     assert keys & (declared - set(ce.EXPANSION_NAMES))
+
+
+def test_release_average_counts_each_release_once_however_long_it_is_held():
+    """(2026-12-06, door stability A1443) a quarterly value held flat for many bars: the average of its last n
+    RELEASES, never of n bars; nothing before n releases. The first bar has no bar before it to change from, so
+    it is not counted as a release (the same as the hand-written form a model wrote). A count one off must not match."""
+    from api.services import ast_interpret
+    held = [1.0] * 5 + [4.0] * 3 + [2.0] * 7 + [6.0] * 2 + [3.0] * 4     # releases 1, 4, 2, 6, 3
+    import datetime as dt
+    days = [dt.date(2024, 1, 1) + dt.timedelta(days=i) for i in range(60)]
+    days = [d for d in days if d.weekday() < 5][:len(held)]
+    bars = [{"t": d.isoformat(), "o": v, "h": v, "l": v, "c": v, "v": 1.0} for d, v in zip(days, held)]
+
+    def want(count):
+        out, releases = [], []
+        for i, v in enumerate(held):
+            if i > 0 and v != held[i - 1]:
+                releases.append(v)
+            out.append(sum(releases[-count:]) / count if len(releases) >= count else None)
+        return out
+
+    def got(count):
+        tree = ce.expand_calls({"type": "call", "name": "releaseAverage", "args": [CLOSE, n(count)]})
+        return [None if v is None or v != v else round(v, 9) for v in ast_interpret.interpret(tree, bars)]
+
+    for count in (1, 2, 3):
+        assert got(count) == [None if w is None else round(w, 9) for w in want(count)], count
+    assert got(2) != [None if w is None else round(w, 9) for w in want(3)]
+    assert got(2)[-1] == 4.5 and got(3)[-1] == round((2.0 + 6.0 + 3.0) / 3, 9)
+
+
+def _cookbook_bars(closes, spread=1.0, opens=None):
+    import datetime as dt
+    days = [dt.date(2024, 1, 1) + dt.timedelta(days=i) for i in range(len(closes) * 2)]
+    days = [d for d in days if d.weekday() < 5][:len(closes)]
+    opens = opens or closes
+    return [{"t": d.isoformat(), "o": o, "h": max(o, c) + spread, "l": min(o, c) - spread, "c": c, "v": 1.0}
+            for d, o, c in zip(days, opens, closes)]
+
+
+def _cookbook_run(name, args, bars):
+    from api.services import ast_interpret
+    tree = ce.expand_calls({"type": "call", "name": name, "args": args})
+    return [None if v is None or v != v else round(float(v), 9) for v in ast_interpret.interpret(tree, bars)]
+
+
+def _tv_atr(bars, length):
+    """TradingView ta.atr: RMA of the true range, the first bar's range high - low, seeded by the first SMA."""
+    trs, out, prev = [], [], None
+    for i, b in enumerate(bars):
+        tr = b["h"] - b["l"] if i == 0 else max(b["h"] - b["l"], abs(b["h"] - bars[i - 1]["c"]),
+                                               abs(b["l"] - bars[i - 1]["c"]))
+        trs.append(tr)
+        if len(trs) < length:
+            out.append(None)
+        elif prev is None:
+            prev = sum(trs) / length
+            out.append(prev)
+        else:
+            prev = (prev * (length - 1) + tr) / length
+            out.append(prev)
+    return out
+
+
+COOKBOOK_CLOSES = [10, 11, 12, 11, 13, 15, 14, 16, 15, 13, 12, 10, 9, 11, 14, 16, 18, 17, 19, 20, 18, 16, 15, 17]
+
+
+def test_cookbook_chandelier_and_atr_bands_match_a_hand_reference():
+    """(2026-12-07) the chandelier stop is the n-bar highest high minus mult x TradingView's ATR, the short the
+    lowest low plus it; the ATR band is the source plus/minus it. A one-bar-short window or a sign flip must not match."""
+    bars = _cookbook_bars(COOKBOOK_CLOSES, spread=0.5, opens=[c - 0.3 for c in COOKBOOK_CLOSES])
+    atr = _tv_atr(bars, 5)
+    want_long, want_short, want_band = [], [], []
+    for i in range(len(bars)):
+        if atr[i] is None:
+            want_long.append(None), want_short.append(None), want_band.append(None)
+            continue
+        hi = max(b["h"] for b in bars[max(0, i - 4):i + 1])
+        lo = min(b["l"] for b in bars[max(0, i - 4):i + 1])
+        want_long.append(round(hi - 3 * atr[i], 9))
+        want_short.append(round(lo + 3 * atr[i], 9))
+        want_band.append(round(bars[i]["c"] - 2 * atr[i], 9))
+    assert _cookbook_run("chandelierLong", [n(5), n(3)], bars) == want_long
+    assert _cookbook_run("chandelierShort", [n(5), n(3)], bars) == want_short
+    assert _cookbook_run("atrBandLower", [CLOSE, n(5), n(2)], bars) == want_band
+    assert _cookbook_run("atrBandUpper", [CLOSE, n(5), n(2)], bars) != want_band
+
+
+def test_cookbook_confirmed_cross_fires_once_after_its_bars():
+    """(2026-12-07) crossOverConfirmed(close, 12.5, 3): true only on the bar 3 closes above 12.5 counted from the cross,
+    and never when the run above is shorter than 3."""
+    bars = _cookbook_bars(COOKBOOK_CLOSES)
+    closes = COOKBOOK_CLOSES
+    want = []
+    for i in range(len(closes)):
+        j = i - 2
+        ok = (j >= 1 and closes[j] > 12.5 and closes[j - 1] <= 12.5 and all(c > 12.5 for c in closes[j:i + 1]))
+        want.append(ok)
+    got = [bool(v) if v is not None else False for v in _cookbook_run("crossOverConfirmed", [CLOSE, n(12.5), n(3)], bars)]
+    assert got == want and any(want)
+    under = [bool(v) if v is not None else False
+             for v in _cookbook_run("crossUnderConfirmed", [CLOSE, n(12.5), n(2)], bars)]
+    want_under = [i >= 2 and closes[i - 1] < 12.5 and closes[i - 2] >= 12.5 and closes[i] < 12.5
+                  for i in range(len(closes))]
+    assert under == want_under and any(want_under)
+
+
+def test_cookbook_gaps_and_relative_strength_match_a_hand_reference():
+    """(2026-12-07) gapPct is 100 x (open - prior close) / prior close; a full gap up is low above the prior high;
+    rsReturn is the source's n-bar % return minus the benchmark's."""
+    opens = [c + (2.5 if i % 5 == 0 else -0.2) for i, c in enumerate(COOKBOOK_CLOSES)]
+    bars = _cookbook_bars(COOKBOOK_CLOSES, spread=0.1, opens=opens)
+    pct = _cookbook_run("gapPct", [], bars)
+    assert pct[0] is None
+    assert pct[1:] == [round(100 * (bars[i]["o"] - bars[i - 1]["c"]) / bars[i - 1]["c"], 9) for i in range(1, len(bars))]
+    up = [bool(v) for v in _cookbook_run("gapUp", [], bars)[1:]]
+    assert up == [bars[i]["l"] > bars[i - 1]["h"] for i in range(1, len(bars))] and any(up)
+    down = [bool(v) for v in _cookbook_run("gapDown", [], bars)[1:]]
+    assert down == [bars[i]["h"] < bars[i - 1]["l"] for i in range(1, len(bars))]
+    OPEN = {"type": "series", "name": "open"}
+    rs = _cookbook_run("rsReturn", [CLOSE, OPEN, n(4)], bars)
+    want = [None] * 4 + [round(100 * (bars[i]["c"] / bars[i - 4]["c"] - 1) - 100 * (bars[i]["o"] / bars[i - 4]["o"] - 1), 9)
+                         for i in range(4, len(bars))]
+    assert rs == want

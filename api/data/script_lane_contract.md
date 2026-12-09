@@ -35,8 +35,9 @@ indicator({
 ```
 
 Output types: `line`, `histogram` (a number per bar), `marker` (true/false per bar: a marker is drawn on the true bars,
-`position` `'above'` or `'below'`; `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'` (the only four
-the chart draws: a triangle is drawn as an arrow, and the reply says so; with no shape, an arrow pointing at the bar);
+`position` `'above'` or `'below'`; `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'`, `'triangleUp'`, `'triangleDown'`,
+`'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
+arrow pointing at the bar);
 `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
 `value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
@@ -58,10 +59,20 @@ More output types, each drawn by the chart:
   object is refused.
 - `fill`: the area between two edges, `between: [a, b]`, each a `line`, `histogram` or `value` output, or a built-in
   series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
-  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`).
+  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`). A GRADIENT FILL is
+  this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
+- `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
+  Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
+- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
+- `arrow`: Pine's `plotarrow`: `mom: { type: 'arrow', colorUp: '#26a69a', colorDown: '#ef5350', minHeight: 5, maxHeight: 100 }`.
+  Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),
+  each long in proportion to its size against the largest, between `minHeight` and `maxHeight` px.
 - `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
+- `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
+- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
+  `style` too (with none it is drawn dashed).
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
 
@@ -106,9 +117,16 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   oldest loaded bar), `bar.count`, `bar.isFirst`, `bar.isLast`.
 - `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (inside 09:30 to 16:00 on a weekday; always `true` on a daily chart) and `isNew` (the first bar of its day). Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
 - `bar.input.<key>`: the member's setting (its `default` unless changed).
+- `bar.alert(message)`: an alert event on THIS bar, with a message built from this bar's values
+  (`bar.alert('Close ' + bar.close.toFixed(2) + ' crossed the 21 EMA')`). An alert armed on "the script's
+  bar.alert() messages" fires once per closed bar that calls it, carrying the message. Call it only on the bars the event happens.
+  When the member asks for an alert that SAYS something ("alert me with the price", "tell me which level broke"), call
+  `bar.alert(...)` with that text and say in the reply that they arm it as "the script's bar.alert() messages".
 - `bar.past(source, k = 1)`: the value of a series `k` bars ago, or `null` before the history starts.
 - `bar.set(name, value)`: records `value` as this bar's value of a series called `name` (letters, digits, `_`), so the
   helpers and `bar.past` can read its history. Set it on every bar you read it on, BEFORE reading it on that bar.
+  Set before reading past values: call `bar.set(name, ...)` on a bar before `bar.past(name, k)` on that bar (a
+  `bar.past` of a name not set yet reads `null`; a name never set anywhere is an error).
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
   bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.

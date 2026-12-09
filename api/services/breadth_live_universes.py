@@ -355,7 +355,11 @@ def _iso(ts: int) -> str:
     return bl._iso(ts)
 
 
-def _load_frame_by_key(conn, tickers: list, dates: list):
+#: (owner 2026-12-06, Breadth Lab ATR / ADR) the daily high / low is kept for the last RANGE_KEEP sessions only.
+RANGE_KEEP = 261   # ATR seeds 260 sessions back: within ~1e-6 of a full-history ATR (the Monitor columns)
+
+
+def _load_frame_by_key(conn, tickers: list, dates: list, ranges: Optional[dict] = None):
     """`breadth_live._load_frame`'s output, read ONE TICKER AT A TIME.
 
     ⛔ `ohlcv`'s primary key is (ticker, tf, ts). `ticker IN (…800 names…) AND ts BETWEEN` let the
@@ -369,9 +373,15 @@ def _load_frame_by_key(conn, tickers: list, dates: list):
     closes = np.full((n, m), np.nan, dtype=np.float64)
     volumes = np.full((n, m), np.nan, dtype=np.float64)
     lo, hi = min(dates), max(dates)
-    q = "SELECT ts, c, v FROM ohlcv WHERE ticker=? AND tf='D' AND ts BETWEEN ? AND ?"
+    # the daily high / low only when asked (ATR / ADR); every other caller reads exactly what it always did
+    q = ("SELECT ts, c, v, h, l FROM ohlcv WHERE ticker=? AND tf='D' AND ts BETWEEN ? AND ?" if ranges is not None
+         else "SELECT ts, c, v, NULL, NULL FROM ohlcv WHERE ticker=? AND tf='D' AND ts BETWEEN ? AND ?")
+    keep = min(RANGE_KEEP, m)
+    if ranges is not None:
+        ranges["high"] = np.full((n, keep), np.nan)
+        ranges["low"] = np.full((n, keep), np.nan)
     for r, tk in enumerate(tickers):
-        for ts, cl, vol in conn.execute(q, (tk, lo, hi)):
+        for ts, cl, vol, hh, ll in conn.execute(q, (tk, lo, hi)):
             j = pos.get(int(ts))
             if j is None:
                 continue
@@ -379,10 +389,16 @@ def _load_frame_by_key(conn, tickers: list, dates: list):
                 closes[r, j] = cl
             if vol is not None:
                 volumes[r, j] = vol
+            jj = j - (m - keep)
+            if ranges is not None and jj >= 0:
+                if hh is not None:
+                    ranges["high"][r, jj] = hh
+                if ll is not None:
+                    ranges["low"][r, jj] = ll
     return closes, volumes
 
 
-def _load_frame_from_pack(tickers: list, L_iso: str):
+def _load_frame_from_pack(tickers: list, L_iso: str, ranges: Optional[dict] = None):
     """`(dates_int, closes, volumes)` from the published Universe Bars Pack, or None.
 
     ⭐ THE PACK IS THE FRAME, ALREADY BUILT. The worker publishes it every evening
@@ -434,6 +450,10 @@ def _load_frame_from_pack(tickers: list, L_iso: str):
     n, m = len(tickers), len(iso_dates)
     closes = np.full((n, m), np.nan, dtype=np.float64)
     volumes = np.full((n, m), np.nan, dtype=np.float64)
+    keep = min(RANGE_KEEP, m)
+    if ranges is not None:
+        ranges["high"] = np.full((n, keep), np.nan)
+        ranges["low"] = np.full((n, keep), np.nan)
     for sh in shards:
         doc = fetch(sh["name"])
         if doc is None:
@@ -445,7 +465,8 @@ def _load_frame_from_pack(tickers: list, L_iso: str):
             d = entry.get("D")
             if not d:
                 continue
-            for t, c, v in zip(d["t"], d["c"], d["v"]):
+            hs, ls = d.get("h") or (), d.get("l") or ()
+            for k, (t, c, v) in enumerate(zip(d["t"], d["c"], d["v"])):
                 j = pos.get(t)
                 if j is None:
                     continue
@@ -453,6 +474,12 @@ def _load_frame_from_pack(tickers: list, L_iso: str):
                     closes[r, j] = c
                 if v is not None:
                     volumes[r, j] = v
+                jj = j - (m - keep)
+                if ranges is not None and jj >= 0 and k < len(hs) and k < len(ls):
+                    if hs[k] is not None:
+                        ranges["high"][r, jj] = hs[k]
+                    if ls[k] is not None:
+                        ranges["low"][r, jj] = ls[k]
         del doc
     dates = [int(t.replace("-", "")) for t in iso_dates]
     return dates, closes, volumes
@@ -533,8 +560,9 @@ def _build_state(L: int) -> Optional[dict]:
     _stage("frame")
     t1 = time.time()
     source = "barspack"
+    ranges: dict = {}
     try:
-        packed = _load_frame_from_pack(union, _iso(L))
+        packed = _load_frame_from_pack(union, _iso(L), ranges)
     except Exception as e:
         _log.warning("[breadth_live_universes] pack frame failed: %s", e)
         packed = None
@@ -565,7 +593,7 @@ def _build_state(L: int) -> Optional[dict]:
         dates = bl._session_dates(conn, L, start, limit=bl._FRAME_SESSIONS + 15)
         if len(dates) < 240:
             return None
-        closes, vols = _load_frame_by_key(conn, union, dates)
+        closes, vols = _load_frame_by_key(conn, union, dates, ranges)
     t_frame = time.time() - t1
     _stage("dividend_basis")
     t2 = time.time()
@@ -576,6 +604,14 @@ def _build_state(L: int) -> Optional[dict]:
     _stage("levels")
     t3 = time.time()
     levels_today = bl.build_levels(union, closes, vols, L)
+    # (owner 2026-12-06, Breadth Lab) ATR(14) and the 20-day average daily range, from the kept highs / lows
+    if ranges.get("high") is not None:
+        try:
+            levels_today["atr14"], levels_today["adr_pct20"] = bl.range_state(
+                ranges["high"], ranges["low"], closes[:, -ranges["high"].shape[1]:])
+        except Exception as e:                   # noqa: BLE001 - the Lab's ATR reads blank, nothing else changes
+            _log.warning("[breadth_live_universes] ATR state failed: %s", e)
+    ranges.clear()
     timings = {"members_s": round(t_mem, 2), "frame_s": round(t_frame, 2),
                "dividend_basis_s": round(t_div, 2), "dividend_basis": div_state,
                "levels_s": round(time.time() - t3, 2),
@@ -629,9 +665,10 @@ def _save_state(st: dict) -> None:
         _log.warning("[breadth_live_universes] state save failed: %s", e)
 
 
-def _restore_state(L: int) -> Optional[dict]:
+def _restore_state(L: int, max_age_s: Optional[float] = STATE_MAX_AGE_S) -> Optional[dict]:
     """The persisted state for session `L`, or None (absent, other session, other version, too
-    old, unreadable). Never raises. Reads only this module's own file on the data volume."""
+    old, unreadable). Never raises. Reads only this module's own file on the data volume.
+    `max_age_s=None`: the jobs process, whose tip context says the leader serves `L` right now."""
     import pickle
     path = _state_path()
     if not path:
@@ -643,10 +680,14 @@ def _restore_state(L: int) -> Optional[dict]:
         return None
     try:
         if (rec.get("version") != STATE_VERSION or rec.get("L") != L
-                or time.time() - float(rec.get("saved_at") or 0) > STATE_MAX_AGE_S):
+                or (max_age_s is not None and time.time() - float(rec.get("saved_at") or 0) > max_age_s)):
             return None
         st = rec["state"]
         if st.get("L") != L or not st.get("dates") or not st.get("members"):
+            return None
+        # (owner 2026-12-07) levels saved by older code lack the fields added since (the RSI state): rebuild
+        from api.services import breadth_live as bl
+        if st.get("levels_today") is not None and not bl.levels_current(st["levels_today"]):
             return None
     except Exception:
         return None
@@ -675,6 +716,7 @@ def _snapshot():
     highs/lows). `data_at` = the vendor's observation time of the snapshot (epoch s; None =
     unknown) — ⛔ NOT the time it was fetched or computed (2026-10-12 licensing review)."""
     from api.services import breadth_live as bl
+    bl.adopt_shared(frame=True)                  # the tip's read, while the jobs process produces it
     with bl._live_lock:
         at = bl._live_cache.get("at", 0)
         p, v = bl._live_cache.get("prices"), bl._live_cache.get("vols")
@@ -685,7 +727,7 @@ def _snapshot():
     from api.services.massive import _get_client
     client = _get_client()
     snap = client.get_full_market_snapshot() or {}
-    return ({t: d["last_price"] for t, d in snap.items() if d.get("last_price")},
+    return ({t: px for t, d in snap.items() if (px := bl.engine_price(d))},
             {t: d["today_vol"] for t, d in snap.items() if d.get("today_vol")},
             {t: d["day_open"] for t, d in snap.items() if d.get("day_open")},
             {t: d["day_high"] for t, d in snap.items() if d.get("day_high")},
@@ -814,7 +856,71 @@ def compute(force: bool = False) -> dict:
         out["universes"][u] = {"ok": True, "anchor": S, "population_drift": round(drift, 4),
                                "members": len(st["members"][u]), "rows": rows}
     _state["tip_ctx"] = {"L": iso_dates[-1], "today": today_iso, "universes": anchor_ctx} if anchor_ctx else None
+    _share_tip_ctx(st["L"], _state["tip_ctx"])
     return out
+
+
+# ── the tip in web's jobs process (breadth_live.JOB_NAME, 2026-12-08) ────────────────────────────────────────────
+#: The 2-second tip folds US / NYSE / Nasdaq into their candles with `tip_rows`, which reads what THIS module's compute
+#: left: the state (`_state["value"]`, also read by breadth_custom's wide levels) and the anchor context. The compute
+#: stays on web's leader (its payload is what members read); while the jobs process runs the tip, the leader writes
+#: the context here after every compute and the jobs process takes it, and the state for its `L` from STATE_PATH (the
+#: file the leader already persists), on a change of the file. Unmoved: nothing is written or read.
+_tip_adopted: dict = {"key": None}
+
+
+def tip_ctx_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "breadth_live_universes_tip_ctx.pkl")
+
+
+def _share_tip_ctx(L: int, ctx: Optional[dict]) -> None:
+    from api.services import breadth_live as bl
+    from api.services import jobs_split
+    if jobs_split.in_jobs_process or jobs_split.produces_here(bl.JOB_NAME):
+        return
+    import pickle
+    p = tip_ctx_path()
+    tmp = f"{p}.tmp-{os.getpid()}"
+    try:
+        with open(tmp, "wb") as fh:
+            pickle.dump({"L": L, "tip_ctx": ctx}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, p)
+    except Exception as e:                       # noqa: BLE001 - the tip's universes wait for the next compute
+        _log.warning("[breadth_live_universes] tip context write failed: %s", e)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def adopt_tip_state() -> None:
+    """The jobs process only: the leader's newest state + tip context, read when the context file changed."""
+    from api.services import jobs_split
+    if not jobs_split.in_jobs_process:
+        return
+    import pickle
+    p = tip_ctx_path()
+    try:
+        s = os.stat(p)
+    except OSError:
+        return
+    key = (s.st_mtime_ns, s.st_size)
+    if _tip_adopted["key"] == key:
+        return
+    try:
+        with open(p, "rb") as fh:
+            rec = pickle.load(fh)
+        L = rec["L"]
+    except Exception:                            # noqa: BLE001 - a torn file is read again at its next change
+        return
+    _tip_adopted["key"] = key
+    st = _state.get("value")
+    if not st or st.get("L") != L:
+        st = _restore_state(L, max_age_s=None)
+        if st is None:
+            return
+        _state["value"] = st
+    _state["tip_ctx"] = rec["tip_ctx"]
 
 
 def tip_rows(prices: dict, vols: Optional[dict], opens: Optional[dict], highs: Optional[dict] = None,
@@ -831,6 +937,7 @@ def tip_rows(prices: dict, vols: Optional[dict], opens: Optional[dict], highs: O
         if not serving() or not prices:
             return out
         from api.services import breadth_live as bl
+        adopt_tip_state()
         st = _state.get("value")
         ctx = _state.get("tip_ctx")
         if not st or not ctx or st.get("levels_today") is None:

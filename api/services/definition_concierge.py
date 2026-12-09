@@ -72,6 +72,7 @@ import threading
 import traceback
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -143,6 +144,33 @@ MAX_MODEL_CALLS: int = 2
 #: before any token (`transport_retryable`: a 503 / 529, a connection never made),
 #: and only with room left in the turn; a timeout is never retried.
 MAX_HTTP_RETRIES: int = 0
+
+#: ⭐⭐ (2026-12-07 speed5) THE CREATE INDICATOR DOOR'S EFFORT. Opus 5 thinks by default at effort `high`, and on the
+#: heavy asks thinking was ~42% of every output token the door waited for (51 turns, 17 shapes, Pine + JS + formula
+#: lanes). Output length IS the turn's time (~70 tok/s), so the door lowers it. At `low` on the same 51 turns the median
+#: fell 17.4 -> 12.4 s, p95 38.1 -> 30.1 s, max 53.9 -> 32.2 s, output tokens p50 4,541 -> 1,756, with no build lost
+#: (nothing-built 1 -> 0). ONE value for every door lane (the formula
+#: call, the Pine script call, the JS script call), read per call: `CONVERSE_EFFORT` = low|medium|high|xhigh|max, or
+#: `model` to send nothing (the model's own default). Anything else is the default, never a 400.
+#: ⛔ THE DEFAULT IS `medium`, NOT `low`: low was faster still (p95 30.1 s) but its blind review found one build whose
+#: logic was wrong (an inverted supertrend ratchet); medium lost none (p50 13.9 s, p95 34.6 s, max 38.1 s, output p50
+#: 2,173). `low` stays a knob.
+DOOR_EFFORT_ENV = "CONVERSE_EFFORT"
+DOOR_EFFORT_DEFAULT = "medium"
+#: (one string, split) `low`/`high`/`max` are also manifest SERIES/FUNCTION names, and the anti-copy rail bars any
+#: string constant equal to one; these are API effort levels, not manifest names.
+DOOR_EFFORTS = frozenset("low medium high xhigh max".split())
+
+
+def door_effort_kwargs() -> Dict[str, Any]:
+    """The `output_config` the door's own model calls send: `{"output_config": {"effort": <level>}}`, or `{}` when
+    `CONVERSE_EFFORT=model`. Never raises."""
+    raw = (os.environ.get(DOOR_EFFORT_ENV) or "").strip().lower()
+    if raw == "model":
+        return {}
+    level = raw if raw in DOOR_EFFORTS else DOOR_EFFORT_DEFAULT
+    return {"output_config": {"effort": level}}
+
 
 #: The per-user daily cap, ON TOP OF ``cost_guard``'s global one. The global cap
 #: protects the bill; this one protects one account from spending everyone
@@ -2639,6 +2667,13 @@ def _resolve_run(lexicon: Dict[str, Any], words: Tuple[str, ...]) -> Optional[di
     return winners[0]
 
 
+#: `named_indicators.SECTION` (not imported here: that module reads this one)
+_NAMED_LIBRARY_SECTION = "named_indicators"
+#: a qualifier that makes a variant of the entry it stands before ("slow stochastic"): before a library reading that
+#: starts right after it ("slow" + "stochastic RSI"), it qualifies that reading and never names the shorter entry
+_VARIANT_QUALIFIERS = frozenset({"slow", "fast", "full"})
+
+
 def _matches(prompt: str, lexicon: Dict[str, Any]) -> List[dict]:
     """Every phrase the member wrote that this door understands.
 
@@ -2652,12 +2687,26 @@ def _matches(prompt: str, lexicon: Dict[str, Any]) -> List[dict]:
     taken = [False] * len(spans)
     found: List[dict] = []
     for width in range(min(lexicon["max_words"], len(spans)), 0, -1):
+        # ⭐⭐ (2026-12-07 diag a8476a4, named:formula) THE NAMED LIBRARY'S LONGER READING WINS. "slow stochastic RSI"
+        # held two same-width library aliases, "slow stochastic" (the oscillator) and "stochastic RSI"; left-first took the
+        # oscillator, and the turn was then held to the oscillator's formula. Two OVERLAPPING library readings of one width
+        # keep the one that reaches further: the phrase's head noun ends it ("stochastic RSI").
+        rows: Dict[int, dict] = {}
+        for i in range(0, len(spans) - width + 1):
+            if not any(taken[i:i + width]):
+                row = _resolve_run(lexicon, tuple(spans[j][0] for j in range(i, i + width)))
+                if row is not None:
+                    rows[i] = row
+        library = lambda r: r.get("section") == _NAMED_LIBRARY_SECTION   # noqa: E731
         for i in range(0, len(spans) - width + 1):
             if any(taken[i:i + width]):
                 continue
-            words = tuple(spans[j][0] for j in range(i, i + width))
-            row = _resolve_run(lexicon, words)
+            row = rows.get(i)
             if row is None:
+                continue
+            # (only a variant QUALIFIER yields: "strong heikin ashi candles" keeps its first reading)
+            if library(row) and str(spans[i][0]).lower() in _VARIANT_QUALIFIERS and i + 1 in rows \
+                    and library(rows[i + 1]):
                 continue
             for j in range(i, i + width):
                 taken[j] = True
@@ -2910,6 +2959,15 @@ def _catalogue_holds(phrase: str, text: str = None) -> bool:
         return False
 
 
+def _catalogue_spans(text: Any) -> List[Tuple[int, int]]:
+    """`data_catalogue.name_spans`, never raising (a catalogue that cannot load writes no name)."""
+    try:
+        from api.services import data_catalogue
+        return data_catalogue.name_spans(text)
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return []
+
+
 def _inside_a_catalogue_name(phrase: Any, text: Any) -> bool:
     """Is ``phrase`` part of a LONGER catalogue read name that ``text`` writes whole (hyphens read as spaces)? Never
     raises."""
@@ -2943,6 +3001,74 @@ def _named_output_line(phrase: str, text: str) -> bool:
     except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
         return False
     return False
+
+
+def _inside_a_named_output(phrase: Any, text: Any) -> bool:
+    """⭐⭐ (2026-12-07 diag a8476a4, concept:ambiguous) Is ``phrase`` a word of a LONGER output name of a checked library
+    indicator that ``text`` writes whole? An adjective in one output's name is also a declined vernacular word with three
+    readings, and `concept_vocabulary.resolve()` refused it before the output was ever looked up. The named output is
+    asked FIRST; the vernacular word is resolved only when no output name holds it. Never raises."""
+    try:
+        from api.services import named_indicators
+        fold = lambda x: " " + re.sub(r"[^a-z0-9%]+", " ", str(x or "").lower()).strip() + " "   # noqa: E731
+        p, words = fold(phrase), fold(text)
+        if len(p.strip()) < 3:
+            return False
+        for e in named_indicators.entries():
+            for o in e.get("outputs") or []:
+                label = fold(o.get("label"))
+                if len(label) > len(p) and p in label and label in words:
+                    return True
+    except Exception:                              # noqa: BLE001 -- the vernacular reading stands as it was
+        return False
+    return False
+
+
+_TV_BUILTINS: List[frozenset] = []
+
+
+def _builtin_key(text: Any) -> str:
+    """A built-in name's comparison key: letters and digits only, lower case, a trailing "indicator" taken off."""
+    key = re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+    return key[:-len("indicator")] if key.endswith("indicator") and len(key) > len("indicator") + 3 else key
+
+
+def _tradingview_builtin(phrase: Any) -> bool:
+    """⭐⭐ (2026-12-07 diag a8476a4, concept:ungrounded) Is ``phrase`` the name of a TradingView built-in indicator
+    (`api/data/tradingview_builtin_names.json`, the census inventory less the data UCT does not serve)? Three standard
+    built-in names were refused as unknown NAMES before any model call; they are simple formulas the model builds and
+    says what it built. Never raises."""
+    try:
+        if not _TV_BUILTINS:
+            path = Path(__file__).resolve().parent.parent / "data" / "tradingview_builtin_names.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            _TV_BUILTINS.append(frozenset(k for n in data["names"] for k in (_builtin_key(n["name"]),
+                                                                             _builtin_key(n["slug"].replace("039s", "s")))))
+        key = _builtin_key(phrase)
+        if key and key in _TV_BUILTINS[0]:
+            return True
+        # ⭐⭐ (2026-12-08 maint1, 7) a built-in name with its length appended ("Chaikin Oscillator 10") is that name
+        bare = _builtin_key(re.sub(r"[\s\-(]*\d+(?:\.\d+)?\)?\s*$", "", str(phrase or "")))
+        return bool(bare) and bare != key and bare in _TV_BUILTINS[0]
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return False
+
+
+def _possessive_before_a_concept(text: str, words: List[Any], k: int, lexicon: Mapping[str, Any]) -> bool:
+    """⭐⭐ (2026-12-07 diag a8476a4) Does this Title-Case run END in a person's possessive ("John Smith's") with a
+    lowercase phrase right after it ("... ascending triangle")? The capitals are the PERSON's name, not an indicator's:
+    the same concept without the name builds. The lowercase phrase is then read exactly as it is with no name before it
+    (the name grounds nothing and takes nothing away). ⛔ A possessive inside a Title-Case name ("Wilder's Smoothing",
+    "Pring's Special K") is not at the run's END, so it stays a name."""
+    last = words[k - 1].group(0)
+    if not re.search(r"'s$", last) or _acronym_possessive(last) or k >= len(words):
+        return False
+    # ⛔ A PERSON's name: the possessive word is no word of the product ("Swing Line's average" names a LINE, and the
+    # chart-name reader answers for it)
+    stems = _stem_key(_form_tokens(last[:-2]))[0]
+    if stems and all(st in _lexicon_vocabulary(lexicon) for st in stems):
+        return False
+    return text[words[k - 1].end():words[k].start()].isspace() and words[k].group(0)[:1].islower()
 
 
 #: Words a member closes or opens a request with ("Thanks a lot"): never the last word of an indicator's name.
@@ -2996,6 +3122,17 @@ def _named_phrases(prompt: str, already_found: List[dict],
         k = j
         while strict_lexicon is not None and k > first and words[k - 1].group(0).lower().strip(".,!") in _COURTESY_WORDS:
             k -= 1
+        # ⭐⭐ (2026-12-05, capability matrix sealed half: 7 false refusals) A WORD OF A CATALOGUE NAME THE MEMBER WROTE
+        # WHOLE IS DATA, NOT PART OF AN UNKNOWN NAME (`strict_lexicon` only): taken off the run's ends, so "Large
+        # Speculators If" leaves "If" (no name) and "Stocks Above" inside "% of Stocks Above two hundred-Day MA over US"
+        # leaves nothing (`data_catalogue.name_spans`). A name with an unknown word in its MIDDLE stays one name.
+        if strict_lexicon is not None and k - first >= 1:
+            covered = _catalogue_spans(text)
+            inside = lambda w: any(a <= w.start() and w.end() <= b for a, b in covered)   # noqa: E731
+            while k > first and inside(words[k - 1]):
+                k -= 1
+            while first < k and inside(words[first]):
+                first += 1
         if k - first >= 2:
             start, end = words[first].start(), words[k - 1].end()
             phrase = text[start:end]
@@ -3016,7 +3153,12 @@ def _named_phrases(prompt: str, already_found: List[dict],
             only_relations = strict_lexicon is not None and _only_relation_words(words[first:k], strict_lexicon)
             # ⭐⭐ (2026-12-04, matrix A0820) A NAME THE DATA CATALOGUE HOLDS IS DATA (`strict_lexicon` only): "Small
             # Speculators" in "Aluminum COT · Small Speculators" names a series UCT serves, never an unknown indicator
-            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))
+            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text)
+                                                   # ⭐⭐ (2026-12-07 diag a8476a4) a TradingView built-in's name, and a
+                                                   # person's possessive before a known concept, are no unknown name
+                                                   or _tradingview_builtin(phrase)
+                                                   or _tradingview_builtin(text[words[i].start():end])
+                                                   or _possessive_before_a_concept(text, words, k, strict_lexicon))
             if (not overlaps or (strict_lexicon is not None and k - first <= NAME_MAX_WORDS
                                  and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
                 out.append({"kind": NAMED_ENTRY, "key": phrase, "section": None,
@@ -3355,6 +3497,9 @@ def plan(prompt: str, kind: str = INDICATOR_KIND, *,
         if strict_names and concept_vocabulary.refused_elsewhere(match["key"], text, vocab):
             # ⭐⭐ (2026-12-04, capability matrix Set F F0084) "show me if the trend is strong or weak" asks for trend
             # strength (ADX, the slope of an average), never RS, momentum or quality: the model builds it and says which
+            continue
+        if strict_names and _inside_a_named_output(match["matched_as"], text):
+            # ⭐⭐ (2026-12-07 diag a8476a4) a named library OUTPUT is looked up before the vernacular word inside it
             continue
         answer = concept_vocabulary.resolve(match["key"], vocab=vocab, table=table)
         if answer["ok"]:

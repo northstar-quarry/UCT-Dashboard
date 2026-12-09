@@ -18,7 +18,8 @@ import { chartsLinkPath } from '../../../lib/chartDeepLink'
 import { PopList } from './MetricMenu'
 import CardCapture from './CardCapture'
 import CustomMetricBuilder from './CustomMetricBuilder'
-import useCustomMetrics, { askBreadth } from './useCustomMetrics'
+import useCustomMetrics, { askBreadth, useCustomSources, sourceParts } from './useCustomMetrics'
+import { UNIVERSE_CHOICES, universeShort } from './intradayPanels'
 import styles from './LabModule.module.css'
 import cardStyles from './TodayCards.module.css'
 
@@ -26,14 +27,19 @@ const SHOW_TICKERS = 18
 const WINDOW_S = 30 * 60
 
 const fmtValue = (v, measure) => {
+  if (typeof v === 'string' && v) return v                  // a name answer: "the top theme"
   if (v == null || !Number.isFinite(Number(v))) return '—'
   if (measure === 'pct') return `${Number(v).toFixed(1)}%`
   if (measure === 'net') return `${v > 0 ? '+' : ''}${Number(v).toLocaleString()}`
+  if (measure === 'ratio') return Number(v).toFixed(2)
+  if (measure === 'median' || measure === 'mean') return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Number(v)).toFixed(2)}`
   return Number(v).toLocaleString()
 }
 const fmtChange = (d, measure) => {
   if (d == null || !Number.isFinite(d)) return null
-  const n = measure === 'pct' ? Math.abs(d).toFixed(1) : Math.round(Math.abs(d)).toLocaleString()
+  const n = measure === 'pct' ? Math.abs(d).toFixed(1)
+    : measure === 'ratio' || measure === 'median' || measure === 'mean' ? Math.abs(d).toFixed(2)
+      : Math.round(Math.abs(d)).toLocaleString()
   return `${d > 0 ? '+' : d < 0 ? '−' : ''}${n}`
 }
 const toneOf = d => (d > 0 ? 'gain' : d < 0 ? 'loss' : undefined)
@@ -72,11 +78,14 @@ function Spark({ points, height = 20, tone, label }) {
   )
 }
 
-/** What a metric counts, briefly: its read-back without "Each minute, the number of". */
+/** What a metric counts, briefly: its read-back without "Each minute, the number of". (owner 2026-12-06) The read-back
+ *  may name a universe ("U.S. stocks") and narrow first ("among Nasdaq stocks where its sector is …, the % where"). */
 export function describe(readback) {
   return String(readback || '')
-    .replace(/^Each minute, the number of stocks where /, 'Stocks where ')
-    .replace(/^Each minute, the % of stocks where /, '% of stocks where ')
+    .replace(/^Each minute, among (.+?), the number where /, 'Among $1: stocks where ')
+    .replace(/^Each minute, among (.+?), the % where /, 'Among $1: % where ')
+    .replace(/^Each minute, the number of ((?:[A-Z][\w.]* )?stocks) where /, (_, who) => `${who[0].toUpperCase()}${who.slice(1)} where `)
+    .replace(/^Each minute, the % of ((?:[A-Z][\w.]* )?stocks) where /, '% of $1 where ')
     .replace(/, minus the number where /, ', minus those where ')
     .replace(/\.$/, '')
 }
@@ -152,6 +161,15 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
   const [building, setBuilding] = useState(false)
   const [shot, setShot] = useState(false)
   const [allTickers, setAllTickers] = useState(false)
+  // (owner 2026-12-06) the stocks a question counts: a universe, or one of the member's own lists / saved scans
+  const [source, setSource] = useState('uct')
+  const { lists, scans } = useCustomSources()
+  const sourceSections = useMemo(() => [
+    { options: UNIVERSE_CHOICES },
+    ...(lists.length ? [{ label: 'Your lists', options: lists.map(l => ({ value: `list:${l.id}`, label: l.name })) }] : []),
+    ...(scans.length ? [{ label: 'Your scans', options: scans.map(x => ({ value: `scan:${x.id}`, label: x.name })) }] : []),
+  ], [lists, scans])
+  const sourceLabel = sourceSections.flatMap(sec => sec.options).find(o => o.value === source)?.label ?? universeShort(source)
   const askId = useId()
   const errId = useId()
   const topRef = useRef(null)
@@ -175,8 +193,9 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
   }, [busy])
   const ask = useCallback(() => {
     const text = q.trim()
-    if (text) run(() => askBreadth(text), text)
-  }, [q, run])
+    const { universe, within } = sourceParts(source)
+    if (text) run(() => askBreadth(text, universe, within), text)
+  }, [q, run, source])
 
   const keep = useCallback(async () => {
     if (!answer || busy) return
@@ -194,6 +213,9 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
   }, [answer, busy, create, canAddChart, onChart])
 
   const measure = answer?.rule?.measure
+  const answerUni = answer?.rule?.universe || 'uct'
+  const answerWho = answer?.rule?.within?.name ? `stocks on “${answer.rule.within.name}”`
+    : answerUni === 'uct' ? 'stocks' : `${universeShort(answerUni)} stocks`
   const d30 = change30(answer?.points)
   const tickers = answer?.members?.tickers ?? []
   const shown = allTickers ? tickers : tickers.slice(0, SHOW_TICKERS)
@@ -220,6 +242,10 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
                    placeholder="Create your own breadth metric" onChange={e => setQ(e.target.value)} disabled={busy}
                    error={err ? true : undefined} aria-describedby={err ? errId : undefined} data-testid="lab-ask" />
             <span className={styles.hint} aria-hidden="true">{busy ? 'Reading…' : 'Enter'}</span>
+            <PopList sections={sourceSections} value={source} onChange={setSource} width={220}
+                     ariaLabel="Count across" buttonClass={styles.uni} buttonLabel={`Count across: ${sourceLabel}`}
+                     button={<><span className={styles.uniText}>{sourceLabel}</span><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></>} />
           </form>
           {err && <p id={errId} className={styles.error} role="alert">{err}</p>}
 
@@ -229,7 +255,8 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
                 <span className={styles.answerName}>{answer.name}</span>
                 <b className={styles.answerValue}>{fmtValue(answer.now?.value, measure)}</b>
                 <span className={styles.answerSub}>
-                  {measure === 'pct' ? 'of stocks' : measure === 'net' ? 'net' : 'stocks'}
+                  {measure === 'pct' ? `of ${answerWho}` : measure === 'net' ? 'net' : measure === 'ratio' ? 'ratio'
+                    : measure === 'median' || measure === 'mean' ? `${measure} across ${answerWho}` : answerWho}
                   {d30 != null && <> · <b data-tone={toneOf(d30)}>{fmtChange(d30, measure)}</b> in the last 30 min</>}
                 </span>
                 {kept ? (

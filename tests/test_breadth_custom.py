@@ -8,9 +8,12 @@ from api.services import breadth_custom as bc
 
 
 @pytest.fixture(autouse=True)
-def _store(tmp_path, monkeypatch):
+def _store(tmp_path, monkeypatch, request):
     monkeypatch.setenv("BREADTH_CUSTOM_DB", str(tmp_path / "custom.db"))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # the store / route mechanics use toy epochs (1_000…): the 9:35 start of a day-range line is tested on its own
+    if "real_start" not in request.keywords:
+        monkeypatch.setattr(bc, "_start_epoch", lambda d, m=5: 0)
     bc.reset()
     yield
     bc.reset()
@@ -264,3 +267,45 @@ def test_a_metric_is_edited_in_place_and_only_by_its_owner(monkeypatch):
     finally:
         main.app.dependency_overrides.pop(rm.require_paid, None)
     assert bc.update_metric("someone-else", m["id"], "x", low) is None
+
+
+# ── (owner 2026-12-05) which way is good, and the 9:35 start ───────────────────────────────────────
+
+AT_LOW = {"measure": "count", "when": {"cmp": [{"field": "price"}, "<=", {"field": "day_low", "pct": 0.25}]}}
+
+
+@pytest.mark.parametrize("text, better, late", [
+    ("at the low of the day", "lower", True),
+    ("at the high of the day", "higher", True),
+    ("within 2% of the low of the day", "lower", True),
+    ("down 4% from the open", "lower", False),
+    ("up 4% from yesterday's close", "higher", False),
+    ("below the 50-day", "lower", False),
+    ("above the 200-day", "higher", False),
+    ("new 52-week lows", "lower", False),           # a fixed level: real at 9:31, no late start
+    ("new 52-week highs", "higher", False),
+    ("highs of the day minus lows of the day", "higher", True),
+])
+def test_the_good_direction_and_late_start_are_read_off_the_rule(text, better, late):
+    r = bc.validate(bc.template(text)["rule"])
+    assert bc.better_of(r) == better and bc.late_start(r) is late
+
+
+def test_the_members_own_direction_wins_and_is_kept_through_validation():
+    r = bc.validate({**AT_LOW, "better": "higher"})
+    assert r["better"] == "higher" and bc.better_of(r) == "higher"
+    assert "better" not in bc.validate({**AT_LOW, "better": "sideways"})
+
+
+@pytest.mark.real_start
+def test_a_day_range_line_starts_at_935(monkeypatch):
+    open_ = bc._start_epoch("2026-12-07") - 5 * 60
+    s = {"as_of": [open_ + 60 * i for i in range(10)], "frames": [None] * 10, "fps": ["f"] * 10,
+         "levels": {"f": (TICKERS, None, {})}}
+    monkeypatch.setattr(bc, "_session", lambda d: s)
+    monkeypatch.setattr(bc, "evaluate", lambda rule, fr, lv, ctx=None: {"value": 1, "count": 1, "of": 4})
+    p = bc.path(AT_LOW, "2026-12-07")
+    assert [pt["t"] for pt in p["points"]] == s["as_of"][5:]
+    assert len(bc.path(AT_HIGH | {"measure": "pct"}, "2026-12-07")["points"]) == 5       # same rule family
+    below = {"measure": "count", "when": {"cmp": [{"field": "price"}, "<", {"field": "sma_50"}]}}
+    assert len(bc.path(below, "2026-12-07")["points"]) == 10                              # from the open

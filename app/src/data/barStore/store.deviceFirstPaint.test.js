@@ -347,6 +347,36 @@ describe('a held copy whose tail is newer than the device copy\'s last row is ne
   })
 })
 
+describe('a held intraday copy that ends with after-hours rows (5m, the weekend)', () => {
+  // the regular session closes at 16:00 ET (21:00 UTC in November): three after-hours buckets follow it
+  const after = (iso, n = 3) => { const out = []; for (let i = 0; i < n; i++) { const t = etOpen(iso) + 390 * 60 + i * 300; out.push({ t, ...pxI(t) }) } return out }
+  const DEV_5 = [...rth(WED, 5), ...rth(THU, 5), ...rth(FRI, 5)]          // the device: three whole regular sessions
+
+  it('A1 an unstamped copy: the device copy joins it, its depth is the device copy depth and the after-hours rows stay', async () => {
+    const SAVED = [...rth(FRI, 5), ...after(FRI)]
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_5, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars[0].t).toBe(DEV_5[0].t)
+    expect(s.bars.at(-1).t).toBe(SAVED.at(-1).t)
+    expect(s.bars.length).toBe(DEV_5.length + 3)
+    store.dispose()
+  })
+
+  it('A2 a held copy whose newer rows include a REGULAR-session bucket is still never joined', async () => {
+    const DEV_SHORT = [...rth(THU, 5), ...rth(FRI, 5, 70)]                 // stops before Friday's last buckets
+    const SAVED = [...rth(FRI, 5), ...after(FRI)]
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_SHORT, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(store.peek(key).source).toBe('idb')
+    expect(store.peek(key).bars.length).toBe(SAVED.length)
+    store.dispose()
+  })
+})
+
 describe('the refusals that stay', () => {
   it('S1 a saved copy on another price basis is never joined, whichever lands first', async () => {
     // saved first: the device copy is refused by the reducer's basis proof
@@ -367,17 +397,36 @@ describe('the refusals that stay', () => {
     b.store.dispose()
   })
 
-  it('S2 a saved SERVER answer (stamped) is never joined by the device copy', async () => {
+  it('S2 a saved SERVER answer (stamped) that is as new and DEEPER is never joined by the device copy', async () => {
     const key = keyOf({ sym: 'NEWB', tf: 'D' })
-    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25), savedAt: SAVED_AT, meta: stampOf(key) } })
+    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(60), savedAt: SAVED_AT, meta: stampOf(key) } })
     pf.holdsBars('NEWB', 'D')
     await vi.advanceTimersByTimeAsync(30)
     const s = store.peek(key)
     expect(s.cacheKey).toBe('b1:NEWB:D:day')
     expect(s.source).toBe('idb')
-    expect(s.bars.length).toBe(25)
+    expect(s.bars.length).toBe(60)
     expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: false, reason: 'held:idb' })
     store.dispose()
+  })
+
+  it('S2c ...and one that is as new but NO DEEPER (the first page of an answer saved the same evening) is joined: the device copy holds all of it', async () => {
+    const key = keyOf({ sym: 'NEWB', tf: 'D' })
+    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25), savedAt: SAVED_AT, meta: stampOf(key) } })
+    pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars.length).toBe(40)                              // the device copy's 40 sessions: the saved 25 are among them
+    expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
+    store.dispose()
+    // on ANOTHER basis: never joined
+    const x = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25, { k: 2 }), savedAt: SAVED_AT, meta: stampOf(key) } })
+    x.pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(x.store.peek(key).source).toBe('idb')
+    expect(x.store.peek(key).bars.length).toBe(25)
+    x.store.dispose()
   })
 
   it('S2b ...but a saved SERVER answer BEHIND the device copy is joined: the key becomes the device copy, on rows that prove one basis', async () => {

@@ -318,14 +318,40 @@ def test_the_stream_is_OFF_unless_the_flag_is_set(route, monkeypatch):
     assert route[1].subscriber_count("quotes") == 0
 
 
-def test_the_stream_refuses_at_the_shared_subscriber_cap(route, monkeypatch):
+def test_the_stream_refuses_at_its_own_subscriber_cap_and_leaves_the_shared_cap_alone(route, monkeypatch):
     qs, stream = route[0], route[1]
-    monkeypatch.setattr(stream, "MAX_SUBSCRIBERS", 2)
+    monkeypatch.setattr(qs, "QUOTE_MAX_SUBSCRIBERS", 2)
+    monkeypatch.setattr(stream, "MAX_SUBSCRIBERS", 300)
     assert isinstance(_open(qs), StreamingResponse)
     assert isinstance(_open(qs), StreamingResponse)
     r = _open(qs)
     assert isinstance(r, JSONResponse) and r.status_code == 503 and b"at_capacity" in r.body
     assert stream.subscriber_count("quotes") == 2
+    assert qs.status()["max_subscribers"] == 2
+    # the bars stream still admits up to the shared cap: the quotes' cap is theirs alone
+    tok = stream.subscribe("bars")
+    assert tok is not None
+    stream.unsubscribe("bars", tok)
+
+
+def test_a_zero_quote_cap_falls_back_to_the_shared_cap(route, monkeypatch):
+    qs, stream = route[0], route[1]
+    monkeypatch.setattr(qs, "QUOTE_MAX_SUBSCRIBERS", 0)
+    monkeypatch.setattr(stream, "MAX_SUBSCRIBERS", 1)
+    assert isinstance(_open(qs), StreamingResponse)
+    r = _open(qs)
+    assert isinstance(r, JSONResponse) and r.status_code == 503 and b"at_capacity" in r.body
+    assert qs.status()["max_subscribers"] == 1
+
+
+def test_the_quote_cap_defaults_to_200_per_process(monkeypatch):
+    import importlib
+    from api.routers import quote_stream as q
+    monkeypatch.delenv("QUOTE_STREAM_MAX_SUBSCRIBERS", raising=False)
+    try:
+        assert importlib.reload(q).QUOTE_MAX_SUBSCRIBERS == 200
+    finally:
+        importlib.reload(q)
 
 
 def test_the_symbol_list_is_capped_deduped_and_validated(route):

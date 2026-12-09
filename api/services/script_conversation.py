@@ -28,12 +28,17 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Mapping, Optional
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
+from api.services import door_self_verify
 from api.services import pine_authoring, strategy_authoring
+from api.services import cookbook
+from api.services import output_budget
+from api.services import script_reply
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +119,14 @@ TOOL = {
                                             "and send no script; the script stays exactly as it is, and a change the "
                                             "member did not ask for is offered, never made. unsupported: it cannot be "
                                             "built here.")},
+            # ⭐⭐ (2026-12-07, empty-reply class) `reply` BEFORE the code: written last, after a long script, it came back
+            # empty; generated first, the model states the rule before it spends its budget on code
+            "reply": {"type": "string", "minLength": 1, "maxLength": pine_authoring.REPLY_MAX_CHARS,
+                      "description": ("REQUIRED and never empty; write it FIRST, before the script. One to three plain "
+                                      "sentences: what the script draws, the key rule it follows (when it marks, fills, "
+                                      "groups or resets), whether it repaints or reads another timeframe with look-ahead, "
+                                      "and any ambiguity resolved; or, when unsupported, what cannot be built and the "
+                                      "closest thing that can.")},
             "name": {"type": "string", "maxLength": pine_authoring.NAME_MAX_CHARS,
                      "description": "A short name for the indicator, in the member's words."},
             "pine": {"type": "string", "maxLength": pine_authoring.SCRIPT_MAX_CHARS,
@@ -130,9 +143,6 @@ TOOL = {
                                           "delivery it cannot send, data it cannot read, a capability this engine "
                                           "lacks), each in a few plain words. An empty list only when the script does "
                                           "everything asked. UCT adds these to the reply itself.")},
-            "reply": {"type": "string", "maxLength": pine_authoring.REPLY_MAX_CHARS,
-                      "description": ("One or two plain sentences: what the script draws and what a member can change; or, "
-                                      "when unsupported, what cannot be built and the closest thing that can.")},
             # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
             "use_built_in": {"type": "boolean",
                              "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
@@ -195,12 +205,192 @@ DATA_NOT_SERVED_LINE = ("UCT does not run {what} inside a script yet, so this sc
                         "The same data reads in a formula or a JavaScript indicator, point in time.")
 
 
-def said_with_line(said: Any, line: str) -> str:
-    """The assistant's words with UCT's own line after them: never cut, never said twice."""
+GENERIC_SCRIPT_REPLY = "Here is a script for that. The chart's own check decides whether it runs."
+_PINE_CALL_TITLE = re.compile(r"""(?m)^[ \t]*(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?(plot\w*|hline|fill|bgcolor|barcolor|"""
+                              r"""label\.new|line\.new|box\.new|table\.new|alertcondition|input(?:\.\w+)?)[ \t]*\(""")
+_FIRST_STRING = re.compile(r"""title[ \t]*=[ \t]*["']([^"'\n]{1,60})["']|["']([^"'\n]{1,60})["']""")
+_DRAW_KINDS = {"label.new": "labels", "line.new": "lines", "box.new": "boxes", "table.new": "a table",
+               "bgcolor": "a background shade", "barcolor": "bar colours", "fill": "a fill",
+               "alertcondition": "an alert", "hline": "a level"}
+
+
+#: ⭐⭐ (2026-12-07 diag 614fe0d) THE SCRIPT'S KEY RULE, read off its source when the model wrote no reply: the condition
+#: that drives what it marks, colours, fills or alerts on (in that order), its name resolved to its definition once.
+_RULE_SITES = (
+    re.compile(r"(?m)^[ \t]*alertcondition[ \t]*\([ \t]*(?:condition[ \t]*=[ \t]*)?([^,\n]+?)[ \t]*,"),
+    re.compile(r"(?m)^[ \t]*(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?plot(?:shape|char|arrow)[ \t]*\([ \t]*(?:series[ \t]*=[ \t]*)?([^,\n]+?)[ \t]*,"),
+    re.compile(r"(?m)^[ \t]*(?:\}[ \t]*else[ \t]+)?if[ \t]*\(([^\n]+?)\)[ \t]*\{"),
+    re.compile(r"(?m)^[ \t]*if[ \t]+([^\n{]+?)[ \t]*$"),
+    re.compile(r"(?m)(?:fill|bgcolor|barcolor)[ \t]*\([^\n]*?(?:color[ \t]*=[ \t]*)?\(?([A-Za-z_][^?\n]{0,160}?)[ \t]*\?"),
+)
+_RULE_MAX = 180
+
+
+def _definition_of(src: str, name: str) -> Optional[str]:
+    m = re.search(r"(?m)^[ \t]*(?:var[ \t]+|const[ \t]+|let[ \t]+)?(?:bool[ \t]+)?" + re.escape(name)
+                  + r"[ \t]*:?=[ \t]*([^\n;]+)", src)
+    return m.group(1).strip() if m else None
+
+
+#: ⭐⭐ (2026-12-07 diag a8476a4) A STATE-INITIALISATION GUARD IS NEVER "THE RULE": `if na(ext)` (the first-bar seeding
+#: of a running extreme) was reported as the condition the script acts on. A condition that is only `na(x)`/`not na(x)`
+#: (or a first-bar test) is skipped, and an `if` whose block draws (a label, a shape, an alert, a fill) is preferred.
+_INIT_GUARD = re.compile(r"(?:not[ \t]+|!)?(?:na|nz)[ \t]*\([^()]*\)|barstate\.isfirst|bar_index[ \t]*==[ \t]*0",
+                         re.I)
+_DRAWS = re.compile(r"\b(?:label\.new|plotshape|plotchar|plotarrow|alert(?:condition)?|fill|bgcolor|barcolor|line\.new|"
+                    r"box\.new)\b")
+_IF_SITES = frozenset({2, 3})
+
+
+#: ⭐⭐ (2026-12-07, empty-reply class) BOOKKEEPING IS NEVER "THE RULE" EITHER: "it acts when barstate.islast" was said
+#: of a script whose rule was a crossover. A bar-state test, a bar-count test or a timeframe test is bookkeeping; a
+#: condition made only of bookkeeping is skipped, and bookkeeping conjuncts are dropped from a mixed one.
+_BOOKKEEPING = re.compile(
+    r"(?:not[ \t]+|!)?(?:barstate\.\w+|bar\.is[A-Z]\w*|timeframe\.\w+(?:[ \t]*\([^()]*\))?"
+    r"|(?:last_)?bar_index[ \t]*(?:[<>=!]=?)[ \t]*[\w.]+(?:[ \t]*[-+*][ \t]*[\w.]+)*"
+    r"|[\w.]+[ \t]*(?:[<>=!]=?)[ \t]*(?:last_)?bar_index(?:[ \t]*[-+][ \t]*[\w.]+)*)", re.I)
+_TOP_AND = re.compile(r"[ \t]+and[ \t]+|[ \t]*&&[ \t]*")
+
+
+def _is_init_guard(cond: str) -> bool:
+    c = cond.strip()
+    return bool(_INIT_GUARD.fullmatch(c) or _BOOKKEEPING.fullmatch(c))
+
+
+def _last_argument(cond: str) -> str:
+    """The part of ``cond`` after its last top-level comma and any `color =` (a fill / bgcolor site's own arguments)."""
+    depth, cut = 0, 0
+    for i, ch in enumerate(cond):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            cut = i + 1
+    return re.sub(r"^\s*\w*colou?r\s*=\s*\(?", "", cond[cut:]).strip()
+
+
+def _without_bookkeeping(cond: str) -> str:
+    """``cond`` with its top-level bookkeeping / init-guard conjuncts dropped ("" when nothing else is left)."""
+    if " or " in cond or "||" in cond:
+        return "" if _is_init_guard(cond) else cond
+    parts = [p for p in _TOP_AND.split(cond) if p.strip()]
+    if any(p.count("(") != p.count(")") for p in parts):
+        return "" if _is_init_guard(cond) else cond
+    kept = [p.strip() for p in parts if not _is_init_guard(p)]
+    if len(kept) == len(parts):
+        return cond                                # nothing dropped: the condition as written
+    return (" && " if "&&" in cond else " and ").join(kept)
+
+
+def _if_block(text: str, m: "re.Match[str]") -> str:
+    """The lines an `if` site governs: those after it indented deeper than it (or up to its closing brace)."""
+    line_start = text.rfind("\n", 0, m.start(1)) + 1
+    line = text[line_start:text.find("\n", line_start) if "\n" in text[line_start:] else len(text)]
+    indent = len(line) - len(line.lstrip(" \t"))
+    out = []
+    for nxt in text[m.end():].split("\n")[1:40]:
+        if nxt.strip() and (len(nxt) - len(nxt.lstrip(" \t"))) <= indent:
+            break
+        out.append(nxt)
+    return "\n".join(out)
+
+
+def _rule_candidates(text: str):
+    """Each match, best first: alerts and marker shapes, then `if`s whose block draws (a label, shape, alert, fill or
+    shade), then fill / bgcolor colour conditions, and only then `if`s that draw nothing (empty-reply class)."""
+    quiet = []
+    for i, rx in enumerate(_RULE_SITES):
+        for m in rx.finditer(text):
+            if i in _IF_SITES and not _DRAWS.search(_if_block(text, m)):
+                quiet.append(m)
+                continue
+            yield m
+    yield from quiet
+
+
+def key_rule(src: Any) -> str:
+    """"The rule: ..." for the condition that drives the script's marks (`_RULE_SITES`), or "". Never raises."""
+    try:
+        text = str(src or "")
+        for m in _rule_candidates(text):
+            cond = _last_argument(m.group(1).strip())   # (empty-reply class) `fill(a, b, color = X ? ...)` is X
+            if _is_init_guard(cond):
+                continue                           # (diag a8476a4) a state-initialisation guard, never the rule
+            if cond.count("(") != cond.count(")"):
+                continue                           # a call cut at its own comma: not a whole condition
+            if re.fullmatch(r"[A-Za-z_]\w*", cond):
+                cond = _definition_of(text, cond) or cond
+            cond = _without_bookkeeping(cond)      # (empty-reply class) barstate / bar-count tests are not the rule
+            if not cond:
+                continue
+            if re.fullmatch(r"[A-Za-z_]\w*", cond):
+                cond = _definition_of(text, cond) or cond
+            if re.fullmatch(r"(?:true|false|na|\d+)", cond) or len(cond) < 3:
+                continue
+            cond = re.sub(r"\bta\.", "", re.sub(r"\s+", " ", cond))
+            if len(cond) > _RULE_MAX:
+                cond = cond[:_RULE_MAX - 1].rstrip() + "…"
+            return f"The rule: it acts when {cond}."
+        return ""
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
+def described_script(pine: Any, name: Any = "", edited: bool = False) -> str:
+    """A plain description of a built Pine script, read off its source: its title, what it draws, its settings and
+    whether it sits on price or in its own pane. Never raises (`GENERIC_SCRIPT_REPLY` when nothing can be read)."""
+    try:
+        src = str(pine or "")
+        m = re.search(r"""(?m)^[ \t]*(?:indicator|strategy|study)[ \t]*\([ \t]*(?:title[ \t]*=[ \t]*)?["']([^"'\n]{1,80})""",
+                      src)
+        title = (m.group(1) if m else "") or str(name or "").strip()
+        decl = re.search(r"(?m)^[ \t]*(?:indicator|strategy|study)[ \t]*\(([^\n]*)", src)
+        overlay = bool(decl and re.search(r"overlay[ \t]*=[ \t]*true", decl.group(1)))
+        draws: List[str] = []
+        inputs: List[str] = []
+        for line in src.splitlines():
+            c = _PINE_CALL_TITLE.match(line)
+            if not c:
+                continue
+            call = c.group(1)
+            s = _FIRST_STRING.search(line[c.end():])
+            text = (s.group(1) or s.group(2)) if s else ""
+            if call.startswith("input"):
+                if text and text not in inputs:
+                    inputs.append(text)
+                continue
+            if call.startswith("plot"):
+                what = f"“{text}”" if text else "a line"
+            else:
+                what = _DRAW_KINDS.get(call, "")
+            if what and what not in draws:
+                draws.append(what)
+        if not title and not draws:
+            return GENERIC_SCRIPT_REPLY
+        verb = "Changed" if edited else "Built"
+        out = f"{verb} “{title}”" if title else f"{verb} the script"
+        if draws:
+            out += ", drawing " + ", ".join(draws[:5]) + (" and more" if len(draws) > 5 else "")
+        out += (" on the price chart." if overlay else " in its own pane.")
+        rule = key_rule(src)
+        if rule:
+            out += " " + rule
+        if inputs:
+            out += " Settings: " + ", ".join(inputs[:6]) + (", and more." if len(inputs) > 6 else ".")
+        return out
+    except Exception:                              # noqa: BLE001 -- the fixed sentence, as before
+        return GENERIC_SCRIPT_REPLY
+
+
+def said_with_line(said: Any, line: str, cap: Optional[int] = None) -> str:
+    """The assistant's words with UCT's own line after them: never cut, never said twice. ``cap`` is the lane's own
+    reply limit (Pine's by default; the JavaScript lane passes its own, `script_js_conversation.REPLY_MAX_CHARS`)."""
+    cap = cap or pine_authoring.REPLY_MAX_CHARS
     text = str(said or "").strip()
     if line in text:
-        return text[:pine_authoring.REPLY_MAX_CHARS]
-    return (pine_authoring._fit(text, pine_authoring.REPLY_MAX_CHARS - len(line) - 1) + " " + line).strip()
+        return text[:cap]
+    return (pine_authoring._fit(text, cap - len(line) - 1) + " " + line).strip()
 
 
 #: ⭐⭐ (2026-11-29, hidden set H17) A PARTIAL SCRIPT SAYS WHAT IT LEFT OUT, in UCT's words: a rule in prose was not
@@ -395,7 +585,8 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
     facts += sector_fact(message, chart)                             # (2026-12-05) the chart symbol's sector ETF
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
-            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
+            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief
+            + cookbook.facts(message, "pine"))                  # (2026-12-07) the cookbook blocks this request names
 
 
 # --------------------------------------------------------------------------- #
@@ -496,11 +687,12 @@ def kept_text(kept: Optional[str]) -> str:
     return "\n\n" + _dconv.KEEP_REFUSED_RULE.replace("{rule}", dc.escape_json(kept.strip()))
 
 
-def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any]) -> Dict[str, Any]:
+def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
+                     cap: Optional[int] = None) -> Dict[str, Any]:
     """⭐ AN EDIT THAT CHANGED NOTHING IS AN ANSWER, never a new script: the member reads the assistant's words (its
     question, when the request was vague) and UCT's line that nothing changed; the working script stays the same."""
     said = str(reply or "").strip()
-    said = said_with_line(said, UNCHANGED_LINE) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
+    said = said_with_line(said, UNCHANGED_LINE, cap) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
     return {"ok": True, "disposition": "answer", "turn": "noop", "reply": said, "unchanged": True,
             "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                          "reply": said},
@@ -567,9 +759,11 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              built_in: Optional[str] = None, convert: Optional[str] = None) -> List[dict]:
+              built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False,
+              core_only: bool = False) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
@@ -591,7 +785,7 @@ def _call_model(messages: List[dict]):
     client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
     msg = client.messages.create(
         model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages)
+        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 
@@ -603,6 +797,58 @@ def _tool_use(msg: Any):
             if isinstance(value, dict):
                 return getattr(block, "id", None), value
     return None, None
+
+
+def salvaged_answer(msg: Any, code_key: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-07 diag 262168a) AN ANSWER WRITTEN AS TEXT IS READ BEFORE IT IS RE-ASKED. A script call wrote ~5k
+    tokens in ~60 s as text, not as the tool's object; the re-ask ran another ~57 s and the turn passed its ceiling.
+    The text's own JSON object (one holding `disposition`), or else its one fenced program, is the answer, with no
+    tool-use id (so no hint repair follows it). None when the text holds neither. Never raises."""
+    try:
+        import json as _json
+        text = "".join(str(getattr(b, "text", "") or "") for b in (getattr(msg, "content", None) or [])
+                       if getattr(b, "type", None) == "text")
+        if not text.strip():
+            return None
+        decoder = _json.JSONDecoder()
+        for at in [m.start() for m in re.finditer(r"\{", text)][:200]:
+            try:
+                value, _end = decoder.raw_decode(text, at)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and isinstance(value.get("disposition"), str):
+                return value
+        fences = re.findall(r"```[A-Za-z]*[ \t]*\n(.*?)```", text, re.S)
+        code = [f for f in fences if f.strip()]
+        if len(code) == 1:
+            return {"disposition": "script", code_key: code[0].strip() + "\n", "reply": ""}
+        return None
+    except Exception:                              # noqa: BLE001
+        return None
+
+
+#: ⭐⭐ (2026-12-06 exam class I) the member asks whether the script repaints
+_REPAINT_ASKED = re.compile(r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b", re.I)
+#: ... and a reply that answers it (says repaint/redraw, or what a closed bar / a confirmed mark does)
+_REPAINT_SAID = re.compile(
+    r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b|\b(?:once|after)\s+(?:the|a|each|that)\s+(?:bar|candle|week|day)"
+    r"\s+(?:has\s+)?(?:closed|closes|finished|finishes|is\s+confirmed)\b", re.I)
+#: the repair the explain turn gets when it skipped the question
+REPAINT_REPAIR = ("[script:explain] The member asked whether it repaints, and `reply` does not answer that. Keep the "
+                  "explanation and answer it in plain words, from THIS script: yes or no, and why (a value read on a bar "
+                  "still forming, a mark placed back on an earlier bar once it is confirmed, another timeframe read "
+                  "before its bar closes). Change nothing in the script.")
+#: said by the door when the last attempt still skipped it
+REPAINT_UNANSWERED_LINE = ("This did not answer whether it repaints; ask \"does it repaint?\" on its own and it is "
+                           "answered from the script.")
+
+
+def repaint_unanswered(message: Any, reply: Any) -> bool:
+    """⭐⭐ (2026-12-06 exam class I) AN EXPLAIN TURN ANSWERS THE REPAINT QUESTION IT WAS ASKED. "Explain what this does
+    and whether it repaints" was answered with what it does only. True when the member's words ask about repainting
+    and the reply says nothing about it."""
+    return (isinstance(message, str) and bool(_REPAINT_ASKED.search(message))
+            and not (isinstance(reply, str) and _REPAINT_SAID.search(reply)))
 
 
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
@@ -640,27 +886,59 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         strategy = False
         trace["script"]["converted"] = convert
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert)
+    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert,
+                         handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
+                         core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
     lookahead_repaired = False      # ⭐⭐ (2026-12-03, frontier F036) the prior-day read's one soft repair
     rewrite_repaired = False
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
+    verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
+    verdicts: Dict[str, Any] = {}
+
+    def verified(pine: str) -> Any:
+        """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
+        if pine not in verdicts:
+            verdicts[pine] = door_self_verify.verify_pine(pine, message, chart)
+            trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
+        return verdicts[pine]
     if prior:
         trace["script"]["edit"] = True
     extra = lambda: {"tokens": dict(tokens), "cost_usd": round(cost_usd, 6), "attempts": attempts, "model": dc.MODEL}  # noqa: E731
     if dc.forced_tool_choice_unsupported():
         # refused BY NAME, before any call and any charge: the configured model rejects the forced call below
         return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
+    reply_state: Dict[str, Any] = {"last_call_s": 0.0}   # (empty-reply class) the reply call's room
+
     def ship(answer: Any, reply: str, pine: str) -> Dict[str, Any]:
         """The script the member is answered with (a new one, or the changed working script)."""
+        nonlocal cost_usd
         if other_read_repaired:
             trace["script"]["other_read"]["still_reads"] = (
                 pine_authoring.other_read_asked(message, pine, chart)[0] == pine_authoring.OTHER_READ_NOT_ASKED)
         name = answer.get("name")
         name = re.sub(r"\s+", " ", name).strip()[:pine_authoring.NAME_MAX_CHARS] if isinstance(name, str) else ""
-        said = reply or "Here is a script for that. The chart's own check decides whether it runs."
+        # ⭐⭐ (2026-12-06, Deepvue h2h item 3) the title and name follow a setting the edit moved (60-Day -> 120-Day)
+        from api.services import reply_claims
+        if prior:
+            pine, name = reply_claims.synced_title(prior.get("source"), prior.get("name"), pine, name)
+        # ⭐⭐ (2026-12-06 diag fc76b4b, generic replies) an EMPTY reply over a script that built is described from the
+        # script itself (title, what it draws, its settings, where), never the fixed sentence
+        # ⭐⭐ (2026-12-07, empty-reply class) first ONE cheap reply-only call while the turn has room (`script_reply`);
+        # the template, with its fixed repaint / look-ahead sentences, only when that call is not made or says nothing
+        if not reply and pine:
+            got = script_reply.model_reply(message, pine, "pine", last_call_s=reply_state["last_call_s"],
+                                           user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                           trace=trace["script"], cap_chars=pine_authoring.REPLY_MAX_CHARS)
+            cost_usd += got["usd"]
+            tokens["input"] += got["input"]
+            tokens["output"] += got["output"]
+            reply = got["reply"]
+        said = reply or described_script(pine, name, edited=bool(prior))
+        if not reply:
+            said = script_reply.with_notes(said, pine)
         if convert:
             said = f"{strategy_authoring.converted_line(convert)} {said}"
         # ⭐ THE DISCLOSURE (ruling 2026-11-19): a script with no value-checked recipe behind it says
@@ -706,6 +984,28 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             if not admission.get("admitted") and unserved:
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
+        # ⭐⭐ (2026-12-07 visual P0) a marker shape or pane location the chart draws by its nearest substitute is said,
+        # from the one style table (`style_capabilities`, lane ``pine``)
+        from api.services import style_capabilities
+        for line in style_capabilities.undrawn_styles(pine, "pine"):
+            if line not in said:
+                said = said_with_line(said, line)
+        from api.services import definition_conversation as _dconv   # (2026-12-07 ruling) N bars, as asked
+        said = _dconv.with_release_bar_note(said, message, pine)
+        # ⭐⭐ (2026-12-06, rulings 1 and 2) a claim the code does not back is corrected in UCT's words, and loops likely to
+        # meet the chart's step limit are said in one plain sentence (`reply_claims`)
+        from api.services import reply_claims
+        unbacked = reply_claims.unbacked_claims(reply, pine)
+        if unbacked:
+            trace["script"]["unbacked_claims"] = len(unbacked)
+            said = said_with_line(said, reply_claims.correction_line(unbacked))
+        pivots = reply_claims.pivot_line(pine)              # (Deepvue h2h item 5) where a pivot is drawn, and when
+        if pivots:
+            said = said_with_line(said, pivots)
+        cap = reply_claims.step_cap_line(pine)
+        if cap:
+            trace["script"]["step_cap"] = reply_claims.loop_steps(pine)
+            said = said_with_line(said, cap)
         # (2026-12-04 sealed run) a benchmark read by name on the benchmark's own chart draws flat here: said, never hidden
         # (review of #3886, B3) only for a script RELATIVE to that symbol (its close over or minus the chart's own)
         from api.services import definition_conversation as dconv
@@ -719,7 +1019,14 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             trace["script"]["unconfirmed"] = len(unconfirmed)
             said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
+        # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
+        verdict = verified(pine)
+        checked = door_self_verify.line_for(verdict)
+        if checked and checked not in said:
+            said = said_with_line(said, checked)
+        facts = door_self_verify.public_facts(verdict)
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
+                **({"verified": facts} if facts else {}),
                 "script": script_out,
                 "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                              "reply": said},
@@ -736,8 +1043,15 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         attempts += 1
         request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
         try:
-            msg, in_tokens, out_tokens = _call_model(messages)
+            call_started = time.monotonic()
+            try:
+                msg, in_tokens, out_tokens = _call_model(messages)
+            finally:
+                from api.services import definition_conversation as _dcn
+                _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
+            last_call_s = time.monotonic() - call_started
             dc.note_model_answered()
+            reply_state["last_call_s"] = last_call_s
         except Exception as exc:                   # noqa: BLE001 -- never raises out
             gate = dc.model_failure_gate(exc)
             # ⭐ 2026-11-20: the script turn logged an account refusal as a WARNING "model call failed", the one
@@ -764,6 +1078,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                       "cache_creation_tokens": cache_write, "usd": round(spent, 6), "script": True})
 
         tool_use_id, answer = _tool_use(msg)
+        if answer is None:
+            answer = salvaged_answer(msg, "pine")      # (diag 262168a) the text's own answer, before any re-ask
+            if answer is not None:
+                trace["script"]["salvaged"] = True
         reply = answer.get("reply") if isinstance(answer, dict) else None
         reply = reply.strip()[:pine_authoring.REPLY_MAX_CHARS] if isinstance(reply, str) else ""
         # ⭐⭐ (round 6) the model's decision on a named built-in: it covers everything asked, so no script (the door
@@ -793,6 +1111,19 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                      or (prior and unchanged(prior.get("source"), pine))):
             trace["script"]["rewrite_fallback"] = True
             return ship(*fallback)
+        if answered and repaint_unanswered(message, reply):
+            # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left, else said
+            from api.services import definition_conversation as _dcv
+            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits():
+                trace["script"]["repaint_repaired"] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": REPAINT_REPAIR}]},
+                ]
+                continue
+            reply = said_with_line(reply, REPAINT_UNANSWERED_LINE)
         if answered:
             trace["script"]["answered"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
@@ -804,7 +1135,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if problem is None and prior and unchanged(prior.get("source"), pine):
             trace["script"]["unchanged"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
-        if problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        from api.services import definition_conversation as _dct
+        hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
+        if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
+                and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")
             if note:
                 rewrite_repaired = True
@@ -821,8 +1155,17 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # reasons at `pine_authoring.other_read_asked`). Decided by reading THIS script's own requests against the
         # member's words and the chart. ONE repair, inside this turn's own call limit; a second answer that still
         # reads it is KEPT (the window says what the limit is), and "unsure" is never repaired.
-        if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:
             asked, unasked = pine_authoring.other_read_asked(message, pine, chart)
+            if asked == pine_authoring.OTHER_READ_NOT_ASKED and prior:
+                # ⭐⭐ (2026-12-06 exam class K) A READ THE MEMBER'S SCRIPT ALREADY HELD IS NOT "UNASKED" ON ITS EDIT. "Add
+                # a 70 and 30 line" to a script reading SPY's daily RSI was sent back because these words do not name
+                # SPY, and the repair dropped the read that passed one turn earlier. Only a read THIS edit introduced
+                # is repaired (as the look-ahead repair below reads only new requests).
+                _, held = pine_authoring.other_read_asked(message, prior.get("source"), chart)
+                unasked = [u for u in unasked if u not in set(held)]
+                if not unasked:
+                    asked = pine_authoring.OTHER_READ_ASKED
             # ⛔ NEVER AWAY FROM A CHECKED RECIPE'S OWN READ. A script backed by one of UCT's recipes for these
             # words whose requests are EXACTLY the recipe's (`recipe_whose_requests_these_are`: identity, not
             # resemblance) was checked with those requests in it, on every timeframe it is for: its daily read
@@ -846,7 +1189,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # 17): ONE soft repair inside this turn's call limit, never a refusal; a second answer that keeps it is shipped.
         # (review of #3852) Only a read THIS answer introduced: an edit never hints a request the member's script already
         # held. And the valid first script is the FALLBACK: a repair that declines, breaks, hits a cap or fails ships it
-        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:
             held = {p["call"] for p in pine_authoring.lookahead_problems((prior or {}).get("source"), chart)}
             stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p["call"] not in held]
             if stale:
@@ -860,9 +1203,35 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                   "content": pine_authoring.lookahead_repair(stale)}]},
                 ]
                 continue
+        # ⭐⭐ (2026-12-07, self-verification) run on the chart's own bars: a finding gets ONE targeted repair while a call
+        # is left and the turn has room (`soft_repair_fits`); this script is its fallback, and otherwise it ships with the
+        # honest line (`ship`)
+        if (problem is None and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS and tool_use_id
+                and hint_fits):
+            verdict = verified(pine)
+            if verdict.findings:
+                verify_repaired = True
+                fallback = (answer, reply, pine)
+                trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_self_verify.repair_note(verdict.facts, verdict.findings,
+                                                                                          lane="script")}]},
+                ]
+                continue
         if problem is None:
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem
+        from api.services import definition_conversation as _dcf
+        # ⭐⭐ (2026-12-07 diag a8476a4) A COMPILE/SHAPE REPAIR RE-SENDS THE SAME SCRIPT FIXED, like a schema repair (#4201): it
+        # is expected to take at most the longest call so far (1.0x) and must end inside the ceiling with 5 s to spare. The
+        # 1.5x rule skipped the repair of a checked Darvas Box script that would have ended inside 90 s.
+        if not _dcf.schema_repair_fits():
+            # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
+            trace["script"]["no_room_for_repair"] = True
+            break
         if tool_use_id:
             messages = messages + [
                 {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,

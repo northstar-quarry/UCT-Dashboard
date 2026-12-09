@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (4): a move to its own pane keeps the bench; a script answer to it is a companion, never a replacement (#4185's guard, extended to moves).",
+  "mutants": [
+    {
+      "id": "MV-1",
+      "mutant": "the move's script is not marked a companion",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return {**result, \"script\": {**script, \"companion\": True},\n                \"reply\": sc.said_with_line(result.get(\"reply\"), MOVE_BESIDE_LINE)}",
+      "to": "        return {**result, \"reply\": sc.said_with_line(result.get(\"reply\"), MOVE_BESIDE_LINE)}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_move_pane.py",
+      "expectRed": "test_a_move_answered_with_a_new_script_is_kept_beside_the_bench"
+    },
+    {
+      "id": "MV-2",
+      "mutant": "the bench check is dropped",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if move_target(message) is None or _view_is_empty(view):",
+      "to": "        if move_target(message) is None:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_move_pane.py",
+      "expectRed": "test_control_not_a_move_or_no_bench_is_left"
+    },
+    {
+      "id": "MV-3",
+      "mutant": "the guard is not run on the script lane's result",
+      "file": "api/services/definition_conversation.py",
+      "from": "            result = move_keeps_the_bench(result, message, view)",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_move_pane.py",
+      "expectRed": "test_the_guard_runs_on_the_script_lane_result"
+    }
+  ]
+}

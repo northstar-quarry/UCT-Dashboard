@@ -1,0 +1,553 @@
+"""⭐⭐ (2026-12-06, owner rulings via coordinator; capability matrix IM069 + Deepvue round 2 item 2) THE REPLY SAYS ONLY
+WHAT THE CODE DOES, and the door says when a script is likely to meet the chart's step limit.
+
+Deepvue's reply claimed down arrows and a conditional fill colour its code never set; UCT's IM069 reply said "both
+starting at 100" over a rolling product. Four claims a reply makes that the program's text can settle, deterministically:
+
+  * an ARROW (up or down) the reply says is drawn: the source must draw one that way;
+  * a COLOUR the reply names for what is drawn: the source must name that colour (a source that writes any colour
+    as hex or rgb cannot be read for it, and is not judged);
+  * a START VALUE ("starts at 100"): that number must be written in the source;
+  * a STAT the reply names (profit factor, win rate, max drawdown, Sharpe, expectancy, net return): the source must
+    carry its words.
+
+Both script lanes ask :func:`unbacked_claims`. The JavaScript lane sends a contradicted sentence back once, then cuts it
+(`script_js_conversation.reply_fidelity_problems`). The Pine lane adds :func:`correction_line` to its reply.
+
+:func:`step_cap_line` is the ruling's one plain sentence when a script's loops are LIKELY to meet the runtime's
+per-bar step limit (`engine/runtime/limits.js` INSTRUCTIONS_PER_BAR): estimated from the nested loop bounds the source
+writes (a number, or a setting's default), never run. The chart still names a limit that is hit.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+#: The runtime's per-bar step limit (`app/src/components/chart/engine/runtime/limits.js`, INSTRUCTIONS_PER_BAR).
+STEP_LIMIT = 200_000
+#: Steps one loop iteration costs, measured: IM066's 252 x 24 profile loop came to 200,037 steps (about 33 each).
+STEPS_PER_ITERATION = 33
+#: Said once the estimate reaches this share of the limit.
+LIKELY_SHARE = 0.5
+
+_NEG = re.compile(r"\b(?:no|not|never|without|instead of|rather than|if you|would|could|can add|you can|I can)\b", re.I)
+
+_ARROW = {
+    "down": re.compile(r"\b(?:down(?:ward)?[\s-]+(?:arrows?|triangles?|markers?)|(?:arrows?|triangles?)\s+(?:pointing\s+)?down)\b", re.I),
+    "up": re.compile(r"\b(?:up(?:ward)?[\s-]+(?:arrows?|triangles?|markers?)|(?:arrows?|triangles?)\s+(?:pointing\s+)?up)\b", re.I),
+}
+_ARROW_CODE = {
+    "down": re.compile(r"(?:arrow|triangle|label|shape|style)[\w.'\"]*down|down[\w'\"]*(?:arrow|triangle)|plotarrow|▼|↓", re.I),
+    "up": re.compile(r"(?:arrow|triangle|label|shape|style)[\w.'\"]*up\b|up[\w'\"]*(?:arrow|triangle)|plotarrow|▲|↑", re.I),
+}
+_COLOURS = ("red", "green", "blue", "orange", "yellow", "purple", "teal", "aqua", "lime", "maroon", "fuchsia",
+            "navy", "olive", "silver", "gray", "grey", "white", "black")
+_COLOUR_CLAIM = re.compile(
+    r"\b(?:in|turns?|turning|coloured|colored|shaded|painted|fills?|filled|bars?)\s+(?:\w+\s+){0,2}?(" + "|".join(_COLOURS) + r")\b"
+    r"|\b(" + "|".join(_COLOURS) + r")\s+(?:fill|shade|shading|background|line|bars?|arrows?|markers?|zones?|boxes?)\b", re.I)
+_UNREADABLE_COLOUR = re.compile(r"#[0-9a-f]{3,8}\b|\brgba?\s*\(|color\.rgb\s*\(|\bhsl\s*\(", re.I)
+_START = re.compile(r"\bstart(?:s|ing|ed)?\s+(?:at|from)\s+\$?(\d+(?:\.\d+)?)\b", re.I)
+_STATS = {
+    "profit factor": (re.compile(r"\bprofit\s+factor\b", re.I), re.compile(r"profit\s*_?factor|profitfactor|\bpf\b|grosswin|gross_?win|gross\s*win", re.I)),
+    "win rate": (re.compile(r"\bwin(?:ning)?\s+(?:rate|ratio|percentage)\b", re.I), re.compile(r"win\s*_?(?:rate|ratio|pct|percent)|winrate|\bwins\b", re.I)),
+    "max drawdown": (re.compile(r"\bmax(?:imum)?\s+draw\s*-?downs?\b", re.I), re.compile(r"draw\s*_?down|maxdd|max_?dd", re.I)),
+    "Sharpe ratio": (re.compile(r"\bsharpe\b", re.I), re.compile(r"sharpe", re.I)),
+    "expectancy": (re.compile(r"\bexpectancy\b", re.I), re.compile(r"expectancy", re.I)),
+}
+
+
+def _sentences(text: str) -> List[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+
+
+def _said(sentence: str, at: int) -> bool:
+    """A claim, not an offer, a condition or a denial: nothing of `_NEG` in the clause before it."""
+    clause = re.split(r"[;,:]\s", sentence[:at])[-1]
+    return not _NEG.search(clause)
+
+
+def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
+    """Each claim in ``reply`` the program text does not back, as ``{"sentence", "why"}``; [] when none (or nothing
+    to read)."""
+    if not isinstance(reply, str) or not isinstance(source, str) or not reply.strip() or not source.strip():
+        return []
+    code = re.sub(r"//[^\n]*", "", source)              # a comment draws nothing
+    out: List[Dict[str, str]] = []
+    colours_readable = not _UNREADABLE_COLOUR.search(code)
+    for sentence in _sentences(reply):
+        whys: List[str] = []
+        for way, rx in _ARROW.items():
+            m = rx.search(sentence)
+            if m and _said(sentence, m.start()) and not _ARROW_CODE[way].search(code):
+                whys.append(f"draws no {way} arrow or triangle")
+        if colours_readable:
+            for m in _COLOUR_CLAIM.finditer(sentence):
+                word = (m.group(1) or m.group(2) or "").lower()
+                names = {word, "gray", "grey"} if word in ("gray", "grey") else {word}
+                if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
+                    whys.append(f"sets no {word} colour")
+        for m in _START.finditer(sentence):
+            n = m.group(1)
+            if _said(sentence, m.start()) and not re.search(r"(?<![\d.])" + re.escape(n) + r"(?:\.0+)?(?![\d])", code):
+                whys.append(f"starts nothing at {n}")
+        for stat, (said_rx, code_rx) in _STATS.items():
+            m = said_rx.search(sentence)
+            if m and _said(sentence, m.start()) and not code_rx.search(code):
+                whys.append(f"computes no {stat}")
+        if whys:
+            out.append({"sentence": sentence.strip(), "why": "; ".join(dict.fromkeys(whys))})
+    return out
+
+
+def repair_note(claims: List[Dict[str, str]]) -> str:
+    """What the model is told when its reply claims what its program does not do."""
+    items = " ".join(f"({i + 1}) \"{c['sentence']}\": the program {c['why']}." for i, c in enumerate(claims))
+    return ("[reply:claims] The reply says the program does what its code does not: " + items + " Make the code do "
+            "it, or say only what the code does. Return the WHOLE program with the corrected reply.")
+
+
+def correction_line(claims: List[Dict[str, str]]) -> str:
+    """UCT's own sentence after a reply whose claims the code does not back (the Pine lane ships it)."""
+    if not claims:
+        return ""
+    whys = "; it ".join(dict.fromkeys(c["why"] for c in claims))
+    return f"A correction to the description above: the script {whys}."
+
+
+# ── the step limit ────────────────────────────────────────────────────────────────────────────────────────────────
+
+_PINE_FOR = re.compile(r"^(\s*)for\s+\w+\s*=\s*(.+?)\s+to\s+(.+?)(?:\s+by\s+.+)?\s*$")
+_JS_FOR = re.compile(r"for\s*\(\s*(?:let|var|const)?\s*\w+\s*=\s*([^;]+);\s*\w+\s*<=?\s*([^;]+);")
+_PINE_INPUT = re.compile(r"^\s*(\w+)\s*=\s*input(?:\.int|\.float)?\s*\(\s*(?:defval\s*=\s*)?(\d+(?:\.\d+)?)")
+_PINE_MIN = re.compile(r"^\s*(?:(?:var|int|float)\s+)*(\w+)\s*:?=\s*math\.min\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*$")
+_PINE_CONST = re.compile(r"^\s*(?:(?:var|const|int|float)\s+)*(\w+)\s*=\s*(\d+(?:\.\d+)?)\s*$")
+
+
+def _bound(expr: str, known: Dict[str, float]) -> Optional[float]:
+    """A loop bound: a number, a setting's default, or one of those plus or minus a number; None when unknown."""
+    e = re.sub(r"\s+", "", expr)
+    m = re.fullmatch(r"(\w+(?:\.\w+)?)([+-]\d+(?:\.\d+)?)?", e)
+    if not m:
+        return None
+    base = m.group(1)
+    v = float(base) if re.fullmatch(r"\d+(?:\.\d+)?", base) else known.get(base)
+    if v is None:
+        return None
+    return v + (float(m.group(2)) if m.group(2) else 0.0)
+
+
+def loop_steps(source: Any) -> int:
+    """The largest estimated steps per bar of a nest of loops whose bounds the source writes (Pine)."""
+    if not isinstance(source, str):
+        return 0
+    known: Dict[str, float] = {}
+    stack: List[tuple] = []                       # (indent, iterations)
+    worst = 0.0
+    for line in source.splitlines():
+        if not line.strip() or line.strip().startswith("//"):
+            continue
+        m = _PINE_INPUT.match(line) or _PINE_CONST.match(line)
+        if m:
+            known[m.group(1)] = float(m.group(2))
+        else:
+            m = _PINE_MIN.match(line)                 # n = math.min(lookback, bar_index + 1): at most the setting
+            if m:
+                vals = [b for b in (_bound(a, known) for a in m.group(2).split(",")) if b is not None]
+                if vals:
+                    known[m.group(1)] = min(vals)
+        indent = len(line) - len(line.lstrip())
+        while stack and indent <= stack[-1][0]:
+            stack.pop()
+        f = _PINE_FOR.match(line)
+        if f:
+            lo, hi = _bound(f.group(2), known), _bound(f.group(3), known)
+            n = (hi - lo + 1) if lo is not None and hi is not None and hi >= lo else 1.0
+            stack.append((indent, max(1.0, n)))
+            total = 1.0
+            for _, k in stack:
+                total *= k
+            worst = max(worst, total)
+    return int(worst * STEPS_PER_ITERATION)
+
+
+def step_cap_line(source: Any) -> str:
+    """The one plain sentence when the loops are likely to meet the step limit, else ""."""
+    steps = loop_steps(source)
+    if steps < STEP_LIMIT * LIKELY_SHARE:
+        return ""
+    return (f"Its loops come to roughly {steps:,} steps on every bar at the default settings, close to or over the "
+            f"chart's limit of {STEP_LIMIT:,}: on a long lookback the chart may stop it and say so. Fewer bars or "
+            "rows keeps it under.")
+
+
+# ── the title follows the settings (Deepvue h2h round 1 item 3, round 2 item 3) ────────────────────────────────────
+
+_INPUT_DEFAULT = re.compile(r"^\s*(\w+)\s*=\s*input(?:\.int|\.float)?\s*\(\s*(?:defval\s*=\s*)?(-?\d+(?:\.\d+)?)\b", re.M)
+_TITLE = re.compile(r"\b(indicator|strategy)\s*\(\s*(?:title\s*=\s*)?\"([^\"]*)\"")
+
+
+def _defaults(src: Any) -> Dict[str, str]:
+    return {m.group(1): m.group(2) for m in _INPUT_DEFAULT.finditer(src)} if isinstance(src, str) else {}
+
+
+def synced_title(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
+    """``(source, name)`` with each number in the script's title and its name that was a setting's default in the
+    working script moved to that setting's new default ("60-Day High" becomes "120-Day High" when the 60 became 120).
+    A number the title shares with another unchanged setting is left alone (it cannot be told which one it names)."""
+    old, new = _defaults(prior_source), _defaults(source)
+    changed = {o: new[k] for k, o in old.items() if k in new and new[k] != o}
+    unchanged_values = {v for k, v in new.items() if old.get(k) == v}
+    moves = {o: n for o, n in changed.items() if o not in unchanged_values
+             and list(changed).count(o) == 1}
+
+    def move(text: str) -> str:
+        for o, n in moves.items():
+            text = re.sub(r"(?<![\d.])" + re.escape(o) + r"(?![\d])", n, text)
+        return text
+
+    if not moves:
+        return source, name
+    m = _TITLE.search(source)
+    if m:
+        source = source[:m.start(2)] + move(m.group(2)) + source[m.end(2):]
+    return source, move(name or "")
+
+
+# ── a confirmed pivot says where it is drawn, and when (Deepvue h2h round 2 item 5) ────────────────────────────────
+
+_PIVOT = re.compile(r"\bta\.pivot(high|low)\s*\(\s*(?:[^,()]+,\s*)?(\w+)\s*,\s*(\w+)\s*\)")
+
+
+def pivot_line(source: Any) -> str:
+    """One plain sentence for a script that finds pivots with ``ta.pivothigh`` / ``ta.pivotlow``: a pivot is known only
+    ``right`` bars after it, and whether the script draws it back on the pivot bar (an offset of -right, or a drawing at
+    ``bar_index - right``) or on the bar it is confirmed."""
+    if not isinstance(source, str):
+        return ""
+    m = _PIVOT.search(source)
+    if not m:
+        return ""
+    known = {k: v for k, v in _defaults(source).items()}
+    right = m.group(3)
+    n = right if re.fullmatch(r"\d+", right) else known.get(right)
+    bars = f"{n} bars" if n else f"the right-side bar count ({right})"
+    back = re.search(r"offset\s*=\s*-\s*(?:" + re.escape(right) + r"|\d+)\b|bar_index\s*-\s*" + re.escape(right) + r"\b",
+                     source)
+    where = ("drawn back on the pivot bar itself once confirmed" if back else
+             "drawn on the bar that confirms it, not on the pivot bar")
+    return (f"A pivot is confirmed only {bars} after it forms, so it is {where}; until then the newest bars can still "
+            "gain one, and once confirmed it does not change.")
+
+
+# ── the JS lane: its title follows the edit, and its loops are estimated against the run's deadline ─────────────────
+# ⭐⭐ (2026-12-06, Deepvue h2h item 6 follow-ups) The Pine lane's `synced_title` / `step_cap_line` above, for the JS
+# lane's `indicator({...})` programs. Deepvue IM118: after "add a 50 sma" and "fill green when the 10 is on top" the
+# card still read "10 EMA" -- a title that no longer names what is drawn.
+
+_JS_INPUT_DEFAULT = re.compile(r"([A-Za-z_$][\w$]*)\s*:\s*\{[^{}]*?\bdefault\s*:\s*(-?\d+(?:\.\d+)?)\b")
+_JS_TITLE = re.compile(r"\bname\s*:\s*(['\"`])((?:(?!\1).){0,200})\1")
+_JS_CONST = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(\d+(?:\.\d+)?)\s*[;\n]")
+_JS_FOR_FULL = re.compile(r"\bfor\s*\(\s*(?:let|var|const)?\s*\w+\s*=\s*([^;]+);\s*\w+\s*(<=?|>=?)\s*([^;]+);")
+
+#: The JS sandbox's run: at most `jsSandbox.js::MAX_BARS` bars inside `LIMITS.deadlineMs` (2 s). How many loop
+#: iterations fit in that is an ESTIMATE (QuickJS in the browser, a few million simple iterations a second); the
+#: sentence says "roughly" and never promises a stop or a pass.
+JS_MAX_BARS = 5000
+JS_DEADLINE_S = 2
+JS_ITERATIONS_BUDGET = 5_000_000
+
+
+def _js_inputs_block(source: str) -> str:
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return ""
+    depth, i = 0, m.end() - 1
+    for j in range(i, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[j], 0)
+        if depth == 0:
+            return source[i:j + 1]
+    return source[i:]
+
+
+def js_defaults(source: Any) -> Dict[str, str]:
+    """``{input key: its default as written}`` of a JS program's ``inputs: {...}``."""
+    if not isinstance(source, str):
+        return {}
+    return {k: v for k, v in _JS_INPUT_DEFAULT.findall(_js_inputs_block(source))}
+
+
+def _js_outputs(source: Any) -> List[Dict[str, Any]]:
+    from api.services import script_js_conversation as sjc       # noqa: PLC0415 -- the one reader of `outputs`
+    return sjc.declared_outputs(source)
+
+
+#: (2026-12-07 coordinator ruling) words that mark a new line DERIVED from a line already drawn: a band, a signal, a
+#: fill, a marker of the same base. A new line reading as one of these keeps the old title; any other new line is a PEER.
+_JS_DERIVED_WORDS = frozenset({"upper", "lower", "up", "dn", "down", "band", "bands", "signal", "fill", "basis", "mid",
+                               "middle", "hist", "histogram", "marker", "markers", "cross", "dev", "deviation", "top",
+                               "bottom", "cloud", "channel", "envelope"})
+_JS_DERIVED_TYPES = frozenset({"fill", "marker", "markers", "shape", "shapes", "background", "bgcolor"})
+
+
+def _js_words(text: str) -> "set[str]":
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", text or "")
+    return {w for w in re.split(r"[^a-z0-9]+", spaced.lower()) if w}
+
+
+def _js_derived(out: Dict[str, Any], kept: List[Dict[str, Any]]) -> bool:
+    """A new output reads as derived from the lines still drawn: a fill / marker type, a band or signal word in its key
+    or label, or a label naming a kept line ("VWAP upper")."""
+    if str(out.get("type") or "").lower() in _JS_DERIVED_TYPES:
+        return True
+    words = _js_words(str(out.get("key") or "")) | _js_words(str(out.get("label") or ""))
+    if words & _JS_DERIVED_WORDS:
+        return True
+    base = set()
+    for k in kept:
+        base |= _js_words(str(k.get("key") or "")) | _js_words(str(k.get("label") or ""))
+    return bool(words & {w for w in base if not w.isdigit()})
+
+
+def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
+    """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
+    that was a setting's default moves to the new default ("21 EMA" -> "10 EMA"), as ``synced_title`` does for Pine;
+    (2) when the edit changed WHICH outputs are drawn and the name still reads as the old one (2026-12-07 ruling): a new
+    line DERIVED from one still drawn (band, signal, fill, marker) keeps the title ("Session VWAP" + a band stays
+    "Session VWAP"); a new PEER line is appended ("10 EMA" + a 50 SMA -> "10 EMA + 50 SMA"); when an output the title
+    named is gone, the title becomes the drawn outputs' labels."""
+    old, new = js_defaults(prior_source), js_defaults(source)
+    changed = {o: new[k] for k, o in old.items() if k in new and new[k] != o}
+    unchanged_values = {v for k, v in new.items() if old.get(k) == v}
+    moves = {o: n for o, n in changed.items() if o not in unchanged_values and list(changed).count(o) == 1}
+
+    def move(text: str) -> str:
+        for o, n in moves.items():
+            text = re.sub(r"(?<![\d.])" + re.escape(o) + r"(?![\d])", n, text)
+        return text
+
+    name = move(name or "")
+    m = _JS_TITLE.search(source or "")
+    title = move(m.group(2)) if m else ""
+    before, after = _js_outputs(prior_source), _js_outputs(source)
+    pm = _JS_TITLE.search(prior_source) if isinstance(prior_source, str) else None
+    # the model already retitled the program (its source's title is not the old one): its title stands
+    retitled = bool(m and pm and title.strip() != move(pm.group(2)).strip())
+    untouched = (name.strip() == move(str(prior_name or "")).strip() or not name.strip()) and not retitled
+    before_keys, after_keys = {o["key"] for o in before}, {o["key"] for o in after}
+    joined = ""
+    if before and after and before_keys != after_keys and untouched:
+        if not before_keys <= after_keys:
+            # an output the title named is gone (the turn replaced the subject): the title becomes what is drawn
+            joined = " + ".join(o["label"] or o["key"] for o in after)
+        else:
+            # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
+            kept = [o for o in after if o["key"] in before_keys]
+            peers = [o["label"] or o["key"] for o in after
+                     if o["key"] not in before_keys and not _js_derived(o, kept)]
+            if peers:
+                joined = " + ".join([name.strip() or title] + peers)
+    if joined:
+        name = joined if len(joined) <= 60 else joined[:59].rstrip() + "…"
+        title = name
+    if m and title != m.group(2):
+        q = m.group(1)
+        source = source[:m.start(2)] + title.replace(q, "") + source[m.end(2):]
+    return source, name
+
+
+def js_loop_iterations(source: Any) -> int:
+    """The largest estimated loop iterations per bar of a nest of ``for`` loops whose bounds the program writes (a
+    number, an input's default through ``bar.input.x``, or a ``const``), nesting read off the braces."""
+    if not isinstance(source, str):
+        return 0
+    known: Dict[str, float] = {k: float(v) for k, v in js_defaults(source).items()}
+    for k, v in _JS_CONST.findall(source):
+        known.setdefault(k, float(v))
+    text = re.sub(r"\bbar\.input\.", "", re.sub(r"//[^\n]*", "", source))
+    worst, depth, stack = 0.0, 0, []              # stack: (brace depth the loop's body opened at, iterations)
+    i = 0
+    while i < len(text):
+        f = _JS_FOR_FULL.match(text, i)
+        if f:
+            a, op, b = f.group(1), f.group(2), f.group(3)
+            lo, hi = _bound(a, known), _bound(b, known)
+            if lo is not None and hi is not None:
+                n = abs(hi - lo) + (1 if "=" in op else 0)
+            else:
+                n = 1.0
+            stack.append((depth + 1, max(1.0, n)))
+            total = 1.0
+            for _, k in stack:
+                total *= k
+            worst = max(worst, total)
+            i = f.end()
+            continue
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            while stack and stack[-1][0] > depth:
+                stack.pop()
+        i += 1
+    return int(worst)
+
+
+def js_step_line(source: Any) -> str:
+    """One plain sentence when the program's loops over the run's bars likely come near the sandbox's deadline, else ""."""
+    per_bar = js_loop_iterations(source)
+    total = per_bar * JS_MAX_BARS
+    if total < JS_ITERATIONS_BUDGET * LIKELY_SHARE:
+        return ""
+    return (f"Its loops come to roughly {per_bar:,} steps on every bar at the default settings, about {total:,} over "
+            f"the {JS_MAX_BARS:,} bars a chart runs, near or over what fits in the {JS_DEADLINE_S}-second run: on a "
+            "long history the chart may stop it and say so. A shorter lookback keeps it inside.")
+
+
+# ── speed5 honesty (2026-12-07): what the reply says, read against what was BUILT ─────────────────────────────────
+
+#: An internal catalogue code a member must never read: a UCT data read's ticker (`EV-FSI-D0`, `EV-FED-QB4`) or a
+#: screener read (`SCR:IV_RANK`). The member-facing name lives in the words around it.
+INTERNAL_ID = re.compile(r"\bEV-[A-Z0-9]{2,4}-[A-Z0-9]{1,4}\b|\bSCR:[A-Z0-9_]+\b")
+_ID_IN_PARENS = re.compile(r"\s*\(\s*(?:" + INTERNAL_ID.pattern + r")(?:\s*[,/;]\s*(?:" + INTERNAL_ID.pattern
+                           + r"))*\s*\)")
+
+
+def scrub_internal_ids(text: Any) -> Any:
+    """``text`` with every internal id taken out: an id alone in brackets goes with its brackets, a bare one becomes
+    "that series". A non-string is returned as it came. Never raises."""
+    if not isinstance(text, str) or not INTERNAL_ID.search(text):
+        return text
+    try:
+        out = _ID_IN_PARENS.sub("", text)
+        out = INTERNAL_ID.sub("that series", out)
+        return re.sub(r"[ \t]{2,}", " ", re.sub(r"\s+([.,;:!?])", r"\1", out)).strip()
+    except Exception:                              # noqa: BLE001
+        return text
+
+
+_HIDDEN_WORDS = re.compile(r"\b(?:transparent|invisible|hidden)\b", re.I)
+#: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
+_ALERT_PURPOSE = re.compile(
+    r",?\s*(?:(?:so|in\s+order)\s+(?:that\s+)?(?:the\s+script|the\s+indicator|it|this|they|you)\s+can\s+"
+    r"(?:be\s+used\s+(?:in|for|with)|drive|trigger|power|back|work\s+with|set)\s+(?:an?\s+)?alerts?"
+    r"|(?:kept\s+|there\s+|included\s+)?(?:for|to\s+support|to\s+allow|to\s+enable|to\s+power)\s+(?:an?\s+)?alerts?)"
+    r"(?:\s+on\s+it)?\b", re.I)
+_ALERT_CODE = re.compile(r"\balert(?:condition)?\s*\(", re.I)
+#: The true reason a Pine script here keeps a plot it does not show (`pine_authoring` "no-plot": a script with no
+#: plot is refused).
+HIDDEN_PLOT_REASON = " because a script here must plot at least one value"
+
+
+def hidden_plot_reasons_cut(reply: Any, source: Any) -> str:
+    """The reply with each reason it gives a hidden plot ("so the script can be used in alerts") replaced by the true
+    one, when the program sets no alert (`alertcondition(` / `alert(`). A program that does set one keeps the words.
+    Never raises (the reply as it came)."""
+    if not isinstance(reply, str) or not reply.strip():
+        return reply if isinstance(reply, str) else ""
+    try:
+        code = re.sub(r"//[^\n]*", "", str(source or ""))
+        if _ALERT_CODE.search(code):
+            return reply
+        pine = bool(re.search(r"\bindicator\s*\(", code)) and bool(re.search(r"\bplot\s*\(", code))
+        out = []
+        for s in re.split(r"(?<=[.!?])(\s+)", reply):
+            if _HIDDEN_WORDS.search(s) and _ALERT_PURPOSE.search(s):
+                s = _ALERT_PURPOSE.sub(HIDDEN_PLOT_REASON if pine else "", s, count=1)
+            out.append(s)
+        return "".join(out)
+    except Exception:                              # noqa: BLE001
+        return reply
+
+
+#: The insider read (`formulaDataReads.json` EV-FIN-D0: Form 4 purchases LESS sales, in dollars).
+INSIDER_READ = "EV-FIN-D0"
+_NARROW_SAID = re.compile(r"outweigh|exceed|more\s+than\s+(?:\w+\s+){0,3}(?:sold|sales|selling)|"
+                          r"net\s+of\s+(?:sales|selling)", re.I)
+NET_BUYING_LINE = ("Only sessions where insider purchases outweighed insider sales in dollars are marked: a session "
+                   "with some buying but more selling gets no mark.")
+NET_SELLING_LINE = ("Only sessions where insider sales outweighed insider purchases in dollars are marked: a session "
+                    "with some selling but more buying gets no mark.")
+
+
+def _insider_comparisons(ops: Any) -> List[Tuple[str, float]]:
+    """``[(op, threshold)]`` for each comparison of the insider read with a number in the patch's trees, as
+    ``read <op> n`` (a flipped comparison is turned round)."""
+    flip = {">": "<", ">=": "<=", "<": ">", "<=": ">="}
+    found: List[Tuple[str, float]] = []
+
+    def is_read(n: Any) -> bool:
+        return isinstance(n, dict) and n.get("type") == "sym" and n.get("value") == INSIDER_READ
+
+    def go(n: Any) -> None:
+        if isinstance(n, dict):
+            args = n.get("args")
+            if n.get("type") == "op" and n.get("name") in flip and isinstance(args, list) and len(args) == 2:
+                a, b = args
+                if is_read(a) and isinstance(b, dict) and b.get("type") == "num":
+                    found.append((n["name"], float(b.get("value") or 0)))
+                elif is_read(b) and isinstance(a, dict) and a.get("type") == "num":
+                    found.append((flip[n["name"]], float(a.get("value") or 0)))
+            for v in n.values():
+                go(v)
+        elif isinstance(n, list):
+            for v in n:
+                go(v)
+
+    go(ops)
+    return found
+
+
+def narrowed_condition_lines(reply: Any, ops: Any = None, source: Any = None) -> List[str]:
+    """The sentences a reply needs when what was BUILT marks a narrower set than the words "insider buying" or
+    "insider selling" suggest: the read is NET (purchases less sales), so a comparison with zero marks only the sessions
+    one side outweighed the other. [] when the reply already says so, or nothing narrows. Never raises."""
+    try:
+        said = str(reply or "")
+        if _NARROW_SAID.search(said):
+            return []
+        sides = set()
+        for op, n in _insider_comparisons(ops):
+            if n == 0 and op in (">", ">="):
+                sides.add("buy")
+            elif n == 0 and op in ("<", "<="):
+                sides.add("sell")
+        code = re.sub(r"//[^\n]*", "", str(source or ""))
+        if INSIDER_READ in code:
+            if re.search(r">=?\s*0(?![\d.])", code):
+                sides.add("buy")
+            if re.search(r"<=?\s*0(?![\d.])", code):
+                sides.add("sell")
+        return ([NET_BUYING_LINE] if "buy" in sides else []) + ([NET_SELLING_LINE] if "sell" in sides else [])
+    except Exception:                              # noqa: BLE001
+        return []
+
+
+#: Words that ask for a see-through shade.
+TRANSLUCENT_ASK = re.compile(r"\b(?:translucent|(?:semi-?)?transparen\w*|faded?|faint|see-?through|light(?:ly)?\s+"
+                             r"(?:shad\w*|tint\w*|fill\w*))\b", re.I)
+#: The transparency a Pine shade gets when the member asked for a see-through one and the script gave none.
+DEFAULT_TRANSP = 80
+_PINE_BARE_COLOUR = re.compile(r"(?<![\w.])(color\.(?!new\b|rgb\b|from_gradient\b|na\b)[a-z]+\b|#[0-9A-Fa-f]{6}(?![0-9A-Fa-f]))")
+
+
+def translucent_pine(message: Any, source: Any) -> Tuple[str, int]:
+    """``(source, n)``: when the member asked for a see-through shade, each opaque colour written straight into a
+    ``bgcolor(...)`` or ``fill(...)`` call gets ``color.new(<colour>, 80)``. A colour already given a transparency
+    (``color.new``) is kept. Never raises (the source as it came, 0)."""
+    src = str(source or "")
+    if not isinstance(message, str) or not TRANSLUCENT_ASK.search(message) or not src:
+        return src, 0
+    try:
+        n = 0
+        lines = src.split("\n")
+        for i, line in enumerate(lines):
+            code, sep, comment = line.partition("//")
+            if not re.search(r"\b(?:bgcolor|fill)\s*\(", code):
+                continue
+            new, k = _PINE_BARE_COLOUR.subn(lambda m: f"color.new({m.group(1)}, {DEFAULT_TRANSP})", code)
+            if k:
+                lines[i], n = new + sep + comment, n + k
+        return "\n".join(lines), n
+    except Exception:                              # noqa: BLE001
+        return src, 0

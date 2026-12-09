@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (8): budget:series hands the ask to the script lanes, as budget:lookback does (#4176).",
+  "mutants": [
+    {
+      "id": "MS-1",
+      "mutant": "the series budget is not a handoff gate",
+      "file": "api/services/definition_conversation.py",
+      "from": "SCRIPT_HANDOFF_GATES = frozenset({LOOKBACK_GUARD, SERIES_GUARD})",
+      "to": "SCRIPT_HANDOFF_GATES = frozenset({LOOKBACK_GUARD})",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_series_handoff.py",
+      "expectRed": "test_a_series_budget_refusal_hands_off_to_the_script_lanes"
+    },
+    {
+      "id": "MS-2",
+      "mutant": "the trace's refusals are not read for the handoff gates",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if gates & SCRIPT_HANDOFF_GATES:",
+      "to": "        if LOOKBACK_GUARD in gates:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_series_handoff.py",
+      "expectRed": "test_a_series_budget_repair_seen_in_the_trace_hands_off_too"
+    },
+    {
+      "id": "MS-3",
+      "mutant": "the series refusal is said as a look-back limit",
+      "file": "api/services/definition_conversation.py",
+      "from": "    out[\"reply\"] = SERIES_LIMIT_NOOP_REPLY if result.get(\"gate\") == SERIES_GUARD else LOOKBACK_LIMIT_NOOP_REPLY",
+      "to": "    out[\"reply\"] = LOOKBACK_LIMIT_NOOP_REPLY",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_series_handoff.py",
+      "expectRed": "test_the_reply_names_the_series_limit_not_the_lookback"
+    }
+  ]
+}

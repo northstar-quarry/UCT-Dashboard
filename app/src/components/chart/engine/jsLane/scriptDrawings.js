@@ -20,9 +20,9 @@
 // ⛔ A leaf: no engine imports (the registry's graph reads it through `scriptColumns.js`).
 
 /** Every guard the prelude refuses a drawing or an output by (`prelude.js::__refuse`), by name. */
-/** The four marker shapes the chart draws. Equal to `defSchema.MARKER_SHAPES` (asserted in jsLaneMarkerShape.test.js);
+/** The marker shapes the chart draws (LWC's four, the rest by the glyph primitive, `markerPrimitive.js`). Equal to `defSchema.MARKER_SHAPES` (asserted in jsLaneMarkerShape.test.js);
  *  not imported, so this module stays free of the formula toolchain the sandbox never needs. */
-export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown'])
+export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
 
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
@@ -52,16 +52,24 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const label = o.label || key
     const base = { key, label, ...(o.color ? { color: o.color } : {}) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
-      const style = o.type === 'histogram' ? { style: 'histogram' } : { style: 'line', width: 2 }
+      // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
+      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}) }
+        : { style: 'line', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) }
       if (o.barColor === true) {
         plots.push({ ...base, ...style, ...packed(`${key}__color`) }, hidden(`${key}__color`, `${label} colour`))
       } else plots.push({ ...base, ...style })
+    } else if (o.type === 'area' || o.type === 'step') {
+      // (2026-12-07, visual plan step 3) a shaded area under the value, or a stepped line, as the formula lane draws them
+      plots.push(o.type === 'area' ? { ...base, style: 'area', ...(o.width ? { width: o.width } : {}) }
+        : { ...base, style: 'stepline', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })
     } else if (o.type === 'marker') {
       // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
       // (2026-12-04, capability matrix B0060) the script's own shape, one the chart draws; else the arrow at the bar
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
-      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...from } })
+      // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
+      const char = typeof o.char === 'string' && o.char ? { text: o.char.slice(0, 24), ...(shape.shape ? {} : { shape: 'circle' }) } : {}
+      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from } })
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
       plots.push({ ...base, style: 'line', hidden: true })
@@ -81,8 +89,22 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'background') {
       plots.push(hidden(key, label))
       paints.push({ kind: 'bgcolor', title: label, ...packed(key) })
+    } else if (o.type === 'barcolor') {
+      // (2026-12-09, visual step 13) Pine's barcolor: the chart's own candles recoloured bar by bar
+      plots.push(hidden(key, label))
+      paints.push({ kind: 'barcolor', title: label, ...packed(key) })
+    } else if (o.type === 'arrow') {
+      // (2026-12-09, visual step 14) Pine's plotarrow: the value (hidden), an up arrow below the bar where it is above 0
+      // and a down arrow above the bar where below, each long in proportion to |value| between minHeight and maxHeight
+      const arrow = { of: key, min: Number.isFinite(o.minHeight) ? o.minHeight : 5, max: Number.isFinite(o.maxHeight) ? o.maxHeight : 100 }
+      plots.push(hidden(key, label),
+        { key: `${key}__up`, label: `${label} up`, color: o.colorUp || '#26A69A', style: 'markers',
+          marker: { shape: 'arrowUp', position: 'belowBar', arrow } },
+        { key: `${key}__down`, label: `${label} down`, color: o.colorDown || '#EF5350', style: 'markers',
+          marker: { shape: 'arrowDown', position: 'aboveBar', arrow } })
     } else if (o.type === 'hline') {
-      plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}) })
+      plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}),
+        ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })
     } else {
       plots.push({ ...base, style: 'line', width: 2 })
     }

@@ -145,7 +145,7 @@ def test_the_full_map_holds_no_source_text(full_map):
 
 def test_the_shards_cover_every_row_once():
     rows = [{"key": "p:%03d" % i} for i in range(103)]
-    for of in (1, 3, 4):
+    for of in (1, 3, 4, 6, 8):
         parts = [cf.shard_of(rows, s, of) for s in range(1, of + 1)]
         keys = [r["key"] for p in parts for r in p]
         assert sorted(keys) == sorted(r["key"] for r in rows) and len(keys) == len(set(keys))
@@ -217,7 +217,10 @@ def test_the_envelope_needs_the_private_key(tmp_path):
 def test_the_workflow_uploads_only_the_sealed_envelope():
     text = WORKFLOW.read_text(encoding="utf-8")
     uploads = re.findall(r"uses: actions/upload-artifact@v4\n(?:.*\n){0,3}?\s+path: (.+)", text)
-    assert uploads and set(uploads) == {"${{ runner.temp }}/out/"}, uploads
+    assert uploads and set(uploads) == {"${{ runner.temp }}/out/", "${{ runner.temp }}/clear/"}, uploads
+    clear = [l.strip() for l in text.splitlines() if "RUNNER_TEMP/clear" in l or "runner.temp }}/clear" in l]
+    assert all(l == 'mkdir -p "$RUNNER_TEMP/clear"' or l == "path: ${{ runner.temp }}/clear/"
+               or '--counts-out "$RUNNER_TEMP/clear/' in l for l in clear), "only --counts-out writes there"
     lines = text.splitlines()
     writers = [i for i, line in enumerate(lines) if "$RUNNER_TEMP/out" in line]
     assert len(writers) == 2, "one sealed envelope per job (census shard, harness)"
@@ -225,3 +228,84 @@ def test_the_workflow_uploads_only_the_sealed_envelope():
         assert lines[i].strip().startswith('--out "$RUNNER_TEMP/out/') and "census_full.py seal" in lines[i - 1], (
             "only `census_full.py seal` writes into the uploaded directory (line %d)" % (i + 1))
     assert "on:\n  push:\n    branches: ['census-full/run/**']\n    paths: ['ci/census-full/run.json']" in text
+
+
+# ── the clear step summary: per-reason SOLE-blocker counts, counts only (2026-12-07) ──────────────────
+def test_sole_drop_counts_is_the_maps_sole_rule():
+    from tools.pine_coverage import coverage_map as cm
+    rows = [
+        (False, {("drop", "loop:empty")}),                          # sole
+        (False, {("drop", "loop:empty")}),                          # sole
+        (False, {("drop", "update:props")}),                        # sole
+        (False, {("drop", "loop:empty"), ("item", "ta.sma")}),      # two walls: not sole
+        (False, {("drop", "loop:empty"), ("drop", "update:props")}),  # two drops: not sole
+        (True, {("drop", "update:props")}),                         # clean: not a blocker
+        (False, {("item", "ta.sma")}),                              # sole, but not a drop
+    ]
+    assert cm.sole_drop_counts(rows) == {"loop:empty": 2, "update:props": 1}
+
+
+def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, capsys):
+    import coverage_map as cm   # the module object census_full imports (its own directory is on sys.path)
+    walls = {"a": {("drop", "loop:empty")}, "b": {("drop", "fn:mySecretHelper")}, "c": {("drop", "update:props")},
+             "d": {("drop", "loop:empty"), ("drop", "update:props")}}
+    items = []
+    for k in walls:
+        (tmp_path / (k + ".pine")).write_text("//@version=6\nindicator('%s')\nplot(close)\n" % k, encoding="utf-8")
+        items.append({"key": "ecosystem:" + k, "path": str(tmp_path / (k + ".pine")), "cap": 8})
+    items.append({"key": "example:z", "path": str(tmp_path / "a.pine"), "cap": 1})
+    lane = tmp_path / "prod"
+    lane.mkdir()
+    (lane / "census.jsonl").write_text("".join(json.dumps({"key": i["key"], "src": "plot(close) // a held line"}) + "\n"
+                                               for i in items), encoding="utf-8")
+    (tmp_path / "items.json").write_text(json.dumps(items), encoding="utf-8")
+    (tmp_path / "ref.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cm, "script_walls", lambda c, u, src, inv: ("indicator", set(walls[c["key"].split(":")[1]]), []))
+    monkeypatch.setattr(cm, "transfers_fully", lambda c, u, src: False)
+    cf.main(["clear-summary", "--items", str(tmp_path / "items.json"), "--ref", str(tmp_path / "ref.json"),
+             "--keys-out", str(tmp_path / "sole_keys.json"), "--counts-out", str(tmp_path / "counts.json"),
+             "--lanes", str(lane)])
+    assert json.loads((tmp_path / "sole_keys.json").read_text(encoding="utf-8")) == {"prod": {
+        "ecosystem:a": "loop:empty", "ecosystem:b": "fn:mySecretHelper", "ecosystem:c": "update:props"}}
+    out = capsys.readouterr().out
+    assert "prod: 4 scripts, 4 not clean" in out, out
+    assert "`loop:empty` 1" in out and "`update:props` 1" in out and "`other drop reasons` 1" in out, out
+    assert "mySecretHelper" not in out and "held line" not in out and "ecosystem:" not in out
+    raw = (tmp_path / "counts.json").read_text(encoding="utf-8")
+    assert json.loads(raw) == {"schema": cf.CLEAR_COUNTS_SCHEMA, "lanes": {"prod": {"scripts": 4, "notClean": 4,
+        "soleDrop": {"loop:empty": 1, "update:props": 1, "other drop reasons": 1}, "causes": {}}}}, raw
+    assert "mySecretHelper" not in raw and "held line" not in raw and "ecosystem:" not in raw, "counts only, unsealed"
+
+
+def test_row_causes_reads_refusals_probe_and_drops_and_counts_codes_only():
+    rows = [
+        {"steps": [{"refusals": [{"guard": "pine:request", "cause": "request:tf-unservable", "subject": "240"}],
+                    "rtProbe": {"guard": "runtime:block", "cause": "runtime:block", "subject": "mySecret"},
+                    "dropCauses": [{"op": "create:label", "guard": "pine:text-value", "cause": "text-value:call",
+                                    "subject": "mySecretFn"}]}]},
+        {"steps": [{"refusals": [{"guard": "pine:state"}]},                       # no cause: the guard stands in
+                   {"refusals": [{"guard": "pine:request", "cause": "request:tf-unservable"}],
+                    "dropCauses": [{"guard": "x", "cause": "fn:mysecrethelper"}]}]},   # not an engine family
+    ]
+    assert cf.row_causes(rows[0]) == {"request:tf-unservable", "runtime:block", "text-value:call"}
+    got = cf.cause_counts(rows)
+    assert got == {"request:tf-unservable": 2, "other": 1, "pine:state": 1, "runtime:block": 1,
+                   "text-value:call": 1}, got
+    assert list(got)[0] == "request:tf-unservable", "ranked by scripts"
+    assert "mySecret" not in json.dumps(got) and "mysecrethelper" not in json.dumps(got)
+
+
+def test_the_shard_bound_and_the_aggregate_fetch_rate():
+    text = WORKFLOW.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert "assert 1 <= n <= 8" in text and "max-parallel: 4" in text
+    assert "round(1.2 * min(int('$OF'), 4), 2)" in text, "one 1.2 s stream across the (at most 4) concurrent shards"
+
+
+def test_the_clear_summary_runs_before_the_seal_and_its_errors_are_sealed():
+    text = WORKFLOW.read_text(encoding="utf-8").replace("\r\n", "\n")
+    seal = text.index("- name: Seal the rows to the operator's public key")
+    step = text[seal:text.index("- uses: actions/upload-artifact@v4", seal)]
+    assert step.index("census_full.py clear-summary") < step.index("census_full.py seal"), "computed before sealing"
+    sealed = step.split("census_full.py seal", 1)[1]
+    assert '"$W/clear_summary.err"' in sealed and '"$W/sole_keys.json"' in sealed, "its stderr and keys are sealed"
+    assert 'cat "$W/clear_summary.md" >> "$GITHUB_STEP_SUMMARY"' in step

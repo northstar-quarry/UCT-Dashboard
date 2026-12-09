@@ -322,6 +322,8 @@ export function scriptEntry({ script, reply, verdict, rounds = 0 }) {
       name: script.name || '', pine: script.pine, runs: verdict.runs, attaches: verdict.attaches, state: verdict.state,
       // (only when true: an entry that is not being checked is the shape it always was)
       ...(checking ? { checking: true } : {}),
+      // ⭐ (2026-12-06, diag fc76b4b class V) a companion split off beside the bench (`workingScript.scriptOfEntry`)
+      ...(script.companion === true ? { companion: true } : {}),
     },
   }
 }
@@ -398,6 +400,20 @@ async function settledVerdict(check, script, { wait, budget, cancelled }) {
  *  is being checked, and not when the window could not check it at all. */
 export function scriptNeedsFixing(script) {
   return !!script && script.runs !== true && script.checking !== true && script.state !== UNCHECKED_STATE
+}
+
+/** (2026-12-06, Deepvue h2h round 2 item 1) The chart check's verdict on a script answer, in one line. */
+export function scriptCheckLine(script) {
+  if (!script) return ''
+  if (script.runs === true) return 'Chart check: passed on this chart.'
+  if (script.checking === true || script.state === UNCHECKED_STATE) return 'Chart check: not finished yet.'
+  return 'Chart check: did not pass on this chart.'
+}
+
+/** The member's one-click turn that asks for a script that failed the chart check to be fixed, with what the check said. */
+export function fixRequest(script) {
+  const errors = (script && Array.isArray(script.errors) ? script.errors : []).filter((e) => typeof e === 'string' && e)
+  return 'Fix the script so it passes the chart check.' + (errors.length ? ' The check said: ' + errors.slice(0, 3).join('; ') + '.' : '')
 }
 
 /**

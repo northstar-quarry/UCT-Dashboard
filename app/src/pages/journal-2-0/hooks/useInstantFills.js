@@ -4,11 +4,12 @@
  * On mount and on window focus (throttled), asks the backend to poll the
  * member's Recent Orders NOW (POST /api/j2/broker/fills/check — shared
  * 5-min per-account budget with the background sweep, market hours only).
- * When new fills landed, every open positions/trades/analytics view is
- * revalidated immediately instead of waiting for its own poll interval.
+ * When new fills landed, every open journal data view is revalidated at once
+ * (`invalidateJournal`), without waiting for the change counter's next poll.
  */
 import { useEffect, useRef } from 'react'
 import { useSWRConfig } from 'swr'
+import { invalidateJournal } from '../lib/invalidateJournal'
 
 const THROTTLE_MS = 60_000
 
@@ -31,16 +32,8 @@ export default function useInstantFills({ enabled = true } = {}) {
         if (!r.ok || !alive) return
         const out = await r.json()
         if (out?.newFills > 0) {
-          // Revalidate every journal data view that renders fills.
-          mutate(
-            (key) => typeof key === 'string' && (
-              key.startsWith('/api/j2/positions')
-              || key.startsWith('/api/j2/trades')
-              || key.startsWith('/api/j2/analytics')
-              || key.startsWith('/api/j2/broker/status')
-            ),
-            undefined, { revalidate: true },
-          )
+          // Revalidate every journal data view (one list, lib/invalidateJournal.js).
+          invalidateJournal(mutate)
         }
       } catch {
         /* best-effort — background sweep still covers it */

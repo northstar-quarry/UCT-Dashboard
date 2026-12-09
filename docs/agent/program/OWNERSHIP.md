@@ -37,6 +37,8 @@ docs/agent/program/**                              agent-lead
 tools/agent_*                                      agent-lead
 tests/fixtures/agent_v2_*.json                     agent-lead
 tests/fixtures/agent_ci_evidence/**                agent-lead
+tests/fixtures/agent_context_refs_census.json      agent-lead
+tests/fixtures/agent_capreg_server_replay/**       agent-lead
 
 # ── A · Market Intelligence & Data (contract MD-1) ──
 api/services/uct_agent/marketdata/**                     agent-md

@@ -74,6 +74,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
 // marker layer above it: the capability is handed in, and a host that does not
@@ -3495,10 +3496,32 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           fill.setOptions({
             upper: own, lower: other, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: colour.color, opacity: colour.opacity,
+            gradient: (fillSpec && fillSpec.gradient) || null,
             // ⛔ a per-point band colour travels with its edges; the door refuses a
             // band whose two edges are displaced differently (memberPaneDefinition).
             colors: displacedColumn(bandColoursFor(b.plot, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), ownShift),
           })
+        }
+      }
+
+      // ⭐ visual step 15 — THE NEON LOOK'S GLOW (`plot.glow`, `presentation.plotGlow`): a capped
+      // shadow stroke under this line, from the same column (`glowPrimitive.js`); the same
+      // attach-once / detach-on-re-tenant lifecycle as `fill`. No glow ⇒ nothing attached.
+      let glow = (b.from && b.from.glow) || null
+      const wantGlow = !!(b.plot && b.plot.glow === true && ['line', 'stepline', 'area'].includes(b.plot.style || 'line'))
+      if (glow && (b.source !== 'same' || !wantGlow)) {
+        attempt(() => series.detachPrimitive(glow.primitive))
+        glow = null
+      }
+      if (wantGlow) {
+        const own = displacedColumn(columns.get(b.key), drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs))
+        if (own) {
+          if (!glow) {
+            glow = createGlowPrimitive()
+            attempt(() => series.attachPrimitive(glow.primitive))
+          }
+          glow.setOptions({ values: own, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
+            color: effectiveColor(b.plot, '#00f5ff'), width: b.plot.width || 2 })
         }
       }
 
@@ -3555,6 +3578,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           h.setOptions({
             upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: hc.color, opacity: hc.opacity,
+            gradient: (hp.fill && hp.fill.gradient) || null,
             // ⭐ (j) j.3 — the HOSTED band is Clouds' case: the fill is declared on
             // a `display.none` anchor, so this is the site that colours a cloud.
             colors: displacedColumn(bandColoursFor(hp, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs)),
@@ -3615,7 +3639,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const own = displacedColumn(columns.get(b.key), markShift)
         if (own) {
           if (!markerLayer) {
-            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost)
+            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim))
             // the host it rides, and whether it outlives the plot's own series
             // (`removeRunSeries` clears a price-hosted layer when the binding goes)
             markerLayer.host = markerHost
@@ -3641,6 +3665,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             colourAt: cc && !cc.up && markCond
               ? (i) => pointColour(cc, markCond, i, unknownNone) : null,
             // ⭐⭐ (2026-11-29) a label that shows another column's value (`plots[].marker.textFrom`)
+            // ⭐ (visual step 14) a plotarrow's lengths scale against its one value column (`marker.arrow.of`)
+            scaleColumn: markerSpec.arrow && markerSpec.arrow.of
+              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of)), markShift) : null,
             textColumn: markerSpec.textFrom
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
           })))
@@ -3754,6 +3781,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ C1-B — carried so the next pass reuses it (never re-attaches) and can
         // detach it when this series changes tenant.
         fill,
+        glow,
         // ⭐ (j) j.2 — the bands this series HOSTS for hidden siblings, keyed by
         // the owning plot's key. Same lifecycle as `fill` and carried for the
         // same reason; a separate slot because it has a different owner and a
@@ -3882,6 +3910,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         h.setOptions({
           upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
           color: hc.color, opacity: hc.opacity,
+          gradient: (hp.fill && hp.fill.gradient) || null,
           colors: displacedColumn(bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, def, inst.inputs)),
         })
         kept.set(hp.key, h)

@@ -99,6 +99,10 @@ EVENTS = frozenset({
     "rs_benchmark",       # a copy's benchmark changed
     "rs_marker_card",     # a readout card was opened
     "rs_learn",           # a Learn link was followed
+    # ⭐ DESIGN A (2026-12-05) -- a "how I read your ask" chip was changed by a press
+    # (`app/src/components/chart/builder/authoring/readings.js`): which catalogue reading,
+    # which sibling. Closed ids only, never the member's words.
+    "reading_flip",
 })
 
 #: Of the five, only these two are ever fired FROM THE CLIENT (the three
@@ -111,7 +115,8 @@ CLIENT_FIREABLE_EVENTS = frozenset({"import_submitted", "compile_finished", "stu
                                     # the five UCT RS counts are observations of the
                                     # member's own chart, never a server decision
                                     "rs_on", "rs_off_within_60s", "rs_benchmark",
-                                    "rs_marker_card", "rs_learn"})
+                                    "rs_marker_card", "rs_learn",
+                                    "reading_flip"})
 
 #: Correlation/identity fields every event may carry — the "which journey,
 #: which formula, which door" axis. Never content: an import_id is a
@@ -259,6 +264,8 @@ STUDIO_ACTIONS = frozenset({
     # The member pressed Undo on a preview at least once in this conversation: the answer
     # drew, and was not what they wanted (plan section 7, L7).
     "undone",
+    # Design A3: a door flip naming a number no built node holds was dropped from the chips.
+    "flip_without_site",
 })
 #: Output/presentation kinds a saved conversation's definition carries (shape).
 _KINDS = frozenset({
@@ -384,6 +391,12 @@ EVENT_SCHEMAS.update({
         "def_id": (str,),
     },
 })
+
+# ⭐ DESIGN A: a reading chip pressed. Catalogue ids (`readings.catalogue.json`), never free text.
+_READING_ID = re.compile(r"[a-z][a-z0-9_]{0,39}")
+EVENT_SCHEMAS["reading_flip"] = {"import_id": (str,), "conversation_id": (str,), "reading": (str,), "choice": (str,)}
+_VALUE_RULES["reading_flip"] = {"import_id": re.compile(r"[A-Za-z0-9_:-]{1,64}"), "conversation_id": re.compile(_CONV_ID),
+                                "reading": _READING_ID, "choice": _READING_ID}
 
 # ─── ⭐ THE UCT RS COUNTS (plan §13; client `app/src/lib/rsTelemetry.js`) ────────
 #

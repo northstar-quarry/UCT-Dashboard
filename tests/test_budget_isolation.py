@@ -408,6 +408,8 @@ def test_G2_every_ledger_writer_is_classified_as_audited():
         "api/services/script_conversation.py": 'f"concierge:{user_id}"',
         # the JavaScript turn (2026-11-29): the same lane and the same allowance as a formula or Pine turn
         "api/services/script_js_conversation.py": 'f"concierge:{user_id}"',
+        # the one cheap reply call for a built script with an empty reply (c24dd91777): the script turn's lane
+        "api/services/script_reply.py": 'f"concierge:{user_id}"',
     }
     # vision writes its row as a RESERVATION before the model runs (cost_guard.reserve_member_call)
     vision = (ROOT / "api/services/indicator_from_image.py").read_text("utf-8")

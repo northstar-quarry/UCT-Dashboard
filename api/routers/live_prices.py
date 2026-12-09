@@ -920,6 +920,87 @@ def live_prices_follower(tickers: str, response: Response = None):
     return rows
 
 
+# ── currency pairs (2026-12-06) ──────────────────────────────────────────────────────────────
+# Production, the owner's watchlist: BTCUSD showed "—" for its price and change. Every list row reads this route, which
+# asked Massive (stocks) for every ticker; Massive lists no pair, so a pair had no row at all (and was asked again on
+# every poll, its row never cached). A pair's row is the pair's own quote (`crypto_bars.list_quote`: FMP's own quote, which the
+# shared 2 s feed `crypto_fmp_live` keeps for every pair a list shows; CoinGecko's price only while that feed is down), read from memory on EVERY poll: it never rides the
+# 15 s whole-set cache, so a list moves with the live price.
+
+def _is_pair(tk: str) -> bool:
+    """A currency pair served by `/api/crypto` (BTCUSD ...). Shape first (letters and digits, then USD) so a stock
+    costs one string test. Never raises."""
+    if len(tk) < 4 or not tk.endswith("USD"):
+        return False
+    try:
+        from api import crypto_bars
+        return bool(crypto_bars.is_pair(tk))
+    except Exception:
+        return False
+
+
+def _px(v):
+    """A pair's price for a list row: cents for a coin worth a dollar or more, six significant digits below one."""
+    if v is None:
+        return None
+    v = float(v)
+    return round(v, 2) if abs(v) >= 1 else float(f"{v:.6g}")
+
+
+def _pair_row(q: dict) -> dict | None:
+    """One `/api/live-prices` row from a pair's quote, or None while it has no price. The stock row's fields, read the
+    way a market that never closes reads them: one session (`regular`), no extended-hours price."""
+    try:
+        price = float(q.get("price") or 0)
+    except (TypeError, ValueError):
+        return None
+    if price <= 0:
+        return None
+    as_of = q.get("as_of")
+    fetched = q.get("fetched_at")
+    hi, lo = q.get("day_high"), q.get("day_low")
+    pct = q.get("change_pct")
+    return {
+        "price": _px(price),
+        "change_pct": round(float(pct), 4) if pct is not None else None,
+        "change": _px(q.get("change")),
+        "volume": int(q["volume"]) if q.get("volume") is not None else None,
+        "day_open": _px(q.get("open")),
+        "day_high": _px(max(float(hi), price)) if hi is not None else None,
+        "day_low": _px(min(float(lo), price)) if lo is not None else None,
+        "prev_close": _px(q.get("prev_close")),
+        "day_close": _px(price),
+        "ext_price": None, "ext_session": None,
+        "market_session": "regular", "ext_fresh": False, "ext_volume": None,
+        "rth_close": None, "rth_volume": None,
+        "observed_at": int(as_of) if as_of else None,
+        "observed_ms": int(float(as_of) * 1000) if as_of else None,
+        "last_trade_ms": None,
+        "fetched_at_ms": int(float(fetched) * 1000) if fetched else None,
+        "asset_class": "crypto",
+        "source": q.get("source"),
+    }
+
+
+def _pair_rows(pairs: list) -> dict:
+    """{pair: row} for the pairs that have a price now. Never raises, never waits on a vendor."""
+    out: dict = {}
+    if not pairs:
+        return out
+    try:
+        from api import crypto_bars
+    except Exception:
+        return out
+    for tk in pairs:
+        try:
+            row = _pair_row(crypto_bars.list_quote(tk))
+        except Exception:
+            row = None
+        if row is not None:
+            out[tk] = row
+    return out
+
+
 def get_live_prices(
     tickers: str = Query(..., description="Comma-separated ticker symbols (max 250)"),
     user: dict = Depends(get_current_user),
@@ -961,13 +1042,22 @@ def get_live_prices(
     from api.services import breadth_symbols as _breadth_syms
     _breadth_in = [t for t in unique if _breadth_syms.is_breadth_symbol(t)]
     _breadth_set = set(_breadth_in)
+    # Currency pairs: their rows come from the pair's own quote on every poll (`_pair_rows`), never from Massive and
+    # never from the whole-set cache below.
+    _pair_in = [t for t in unique if t not in _breadth_set and _is_pair(t)]
+    if _pair_in:
+        _pair_set = set(_pair_in)
+        unique = [t for t in unique if t not in _pair_set]
+        if not unique:
+            return _pair_rows(_pair_in)
 
     # Tier 1: whole-request fast path (one lookup for a repeated identical poll).
     sorted_key = ",".join(sorted(set(unique)))
     whole_key = f"live_prices_{hashlib.md5(sorted_key.encode()).hexdigest()}"
     whole_hit = cache.get(whole_key)
     if whole_hit is not None:
-        return whole_hit  # alerts already ran when this set was last built
+        # alerts already ran when this set was last built
+        return {**whole_hit, **_pair_rows(_pair_in)} if _pair_in else whole_hit
 
     # Tier 2: assemble from the shared per-ticker cache; fetch only what's missing.
     result: dict = {}
@@ -1036,7 +1126,10 @@ def get_live_prices(
         except Exception:
             provider_failed = True
 
+    pair_rows = _pair_rows(_pair_in) if _pair_in else {}
     if not result:
+        if pair_rows:
+            return pair_rows
         if provider_failed:
             return _error_answer(503, {"error": "Pricing service unavailable"}, response)
         # L10: the provider answered and simply does not list these tickers (an
@@ -1058,4 +1151,4 @@ def get_live_prices(
     except Exception:
         pass
 
-    return result
+    return {**result, **pair_rows} if pair_rows else result

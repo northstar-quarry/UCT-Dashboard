@@ -37,7 +37,7 @@ EXPECTED = {
     "bars-seeder", "bars-prewarm", "ticker-names-prewarm", "period-preset-warm", "short-data-warm", "ticker-logos-prewarm",
     "index-bars-warm", "breadth-bars-warm", "logo-hires-startup", "breadth-sentiment-seed",
     "naaim-series-seed", "market-indicator-jobs", "pine-seed-jobs", "member-series-fetch", "breadth-self-heal",
-    "dashboard-cache-warm", "voice-kb-seed", "daily-tracker-snapshot", "flow-db-seed",
+    "voice-kb-seed", "crypto-preload", "daily-tracker-snapshot", "flow-db-seed",
     "darkpool-db-seed", "prebuilt-watchlists-seed", "cot-seed", "cot-catchup",
     "study-weekly-close-catchup", "study-hard-pool-warm", "apscheduler-jobs",
     "massive-ws-consumer", "gap-fill-startup-check", "flow-integrity-probe",

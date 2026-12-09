@@ -22,11 +22,13 @@ import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as getLivePriceStoreSnapshot } from '../../hooks/livePriceStore'
 import { _packStillIngesting, joinPendingBars } from '../../utils/prefetchBars'
 import { isCompleteOhlc } from '../../lib/liveBarMerge'
+import { seriesIsSigned } from '../../data/barStore/seriesDomain'
 import { idbGet, idbPut, mergeDelta, _closeMismatch, _findRecentBarByT, idbGetHistory } from '../../utils/barsIDB'
 import { prependOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS, historyReachesTail, historyLagsTail } from '../../utils/historyPrepend'
 import { memPeek, memPut, memPeekSavedAt } from '../../utils/barsMemCache'
 import { timingMark } from '../../utils/intradayTiming'
 import { classifyIntradayTail, isCacheCurrentForView, expectedFormingBar, isDailyTodayBarStaleForPaint, dailyCachePaintVerdict } from '../../utils/marketSession'
+import { serverNow } from '../../lib/serverClock'
 import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs, livePollOf, dailyPollMs, dailyDedupMs } from '../../utils/intradayTailPoll'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, spliceDeepLeftOfFresh } from '../../utils/barsBackfill'
@@ -533,7 +535,7 @@ export function useLegacyChartBars({
   //   no-local-today / today-stale → paintable only with a REAL local today bar (seed)
   const _dailyCacheVerdict = (tailISO, savedAtMs) => {
     if (resolvedTf !== 'D') return 'ok'
-    return dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries })
+    return dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow())
   }
 
   // Three ways a cached daily tail is not fit to be the FIRST frame:
@@ -1560,7 +1562,7 @@ export function useLegacyChartBars({
       const lb = lastBarRef.current
       const lt = (lb && lastBarSymRef.current === s0 && Number.isFinite(lb.time)) ? fromChartTime(lb.time) : null
       const tail = bars0[bars0.length - 1]
-      if (lt != null && isCompleteOhlc(lb) && tail && lt >= tail.t) {
+      if (lt != null && isCompleteOhlc(lb, { signed: seriesIsSigned(sym) }) && tail && lt >= tail.t) {
         const live = { t: lt, o: lb.open, h: lb.high, l: lb.low, c: lb.close, v: Number(lb.volume) || 0 }
         bars0 = lt === tail.t ? bars0.slice(0, -1).concat([{ ...live, v: Math.max(live.v, Number(tail.v) || 0) }]) : bars0.concat([live])
       }
@@ -1648,7 +1650,7 @@ export function useLegacyChartBars({
   // server heal re-stamps the cache.
   dailyRepairTodayRef.current = resolvedTf === 'D' && !!bars
     && (bars === idbBars || bars === _memBars)
-    && isDailyTodayBarStaleForPaint(idbSinceRef.current, idbSavedAtRef.current)
+    && isDailyTodayBarStaleForPaint(idbSinceRef.current, idbSavedAtRef.current, serverNow())
 
   // The live-bar writers consult this to freeze until a CURRENT-session payload
   // replaces the data — BUT only when the stale tail is from a PRIOR session

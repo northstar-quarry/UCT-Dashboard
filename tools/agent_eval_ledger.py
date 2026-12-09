@@ -1,6 +1,6 @@
 """UCT Agent — the CUMULATIVE cross-run evaluation ledger (Wave 1 A-03; owner mandate 2026-11-02).
 
-The owner approved $21 of paid evaluation IN TOTAL, across every worker, session and tool. The per-run
+The owner approved $50 (owner 2026-12-07) of paid evaluation IN TOTAL, across every worker, session and tool. The per-run
 `--max-usd` ceilings do not sum across runs; this file does. Every paid tool (agent_eval_run,
 agent_live_batch, agent_latency_probe, agent_live_chain) RESERVES the worst case of a call here BEFORE
 the call and SETTLES it from the provider's usage after — the same protocol as the production ledger
@@ -8,13 +8,16 @@ the call and SETTLES it from the provider's usage after — the same protocol as
 
   python tools/agent_eval_ledger.py status            # cumulative reserved / settled / remaining + per-run rows
   python tools/agent_eval_ledger.py release <id> --confirm "<why>"   # the OWNER drops a crashed run's reservation
+  python tools/agent_eval_ledger.py show --run <run_id>              # READ-ONLY: that run's reservation ids, status, amounts
+  python tools/agent_eval_ledger.py settle-worst-case <id> --run <run_id> --confirm "<why>"
+                                                                     # settle ONE open reservation AT its worst case
 
 THE LEDGER IS ONE FILE per machine: C:/UCT/agent-eval-ledger.db on Windows, /var/lib/uct-agent-eval/agent-eval-ledger.db
 on POSIX (the directory is created; if it cannot be, or is not writable, every reservation is refused — there is NO
 fallback path, not HOME, not the repo, so no worktree or session can start a ledger of its own). The
 UCT_AGENT_EVAL_LEDGER override exists for the test suite only: it is honoured under pytest (PYTEST_CURRENT_TEST) and
 refused anywhere else, so it can never relocate the cap file to a fresh $50.
-THE CAP = min(CUMULATIVE_CAP_USD, the owner-edited sibling file `agent-eval-cap.json` {"cap_usd": 50.0}).
+THE CAP = min(CUMULATIVE_CAP_USD, the owner-edited sibling file `agent-eval-cap.json` {"cap_usd": 50.0}) (owner 2026-12-07).
 Raising it needs BOTH a code change and the file; the file alone can only lower it. A missing or
 unreadable file, or an unreachable ledger, REFUSES every reservation (fail closed). No environment variable
 raises the cap.
@@ -41,6 +44,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -410,6 +414,23 @@ class Ledger:
         self.settle(rid, None, usage_tokens(resp), model=model)
         return resp, worst
 
+    _ROW_COLS = ("id, run_id, tool, model, key_fp, status, reserved_usd, actual_usd, input_tokens, output_tokens,"
+                 " cache_read, cache_write, outcome, created_at, settled_at")
+
+    def reservation(self, reservation_id: int) -> dict | None:
+        """READ-ONLY: one row by its integer id, or None."""
+        with self._conn() as c:
+            cur = c.execute(f"SELECT {self._ROW_COLS} FROM eval_spend WHERE id = ?", (int(reservation_id),))
+            r = cur.fetchone()
+            return dict(zip([d[0] for d in cur.description], r)) if r else None
+
+    def rows_for_run(self, run_id: str) -> list[dict]:
+        """READ-ONLY: every row of one run, oldest first (exact run_id match, never a pattern)."""
+        with self._conn() as c:
+            cur = c.execute(f"SELECT {self._ROW_COLS} FROM eval_spend WHERE run_id = ? ORDER BY id", (str(run_id),))
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r)) for r in cur.fetchall()]
+
     def rows(self, limit: int = 200) -> list[dict]:
         with self._conn() as c:
             cur = c.execute("SELECT id, run_id, tool, model, key_fp, status, reserved_usd, actual_usd, input_tokens, output_tokens,"
@@ -488,6 +509,72 @@ def print_status(led: Ledger) -> None:
         print(f"{r['run_id']} | {r['tool']} | {r['key_fp']} | {','.join(r['models'])} | {r['calls']} | {r['open']} | {r['reserved_usd']:.4f} | {r['settled_usd']:.4f}")
 
 
+def _row_line(r: dict) -> str:
+    return (f"id={r['id']} run_id={r['run_id']} status={r['status']} reserved_usd={float(r['reserved_usd']):.6f}"
+            f" actual_usd={float(r['actual_usd']):.6f} outcome={r['outcome']}")
+
+
+def show_run(led: Ledger, run_id: str) -> int:
+    """READ-ONLY: a run's reservations with their integer ids (what a settle-worst-case agreement names)."""
+    rows = led.rows_for_run(run_id)
+    if not rows:
+        print(f"no rows for run_id {run_id}")
+        return 1
+    for r in rows:
+        print(_row_line(r))
+    return 0
+
+
+#: exactly one plain integer id: never a glob, a range, a list or a pattern
+_ONE_ID = re.compile(r"[0-9]{1,12}")
+
+
+def settle_worst_case(led: Ledger, ids: list[str], run_id: str | None, confirm: str | None) -> int:
+    """Settle ONE open reservation AT its worst case through the existing `Ledger.settle(id, None, None,
+    outcome="worst_case")`. That is the charge any unknown outcome gets: the reservation is kept as a settled cost, so
+    the committed total does not change and nothing is released. Refused unless the id names exactly one row that is
+    `reserved` AND belongs to `--run`. settle() never raises (a failure leaves the row reserved), so the row is
+    re-read and the exit is 0 ONLY when it is settled at exactly its reserved dollars."""
+    if not confirm:
+        print('refused: settle-worst-case needs --confirm "<why>" (an explicit decision; never automatic)')
+        return 2
+    if not run_id:
+        print("refused: settle-worst-case needs --run <run_id> (the run the reservation must belong to)")
+        return 2
+    if len(ids) != 1:
+        print(f"refused: settle-worst-case takes exactly ONE reservation id (got {len(ids)})")
+        return 2
+    if not _ONE_ID.fullmatch(ids[0]):
+        print("refused: the id must be one plain integer (no pattern, range or list)")
+        return 2
+    rid = int(ids[0])
+    before = led.reservation(rid)
+    if before is None:
+        print(f"refused: no reservation with id {rid}; nothing changed")
+        return 1
+    if before["status"] != "reserved":
+        print(f"refused: id {rid} is {before['status']}, not an open reservation; nothing changed")
+        print(f"row     {_row_line(before)}")
+        return 1
+    if before["run_id"] != run_id:
+        print(f"refused: id {rid} belongs to run_id {before['run_id']}, not {run_id}; nothing changed")
+        return 1
+    committed_before = round(sum(led.committed()), 6)
+    print(f"reason  {confirm[:200]}")
+    print(f"before  {_row_line(before)}")
+    print(f"committed before ${committed_before:.4f}")
+    led.settle(rid, None, None, outcome="worst_case")
+    after = led.reservation(rid)
+    committed_after = round(sum(led.committed()), 6)
+    print(f"after   {_row_line(after) if after else '(row missing)'}")
+    print(f"committed after  ${committed_after:.4f}")
+    if after and after["status"] == "settled" and round(float(after["actual_usd"]), 6) == round(float(after["reserved_usd"]), 6):
+        print(f"settled ${float(after['actual_usd']):.4f}")
+        return 0
+    print(f"NOT settled: the settle did not take effect; id {rid} is unchanged (still {after['status'] if after else 'missing'})")
+    return 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd")
@@ -495,8 +582,18 @@ def main(argv=None) -> int:
     rel = sub.add_parser("release")
     rel.add_argument("id", type=int)
     rel.add_argument("--confirm", default=None, help="the owner's reason; required")
+    shw = sub.add_parser("show")
+    shw.add_argument("--run", required=True)
+    swc = sub.add_parser("settle-worst-case")
+    swc.add_argument("ids", nargs="*")
+    swc.add_argument("--run", default=None, help="the run_id the reservation must belong to; required")
+    swc.add_argument("--confirm", default=None, help="the reason; required")
     a = ap.parse_args(argv)
     led = Ledger()
+    if a.cmd == "show":
+        return show_run(led, a.run)
+    if a.cmd == "settle-worst-case":
+        return settle_worst_case(led, a.ids, a.run, a.confirm)
     if a.cmd == "release":
         if not a.confirm:
             print("refused: release needs --confirm \"<why>\" (the owner's explicit decision; never automatic)")

@@ -45,6 +45,21 @@ export const SWITCH_UNDER_MS = 40
 export const SWITCH_TF = ['intraday-1m', 'intraday-other', 'daily-plus']
 export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other']
 export const SWITCH_ROUTE = ['other', 'decision', 'now', 'deferred', 'daily-hold', 'prepare']
+/**
+ * ⭐ (2026-12-08) THE DEVICE STORE'S STATE FOR THE SWITCH (`ds`), per sample, for the group's finest chart (data/deviceStore
+ * source.deviceStoreDs names it; the server holds the same list, pinned equal). 'unknown' is also any name not in this list.
+ *   off:killed        a server kill or purge              off:stored-0      the member's Off ('0')
+ *   off:stored-other  a stored value that is no choice    off:rollout       the code-level default is off
+ *   off:metered       Data Saver / cellular / 2g-3g       off:no-media      no matchMedia
+ *   off:media-pointer the primary pointer is not fine     off:media-hover   the primary input cannot hover
+ *   off:media-width   a mouse, but a window under 1025px  off:media         the desktop query failed otherwise
+ *   no-worker         the client or its worker failed     no-opfs           no OPFS sync access (no engine)
+ *   no-quota          the pack is not held for want of room
+ *   starting          on, no facts yet                    seeding           on, this timeframe's pack not held yet
+ *   gap               held, the minute feed has a regular-session hole today (no intraday copy is served)
+ *   ready             held, no hole                       unserved          the device never serves this timeframe
+ */
+export const SWITCH_DS = ['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered', 'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota', 'starting', 'seeding', 'gap', 'ready', 'unserved']
 export const SWITCH_COUNTERS = ['superseded', 'abandoned', 'unpressed', 'untracked', 'unclocked', 'overflow', 'released']
 /** At most this many cells are ever opened between two sends; a sample for one more is counted `overflow`. */
 export const MAX_SWITCH_CELLS = 64
@@ -102,6 +117,11 @@ const N_CELLS = N_TF * 2 * N_TRIG * N_ROUTE * 2
 const _counts = new Uint32Array(N_CELLS * NB)
 const _used = new Uint8Array(N_CELLS)
 const _counters = new Uint32Array(SWITCH_COUNTERS.length)
+// `ds` (2026-12-08): the same samples once more, per [timeframe class, ds] (SWITCH_DS); never more than the cells hold
+const N_DS = SWITCH_DS.length
+const _DS_INDEX = new Map(SWITCH_DS.map((n, i) => [n, i]))
+const _dsCounts = new Uint32Array(N_TF * N_DS * NB)
+const _dsUsed = new Uint8Array(N_TF * N_DS)
 let _cellsUsed = 0
 let _total = 0
 
@@ -109,6 +129,7 @@ let _total = 0
 const _pending = new Map()
 let _hint = -1
 let _store = false
+let _ds = null
 let _rth = null
 let _rthAt = -Infinity
 let _rthVal = 0
@@ -232,10 +253,13 @@ export function hintSwitchTrigger(code) {
   _hint = Number.isInteger(code) && code >= 0 && code < N_TRIG ? code : -1
 }
 
-/** This page's facts: is the device store on (one answer per page load), and a function saying whether the
- *  regular session is open now (asked in the frame callback, at most every 30 s). */
-export function setSwitchEnv({ store = false, rth = null } = {}) {
+/** This page's facts: is the device store on (one answer per page load), a function saying whether the
+ *  regular session is open now (asked in the frame callback, at most every 30 s), and `ds`: a function naming the device
+ *  store's state for a chart of a timeframe code (a SWITCH_DS name; asked in the frame callback, once per sample: it must
+ *  be a cached read). */
+export function setSwitchEnv({ store = false, rth = null, ds = null } = {}) {
   _store = !!store
+  _ds = typeof ds === 'function' ? ds : null
   _rth = typeof rth === 'function' ? rth : null
   _rthAt = -Infinity
 }
@@ -296,10 +320,13 @@ function _count(p, now) {
   const rum = _rum()
   if (rum) { try { rum.content(p.trig, dt, p.kind) } catch { /* a measurement only */ } }
   let tf = N_TF - 1
+  let code = null   // the finest chart's own timeframe code (the `ds` is its)
   const ms = p.members
   for (let i = 0; i < ms.length; i++) {
     let c = N_TF - 1
-    try { c = switchTfClass(ms[i].tf()) } catch { c = N_TF - 1 }
+    let k = null
+    try { k = ms[i].tf(); c = switchTfClass(k) } catch { c = N_TF - 1 }
+    if (code === null || c < tf) code = k
     if (c < tf) tf = c
   }
   if (_total >= MAX_SWITCH_TOTAL) { _bump(C_OVERFLOW); return }
@@ -309,8 +336,16 @@ function _count(p, now) {
     _used[cell] = 1
     _cellsUsed += 1
   }
-  const i = cell * NB + switchBucketOf(dt)
-  if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 }
+  const b = switchBucketOf(dt)
+  const i = cell * NB + b
+  if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 } else return
+  // the `ds` of the same sample, when the page names one (a name the list does not hold, or a throw: 'unknown')
+  if (!_ds) return
+  let d = 0
+  try { d = _DS_INDEX.get(_ds(code)) ?? 0 } catch { d = 0 }
+  const dc = tf * N_DS + d
+  _dsUsed[dc] = 1
+  if (_dsCounts[dc * NB + b] < MAX_SWITCH_COUNT) _dsCounts[dc * NB + b] += 1
 }
 
 function _snapshot(reset) {
@@ -332,14 +367,24 @@ function _snapshot(reset) {
   // a symbol that changed with no press is not worth a report of its own: it rides with the next one
   const worth = cells.length > 0 || counters.some((n, i) => n > 0 && i !== C_UNPRESSED)
   if (!worth) return null
-  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0 }
-  return { v: SWITCH_VERSION, cells, counters }
+  const ds = []
+  for (let c = 0; c < N_TF * N_DS; c++) {
+    if (!_dsUsed[c]) continue
+    const row = [Math.floor(c / N_DS), c % N_DS]
+    for (let b = 0; b < NB; b++) row.push(_dsCounts[c * NB + b])
+    ds.push(row)
+  }
+  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0) }
+  const out = { v: SWITCH_VERSION, cells, counters }
+  if (ds.length) out.ds = ds
+  return out
 }
 
 /**
  * Everything counted since the last take, as INTEGERS ONLY, and forget it; null when there is nothing worth
- * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS] }`:
- * the first five numbers of a cell are indexes into the lists above, the rest its counts per bucket.
+ * sending. `{ v, cells: [[tf, store, trigger, route, rth, n0 .. n10], ...], counters: [one per SWITCH_COUNTERS],
+ * ds?: [[tf, ds, n0 .. n10], ...] }`: the first five numbers of a cell are indexes into the lists above, the rest its
+ * counts per bucket; `ds` (only when it holds a row) splits the same samples by SWITCH_DS instead.
  */
 export function takeSwitchCounts() { return _snapshot(true) }
 /** The same, without forgetting (a tester's read in the console: `__uctSwitchSpeed.peek()`). */
@@ -352,7 +397,7 @@ try {
 /** Tests: forget everything counted and waiting. The page's facts (setSwitchEnv) are kept: the handoff sets them
  *  once per page load, and a rail that goes through the handoff must see what it set. */
 export function __resetSwitchSpeedForTests() {
-  _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0
+  _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0; _dsCounts.fill(0); _dsUsed.fill(0)
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false

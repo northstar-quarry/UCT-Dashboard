@@ -173,7 +173,12 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         # libraries chain (coordinator ruling 2026-11-19): THE FIRST LIBRARY ROW, TradingView/ta/7 pinned at its sha
         # (the generic `import` is met by its libraries, never a row: `missing_capabilities`); KPSaR [BackQuant]
         # (community) + vw-library-import, MATCH runtime-on at engine 85 graded WITH production's store (A8: store-held)
-        "library:TradingView/ta/7"])
+        "library:TradingView/ta/7",
+        # coverage item 4c (coordinator ruling 2026-12-06): request.financial as UCT data on the separately named
+        # uct-data path (never MATCH, Studio ruling 2026-11-14): tests/test_pine_financial_uct_data_admission.py
+        "request-financial",
+        # extension (coordinator ruling 2026-12-06): request.earnings / dividends / splits as UCT data, same path
+        "request-events"])
 
 
 # ═══ flag OFF: the answers before Part 2 ═══════════════════════════════════════
@@ -392,7 +397,9 @@ def test_A4_a_killed_member_copy_is_refused_at_every_door(store, monkeypatch, on
 ])
 def test_A5_a_bad_registry_admits_nothing(tmp_path, monkeypatch, on, mutate):
     _registry_file(tmp_path, monkeypatch, mutate)
-    assert rt.admitted_capabilities()["admitted"] == []
+    # a uct-data row carries no capture evidence for a mutation to break (coverage item 4c), so only it may survive
+    from api.services import rollout_gate as _rg
+    assert [c for c in rt.admitted_capabilities()["admitted"] if c not in _rg.PINE_CAPABILITY_UCT_DATA] == []
     assert rt.capability_admitted(MEMBER_COPY)[0] is False
     assert rt.not_graded(MEMBER_COPY)
 
@@ -612,7 +619,7 @@ def test_G6_the_admitted_set_names_it_history_only(tmp_path, monkeypatch):
     _with_realtime_row(tmp_path, monkeypatch, scope="closed-bar-history")
     rep = rt.admitted_capabilities()
     # (2026-11-19) request-other is admitted for closed-bar history too (admit:request-other, G6)
-    assert "realtime-state" in rep["admitted"] and rep["historyOnly"] == ["realtime-state", "request-other"]
+    assert "realtime-state" in rep["admitted"] and rep["historyOnly"] == ["realtime-state", "request-events", "request-financial", "request-other"]
 
 
 def test_G6_the_door_answers_history_only_for_a_script_that_reads_bar_state(tmp_path, monkeypatch, store, on):

@@ -1,7 +1,8 @@
 // COINS's pure half: the row and answer shapes, the search, the quick orders and the words. Every coin is invented.
 import { describe, it, expect } from 'vitest'
 import {
-  CRYPTO_COLUMNS, CRYPTO_ORDERS, cryptoBoard, cryptoCountLine, cryptoFilter, cryptoRow, moneyWords, orderOf, pctWords, priceWords,
+  CRYPTO_COLUMNS, CRYPTO_OLD_S, CRYPTO_ORDERS, cryptoBoard, cryptoCountLine, cryptoFilter, cryptoPricesOld, cryptoRow, moneyWords, orderOf,
+  pctWords, priceWords,
 } from './cryptoBoardModel'
 
 const R = (pair, over = {}) => ({ rank: 1, pair, symbol: pair.replace(/USD$/, ''), name: `${pair} Coin`, image: `https://img.example/${pair}.png`,
@@ -73,5 +74,23 @@ describe('words', () => {
   it('the count line', () => {
     expect(cryptoCountLine({ shown: 187, total: 187, q: '' })).toBe('187 coins, biggest by market value first')
     expect(cryptoCountLine({ shown: 4, total: 187, q: 'sol' })).toBe('4 of 187 coins match "sol"')
+  })
+})
+
+describe('old prices (the catch-up read)', () => {
+  const at = 1_796_490_000
+  const board = (quotesAsOf, rows = [R('QZAUSD')]) => cryptoBoard({ rows, quotes_as_of: quotesAsOf, list_as_of: at - 3600 })
+  it('prices FMP has not answered yet, or answered long before the board arrived, are old', () => {
+    expect(cryptoPricesOld(board(null), at * 1000)).toBe(true)
+    expect(cryptoPricesOld(board(at - CRYPTO_OLD_S - 1), at * 1000)).toBe(true)
+    expect(cryptoPricesOld(board(at - 3600), at * 1000)).toBe(true)
+  })
+  it('prices read within the hold are not; neither is a board with no coins, or no answer', () => {
+    expect(cryptoPricesOld(board(at - CRYPTO_OLD_S), at * 1000)).toBe(false)
+    expect(cryptoPricesOld(board(at - 3), at * 1000)).toBe(false)
+    expect(cryptoPricesOld(board(at + 40), at * 1000)).toBe(false)          // the member's clock runs behind
+    expect(cryptoPricesOld(board(null, []), at * 1000)).toBe(false)
+    expect(cryptoPricesOld(null, at * 1000)).toBe(false)
+    expect(cryptoPricesOld(board(at - 3600), NaN)).toBe(false)              // no arrival time: nothing to compare
   })
 })

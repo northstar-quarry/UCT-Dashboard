@@ -45,9 +45,21 @@ function phraseOf(hit, scope, named) {
     case 'sar': return `the Parabolic SAR (step ${fmt(numOf(a0))}, maximum ${n})`
     case 'sarDirection': return `the Parabolic SAR trend (step ${fmt(numOf(a0))}, maximum ${n}; 1 up, −1 down)`
     // 2026-11-18: the functions that stand for linked running values read as the indicator they are
+    case 'releaseAverage': return `the average of the last ${n} releases of ${say(a0)}`
     case 'fisher': return `the ${fmt(numOf(a0))}-bar Fisher Transform`
     case 'laguerre': return `the Laguerre Filter of ${say(a0)} (gamma ${n})`
     case 'laguerreRsi': return `the Laguerre RSI of ${say(a0)} (gamma ${n}; 0 to 1)`
+    // 2026-12-07: the cookbook blocks (`api/data/cookbook_blocks.json`)
+    case 'atrBandUpper':
+    case 'atrBandLower': return `the ${hit.name === 'atrBandUpper' ? 'upper' : 'lower'} ATR band of ${say(a0)} (${n}-bar ATR × ${say(a2)})`
+    case 'chandelierLong': return `the chandelier long stop (${fmt(numOf(a0))} bars, ${say(a1)} × ATR)`
+    case 'chandelierShort': return `the chandelier short stop (${fmt(numOf(a0))} bars, ${say(a1)} × ATR)`
+    case 'crossOverConfirmed': return `${say(a0)} crossing above ${say(a1)}, confirmed by ${fmt(numOf(a2))} bars`
+    case 'crossUnderConfirmed': return `${say(a0)} crossing below ${say(a1)}, confirmed by ${fmt(numOf(a2))} bars`
+    case 'gapPct': return 'the opening gap in percent'
+    case 'gapUp': return 'a full gap up'
+    case 'gapDown': return 'a full gap down'
+    case 'rsReturn': return `the ${fmt(numOf(a2))}-bar return of ${say(a0)} minus that of ${say(a1)}`
     default: return hit.name
   }
 }

@@ -60,6 +60,7 @@ from api.services.uct_agent.marketdata import sessions
 from api.services.uct_agent.marketdata import setups_read as sr
 from api.services.uct_agent.marketdata import uct20_read as u20
 from api.services.uct_agent.marketdata.short_interest import day_as_of
+from tests._thread_starts import record_thread_starts
 
 REPO = Path(__file__).resolve().parents[1]
 MODULES = (rr, sr, etr, u20, ivr, dr)
@@ -384,16 +385,11 @@ def work(monkeypatch):
     """Counts the work a turn must never cause: every provider client asked for, every request to the vendor adapter,
     and every thread started (by name)."""
     seen = {"provider": 0, "threads": []}
-    real_start = threading.Thread.start
-
-    def start(self):
-        seen["threads"].append(self.name)
-        return real_start(self)
 
     def client(*a, **kw):
         seen["provider"] += 1
         raise AssertionError("a provider client was asked for inside a turn")
-    monkeypatch.setattr(threading.Thread, "start", start)
+    record_thread_starts(monkeypatch, seen["threads"])     # only this test's own starts (tests/_thread_starts.py)
     for door in PROVIDER_DOORS:
         monkeypatch.setattr(door, "_get_client", client)
     for name in ("get", "get_pages"):

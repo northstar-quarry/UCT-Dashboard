@@ -3,6 +3,7 @@ import { Suspense, lazy as plainLazy } from 'react'
 // after ~20s of continuous mounting — a lazy chunk that never settles (503
 // storm, dropped connection) otherwise strands "Loading page" forever, and
 // React.lazy's cached promise means only a document reload can retry it.
+import ShortcutRemapGate from './components/ShortcutRemapGate'
 import StalledLoadFallback from './components/StalledLoadFallback'
 import { SWRConfig, mutate as swrMutateAll } from 'swr'
 // Auto-reload on stale-chunk 404 after Railway redeploys (new asset hashes
@@ -14,6 +15,7 @@ import { UPGRADE_PATH } from './constants/freePages'
 import { isDiscordLaunch } from './utils/discordLaunch'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import PublicOnly from './components/auth/PublicOnly'
 import { VoiceProvider } from './context/VoiceContext'
 // ⭐ W2-C1: UCT Agent's app-level host (admin + per-browser switch; dark otherwise) — the panel on pages that register a host
 import AgentProvider from './agent/AgentProvider'
@@ -145,6 +147,7 @@ const TickerResearchSurface = lazy(() => import('./pages/journal-2-0/surfaces/Ti
 const SetupsBoard = lazy(() => import('./pages/journal-2-0/components/notebook/SetupsBoard'))
 const JournalSurface = lazy(() => import('./pages/journal-2-0/surfaces/JournalSurface'))
 const InsightsSurface = lazy(() => import('./pages/journal-2-0/surfaces/InsightsSurface'))
+const BoardsSurface = lazy(() => import('./pages/journal-2-0/surfaces/BoardsSurface'))
 const CompassSurface = lazy(() => import('./pages/journal-2-0/surfaces/CompassSurface'))
 const CommunitySurface = lazy(() => import('./pages/journal-2-0/surfaces/CommunitySurface'))
 const AccountsSurface = lazy(() => import('./pages/journal-2-0/surfaces/AccountsSurface'))
@@ -298,14 +301,6 @@ function GlobalVoiceGateForUser() {
   )
 }
 
-/** Show Landing only if NOT logged in; otherwise redirect to the user's home
- *  (dashboard for paid/admin, first free page for free users). */
-function PublicOnly({ children }) {
-  const { user, isPaid, loading } = useAuth()
-  if (loading) return null
-  if (user) return <Navigate to={isPaid ? '/charts' : UPGRADE_PATH} replace />
-  return children
-}
 
 /** Pre-launch: send every marketing / account-creation route back to the
  *  COMING SOON page. Logged-in members bypass it entirely and go to their home,
@@ -465,6 +460,8 @@ export default function App() {
             at app load, so opening a list paints real logos with no monogram flash.
             Null render; no-op when logged out. */}
         <LogoPrewarm />
+        {/* Custom chart shortcuts (Settings > Charts): replays the default key for a member's own chord. Null render. */}
+        <ShortcutRemapGate />
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
@@ -781,6 +778,9 @@ export default function App() {
                   {/* Legacy grouped route — redirects to calendar/notebook. */}
                   <Route path="journal" element={<JournalSurface />} />
                   <Route path="insights" element={<InsightsSurface />} />
+                  {/* The Journal workspace (boards of widgets), dark behind journal_workspace_enabled:
+                      the surface sends anyone without it back to Today. */}
+                  <Route path="boards" element={<BoardsSurface />} />
                   <Route path="compass" element={<CompassSurface />} />
                   <Route path="community" element={<CommunitySurface />} />
                   <Route path="accounts" element={<AccountsSurface />} />

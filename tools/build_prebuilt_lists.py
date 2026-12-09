@@ -6,7 +6,10 @@ Industry/Thematic, Country/Region, Commodities, Bonds/Rates, Crypto, Factor/Smar
 list is filtered to tickers that actually traded (grouped-daily data present) and sorted by
 dollar volume so the most liquid appear first. Consumed by api/services/watchlist_prebuilt.
 
-Run: railway run --service web -- python tools/build_prebuilt_lists.py
+Run (repo venv; DATA_DIR must hold a bars store, the delisted drop reads it):
+    railway run --service web -- python tools/build_prebuilt_lists.py
+Re-apply only the delisted drop to the committed file (no vendor calls):
+    python tools/build_prebuilt_lists.py --prune
 """
 import os
 import sys
@@ -168,11 +171,44 @@ def main():
         ticks = sorted(ticks, key=lambda t: dvol.get(t.upper(), 0), reverse=True)
         lists.append({"name": name, "desc": desc, "category": ic.CATEGORY, "tickers": ticks})
 
-    json.dump(lists, open(OUT, "w", encoding="utf-8"), separators=(",", ":"))
+    drop_delisted(lists)
+    _write(lists)
+
+
+def drop_delisted(lists):
+    """Remove, in place, every member the bars endpoint answers as delisted, and print what went.
+
+    ONE rule for the build, `--prune`, the load filter and the tests: watchlist_prebuilt.served_delisted
+    (= bars_fetch.delisted_serve_record), so a reused ticker that trades again is KEPT. It reads the
+    bars store under DATA_DIR; with no store there is no trade evidence, so this refuses to run."""
+    from api.services import bars_sqlite
+    from api.services import watchlist_prebuilt as wp
+    if not os.path.exists(bars_sqlite._DB_PATH):
+        raise SystemExit(f"no bars store at {bars_sqlite._DB_PATH}: set DATA_DIR to a bars store")
+    for l in lists:
+        gone = [t for t in l["tickers"] if wp.served_delisted(t.upper())]
+        if gone:
+            l["tickers"] = [t for t in l["tickers"] if t not in gone]
+            print(f"  {l['name']}: dropped registry-delisted: {gone}")
+
+
+def _write(lists):
+    tmp = OUT + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(lists, fh, separators=(",", ":"))
+    os.replace(tmp, OUT)
     print(f"\nwrote {len(lists)} lists -> {OUT}")
     for l in lists:
         print(f"  {l['name']:26s} {len(l['tickers']):3d}  {l['tickers'][:6]}")
 
 
+def prune_existing():
+    """`--prune`: no vendor calls. Re-apply `drop_delisted` to the committed file."""
+    with open(OUT, encoding="utf-8") as fh:
+        lists = json.load(fh)
+    drop_delisted(lists)
+    _write(lists)
+
+
 if __name__ == "__main__":
-    main()
+    prune_existing() if "--prune" in sys.argv[1:] else main()

@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 614fe0d browser-refused change with no repair: the member reads what was refused and one next step, and the model's built text is never the reply. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RF-1",
+      "mutant": "the unrepaired refusal carries no next step",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "    if (!repairable) return final\n",
+      "to": "    if (!repairable) return refusal\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/authoringSession.refusalReply.test.js",
+      "expectRed": "says what was refused"
+    },
+    {
+      "id": "RF-2",
+      "mutant": "the next step ignores the series budget code",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "  if (codes.includes('budget:series')) {",
+      "to": "  if (codes.includes('budget:never')) {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/authoringSession.refusalReply.test.js",
+      "expectRed": "next step is read off"
+    },
+    {
+      "id": "RF-3",
+      "mutant": "the reply is the model's text",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "  const reply = refusalReply(errors, working)\n",
+      "to": "  const reply = (refusal.entries[0].said || 'I built the 10 EMA with green candles.')\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/authoringSession.refusalReply.test.js",
+      "expectRed": "says what was refused"
+    }
+  ]
+}

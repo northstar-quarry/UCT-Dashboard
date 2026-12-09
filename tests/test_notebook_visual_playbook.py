@@ -366,3 +366,28 @@ def _seed_route(c):
     _note(c, "m1", "AMD plan", _chart("b", "AMD", "VCP", _fp(rs_rank=80)))
     _trade(c, "m1", "t-win", "NVDA", "Win", 2.0, 800.0, "2026-10-01T15:00:00Z")
     _link(c, "m1", "id:t-win", a["id"], "NVDA")
+
+
+# ── one definition (2026-12-09): net of fees, and a left-out trade is in no number ─────────
+
+def test_a_card_shows_net_of_fees_and_a_left_out_trade_counts_in_no_slice_number(conn):
+    for i, (res, r, pnl, fees, left_out) in enumerate([("Win", 2.0, 600.0, 12.5, 0), ("Loss", -1.0, -300.0, 7.5, 0),
+                                                       ("Win", 9.0, 5000.0, 20.0, 1)]):
+        n = _note(conn, "u1", f"plan {i}", _chart(f"e{i}", "NVDA", "VCP", _fp(rs_rank=90)))
+        _trade(conn, "u1", f"t{i}", "NVDA", res, r, pnl, f"2026-10-{i + 1:02d}T15:00:00Z", setup="VCP")
+        conn.execute("UPDATE j2_trades SET fees = ?, analytics_excluded = ? WHERE id = ?", (fees, left_out, f"t{i}"))
+        conn.commit()
+        _link(conn, "u1", f"id:t{i}", n["id"], "NVDA")
+    out = vp.cards("u1", conn, setups=["VCP"])
+    by_id = {c["trades"][0]["tradeId"]: c["trades"][0] for c in out["cards"]}
+    assert by_id["t0"]["pnlDollar"] == pytest.approx(587.5)
+    assert by_id["t1"]["pnlDollar"] == pytest.approx(-307.5)
+    # the left-out trade is still on its chart's card, marked, with its own net amount
+    assert by_id["t2"]["excluded"] is True and by_id["t2"]["pnlDollar"] == pytest.approx(4980.0)
+    assert by_id["t0"]["excluded"] is False
+    stats = out["stats"]
+    assert stats["charts"] == 3 and stats["trades"] == 2
+    assert (stats["wins"], stats["losses"]) == (1, 1)
+    assert stats["totalPnlDollar"] == pytest.approx(280.0)
+    auth = [r for r in playbook_stats.get_playbook_stats("u1", conn=conn) if r["setup"] == "VCP"][0]
+    assert stats["totalPnlDollar"] == auth["totalPnlDollar"] and stats["trades"] == auth["tradeCount"]

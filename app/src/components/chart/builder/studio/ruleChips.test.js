@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest'
 import { ruleChips, ruleLead } from './ruleChips'
 
-const uarDef = { meta: { name: 'Undercut and Rally' }, plots: [{ key: 'uar', style: 'markers', marker: { shape: 'arrowUp' } }] }
+const uarDef = { meta: { name: 'Undercut and Rally' }, plots: [{ key: 'uar', style: 'markers', marker: { shape: 'arrowUp' } }],
+  compute: { kind: 'ast', ast: { type: 'op', name: '<', args: [{ type: 'series', name: 'low' }, { type: 'offset', value: 1, args: [{ type: 'call', name: 'lowest', args: [{ type: 'series', name: 'low' }, { type: 'num', value: 10 }] }] }] } } }
 const uarFlip = { id: 'term:undercut_and_rally', about: "Undercut and rally: UCT's, The lowest low of the last 10 bars",
   choices: [{ label: 'The lowest low of the last 20 bars', message: 'x. 20' }, { label: 'The lowest low of the last 50 bars', message: 'x. 50' }] }
 
@@ -36,5 +37,12 @@ describe('rule chips', () => {
   it('the lead follows how it draws', () => {
     expect(ruleLead({ plots: [{ key: 'a', style: 'line' }] })).toBe('Draws')
     expect(ruleLead({ plots: [{ key: 'a', style: 'markers', marker: { shape: 'circle' } }] })).toBe('Mark when')
+  })
+  it('A3: a door flip whose number no built node holds is dropped and reported, never a chip (mutant: keep unsited flips)', () => {
+    const off = { id: 'term:x', about: "Undercut and rally: UCT's, The lowest low of the last 30 bars",
+      choices: [{ label: 'The lowest low of the last 20 bars', message: 'x. 20' }] }
+    const r = ruleChips({ def: uarDef, outputs: [{ key: 'uar', label: 'Undercut and Rally', type: 'condition' }], flips: [uarFlip, off] })
+    expect(r.chips.filter((c) => c.kind === 'flip').map((c) => c.flip.id)).toEqual(['term:undercut_and_rally'])
+    expect(r.unsited).toEqual(['term:x'])
   })
 })

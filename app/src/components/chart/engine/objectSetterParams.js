@@ -67,3 +67,17 @@ export function setterPineParamsOfAny(method, families) {
   }
   return out
 }
+
+/** ⭐ A DRAWING COLLECTION IS NOT AN ARGUMENT. `line.all` / `box.all` / `label.all` / `polyline.all` (and
+ *  `table.all`, `linefill.all`) are each a LIST of drawings; no drawing call takes one in any slot
+ *  (`box.set_text(b, line.all)` is a type error in Pine). Both lanes refuse it at BUILD time with this sentence,
+ *  rather than lowering the list as a value that fails when the run reaches it. One table, both lanes. */
+export const DRAWING_COLLECTION_RE = /^(line|label|box|table|linefill|polyline)\.all$/
+/** The `<family>.all` name a parse node (or a bare string) is, else null. */
+export function drawingCollectionOf(v) {
+  const s = typeof v === 'string' ? v.trim() : (v && v.type === 'name' ? String(v.name || '') : '')
+  return DRAWING_COLLECTION_RE.test(s) ? s : null
+}
+/** The refusal both lanes give a drawing call handed `<family>.all`. */
+export const drawingCollectionRefusal = (name, param) =>
+  `\`${name}\` is a list of drawings, not a value${param ? ` \`${param}\`` : ''} takes`

@@ -63,6 +63,16 @@ export const TAIL_TIER_TIMEOUT_MS = 2500;
 /** readTail's answer when the copy's tier read failed: not "no copy", a FAILED tier. */
 export const TIER_FAILED = Symbol("tier-failed");
 
+// -- a HANDOFF is an answer, not a failure (2026-12-06, measured on production) ---------------------------------
+// bars-api answers a currency pair (BTCUSD) with 501 "served_by_web" (api/bars_api_main.py PAIR_HANDOFF_STATUS): the
+// web pod serves pairs. Read as a tier failure, that one answer opened the breaker, and for BARS_BREAKER_MS every
+// STOCK read in the isolate went to web: MSFT/NVDA/AMD answered `tier`, then one IQUSD read, then MSFT/NVDA answered
+// `web-breaker` until the window ran out. A handoff asks web for THAT read and leaves the breaker alone.
+export const TIER_HANDOFF_STATUS = 501;
+/** readTail's answer when the tier handed the read to web. */
+export const TIER_HANDOFF = Symbol("tier-handoff");
+export function isTierHandoff(r) { return !!r && r.status === TIER_HANDOFF_STATUS; }
+
 // ── tier 5xx classification (2026-11-10; moved here from worker.js 2026-11-28, one authority) ─────────
 // ⛔⛔ A DELIBERATE 503 IS AN ANSWER, NOT A FAILURE. bars-api answers 503 + Retry-After on purpose when it has
 // STARTED a bounded cold fetch (`warming`) or shed a best-effort `warm=1` prefetch under load (`warm-shed`):
@@ -143,6 +153,13 @@ function failed(status, error) {
   });
 }
 
+function handoff() {
+  return new Response('{"error":"served_by_web"}', {
+    status: TIER_HANDOFF_STATUS,
+    headers: { "content-type": "application/json", "cache-control": "no-store", "x-tail-handoff": "1" },
+  });
+}
+
 function pass(status, headers, body) {
   const h = new Headers(headers);
   for (const k of DROP_HEADERS) h.delete(k);
@@ -171,6 +188,10 @@ export async function serveTail(request, env, { fetchImpl = fetch, now = () => D
     return failed(504, "tier_unanswered");
   } finally {
     clearTimeout(timer);
+  }
+  if (isTierHandoff(r)) {
+    try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    return handoff();
   }
   if (r.status !== 200) {
     // < 500 or a deliberate shed: the tier ANSWERED, and that answer goes to the member exactly as the old path
@@ -225,6 +246,7 @@ export async function readTail(url, { env, ctx, entitled, breakerOpen = false, n
   }
   const entryMs = Math.max(0, now() - t0);
   const drop = async (out = null) => { try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ } return out; };
+  if (r.headers.get("x-tail-handoff") === "1") return drop(TIER_HANDOFF);
   if (r.headers.get("x-tail-tier-failed") === "1") return drop(TIER_FAILED);
   const passed = r.headers.get("x-tail-pass") === "1";
   if (r.status !== 200 && !passed) return drop();
@@ -358,6 +380,7 @@ async function entryRead(entry, path, ttlS, t0) {
   let r;
   try { r = await entry.fetch(new Request(TAIL_ORIGIN + path)); } catch (_e) { return null; }
   const drop = async (out = null) => { try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ } return out; };
+  if (r.headers.get("x-tail-handoff") === "1") return drop(TIER_HANDOFF);
   if (r.headers.get("x-tail-tier-failed") === "1") return drop(TIER_FAILED);
   const passed = r.headers.get("x-tail-pass") === "1";
   if (r.status !== 200 && !passed) return drop();
@@ -387,7 +410,7 @@ async function readSplit(url, plan, { entry, ctx, now, cache }) {
   const closed = await readClosed(cache, key);
   if (closed && closed.complete_t != null) {
     const got = await entryRead(entry, withParam(plan.path, "after", closed.complete_t), plan.ttl, t0);
-    if (got === TIER_FAILED) return TIER_FAILED;
+    if (got === TIER_FAILED || got === TIER_HANDOFF) return got;
     if (got && !got.passed) {
       let tail = null;
       try { tail = await got.r.json(); } catch (_e) { tail = null; }
@@ -407,7 +430,7 @@ async function readSplit(url, plan, { entry, ctx, now, cache }) {
     }
   }
   const got = await entryRead(entry, withParam(plan.path, "split", 1), plan.ttl, t0);
-  if (got === TIER_FAILED) return TIER_FAILED;
+  if (got === TIER_FAILED || got === TIER_HANDOFF) return got;
   if (!got) return undefined;
   const text = await got.r.text();
   let body = null;

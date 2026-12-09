@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "M1",
+      "mutant": "the cluster window anchors on the PREVIOUS print, so a steady drizzle chains into one cluster that never closes",
+      "file": "api/flow_print_conditions.py",
+      "from": "            start_and_group[1].append(p)\n            continue",
+      "to": "            start_and_group[1].append(p)\n            open_by_type[key] = (ts, start_and_group[1])\n            continue",
+      "rail": "python -m pytest tests/test_flow_print_conditions.py::test_the_window_runs_from_the_FIRST_print_so_a_drizzle_cannot_chain -q -p no:cacheprovider"
+    },
+    {
+      "id": "M2",
+      "mutant": "price is dropped from the cluster key, so one row averages fills at different prices",
+      "file": "api/flow_print_conditions.py",
+      "from": "key = (ty, round(float(p.get(\"price\") or 0.0), 4))",
+      "to": "key = (ty,)",
+      "rail": "python -m pytest tests/test_flow_print_conditions.py::test_every_cluster_is_SINGLE_PRICED_so_its_price_is_not_an_average -q -p no:cacheprovider"
+    },
+    {
+      "id": "M3",
+      "mutant": "side splits a cluster, shattering the one sweep the rollup exists to reassemble",
+      "file": "api/flow_print_conditions.py",
+      "from": "key = (ty, round(float(p.get(\"price\") or 0.0), 4))",
+      "to": "key = (ty, round(float(p.get(\"price\") or 0.0), 4), p.get(\"side\"))",
+      "rail": "python -m pytest tests/test_flow_print_conditions.py::test_SIDE_does_not_split_a_cluster_and_the_split_is_reported -q -p no:cacheprovider"
+    },
+    {
+      "id": "M4",
+      "mutant": "type stops splitting a cluster, so a spread leg is summed into an outright block",
+      "file": "api/flow_print_conditions.py",
+      "from": "key = (ty, round(float(p.get(\"price\") or 0.0), 4))",
+      "to": "key = (round(float(p.get(\"price\") or 0.0), 4),)",
+      "rail": "python -m pytest tests/test_flow_print_conditions.py::test_a_SPREAD_leg_never_merges_into_an_outright_BLOCK -q -p no:cacheprovider"
+    },
+    {
+      "id": "M5",
+      "mutant": "the dominant side is counted by PRINTS, so nine 1-lots outvote one 1,000-lot",
+      "file": "api/flow_print_conditions.py",
+      "from": "by_side[sd] = by_side.get(sd, 0) + int(p.get(\"size\") or 0)",
+      "to": "by_side[sd] = by_side.get(sd, 0) + 1",
+      "rail": "python -m pytest tests/test_flow_print_conditions.py::test_the_dominant_side_is_by_SIZE_not_by_how_many_prints -q -p no:cacheprovider"
+    },
+    {
+      "id": "M6",
+      "mutant": "an unparsable row count shows EVERY row, handing a phone the whole session",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    except (TypeError, ValueError):\n        return DEFAULT_ROWS",
+      "to": "    except (TypeError, ValueError):\n        return None",
+      "rail": "python -m pytest tests/test_flow_alert_receipt.py::test_an_unparsable_row_count_shows_the_default_not_everything -q -p no:cacheprovider"
+    },
+    {
+      "id": "M7",
+      "mutant": "orders rank by premium instead of contracts, so a small expensive order outranks a large cheap one",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "return sorted(rows, key=lambda r: int(r.get(\"size\") or 0), reverse=True)",
+      "to": "return sorted(rows, key=lambda r: float(r.get(\"premium\") or 0.0), reverse=True)",
+      "rail": "python -m pytest tests/test_flow_alert_receipt.py::test_ranking_is_by_CONTRACTS_and_premium_order_would_differ -q -p no:cacheprovider"
+    },
+    {
+      "id": "M8",
+      "mutant": "the row cap is applied BEFORE ranking, so the table shows the first ten orders of the tape, not the biggest",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "        ranked = _order_prints(clusters, order)\n        shown = ranked if limit is None else ranked[:limit]",
+      "to": "        shown = clusters if limit is None else clusters[:limit]\n        shown = _order_prints(shown, order)",
+      "rail": "python -m pytest tests/test_flow_alert_receipt.py::test_the_default_ranking_is_by_SIZE_and_not_the_tape_order -q -p no:cacheprovider"
+    },
+    {
+      "id": "M9",
+      "mutant": "a rolled-up row never admits it is a rollup, so three fills read as one print",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "        fills = f\"<span class='fills'>{n:,} fills</span>\" if n > 1 else \"\"",
+      "to": "        fills = \"\"",
+      "rail": "python -m pytest tests/test_flow_alert_receipt.py::test_a_rolled_up_row_admits_it_is_a_rollup -q -p no:cacheprovider",
+      "note": "re-anchored 2026-12-06: the C2 restyle replaced the `x4` count badge with a spelled-out fills line under the timestamp. Same mutant, same intent, same killing rail: a rolled-up row must admit it is a rollup."
+    }
+  ]
+}

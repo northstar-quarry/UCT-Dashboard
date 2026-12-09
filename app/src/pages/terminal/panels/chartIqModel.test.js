@@ -1,74 +1,77 @@
-// CIQ's pure half: levels highest first (no price, no row), trendlines counted apart, watches as sent, events newest
-// first with buy days and gaps in words, failures in words.
+// CIQ's pure half (v6.11): the URL is the chart's own key (one shared read); the one-line read, the now chip, the context
+// strip, the Focus marks (priceless base first, then highest price first, the plan's trigger and structure stop named) and
+// the plan card at the member's risk %; an admin's v4/v5 compare and a foreign shape are told apart; failures in words.
+// The payload is SYNTHETIC (components/chart/chartIq/__fixtures__/syntheticV6.json, made-up sessions, ticker TEST).
 import { describe, it, expect } from 'vitest'
-import { ciqEvents, ciqFailure, ciqLevels, ciqRead, ciqUrl, ciqWatches, closeWords } from './chartIqModel'
+import FIX from '../../../components/chart/chartIq/__fixtures__/syntheticV6.json'
+import { chartIqKey } from '../../../hooks/useChartIq'
+import { ciqFailure, ciqFocus, ciqPlan, ciqRead, ciqUrl, closeWords } from './chartIqModel'
 
-const CLEAN = [
-  { kind: 'hline', price: 120.5, role: 'Resistance', ptype: 'Swing high' },
-  { kind: 'hline', price: 98.25, ptype: 'Support' },
-  { kind: 'hline', ptype: 'Support' },                                     // no price: left out, never 0
-  { kind: 'zone', top: 105, bot: 101.5, role: 'Support', ptype: 'Support' },
-  { kind: 'trendline', d1: '2031-01-02', p1: 90, d2: '2031-02-02', p2: 100 },
-  { kind: 'base', ptype: 'Cup with handle', buy_point: 112, low: 95, start: '2030-11-01', end: '2031-02-20' },
-  { kind: 'double_bottom', ptype: 'Double bottom', pivot: 108 },
-]
+const PLAN = {
+  side: 'long', status: 'trigger', note: null,
+  trigger: { price: 110, source: 'pivot', label: 'Flat base pivot', state: 'waiting', d: '2026-11-20', mark_id: 'pattern:2026-11-02:pivot' },
+  fails_below: { price: 106.5 },
+  stops: [
+    { kind: 'tight', price: 107, pct: 2.7, atr: 0.9, why: 'the day low', over_atr: false },
+    { kind: 'structure', price: 104, pct: 5.5, atr: 1.8, why: 'under support 104.00', mark_id: 'sr:104.00' },
+  ],
+  room: { pct: 2.3, why: 'resistance 112.50', vs_stop: 0.9 },
+}
+const CONTEXT = { items: [{ key: 'rs', text: 'RS 94' }, { key: 'adr', text: 'ADR 4.1%' }, { key: 'bad' }] }
+const BODY = { ...FIX, plan: PLAN, context: CONTEXT }
 
-describe('CIQ levels', () => {
-  it('highest first; a level without a price is left out; trendlines are counted, not priced', () => {
-    const { levels, trendlines } = ciqLevels(CLEAN)
-    expect(levels.map((l) => [l.what, l.priceText])).toEqual([
-      ['Swing high', '$120.50'],
-      ['Cup with handle: buy point', '$112.00'],
-      ['Double bottom: pivot', '$108.00'],
-      ['Support zone', '$101.50 to $105.00'],
-      ['Support', '$98.25'],
-      ['Cup with handle: low', '$95.00'],
-    ])
-    expect(levels[0].side).toBe('Resistance')
-    expect(levels[1].note).toBe('Base from 2030-11-01 to 2031-02-20')
-    expect(trendlines).toBe(1)
-    expect(ciqLevels(null)).toEqual({ levels: [], trendlines: 0 })
-  })
-
-  it('a watch keeps the engine\'s numbers; nothing is invented', () => {
-    expect(ciqWatches([{ kind: 'Pullback', text: 'into the 21-day', trigger: 110.2, stop: 104, risk_pct: 5.6, dist_atr: 0.8 }, { kind: 'Breakout' }])).toEqual([
-      { key: 'Pullback 0', kind: 'Pullback', text: 'into the 21-day', trigger: '$110.20', stop: '$104.00', risk: '5.6% risk', atr: '0.8 ATR away' },
-      { key: 'Breakout 1', kind: 'Breakout', text: null, trigger: null, stop: null, risk: null, atr: null },
-    ])
+describe('CIQ reads the chart\'s own key', () => {
+  it('the daily v6 key, trimmed and upper-cased: the chart and the panel share one cached read', () => {
+    expect(ciqUrl(' qqza ')).toBe('/api/chart-iq/QQZA?engine=v6')
+    expect(ciqUrl('qqza')).toBe(chartIqKey('QQZA', 'D', true))
+    expect(ciqUrl('qqza', 'v5')).toBe('/api/chart-iq/QQZA?engine=v5')
+    expect(ciqUrl('')).toBeNull()
   })
 })
 
-describe('CIQ events', () => {
-  it('candles, shown cycle stages, buy days and unfilled gaps, newest first, capped and counted', () => {
-    const body = {
-      candles: [{ d: '2031-02-18', name: 'Hammer', why: 'at the 50-day', bear: false }],
-      cycle: [{ d: '2031-02-19', stage: 'Wedge pop', shown: true }, { d: '2031-02-20', stage: 'Hidden', shown: false }],
-      buydays: [{ d: '2031-02-17', name: 'EMA crossback', price: 101.25, held: true, best: true },
-        { d: '2031-01-05', name: 'Kicker', price: 90, held: false, failed_on: '2031-01-09' }],
-      gaps: [{ d: '2031-02-10', up: true, top: 99, bot: 96.5, state: 'untested' }],
-    }
-    const { events, more } = ciqEvents(body)
-    expect(events.map((e) => [e.d, e.what])).toEqual([
-      ['2031-02-19', 'Cycle'], ['2031-02-18', 'Key candle'], ['2031-02-17', 'Best buy day'], ['2031-02-10', 'Unfilled gap'], ['2031-01-05', 'Buy day'],
-    ])
-    expect(events[2].note).toBe('close $101.25, its low has held')
-    expect(events[3].name).toBe('Gap up $96.50 to $99.00')
-    expect(events[4].note).toBe('close $90.00, closed below its low on 2031-01-09')
-    expect(more).toBe(0)
-    expect(ciqEvents(body, { limit: 2 }).more).toBe(3)
-  })
-})
-
-describe('CIQ answer and failures', () => {
-  it('reads the answer; an answer without its day is not the route\'s shape', () => {
-    const v = ciqRead({ ticker: 'QQZA', asof: '2031-02-20', clean: CLEAN, thesis: 'A base.', card: [['Trend', 'Up'], ['bad']], watches: [] })
-    expect(v).toMatchObject({ state: 'ok', ticker: 'QQZA', thesis: 'A base.', trendlines: 1 })
-    expect(v.card).toEqual([{ k: 'Trend', v: 'Up' }])
-    expect(ciqRead({ thesis: 'x' }).state).toBe('bad_shape')
+describe('CIQ v6 answer', () => {
+  it('the one-line read, trend, now chip and context strip (items without text dropped)', () => {
+    const v = ciqRead(BODY, { riskPct: 1 })
+    expect(v).toMatchObject({ state: 'ok', ticker: 'TEST', asof: FIX.asof, readLine: FIX.read_line, trend: 'Uptrend' })
+    expect(v.now).toContain('Kell: Testing the EMAs')
+    expect(v.context).toEqual([{ key: 'rs', text: 'RS 94' }, { key: 'adr', text: 'ADR 4.1%' }])
     expect(closeWords('2031-02-20')).toBe('Feb 20, 2031 close')
-    expect(ciqUrl(' qqza ')).toBe('/api/chart-iq/QQZA')
   })
 
+  it('Focus marks: the priceless base leads, then highest first; trigger and structure stop are named; no "EP"', () => {
+    const rows = ciqFocus(BODY)
+    expect(rows.length).toBeGreaterThan(2)
+    expect(rows[0]).toMatchObject({ side: 'Pattern', title: 'Flat base 3w' })
+    const pivot = rows.findIndex((r) => r.title === 'Pivot 110.00')
+    const stop = rows.findIndex((r) => r.title === 'Support 104.00')
+    expect(rows[pivot]).toMatchObject({ side: 'Pivot', tag: 'trigger', note: 'The breakout price.' })
+    expect(rows[stop]).toMatchObject({ side: 'Support', tag: 'structure stop' })
+    expect(pivot).toBeLessThan(stop)
+    for (const r of rows) expect(r.title).not.toMatch(/\bEP\b/)
+    expect(ciqFocus({ ...BODY, bars: [] })).toEqual([])
+  })
+
+  it('the plan card at the member\'s risk %: trigger, fails below, stops with sizes, room; "no trigger" said; none without a plan', () => {
+    const card = ciqPlan(BODY, 1)
+    expect(card.title).toBe("The chart's levels")
+    expect(card.rows.map((r) => r.k)).toEqual(['Trigger', 'Fails below', 'Tight stop', 'Size (tight)', 'Structure stop', 'Size (structure)', 'Room'])
+    expect(card.rows[0]).toMatchObject({ v: '110.00' })
+    expect(card.rows[5].v).toBe('18.2% of the account')
+    expect(card.foot).toContain('Education only')
+    expect(ciqPlan({ ...BODY, plan: { status: 'no trigger', note: 'no trigger' } }, 1)).toMatchObject({ none: 'no trigger', rows: [] })
+    expect(ciqPlan(FIX)).toBeNull()
+    expect(ciqRead(FIX).plan).toBeNull()
+  })
+
+  it('an admin\'s v4/v5 compare is not read as v6; an answer without its day is not the route\'s shape', () => {
+    expect(ciqRead({ ...BODY, engine: 'v5' })).toEqual({ state: 'other_engine', engine: 'v5' })
+    expect(ciqRead({ ticker: 'QQZA', asof: '2031-02-20', thesis: 'x' }).state).toBe('other_engine')
+    expect(ciqRead({ read_line: 'x' }).state).toBe('bad_shape')
+    expect(ciqRead(null).state).toBe('bad_shape')
+  })
+})
+
+describe('CIQ failures', () => {
   it('402 is the plan, 404 no read, 503 busy and retried', () => {
     expect(ciqFailure({ status: 402 })).toMatchObject({ state: 'plan', kind: 'locked', retry: false })
     expect(ciqFailure({ status: 404 })).toMatchObject({ state: 'no_read', retry: false })

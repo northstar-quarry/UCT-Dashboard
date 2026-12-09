@@ -51,7 +51,7 @@
    "id": "PAST-1",
    "mutant": "a report is known on its own date's session (the time of day is not held)",
    "file": "api/services/pine_financial_uct.py",
-   "from": "        t = _after_day(d)",
+   "from": "        t = _close_instant(d) if bmo else _after_day(d)",
    "to": "        t = _close_instant(d)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
    "expectRed": "knownFrom"

@@ -17,7 +17,7 @@ vi.mock('../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../utils/jsonFetcher'
 import {
   PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, pairAsOfText, pairCandidate, pairDirection,
-  pairPct, pairPrice, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairsKey, useCryptoPair, useCryptoQuote,
+  pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
 } from './cryptoPairs'
 
 const PAIRS = { source: 'FMP', pairs: [{ symbol: 'BTCUSD', name: 'Bitcoin', base: 'BTC', quote: 'USD' }] }
@@ -131,15 +131,15 @@ describe('the quote read', () => {
     expect(result.current.error.status).toBe(500)
   })
 
-  it('asks again on its timer: 10 s (the server answers from memory between its own reads)', async () => {
-    expect(PAIR_QUOTE_POLL_MS).toBe(10000)
+  it('asks again on its timer: 2 s, the candle cadence (the server answers from memory between its own reads)', async () => {
+    expect(PAIR_QUOTE_POLL_MS).toBe(2000)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     jsonFetcher.mockResolvedValue(QUOTE)
     renderHook(() => useCryptoQuote('BTCUSD'), { wrapper })
     await vi.waitFor(() => expect(jsonFetcher).toHaveBeenCalledTimes(1))
-    await vi.advanceTimersByTimeAsync(PAIR_QUOTE_POLL_MS - 2000)
+    await vi.advanceTimersByTimeAsync(PAIR_QUOTE_POLL_MS / 2 - 500)      // the shared beat is at least half a period away
     expect(jsonFetcher).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(4000)
+    await vi.advanceTimersByTimeAsync(PAIR_QUOTE_POLL_MS)                // one beat later: one more ask, not two
     await vi.waitFor(() => expect(jsonFetcher).toHaveBeenCalledTimes(2))
   })
 })
@@ -147,7 +147,30 @@ describe('the quote read', () => {
 describe('what a price is drawn as', () => {
   it('a price has two decimals and thousands separators; no price is null, never 0.00', () => {
     expect(pairPrice(41234.5)).toBe('41,234.50')
-    expect(pairPrice(0.123456789)).toBe('0.123457')
+    expect(pairPrice(10)).toBe('10.00')
+  })
+
+  // (2026-12-07) Measured on the pair chart: PEPEUSD (0.0000036) read "0.000004" in the header and "0.00" on the chart.
+  it('a coin under ten dollars keeps enough decimals to be read: four under ten, four significant digits under one', () => {
+    expect(pairPrice(2.14356)).toBe('2.1436')
+    expect(pairPrice(0.123456789)).toBe('0.1235')
+    expect(pairPrice(0.0481234)).toBe('0.04812')
+    expect(pairPrice(0.0000036123)).toBe('0.000003612')
+    expect(pairPrice(1e-15)).toBe('0.000000000000')          // the cap: never an endless tail
+  })
+
+  // A watchlist row wrote every price with two decimals: PEPEUSD read "0.00".
+  it('a list row writes a pair by the same rule and everything else in cents', () => {
+    expect(pairPriceDigits('PEPEUSD', 0.0000036123)).toBe(9)
+    expect(pairPriceDigits('DOGEUSD', 0.0481)).toBe(5)
+    expect(pairPriceDigits('XRPUSD', 2.14)).toBe(4)
+    expect(pairPriceDigits('BTCUSD', 47180.78)).toBe(2)
+    for (const [sym, price] of [['AAPL', 0.0481], ['SNDL', 2.14], ['BTC', 0.5], ['USD', 0.5], ['', 0.5], [null, 0.5], ['BTC-USD', 0.5]]) {
+      expect(pairPriceDigits(sym, price), String(sym)).toBe(2)
+    }
+  })
+
+  it('no price is null, never 0.00', () => {
     for (const none of [0, -1, null, undefined, NaN, Infinity, '41234.5', {}]) expect(pairPrice(none), String(none)).toBe(null)
   })
 
@@ -172,6 +195,17 @@ describe('what a surface says about a quote', () => {
     const view = pairQuoteView(QUOTE)
     expect(view).toEqual({ kind: 'price', price: '41,234.50', pct: '+1.20%', dir: 'up', source: 'FMP', asOf: 'Nov 14, 7:00 AM ET', stale: false, failed: false })
     expect(pairSourceLine(view)).toBe('Source: FMP, price as of Nov 14, 7:00 AM ET')
+  })
+
+  // (2026-12-07) The hover text named CoinGecko for every pair. The price is FMP's own quote first now, and the
+  // credit CoinGecko's plan requires shows when, and only when, CoinGecko priced the pair.
+  it('the hover text credits whoever priced the pair, and says the newest candle follows that price', () => {
+    const fmp = pairSourceTitle(pairQuoteView(QUOTE))
+    expect(fmp).toBe('Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 2 seconds, and the newest candle follows it.')
+    expect(fmp).not.toMatch(/CoinGecko/)
+    const cg = pairSourceTitle(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }))
+    expect(cg.startsWith('Data provided by CoinGecko, price as of Nov 14, 7:00 AM ET.')).toBe(true)
+    for (const text of [fmp, cg]) expect(text).not.toMatch(/\blive\b|real.?time|streaming/i)
   })
 
   it('a quote with no time says so instead of inventing one', () => {

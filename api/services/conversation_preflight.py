@@ -110,7 +110,9 @@ def _res() -> Dict[str, "re.Pattern[str]"]:
         "tf_num": re.compile(r["tfNumeric"], re.I),
         "tf_word": re.compile(r["tfWord"], re.I),
         "after": re.compile(r["tfContextAfter"], re.I),
+        "minute_letter_after": re.compile(r["tfMinuteLetterAfter"], re.I),
         "before": re.compile(r["tfContextBefore"], re.I),
+        "habit": re.compile(r["tfContextHabit"], re.I),
         "possessive": re.compile(r["possessiveTicker"]),   # case-SENSITIVE
         "adjacent": re.compile(r["adjacentTicker"]),       # case-SENSITIVE
         # ⭐ P3: "CAN SLIM" is a method, not ticker CAN (space or hyphen between words)
@@ -240,7 +242,7 @@ def naming_split(message: Any) -> Tuple[List[str], str]:
     rest = cue.sub(cut, message)
     rest = re.sub(r"\s+", " ", rest).strip(" ,;")
     # a joining word left dangling at either end ("... 28 and" / "and colour it red")
-    rest = re.sub(r"^(?:and|then|also)\s+|\s+(?:and|then|also)$", "", rest, flags=re.I).strip(" ,;")
+    rest = re.sub(r"^(?:(?:and|then|also)\s+|&\s*)|(?:\s+(?:and|then|also)|\s*&)$", "", rest, flags=re.I).strip(" ,;")
     return names, rest
 
 
@@ -357,6 +359,12 @@ def other_symbol(message: Any, chart: Any = None) -> Optional[str]:
     return _other_symbol(message, _norm_sym(chart.get("sym")))
 
 
+def habit_before(message: Any, at: int) -> bool:
+    """Is the timeframe at ``message[at]`` part of what the member says they usually do ("I mostly use daily charts")?
+    Context, never the ask (`tfContextHabit`)."""
+    return isinstance(message, str) and bool(_res()["habit"].search(message[:max(0, at)]))
+
+
 def _wanted_timeframe(message: str) -> Optional[str]:
     res = _res()
     hits: List[Tuple[int, int, str]] = []
@@ -365,12 +373,28 @@ def _wanted_timeframe(message: str) -> Optional[str]:
         unit = m.group(2).lower()
         if n <= 0:
             continue
+        if m.group(2) == "M":
+            # ⭐⭐ (2026-12-06 exam class E) A CAPITAL M IS MONTHS, NEVER MINUTES: "the 6M high", "12M return" read as a
+            # 6-minute chart wanted (`norm_tf` holds the same: uppercase M = month). The browser reads it the same way
+            # (`preflight.js::wantedTimeframe`).
+            continue
+        if unit == "m" and not (res["minute_letter_after"].search(message[m.end():])
+                                or res["before"].search(message[:m.start()])):
+            # ⭐⭐ (2026-12-07 diag 262168a) A BARE LOWERCASE m IS AMBIGUOUS (months or minutes: "the 6m high"): it is a
+            # minute chart only when the words around it say so ("5m bars", "use the 5m"); otherwise the model reads it,
+            # never a refusal before the model call. The browser holds the same (`preflight.js::wantedTimeframe`).
+            continue
         code = f"{n}m" if unit.startswith("m") else f"{n * 60}m"
         hits.append((m.start(), m.end(), code))
     for m in res["tf_word"].finditer(message):
         code = {"daily": "D", "weekly": "W", "monthly": "M", "hourly": "60m"}[m.group(1).lower()]
         hits.append((m.start(), m.end(), code))
     for start, end, code in sorted(hits):
+        # ⭐⭐ (2026-12-05, capability matrix sealed half: 2; dev Set I "long") A TIMEFRAME IN WHAT THE MEMBER SAYS THEY
+        # USUALLY DO IS CONTEXT, NOT THE ASK: "I've been trading for a few years and mostly use daily charts, ... plot the
+        # 14 RSI" on a weekly chart was refused as a request for daily bars (`tfContextHabit`; the browser holds the same)
+        if res["habit"].search(message[:start]):
+            continue
         if res["after"].search(message[end:]) or res["before"].search(message[:start]):
             return code
     return None

@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Stability round 2026-12-06: one house reading per under-specified word, handed to every lane.",
+  "mutants": [
+    {
+      "id": "HC-1",
+      "mutant": "no convention is handed out",
+      "file": "api/services/house_conventions.py",
+      "from": "    return [rule for _id, rx, rule in CONVENTIONS if rx.search(text)]",
+      "to": "    return []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
+      "expectRed": "every_lane"
+    },
+    {
+      "id": "HC-2",
+      "mutant": "the formula lane is not given the reading",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out = {**out, \"house_conventions\": conventions}",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
+      "expectRed": "every_lane"
+    },
+    {
+      "id": "HC-3",
+      "mutant": "the script lanes are not given the reading",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out.extend(house_conventions.conventions_for(message))",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
+      "expectRed": "every_lane"
+    },
+    {
+      "id": "HC-4",
+      "mutant": "a question with a build word is read as a question",
+      "file": "api/services/house_conventions.py",
+      "from": "    (\"question\", re.compile(r\"^\\s*(?:how|what|which|is|are|does|do|where|when)\\b(?!.*\\b(?:show|plot|draw|add|build|mark|chart|colou?r|highlight|label|shade|make|create|give me)\\b)\", re.I),",
+      "to": "    (\"question\", re.compile(r\"^\\s*(?:how|what|which|is|are|does|do|where|when)\\b\", re.I),",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
+      "expectRed": "build_word"
+    },
+    {
+      "id": "HC-5",
+      "mutant": "extras may be built unasked",
+      "file": "api/services/house_conventions.py",
+      "from": "offered in one sentence, never built unasked.",
+      "to": "offered in one sentence.",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
+      "expectRed": "only_what_asked"
+    }
+  ]
+}

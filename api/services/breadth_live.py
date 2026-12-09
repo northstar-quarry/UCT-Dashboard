@@ -802,6 +802,10 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
     else:
         lv["vol_avg20"] = np.full(len(tickers), np.nan)
 
+    # (owner 2026-12-06, Breadth Lab RSI) Wilder's 14-day average gain / loss as of the last close: today's RSI is
+    # one more Wilder step with (price now − prev close), so the live value needs only these two numbers.
+    lv["rsi_ag14"], lv["rsi_al14"] = wilder_state(closes, RSI_N)
+
     net_adv = _net_advance_series(closes)
     e19 = e39 = None
     for v in net_adv:
@@ -809,7 +813,110 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
         e39 = v if e39 is None else _MCC_ALPHA_39 * v + (1 - _MCC_ALPHA_39) * e39
     lv["mcc_ema19"], lv["mcc_ema39"] = e19, e39
 
+    # (owner 2026-12-09) custom columns: more lookbacks, days up / down in a row, days since the 52-week closing high,
+    # the 50-day average volume — the same arithmetic as their history (breadth_custom_levels)
+    from api.services import breadth_custom_levels as bcl
+    lv.update(bcl.live_state(closes, volumes))
+
     return lv
+
+
+#: the code's own build, kept by reference: the schema is what THIS code builds, even where a caller swaps it
+_REAL_BUILD_LEVELS = build_levels
+
+
+def _levels_shape(lv: dict) -> set:
+    """The fields a levels dict carries: top-level keys, and each nested dict's own keys (the SMA windows, the
+    back-bars)."""
+    out = set()
+    for k, v in lv.items():
+        out.add(k)
+        if isinstance(v, dict):
+            out |= {(k, kk) for kk in v}
+    return out
+
+
+_LEVELS_SCHEMA: dict = {}
+
+
+def levels_schema() -> set:
+    """Every field `build_levels` produces today, read off a one-stock build (its fields do not depend on history
+    length). Memoized per process."""
+    if "s" not in _LEVELS_SCHEMA:
+        c = np.linspace(10.0, 20.0, 30)[None, :]
+        _LEVELS_SCHEMA["s"] = _levels_shape(_REAL_BUILD_LEVELS(["A"], c, np.full_like(c, 1e5), 0))
+    return _LEVELS_SCHEMA["s"]
+
+
+def levels_current(lv: Optional[dict]) -> bool:
+    """(owner 2026-12-07) A cached levels dict built by older code lacks the fields added since. The RSI state
+    (2026-12-06) was missing from Monday's levels because Friday's snapshot predated it: every stock's RSI read
+    unknown and the RSI<30 column said 0. The same failure class as the 2026-10-11 SMA-20 incident, which only
+    the SMA window set guarded. A cache missing any field a build makes now is a different schema: rebuild."""
+    if not lv:
+        return False
+    missing = levels_schema() - _levels_shape(lv)
+    if missing:
+        print(f"[breadth-live] cached levels lack {sorted(map(str, missing))[:6]}; rebuilding")
+    return not missing
+
+
+RSI_N = 14
+
+
+def wilder_state(closes: np.ndarray, n: int = RSI_N) -> tuple:
+    """(average gain, average loss) after the last column, Wilder-smoothed, per row. A row starts at its first close:
+    the seed is the mean of its first `n` changes, then avg = (avg·(n−1) + x) / n. A gap (no close) skips that day.
+    NaN for a row with fewer than `n` changes."""
+    rows = closes.shape[0]
+    ag = np.full(rows, np.nan)
+    al = np.full(rows, np.nan)
+    seen = np.zeros(rows, dtype=np.int32)
+    sum_g = np.zeros(rows)
+    sum_l = np.zeros(rows)
+    last = np.full(rows, np.nan)
+    with np.errstate(invalid="ignore"):
+        for j in range(closes.shape[1]):
+            c = closes[:, j]
+            ok = ~np.isnan(c) & ~np.isnan(last)
+            d = np.where(ok, c - last, 0.0)
+            g, l_ = np.maximum(d, 0.0), np.maximum(-d, 0.0)
+            seeding = ok & (seen < n)
+            sum_g[seeding] += g[seeding]
+            sum_l[seeding] += l_[seeding]
+            seen[ok] += 1
+            just = seeding & (seen == n)
+            ag[just], al[just] = sum_g[just] / n, sum_l[just] / n
+            run = ok & ~seeding
+            ag[run] = (ag[run] * (n - 1) + g[run]) / n
+            al[run] = (al[run] * (n - 1) + l_[run]) / n
+            last = np.where(np.isnan(c), last, c)
+    return ag, al
+
+
+def range_state(highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, n: int = 14, adr_n: int = 20) -> tuple:
+    """(ATR(n) Wilder, average daily range % over `adr_n`) as of the last column, per row. True range =
+    max(high, prev close) − min(low, prev close). NaN where there is too little data."""
+    prev = np.concatenate([np.full((closes.shape[0], 1), np.nan), closes[:, :-1]], axis=1)
+    with np.errstate(invalid="ignore"):
+        tr = np.fmax(highs, prev) - np.fmin(lows, prev)
+        atr = np.full(closes.shape[0], np.nan)
+        seen = np.zeros(closes.shape[0], dtype=np.int32)
+        acc = np.zeros(closes.shape[0])
+        for j in range(tr.shape[1]):
+            x = tr[:, j]
+            ok = ~np.isnan(x)
+            seeding = ok & (seen < n)
+            acc[seeding] += x[seeding]
+            seen[ok] += 1
+            just = seeding & (seen == n)
+            atr[just] = acc[just] / n
+            run = ok & ~seeding
+            atr[run] = (atr[run] * (n - 1) + x[run]) / n
+        rng = (highs[:, -adr_n:] / lows[:, -adr_n:] - 1.0) * 100.0
+        cnt = np.count_nonzero(~np.isnan(rng), axis=1)
+        adr = np.where(cnt >= adr_n // 2, np.nansum(rng, axis=1) / np.maximum(cnt, 1), np.nan)
+    return atr, adr
 
 
 def build_index_levels(series: dict[str, list[float]]) -> dict:
@@ -1405,6 +1512,8 @@ def _load_persisted_levels(as_of_ts: int) -> Optional[dict]:
                   f"({blob.get('sma_windows')!r} vs {list(_SMA_WINDOWS)!r}); rebuilding")
             return None
         lv = blob.get("levels")
+        if lv is not None and not levels_current(lv):
+            return None
         if lv is not None and not _adopt_basis(lv.get("dividend_basis")):
             return None
         return lv
@@ -1772,6 +1881,106 @@ _LIVE_TTL_CLOSED_SECONDS = 600
 _live_flight = threading.Lock()
 
 
+# ── the live read off web's leader (the jobs move-out, api/services/jobs_split.py, 2026-12-08) ────────────────────
+#: ⭐ WHY. Measured on production 2026-12-08: the 2-second tip was busy 56% of the leader's time (1.66 s a run, 227
+#: runs skipped) and the minute sample ~27 s a run, beside every member request. Under this name the jobs process
+#: runs BOTH (`breadth_tip.start_in_jobs`: the sampler reads the tip's read in its own process) and writes each read
+#: it computes to the volume (`_share`). A process that does not produce it (the leader) takes the newest copy from
+#: there on a change of the file (`adopt_shared`) and never builds the whole-market read itself while the producer is
+#: on time: only once the copy is PRODUCER_GRACE_S past the read's own TTL (the jobs process gone, or the hours it
+#: does not run) does it compute here, exactly as before. Unmoved, nothing here runs: byte-identical.
+JOB_NAME = "breadth_live_tip"
+#: Beyond the TTL a non-producer still serves the producer's copy. Over the longest gap a producer on time leaves:
+#: the minute sampler's own compute before the open (a pull of its own, seconds) after a 55 s TTL.
+PRODUCER_GRACE_S = 60.0
+#: What a drill / the universes' snapshot read beside the payload (the frame half of the file).
+_FRAME_KEYS = ("members", "prices", "vols", "highs", "lows", "levels", "data_at")
+#: The drill reads only these of the day's levels (`drill_items`).
+_DRILL_LEVEL_KEYS = ("tickers", "prev_close", "vol_avg20")
+_adopted: dict = {"key": None, "frame": False}
+
+
+def share_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "breadth_live_share.pkl")
+
+
+def _produces_here() -> bool:
+    from api.services import jobs_split
+    return jobs_split.produces_here(JOB_NAME)
+
+
+def _share(cache: dict) -> None:
+    """The jobs process only: this read, atomically, as two pickles in one file (the payload, then the frame), so the
+    payload's readers never unpickle the frame. Best-effort: a failed write leaves the last one."""
+    from api.services import jobs_split
+    if not (jobs_split.in_jobs_process and jobs_split.jobs_runs(JOB_NAME)):
+        return
+    p = share_path()
+    tmp = f"{p}.tmp-{os.getpid()}"
+    try:
+        lv = cache.get("levels") or {}
+        from api.services import breadth_intraday
+        head = {"payload": cache["payload"], "at": cache["at"], "pre_open": cache.get("pre_open"),
+                "intraday_health": breadth_intraday.health()}
+        body = {k: cache.get(k) for k in _FRAME_KEYS if k != "levels"}
+        body["levels"] = {k: lv.get(k) for k in _DRILL_LEVEL_KEYS}
+        with open(tmp, "wb") as fh:
+            pickle.dump(head, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump(body, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, p)
+    except Exception as e:  # noqa: BLE001 - the read is the product; the copy is how others see it
+        print(f"[breadth_live] share write failed: {type(e).__name__}: {e}")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def intraday_health() -> dict:
+    """`breadth_intraday.health()` of the process that WRITES the session path (the `/live` payload's `store`): this
+    one, or the producer's as of its newest read."""
+    from api.services import breadth_intraday
+    if not _produces_here():
+        with _live_lock:
+            h = _live_cache.get("intraday_health")
+        if h:
+            return dict(h)
+    return breadth_intraday.health()
+
+
+def adopt_shared(frame: bool = False) -> None:
+    """Where the live read is produced elsewhere: the producer's newest read from the volume into `_live_cache`, read
+    only when the file changed; its frame half (members, prices, ...) only for a reader that needs it. A copy older
+    than what this process already holds (its own stale-fallback compute) is not taken. No-op where it is produced."""
+    if _produces_here():
+        return
+    p = share_path()
+    try:
+        st = os.stat(p)
+    except OSError:
+        return
+    key = (st.st_mtime_ns, st.st_size)
+    if _adopted["key"] == key and (_adopted["frame"] or not frame):
+        return
+    try:
+        with open(p, "rb") as fh:
+            head = pickle.load(fh)
+            body = pickle.load(fh) if frame else None
+    except Exception:  # noqa: BLE001 - a torn or vanished file keeps what is held
+        return
+    with _live_lock:
+        if head["at"] >= _live_cache.get("at", 0):
+            _live_cache.update(payload=head["payload"], at=head["at"], pre_open=head["pre_open"],
+                               intraday_health=head.get("intraday_health"))
+            for k in _FRAME_KEYS:            # never another read's frame beside this payload
+                _live_cache.pop(k, None)
+            if body is not None:
+                _live_cache.update(body)
+        else:
+            frame = True                     # older than this process's own read: nothing to take from this file
+        _adopted.update(key=key, frame=bool(frame))
+
+
 def _live_ttl(now_et: Optional[datetime] = None) -> int:
     """55 s from 9:00 to 16:30 ET on weekdays (the sampler's window, plus the closing prints
     settling); _LIVE_TTL_CLOSED_SECONDS outside it, when the snapshot's day fields cannot move."""
@@ -1897,6 +2106,9 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
     if not enabled():
         return {"ok": False, "reason": "breadth live disabled (BREADTH_LIVE_ENABLED=0)"}
     import time as _time
+    elsewhere = not _produces_here()
+    if elsewhere:
+        adopt_shared()
     now = _time.time()
     ttl = _live_ttl()
     with _live_lock:
@@ -1906,6 +2118,10 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
         # 9:29:55 pre-open read and the day's first point waited for 9:31.
         crossed_open = bool(hit) and _live_cache.get("pre_open") and _session_started()
         if hit and not force and age < ttl and not crossed_open:
+            return hit
+        # The producer is elsewhere and on time: its read, never a whole-market build here (`force` and the open's
+        # crossing included: the producer's next read replaces this one within a tick).
+        if elsewhere and hit and age < ttl + PRODUCER_GRACE_S:
             return hit
         # ⭐ (2026-10-08) A cache-only reader takes a payload up to CACHED_ONLY_GRACE old. The
         # per-minute sampler refreshes a 55 s TTL, so a strict TTL left a few seconds every minute
@@ -1948,6 +2164,33 @@ def refresh_from_shared_snapshot(now: Optional[float] = None) -> dict:
         return _compute_fresh(now if now is not None else _time.time(), snap=snap, data_at=fetched)
 
 
+#: (owner 2026-12-05) THE PRINT FILTER. Off with BREADTH_PRINT_FILTER_ENABLED=0.
+PRINT_FILTER_ENV = "BREADTH_PRINT_FILTER_ENABLED"
+
+
+def print_filter_enabled() -> bool:
+    return (os.environ.get(PRINT_FILTER_ENV) or "").strip().lower() not in ("0", "off", "false", "no")
+
+
+def engine_price(d: dict) -> Optional[float]:
+    """The price breadth counts a stock at, from one snapshot row.
+
+    ⛔ `last_price` is the vendor's raw `lastTrade.p`: ANY print, an odd lot or a stray off-exchange trade included
+    (on 2026-12-04 one such print counted a stock "at its low" while its 1-minute bars sat 0.6-2% above it). The
+    vendor's `day.c` is the session bar's close, built only from trades eligible to set the last price, the same
+    filter the chart bars use. So: the session bar's close when there is one (a regular-session print exists), else
+    the raw last; then never outside the day's own high/low (a price the filtered bar never traded is a ghost).
+    Before the open `day.c` is 0 -> the raw last, exactly as before."""
+    last = d.get("last_price") or None
+    if not print_filter_enabled():
+        return last
+    p = d.get("day_c") or d.get("day_close") or last
+    hi, lo = d.get("day_high") or None, d.get("day_low") or None
+    if p and hi and lo and hi >= lo:
+        p = min(max(p, lo), hi)
+    return p or None
+
+
 #: the latest fresh snapshot's per-stock dicts + its levels (custom breadth metrics read it)
 LAST_FRAME: Optional[dict] = None
 
@@ -1971,15 +2214,20 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
     if not snap:
         return {"ok": False, "reason": "empty market snapshot"}
 
-    prices = {t: d["last_price"] for t, d in snap.items() if d.get("last_price")}
+    prices = {t: px for t, d in snap.items() if (px := engine_price(d))}
     vols = {t: d["today_vol"] for t, d in snap.items() if d.get("today_vol")}
     opens = {t: d["day_open"] for t, d in snap.items() if d.get("day_open")}
     highs = {t: d["day_high"] for t, d in snap.items() if d.get("day_high")}
     lows = {t: d["day_low"] for t, d in snap.items() if d.get("day_low")}
     # (2026-12-04) custom breadth metrics: the sampler keeps this snapshot's per-stock arrays (breadth_custom)
+    # (owner 2026-12-06) + each stock's VWAP for the Breadth Lab (the vendor's day.vw; absent on an older row)
     global LAST_FRAME
     LAST_FRAME = {"at": now, "levels": levels, "prices": prices, "opens": opens, "highs": highs, "lows": lows,
-                  "vols": vols}
+                  "vols": vols, "vwaps": {t: d["day_vw"] for t, d in snap.items() if d.get("day_vw")},
+                  # (owner 2026-12-06) yesterday's high / low / close per stock, from the vendor's prevDay
+                  "prev_highs": {t: d["prev_high"] for t, d in snap.items() if d.get("prev_high")},
+                  "prev_lows": {t: d["prev_low"] for t, d in snap.items() if d.get("prev_low")},
+                  "prev_closes": {t: d["prev_close"] for t, d in snap.items() if d.get("prev_close")}}
 
     # Share of the BREADTH universe that has actually traded today — the
     # holiday tell, and a cheap read on how far into the session we are.
@@ -2051,6 +2299,8 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
         _live_cache["lows"] = lows
         _live_cache["levels"] = levels
         _live_cache["data_at"] = data_at
+        shared = dict(_live_cache)
+    _share(shared)
     return payload
 
 
@@ -2105,6 +2355,7 @@ def live_drill(metric_key: str) -> dict:
     market snapshot does not carry, which is why `atr_ext_7` is in NOT_LIVE.
     The modal already renders a missing one as an em dash.
     """
+    adopt_shared(frame=True)
     with _live_lock:
         cached = dict(_live_cache)
     payload = cached.get("payload")

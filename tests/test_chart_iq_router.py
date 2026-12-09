@@ -1,7 +1,9 @@
 """Chart IQ route gates and the engine's end-to-end run (api/routers/chart_iq.py, api/services/chart_iq).
 
 Gates (read per call): CHART_IQ_ENABLED off -> 404 for everyone; on -> admins only; CHART_IQ_MEMBERS_ENABLED also on -> paid
-members; a free account -> 402 with Chart IQ's own sentence. Members never receive the admin-only ``raw`` layer. The engine test
+members; a free account -> 402 with Chart IQ's own sentence. Members never receive the admin-only ``raw`` layer.
+Engines: v6 is the default for everyone; ?engine=v5 and ?engine=v4 (the old default + its nightly pack) are explicit
+overrides for comparison, each cached under its own keys. The engine test
 runs the REAL pipeline on a synthetic bars.db (no C:/data, no network), so the vendored package is proven importable and runnable
 on the site's own data path.
 """
@@ -23,6 +25,13 @@ MEMBER = {"id": "m1", "role": "member", "plan": "pro"}
 FREE = {"id": "f1", "role": "member", "plan": "free"}
 FAKE = {"ticker": "ABC", "asof": "2026-10-30", "clean": [{"kind": "candle", "ptype": "UnR"}], "card": [["Trend", "Uptrend"]], "thesis": "t",
         "context": "", "rs": [], "candles": [], "cycle": [], "buydays": [], "gaps": [], "watches": [], "market": "", "raw": [{"kind": "hline"}]}
+# a v6 payload as pipeline.analyze_v6 answers it (the composer's shape; `debug` must never reach anyone)
+FAKE6 = {"engine": "v6", "version": "v6.0", "ui_version": "ciq-ui-1", "ticker": "ABC", "asof": "2026-10-30",
+         "window": ["2026-02-10", "2026-10-30"], "bars": [{"t": "2026-10-30", "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 9}],
+         "read_line": "Uptrend · flat base forming, pivot 1.80 · support 1.20", "trend_state": {"label": "Uptrend", "tone": "up"},
+         "cycle_now": None, "candle_now": None, "notes": [], "card": {}, "budget": {}, "series": {"ema10": [], "ema20": []},
+         "areas": {"sr": [], "trend": [], "pattern": [], "candle": [], "cycle": [], "gap": []}, "validated": True,
+         "built_s": 0.1, "debug": {"errors": ["x"]}}
 
 
 def client(user, monkeypatch, paid=True):
@@ -41,6 +50,7 @@ def clean(monkeypatch):
     monkeypatch.setattr(R, "_CACHE", TTLCache(max_size=50))
     from api.services.chart_iq import pipeline
     monkeypatch.setattr(pipeline, "analyze", lambda sym, date=None: dict(FAKE, ticker=sym))
+    monkeypatch.setattr(pipeline, "analyze_v6", lambda sym, date=None, opts=None: dict(FAKE6, ticker=sym))
 
 
 def test_off_is_404_for_everyone(monkeypatch):
@@ -50,8 +60,9 @@ def test_off_is_404_for_everyone(monkeypatch):
 
 def test_on_admin_only(monkeypatch):
     monkeypatch.setenv("CHART_IQ_ENABLED", "1")
-    r = client(ADMIN, monkeypatch).get("/api/chart-iq/ABC")
+    r = client(ADMIN, monkeypatch).get("/api/chart-iq/ABC?engine=v4")
     assert r.status_code == 200 and r.json()["raw"] == FAKE["raw"]
+    assert client(ADMIN, monkeypatch).get("/api/chart-iq/ABC").json()["engine"] == "v6"
     assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABD").status_code == 404
 
 
@@ -63,7 +74,7 @@ def test_members_flag_needs_the_master_flag(monkeypatch):
 def test_members_on_and_raw_withheld(monkeypatch):
     monkeypatch.setenv("CHART_IQ_ENABLED", "1")
     monkeypatch.setenv("CHART_IQ_MEMBERS_ENABLED", "1")
-    j = client(MEMBER, monkeypatch).get("/api/chart-iq/ABE").json()
+    j = client(MEMBER, monkeypatch).get("/api/chart-iq/ABE?engine=v4").json()
     assert j["thesis"] == "t" and j["clean"] and "raw" not in j
 
 
@@ -193,10 +204,10 @@ def test_members_get_no_performance_numbers(monkeypatch, fbdb):
     monkeypatch.setattr(pipeline, "analyze", lambda sym, date=None: dict(FAKE, ticker=sym, buydays=bd, timing={"db_s": 1.0}))
     monkeypatch.setenv("CHART_IQ_ENABLED", "1")
     monkeypatch.setenv("CHART_IQ_MEMBERS_ENABLED", "1")
-    m = client(MEMBER, monkeypatch).get("/api/chart-iq/ABC").json()
+    m = client(MEMBER, monkeypatch).get("/api/chart-iq/ABC?engine=v4").json()
     assert m["buydays"] and "run" not in m["buydays"][0]
     assert "timing" not in m and "raw" not in m                                     # admin diagnostics never reach a member
-    assert client(ADMIN, monkeypatch).get("/api/chart-iq/ABC").json()["buydays"][0]["run"] == 12.5   # cache not mutated by the strip
+    assert client(ADMIN, monkeypatch).get("/api/chart-iq/ABC?engine=v4").json()["buydays"][0]["run"] == 12.5   # cache not mutated
 
 
 def test_engine_follows_a_bars_db_swap(tmp_path, monkeypatch):
@@ -416,11 +427,12 @@ def test_route_answers_a_latest_read_from_the_pack_without_computing(packdb, mon
     def boom(*a, **k):
         raise AssertionError("the live pipeline ran for a packed ticker")
     monkeypatch.setattr(pipeline, "analyze", boom)
-    r = client(MEMBER, monkeypatch).get("/api/chart-iq/ABC")
+    r = client(MEMBER, monkeypatch).get("/api/chart-iq/ABC?engine=v4")
     assert r.status_code == 200 and r.json()["thesis"] == "packed" and "raw" not in r.json()
     monkeypatch.setattr(pipeline, "analyze", lambda t, d=None: dict(FAKE, ticker=t, thesis="live"))
-    assert client(MEMBER, monkeypatch).get("/api/chart-iq/XYZ").json()["thesis"] == "live"           # not in the pack: live path
-    assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABC?date=2025-01-02").json()["thesis"] == "live"   # a past date: live
+    assert client(MEMBER, monkeypatch).get("/api/chart-iq/XYZ?engine=v4").json()["thesis"] == "live"   # not in the pack: live
+    assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABC?engine=v4&date=2025-01-02").json()["thesis"] == "live"   # past date
+    assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABC").json()["engine"] == "v6"              # the default never reads the pack
 
 
 def test_pack_admin_endpoints_and_jobs(packdb, monkeypatch):
@@ -564,21 +576,42 @@ def test_reads_are_counted_by_how_they_were_served_for_the_past_date_decision(tm
     assert prewarm.ask_summary()["2026-11-03"]["pack"]["n"] == 3
 
 
-# ── v5 (the rebuilt engine): ?engine=v5 is admin-only; a member asking for it gets v4 ──
-def test_engine_v5_is_admin_only_and_cached_apart(monkeypatch, fbdb):
+# ── v5 (the rebuilt engine): ?engine=v5 for everyone the route admits (owner 2026-12-05: nothing is admin-only) ──
+def test_engine_v5_serves_everyone_and_caches_apart(monkeypatch, fbdb):
     from api.services.chart_iq import pack, pipeline
     calls = []
-    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None: calls.append(sym) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None, opts=None: calls.append(sym) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
     monkeypatch.setattr(pack, "get", lambda sym: dict(FAKE, ticker=sym, thesis="pack"))     # v5 must never be answered from v4's pack
     monkeypatch.setenv("CHART_IQ_ENABLED", "1")
     monkeypatch.setenv("CHART_IQ_MEMBERS_ENABLED", "1")
     a = client(ADMIN, monkeypatch)
     j = a.get("/api/chart-iq/ABC?engine=v5").json()
     assert j["thesis"] == "v5" and j["engine"] == "v5" and calls == ["ABC"]
-    assert a.get("/api/chart-iq/ABC").json()["thesis"] == "pack"                   # the v4 read is untouched
+    assert a.get("/api/chart-iq/ABC?engine=v4").json()["thesis"] == "pack"         # the v4 read is untouched
     assert a.get("/api/chart-iq/ABC?engine=v5").json()["thesis"] == "v5" and calls == ["ABC"]   # cached, under its own key
     m = client(MEMBER, monkeypatch).get("/api/chart-iq/ABD?engine=v5").json()
-    assert m["thesis"] == "pack" and calls == ["ABC"]                              # a member asking for v5 gets v4
+    assert m["thesis"] == "v5" and calls == ["ABC", "ABD"]                         # a member asking for v5 gets v5
+    assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABD").json()["engine"] == "v6"   # no parameter: v6
+
+
+def test_engine_v5_style_reaches_the_engine_and_caches_apart(monkeypatch, fbdb):
+    """?style= (chart like XYZ trader) reaches analyze_v5 as opts, keyed apart per style; an unknown name or "all" is every
+    style; v4 ignores it."""
+    from api.services.chart_iq import pack, pipeline
+    seen = []
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None, opts=None: seen.append(opts) or dict(FAKE, ticker=sym, thesis="v5 %s" % (opts or {}).get("style"), engine="v5"))
+    monkeypatch.setattr(pack, "get", lambda sym: dict(FAKE, ticker=sym, thesis="pack"))
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    a = client(ADMIN, monkeypatch)
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=kell").json()["thesis"] == "v5 kell"
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=minervini").json()["thesis"] == "v5 minervini"
+    assert a.get("/api/chart-iq/SDA?engine=v5").json()["thesis"] == "v5 None"
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=all").json()["thesis"] == "v5 None"        # cached with the plain v5 read
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=bogus").json()["thesis"] == "v5 None"
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=kell").json()["thesis"] == "v5 kell"       # cached under its own key
+    assert seen == [{"style": "kell"}, {"style": "minervini"}, None]
+    assert a.get("/api/chart-iq/SDA?engine=v4&style=kell").json()["thesis"] == "pack"          # v4 ignores a style
+    assert a.get("/api/chart-iq/SDA?style=kell").json()["engine"] == "v6"                      # and so does v6
 
 
 def test_real_v5_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):
@@ -593,3 +626,81 @@ def test_real_v5_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):
     assert r["engine"] == "v5" and r["asof"] == "%s-%s-%s" % (str(last)[:4], str(last)[4:6], str(last)[6:])
     assert r["thesis"].startswith("TST") and isinstance(r["clean"], list) and isinstance(r["read"], dict) and r["card"]
     assert pipeline.analyze_v5("NOPE").get("error")
+
+
+# ── v6 (the rebuild): the default engine for everyone; v5 and v4 only as explicit overrides ──
+def test_v6_is_the_default_for_admins_and_members_and_carries_the_contract(monkeypatch, fbdb):
+    from api.services.chart_iq import pack, pipeline
+    calls = []
+    monkeypatch.setattr(pipeline, "analyze_v6", lambda sym, date=None, opts=None: calls.append((sym, date)) or dict(FAKE6, ticker=sym))
+    monkeypatch.setattr(pipeline, "analyze", lambda *a, **k: (_ for _ in ()).throw(AssertionError("v4 ran on the default path")))
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda *a, **k: (_ for _ in ()).throw(AssertionError("v5 ran on the default path")))
+    monkeypatch.setattr(pack, "get", lambda sym: (_ for _ in ()).throw(AssertionError("v6 read the v4 pack")))
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    monkeypatch.setenv("CHART_IQ_MEMBERS_ENABLED", "1")
+    for user, sym in ((ADMIN, "AAA"), (MEMBER, "BBB")):
+        for q in ("", "?engine=v6", "?engine=V6", "?engine=bogus"):
+            j = client(user, monkeypatch).get("/api/chart-iq/%s%s" % (sym, q)).json()
+            assert j["engine"] == "v6" and j["ticker"] == sym, (user, q)
+            assert "debug" not in j and "raw" not in j and "clean" not in j        # debug never ships; the v4 keys are gone
+            want = set(FAKE6) - {"debug"}
+            assert want <= set(j), want - set(j)                                    # every contract key reaches the app
+            assert j["my_feedback"] is None
+    assert calls == [("AAA", None), ("BBB", None)]                                  # one compute each: the rest were cache hits
+    assert "timing" in client(ADMIN, monkeypatch).get("/api/chart-iq/AAA").json()
+    assert "timing" not in client(MEMBER, monkeypatch).get("/api/chart-iq/AAA").json()
+
+
+def test_v6_v5_v4_cache_apart_and_a_past_date_is_its_own_key(monkeypatch, fbdb):
+    from api.services.chart_iq import pack, pipeline
+    seen = []
+    monkeypatch.setattr(pipeline, "analyze_v6", lambda sym, date=None, opts=None: seen.append(("v6", date)) or dict(FAKE6, ticker=sym))
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None, opts=None: seen.append(("v5", date)) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
+    monkeypatch.setattr(pipeline, "analyze", lambda sym, date=None: seen.append(("v4", date)) or dict(FAKE, ticker=sym, thesis="v4"))
+    monkeypatch.setattr(pack, "get", lambda sym: None)
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    a = client(ADMIN, monkeypatch)
+    for _ in range(2):
+        assert a.get("/api/chart-iq/CCC").json()["engine"] == "v6"
+        assert a.get("/api/chart-iq/CCC?engine=v5").json()["thesis"] == "v5"
+        j = a.get("/api/chart-iq/CCC?engine=v4").json()
+        assert j["thesis"] == "v4" and j["engine"] == "v4"                           # the panel labels the old-engine compare
+        assert a.get("/api/chart-iq/CCC?date=2026-09-15").json()["engine"] == "v6"
+    assert seen == [("v6", None), ("v5", None), ("v4", None), ("v6", "2026-09-15")]   # second round: all cache hits
+    assert R.cache_key("v6", "CCC", None) != R.cache_key("v5", "CCC", None) != R.cache_key("v4", "CCC", None)
+
+
+def test_v6_error_is_a_404_with_the_reason(monkeypatch, fbdb):
+    from api.services.chart_iq import pipeline
+    monkeypatch.setattr(pipeline, "analyze_v6", lambda sym, date=None, opts=None: {"error": "%s: no daily bars as of 2026-10-30" % sym})
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    r = client(ADMIN, monkeypatch).get("/api/chart-iq/NOPE")
+    assert r.status_code == 404 and "no daily bars" in r.json()["detail"]
+
+
+def test_v6_fields_are_the_contract():
+    """The route passes the v6 payload through by the contract's own key list: a key the composer adds and the route
+    drops would vanish between the engine and the app without any test noticing."""
+    from api.services.chart_iq.v6 import contract as K
+    assert set(R._V6_FIELDS) == (set(K.PAYLOAD_KEYS) | set(K.OPTIONAL_PAYLOAD_KEYS)) - {"debug"}
+
+
+def test_real_v6_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):
+    last = _bars_db(str(tmp_path / "bars.db"))
+    monkeypatch.undo()
+    monkeypatch.setenv("CHART_IQ_BARS_DB", str(tmp_path / "bars.db"))
+    from api.services.chart_iq import pipeline
+    from api.services.chart_iq.engine import _db
+    from api.services.chart_iq.v6 import contract as K
+    monkeypatch.setattr(_db, "_TL", type(_db._TL)())
+    r = pipeline.analyze_v6("TST")
+    assert "error" not in r, r
+    assert r["engine"] == "v6" and r["asof"] == "%s-%s-%s" % (str(last)[:4], str(last)[4:6], str(last)[6:])
+    assert K.validate(r) == [] and r["validated"] is True
+    assert len(r["read_line"]) <= K.READ_LINE_MAX and r["read_line"].startswith(r["trend_state"]["label"])
+    assert pipeline.analyze_v6("NOPE").get("error")
+    past = r["bars"][-30]["t"]
+    p = pipeline.analyze_v6("TST", past)
+    assert p["asof"] == past and K.validate(p) == []                            # point in time
+    short = pipeline.analyze_v6("TST", r["bars"][10]["t"])                     # 11 bars: valid, empty, with the notice
+    assert "error" not in short and K.validate(short) == [] and all(v == [] for v in short["areas"].values())

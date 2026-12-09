@@ -157,6 +157,20 @@ export function validateDeclaration(d) {
 const decl = (d) => Object.freeze({ type: 'keydown', ...d, chord: Object.freeze({ ...d.chord }) })
 
 /**
+ * The keys a member may give a chart command in Settings > Charts: Alt + one of `alt`, or Alt+Shift + one of
+ * `altShift` (letters and digits, by physical key). Everything else Alt is taken: the chart's own Alt chords
+ * (StockChart + keyboardShortcuts SHORTCUTS, incl. Alt+U VWAP), the UCT Terminal's (1-4, M X Z C L O R), and
+ * Chrome's Alt+D. So a custom key can never answer what another binding answers; the live-set conflict rail in
+ * shortcutRegistry.test.js proves it. Read by `lib/shortcutOverrides.js` to refuse anything else.
+ */
+export const CUSTOM_CHART_KEYS = Object.freeze({
+  alt: Object.freeze(['b', 'k', '5', '6', '7', '8', '9', '0']),
+  altShift: Object.freeze([...'bcfghjklmnoqrstvxyz'.split(''), '5', '6', '7', '8', '9', '0']),
+})
+const SHIFTED_DIGIT = { 5: '%', 6: '^', 7: '&', 8: '*', 9: '(', 0: ')' }
+const asKeys = (list) => list.map((k) => SHIFTED_DIGIT[k] || k)
+
+/**
  * ⭐ THE DECLARED BINDINGS. The id is what a surface names; everything else is
  * the behaviour contract it inherits. `why` records where the rule came from.
  */
@@ -194,6 +208,36 @@ export const SHORTCUTS = Object.freeze([
     why: 'Ctrl/Cmd+K opens or closes the palette from anywhere, including inside a text field '
       + '(it always has). Capture phase + stopPropagation so no page handler sees it first; '
       + 'held keys do not toggle ~30x/sec.',
+  }),
+  decl({
+    // Chart IQ (#4239) added this raw on window; migrated as a surface Escape (SURFACE_ESCAPES)
+    id: 'chartIq.panelEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the open Chart IQ panel. Bound only while it is open. Window capture; it acts only with no '
+      + 'modal layer above the chart, and stops propagation when it acts.',
+  }),
+  decl({
+    // Chart IQ roadmap items 8/9 (2026-12-08): the click-to-pin mark card's Escape, a surface Escape (SURFACE_ESCAPES)
+    id: 'chartIq.markCardEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the pinned Chart IQ mark card. Bound only while a card is pinned. Window capture; it acts only '
+      + 'with no modal layer above the chart, and stops propagation when it acts.',
+  }),
+  decl({
+    id: 'widgetSettings.windowEscape',
+    chord: { keys: ['Escape'] },
+    target: 'document', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the Charts Widget settings window. Bound only while it is open. A colour picker, choice list '
+      + 'or theme gallery inside it closes first (it acts only when none is open); in a text field it only blurs.',
+  }),
+  decl({
+    // c705ca4fe3 (breadth line style editor) added this raw on document; migrated here (master-red5 follow-up)
+    id: 'breadth.lineStyleEscape',
+    chord: { keys: ['Escape'] },
+    target: 'document', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the breadth chart line style editor. Bound only while it is open.',
   }),
   decl({
     id: 'palette.close',
@@ -276,6 +320,20 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: false, inEditable: true, repeat: false,
     why: `Alt+${ch} ${does}. ${more} Physical key, and it fires from the command line.`,
   })),
+
+  // ── custom chart keys (components/ShortcutRemapper.jsx, lazy, only for a member who saved one) ──
+  decl({
+    id: 'charts.customKeys',
+    chord: { keys: [...CUSTOM_CHART_KEYS.alt], fold: true, alt: true, shift: false, ctrl: false, meta: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'A member\'s own Alt key replays a chart command\'s default key.',
+  }),
+  decl({
+    id: 'charts.customKeysShift',
+    chord: { keys: asKeys([...CUSTOM_CHART_KEYS.altShift]), fold: true, alt: true, shift: true, ctrl: false, meta: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'The same, for a member\'s own Alt+Shift key.',
+  }),
 
   // ── push-to-talk (hooks/usePushToTalkHotkey.js, mounted by GlobalVoiceLayer) ──
   decl({
@@ -597,7 +655,8 @@ export const shortcutById = (id) => BY_ID.get(id) || null
 const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
-const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys']
+const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
+  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -611,6 +670,9 @@ const SURFACE_WHAT = {
   'studyReview.card': 'The study review card leaves its fix or reject mode on it.',
   'breadth.popoverEscape': 'The open Breadth popover or menu closes on it.',
   'breadth.chartsMeasureKeys': 'The Breadth Charts measure selection clears on it.',
+  'chartIq.panelEscape': 'The open Chart IQ panel closes on it.',
+  'chartIq.markCardEscape': 'The pinned Chart IQ mark card closes on it.',
+  'widgetSettings.windowEscape': 'The Charts Widget settings window closes on it (or a text field in it blurs).',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
@@ -710,6 +772,24 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     ack(['breadth.chartsMeasureKeys', other], 'surface', 'Escape matches both. The Breadth Charts tab mounts none of the '
       + 'archive lightbox, the screener layout menu or the study review card, so the two are never live together.'),
   ]),
+  // Chart IQ sits on a chart, and a chart can be on the same page as any other surface Escape (a Breadth drill window,
+  // the screener's Charts view): both are surface Escapes in window capture, so the one bound first answers and stops
+  // propagation, and one press closes one thing; the next press closes the other.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
+    'breadth.chartsMeasureKeys'].flatMap((other) => ['chartIq.panelEscape', 'chartIq.markCardEscape'].map((ciq) => ack([other, ciq], 'layer',
+    'Escape matches both. Each is a surface Escape in the window capture phase that acts only with no modal layer above '
+      + 'it and stops propagation when it acts, so one press is answered by one of them; the next press by the other.'))),
+  ack(['chartIq.markCardEscape', 'chartIq.panelEscape'], 'layer',
+    'Escape matches both on one chart: the panel open and a mark card pinned. Each is a surface Escape in the window '
+      + 'capture phase that stops propagation when it acts, so one press closes one of them (the one bound first); the '
+      + 'next press closes the other.'),
+  // The Charts Widget settings window binds Escape on document in the BUBBLE phase; every surface Escape above is in the
+  // window CAPTURE phase and stops propagation when it acts, so it answers first and the window never sees that press.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
+    'breadth.chartsMeasureKeys', 'chartIq.panelEscape', 'chartIq.markCardEscape'].map((other) => ack([other, 'widgetSettings.windowEscape'], 'propagation',
+    'Escape matches both. The other is a surface Escape in the window capture phase that stops propagation when it acts; '
+      + 'the Widget settings window listens on document in the bubble phase, so one press closes one of them and the next '
+      + 'press the other.')),
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),
@@ -731,6 +811,12 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   ack(['drill.primary', 'studyReview.card'], 'surface',
     'Enter matches both. A drill opens only from the Desk (CoursesSection), the review card lives '
       + 'on the admin pattern review; they are never mounted on the same page.'),
+  // The breadth line style editor (c705ca4fe3) bound Escape raw on document in the bubble phase; migrated as is. A
+  // bubble listener on document hears a press only after every window-capture Escape that stopped it did not.
+  ...['agent.guideEscape', 'agent.guideEscapeBoard', 'archive.lightboxClose', 'breadth.chartsMeasureKeys', 'breadth.popoverEscape', 'chartIq.markCardEscape', 'chartIq.panelEscape', 'myTools.tabEscape', 'notebook.builderEscape', 'notebook.toolEditorEscape', 'notebook.tourEscape', 'palette.close', 'screener.gridMenuClose', 'studyReview.card', 'video.escape', 'widgetSettings.windowEscape'].map((other) => ack(['breadth.lineStyleEscape', other], 'layer',
+    'Escape matches both. The breadth line style editor closes on it from a document bubble listener, bound only while '
+      + 'the editor is open, exactly as its raw listener did before the migration; a capture-phase Escape that acts and '
+      + 'stops propagation answers first, and otherwise both dismiss on the same press.')),
 ])
 
 // ── conflict detection ───────────────────────────────────────────────────────

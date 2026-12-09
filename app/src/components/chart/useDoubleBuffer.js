@@ -43,7 +43,7 @@ import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, d
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
 /** The bars array a chart of the reported symbol, timeframe and session hands the library NOW, by the chart's own
@@ -265,6 +265,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const bufRef = useRef(buf)
   bufRef.current = buf
   const settingsRef = useRef(settings)
+  // the member's own session setting, as the front last reported it on a symbol that does not fix its session
+  const memberExtRef = useRef(null)
   settingsRef.current = settings
   const reportsRef = useRef(IDX.map(() => null))   // each layer's chart's last committed pass (F3)
   // ⭐ (2026-12-03, the owner's D chart on production: after ONE refused arrow every next arrow was refused 'no-front',
@@ -365,8 +367,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // `need` (doubleBuffer barsCurrentFor): the rows the view draws, for a hidden chart whose rows are the store's newest; a
     // custom timeframe (its rows a resample of another key's) asks the whole array, as before (0)
     const needOf = (t) => { try { const n = viewNeed(member, t); return baseBarsFor(String(t), n) === n ? n : 0 } catch { return 0 } }
+    // ⭐ (2026-12-06, measured: 20-24 of 100 warm presses refused 'session' on a list with a currency pair in it) THE
+    // SESSION A SYMBOL PRESS ASKS IS THE ONE THE NEXT SYMBOL'S CHART DRAWS (doubleBuffer symbolSession): a pair's chart
+    // shows every hour whatever the member's setting, so its layer and a stock's never agreed on `ext`.
+    if (fr && !fr.forced) memberExtRef.current = !!fr.ext
+    const symExt = !fr || tfPress ? null : symbolSession(fr, okSlot && holdsAt(s) ? reportsRef.current[s] : null, memberExtRef.current)
     const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(wantTf) }
-      : { sym: want_sym, tf: fr.tf, ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf) }
+      : { sym: want_sym, tf: fr.tf, ext: symExt, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf) }
     const report = okSlot && holdsAt(s) ? reportsRef.current[s] : null
     let detail = null
     const view = () => {
@@ -470,6 +477,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     setFlipProbe(member, (s) => {
       const b = bufRef.current
       if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
+      // ⭐ (2026-12-06) the hidden layer is SET to this row at the front's timeframe and has not reported: if its pass is
+      // only waiting to set its last series (StockChart finishSplit), they are set here, in the press's task, and its
+      // report is in before the decision below reads it. A layer whose pass has not started has nothing to finish.
+      const h = IDX.find((i) => i !== b.front)
+      if (h != null && b.syms[h] === s && String(b.tfs[h]) === String(b.tfs[b.front]) && !reportsRef.current[h]) {
+        try { if (panesNowRef.current?.()?.[h]?.finishSplit?.() === true) noteSplitFinished() } catch { /* a pane mid-unmount: the decision refuses as before */ }
+      }
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.flip === true } catch { return false }
     }, (s) => {
       // ⚡ (2026-12-04, flipReady.js FLIP_WAIT_MS) the handoff's other question: is the hidden layer SET to `s` at the
@@ -520,7 +534,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // one an earlier switch still drawing carried
       const was = reportsRef.current[f]
       const code = String(tf)
-      const carry = was ? { i: f, code: String(buf.tfs[f]), tf: was.tf, ext: !!was.ext } : frontWasRef.current
+      const carry = was ? { i: f, code: String(buf.tfs[f]), tf: was.tf, ext: !!was.ext, forced: !!was.forced } : frontWasRef.current
       frontWasRef.current = symPress && carry && carry.i === f && carry.code === code ? carry : null
       reportsRef.current[f] = null   // the front's next pass reports the new symbol / timeframe
       // (the hidden layer follows in the retarget the front's new timeframe schedules; its chart's report names its own
@@ -679,7 +693,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
-        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
+        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
         return
       }
       issuedRef.current[i] = null
@@ -690,7 +704,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
     // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
-    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
     if (frontWasRef.current?.i === i) frontWasRef.current = null   // (the layer's own report answers from here)
     // (lane C) its first pass of the row is drawn: later updates go back to idle time

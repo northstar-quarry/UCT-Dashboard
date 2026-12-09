@@ -137,7 +137,7 @@ describe('P1 intent — 6: the SIGNAL intent cannot lie (UI side)', () => {
   })
 
   it('6f a marker the renderer cannot draw is REFUSED, never coerced to a neighbour (REFUSAL)', () => {
-    expect(markerRequestProblem({ shape: 'cross' })).toMatch(/cannot be drawn/)
+    expect(markerRequestProblem({ shape: 'star' })).toMatch(/cannot be drawn/)   // 3c: cross draws now; Pine has no star
     expect(markerRequestProblem({ shape: 'circle', position: 'top' })).toMatch(/cannot sit/)
     expect(markerRequestProblem({ shape: 'circle', text: 'x'.repeat(25) })).toMatch(/24/)
     expect(markerRequestProblem({ shape: 'arrowUp', position: 'belowBar' })).toBeNull()

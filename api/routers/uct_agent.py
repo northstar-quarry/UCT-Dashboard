@@ -193,6 +193,10 @@ class TurnIn(BaseModel):
     # M1 PR2b: the browser's ledger mode for this turn. Honoured ONLY when the server's own ledger_mode for this user is
     # `on` too (ON-2: an ADMIN on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on) — otherwise ignored entirely.
     ledger: Optional[str] = None
+    # PLAN REPAIR a3k (12-07; blind review F1): per short ref in `context`, the offered target adapters that accept it
+    # ({ref: [kind…]}), beside the context and never shown to the model; turn.bounded_ref_targets bounds it and turn.plan_faults
+    # reads it under UCT_AGENT_PLAN_REPAIR. Absent (an older browser) or malformed: no a3k fault.
+    refTargets: Optional[dict] = None
 
 
 class RecordIn(BaseModel):
@@ -231,6 +235,17 @@ def routing_v2_enabled() -> bool:
     return str(os.environ.get(ROUTING_V2_ENV) or "").strip().lower() not in ("0", "false", "off", "no")
 
 
+#: CARRY-OVER TOOLS (2026-12-07, app/src/agent/carryover.js): OFF unless set to 1/true/on/yes. On, the browser's planner-v1
+#: request also carries the tools the member's LAST turn planned or ran. It changes the tool set of follow-ups, so it is
+#: off by default and switched on only with the owner's authorization; off, the config body is byte for byte master's
+#: (the key is absent) and so is every request.
+CARRYOVER_ENV = "UCT_AGENT_CARRYOVER"
+
+
+def carryover_enabled() -> bool:
+    return str(os.environ.get(CARRYOVER_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
 @router.get("/api/agent/config")
 def agent_config(user: dict = Depends(require_admin_dark)):
     """What the browser needs to know about this server's Agent: whether turns stream, and whether it serves
@@ -254,7 +269,20 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **_ledger_config(user),
             # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
             # ABSENT otherwise, so this body is byte for byte master's for every other caller
-            **_study_config(user)}
+            **_study_config(user),
+            # carry-over tools (UCT_AGENT_CARRYOVER, default OFF): the key is ABSENT while off, so this body is master's
+            **({"carryover": True} if carryover_enabled() else {}),
+            # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
+            # browser sends no `choose` and the manifest is master's
+            **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
+            # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
+            # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; turn.target_roles_enabled): ABSENT while off
+            **({"target_roles": True} if turn.target_roles_enabled() else {}),
+            # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
+            # while off, so the browser's v2 step path is unchanged
+            **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {})}
 
 
 def _study_config(user: dict) -> dict:
@@ -401,13 +429,16 @@ def _v2_finish(uid, cid: str, out: dict, voice: bool, background: BackgroundTask
     from api.services.uct_agent import store
     env, usage = out["envelope"], out["usage"]
     try:
-        turn_id = store.add_turn(uid, cid, "agent", env.get("reply") or "", {"envelope": env, "citations": usage.get("citations"), "planner": "v2"})
+        # V2 STRUCTURED ASK: a `clarify` stores its question's text (as v1's turn does), so the next turn's history has it
+        text = env.get("reply") or (env.get("question") or {}).get("text") or ""
+        turn_id = store.add_turn(uid, cid, "agent", text, {"envelope": env, "citations": usage.get("citations"), "planner": "v2"})
     except Exception:  # noqa: BLE001
         log.exception("[uct-agent] could not store the v2 agent turn")
         turn_id = None
     background.add_task(store.record_telemetry, uid, cid, {
-        "path": "model", "disposition": "answer", "actions": [s.get("action") for s in env.get("steps") or []],
-        "clarified": False, "latency_ms": usage.get("latency_ms"), "model": usage.get("model"), "cost_usd": usage.get("cost_usd"),
+        "path": "model", "disposition": "clarify" if env.get("disposition") == "clarify" else "answer",
+        "actions": [s.get("action") for s in env.get("steps") or []],
+        "clarified": env.get("disposition") == "clarify", "latency_ms": usage.get("latency_ms"), "model": usage.get("model"), "cost_usd": usage.get("cost_usd"),
         "research_calls": usage.get("research_calls"), "unsupported": None, "voice": voice, **_speed_fields(usage),
     })
     log.info("[uct-agent] v2 turn rounds=%s steps=%s calls=%s in=%s out=%s cache_read=%s stopped=%s", usage.get("rounds"),
@@ -576,6 +607,11 @@ def agent_turn_stream(body: TurnIn, background: BackgroundTasks, user: dict = De
                              background=background)
 
 
+def _with_conversation(on_event, cid: str):
+    """planner v2's event sink with the turn's conversation id on every `step` event (other events unchanged)."""
+    return lambda e: on_event({**e, "conversationId": cid} if isinstance(e, dict) and e.get("t") == "step" else e)
+
+
 def _turn(body: TurnIn, background: BackgroundTasks, user: dict, on_event=None, on_expired=None) -> dict:
     """⭐ PHASE 0B ADMISSION, in order: the member's in-flight slot and the request-rate windows
     (limits.py — a reroute continues its request and takes no new window place), then the existing
@@ -718,6 +754,10 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
         token, v2 = _v2_register(uid)
         v2["step_groups"] = body.stepGroups is True
         clock.on_expire(lambda: _v2_unregister(token))
+        # CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): each step event names the chat, so the receipts the browser records WHILE
+        # the turn runs land in it (on a new chat the browser has no id until the final event; a record without one opens
+        # another chat, and the next turn's history would miss what this turn did)
+        on_event = _with_conversation(on_event, cid)
     # The browser's NL-1 repair (useAgent.js) IGNORES a failed repair and goes on with its first plan: the member never
     # sees that failure, so it is never written to the transcript (the chat on reload and the next turn's history must
     # match what the member saw). Every other failure is shown to the member and stored.
@@ -735,7 +775,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
-                                 headline=headline, answer_only=answer_only, v2=v2,
+                                 headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
         # refused BEFORE a paid call: nothing was sent, nothing changed; the day's count is given back

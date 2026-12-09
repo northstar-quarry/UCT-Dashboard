@@ -45,6 +45,7 @@ from tests.test_fed_watch import ANSWERS as FED_ANSWERS
 from tests.test_fed_watch import ROSTER, _Store
 from tests.test_treasury_auctions import Publisher
 from tests.test_treasury_real_yields import NOMINAL, Site
+from tests._thread_starts import record_thread_starts
 
 REPO = Path(__file__).resolve().parents[1]
 MODULES = (tar, ryr, fwr)
@@ -187,12 +188,7 @@ def work(monkeypatch):
     """Counts the work a turn must never cause: every thread started (by name). `work["threads"]` is cleared after a
     held answer is put in place by a service that builds on a thread of its own."""
     seen = {"threads": []}
-    real_start = threading.Thread.start
-
-    def start(self):
-        seen["threads"].append(self.name)
-        return real_start(self)
-    monkeypatch.setattr(threading.Thread, "start", start)
+    record_thread_starts(monkeypatch, seen["threads"])     # only this test's own starts (tests/_thread_starts.py)
     return seen
 
 

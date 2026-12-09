@@ -29,6 +29,7 @@ import useRealtimeBars from '../../hooks/useRealtimeBars'
 import * as realtimeCandle from '../../lib/realtimeCandle'
 import * as barsStreamManager from '../../lib/barsStreamManager'
 import { mergePushBar, reconcileWithServerTail, foldPrice, mergeRegistryMinute, isCompleteOhlc, LIVE_PERIOD_SECONDS, provisionalOpen } from '../../lib/liveBarMerge'
+import { seriesIsSigned } from '../../data/barStore/seriesDomain'
 import { toChartTime, fromChartTime, isRthBar, computeBarTime, barsSessionQuery, isOnSixtyMinGrid } from './barTime'
 import { liveStreamSession } from './liveBuckets'
 import { classifyLiveBar } from './liveBarClassify'
@@ -160,7 +161,7 @@ function useLiveReset(ctx) {
 // ── Writer A ───────────────────────────────────────────────────────────────────────────────────
 function useWriterA(ctx) {
   const {
-    sym, resolvedTf, livePrices, cs, replayMode, replayCutoffRef, _extendOverlaysLive, _liveSane, _timingIdRef,
+    sym, resolvedTf, livePrices, cs, replayCutoffRef, _extendOverlaysLive, _liveSane, _timingIdRef,
     barStartVolRef, barsMutateRef, barsPushActiveRef, provisionalStaleRef, sessionOwnsDailyRef, gapHealAtRef,
     lastBarRef, lastBarSymRef, latestLiveRef, liveBarRef, liveTickRef, inExtWindowRef, sessionViewRef, showExtendedRef,
     candleSeriesRef, volumeSeriesRef, prevBarsRef, colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
@@ -174,7 +175,7 @@ function useWriterA(ctx) {
     const liveData = livePrices[sym]
     if (!liveData?.price) return
     // Skip live updates when replay mode is active — don't corrupt historical view.
-    if (replayMode || replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
+    if (replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
     // HA bars depend on the full series history — skip tick-by-tick updates.
     // The chart still refreshes every 15s via SWR, which re-runs toHeikinAshi on
     // the full filteredBars array and calls setData() — accurate enough for HA.
@@ -446,14 +447,14 @@ function useWriterA(ctx) {
     } catch (e) {
       if (e?.message) console.warn('[StockChart] live update error:', e.message)
     }
-  }, [livePrices, sym, resolvedTf, cs.chartType, replayMode, _extendOverlaysLive])
+  }, [livePrices, sym, resolvedTf, cs.chartType, _extendOverlaysLive])
 }
 
 // ── Writer B ───────────────────────────────────────────────────────────────────────────────────
 /** @returns {Function} onRealtimeBar (the tf-switch hold fold replays held frames through it) */
 function usePushWriterB(ctx) {
   const {
-    sym, resolvedTf, filteredBars, showExtended, liveUpdates, cs, replayMode, replayCutoffRef, tfSwitchHoldRef, heldPushRef,
+    sym, resolvedTf, filteredBars, showExtended, liveUpdates, cs, replayCutoffRef, tfSwitchHoldRef, heldPushRef,
     _extendOverlaysLive, _liveSane, _timingIdRef, barsMutateRef, barsPushActiveRef, provisionalStaleRef, gapHealAtRef,
     lastBarRef, lastBarSymRef, liveBarRef, showExtendedRef, candleSeriesRef, volumeSeriesRef, prevBarsRef,
     colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
@@ -479,7 +480,7 @@ function usePushWriterB(ctx) {
     // Never paint a live bar onto a historical replay (mirror of writers A + C). When
     // push is authoritative B is THE writer, so without this it would append a live
     // candle onto the replayed slice (review #4).
-    if (replayMode || replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
+    if (replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
     // Defensive: a POOLED bars connection carries many (sym,tf) pairs. The pool
     // dispatches by key, but never apply a bar that isn't ours — cross-symbol
     // application (MSFT's OHLC on the AAPL series) is a data-doubt bug, so guard
@@ -611,7 +612,7 @@ function usePushWriterB(ctx) {
       : (lastBarRef.current ? { ...lastBarRef.current, sym } : null)
     const _mB = mergePushBar(_prevB, { time: tSec, open: o, high: h, low: l, close: c, volume: Number(data.bar.v) || 0 }, {
       sym, final: data.bar.final === true, tradeTs: Number.isFinite(data.bar.trade_ts) ? data.bar.trade_ts : null,
-      tf: resolvedTf, toChart: toChartTime, session: _barSession,
+      tf: resolvedTf, toChart: toChartTime, session: _barSession, signed: seriesIsSigned(sym),
     })
     if (_mB.kind === 'correct') {
       // The server's late FINAL correction of an already-closed bucket (older t than the
@@ -682,7 +683,7 @@ function usePushWriterB(ctx) {
       // lightweight-charts throws if `time` regresses below the series' last bar.
       // Silently ignore — out-of-order frames are rare and self-correct on next bar.
     }
-  }, [cs.chartType, sym, resolvedTf, replayMode, _extendOverlaysLive])
+  }, [cs.chartType, sym, resolvedTf, _extendOverlaysLive])
 
   const onRealtimeReconnect = useCallback((lastBarT) => {
     // On ANY (re)connect of the bars stream, ALSO revalidate the closed-bar SWR poll.
@@ -886,7 +887,7 @@ function legacyAfterSetData(ctx) {
       // glitches / its low disappears" report). Volume = max(server, live), never down.
       const _rec = reconcileWithServerTail(_lb ? { ..._lb, sym: _lb.sym ?? _lbOwnerSym } : null,
         { time: _lt, open: last.o, high: last.h, low: last.l, close: last.c, volume: last.v || 0 },
-        { sym, periodSec: LIVE_PERIOD_SECONDS[resolvedTf] || 300,
+        { sym, signed: seriesIsSigned(sym), periodSec: LIVE_PERIOD_SECONDS[resolvedTf] || 300,
           nowChart: toChartTime(Date.now() / 1000), tf: resolvedTf,
           session: liveStreamSession(showExtendedRef.current),
           // I8: the only poll-side proof a bucket is sealed — the SAME response holds a later
@@ -1038,7 +1039,7 @@ function legacyAfterSetData(ctx) {
       }
     } else if (decision.kind === 'skip') {
       // New day for D/W/M but no confirmed session — don't corrupt yesterday's bar
-    } else if (isIntradayTf && lb && lb.time > last.time && isCompleteOhlc(lb)) {
+    } else if (isIntradayTf && lb && lb.time > last.time && isCompleteOhlc(lb, { signed: seriesIsSigned(sym) })) {
       // The held live bucket is AHEAD of the fetched tail (reconcileWithServerTail kept
       // it) and this tick is stamped for an older bucket. Re-append the live bucket
       // exactly as it stood — never fold the stale tick into it, and never paint its
@@ -1087,7 +1088,7 @@ function legacyAfterSetData(ctx) {
     if (isIntraday && !barsPushActiveRef.current && !provisionalStaleRef.current
         && _lbN && _tailN && _lbN.time > _tailN.time
         && _lbN.time - _tailN.time <= (LIVE_PERIOD_SECONDS[resolvedTf] || 300)
-        && isCompleteOhlc(_lbN) && candleSeriesRef.current) {
+        && isCompleteOhlc(_lbN, { signed: seriesIsSigned(sym) }) && candleSeriesRef.current) {
       try {
         // (P3-S2: one call — a ternary point instead of an if/else pair; same writes.)
         candleSeriesRef.current.update(isOhlcType(cs.chartType)
@@ -1263,7 +1264,7 @@ function useDailyTickE(ctx) {
 // ── Writer C ───────────────────────────────────────────────────────────────────────────────────
 function useRegistryWriterC(ctx) {
   const {
-    sym, resolvedTf, replayMode, replayCutoffRef, cs, _liveSane, barsPushActiveRef, provisionalStaleRef,
+    sym, resolvedTf, replayCutoffRef, cs, _liveSane, barsPushActiveRef, provisionalStaleRef,
     lastBarRef, lastBarSymRef, liveBarRef, showExtendedRef, candleSeriesRef, volumeSeriesRef, prevBarsRef,
     colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
   } = ctx
@@ -1285,7 +1286,7 @@ function useRegistryWriterC(ctx) {
   useEffect(() => {
     if (!sym) return
     if (!candleSeriesRef.current) return
-    if (replayMode || replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
+    if (replayCutoffRef.current) return   // replay/cutoff freezes the developing bar
     if (cs.heikinAshi) return
     const isIntradayTf = ['1', '5', '15', '30', '60'].includes(resolvedTf)
     if (!isIntradayTf) return
@@ -1425,7 +1426,7 @@ function useRegistryWriterC(ctx) {
     update()
     const unsub = realtimeCandle.subscribe(sym, update)
     return unsub
-  }, [sym, resolvedTf, replayMode, cs.heikinAshi, cs.chartType, cs.volume.upColor, cs.volume.downColor])
+  }, [sym, resolvedTf, cs.heikinAshi, cs.chartType, cs.volume.upColor, cs.volume.downColor])
 }
 
 // ── THE GATE ───────────────────────────────────────────────────────────────────────────────────

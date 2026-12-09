@@ -12,6 +12,9 @@ os.environ.setdefault("BARS_META_FLUSH_SECONDS", "0")
 # met that thread's connection: "database is locked". A test that exercises the warm-up sets `WARM_ENABLED` itself
 # (tests/test_bars_boot_warm.py); the thread is also joined with its test (`BARS_REFRESH_THREADS` below).
 os.environ.setdefault("BARS_API_WARMUP", "0")
+# (2026-12-08) /api/ticker-search keeps an answer for 15 s in production; a suite that changes what a search should
+# return between two requests would read the kept one. Tests of the keeping itself set it (tests/test_ticker_search_cache.py).
+os.environ.setdefault("TICKER_SEARCH_CACHE_S", "0")
 
 import pytest
 
@@ -389,6 +392,15 @@ def _no_live_tbd_session_resolver(monkeypatch):
     Off for every test so a calendar fixture never reaches a live vendor; the
     resolver's own rails turn it back on with fakes in place."""
     monkeypatch.setenv("CALENDAR_TBD_RESOLVER", "0")
+
+
+@pytest.fixture(autouse=True)
+def _no_live_econ_schedule_backfill(monkeypatch):
+    """The econ merge's last step reads the official release schedule (FRED, BEA,
+    Census) over HTTP. Off for every test so a calendar fixture never reaches a live
+    source and keeps the econ rows it was given; `tests/test_calendar_cross_check.py`
+    turns it back on with fakes in place."""
+    monkeypatch.setenv("CALENDAR_ECON_SCHEDULE_BACKFILL", "0")
 
 
 @pytest.fixture(autouse=True)

@@ -31,6 +31,7 @@ watches. Log volume: <= 60 `[boot-probe]` lines per boot, plus at most five
 from __future__ import annotations
 
 import asyncio
+import collections
 import logging
 import os
 import re
@@ -58,6 +59,12 @@ TICK_S = 5.0
 STACK_AT_S = (10.0, 30.0, 90.0, 180.0, 360.0)
 STACK_DEPTH = 16
 _IMPORT_FILE = "<frozen importlib._bootstrap>"
+#: ⭐ (2026-12-08) The event loop's lag, sampled every LAG_SAMPLE_S by its own tiny task beside the 5 s tick:
+#: `(monotonic wake time, seconds late)`, newest last, the last ~16 s. `boot_pace.wait_quiet` reads it to start a
+#: heavy boot warm only into a quiet loop; the `[boot-probe]` line prints the tick's worst as `loop-lag-worst=`.
+#: (One 5 s sleep alone sees a stall only if it covers that sleep's wake-up.)
+LAG_SAMPLE_S = 0.25
+LAG_SAMPLES: "collections.deque[tuple[float, float]]" = collections.deque(maxlen=64)
 
 
 def boot_age() -> float:
@@ -385,15 +392,41 @@ class _Deltas:
         return " ".join(parts)
 
 
-def summary_line(lag: float, deltas: _Deltas, tokens: Optional[str] = None) -> str:
+def _worst_lag_since(t: float) -> Optional[float]:
+    lags = [lag for at, lag in list(LAG_SAMPLES) if at >= t]
+    return max(lags) if lags else None
+
+
+def _quiet_gate() -> str:
+    try:
+        from api.services import boot_pace
+        st = boot_pace.stats()
+        return f" quiet-starts={st['quiet_starts']} quiet-timeouts={st['quiet_timeouts']}"
+    except Exception:                          # noqa: BLE001
+        return ""
+
+
+def summary_line(lag: float, deltas: _Deltas, tokens: Optional[str] = None,
+                 worst: Optional[float] = None) -> str:
     """`tokens` is the anyio reading taken ON the loop by the caller; the rest is read here,
-    which `run_sampler` runs on a worker thread (see there)."""
+    which `run_sampler` runs on a worker thread (see there). `worst`: the largest LAG_SAMPLES
+    lag since the previous line."""
     names = {t.ident: t.name for t in threading.enumerate()}
     imp = importing_threads(names=names)
+    worst_s = f" loop-lag-worst={worst * 1000:.0f}ms" if worst is not None else ""
     return (f"[boot-probe] boot+{boot_age():.0f}s anyio {tokens if tokens is not None else _anyio_tokens()} "
-            f"threads={len(names)} yf {_yf_pool()} loop-lag={lag * 1000:.0f}ms "
+            f"threads={len(names)} yf {_yf_pool()} loop-lag={lag * 1000:.0f}ms{worst_s}{_quiet_gate()} "
             f"{deltas.step()} tracked={tracked_count()} "
             f"importing={len(imp)}{(' ' + ', '.join(imp)) if imp else ''}")
+
+
+async def _sample_lag(every: float) -> None:
+    """Forever: how late each `every`-second sleep wakes, into LAG_SAMPLES. One deque append per wake."""
+    while True:
+        t = time.monotonic()
+        await asyncio.sleep(every)
+        now = time.monotonic()
+        LAG_SAMPLES.append((now, max(0.0, now - t - every)))
 
 
 async def run_sampler(tick: float = TICK_S, boot_window: float = BOOT_WINDOW_S) -> None:
@@ -410,27 +443,33 @@ async def run_sampler(tick: float = TICK_S, boot_window: float = BOOT_WINDOW_S) 
     deltas = _Deltas()
     steady: Optional[_Deltas] = None
     lag_max = 0.0
-    while True:
-        t_before = time.monotonic()
-        await asyncio.sleep(tick)
-        lag = max(0.0, time.monotonic() - t_before - tick)
-        lag_max = max(lag_max, lag)
-        try:
-            for line in slow_stacks():
-                _log.warning(line)
-            if boot_age() < boot_window:
-                tokens = _anyio_tokens()           # on the loop: the limiter is only readable here
-                _log.info(await asyncio.to_thread(summary_line, lag, deltas, tokens))
-            elif STEADY_S > 0:
-                if steady is None:
-                    steady, lag_max = _Deltas(), 0.0
-                    steady.top = 8
-                elif time.monotonic() - steady.wall >= STEADY_S:
-                    tokens = _anyio_tokens()       # on the loop, as above
-                    _log.info(await asyncio.to_thread(steady_line, lag_max, steady, tokens))
-                    lag_max = 0.0
-        except Exception as exc:               # noqa: BLE001 -- the probe never dies on a reading
-            _log.debug("[boot-probe] tick failed: %s", exc)
+    sub = asyncio.get_running_loop().create_task(_sample_lag(min(LAG_SAMPLE_S, tick)))
+    worst_from = time.monotonic()               # LAG_SAMPLES after this go into the next line's worst
+    try:
+        while True:
+            t_before = time.monotonic()
+            await asyncio.sleep(tick)
+            lag = max(0.0, time.monotonic() - t_before - tick)
+            lag_max = max(lag_max, lag)
+            try:
+                for line in slow_stacks():
+                    _log.warning(line)
+                if boot_age() < boot_window:
+                    tokens = _anyio_tokens()           # on the loop: the limiter is only readable here
+                    worst, worst_from = _worst_lag_since(worst_from), time.monotonic()
+                    _log.info(await asyncio.to_thread(summary_line, lag, deltas, tokens, worst))
+                elif STEADY_S > 0:
+                    if steady is None:
+                        steady, lag_max = _Deltas(), 0.0
+                        steady.top = 8
+                    elif time.monotonic() - steady.wall >= STEADY_S:
+                        tokens = _anyio_tokens()       # on the loop, as above
+                        _log.info(await asyncio.to_thread(steady_line, lag_max, steady, tokens))
+                        lag_max = 0.0
+            except Exception as exc:               # noqa: BLE001 -- the probe never dies on a reading
+                _log.debug("[boot-probe] tick failed: %s", exc)
+    finally:
+        sub.cancel()
 
 
 def steady_line(lag_max: float, deltas: "_Deltas", tokens: Optional[str] = None) -> str:
@@ -443,3 +482,4 @@ def steady_line(lag_max: float, deltas: "_Deltas", tokens: Optional[str] = None)
 def reset_for_tests() -> None:
     with _lock:
         _tracked.clear()
+    LAG_SAMPLES.clear()

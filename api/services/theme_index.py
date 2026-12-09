@@ -22,10 +22,28 @@ each day):
 High/low are synthetic (the constituents don't all print their extremes at the
 same instant) but the candle is always valid — we clamp h >= max(o,c) and
 l <= min(o,c).
+
+⭐ HISTORY PERSISTED, TODAY ON READ (2026-12-08, the jobs move-out). Every bar before today is final, and the
+expensive part is reading it (~620 daily rows per holding, up to 60 holdings, ~255 s for every theme on a busy
+boot). So the work is split in two:
+  * the BASE (`build_base`, the prewarm's job): per theme, each day's averaged returns before today, and per
+    holding its last close before today, its warm-cache bar for today (if any) and the running moments of its
+    close returns (for the wick scale). Written atomically to `<DATA_DIR>/theme_index/<slug>.json`, held in a
+    small LRU, re-read only when the file's (mtime, size) changes.
+  * TODAY (`get_theme_index`, every request): during RTH each holding's developing candle comes from the shared
+    whole-market snapshot (~2 s fresh, as the old compute-time overlay did), else from the base's warm-cache bar;
+    then the levels and the wick scale are worked out over the whole series (~620 rows, about a millisecond).
+A member's request therefore never re-reads a holding's history while a base is fresh, and its live candle is
+the snapshot's (it was up to 180 s old under the old RTH cache TTL). The base is rebuilt in-band only when it is
+missing, past its age limit, from another day while the market is open, or older than an `invalidate_cache`.
+It may be produced by web's jobs process (`jobs_split.MOVABLE["theme_index_prewarm"]`): readers only read files.
 """
 from __future__ import annotations
 
 from collections import OrderedDict
+import json
+import math
+import os
 import threading
 import time
 import concurrent.futures
@@ -35,7 +53,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from api.services.cache import cache
+from api.services import jobs_split
 from api.services.engine import _load_wire_data
 from api.services.massive import get_agg_bars
 from api.services.theme_performance import _resolve_holdings
@@ -44,8 +62,7 @@ _BAR_DAYS = 760            # ~2y of daily history to fetch per holding
 _MAX_WORKERS = 6
 _MAX_HOLDINGS = 60         # safety cap on constituents fetched per index
 _BASE = 100.0
-_CACHE_TTL = 1800          # 30 min — closed session, daily bar is final
-_CACHE_TTL_RTH = 180       # 3 min during RTH — keep the developing candle fresh
+_CACHE_TTL = 1800          # a base the producer here is this old is rebuilt in-band (it re-warms every 15 min)
 _WARM_BARS = 620           # daily rows to pull from the shared cache (~2.4y)
 _WARM_STALE_DAYS = 5       # a cached series older than this → refetch from Massive
 
@@ -62,13 +79,13 @@ def _ymd_to_ms(ymd: int) -> int:
 # ~620-bar read + conversion ran once PER THEME. Boot-probe pool-work after a deploy:
 # `theme_index._holding_daily_bars @ bars_sqlite.get_bars` was the top burner of the boot
 # window's busiest pool. During a pass the converted bars are kept in a small LRU (each caller
-# gets its own list copy: `_overlay_today` appends/replaces list items, never edits a bar).
-# Outside a pass (a member's request) nothing is memoised, exactly as before.
+# gets its own list copy, so no build can change another's). Outside a pass (an in-band
+# rebuild) nothing is memoised, exactly as before.
 _PASS_MEMO_MAX = 400
 _pass_memo: "OrderedDict | None" = None
 _pass_lock = threading.Lock()
 # One line per pass says where its time went (reads vs memo hits vs Massive fallbacks for
-# names whose cached bars are stale): the 15-min re-warm rebuilds every theme in RTH.
+# names whose cached bars are stale): the 15-min re-warm rebuilds every theme's base.
 _pass_stats: "dict | None" = None
 # theme_db.get_all_themes() loads every theme + the whole merged membership table; it ran once
 # PER THEME (110x a pass), holding the GIL in Python dict-building. A pass loads it once.
@@ -144,24 +161,19 @@ def _holding_daily_bars_read(sym: str, from_date: str, to_date: str) -> list[dic
         _bump("fallback_s", time.perf_counter() - t0)
 
 
-def _overlay_today(holdings_bars: dict[str, list[dict]]) -> None:
-    """During RTH, overlay each holding's LIVE developing daily candle from the
-    shared whole-market snapshot (already polled ~every 2-3s by the live scanners →
-    ~free) so the index's last candle reflects intraday moves even when the warm
-    bars cache's today-bar lags (the R2 bridge writes it a bit behind). RTH-gated by
-    the caller, so we never append a candle on a closed day. Mutates in place."""
+def _live_today(syms: list[str]) -> dict[str, list]:
+    """During RTH, each holding's LIVE developing daily candle from the shared whole-market snapshot (already
+    polled ~every 2-3 s by the live scanners -> ~free): {sym: [o, h, l, c, v]}, only for holdings with an RTH
+    print (a pre-open row is all zeros and is left out). It replaces the warm bars cache's today-bar, which lags
+    (the R2 bridge writes it a bit behind)."""
     try:
         from api.services.massive import get_full_market_snapshot_hl_cached, to_polygon_symbol
         snap = get_full_market_snapshot_hl_cached(ttl=2.0)
     except Exception:
-        return
-    if not snap:
-        return
-    et = datetime.now(timezone.utc).astimezone(ZoneInfo("America/New_York")).date()
-    t_ms = _ymd_to_ms(et.year * 10000 + et.month * 100 + et.day)
-    today_str = _et_date_str(t_ms)
-    for sym, bars in holdings_bars.items():
-        s = snap.get(to_polygon_symbol(sym))
+        return {}
+    out: dict[str, list] = {}
+    for sym in syms:
+        s = (snap or {}).get(to_polygon_symbol(sym))
         if not s:
             continue
         o = float(s.get("day_open") or 0.0)
@@ -169,13 +181,9 @@ def _overlay_today(holdings_bars: dict[str, list[dict]]) -> None:
         lo = float(s.get("day_low") or 0.0)
         c = float(s.get("day_c") or s.get("last_price") or 0.0)
         if o <= 0 or hi <= 0 or lo <= 0 or c <= 0:
-            continue  # pre-open / no RTH print yet → leave the warm series alone
-        hi, lo = max(hi, o, c), min(lo, o, c)   # keep the candle valid
-        today = {"t": t_ms, "o": o, "h": hi, "l": lo, "c": c, "v": int(s.get("today_vol") or 0)}
-        if bars and _et_date_str(bars[-1]["t"]) == today_str:
-            bars[-1] = today          # replace a stale today-bar from the warm cache
-        else:
-            bars.append(today)        # today's bar not in the warm cache yet
+            continue  # pre-open / no RTH print yet -> the base's own today-bar (if any) stands
+        out[sym] = [o, max(hi, o, c), min(lo, o, c), c, float(int(s.get("today_vol") or 0))]
+    return out
 
 
 def _slugify(name: str) -> str:
@@ -209,6 +217,22 @@ def _merged_db_syms(etf_key: str, td: dict) -> list[str]:
     return [s for s in syms if not delisted_registry.is_delisted(s)]
 
 
+_wire_seen: list = [None]
+
+
+def _wire() -> dict:
+    """The pushed wire data. In the jobs process, re-read when its file on the volume changes: the shared loader
+    holds it for 23 h, and only the leader's push refreshes that copy (in the leader's memory)."""
+    if jobs_split.in_jobs_process:
+        from api.services import engine
+        sig = _sig(engine.PERSISTENT_WIRE_DATA_FILE)
+        if sig != _wire_seen[0]:
+            from api.services.cache import cache
+            cache.invalidate("wire_data")
+            _wire_seen[0] = sig
+    return _load_wire_data() or {}
+
+
 def resolve_theme(slug: str) -> Optional[tuple[str, dict, list[str]]]:
     """Find a theme by slug (slugified name) or etf_key. Returns
     (etf_key, theme_data, holdings) or None.
@@ -216,7 +240,7 @@ def resolve_theme(slug: str) -> Optional[tuple[str, dict, list[str]]]:
     Holdings prefer the merged theme_db membership (owner + engine overlay —
     the membership authority) over the wire snapshot; a cold/absent DB or a
     theme not in the taxonomy (e.g. UCT20) degrades to wire holdings."""
-    wire = _load_wire_data() or {}
+    wire = _wire()
     raw_themes = wire.get("themes", {}) or {}
     if not isinstance(raw_themes, dict):
         return None
@@ -237,43 +261,88 @@ def resolve_theme(slug: str) -> Optional[tuple[str, dict, list[str]]]:
 
 
 def invalidate_cache() -> None:
-    """Drop every cached theme-index series (theme_engine.invalidate hook) so
-    overlay membership changes rebuild the synthetic index with the merged
-    basket on the next request."""
-    cache.delete_prefix("theme_index::")
+    """The basket changed (theme_engine.invalidate hook): every base resolved before now is rebuilt on its next
+    read, in every process (a marker on the volume, newer than those bases), and the held ones are dropped."""
+    with _bases_lock:
+        _bases.clear()
+    p = _invalidated_path()
+    try:
+        os.makedirs(_base_dir(), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(f"{time.time():.3f}\n")
+    except OSError as e:
+        _log.warning("[theme_index] could not mark the bases invalid: %s", e)
 
 
-def _compute_index_bars(holdings_bars: dict[str, list[dict]]) -> list[dict]:
-    """Equal-weight, daily-rebalanced OHLC index from per-holding daily bars."""
-    # Per holding: date -> return descriptor vs its own previous close; plus each
-    # constituent's close-return series (for the diversification-ratio wick scale).
-    per_day: dict[str, list[dict]] = {}
-    sym_returns: dict[str, list[float]] = {}
-    for sym, bars in holdings_bars.items():
-        clean = [b for b in (bars or [])
-                 if all(isinstance(b.get(k), (int, float)) for k in ("t", "o", "h", "l", "c"))
-                 and b["o"] > 0 and b["h"] > 0 and b["l"] > 0 and b["c"] > 0]
-        clean.sort(key=lambda b: b["t"])
-        rcs: list[float] = []
+def _clean_bar(b: dict) -> bool:
+    return (all(isinstance(b.get(k), (int, float)) for k in ("t", "o", "h", "l", "c"))
+            and b["o"] > 0 and b["h"] > 0 and b["l"] > 0 and b["c"] > 0)
+
+
+def _welford(st: list, x: float) -> list:
+    """[n, mean, m2] with one more value (the running moments the wick scale's per-holding sigma comes from)."""
+    n, mean, m2 = st[0] + 1, st[1], st[2]
+    d = x - mean
+    mean += d / n
+    return [n, mean, m2 + d * (x - mean)]
+
+
+def _base_parts(holdings: list[str], holdings_bars: dict[str, list[dict]],
+                today: Optional[str]) -> tuple[list, list]:
+    """The persisted half of the index: (days, members).
+
+    days    [[date, mean r_o, mean r_h, mean r_l, mean r_c, volume], ...] for every date before `today`.
+    members one per holding, in basket order: {"s": sym, "has": it had any bars, "pc": its last close before
+            today, "today": its warm-cache bar for today as [o, h, l, c, v] or None, "st": [n, mean, m2] of its
+            close returns before today}.
+    `today` None: no bar is set aside as today's (the whole series is history)."""
+    per_day: dict[str, list[tuple]] = {}
+    members = []
+    for sym in holdings:
+        raw = holdings_bars.get(sym) or []
+        clean = sorted((b for b in raw if _clean_bar(b)), key=lambda b: b["t"])
+        tb = None
+        if today is not None and clean and _et_date_str(clean[-1]["t"]) == today:
+            tb = clean.pop()
+        st = [0, 0.0, 0.0]
         for k in range(1, len(clean)):
-            prev_c = clean[k - 1]["c"]
-            if prev_c <= 0:
-                continue
-            b = clean[k]
-            d = _et_date_str(b["t"])
+            prev_c, b = clean[k - 1]["c"], clean[k]
             rc = b["c"] / prev_c - 1.0
-            per_day.setdefault(d, []).append({
-                "ro": b["o"] / prev_c - 1.0,
-                "rh": b["h"] / prev_c - 1.0,
-                "rl": b["l"] / prev_c - 1.0,
-                "rc": rc,
-                "v": float(b.get("v") or 0),
-            })
-            rcs.append(rc)
-        if len(rcs) >= 5:
-            sym_returns[sym] = rcs
+            per_day.setdefault(_et_date_str(b["t"]), []).append(
+                (b["o"] / prev_c - 1.0, b["h"] / prev_c - 1.0, b["l"] / prev_c - 1.0, rc, float(b.get("v") or 0)))
+            st = _welford(st, rc)
+        members.append({"s": sym, "has": bool(raw), "pc": clean[-1]["c"] if clean else None,
+                        "today": [tb["o"], tb["h"], tb["l"], tb["c"], float(tb.get("v") or 0)] if tb else None,
+                        "st": st})
+    days = []
+    for d in sorted(per_day):
+        rows = per_day[d]
+        n = len(rows)
+        days.append([d] + [sum(r[i] for r in rows) / n for i in range(4)] + [sum(r[4] for r in rows)])
+    return days, members
 
-    dates = sorted(per_day.keys())
+
+def _assemble(days: list, members: list, day: Optional[str],
+              live: Optional[dict] = None) -> tuple[list[dict], list[str]]:
+    """(index daily bars, holdings used) from a base, with today's row (dated `day`) from `live` ({sym: [o, h, l,
+    c, v]}, the snapshot's) where a holding has one, else from its warm-cache bar."""
+    live = live or {}
+    rows, vols, used = [], [], []
+    for m in members:
+        tb = live.get(m["s"]) or m["today"]
+        if m["has"] or m["s"] in live:
+            used.append(m["s"])
+        st = m["st"]
+        if tb is not None and m["pc"]:
+            pc = m["pc"]
+            rc = tb[3] / pc - 1.0
+            rows.append((tb[0] / pc - 1.0, tb[1] / pc - 1.0, tb[2] / pc - 1.0, rc, float(tb[4] or 0)))
+            st = _welford(st, rc)
+        if st[0] >= 5:
+            vols.append(math.sqrt(max(st[2], 0.0) / st[0]))
+    if rows:
+        n = len(rows)
+        days = list(days) + [[day] + [sum(r[i] for r in rows) / n for i in range(4)] + [sum(r[4] for r in rows)]]
 
     # Wicks = the averaged per-constituent high/low ranges, which OVERSTATE the
     # index's true daily range because the constituents don't hit their extremes at
@@ -284,24 +353,15 @@ def _compute_index_bars(holdings_bars: dict[str, list[dict]]) -> list[dict]:
     # equal-weight ETF's daily range relates to its holdings'. Clamp so wicks never
     # vanish (>=0.5) and never exceed the raw averaged range (<=1.0).
     D = 1.0
-    port_returns = [sum(r["rc"] for r in per_day[d]) / len(per_day[d]) for d in dates if per_day[d]]
-    indiv_vols = [statistics.pstdev(v) for v in sym_returns.values() if len(v) >= 2]
-    if len(port_returns) >= 5 and indiv_vols:
-        avg_iv = sum(indiv_vols) / len(indiv_vols)
+    port_returns = [d[4] for d in days]
+    if len(port_returns) >= 5 and vols:
+        avg_iv = sum(vols) / len(vols)
         if avg_iv > 1e-9:
             D = max(0.5, min(1.0, statistics.pstdev(port_returns) / avg_iv))
 
     out: list[dict] = []
     level = _BASE
-    for d in dates:
-        rows = per_day[d]
-        n = len(rows)
-        if not n:
-            continue
-        avg_o = sum(r["ro"] for r in rows) / n
-        avg_h = sum(r["rh"] for r in rows) / n
-        avg_l = sum(r["rl"] for r in rows) / n
-        avg_c = sum(r["rc"] for r in rows) / n
+    for d, avg_o, avg_h, avg_l, avg_c, vol in days:
         o = level * (1 + avg_o)
         h = level * (1 + avg_h)
         l = level * (1 + avg_l)
@@ -309,7 +369,6 @@ def _compute_index_bars(holdings_bars: dict[str, list[dict]]) -> list[dict]:
         body_top, body_bot = max(o, c), min(o, c)
         h = body_top + (h - body_top) * D
         l = body_bot - (body_bot - l) * D
-        vol = sum(r["v"] for r in rows)
         out.append({
             # D/W/M bars carry `t` as a "YYYY-MM-DD" ET date string (frontend + LW
             # Charts format for D/W/M), NOT unix seconds like intraday.
@@ -318,7 +377,13 @@ def _compute_index_bars(holdings_bars: dict[str, list[dict]]) -> list[dict]:
             "v": vol,
         })
         level = c
-    return out
+    return out, used
+
+
+def _compute_index_bars(holdings_bars: dict[str, list[dict]]) -> list[dict]:
+    """Equal-weight, daily-rebalanced OHLC index from per-holding daily bars (the whole series as history)."""
+    days, members = _base_parts(list(holdings_bars), holdings_bars, None)
+    return _assemble(days, members, None)[0]
 
 
 def _resample(daily: list[dict], tf: str) -> list[dict]:
@@ -352,67 +417,177 @@ def _resample(daily: list[dict], tf: str) -> list[dict]:
     return out
 
 
-def get_theme_index(slug: str, tf: str = "D") -> dict:
-    """Return {ticker, name, holdings, bars} for a theme's equal-weight index."""
-    tf = tf if tf in ("D", "W", "M") else "D"
-    cache_key = f"theme_index::{_slugify(slug)}::{tf}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
+# ── the base: built once per prewarm pass, persisted, read by every request ──────
+#: While the jobs process produces the bases (WEB_JOBS_MOVED), a reader rebuilds one in-band only once it is this
+#: old: the producer re-warms every PREWARM_EVERY_S, so 2700 s = three missed passes.
+PRODUCER_GRACE_S = 2700
+PREWARM_EVERY_S = 900      # the producer's cadence (the leader's `theme_index_prewarm` interval job: 15 min)
+JOBS_FIRST_S = 150.0       # the jobs process's first pass (= the leader's boot Timer, main._BOOT_QUIET_S)
+JOB_NAME = "theme_index_prewarm"
+_BASE_VERSION = 1
+_BASES_MAX = 256           # bases held in memory per process (one per resolvable slug; ~110 themes)
+_bases: "OrderedDict[str, tuple]" = OrderedDict()   # key -> ((mtime_ns, size) of its file, base)
+_bases_lock = threading.Lock()
+_ET = ZoneInfo("America/New_York")
 
+
+def _today_et() -> str:
+    return datetime.now(timezone.utc).astimezone(_ET).date().isoformat()
+
+
+def _base_dir() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "theme_index")
+
+
+def _base_path(key: str) -> str:
+    return os.path.join(_base_dir(), f"{key}.json")
+
+
+def _invalidated_path() -> str:
+    return os.path.join(_base_dir(), ".invalidated")
+
+
+def _sig(p: str):
+    try:
+        st = os.stat(p)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _hold(key: str, sig, base: dict) -> None:
+    with _bases_lock:
+        _bases[key] = (sig, base)
+        _bases.move_to_end(key)
+        while len(_bases) > _BASES_MAX:
+            _bases.popitem(last=False)
+
+
+def _put(key: str, base: dict) -> None:
+    """Hold `base` and write it to the volume (temp name, then rename: a reader never sees a torn file)."""
+    p = _base_path(key)
+    tmp = f"{p}.tmp-{os.getpid()}-{threading.get_ident()}"
+    try:
+        os.makedirs(_base_dir(), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(base, f, separators=(",", ":"))
+        os.replace(tmp, p)
+    except (OSError, TypeError, ValueError) as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        _log.warning("[theme_index] could not persist %s: %s", key, e)
+    _hold(key, _sig(p), base)
+
+
+def _held_base(key: str) -> Optional[dict]:
+    """The newest base for `key`: the held one, or the file when it changed since (one stat per call)."""
+    p = _base_path(key)
+    sig = _sig(p)
+    with _bases_lock:
+        hit = _bases.get(key)
+    if hit is not None and (sig is None or hit[0] == sig):
+        return hit[1]
+    if sig is None:
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            disk = json.load(f)
+        if disk.get("v") != _BASE_VERSION:
+            disk = None
+    except (OSError, ValueError):
+        disk = None
+    held = hit[1] if hit is not None else None
+    best = disk if disk is not None and (held is None or disk["built_at"] >= held["built_at"]) else held
+    if best is not None:
+        _hold(key, sig, best)
+    return best
+
+
+def _usable(base: Optional[dict], now: float) -> bool:
+    if base is None:
+        return False
+    limit = _CACHE_TTL if jobs_split.produces_here(JOB_NAME) else PRODUCER_GRACE_S
+    if now - base["built_at"] >= limit:
+        return False
+    inv = _sig(_invalidated_path())
+    if inv is not None and base["built_at"] * 1e9 < inv[0]:
+        return False                       # the basket changed after it was resolved (invalidate_cache)
+    from api.services import bars_liveness
+    return base["day"] == _today_et() or not bars_liveness.is_market_open()
+
+
+def build_base(slug: str) -> Optional[dict]:
+    """Resolve the theme, read every holding's daily bars (warm cache first), set today's bar aside, and hold and
+    persist the result. None when the theme does not resolve."""
+    built_at = time.time()
     resolved = resolve_theme(slug)
     if not resolved:
-        return {"ticker": None, "name": None, "holdings": [], "bars": [], "error": "theme not found"}
+        return None
     etf_key, td, holdings = resolved
-    if not holdings:
-        return {"ticker": etf_key, "name": td.get("name"), "holdings": [], "bars": []}
-
     today = date.today()
     from_date = (today - timedelta(days=_BAR_DAYS)).strftime("%Y-%m-%d")
     to_date = today.strftime("%Y-%m-%d")
 
     holdings_bars: dict[str, list[dict]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=_MAX_WORKERS) as ex:
-        futs = {ex.submit(_holding_daily_bars, s, from_date, to_date): s for s in holdings}
-        for fut in concurrent.futures.as_completed(futs):
-            s = futs[fut]
-            try:
-                holdings_bars[s] = fut.result() or []
-            except Exception:
-                holdings_bars[s] = []
-
-    # Live developing candle: during RTH, refresh today's bar from the shared
-    # whole-market snapshot so the index tracks intraday even if the warm bars
-    # cache's today-bar lags. Closed sessions serve the warm cache's final close.
+    if holdings:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=_MAX_WORKERS) as ex:
+            futs = {ex.submit(_holding_daily_bars, s, from_date, to_date): s for s in holdings}
+            for fut in concurrent.futures.as_completed(futs):
+                s = futs[fut]
+                try:
+                    holdings_bars[s] = fut.result() or []
+                except Exception:
+                    holdings_bars[s] = []
+    day = _today_et()
+    days, members = _base_parts(holdings, holdings_bars, day)
     try:
         from api.services import bars_liveness
-        if bars_liveness.is_market_open():
-            _overlay_today(holdings_bars)
+        open_now = bars_liveness.is_market_open()
+    except Exception:
+        open_now = False
+    base = {"v": _BASE_VERSION, "built_at": built_at, "day": day, "open": open_now, "etf_key": etf_key,
+            "theme_name": td.get("name"), "sector": td.get("sector"), "days": days, "members": members}
+    key = _slugify(slug)
+    if key:
+        _put(key, base)
+    return base
+
+
+def get_theme_index(slug: str, tf: str = "D") -> dict:
+    """Return {ticker, name, holdings, bars} for a theme's equal-weight index."""
+    tf = tf if tf in ("D", "W", "M") else "D"
+    key = _slugify(slug)
+    base = _held_base(key) if key else None
+    if not _usable(base, time.time()):
+        base = build_base(slug)
+    if base is None:
+        return {"ticker": None, "name": None, "holdings": [], "bars": [], "error": "theme not found"}
+    etf_key, name = base["etf_key"], base["theme_name"]
+    if not base["members"]:
+        return {"ticker": etf_key, "name": name, "holdings": [], "bars": []}
+
+    # Live developing candle: during RTH (and after the close until a base built after it lands) each holding's
+    # today bar is the shared snapshot's, so the index tracks intraday even if the warm bars cache's today-bar lags.
+    # Closed sessions serve the warm cache's bar.
+    live = None
+    try:
+        from api.services import bars_liveness
+        if base["day"] == _today_et() and (bars_liveness.is_market_open() or base.get("open")):
+            live = _live_today([m["s"] for m in base["members"]])
     except Exception:
         pass
-
-    daily = _compute_index_bars(holdings_bars)
-    bars = _resample(daily, tf)
-    used = [s for s, b in holdings_bars.items() if b]
-    result = {
-        "ticker": f"${_slugify(td.get('name') or etf_key).upper().replace('-', '_')}",
-        "name": td.get("name") or etf_key,
-        "sector": td.get("sector"),
+    daily, used = _assemble(base["days"], base["members"], base["day"], live)
+    return {
+        "ticker": f"${_slugify(name or etf_key).upper().replace('-', '_')}",
+        "name": name or etf_key,
+        "sector": base.get("sector"),
         "holdings": used,
         "holdings_count": len(used),
-        "bars": bars,
+        "bars": _resample(daily, tf),
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
-    # SHORT TTL during RTH so the live developing candle stays fresh (a recompute is
-    # cheap now — warm bars reads + the shared snapshot); LONG when closed, where the
-    # daily bar is final and a hit should be instant.
-    try:
-        from api.services import bars_liveness
-        ttl = _CACHE_TTL_RTH if bars_liveness.is_market_open() else _CACHE_TTL
-    except Exception:
-        ttl = _CACHE_TTL
-    cache.set(cache_key, result, ttl=ttl)
-    return result
 
 
 # ── Batch quotes for the "UCT Thematic Indexes" watchlist ────────────────────
@@ -469,11 +644,10 @@ def get_index_holdings(slug: str) -> dict:
     }
 
 
-# ── Prewarm (web-side) ───────────────────────────────────────────────────────
-# The theme_index cache is web-local + in-memory, so a user request that misses
-# pays the full recompute. Warming every theme on a schedule (and on boot) keeps
-# the serve path a ~1ms cache hit — instant. Cheap now that _holding_daily_bars
-# reads the warm shared bars cache instead of fanning out to Massive.
+# ── Prewarm: the producer of the bases ───────────────────────────────────────
+# A request reads a persisted base and adds today's candle (`get_theme_index`); this pass keeps every theme's base
+# under its age limit, on boot and every 15 min, so a member's request never re-reads a holding's history. Cheap
+# per holding now that _holding_daily_bars reads the warm shared bars cache instead of fanning out to Massive.
 import logging as _logging
 _log = _logging.getLogger("theme_index")
 
@@ -481,7 +655,7 @@ _log = _logging.getLogger("theme_index")
 def all_theme_slugs() -> list[str]:
     """Every resolvable theme slug (from the pushed wire taxonomy) — the set
     resolve_theme can actually build, so prewarming them never wastes a call."""
-    wire = _load_wire_data() or {}
+    wire = _wire()
     raw = wire.get("themes", {}) or {}
     out, seen = [], set()
     if isinstance(raw, dict):
@@ -496,10 +670,14 @@ def all_theme_slugs() -> list[str]:
 
 
 def prewarm_all(tf: str = "D") -> int:
-    """Compute + cache every theme's index for `tf`. Returns how many warmed.
-    Sequential (each call already uses its own bounded worker pool); exception per
+    """Build + persist every theme's base. Returns how many have bars. One base serves D, W and M (`tf` is kept for
+    the callers). Runs only in the process that produces the task (`jobs_split.produces_here`: the leader unless
+    WEB_JOBS_MOVED gives it to the jobs process), so the leader's boot Timer and 15-min job step aside by
+    themselves while it is moved. Sequential (each build already uses its own bounded worker pool); exception per
     theme is swallowed so one bad basket never aborts the sweep."""
     global _pass_memo, _pass_stats, _pass_themes
+    if not jobs_split.produces_here(JOB_NAME):
+        return 0
     n = 0
     t0 = time.perf_counter()
     slugs_total = 0
@@ -509,8 +687,8 @@ def prewarm_all(tf: str = "D") -> int:
         for slug in all_theme_slugs():
             slugs_total += 1
             try:
-                r = get_theme_index(slug, tf)
-                if r and r.get("bars"):
+                r = build_base(slug)
+                if r and r.get("days"):
                     n += 1
             except Exception:
                 pass
@@ -524,3 +702,39 @@ def prewarm_all(tf: str = "D") -> int:
         except Exception:
             pass
     return n
+
+
+def _enabled() -> bool:
+    return os.environ.get("THEME_INDEX_PREWARM_ENABLED", "1") != "0"
+
+
+def _spawn(target, name: str) -> threading.Thread:
+    from api.services import bars_cpu_pin as _cpu_pin
+    t = threading.Thread(target=_cpu_pin.bg(target), name=name, daemon=True)
+    t.start()
+    return t
+
+
+def start_in_jobs() -> None:
+    """The jobs process's starter (jobs_split.MOVABLE): a pass JOBS_FIRST_S after its start, then every
+    PREWARM_EVERY_S, on its own thread. Nothing while THEME_INDEX_PREWARM_ENABLED=0 (the leader's switch)."""
+    if not _enabled():
+        return
+
+    def _loop():
+        time.sleep(JOBS_FIRST_S)
+        while True:
+            try:
+                print(f"[web-jobs] theme index: {prewarm_all()} themes", flush=True)
+            except Exception as e:  # noqa: BLE001 -- the next pass tries again
+                print(f"[web-jobs] theme index failed: {type(e).__name__}: {e}", flush=True)
+            time.sleep(PREWARM_EVERY_S)
+
+    _spawn(_loop, "web-jobs-theme-index")
+
+
+def start_after_handback() -> None:
+    """The hand-back registration (jobs_split.on_handback): the leader's 15-min job resumes by itself (`prewarm_all`
+    asks `produces_here` each run); this runs the first pass now."""
+    if _enabled():
+        _spawn(prewarm_all, "theme-index-handback")

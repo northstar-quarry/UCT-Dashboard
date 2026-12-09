@@ -453,6 +453,32 @@ function laguerreRsiTree(a) {
   return cOp('+', [cNum(0.5), cOp('/', [cOp('*', [cNum(0.5), cOp('-', [L(1), L(4)])]), gaps])])
 }
 
+// ⭐ COOKBOOK helpers (2026-12-07), mirrored in `call_expansions.py` (`_atr_of`, `_atr_band`, `_chandelier`,
+// `_cross_confirmed`).
+const atrOf = (n) => cCall('atrPine', [cSeries('high'), cSeries('low'), cSeries('close'), cNum(n)])
+function atrBand(sign, a) {
+  const n = windowOf(a[1], 1)
+  if (!Number.isFinite(n) || !a[2]) return null
+  return cOp(sign, [a[0], cOp('*', [a[2], atrOf(n)])])
+}
+function chandelier(long, a) {
+  const n = windowOf(a[0], 1)
+  if (!Number.isFinite(n) || !a[1]) return null
+  return long
+    ? cOp('-', [cCall('highest', [cSeries('high'), cNum(n)]), cOp('*', [a[1], atrOf(n)])])
+    : cOp('+', [cCall('lowest', [cSeries('low'), cNum(n)]), cOp('*', [a[1], atrOf(n)])])
+}
+function crossConfirmed(over, a) {
+  const k = windowOf(a[2], 1)
+  if (!Number.isFinite(k)) return null
+  const cross = cCall(over ? 'crossOver' : 'crossUnder', [a[0], a[1]])
+  if (k === 1) return cross
+  const held = over
+    ? cOp('>', [cCall('lowest', [cOp('-', [a[0], a[1]]), cNum(k)]), cNum(0)])
+    : cOp('<', [cCall('highest', [cOp('-', [a[0], a[1]]), cNum(k)]), cNum(0)])
+  return cOp('&&', [{ type: 'offset', value: k - 1, args: [cross] }, held])
+}
+
 export const CALL_EXPANSIONS = Object.freeze({
   // ta.roc(src, n) = 100 * (src - src[n]) / src[n], grouped left (pine.js note).
   roc: {
@@ -626,6 +652,74 @@ export const CALL_EXPANSIONS = Object.freeze({
   laguerreRsi: {
     min: 2, max: 2, signature: 'laguerreRsi(source, gamma)', describe: 'the Laguerre RSI (Ehlers), 0 to 1: of the gaps between the four Laguerre stages of `source`, the share where an earlier stage is above the later one',
     build: (a) => laguerreRsiTree(a),
+  },
+  // ⭐ 2026-12-06 (door stability, A1443): the average of a RELEASE series' last n releases (a value
+  // published weekly, monthly or quarterly and held flat between). Each new value counts once however many
+  // bars it is held: the running total of each bar's value ON the bar it changes, minus that total as it
+  // stood just before the n-th most recent change, over n. Written by hand this is ~40 nodes repeating the
+  // read six times, and a model writing it out took past the 60 s call bound. Nothing before n releases.
+  // A release equal to the one before cannot be told from no release (same as the hand-written form).
+  releaseAverage: {
+    min: 2, max: 2, signature: 'releaseAverage(source, count)', describe: 'the average of the last `count` RELEASES of a series that is published weekly, monthly or quarterly and held flat between releases: each new value counts once, however many bars it is held; no value before `count` releases',
+    build: (a) => {
+      const n = windowOf(a[1], 1)
+      if (!Number.isFinite(n)) return null
+      const src = a[0]
+      const isNew = cOp('!=', [src, { type: 'offset', value: 1, args: [src] }])
+      const total = cCall('cum', [cCall('nz', [cOp('?:', [isNew, src, cNum(0)]), cNum(0)])])
+      const before = cCall('valuewhenOccurrence', [isNew, { type: 'offset', value: 1, args: [total] }, cNum(n - 1)])
+      return cOp('/', [cOp('-', [total, before]), cNum(n)])
+    },
+  },
+  // ⭐ COOKBOOK (2026-12-07): the building blocks a member's ask is assembled from (`api/data/cookbook_blocks.json`),
+  // each an exact closed form over declared functions; `call_expansions.py` mirrors them node for node.
+  atrBandUpper: {
+    min: 3, max: 3, signature: 'atrBandUpper(source, length, multiplier)', describe: "ATR band above a line: source + multiplier × the n-bar ATR (TradingView's ta.atr)",
+    build: (a) => atrBand('+', a),
+  },
+  atrBandLower: {
+    min: 3, max: 3, signature: 'atrBandLower(source, length, multiplier)', describe: "ATR band below a line: source − multiplier × the n-bar ATR (TradingView's ta.atr)",
+    build: (a) => atrBand('-', a),
+  },
+  chandelierLong: {
+    min: 2, max: 2, signature: 'chandelierLong(length, multiplier)', describe: "the chandelier ATR trailing stop for a long: the highest high of n bars − multiplier × the n-bar ATR",
+    build: (a) => chandelier(true, a),
+  },
+  chandelierShort: {
+    min: 2, max: 2, signature: 'chandelierShort(length, multiplier)', describe: "the chandelier ATR trailing stop for a short: the lowest low of n bars + multiplier × the n-bar ATR",
+    build: (a) => chandelier(false, a),
+  },
+  crossOverConfirmed: {
+    min: 3, max: 3, signature: 'crossOverConfirmed(a, b, bars)', describe: "a cross above CONFIRMED: true on the bar where `a` has closed above `b` for `bars` bars in a row counted from the cross bar (bars = 1 is the plain cross); once per cross",
+    build: (a) => crossConfirmed(true, a),
+  },
+  crossUnderConfirmed: {
+    min: 3, max: 3, signature: 'crossUnderConfirmed(a, b, bars)', describe: "a cross below CONFIRMED: true on the bar where `a` has closed below `b` for `bars` bars in a row counted from the cross bar; once per cross",
+    build: (a) => crossConfirmed(false, a),
+  },
+  gapPct: {
+    min: 0, max: 0, signature: 'gapPct()', describe: "the opening gap in percent of the prior close: 100 × (open − prior close) / prior close",
+    build: () => {
+      const prev = { type: 'offset', value: 1, args: [cSeries('close')] }
+      return cOp('/', [cOp('*', [cNum(100), cOp('-', [cSeries('open'), prev])]), prev])
+    },
+  },
+  gapUp: {
+    min: 0, max: 0, signature: 'gapUp()', describe: "a full gap up: this bar's low above the prior bar's high",
+    build: () => cOp('>', [cSeries('low'), { type: 'offset', value: 1, args: [cSeries('high')] }]),
+  },
+  gapDown: {
+    min: 0, max: 0, signature: 'gapDown()', describe: "a full gap down: this bar's high below the prior bar's low",
+    build: () => cOp('<', [cSeries('high'), { type: 'offset', value: 1, args: [cSeries('low')] }]),
+  },
+  rsReturn: {
+    min: 3, max: 3, signature: 'rsReturn(source, benchmark, length)', describe: "relative strength vs a benchmark over n bars, in percentage points: the source's n-bar return minus the benchmark's",
+    build: (a) => {
+      const n = windowOf(a[2], 1)
+      if (!Number.isFinite(n)) return null
+      const ret = (x) => cOp('*', [cNum(100), cOp('-', [cOp('/', [x, { type: 'offset', value: n, args: [x] }]), cNum(1)])])
+      return cOp('-', [ret(a[0]), ret(a[1])])
+    },
   },
 })
 

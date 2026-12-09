@@ -271,12 +271,72 @@ def _prune_broker_trades(user_id, j2_account_id, desired_exts, conn=None) -> int
         ).fetchall()
         stale = [r["id"] for r in rows if r["external_id"] not in desired_exts]
         if stale:
-            conn.executemany("DELETE FROM j2_trades WHERE id = ?", [(i,) for i in stale])
-            conn.commit()
+            _hand_over_then_delete(conn, user_id, j2_account_id, stale, desired_exts)
         return len(stale)
     finally:
         if owned:
             conn.close()
+
+
+#: what the MEMBER added to a trade (everything else on the row is the broker's fact)
+_MEMBER_TEXT = ("setup", "notes", "mistake_tags", "emotion_tags")
+
+
+def _hand_over_then_delete(conn, user_id, j2_account_id, stale_ids, desired_exts) -> int:
+    """Delete the trades that are no longer desired, but first hand each one's identity to the
+    trade that REPLACED it. Returns how many were handed over.
+
+    A fill first arrives from the recent-orders poll (provisional), the trade built from it gets
+    an id hashed from its dates and prices, and the member may tag it, write on it or have it
+    reviewed the same afternoon. When the broker's official record lands with a slightly
+    different time or price, the hash changes: until 2026-12-09 the tagged row was deleted and
+    an empty one took its place. Now the replacement (same account, symbol, side, shares and
+    New York day, itself untouched by the member, each used once) TAKES THE OLD ROW'S ID, so
+    everything keyed by the trade id (reviews, links, notes that cite it) still points at it,
+    and takes the member's setup, notes, tags, real stop and hand exclusion. The broker's own
+    facts (prices, times, result) are the new row's. No replacement: deleted as before (the
+    fill was voided at the broker)."""
+    marks = ",".join("?" for _ in stale_ids)
+    old_rows = conn.execute(f"SELECT * FROM j2_trades WHERE id IN ({marks})", list(stale_ids)).fetchall()
+    fresh = conn.execute(
+        "SELECT * FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' "
+        "AND external_id IS NOT NULL ORDER BY created_at DESC, id",
+        (user_id, j2_account_id)).fetchall()
+    stale_set = set(stale_ids)
+    free = [r for r in fresh if r["id"] not in stale_set and r["external_id"] in desired_exts
+            and not any((r[c] or "") not in ("", "[]") for c in _MEMBER_TEXT)]
+    handed = 0
+    conn.execute("BEGIN")
+    try:
+        for o in old_rows:
+            conn.execute("DELETE FROM j2_trades WHERE id = ?", (o["id"],))
+            heir = next((n for n in free
+                         if n["symbol"] == o["symbol"] and n["side"] == o["side"]
+                         and abs(float(n["shares"]) - float(o["shares"])) < 1e-9
+                         and n["trading_day_et"] == o["trading_day_et"]), None)
+            if heir is None:
+                continue
+            free.remove(heir)
+            # a broker import stores the entry price as a placeholder stop: only a stop the
+            # member really set travels, with the R it gives
+            real_stop = o["original_stop"] is not None and o["original_stop"] != o["entry_price"]
+            by_hand = bool(o["analytics_excluded"]) and (o["analytics_excluded_reason"] in (None, "manual"))
+            conn.execute(
+                "UPDATE j2_trades SET id = ?, created_at = ?, setup = ?, notes = ?, mistake_tags = ?, "
+                "emotion_tags = ?, original_stop = ?, r_multiple = ?, analytics_excluded = ?, "
+                "analytics_excluded_reason = ? WHERE id = ?",
+                (o["id"], o["created_at"], o["setup"], o["notes"], o["mistake_tags"], o["emotion_tags"],
+                 o["original_stop"] if real_stop else heir["original_stop"],
+                 o["r_multiple"] if real_stop else heir["r_multiple"],
+                 1 if by_hand else heir["analytics_excluded"],
+                 "manual" if by_hand else heir["analytics_excluded_reason"],
+                 heir["id"]))
+            handed += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return handed
 
 
 def _prune_broker_option_strategies(user_id, j2_account_id, desired_exts, conn=None) -> int:

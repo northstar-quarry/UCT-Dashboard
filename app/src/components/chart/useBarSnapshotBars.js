@@ -42,7 +42,7 @@ import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
-import { isRthBar } from './barTime'
+import { isRthBar, rthRowCount } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -248,7 +248,7 @@ export function heldRowsWhole(rows, tf, need, snap = null) {
     const step = PERIOD_SEC[String(tf)]
     if (!Number.isFinite(step)) return true
     const tail = rows[rows.length - 1].t
-    if (classifyIntradayTail(tail, String(tf)) === 'gapped') return false
+    if (classifyIntradayTail(tail, String(tf), serverNow()) === 'gapped') return false
     const n = Math.min(rows.length, Math.max(Number(need) || 0, 120))
     const from = rows[rows.length - n].t
     const spans = Array.isArray(snap?.sealedSpans) ? snap.sealedSpans : []
@@ -311,6 +311,8 @@ function _boardOffNow(vis) {
 
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  // (2026-12-05) a currency pair (ChartPane): warmed on every timeframe a member flips to, like a stock
+  roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
   anchorDate = null, anchorWidth = null,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
@@ -384,7 +386,10 @@ export function useBarSnapshotBars({
   const _replayCovered = !!replayCutoff && typeof tailT === 'string'
     && tailT.slice(0, 10) >= String(replayCutoff).slice(0, 10)
   const _dailyLocalRefused = resolvedTf === 'D' && _localOnly && !!all?.length && !_replayCovered && (
-    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }) !== 'ok'
+    // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
+    // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
+    // younger than it was on a clock that far off, and the two rules disagreed)
+    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
     || lastDailyBarInsane(all))
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
@@ -781,7 +786,16 @@ export function useBarSnapshotBars({
   // (StockChart's labelled skeleton), never a chart with holes.
   const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
   const _gappedExpired = _behindExpired && !heldRowsWhole(chosen, resolvedTf, _viewNeedRows, snap)
-  const bars = (_tfSwitchHold || _gappedExpired) ? null : chosen
+  // ⛔ (2026-12-09, the 12-09 miss ledger: NDII, JUDB, IQEI committed in 7 ms and never painted) A COPY THE VIEW DRAWS NO
+  // ROW OF IS NOT HANDED TO THE CHART AS ITS BARS. A regular-hours view keeps only regular-session rows (chartDerived
+  // sessionBarsOf -> barTime.keepRthBars), so a listing whose only trades so far are pre-market, or a copy of extended-hours
+  // rows, reached the chart as rows and left it nothing to draw: a black frame, no note, no paint, ever. The rule is the
+  // switch's own count (barTime.rthRowCount, prefetch.viewDrawsNone): the chart shows its loading state, and once this
+  // life's answer holds the rows, its honest note ("No 5m bars for X yet", `data` below); the first regular-session row
+  // paints at once.
+  const _viewDrawsNone = _intradayLike && !showExtended && !_hasOverride && !replayCutoff
+    && Array.isArray(chosen) && chosen.length > 0 && rthRowCount(chosen, null, 1) === 0
+  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
@@ -883,6 +897,8 @@ export function useBarSnapshotBars({
     }
     // (`dated`: a window the member went to; else a live chart whose key has no rows yet: the note says which)
     if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!parseKey(key)?.window }
+    // (2026-12-09) the server answered and the view draws none of its rows (`_viewDrawsNone`): the chart's no-bars note
+    if (_viewDrawsNone && snap.restSeen) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: false }
     if (!snap.restSeen) return undefined
     const rows = legacyBars(snap)
     const dev = snap.developing ? rows[rows.length - 1] : null
@@ -900,7 +916,7 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap, _emptyWindowNote, _foreignVerdict])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined
@@ -940,7 +956,7 @@ export function useBarSnapshotBars({
   idbBarsRef.current = all?.length ? all : null
   const dailyRepairTodayRef = useRef(false)
   dailyRepairTodayRef.current = resolvedTf === 'D' && !!bars && bars === all && _localOnly
-    && isDailyTodayBarStaleForPaint(tailT, savedAt)
+    && isDailyTodayBarStaleForPaint(tailT, savedAt, serverNow())
   const paintSymRef = useRef(null)
   // ⭐ DELAYED = THE STORE'S CATCH-UP BUDGET SPENT. The store owns the budget (network.js
   // nextTailPollMs, per key); `network.tailExhausted` exposes "spent" and a flip re-renders this
@@ -980,8 +996,8 @@ export function useBarSnapshotBars({
   // legacy `provisionalStaleRef` belongs to the legacy writers and is not written here.
   const _barsTailT = (Array.isArray(bars) && bars.length && typeof bars[bars.length - 1]?.t === 'number')
     ? bars[bars.length - 1].t : null
-  // eslint-disable-next-line react-hooks/purity -- the tail's age is a wall-clock question (as legacy)
-  const _devFrozen = isIntraday && ((_barsTailT != null && (Date.now() / 1000 - _barsTailT) > PRIOR_SESSION_S)
+  // (the tail's age on the SERVER'S clock, as every other age rule of this hook)
+  const _devFrozen = isIntraday && ((_barsTailT != null && (serverNow() / 1000 - _barsTailT) > PRIOR_SESSION_S)
     || (!!bars && bars === _staleContext))
   // What the channel callback needs from this render (the view's freeze and custom spec).
   const _devViewRef = useRef(null)
@@ -1129,7 +1145,9 @@ export function useBarSnapshotBars({
   // ── background warm of the other timeframes: store prefetches at background rank ──
   useEffect(() => {
     if (!sym || !backgroundWarm || _hasOverride) return undefined
-    const ORDER = breadthSeries ? ['D', 'W', 'M'] : ['D', '5', '60', '30', '15', 'W', 'M', '1']
+    // (2026-12-05) a crypto pair rides `breadthSeries` (no today-seed) but has real intraday bars: its first press of
+    // 1/5/15/30/60 found nothing held and paid a round trip, so it is warmed like a stock (a breadth series stays D/W/M)
+    const ORDER = breadthSeries && !roundTheClock ? ['D', 'W', 'M'] : ['D', '5', '60', '30', '15', 'W', 'M', '1']
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     let left = false
     let lakeId = null

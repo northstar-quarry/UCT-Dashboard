@@ -325,6 +325,38 @@ def transfers_fully(census_row, u, src=None):
         places_orders(u))
 
 
+def runtime_own_clean(rt_row):
+    """⭐ 2026-12-09 (owner decision, delegated): did the RUNTIME lane itself draw this script cleanly at step 0?
+    Attached by the runtime lane, installed, nothing lost or withheld, and no refusal of the runtime lane's own
+    (`runtime:*`). The host lane's refusals the row carries (`pine:state`, `pine:reassign`, ...) do not count:
+    the runtime lane is what replaced them."""
+    r = rt_row or {}
+    st = (r.get("steps") or [{}])[0]
+    return (bool(r.get("attached")) and st.get("lane") == "runtime" and st.get("installed") is not False
+            and st.get("lossVerdict") in ("clean", None) and not st.get("withheldObjects")
+            and not (st.get("withheldPaints") or 0) > 0
+            and not any(str((x or {}).get("guard") or "").startswith("runtime:") for x in st.get("refusals") or []))
+
+
+#: The admission statuses under which production's runtime lane serves a script (`parity_roadmap._admission`).
+SERVED_ADMISSION = ("allowlisted", "capability")
+
+
+def member_served(prod_row, rt_row, u, src, admission):
+    """⭐⭐ 2026-12-09 — THE PRODUCTION LANE AS PRODUCTION RUNS IT. Since 2026-11-17 production runs the runtime pane
+    for every member (PINE_RUNTIME_STAGE=all, VITE_PINE_RUNTIME_PANE_ENABLED=1, PINE_RUNTIME_CAPABILITY_ADMISSION=on;
+    read live 2026-12-09). A script is served when the HOST lane transfers it fully (`transfers_fully`, the old
+    headline, kept as `cleanHostOnly`), OR the runtime lane draws it cleanly by its own result (`runtime_own_clean`)
+    AND the server admits it (`admission`: `parity_roadmap._admission` over the committed registry, the kill list
+    applied) AND it uses no capability admitted for closed-bar history only (the member door refuses those on a chart
+    whose newest bar is forming, which the census chart is) AND it is not a strategy that places orders."""
+    if transfers_fully(prod_row, u, src):
+        return True
+    a = admission or {}
+    return (not places_orders(u) and runtime_own_clean(rt_row) and a.get("status") in SERVED_ADMISSION
+            and not a.get("historyOnly"))
+
+
 RUNTIME_KILLLIST = os.path.join(ROOT, "api", "data", "pine_runtime_killlist.json")
 #: ⭐ 2026-11-17 — the HOST lane's known-divergence list (one authority: the browser imports it, the server
 #: reads it: `engine/hostKnownDivergence.js`, `api/services/host_known_divergence.py`).
@@ -626,6 +658,34 @@ LANE_RUNTIME_ON = "runtime-on"
 
 
 SAMPLE_POPULATIONS = ("committed", "reference", "builtin")
+
+
+def script_walls(c, u, src, inv):
+    """(declaration, walls, detail) of one script: its census row's walls plus the two its source alone names
+    (orders are never simulated; a host-listed text is refused by name). ONE authority: the map's `main` and the
+    census workflow's clear step summary (census_full.py `clear-summary`) both read it."""
+    decl = "strategy" if "strategy-decl" in u["features"] else "library" if "library-decl" in u["features"] else "indicator"
+    walls, detail = walls_of(c, inv, u["version"], frozenset(u["items"]), decl)
+    if places_orders(u):
+        walls.add(("bucket", "strategy"))   # orders are never simulated (see "clean" in main)
+    if is_host_listed(src):
+        walls.add(("bucket", "known-divergence"))   # refused by name at every host door (2026-11-17)
+    return decl, walls, detail
+
+
+def sole_drop_of(clean, walls):
+    """The drop reason that is a script's SOLE wall, else None: the map's own sole rule (a not-clean script with
+    exactly one wall, as `soleBlockerOf` below)."""
+    if clean or len(walls) != 1:
+        return None
+    kind, v = next(iter(walls))
+    return v if kind == "drop" else None
+
+
+def sole_drop_counts(rows):
+    """{drop reason: scripts it is the SOLE wall of} over [(clean, walls)] (`sole_drop_of`)."""
+    out = collections.Counter(r for r in (sole_drop_of(c, w) for c, w in rows) if r)
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
 def populations_of(scripts):
@@ -1137,12 +1197,7 @@ def main():
         if c is None:
             sys.exit("census has no row for %s - re-run run_census.py" % key)
         m = manifest.get(key, {})
-        decl = "strategy" if "strategy-decl" in u["features"] else "library" if "library-decl" in u["features"] else "indicator"
-        walls, detail = walls_of(c, inv, u["version"], frozenset(u["items"]), decl)
-        if places_orders(u):
-            walls.add(("bucket", "strategy"))   # orders are never simulated (see "clean" below)
-        if is_host_listed(src):
-            walls.add(("bucket", "known-divergence"))   # refused by name at every host door (2026-11-17)
+        decl, walls, detail = script_walls(c, u, src, inv)
         scripts.append({
             "key": key, "population": key.split(":")[0], "title": m.get("title"), "author": m.get("author"),
             "agreeCount": m.get("agreeCount"), "version": u["version"], "declaration": decl,

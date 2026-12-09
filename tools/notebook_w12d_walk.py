@@ -279,11 +279,11 @@ def run_g003(base, br, admin_ctx, data_dir: Path, w: Walk, run: str):
     # D1 -- sign up through the form
     pg.goto(base + "/signup", wait_until="domcontentloaded")
     h._dismiss_intro(pg)
-    pg.get_by_label("Display Name").fill("W12D Deletion")
+    pg.get_by_label("Name (optional)").fill("W12D Deletion")
     pg.get_by_label("Email", exact=True).fill(email)
     pg.get_by_label("Password", exact=True).fill(PW)
     with pg.expect_response(lambda r: "/api/auth/signup" in r.url, timeout=30000) as resp:
-        pg.get_by_role("button", name="Create Free Account").click()
+        pg.get_by_role("button", name="Create account", exact=True).click()
     g["signup_status"] = resp.value.status
     me = ctx.request.get(base + "/api/auth/me")
     mej = me.json() if me.ok else {}

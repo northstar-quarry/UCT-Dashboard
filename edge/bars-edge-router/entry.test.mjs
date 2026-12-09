@@ -90,10 +90,16 @@ test("wrangler.json: the production routes, bindings and variables, so a deploy 
     "uctintelligence.com/api/bars/*",
     // 2026-12-01 (e0b376d962, 9ff0e8ce23): the per-symbol reference reads (reference.js), live since that day's deploy
     "uctintelligence.com/api/chart/markers/*",
+    // 2026-12-08: the two PAID per-symbol reads, gated by the token's signed class (reference.js GATE_PAID)
+    "uctintelligence.com/api/delisted/*",
     "uctintelligence.com/api/hist/*",
     "uctintelligence.com/api/research/snapshot/*",
     "uctintelligence.com/api/seed/*",
+    "uctintelligence.com/api/single-stock-etfs/*",
     "uctintelligence.com/api/stream/bars*",
+    // 2026-12-08: pushed list prices (stream.js STREAM_QUOTES_PATH) reach the Worker. No QUOTES_EDGE_ORIGIN yet, so they
+    // share stream-edge (STREAM_EDGE_ORIGIN); a refusal there falls back to web, exactly as the bars stream does
+    "uctintelligence.com/api/stream/quotes*",
     "uctintelligence.com/api/ticker-ipo/*",
     "uctintelligence.com/api/ticker-meta/*",
   ]);

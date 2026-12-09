@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { installSymbolIds } from '../data/barStore/types'
 
 // Catalog of the UCT breadth pseudo-tickers (UCTA50 = % above 50-day MA, etc.).
 // Fetched once from /api/breadth-symbols and cached module-wide, so the chart can
@@ -52,6 +53,13 @@ function _load() {
           metricOrder: new Map((lib.metric_order || []).map((m, i) => [m, i])),
         },
       }
+      // (2026-12-08) the bar store's keys follow the same mapping (`barStore/types.installSymbolIds`): one entry, one
+      // fetch, per series. Installed when the registry lands — never at import (a load-time side effect the member
+      // door's worker graph would not repeat: memberDoorWorkerGraph rail).
+      installSymbolIds({
+        canonical: (s) => canonicalBreadthSymbol(s, breadthRecord(s)),
+        isBreadth: (s) => symbolFamily(s) === 'breadth',
+      })
       _subs.forEach(fn => fn(_cache))
       return _cache
     })
@@ -115,6 +123,19 @@ export function symbolFamily(sym) {
 export function breadthRecord(sym) {
   if (!_cache || !sym) return null
   return _cache.map.get(String(sym).toUpperCase()) || null
+}
+
+/**
+ * ⛔⛔ (2026-12-06, owner: "USAD / NSAD never load") THE ID A CHART FETCHES IS THE CANONICAL ONE.
+ * `rec` is what the registry holds for `sym` (an alias entry shares its canonical record). A conventional A/D ticker
+ * (`USAD`, `NSAD`, `NYAD`, `$USAD`) is a bare word: the edge router sends a bare word to the stock-bars tier, which has
+ * no breadth and answers `bars: []` (a valid, cacheable 200, so the chart paints blank). `UCTAD` only worked because it
+ * starts with `UCT`. The canonical id (`US:NA`) carries the colon the edge routes to the breadth pod. Anything the
+ * registry does not know (a stock, a registry not loaded yet) is returned unchanged.
+ */
+export function canonicalBreadthSymbol(sym, rec) {
+  if (!sym || !rec || !rec.symbol) return sym
+  return String(rec.symbol).toUpperCase() === String(sym).toUpperCase() ? sym : String(rec.symbol)
 }
 
 /**

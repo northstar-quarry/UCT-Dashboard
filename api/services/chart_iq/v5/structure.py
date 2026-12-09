@@ -36,6 +36,7 @@ MIN_ADV_FLAG = 0.15
 MAX_DEPTH = 0.50
 BUY_ZONE = 0.05
 FAIL_CUT = 0.08
+FLAT_TOP = 0.01           # a swing high within 1% of the pivot, 5+ sessions from the last test, is a test; 3+ make a flat top
 
 
 @dataclass
@@ -233,11 +234,31 @@ def _candidates(S, piv):
         b = Base(k0=k0, kend=k1, left_high=H0, low=c["low"], low_k=c["low_k"], pivot=c["pivot"], pivot_k=c["pivot_k"],
                  type=c["type"], fit=round(c["fit"], 3), depth=c["depth"], length=k1 - k0 + 1, advance=adv,
                  breakout_k=bk, vcp=c.get("vcp") or [], handle=c.get("handle"))
+        ks = sorted({p.k for p in small if k0 <= p.k <= k1 and p.kind == "H" and abs(p.p / c["pivot"] - 1) <= FLAT_TOP} | {c["pivot_k"]})
+        spaced = [x for i, x in enumerate(ks) if i == 0 or x - ks[i - 1] >= 5]
+        b.factors["flat_top"] = len(spaced) if c["type"] in ("Flag at highs", "Flat base", "Consolidation", "VCP") else 0
         b.factors["young"] = young
         b.factors["no_prior_uptrend"] = bool(c.get("no_prior_uptrend"))
         b.factors["scale"] = seen[k0]
         out.append(b)
     return out
+
+
+CUP_TYPES = ("Cup", "Cup with handle")
+
+
+def _true_left_lip(cands):
+    """One cup, many possible left lips: every swing high on the way down that the price never closed above starts a
+    candidate with the SAME low. A later, lower lip makes the cup look shallower and so scores better, which put the pivot
+    on a lower high than a trader would (RKLB 2026-01: 67.39 against the October peak, 73.97). The cup starts at the peak:
+    of the cup candidates that share a low, keep the one with the highest left high (the earliest on a tie)."""
+    best = {}
+    for b in cands:
+        if b.type in CUP_TYPES:
+            q = best.get(b.low_k)
+            if q is None or b.left_high > q.left_high or (b.left_high == q.left_high and b.k0 < q.k0):
+                best[b.low_k] = b
+    return [b for b in cands if b.type not in CUP_TYPES or best[b.low_k] is b]
 
 
 def _suppress(cands, last):
@@ -330,7 +351,7 @@ def stage_sequence(S, bases):
 
 def find(S, piv=None):
     piv = piv or SW.all_scales(S)
-    bases = _suppress(_candidates(S, piv), S.n - 1)
+    bases = _suppress(_true_left_lip(_candidates(S, piv)), S.n - 1)
     for b in bases:
         _lifecycle(S, b)
     stage_sequence(S, bases)
