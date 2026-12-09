@@ -490,6 +490,56 @@
       "unit": "days"
     },
     {
+      "key": "day_spread",
+      "kind": "extreme",
+      "label": "Day-to-day swing",
+      "meaning": "How much the net P&L of your trading days varies (standard deviation).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "days"
+    },
+    {
+      "key": "day_sharpe",
+      "kind": "average",
+      "label": "Sharpe ratio (per day)",
+      "meaning": "Average day P&L divided by the day-to-day swing. Per trading day, not annualised.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "days"
+    },
+    {
+      "key": "day_sortino",
+      "kind": "average",
+      "label": "Sortino ratio (per day)",
+      "meaning": "Average day P&L divided by the swing of red days only. Per trading day, not annualised.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "days"
+    },
+    {
+      "key": "risk_variation",
+      "kind": "average",
+      "label": "Risk variation",
+      "meaning": "How much your money at risk varies from trade to trade, as a share of its average. Trades with no stop are left out.",
+      "needs": [
+        "risk_dollars"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
       "key": "open_positions",
       "kind": "count",
       "label": "Open positions",
@@ -1443,6 +1493,9 @@
         "best_trade",
         "breakeven_win_rate",
         "current_streak",
+        "day_sharpe",
+        "day_sortino",
+        "day_spread",
         "days_traded",
         "expectancy",
         "expectancy_r",
@@ -1460,6 +1513,7 @@
         "profitable_days_pct",
         "r_spread",
         "recovery_factor",
+        "risk_variation",
         "sqn",
         "top_win_share",
         "total_r",

@@ -84,3 +84,28 @@ def test_every_new_measure_is_offered_to_closed_trades_with_a_format():
         assert k in offered and k in payload.MEASURE_FMT, k
         assert MEASURES[k].fn([]).value is None
     assert "recovery_factor" in payload.PATH_DEPENDENT
+
+
+def test_the_day_ratios_on_the_hand_worked_book():
+    # Day nets 200, -100, 400, -100: mean 100, sample variance (100^2+200^2+300^2+200^2)/3 = 60000.
+    assert v("day_spread").value == pytest.approx(math.sqrt(60000))
+    assert v("day_sharpe").value == pytest.approx(100 / math.sqrt(60000))
+    # Downside: the two red days' squares over ALL four days = 20000 / 4.
+    assert v("day_sortino").value == pytest.approx(100 / math.sqrt(5000))
+    assert v("day_sharpe").n == 4
+    # Two trades on one day are ONE day.
+    two = [_t(1, 300, 1.0), dict(_t(1, -100, -1.0), id=9), _t(2, 100, 1.0)]
+    assert v("day_spread", two).n == 2 and v("day_spread", two).value == pytest.approx(math.sqrt(5000))
+
+
+def test_the_day_ratios_refuse_what_they_cannot_say():
+    assert v("day_spread", BOOK[:1]).value is None                 # one day has no spread
+    assert v("day_sharpe", [_t(1, 50, 1.0), _t(2, 50, 1.0)]).value is None   # every day the same
+    assert v("day_sortino", [_t(1, 50, 1.0), _t(2, 80, 1.0)]).value is None  # no red day
+
+
+def test_risk_variation_is_the_spread_of_risk_over_its_average():
+    # Risk 100, 100, 100, 300: mean 150, sample sd 100.
+    assert v("risk_variation").value == pytest.approx(100 / 150)
+    assert v("risk_variation", [dict(BOOK[0]), {k: x for k, x in BOOK[1].items() if k != "risk_dollars"}]).value is None
+

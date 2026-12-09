@@ -3461,6 +3461,174 @@
      "type": "bar"
     }
    }
+  },
+  {
+   "id": "sharpe",
+   "name": "Sharpe ratio",
+   "group": "Risk",
+   "blurb": "Average day against how much your days swing.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sharpe"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "sortino",
+   "name": "Sortino ratio",
+   "group": "Risk",
+   "blurb": "Average day against the swing of your red days only.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sortino"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "day-swing",
+   "name": "Day-to-day swing",
+   "group": "Risk",
+   "blurb": "How much one trading day differs from the next.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_spread"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "risk-variation",
+   "name": "Risk consistency",
+   "group": "Risk",
+   "blurb": "How evenly you size risk from trade to trade. Lower is steadier.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "risk_variation"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "steadiness-month",
+   "name": "Steadiness by month",
+   "group": "Risk",
+   "blurb": "Sharpe, Sortino and day swing for each month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sharpe"
+     },
+     {
+      "key": "day_sortino"
+     },
+     {
+      "key": "day_spread"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "risk-variation-setup",
+   "name": "Risk consistency by setup",
+   "group": "Risk",
+   "blurb": "Which setups you size evenly and which you do not.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "avg_risk"
+     },
+     {
+      "key": "risk_variation"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
   }
  ]
 }

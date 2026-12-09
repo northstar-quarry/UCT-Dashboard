@@ -251,6 +251,50 @@ def _avg_day_pnl(rows):
     return _mv(_div(sum(p for _d, p in d), len(d)), len(d))
 
 
+def _day_spread(rows):
+    """Sample standard deviation (n - 1) of the net P&L of days with trades. None under two days."""
+    d = [p for _d, p in _daily(rows)]
+    if _poisoned(rows, ("net",)) or len(d) < 2:
+        return _mv(None, len(d))
+    mean = sum(d) / len(d)
+    return _mv(math.sqrt(sum((p - mean) ** 2 for p in d) / (len(d) - 1)), len(d))
+
+
+def _day_sharpe(rows):
+    """Average day P&L divided by the day spread. Per trading day: not annualised, and no
+    risk-free rate, because the journal has no capital base to turn dollars into a return."""
+    d = [p for _d, p in _daily(rows)]
+    sd = _day_spread(rows).value
+    if not sd or sd < 1e-9:
+        return _mv(None, len(d))
+    return _mv((sum(d) / len(d)) / sd, len(d))
+
+
+def _day_sortino(rows):
+    """Average day P&L divided by the downside deviation: the root of the average squared loss
+    over ALL days with trades (a green day counts as zero). None with no red day."""
+    d = [p for _d, p in _daily(rows)]
+    if _poisoned(rows, ("net",)) or len(d) < 2:
+        return _mv(None, len(d))
+    down = math.sqrt(sum(min(p, 0.0) ** 2 for p in d) / len(d))
+    if down < 1e-9:
+        return _mv(None, len(d))
+    return _mv((sum(d) / len(d)) / down, len(d))
+
+
+def _risk_variation(rows):
+    """How much the money at risk varies from trade to trade: its sample standard deviation
+    as a share of its average. None under two trades with a stop."""
+    vs = [float(r["risk_dollars"]) for r in rows if _has(r, "risk_dollars")]
+    if len(vs) < 2:
+        return _mv(None, len(rows), len(vs))
+    mean = sum(vs) / len(vs)
+    if abs(mean) < 1e-9:
+        return _mv(None, len(rows), len(vs))
+    sd = math.sqrt(sum((x - mean) ** 2 for x in vs) / (len(vs) - 1))
+    return _mv(sd / abs(mean), len(rows), len(vs))
+
+
 def _r_values(rows) -> list[float]:
     return [float(r["r"]) for r in rows if _has(r, "r")]
 
@@ -557,4 +601,17 @@ MEASURES: dict[str, Measure] = {m.key: m for m in [
     _m("green_day_pct", "Green day %", "time",
        "Share of days with trades that ended green.",
        "days", "rate", _profitable_days_pct, sources=_DAYS_SOURCE),
+    _m("day_spread", "Day-to-day swing", "risk",
+       "How much the net P&L of your trading days varies (standard deviation).",
+       "days", "extreme", _day_spread),
+    _m("day_sharpe", "Sharpe ratio (per day)", "risk",
+       "Average day P&L divided by the day-to-day swing. Per trading day, not annualised.",
+       "days", "average", _day_sharpe),
+    _m("day_sortino", "Sortino ratio (per day)", "risk",
+       "Average day P&L divided by the swing of red days only. Per trading day, not annualised.",
+       "days", "average", _day_sortino),
+    _m("risk_variation", "Risk variation", "risk",
+       "How much your money at risk varies from trade to trade, as a share of its average. "
+       "Trades with no stop are left out.",
+       "trades", "average", _risk_variation, needs=("risk_dollars",)),
 ]}
