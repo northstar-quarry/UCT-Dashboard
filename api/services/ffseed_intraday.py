@@ -416,6 +416,17 @@ def same_basis(stored: Optional[list], rows: list) -> Optional[bool]:
     return False if seen else None
 
 
+def basis_ratio(stored: Optional[list], rows: list) -> Optional[float]:
+    """The answer's open over the stored open of the NEWEST stored tail bucket the answer holds (a 1-for-10 reverse split
+    reads 10.0, a 2-for-1 split 0.5), or None when it holds none of them. Diagnostics only (`basis_samples`)."""
+    by_t = {int(b["t"]): float(b["o"]) for b in rows or ()}
+    for sb in sorted(stored or (), key=lambda b: int(b["t"]), reverse=True):
+        o, a = by_t.get(int(sb["t"])), float(sb["o"])
+        if o is not None and o > 0 and a > 0:
+            return round(o / a, 4)
+    return None
+
+
 def _daily_ymd(sym: str) -> Optional[int]:
     """YYYYMMDD of the newest stored DAILY bar of `sym` (the store keeps D keyed by day), or None."""
     from api.services import bars_sqlite
@@ -884,6 +895,27 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     # is not knowable from the pass's counts, so for a few names of each it records the stored tail bar (ET time,
     # inside the extended session or not, the source `bar_provenance` recorded for it) and the window asked.
     stats["empty_tails"] = {tf: {} for tf in base_tfs}
+    # BASIS SAMPLES (2026-12-09, diagnostics only: nothing below decides anything). `basis` (91 symbols' 5m and 21
+    # symbols' 15m on the 2026-12-08 pass) leaves a series out because the answer is on another price basis than its
+    # stored tail. The pass never rewrites the stored history for that: the store's basis has ONE authority, the
+    # intraday split heal (`split_heal_driver` / `split_heal_rows.plan_rows`: every row judged against the vendor's
+    # adjusted row, a declared split behind it, writes only of an approved plan). For a few names per timeframe this
+    # records the ratio of the answer's open to the stored one (`basis_ratio`), so the pass log says whether these are
+    # split factors that authority can prove, or something else.
+    stats["basis_samples"] = {tf: [] for tf in base_tfs}
+
+    def note_basis(tf: str, sym: str, tail, rows: list) -> None:
+        with lock:
+            held = stats["basis_samples"][tf]
+            if len(held) >= EMPTY_TAILS:
+                return
+            held.append({"sym": sym})
+            entry = held[-1]
+        try:
+            entry.update({"tail": datetime.fromtimestamp(int(tail[-1]["t"]), ffseed.ET).strftime("%Y-%m-%d %H:%M"),
+                          "ratio": basis_ratio(tail, rows)})
+        except Exception as e:  # noqa: BLE001 - diagnostics never fail a symbol
+            entry["error"] = type(e).__name__
 
     def note_empty(tf: str, why: str, sym: str) -> None:
         with lock:
@@ -1115,6 +1147,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 # unless the answer holds the stored tail's buckets and opens EVERY one of them elsewhere (`same_basis`).
                 if tail is not None and rows and same_basis(tail, rows) is False:
                     bump(tf, "basis")
+                    note_basis(tf, sym, tail, rows)
                     log.info("[ffseed-intraday] %s tf=%s not joined: the answer opens none of the stored tail's buckets "
                              "(to %s ET) at its stored open", sym, tf,
                              datetime.fromtimestamp(int(tail[-1]["t"]), ffseed.ET).strftime("%m-%d %H:%M"))
