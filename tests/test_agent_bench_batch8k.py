@@ -508,7 +508,10 @@ def test_a_live_run_is_refused_by_the_console_bound_before_any_reservation_or_se
     a = types.SimpleNamespace(
         mode="live", max_usd=4.01, cap_usd=10.0, k=1, data_through=None, data_store=None, product_root=None,
         replay_file=None, replay_sha256=None, runner_sha256=ab.sha256_file(ab.SELF), test_sha256=ab.sha256_file(__file__),
-        catalog="c.json", catalog_sha256="0" * 64, set="s.json", set_sha256="0" * 64, out=str(tmp_path / "out"))
+        catalog="c.json", catalog_sha256="0" * 64, set="s.json", set_sha256="0" * 64, out=str(tmp_path / "out"),
+        # batch 8n re-pin: a live run now needs the pre-launch inputs (AUDIT-1 F4); given and affordable here, so the
+        # CONSOLE bound stays the check under test.
+        turn_usd=0.05, expected_sample_usd=0.001)
     with pytest.raises(ab.Refused, match="Console bound"):
         ab.cmd_run(a)
     assert not (tmp_path / "out").exists()

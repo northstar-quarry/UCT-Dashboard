@@ -92,9 +92,12 @@ def test_the_panel_overlay_forwards_the_v2_target_check_switch_in_a_v2_arm():
     """follow-on (v2 target check): the switch is BROWSER-side, so the overlay's config stand-in must carry it (only the exact
     values the server sends, only in a v2 arm), else a flag-on run never exercises the check."""
     import pathlib
-    src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
-    assert "if (env.BENCH_PLANNER === 'v2') {" in src
-    assert "if (s.v2_target_check === 'card' || s.v2_target_check === 'apply') srvCfg = { ...srvCfg, v2_target_check: s.v2_target_check }" in src
+    # batch 8n re-pin: the overlay's config stand-in moved to workspace.js benchConfig (behaviour pinned in
+    # configForward.test.jsx); the same v2-only, exact-values rule is pinned at its new home, and the overlay must use it.
+    root = pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench"
+    ws = (root / "workspace.js").read_text(encoding="utf-8")
+    assert "if (env.BENCH_PLANNER === 'v2' && (s.v2_target_check === 'card' || s.v2_target_check === 'apply')) out = { ...out, v2_target_check: s.v2_target_check }" in ws
+    assert "benchConfig(" in (root / "bench.live.test.jsx").read_text(encoding="utf-8")
 
 
 def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arms():

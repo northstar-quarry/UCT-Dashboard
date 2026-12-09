@@ -137,7 +137,9 @@ def test_planner_caps_read_what_the_product_runs_under(monkeypatch):
     monkeypatch.delenv("UCT_AGENT_PLANNER_ROUNDS", raising=False)
     monkeypatch.delenv("UCT_AGENT_V2_TOOLS", raising=False)
     caps = ab.planner_caps(types.SimpleNamespace(turn_usd=1.5, effort="low"))
-    assert caps == {"turn_usd_arg": 1.5, "effort": "low", "turn_usd": 1.5, "v2_rounds": 6, "v2_tools": "index"}
+    # batch 8n re-pin (joint D): planner_caps also records the product caps the growth-aware turn bound reads
+    assert caps == {"turn_usd_arg": 1.5, "effort": "low", "turn_usd": 1.5, "v2_rounds": 6, "v2_tools": "index",
+                    "v2_max_steps": 12, "v2_max_result_chars": 2000, "v2_max_load": 12, "v2_max_tokens": 1024}
 
 
 def test_a_run_refuses_a_turn_usd_above_the_ceiling_before_anything_is_set_up(tmp_path, monkeypatch):
