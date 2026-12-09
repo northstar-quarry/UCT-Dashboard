@@ -434,6 +434,23 @@ def compass_health_status(days: int = 7,
     return out
 
 
+# ── Change signal ────────────────────────────────────────────────────────────
+
+@router.get("/data-version")
+def get_data_version(user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """The member's journal change counter: it moves on every write to their trades,
+    positions, option strategies, day notes, accounts and excursions, whoever made it
+    (a route, the broker sync, an import). An open page polls this one cheap row and
+    refreshes its journal data when the number moves. See journal_two/data_version.py."""
+    from api.services.auth_db import get_connection
+    from api.services.journal_two import data_version
+    conn = get_connection()
+    try:
+        return data_version.get_version(conn, user["id"])
+    finally:
+        conn.close()
+
+
 # ── Settings ─────────────────────────────────────────────────────────────────
 
 @router.get("/settings")
