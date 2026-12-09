@@ -263,6 +263,11 @@ PRIORITY = {"shape": 95, "pivot": 92, "second": 88, "setup": 82, "failed_bo": 80
 FB_CUT = 0.03                    # r17 S7: a failed breakout = the first close 3%+ back under the pivot ...
 FB_WINDOW = 15                   # ... within 15 sessions of the breakout (the traders' failure; FAIL_CUT 8% stays the sell rule)
 FB_RECENT = 20                   # ... marked while it is in the last 4 weeks
+# r17 S9: the traders' words the engine lacked
+SLING_UNDER = 3                  # Slingshot: a close over the 4-EMA of the highs after 3+ closes under it, in an uptrend
+                                 # (21 EMA over a rising 50-day, close over the 50-day), in the last SETUP_LOOK sessions
+TWT_WEEKS, TWT_SPREAD = 3, 0.015 # 3 weeks tight: 3 weekly closes within 1.5% ...
+TWT_ADV, TWT_ADV_BARS = 0.20, 60 # ... after a 20%+ advance off the 12-week low, in an uptrend
 CONSOL_DROP = 14                 # a past Consolidation ranks under a past PEG
 HIST_STEP = 8                    # each older historical base ranks 8 lower
 EVENT_RECENT = 40
@@ -2218,6 +2223,52 @@ def _failed_breakout(S, pats: list) -> Optional[dict]:
     return best
 
 
+def _slingshot(S, ema21: list) -> Optional[int]:
+    """r17 S9: the newest slingshot bar of the last SETUP_LOOK sessions (see SLING_UNDER), else None."""
+    n = S.n
+    if n < 60:
+        return None
+    e4h = C.ema(S.h, 4)
+    for k in range(n - 1, max(SLING_UNDER + 50, n - SETUP_LOOK) - 1, -1):
+        s50, s50p = S.s50[k], S.s50[k - 10]
+        if s50 is None or s50p is None or not (ema21[k] > s50 and s50 > s50p and S.c[k] > s50):
+            continue
+        if S.c[k] > e4h[k] and all(S.c[k - i] < e4h[k - i] for i in range(1, SLING_UNDER + 1)):
+            return k
+    return None
+
+
+def _three_weeks_tight(S) -> Optional[tuple]:
+    """r17 S9: (k0, k1, top, low) of 3 weekly closes within TWT_SPREAD ending this week, after a TWT_ADV+ advance in an
+    uptrend, else None. Weeks by ISO calendar week; the current week's latest close is its close."""
+    import datetime as _dt
+    n = S.n
+    t = n - 1
+    if n < TWT_ADV_BARS + 25 or S.s50[t] is None or S.s50[t - 10] is None:
+        return None
+    if not (S.c[t] > S.s50[t] >= S.s50[t - 10]):
+        return None
+    wk = lambda k: _dt.date.fromisoformat(S.t(k)).isocalendar()[:2]        # noqa: E731
+    closes, starts, cur = [], [], None
+    for k in range(t, max(0, t - 30), -1):
+        w = wk(k)
+        if w != cur:
+            closes.append(S.c[k])
+            starts.append(k)
+            cur = w
+        if len(closes) > TWT_WEEKS:
+            break
+    if len(closes) <= TWT_WEEKS:
+        return None
+    c3 = closes[:TWT_WEEKS]
+    if max(c3) / min(c3) - 1 > TWT_SPREAD:
+        return None
+    if S.c[t] / min(S.l[t - TWT_ADV_BARS:t + 1]) - 1 < TWT_ADV:
+        return None
+    k0 = starts[TWT_WEEKS] + 1
+    return k0, t, max(S.h[k0:t + 1]), min(S.l[k0:t + 1])
+
+
 def name_guard(p: Pattern) -> None:
     """r15 H11: a name that no longer fits the geometry as drawn. The namers check their own thresholds on the bars they
     saw; a base that later grew (an extended flat base, a shelf top) can end deeper than its name allows: a "Flat base"
@@ -2471,9 +2522,13 @@ def read(S, ctx) -> dict:
         before = [p for p in pats if p.long and p.bk is not None and p.bk <= cur.k0 and p is not cur]
         prior = before[-1] if before else None
     failed_bo = _failed_breakout(S, [cur, second] + pats + extra + inner)
+    sling = None if downtrend else _slingshot(S, ema21)
+    twt = None if downtrend else _three_weeks_tight(S)
+    from . import gap as G
+    exh = G.exhaustion_gaps(S)
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
             "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far,
-            "failed_bo": failed_bo}
+            "failed_bo": failed_bo, "slingshot": sling, "twt": twt, "exhaustion": exh[-1] if exh else None}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -2711,6 +2766,15 @@ def _setup_mark(S, ctx, x: dict) -> dict:
                           "light_volume": bool(x.get("light"))})
 
 
+def _word_marker(S, ctx, k: int, word: str, role: str, pri: int, text: str) -> dict:
+    """r17 S9: a dated pattern-area word marker (Slingshot, Exhaustion gap)."""
+    d0 = S.t(k)
+    return K.mark(AREA, "marker", role, word, anchors=(word.lower().replace(" ", "_"), d0), priority=pri,
+                  status="active" if role == "bull" else "confirmed",
+                  hover_title=("%s %s" % (word, _md(S, k, ctx)))[:K.HOVER_TITLE_MAX], hover_text=text[:K.HOVER_TEXT_MAX],
+                  d0=d0, at="low" if role == "bull" else "high", detail={"kind": word.lower()})
+
+
 def _failed_mark(S, ctx, f: dict) -> dict:
     """r17 S7: the dated "Failed breakout" marker (role bear) on the first close 3%+ back under the pivot."""
     d0 = S.t(f["k"])
@@ -2814,6 +2878,24 @@ def find(S, ctx, prev=None) -> dict:
             failed_late = _failed_mark(S, ctx, r["failed_bo"])
         else:
             marks.append(_failed_mark(S, ctx, r["failed_bo"]))
+    if r.get("slingshot") is not None:
+        marks.append(_word_marker(S, ctx, r["slingshot"], "Slingshot", "bull", PRIORITY["setup"] - 1,
+                                  "Closed over the 4-day EMA of the highs after %d+ closes under it, in an uptrend. "
+                                  "A close over %s confirms it." % (SLING_UNDER, C.px(S.h[r["slingshot"]]))))
+    if r.get("exhaustion") is not None:
+        k_, fk_ = r["exhaustion"]
+        marks.append(_word_marker(S, ctx, k_, "Exhaustion gap", "bear", PRIORITY["failed_bo"] - 1,
+                                  "Gapped up after a run, then a close back under the gap on %s filled it within %d "
+                                  "sessions." % (_md(S, fk_, ctx), fk_ - k_)))
+    if r.get("twt") is not None:
+        k0_, k1_, top_, low_ = r["twt"]
+        marks.append(K.mark(AREA, "line", "bull", "3 weeks tight", anchors=("twt", S.t(k0_)),
+                            priority=PRIORITY["failed_bo"] - 2, status="active",
+                            hover_title="3 weeks tight", hover_text=(
+                                "Three weekly closes within %.1f%% after a 20%%+ advance; a move over %s ends the rest."
+                                % (100 * TWT_SPREAD, C.px(top_)))[:K.HOVER_TEXT_MAX],
+                            pts=[(S.t(k0_), top_), (S.t(k1_), top_)], d0=S.t(k0_), d1=S.t(k1_),
+                            detail={"top": C.rp(top_), "low": C.rp(low_), "kind": "3wt"}))
     ev = [_event_mark(S, ctx, e) for e in r["events"]]
     marks += [m for m in ev if m["priority"] == PRIORITY["event_recent"]]
     for i, p in enumerate(r["hist"]):

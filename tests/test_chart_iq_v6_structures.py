@@ -18,6 +18,10 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       "Failed breakout" marker (role bear); a 2% dip, or a 3% one 20 sessions later, is not
   S8  an inferred report gap prints PEG / ER Gapper (never "EP") when 2+ earlier reactions sit ~63 sessions apart in a
       chain before it (hover: "inferred"); one earlier reaction, or reactions off the quarterly spacing, print nothing
+  S9  new words: Slingshot (a close over the 4-EMA of the highs after 3+ closes under it, uptrend only), 3 weeks tight
+      (3 weekly closes within 1.5% after a 20%+ advance; loose weeks are not), gap types on the band (Breakaway gap
+      out of a tight range, held; a filled one is not) and a dated Exhaustion gap marker (a gap after a run filled
+      within 5 sessions; one that held is not); every word passes the label rules (<= 18 characters, no %, x, dates)
 """
 from __future__ import annotations
 
@@ -388,3 +392,66 @@ def test_s8_one_earlier_reaction_or_an_off_rhythm_chain_prints_nothing():
     _, _, ev = _events_of(_quarterly({60, 163, 226}))
     assert not [m for m in ev if m["detail"]["event"] in ("PEG", "ER Gapper")]
     assert G.quarterly_rhythm([100, 163], 226) and not G.quarterly_rhythm([163], 226)
+
+
+# ---- S9 new names ----------------------------------------------------------------------------------------------------
+def test_s9_slingshot_in_an_uptrend_not_in_a_downtrend():
+    S, _ = _series(_bars(_path((100, 200), (97, 4), (101, 1), start=50)))
+    assert P._slingshot(S, C.ema(S.c, 21)) == S.n - 1
+    S, _ = _series(_bars(_path((100, 150), (60, 60), (57, 4), (60, 1), start=50)))
+    assert P._slingshot(S, C.ema(S.c, 21)) is None
+
+
+def test_s9_three_weeks_tight_needs_tight_weekly_closes_after_an_advance():
+    tight = _path((80, 150), (100, 20), start=50) + [100 + 0.3 * math.sin(i) for i in range(15)]
+    S, _ = _series(_bars(tight, spread=0.003))
+    got = P._three_weeks_tight(S)
+    assert got is not None and got[1] == S.n - 1
+    loose = _path((80, 150), (100, 20), start=50) + [100 + 4 * math.sin(i / 2) for i in range(15)]
+    S, _ = _series(_bars(loose, spread=0.003))
+    assert P._three_weeks_tight(S) is None
+
+
+def _gap_bars(pre, jump, after, vol=1.8e6):
+    out = _bars(pre)
+    ds = _dates(len(pre) + 1 + len(after))
+    o = out[-1]["c"] * jump
+    c = o * 1.01
+    out.append({"t": ds[len(pre)], "o": o, "c": c, "h": c * 1.005, "l": o * 0.998, "v": vol})
+    prev = c
+    for i, x in enumerate(after):
+        cc = c * x
+        out.append({"t": ds[len(pre) + 1 + i], "o": prev, "c": cc, "h": max(prev, cc) * 1.004,
+                    "l": min(prev, cc) * 0.996, "v": 1e6})
+        prev = cc
+    return out
+
+
+def test_s9_a_breakaway_gap_is_named_on_its_band_and_a_filled_one_is_not():
+    pre = _path((100, 150), (100, 60), start=50)
+    S, ctx = _series(_gap_bars(pre, 1.06, [1.01, 1.02, 1.03]))
+    assert G.gap_type(S, len(pre), True) == "Breakaway gap"
+    m = next(m for m in G.find(S, ctx)["marks"] if m["d0"] == S.t(len(pre)))
+    assert m["label"].startswith("Breakaway gap") and m["detail"]["gap_type"] == "Breakaway gap"
+    assert C.label_ok("gap", m["label"]) == [] and K.validate_mark(m, ctx.asof, {b["t"] for b in S.bars}) == []
+    S, _ = _series(_gap_bars(pre, 1.06, [0.99, 0.93, 0.92]))
+    assert G.gap_type(S, len(pre), True) is None
+
+
+def test_s9_an_exhaustion_gap_fills_fast_after_a_run():
+    pre = _path((70, 150), (100, 20), start=50)
+    S, ctx = _series(_gap_bars(pre, 1.06, [0.97, 0.94, 0.92]))
+    assert G.exhaustion_gaps(S) and G.exhaustion_gaps(S)[-1][0] == len(pre)
+    res = P.find(S, ctx)
+    m = next(m for m in res["marks"] if m["label"] == "Exhaustion gap")
+    assert m["role"] == "bear" and m["d0"] == S.t(len(pre))
+    S, _ = _series(_gap_bars(pre, 1.06, [1.01, 1.02, 1.03]))
+    assert G.exhaustion_gaps(S) == []
+
+
+def test_s9_every_new_word_passes_the_label_rules():
+    for w in ("Slingshot", "3 weeks tight", "Exhaustion gap", "Failed breakout"):
+        assert C.label_ok("pattern", w) == [] and len(w) <= C.LABEL_MAX
+    for w in ("Breakaway gap", "Runaway gap", "Island"):
+        assert C.label_ok("gap", C.gap_label(w, "2025-11-24")) == []
+    assert C.check("Exhaustion gap") == [] and C.check("Slingshot") == []

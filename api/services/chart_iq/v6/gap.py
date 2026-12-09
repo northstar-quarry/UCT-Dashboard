@@ -132,6 +132,19 @@ SUSPECT_MOVE, SUSPECT_VM = 0.15, 1.0
 # left most report gaps "inferred", never printed). The hover says the date is inferred.
 RHYTHM_SESSIONS, RHYTHM_TOL, RHYTHM_EARLIER = 63, 4, 2    # r17 S8 gate: +-4 (6 named 2 more calendar-less gaps)
 
+# r17 S9: the gap's TYPE as a word on the band (Edwards & Magee / the traders' vocabulary), true gaps only (the low
+# clears the prior HIGH / the high under the prior LOW):
+#   breakaway  a gap up out of a <= 25% 30-session range, opening over its high on 1.5x+ volume, held 3 sessions
+#   runaway    a gap up mid-trend (+15-35% off the 20-session low, close > 10 EMA > 21 EMA, opening < 3 ATR over the
+#              10 EMA), held 3 sessions
+#   island     a gap that strands the bars since an opposite gap within 10 sessions (an island top / bottom)
+# (an exhaustion gap fills within days, so it is a dated pattern marker: exhaustion_gaps below)
+GT_RANGE, GT_RANGE_BARS, GT_VM, GT_HOLD = 0.25, 30, 1.5, 3
+GT_RUN_BARS, GT_RUN = 20, (0.15, 0.35)
+GT_EXT_ATR = 3.0
+GT_EXH_RUN, GT_EXH_FILL, GT_EXH_RECENT = 0.30, 5, 20
+GAP_TYPE_WORDS = ("Breakaway gap", "Runaway gap", "Island")
+
 EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
 ER_DOWN = "ER gap down"      # r15 H10: an earnings gap DOWN is never an "ER Gapper" (in this school a gapper gaps up)
 
@@ -170,6 +183,62 @@ def volume_mult(S: C.Series, k: int) -> float:
         return C.vol_mult(S, k, VM_LOOK, VM_MIN) or 0.0
     xs = [x for x in S.v[1:k] if x > 0]                 # IPO: skip the IPO day itself
     return S.v[k] / (sum(xs) / len(xs)) if len(xs) >= VM_MIN else 0.0
+
+
+def _true_gap(S: C.Series, k: int, up: bool) -> bool:
+    return 1 <= k < S.n and (S.l[k] > S.h[k - 1] if up else S.h[k] < S.l[k - 1])
+
+
+def _island(S: C.Series, k: int, up: bool) -> bool:
+    """r17 S9: gap k strands the bars since an opposite true gap within 10 sessions (island bottom for a gap up)."""
+    if not _true_gap(S, k, up):
+        return False
+    for a in range(k - 1, max(1, k - 10), -1):
+        if up and _true_gap(S, a, False) and max(S.h[a:k]) < min(S.l[k], S.l[a - 1]):
+            return True
+        if not up and _true_gap(S, a, True) and min(S.l[a:k]) > max(S.h[k], S.h[a - 1]):
+            return True
+    return False
+
+
+def gap_type(S: C.Series, k: int, up: bool) -> Optional[str]:
+    """r17 S9: Breakaway gap | Runaway gap | Island for the gap at session k, else None (see GT_* above)."""
+    if k < GT_RANGE_BARS + 1 or not _true_gap(S, k, up):
+        return None
+    if _island(S, k, up):
+        return "Island"
+    if not up:
+        return None
+    after = S.l[k + 1:min(S.n, k + 1 + GT_HOLD)]
+    held = len(after) > 0 and min(after) > S.h[k - 1]
+    if not held:
+        return None
+    hi = max(S.h[k - GT_RANGE_BARS:k])
+    lo = min(S.l[k - GT_RANGE_BARS:k])
+    if S.o[k] > hi and 1 - lo / hi <= GT_RANGE and volume_mult(S, k) >= GT_VM:
+        return "Breakaway gap"
+    adv = S.c[k - 1] / min(S.l[k - GT_RUN_BARS:k]) - 1
+    a = C.atr_prior(S, k) or 0.0
+    if GT_RUN[0] <= adv < GT_RUN[1] and S.c[k - 1] > S.e10[k - 1] > S.e20[k - 1] and             (not a or (S.o[k] - S.e10[k - 1]) < GT_EXT_ATR * a):
+        return "Runaway gap"
+    return None
+
+
+def exhaustion_gaps(S: C.Series) -> list:
+    """r17 S9: exhaustion gaps of the last GT_EXH_RECENT sessions: a true gap up after +30% off the 20-session low (or
+    opening 3+ ATR over the 10 EMA) that a close filled within GT_EXH_FILL sessions. -> [(k, fill_k)]."""
+    out = []
+    for k in range(max(GT_RUN_BARS + 1, S.n - GT_EXH_RECENT), S.n):
+        if not _true_gap(S, k, True):
+            continue
+        adv = S.c[k - 1] / min(S.l[k - GT_RUN_BARS:k]) - 1
+        a = C.atr_prior(S, k) or 0.0
+        if not (adv >= GT_EXH_RUN or (a and S.o[k] - S.e10[k - 1] >= GT_EXT_ATR * a)):
+            continue
+        fk = next((j for j in range(k + 1, min(S.n, k + GT_EXH_FILL + 1)) if S.c[j] < S.h[k - 1]), None)
+        if fk is not None:
+            out.append((k, fk))
+    return out
 
 
 def detect(S: C.Series, start: int = 1) -> list:
@@ -456,9 +525,14 @@ def _hover(S: C.Series, ctx: C.Ctx, g: Gap, state: str) -> tuple:
     """Title: '<PEG|ER Gapper|HVE|Gap up|Gap down> M/D · lo–hi'. Text, most useful first, whole sentences within 160."""
     d = S.t(g.k)
     when = C.md(d, ref=ctx.asof)
-    word = word_of(g.event, g.up) or "Gap %s" % ("up" if g.up else "down")
+    gt = gap_type(S, g.k, g.up)
+    word = word_of(g.event, g.up) or gt or "Gap %s" % ("up" if g.up else "down")
     title = ("%s %s · %s–%s" % (word, when, C.px(g.lo), C.px(g.hi)))[:K.HOVER_TITLE_MAX]
     bits = []
+    if gt == "Island":
+        bits.append("Island %s: it strands the sessions since the opposite gap." % ("bottom" if g.up else "top"))
+    elif gt and g.event:
+        bits.append("%s." % gt)
     facts = "opened %+.1f%% on %.1fx volume" % (g.open_pct, g.vm)
     big = abs(g.open_pct) >= BIG_OPEN_PCT and g.vm >= BIG_VM
     if g.event in ("peg", "er") and g.er_source == "inferred":
@@ -562,13 +636,14 @@ def sliver(g: Gap, ctx: C.Ctx) -> bool:
 def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
     d = S.t(g.k)
     state = state_of(g, ctx.k)
-    word = word_of(g.event, g.up) or "Gap"
+    gt = gap_type(S, g.k, g.up)                       # r17 S9: the type word when no catalyst word names it
+    word = word_of(g.event, g.up) or gt or "Gap"
     title, text = _hover(S, ctx, g, state)
     h = g.hi - g.lo
     thin = h <= 0 or 100 * h / ctx.close < THIN_PCT or (ctx.atr and h < THIN_ATR * ctx.atr)
     detail = {
-        "state": state, "dir": "up" if g.up else "down", "show_label": bool(g.event),
-        "tag_text": word_of(g.event, g.up), "event": word_of(g.event, g.up),
+        "state": state, "dir": "up" if g.up else "down", "show_label": bool(g.event or gt),
+        "tag_text": word_of(g.event, g.up) or gt, "event": word_of(g.event, g.up), "gap_type": gt,
         "event_kind": g.event, "er_source": g.er_source, "tagged": bool(g.tags),
         "hve": g.hve, "thin": bool(thin), "dotted": state in ("today_up", "today_down"),
         "orig_lo": C.rp(g.orig_lo), "orig_hi": C.rp(g.orig_hi), "trimmed": bool(g.trims),
