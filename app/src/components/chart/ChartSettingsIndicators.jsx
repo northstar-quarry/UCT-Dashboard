@@ -225,6 +225,7 @@ import SourceField from './SourceField'
 // FT-070 / COV-11 — save / apply indicator templates (renders nothing unless
 // VITE_INDICATOR_TEMPLATES_ENABLED=1; see IndicatorTemplatesBar.jsx).
 import IndicatorTemplatesBar from './IndicatorTemplatesBar'
+import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instanceStylePreset'
 import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES } from './engine/presentation'
@@ -3492,6 +3493,29 @@ export default function ChartSettingsIndicators({
         : null
       return [styleRow, strokeRow, widthRow, opacityRow].filter(Boolean)
     })
+    // ⭐ visual step 10 — A WHOLE LOOK IN ONE PICK (the plain-words presets), written through the
+    // one authority over each property (`instanceStylePreset.js`); one write, one Undo step.
+    if (presetOutputsOf(def).length) {
+      rows.unshift(
+        <div className={styles.insField} data-field="__lookPreset__" data-measure="medium" key="look-preset">
+          <span className={styles.insFieldLabel}>Look</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect}
+              value=""
+              aria-label={`${row.label} look`}
+              onChange={(e) => {
+                const next = applyInstanceStylePreset(settings, row.instanceId, e.target.value, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">Apply a look…</option>
+              {PRESET_MENU.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </span>
+        </div>,
+      )
+    }
     // ⭐ visual step 9 — EACH MARKER OUTPUT's own Shape and Location (every glyph the chart
     // draws), through `setInstancePlotLook`; "As drawn" keeps the author's.
     const SHAPE_WORDS = { circle: 'Circle', square: 'Square', arrowUp: 'Arrow up', arrowDown: 'Arrow down',
