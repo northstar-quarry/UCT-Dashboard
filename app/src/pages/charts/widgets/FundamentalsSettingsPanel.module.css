@@ -193,3 +193,7 @@
   box-shadow: inset 0 0 0 1px rgb(var(--sig-ink) / 0.28);
 }
 .panel .rowControl > .toggle:focus-visible { outline: 2px solid rgb(var(--sig-ink) / 0.4); outline-offset: 2px; }
+
+/* Inside the Widget settings window the panel has no title, no close and no reset of its own (the window's one Reset
+   row tops every widget page, owner 12-09), so its header row would be an empty strip: it is not drawn. */
+.panel[data-docked] .head { display: none; }
