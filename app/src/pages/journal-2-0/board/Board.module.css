@@ -104,3 +104,35 @@
   .wBtn { width: 44px; height: 44px; opacity: 1; }
   .row, .field { min-height: 48px; }
 }
+
+/* ── the day views (DayViews.jsx): upright columns and the calendar heat map ── */
+.cols { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 120px; }
+.colsPlot { position: relative; flex: 1; display: flex; align-items: stretch; gap: 2px; min-height: 90px; }
+.colsZero { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, 0.22); pointer-events: none; }
+.col { position: relative; flex: 1; min-width: 3px; border-radius: 2px; cursor: default; outline: none; }
+.col[role='button'] { cursor: pointer; }
+.col[role='button']:hover { background: rgba(255, 255, 255, 0.05); }
+.col:focus-visible { box-shadow: 0 0 0 2px var(--ut-gold, #c9a84c); }
+.colUp, .colDown { position: absolute; left: 0; right: 0; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--info, #6ea8fe); }
+.colDown { border-radius: 0 0 2px 2px; background: var(--ind-warn, #e0a03c); }
+.colsEnds { display: flex; justify-content: space-between; color: #a9a59b; font-size: 11px; font-variant-numeric: tabular-nums; }
+.heat { height: 100%; min-height: 120px; display: flex; }
+.heatGrid { flex: 1; display: grid; gap: 3px; align-items: stretch; }
+.heatHead, .heatSide { color: #a9a59b; font-size: 10px; line-height: 1; white-space: nowrap; }
+.heatSide { padding-right: 4px; align-self: center; }
+.heatCell { border-radius: 3px; background: rgba(255, 255, 255, 0.04); outline: none; min-height: 12px; }
+.heatCell[role='button'] { cursor: pointer; }
+.heatCell:focus-visible { box-shadow: 0 0 0 2px var(--ut-gold, #c9a84c); }
+.heatCell[data-dir='up'] { background: color-mix(in srgb, var(--info, #6ea8fe) calc(var(--k) * 1%), transparent); }
+.heatCell[data-dir='down'] {
+  background:
+    repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.28) 0 2px, transparent 2px 5px),
+    color-mix(in srgb, var(--ind-warn, #e0a03c) calc(var(--k) * 1%), transparent);
+}
+.heatCell[data-step='1'] { --k: 30; }
+.heatCell[data-step='2'] { --k: 50; }
+.heatCell[data-step='3'] { --k: 75; }
+.heatCell[data-step='4'] { --k: 100; }
+/* A day view fills the widget it is in (a column chart or heat map with empty space under it reads as broken). */
+.wInner:has(> .cols), .wInner:has(> .heat) { height: 100%; display: flex; flex-direction: column; }
+.wInner > .cols, .wInner > .heat { flex: 1; min-height: 0; height: auto; }

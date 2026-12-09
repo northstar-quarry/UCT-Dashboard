@@ -16,14 +16,18 @@ import ProgressView from '../components/notebook/widgets/builtViews/ProgressView
 import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
 import { CoverageNote, Footnotes } from '../components/notebook/widgets/builtViews/Counts'
 import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtModel'
+import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
 import s from './Board.module.css'
 
 const VIEWS = {
   number: NumberView, compare: CompareView, table: TableView, bar: BarView, line: LineView,
   scatter: ScatterView, heat: HeatView, list: ListView, progress: ProgressView,
+  // A board widget may draw a bar payload its own way (catalogue `look`): upright columns or a calendar heat map.
+  ...Object.fromEntries(Object.entries(LOOKS).map(([k, V]) => [`bar:${k}`, V])),
 }
-export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width }) {
+const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null }) {
   const [drill, setDrill] = useState(null)
   const seq = useRef(0)
   const wrap = useRef(null)
@@ -47,7 +51,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       setDrill({ cell, what, opener, n: seq.current })
     }
     : null
-  const View = VIEWS[view]
+  const View = VIEWS[viewKey(view, look)]
   const skipped = unappliedScope(asked, p.scope)
   return (
     <div className={s.wInner} ref={wrap} data-testid="engine-widget" data-view={view}>

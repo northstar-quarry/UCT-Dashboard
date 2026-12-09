@@ -426,6 +426,36 @@
     "view": {
      "type": "bar"
     }
+   },
+   "look": "columns"
+  },
+  {
+   "id": "day-heat",
+   "name": "Calendar heat map",
+   "group": "Performance",
+   "blurb": "Every day as a square: the stronger the colour, the bigger the day.",
+   "w": 6,
+   "h": 5,
+   "minW": 4,
+   "minH": 4,
+   "look": "months",
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "bar"
+    }
    }
   },
   {
@@ -454,7 +484,8 @@
     "view": {
      "type": "bar"
     }
-   }
+   },
+   "look": "columns"
   },
   {
    "id": "monthly-table",
@@ -1855,7 +1886,8 @@
     "view": {
      "type": "bar"
     }
-   }
+   },
+   "look": "columns"
   },
   {
    "id": "setup-payoff",
@@ -2746,7 +2778,8 @@
     "view": {
      "type": "bar"
     }
-   }
+   },
+   "look": "columns"
   },
   {
    "id": "options-curve",

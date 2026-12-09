@@ -53,7 +53,8 @@ export const PRESETS = Object.freeze([
   { id: 'calendar', name: 'Calendar', blurb: 'The month day by day, with how each weekday goes.',
     widgets: [
       W('month-calendar', 0, 0, 12, 13),
-      W('weekday-net', 0, 13, 6, 6), W('day-result', 6, 13, 6, 6),
+      W('day-heat', 0, 13, 6, 6), W('daily-pnl', 6, 13, 6, 6),
+      W('weekday-net', 0, 19, 6, 6), W('day-result', 6, 19, 6, 6),
     ] },
   { id: 'review', name: 'Review', blurb: 'This period against the last, month by month, with your best and worst trades.',
     widgets: [

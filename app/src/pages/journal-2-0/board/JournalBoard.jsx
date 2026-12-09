@@ -47,7 +47,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
         {def?.part
           ? <PartWidget part={def.part} />
           : def
-          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && w.opts?.drill !== false} />
+          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && w.opts?.drill !== false} look={def.look} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>
     </section>
