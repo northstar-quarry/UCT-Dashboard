@@ -30,7 +30,7 @@ r19 B4 (v6.21), context chips from the existing authorities (never recomputed he
   * Market      (item 7) ``breadth_monitor.get_history`` (the Breadth Monitor's rows: ``is_ftd``, the O'Neil
                 follow-through day, and ``qqq_dist_days`` / ``spy_dist_days``, the Morning Wire's distribution count) and
                 the held regime label (``voice_regime_held.held_regime`` + ``voice_regime_classifier.label_of``; latest
-                session only, never computed here). Power trend is NOT shown (owner direction 2026-04-17).
+                session only, never computed here). Power trend: the stock's own is drawn by v6/concepts.py (owner 12/09 reversed the 2026-04-17 direction).
   * Group       (item 12) GRPS's held answer (``group_stats.held_answer``): the industry's name, its rank change over 4
                 weekly points (``read_group_fields``' own ``group_rank_chg_4w``) and its breadth shares (over the 50- and
                 200-day, within 5% of the 52-week high). Leaders setting up: the group's members on the nightly

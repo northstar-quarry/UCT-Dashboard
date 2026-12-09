@@ -324,6 +324,12 @@ TWT_ADV, TWT_ADV_BARS = 0.20, 60 # ... after a 20%+ advance off the 12-week low,
 # crossback examples read Slingshot); Exhaustion gap 0 -> 45.2%, confusable false names 0 -> 10.0%. Both measured and
 # OFF until the owner rules on the overlap (the detectors stay, tested); 3 weeks tight (0 -> 70.2%, no false name) is on
 SLINGSHOT_ON = False
+# r19 B6 (owner 12/09: "even the highest sensitivity misses a lot of stuff"): level 5 draws every shape a detector found
+# that the read did not pick (L5_MAX newest first, named shapes; an unnamed range only while forming), plus the words
+# that are off at the default levels (slingshot, exhaustion gap). Levels 1-4 never change.
+L5_ON = True
+L5_MAX = 10
+L5_PRIORITY = 20
 EXHAUSTION_ON = False
 CONSOL_DROP = 14                 # a past Consolidation ranks under a past PEG
 HIST_STEP = 8                    # each older historical base ranks 8 lower
@@ -2639,6 +2645,7 @@ def read(S, ctx) -> dict:
                                                                                      # is no flag pole (HTF stays)
             and all(S.c[j] >= S.l[e["k"]] for j in range(e["k"], min(S.n, e["k"] + PEG_HOLD + 1)))]
     cx = _Ctx(S, sw, ipo, pegs)
+    pool = []                                         # r19 B6: every detector's shapes, for level 5
     pats = _segments(cx)
     asc = _ascending(cx, _pullbacks(cx))
     for a in asc:
@@ -2716,6 +2723,7 @@ def read(S, ctx) -> dict:
     strong = cur is not None and cur.long and cur.name not in UNNAMED
     flag = _edge_flag(cx)
     cwh = _cup_with_edge_handle(cx, pats + inner, flag)      # r17 S5: the flag at the cup's rim is its handle
+    pool += [x for x in (flag, cwh) if x is not None]
     if cwh is not None:
         cur, flag = cwh, None
         strong = True
@@ -2729,6 +2737,8 @@ def read(S, ctx) -> dict:
             ihs = _h
             break
     lines = _edge_lines(cx)
+    if L5_ON:
+        pool += [x for x in (ihs, lines, _edge_flat_top(cx)) if x is not None]
     if ihs is not None and gap_inside(S, ihs.k0, ihs.k1) is not None:
         ihs = None                                    # r16 N3: no H&S across a catalyst gap
     if lines is not None and gap_inside(S, lines.k0, lines.k1) is not None:
@@ -2776,6 +2786,11 @@ def read(S, ctx) -> dict:
     # r17 S3: a recent W beats a falling wedge / descending triangle laid on the same lows (the structure library's
     # drawn Ws read "Falling wedge" x40, "Desc. triangle" x21), and is the read when nothing else is
     dbw = _edge_double_bottom(cx) if not downtrend else None
+    if L5_ON:
+        _db5 = dbw if dbw is not None else _edge_double_bottom(cx)
+        if _db5 is not None:
+            _geom(cx, _db5)
+            pool.append(_db5)
     if dbw is not None:
         a_, m_, b_ = dbw._w                                  # noqa: SLF001
         if cur is None or (cur.name in ("Falling wedge", "Desc. triangle") and _floor_on(cur, [a_[0], b_[0]], S)):
@@ -2789,6 +2804,8 @@ def read(S, ctx) -> dict:
     # bear flag 0% of the structure library at level 3)
     bear = None
     bflag = _edge_bear_flag(cx) if flag is None else None
+    if bflag is not None:
+        pool.append(bflag)
     if bflag is not None and gap_inside(S, bflag.k0, bflag.k1) is None:
         bear = bflag
     else:
@@ -2800,8 +2817,11 @@ def read(S, ctx) -> dict:
                 hs2 = None
             if hs2 is not None and gap_inside(S, hs2.k0, hs2.k1) is None:
                 bc.append(hs2)
+                pool.append(hs2)
         if RW_ON and not any(f is not None and f.name == "Rising wedge" for f in (cur, second)):
             rw = _rising_wedge(cx)
+            if rw is not None:
+                pool.append(rw)
             if rw is not None and gap_inside(S, rw.k0, rw.k1) is None:
                 # the coarse-swing wedge replaces one the 1.5-ATR swings laid (XPO 7/2025: from a February low,
                 # across the slide into April)
@@ -2823,6 +2843,8 @@ def read(S, ctx) -> dict:
         if ih2 is not None and ih2.weak:
             weak_pats.append(ih2)
             ih2 = None
+        if ih2 is not None:
+            pool.append(ih2)
         if ih2 is not None and gap_inside(S, ih2.k0, ih2.k1) is None:
             if cur is None:
                 cur = ih2
@@ -2893,12 +2915,16 @@ def read(S, ctx) -> dict:
         prior = before[-1] if before else None
     failed_bo = _failed_breakout(S, [cur, second] + pats + extra + inner)
     sling = None if (downtrend or not SLINGSHOT_ON) else _slingshot(S, ema21)
+    sling5 = _slingshot(S, ema21) if (L5_ON and not SLINGSHOT_ON and not downtrend) else None
     twt = None if downtrend else _three_weeks_tight(S)
     from . import gap as G
     exh = G.exhaustion_gaps(S) if EXHAUSTION_ON else []
+    exh5 = G.exhaustion_gaps(S) if (L5_ON and not EXHAUSTION_ON) else []
+    pool = pats + extra + inner + classic + pool
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
             "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far,
-            "failed_bo": failed_bo, "slingshot": sling, "weak": weak_pats, "twt": twt, "exhaustion": exh[-1] if exh else None}
+            "failed_bo": failed_bo, "slingshot": sling, "weak": weak_pats, "pool": pool,
+            "slingshot5": sling5, "exhaustion5": exh5[-1] if exh5 else None, "twt": twt, "exhaustion": exh[-1] if exh else None}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -3208,6 +3234,65 @@ SAME_SPAN = 0.5                  # r16 N6: two shapes sharing half of the LONGER
                                  # a 15-week triangle is two structures the team draws together: the gate's truth)
 
 
+def _overlap(a: Pattern, b: Pattern) -> float:
+    lo, hi = max(a.k0, b.k0), min(a.k1, b.k1)
+    return max(0, hi - lo + 1) / max(1, min(a.k1 - a.k0 + 1, b.k1 - b.k0 + 1))
+
+
+def _level5(S, ctx, r: dict, seen: set) -> list:
+    """r19 B6: every shape a detector found that no level drew, at sensitivity 5 (newest first, L5_MAX). A shape is the
+    same as a drawn one when it has the same name and shares half its span. The default levels never change."""
+    k = S.n - 1
+    drawn = [x for x in [r.get("cur"), r.get("second"), r.get("down_far")] + list(r.get("hist") or [])
+             + [p for p, _ in (r.get("hist_extra") or [])] + list(r.get("weak") or []) if x is not None]
+    out, took = [], []
+    pool = sorted({id(p): p for p in r.get("pool") or []}.values(), key=lambda p: -(p.bk if p.bk is not None else p.k1))
+    for p in pool:
+        if len(out) >= L5_MAX:
+            break
+        if p.k1 < ctx.w0 or (p.name in UNNAMED and p.bk is not None):
+            continue
+        if any(q.name == p.name and _overlap(p, q) >= 0.5 for q in drawn + took):
+            continue
+        if gap_inside(S, p.k0, p.k1) is not None and p.name not in ("PEG flag", "Flag", "High tight flag"):
+            continue
+        try:
+            if not p.path and not p.pts and not p.lines:
+                _geom(_Ctx(S, swings(S), False, []), p)
+            today_state(S, p)
+            name_guard(p)
+            cur_like = p.bk is None or p.bk >= k - BREAKOUT_RECENT + 1
+            m = _shape_mark(S, ctx, p, cur_like)
+        except Exception:  # noqa: BLE001  a level-5 extra is optional
+            continue
+        if m["id"] in seen:
+            m = dict(m, id="%s:l5:%s" % (m["id"], p.name.lower().replace(" ", "-").replace("&", "")))
+            if m["id"] in seen:
+                continue
+        seen.add(m["id"])
+        m["priority"] = max(5, L5_PRIORITY - len(out))
+        m["sens"] = 5
+        took.append(p)
+        out.append(m)
+    if r.get("slingshot5") is not None and r.get("slingshot") is None:
+        j = r["slingshot5"]
+        m = _word_marker(S, ctx, j, "Slingshot", "bull", L5_PRIORITY,
+                         "Closed over the 4-day EMA of the highs after %d+ closes under it, in an uptrend. "
+                         "A close over %s confirms it." % (SLING_UNDER, C.px(S.h[j])))
+        if m["id"] not in seen:
+            seen.add(m["id"])
+            out.append(dict(m, sens=5))
+    if r.get("exhaustion5") is not None and r.get("exhaustion") is None:
+        k_, fk_ = r["exhaustion5"]
+        m = _word_marker(S, ctx, k_, "Exhaustion gap", "bear", L5_PRIORITY,
+                         "Gapped up after a run, then a close back under the gap on %s filled it within %d sessions."
+                         % (_md(S, fk_, ctx), fk_ - k_))
+        if m["id"] not in seen:
+            seen.add(m["id"])
+            out.append(dict(m, sens=5))
+    return out
+
+
 def same_span(a: Pattern, b: Pattern) -> bool:
     """r16 N6: do two patterns name the same sessions (overlap over SAME_SPAN of the longer)?"""
     lo, hi = max(a.k0, b.k0), min(a.k1, b.k1)
@@ -3364,6 +3449,8 @@ def find(S, ctx, prev=None) -> dict:
         m["priority"] = max(10, SENS_PRIORITY - 8)
         m["sens"] = 5
         extra.append(m)
+    if L5_ON:
+        extra += _level5(S, ctx, r, seen)
     if r.get("down_far") is not None:
         # r16 N2: a bull pattern forming far under its pivot in a downtrend ships at level 4 only
         for m in (_shape_mark(S, ctx, r["down_far"], True), _pivot_mark(S, ctx, r["down_far"], None)):
