@@ -137,10 +137,9 @@ describe('the device copy over a server answer behind the clock', () => {
   })
 
   describe('V3 the refusals leave the answer exactly as it was', () => {
-    async function refused(copy, why, { need = NEED, shown = false, live = null } = {}) {
+    async function refused(copy, why, { need = NEED, shown = false } = {}) {
       const device = fakeDevice(copy)
       const { store, pf } = boot(device)
-      if (live) live(store)
       const off = shown ? store.subscribe(KEY, () => {}) : null
       await vi.advanceTimersByTimeAsync(1)
       const before = store.peek(KEY)
@@ -167,24 +166,32 @@ describe('the device copy over a server answer behind the clock', () => {
       await refused(deviceCopy({ rows: [...YESTERDAY, ...today(650), bar(T(655))], through: T(658), formingT: T(655) }), 'not-fresh')
     })
     // (review of #4315) a forming bar a LIVE print touched (`push`: the stream's bar) is never replaced, even once its bucket
-    // has ENDED and the copy holds that bucket closed, value for value: without the print the same case replaces (control)
+    // has ENDED and the copy holds that bucket closed, value for value. Driven at persist's own rule (`_answerRefused`) with
+    // the switch's two looks granted (behind, paints): after a print the switch does not see the answer behind at all, so
+    // this rule is the second line, and it alone is what this pins. Control: the same case without the print is replaced.
     it('V3h the answer\'s forming bar was touched by a live print (push), its bucket ended: refused', async () => {
       const at = T(655)
-      const pushed = []
-      const print = (store) => {
-        store.registry.dispatch(KEY, { type: ACTION.PUSH_BAR, key: KEY, event: { sym: 'NEWB', tf: '5', t: at, ...px(at), rev: NOW - 60_000 } })
-        pushed.push(store.peek(KEY).developing)
+      const over = { behind: () => true, paints: () => true }
+      const run = async (print) => {
+        const device = fakeDevice(deviceCopy())
+        const { store } = boot(device)
+        if (print) store.registry.dispatch(KEY, { type: ACTION.PUSH_BAR, key: KEY, event: { sym: 'NEWB', tf: '5', t: at, ...px(at), rev: NOW - 60_000 } })
+        const before = store.peek(KEY)
+        const dev = before.developing
+        store.persist.refreshDevice(KEY, { urgent: true, over })
+        await vi.advanceTimersByTimeAsync(10)
+        expect(device.read, 'NON-VACUITY: the copy was read').toHaveBeenCalled()
+        const out = { dev, before, after: store.peek(KEY), why: store.persist.joinRefusalOf(KEY) }
+        store.dispose()
+        return out
       }
-      await refused(deviceCopy(), 'forming', { live: print })
-      expect(pushed[0], 'NON-VACUITY: the forming bar is the stream\'s, its bucket ended').toMatchObject({ t: at, src: 'push' })
-      // control: the same answer and copy without the print: replaced
-      const device = fakeDevice(deviceCopy())
-      const { store, pf } = boot(device)
-      expect(store.peek(KEY).developing?.src).not.toBe('push')
-      expect(look(pf)).toBe(false)
-      await vi.advanceTimersByTimeAsync(10)
-      expect(store.peek(KEY).source).toBe('device')
-      store.dispose()
+      const live = await run(true)
+      expect(live.dev, 'NON-VACUITY: the forming bar is the stream\'s, its bucket ended').toMatchObject({ t: at, src: 'push' })
+      expect(live.after).toBe(live.before)
+      expect(live.why).toBe('forming')
+      const plain = await run(false)
+      expect(plain.dev?.src, 'control: the server\'s own forming bar').not.toBe('push')
+      expect(plain.after.source, 'control: replaced').toBe('device')
     })
     it('V3e the answer\'s stale forming bar (10:55, with trades) is a bucket the copy does not hold closed: refused', async () => {
       await refused(deviceCopy({ rows: [...YESTERDAY, ...today(650), bar(T(660))] }), 'forming')
