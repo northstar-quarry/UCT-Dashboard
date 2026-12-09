@@ -19,6 +19,12 @@
                             every interaction's Event Timing and the switch samples
                             by type x board shape x device x cohort x build, and the
                             top long-animation-frame scripts (lib/interactionSpeed.js).
+  GET  /api/admin/perf/field-switches — admin: the 60 ms goal read from the field
+                            (`?days=N`, default 7): per ET day, the switch share under
+                            60 and 40 ms per trigger x timeframe class x in-session, the
+                            counters, sender bounds, and the members' samples per device
+                            class (perf_beacon.field_switch_speed). Save the JSON and print
+                            it with `python tools/field_switch_speed.py <file>`.
 
 ⚠️ MOUNT: `app.include_router(perf_beacon_router.router)` in api/main.py, before
 the SPA catch-all like every /api route.
@@ -97,3 +103,11 @@ def admin_perf(
     return {**perf_beacon.summary(hours), "switches": perf_beacon.switch_summary(switch_days),
             "ew_shadow": perf_beacon.ew_summary(switch_days),
             "interactions": perf_beacon.interaction_summary(interaction_days)}
+
+
+@router.get("/api/admin/perf/field-switches")
+def admin_field_switches(
+    days: int = Query(default=7, ge=1, le=perf_beacon.SWITCH_RETENTION_DAYS),
+    _admin: dict = Depends(require_admin),
+) -> dict[str, Any]:
+    return perf_beacon.field_switch_speed(days)

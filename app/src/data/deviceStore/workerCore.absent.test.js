@@ -70,7 +70,7 @@ describe('the absent list through the worker', () => {
     const A = tab(siteOf(LIST))
     await A.ingest()
     const res = await A.ask({ op: 'absent' })
-    expect(res).toEqual({ tfs: { '5': { asof: ASOF, until: Date.UTC(2026, 11, 1, 4, 0), symbols: ['GONE', 'NOBARS'] } } })
+    expect(res).toEqual({ tfs: { '5': { asof: ASOF, until: Date.UTC(2026, 10, 30, 8, 0), symbols: ['GONE', 'NOBARS'] } } })
     expect(A.posted.filter((m) => m.type === 'event' && m.event?.type === 'absent')).toHaveLength(1)
     A.core.close()
   })

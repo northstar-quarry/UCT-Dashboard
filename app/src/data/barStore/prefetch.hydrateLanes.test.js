@@ -50,7 +50,10 @@ const TABLE = [
   ['noDataNow', 'plain'],                 // (2026-12-06) the switch's no-data look: an unseen key, synchronous
   ['peekBars', 'plain'],                  // a synchronous reader's first look
   ['holdsBars', 'plain'],                 // a synchronous reader's first look
-  ['prepareForDisplay', 'urgent'],        // the switch's intraday prepare (raced HYDRATE_WAIT_MS)
+  // (2026-12-08) #4319 (94ecfeb5b9) wrapped both prepares in a diagnostics shell (prepareErrorWhy) and moved their bodies,
+  // call sites unchanged, into `_prepareForDisplay` / `_prepareDailyForDisplay`. The wrappers await nothing before the
+  // body, so the switch's own device read still leaves at once, URGENT; only the enclosing names moved.
+  ['_prepareForDisplay', 'urgent'],       // the switch's intraday prepare (raced HYDRATE_WAIT_MS)
   ['_joinDeepDate', 'plain'],             // the neighbour rows' and the hovered row's deep history
   // (2026-12-02) deviceWarm has TWO lanes since #3723 (c956ec84b1, review A): `background` (the typed text's second and
   // third completions: nothing paints on them, plain and never held) and the key press (URGENT, unchanged). #3721 wrote
@@ -58,7 +61,7 @@ const TABLE = [
   // 'plain'. No urgency was lost: the key press still hydrates URGENT; the call is now two literal calls, one per lane.
   ['deviceWarm', 'plain'],                // background: the typed text's later completions (ChartPane deviceWarmBackground)
   ['deviceWarm', 'urgent'],               // the key press's own device read
-  ['prepareDailyForDisplay', 'urgent'],   // the switch's daily prepare (raced HYDRATE_WAIT_MS)
+  ['_prepareDailyForDisplay', 'urgent'],  // the switch's daily prepare (raced HYDRATE_WAIT_MS)
   ['_warmFromEdge', 'warm'],              // WARM unless `own` (L2, L4): the list's rows around the selection, never the shown symbol's own
   ['deepen', 'plain'],                    // (the neighbour hold's `set`, declared after `deepen`): the rows the flip shows next
   ['warmMemFromIDB', 'warm'],             // IDB -> memory promotion of a list

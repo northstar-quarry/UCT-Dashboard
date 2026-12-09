@@ -312,6 +312,10 @@ _DIRECT_USER_TABLES = (
     "upb_note_links",
     "user_preferences",                # auth_db.py -- every preference they saved
     "import_sessions",                 # auth_db.py -- their trade-import history
+    # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
+    # above fire the triggers that write this row, so purging it any earlier lets a later
+    # delete put it back. Rail: tests/test_journal_data_version.py.
+    "j2_data_version",
 )
 # ⛔ NOT here, ON PURPOSE (review of the alerts purge, 2026-10-31):
 #   * user_totp / user_backup_codes -- the member's 2FA goes IF AND ONLY IF the account row goes,

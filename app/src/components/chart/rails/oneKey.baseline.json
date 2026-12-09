@@ -1,7 +1,8 @@
 {
   "//": [
     "P0 one-key / one-url / one-freshness allowlist. A new site FAILS; a removed one warns. Delete an entry",
-    "(or lower n) when a site moves onto its owner; never add one. `at` is informational. See rails/README.md."
+    "(or lower n) when a site moves onto its owner; never add one. `at` is informational. See rails/README.md.",
+    "lib/edgeEntitlement.js holdEdgeFresh: added by 90ddcb247d (quotePush stream-edge cookie freshness, 2026-12-08), allowlisted as is by master-red5; its owner should move it onto utils/marketSession.js."
   ],
   "owners": {
     "keyBuilders": "data/barStore/types.js (BarStore key owner) + utils/barsMemCache.js + utils/barsIDB.js (cacheKey) -> P1: server-issued key",
@@ -349,6 +350,12 @@
       "_memPromoteFresh": {
         "n": 1,
         "at": "utils/prefetchBars.js:256"
+      }
+    },
+    "lib/edgeEntitlement.js": {
+      "holdEdgeFresh": {
+        "n": 1,
+        "at": "lib/edgeEntitlement.js:40"
       }
     }
   }

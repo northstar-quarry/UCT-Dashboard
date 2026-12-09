@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -30,6 +31,26 @@ from typing import Callable, Optional
 OnBar = Callable[[str, dict, str], None]          # (sym, payload, kind) -> None
 
 _AGGREGATE_EVENT_TYPES = frozenset({"AM", "A"})
+
+# ── the router's symbol identity (2026-12-08, review of #4354 B1) ──────────────
+#: Plain upper-case letters: a spelling no convention in this codebase rewrites (they rewrite '.', '-', '/'), so the
+#: vendor and every resolver spell it the same.
+_PLAIN_SYMBOL = re.compile(r"[A-Z]{1,8}")
+
+
+def route_name(vendor_sym: str) -> str:
+    """THE name the router files a vendor event under (`apply_frame`): the vendor's own spelling, unchanged. A desired
+    symbol is routed only when it IS this string."""
+    return vendor_sym
+
+
+def spelling_proven(sym: str) -> bool:
+    """True only when a desired `sym` is provably the vendor's own spelling, so the router files that symbol's AMs
+    under it: `sym` is plain letters (no resolver maps it: BRK-B, BRK.B, ABC.WS, ABC.U all fail) and `route_name` maps
+    it to itself. The no-trade watermark stamps nothing else (ingest_runtime.watermark_ext): a statement for a name the
+    router never fills would vouch for minutes it never saw. Strict by design: a dotted class share (BRK.B) the vendor
+    does spell the same is refused too, as its spelling cannot be proven from the name alone; it asks, as before."""
+    return bool(_PLAIN_SYMBOL.fullmatch(sym or "")) and route_name(sym) == sym
 _TRADE_EVENT_TYPE = "T"
 
 
@@ -236,7 +257,7 @@ def apply_frame(raw_msg, ctx: FrameContext) -> int:
                             pass
             continue
         kind = parsed["kind"]
-        sym = parsed["sym"]
+        sym = route_name(parsed["sym"])
         # T events carry "trade" dict; AM/A events carry "bar" dict
         payload_dict = parsed["trade"] if kind == "T" else parsed["bar"]
         if kind == "AM" and note_am_lag is not None:

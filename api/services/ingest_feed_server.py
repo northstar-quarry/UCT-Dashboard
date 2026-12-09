@@ -87,6 +87,8 @@ class _Client:
     connected_at: float
     batches_sent: int = 0
     last_send_s: Optional[float] = None
+    #: desired/patch messages applied on THIS connection (the no-trade watermark's `n`: ingest_runtime.watermark_ext)
+    desired_n: int = 0
 
 
 def stamp_batch(batch: fp.Batch) -> fp.Batch:
@@ -190,6 +192,18 @@ class IngestFeedServer:
         return {"epoch": self.epoch,
                 "connect": bool(self._data is not None and self._data.vendor_connected),
                 "closing": self.closing, "clients": len(self.clients)}
+
+    def _watermark(self, client) -> Optional[dict]:
+        """The data plane's `ext.wm` for `client` (ingest_runtime.watermark_ext), or None. Never fatal."""
+        fn = getattr(self._data, "watermark_ext", None) if self._data is not None else None
+        if fn is None:
+            return None
+        try:
+            return fn(client)
+        except Exception as e:  # noqa: BLE001 - a watermark never costs the feed
+            self.counters.extra["wm_errors"] = self.counters.extra.get("wm_errors", 0) + 1
+            log.warning("[ingest-feed] watermark failed: %s: %s", type(e).__name__, e)
+            return None
 
     def _data_call(self, name: str, *args) -> None:
         """One data-plane hook; its failure is logged and counted, never fatal."""
@@ -306,6 +320,7 @@ class IngestFeedServer:
                 else:
                     raise fp.MalformedMessage(f"unexpected {type(msg).__name__} from a client")
                 self._data_call("client_updated", client)
+                client.desired_n += 1
             except fp.ProtocolError as e:
                 self.counters.protocol_closes += 1
                 await self._close(conn, CLOSE_POLICY, f"{type(e).__name__}: {e}")
@@ -330,9 +345,15 @@ class IngestFeedServer:
             self.counters.stall_closes += 1
             await self._close(client.conn, CLOSE_TRY_AGAIN, f"stalled: {buf.stall_reason}")
             return False
+        # the no-trade watermark BEFORE the drain: every bar it vouches for was routed into this buffer already
+        wm = self._watermark(client)
         batch = buf.drain()
         if batch is None:
+            if wm is not None:
+                self._data_call("watermark_unsent", client)
             return True
+        if wm is not None:
+            batch = dataclasses.replace(batch, ext={**(batch.ext or {}), "wm": wm})
         batch = stamp_batch(batch)
         try:
             await asyncio.wait_for(client.conn.send(fp.encode(batch)),

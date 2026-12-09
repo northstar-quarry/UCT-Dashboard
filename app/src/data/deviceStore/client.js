@@ -114,12 +114,15 @@
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { getDesktopDiskSpace, hasDesktopFeature } from '../../lib/desktopBridge'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
+import { serverSkewMs, serverNow } from '../../lib/serverClock'
+import { absentClaimUntil } from './sessions'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -131,6 +134,14 @@ export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 /** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
 export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
+/** ⭐ THE PC'S FREE DISK RIDES ON THE INGEST ASK, WHERE THE HOST CAN TELL (2026-12-08, engine.js M5b). A web page cannot
+ *  see the disk; the desktop app can (its bridge's 'disk-space': lib/desktopBridge.getDesktopDiskSpace). There, each
+ *  ingest ask (the first, and every 30-minute re-check) first asks the shell, then sends `disk: {free, total}`, and the
+ *  leader's engine keeps its floor free. At most DISK_ASK_MS of waiting: a shell that does not answer in time, answers
+ *  null, or is older than the capability sends nothing = UNKNOWN = everything, as in every browser. In a browser the ask
+ *  goes out exactly as before (same message, same tick). */
+export const DISK_ASK_MS = 2000
+const _desktopDisk = () => (hasDesktopFeature('disk-space') ? getDesktopDiskSpace() : null)
 export const SYNC_CACHE_MAX = 96
 /** ⭐ ...AND A BYTE BOUND (2026-11-28, the full-depth daily pack). A full-depth D copy is up to ~12,600 rows (six Float64
  *  columns: ~0.6 MB), so 96 of them could hold ~58 MB of one page's heap. The least recently read go first once the
@@ -212,6 +223,9 @@ export function createDeviceClient({
   extPacks = _extPacks,
   feedAtOpen = _feedAtOpen,
   openedAt = _openedAt,
+  diskSpace = _desktopDisk,
+  skew = serverSkewMs,
+  serverClock = serverNow,
 } = {}) {
   let worker = null
   let dead = false
@@ -247,6 +261,26 @@ export function createDeviceClient({
   let absent = new Map()
   let absentAsking = false
   let absentAgain = false
+  /** (2026-12-08) The reason lists can be long (`no_provider_data`: the index names, about ten thousand) and are mostly
+   *  the same list in every timeframe and in every answer (a pack generation asks again): a symbol -> reason map is built
+   *  once per distinct set of lists and reused for an identical one (a compare, not a rebuild; measured ~5 ms a build of
+   *  four timeframes on the page's thread). Held: the maps of the answer held now. */
+  let whyBuilt = []
+  const _sameLists = (x, y) => x.length === y.length && x.every(([r, l], i) => r === y[i][0] && l.length === y[i][1].length
+    && l.every((s, k) => s === y[i][1][k]))
+  function _whyOf(lists, longs, built, used) {
+    const same = (b) => _sameLists(b.lists, lists) && _sameLists(b.longs, longs)
+    let hit = used.find(same) || built.find(same)
+    if (!hit) {
+      const why = new Map()
+      for (const [r, l] of lists) for (const s of l) if (typeof s === 'string' && s) why.set(s, r)
+      const long = new Set()
+      for (const [r, l] of longs) for (const s of l) if (typeof s === 'string' && s && why.get(s) === r) long.add(s)
+      hit = { lists, longs, why, long }
+    }
+    if (!used.includes(hit)) used.push(hit)
+    return hit
+  }
   function _refreshAbsent() {
     if (dead) return
     if (absentAsking) { absentAgain = true; return }
@@ -255,14 +289,39 @@ export function createDeviceClient({
       absentAsking = false
       if (dead) return
       const next = new Map()
+      const used = []
       const tfs = res && typeof res === 'object' ? res.tfs : null
       if (tfs && typeof tfs === 'object') {
         for (const tf of Object.keys(tfs)) {
           const a = tfs[tf]
-          if (a && Number.isFinite(a.until) && Array.isArray(a.symbols) && a.symbols.length) next.set(String(tf), { until: a.until, set: new Set(a.symbols) })
+          // (2026-12-08) held to the proof's own end too (sessions.absentClaimUntil of its `asof`: the plain list, the next
+          // session's open), whatever `until` the leader named: a leader tab on older code named the next session's END,
+          // and a symbol that trades that session would paint "no data" before its candles. No `asof`: no claim.
+          const until = a && Number.isFinite(a.until) ? Math.min(a.until, absentClaimUntil(a.asof, '') ?? -Infinity) : NaN
+          if (!Number.isFinite(until) || !Array.isArray(a.symbols)) continue
+          // (2026-12-08) `reasons` {reason: symbols}: the server's own no-data reason for those (engine.absentFor); a
+          // symbol is one claim, named once (the engine drops one named twice). Each reason to its own end: the leader's
+          // `untilBy` (a leader on older code names none: the plain list's end, as that code meant), never past
+          // absentClaimUntil of that reason (only a STRUCTURAL one outlives the next session's open)
+          // Only a symbol the leader names under `allSession` holds past the plain end (a leader on older code names none)
+          const untilOf = new Map()
+          const lists = []
+          const longs = []
+          if (a.reasons && typeof a.reasons === 'object') {
+            for (const r of Object.keys(a.reasons)) {
+              if (!Array.isArray(a.reasons[r])) continue
+              const named = a.untilBy && typeof a.untilBy === 'object' && Number.isFinite(a.untilBy[r]) ? a.untilBy[r] : until
+              untilOf.set(r, Math.min(named, absentClaimUntil(a.asof, r) ?? -Infinity))
+              lists.push([r, a.reasons[r]])
+              if (a.allSession && typeof a.allSession === 'object' && Array.isArray(a.allSession[r])) longs.push([r, a.allSession[r]])
+            }
+          }
+          const built = lists.length ? _whyOf(lists, longs, whyBuilt, used) : { why: new Map(), long: new Set() }
+          if (a.symbols.length || built.why.size) next.set(String(tf), { until, set: new Set(a.symbols), why: built.why, long: built.long, untilOf })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
+      whyBuilt = used
       if (absentAgain) { absentAgain = false; _refreshAbsent() }
     })
   }
@@ -352,7 +411,12 @@ export function createDeviceClient({
           resolve(null)
         }, timeoutMs)
       }
-      try { w.postMessage({ ...msg, id }) } catch { pending.delete(id); done(null) }
+      // ⭐ (2026-12-08) THE SERVER'S CLOCK RIDES EVERY ASK (lib/serverClock.serverSkewMs: the server's time minus this
+      // member's clock, learned from this page's answers): the worker has no samples of its own, and its minute feed and
+      // ET day read the server's time with it (workerCore). Not known yet: nothing is sent and the worker keeps its own.
+      let k = null
+      try { k = skew() } catch { k = null }
+      try { w.postMessage({ ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }) } catch { pending.delete(id); done(null) }
     })
   }
 
@@ -410,7 +474,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      // (an urgent read says so: the leader's feed replay does not take the thread while it is served, workerCore)
+      // (the urgent lane says so: the member's own read pauses the leader's pack download, and the leader's feed replay
+      // does not take the thread while it is served, workerCore)
       _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
@@ -448,7 +513,20 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT })
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT }
+    let ask = null
+    try { ask = diskSpace() } catch { ask = null }
+    if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
+    // the desktop app: the PC's free disk first (DISK_ASK_MS at most), then the same ask with `disk`
+    let timer = null
+    const late = new Promise((resolve) => { timer = setTimer(() => resolve(null), DISK_ASK_MS) })
+    return Promise.race([Promise.resolve(ask).catch(() => null), late]).then((d) => {
+      if (timer != null) clearTimer(timer)
+      const free = d?.free, total = d?.total
+      const ok = Number.isFinite(free) && Number.isFinite(total) && free >= 0 && total > 0
+      // `at` (the shell's statfs time): the engine applies a measure only if it is newer than the last one it applied
+      return _call(ok ? { ...msg, disk: { free, total, ...(Number.isFinite(d.at) ? { at: d.at } : {}) } } : msg)
+    })
   }
 
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
@@ -590,7 +668,19 @@ export function createDeviceClient({
     isAbsent(sym, tf) {
       if (dead || !sym) return false
       const a = absent.get(String(tf))
-      return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
+      // (`until` and each reason's end are the leader's, on the server's clock: workerCore `clock`; review of #4330)
+      const S = String(sym).toUpperCase()
+      if (!a) return false
+      // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
+      const r = a.why.get(S)
+      if (r) return serverClock() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
+      return a.set.has(S) && serverClock() < a.until
+    },
+    /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
+     *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
+    absentReason(sym, tf) {
+      if (!api.isAbsent(sym, tf)) return null
+      return absent.get(String(tf)).why?.get(String(sym).toUpperCase()) || null
     },
     info() { return _call({ op: 'info' }) },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
@@ -633,6 +723,7 @@ export function createDeviceClient({
       cache.clear()
       cacheBytes = 0
       absent = new Map()
+      whyBuilt = []
       try { worker?.terminate() } catch { /* gone */ }
       worker = null
     },
@@ -641,8 +732,12 @@ export function createDeviceClient({
 }
 
 let _default = null
-/** The page's one client. */
+/** The page's one client. ⭐ (2026-12-08) `window.__uctDeviceSpace()` in DevTools: why a pack is not on this computer
+ *  (workerCore `info`.space: the packs and bytes held, the free-space verdict, Data Saver, each missing file's reason). */
 export function getDeviceClient() {
-  if (!_default) _default = createDeviceClient()
+  if (!_default) {
+    _default = createDeviceClient()
+    try { if (typeof window !== 'undefined') window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null) } catch { /* locked-down host */ }
+  }
   return _default
 }

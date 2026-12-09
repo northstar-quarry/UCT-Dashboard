@@ -78,12 +78,13 @@ def parse_stream_pairs(raw_list: str) -> list[tuple[str, str]]:
     return out
 
 
-def subscribe(stream: str):
+def subscribe(stream: str, cap: int | None = None):
     """Register one SSE connection. Returns its token, or None if the subscriber
-    cap is hit (the caller should refuse with 503 and let the client poll)."""
+    cap is hit (the caller should refuse with 503 and let the client poll).
+    `cap`: a stream with its own cap (quote_stream.max_subscribers); None = MAX_SUBSCRIBERS."""
     global _conn_seq
     conns = _subscribers.setdefault(stream, set())
-    if len(conns) >= MAX_SUBSCRIBERS:
+    if len(conns) >= (MAX_SUBSCRIBERS if cap is None else cap):
         return None
     _conn_seq += 1
     conns.add(_conn_seq)
@@ -888,6 +889,9 @@ async def stream_bars(
 
         for (sym, tf) in pairs + ahead_pairs:
             queues.append((sym, tf, _sub(sym, tf)))
+        # the no-trade watermark (below): this connection's queues receive frames from this instant on (taken AFTER
+        # the subscribes, so it is never earlier than the truth)
+        sub_ms = int(time.time() * 1000)
         from api.services import bar_contract as _bar_contract
         # the pairs' series_rev reads start now, on bar_contract's worker pool (never this loop),
         # so the first frames of a new chart already carry the store's rev
@@ -947,6 +951,23 @@ async def stream_bars(
         # broadcaster without `feed_fresh` (web's own socket, local mode) sends none, as before.
         feed_live = getattr(bb, "feed_fresh", None)
         last_live = None
+        # ⭐ THE NO-TRADE WATERMARK (2026-12-08): `event: through` {e, m, since: {"SYM:TF": ms}} = "every bar frame of
+        # these pairs from `since` through `m` has been sent on THIS connection, within vendor epoch `e`" (the server's
+        # own quiet-name proof, bars_live_store.proven_through_s, by the stream instead of an /api/bars answer; ingest
+        # states it per key: ingest_runtime.watermark_ext). Only a broadcaster that can state it (stream-edge / web in
+        # remote mode) sends one; a browser that does not know the event ignores it (EventSource drops named events with no
+        # listener). ⛔ ANY queue of this connection that ever dropped a frame ends it for good: `{"void": true}`.
+        wm_for = getattr(bb, "watermark_for", None)
+        wm_entries = None
+        if wm_for is not None:
+            try:
+                from api.services.bar_broadcaster import _key_for as _wm_key
+                wm_entries = [(s_, _wm_key(t_, session), sub_ms) for (s_, t_, _q) in queues]
+            except Exception:  # noqa: BLE001 - no statement, never a broken stream
+                wm_entries = None
+        wm_last = None
+        wm_void = False
+        wm_check = 0.0
         try:
             if resume is not None:
                 yield _frame("bars", json.dumps(resume), "resume")
@@ -1030,6 +1051,28 @@ async def stream_bars(
 
                 if out:
                     yield "".join(out)
+
+                # (a statement goes out only with nothing of this connection still waiting: no frame in a queue, none
+                # taken by a getter and not yet written, so every frame it vouches for is already on the wire before it)
+                if (wm_entries is not None and not wm_void and time.monotonic() - wm_check >= 1.0
+                        and not any(q.qsize() for (_s, _t, q) in queues)
+                        and not any(t.done() for t in getters.values())):
+                    wm_check = time.monotonic()
+                    if any(getattr(q, "drops", 0) for (_s, _t, q) in queues):
+                        wm_void = True
+                        if wm_last is not None:
+                            yield _frame("bars", json.dumps({"void": True}), "through")
+                    else:
+                        try:
+                            st = wm_for(wm_entries)
+                        except Exception:  # noqa: BLE001
+                            st = None
+                        if st is not None and st["since"]:
+                            body = {"e": st["e"], "m": st["m"],
+                                    "since": {f"{queues[i][0]}:{queues[i][1]}": ms for i, ms in sorted(st["since"].items())}}
+                            if body != wm_last:
+                                wm_last = body
+                                yield _frame("bars", json.dumps(body), "through")
 
                 if time.time() - last_heartbeat > 15:
                     # NAMED event (not a `:` comment): a bare comment keeps the

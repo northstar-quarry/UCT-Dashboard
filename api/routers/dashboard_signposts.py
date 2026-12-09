@@ -130,7 +130,7 @@ def signposts(user: dict = Depends(get_current_user)) -> dict:
     #     lifespan, from `/data/wire_data.json` on the Railway volume, and it
     #     carries `uct20_portfolio` whole. Zero network, warm on a fresh pod.
     #   * `uct20_portfolio` itself is warmed by NOTHING. It is not in
-    #     `main.py`'s `_warm_dashboard_caches` roster, and `/api/push`
+    #     `main.py`'s boot dashboard warm chain, and `/api/push`
     #     INVALIDATES it on every morning wire run while re-setting `wire_data`.
     #
     # So the door filled only if some unrelated request (a member opening
@@ -186,8 +186,9 @@ def signposts(user: dict = Depends(get_current_user)) -> dict:
     # It is therefore order-dependent, but not a coin flip like uct20 was. The
     # `earnings` key IS warmed deterministically, and in the windows where
     # "tonight's reporters" is the live question:
-    #   * boot        — `main.py::_warm_dashboard_caches` calls get_earnings()
-    #                   ~8s after startup.
+    #   * boot        — the paced chain in `main.py::_start_dashboard_warm_background`
+    #                   calls get_earnings() (its `earnings` step, ~20 s+ after startup;
+    #                   until 2026-12-08 the unpaced `_warm_dashboard_caches` at ~8 s).
     #   * every 15min — `fundamentals_reporters_warm`, `CronTrigger(day_of_week=
     #                   "mon-fri", hour="6-9,16-19", minute="*/15")`, which reads
     #                   `amc_tonight` itself. Cadence is under the key's 1800s TTL.

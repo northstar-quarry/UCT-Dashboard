@@ -25,7 +25,7 @@ api/flow_worker_main.py::oi_morning_push | other | registered by flow_worker_mai
 api/flow_worker_main.py::oi_snapshot_daily | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/flow_worker_main.py::weekly_flow_push | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/j2_attachments_backup.py::j2_attachments_backup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/main.py::<dynamic@7877> | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::<dynamic@7912> | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_buzz_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_index_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_list_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -60,9 +60,9 @@ api/main.py::breadth_external_capture | leader | registered in web's lifespan (a
 api/main.py::breadth_external_report | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::breadth_forward_seal_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::breadth_history_backfill_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::breadth_live_intraday_sample | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_live_intraday_sample | jobs | web's jobs process under `breadth_live_tip` (breadth_tip.start_in_jobs, beside the tip whose read it records); the leader's job skips while it is moved (breadth_tip.leader_sample)
 api/main.py::breadth_live_preopen_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::breadth_live_tip | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_live_tip | jobs | web's jobs process under `breadth_live_tip` (breadth_tip.start_in_jobs); every read goes to the volume (breadth_live.adopt_shared) and the leader's job skips while it is moved (breadth_tip.leader_tick)
 api/main.py::breadth_live_universes_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::breadth_nhnl_extend | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::breadth_nhnl_extend_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -199,7 +199,7 @@ api/main.py::logo_miss_retry | leader | registered in web's lifespan (api/main.p
 api/main.py::malloc_trim | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::market_tide_history_capture | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::market_tide_history_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::market_tide_rth_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::market_tide_rth_warm | jobs | jobs_split.MOVABLE: the jobs process rebuilds the tide and persists it (<DATA_DIR>/market_tide/); the leader's cron steps aside (warm_rth asks produces_here)
 api/main.py::mrr_snapshot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::nightly_side_heal | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::note_sync_due | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -269,7 +269,7 @@ api/main.py::substack_poll_hourly | leader | registered in web's lifespan (api/m
 api/main.py::substack_poll_sunday_burst | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_engine_improve | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_engine_orphans | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::theme_index_prewarm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::theme_index_prewarm | jobs | jobs_split.MOVABLE: the jobs process builds every theme's base and persists it (<DATA_DIR>/theme_index/); the leader's job steps aside (prewarm_all asks produces_here)
 api/main.py::ticker_types_daily_sync | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::transcript_index_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::transcript_keyword_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved

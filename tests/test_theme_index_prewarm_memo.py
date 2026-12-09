@@ -3,7 +3,7 @@
 `prewarm_all` builds every theme back to back and a popular name sits in many themes, so
 before this change the same ~620-bar read + conversion ran once PER THEME. The pass memo
 must (1) read a shared holding once per pass, (2) hand every caller its OWN list, because
-`_overlay_today` appends/replaces items in place, and (3) be gone outside a pass, so a
+a build must never change another's bars, and (3) be gone outside a pass, so a
 member's request still reads fresh bars."""
 from api.services import theme_index as ti
 
@@ -19,11 +19,11 @@ def _install(monkeypatch, themes):
     monkeypatch.setattr(ti, "all_theme_slugs", lambda: list(themes))
     got = {}
 
-    def fake_index(slug, tf="D"):
+    def fake_base(slug):
         got[slug] = [ti._holding_daily_bars(s, "a", "b") for s in themes[slug]]
-        return {"bars": [1]}
+        return {"days": [1]}
 
-    monkeypatch.setattr(ti, "get_theme_index", fake_index)
+    monkeypatch.setattr(ti, "build_base", fake_base)
     return reads, got
 
 
@@ -38,7 +38,7 @@ def test_each_caller_gets_its_own_list(monkeypatch):
     ti.prewarm_all("D")
     a, b = got["ai"][0], got["semis"][0]
     assert a == b and a is not b
-    a.append({"t": 2})                     # what _overlay_today does during RTH
+    a.append({"t": 2})                     # no build can change another's list
     assert len(b) == 1
 
 
@@ -78,8 +78,8 @@ def test_stale_cache_fallback_is_counted(monkeypatch, caplog):
     import logging
     monkeypatch.setattr(ti, "get_agg_bars", lambda s, f, t: [])
     monkeypatch.setattr(ti, "all_theme_slugs", lambda: ["x"])
-    monkeypatch.setattr(ti, "get_theme_index",
-                        lambda slug, tf="D": {"bars": [ti._holding_daily_bars("ZZZZ", "a", "b")]})
+    monkeypatch.setattr(ti, "build_base",
+                        lambda slug: {"days": [ti._holding_daily_bars("ZZZZ", "a", "b")]})
     import api.services.bars_sqlite as bs
     monkeypatch.setattr(bs, "get_bars", lambda *a, **k: [])
     with caplog.at_level(logging.INFO, logger="theme_index"):
@@ -95,8 +95,8 @@ def test_theme_list_loaded_once_per_pass(monkeypatch):
                         lambda: loads.append(1) or {"themes": [{"id": "T1", "name": "AI"}]})
     monkeypatch.setattr(theme_db, "get_theme_holdings", lambda tid: [{"sym": "NVDA"}])
     monkeypatch.setattr(ti, "all_theme_slugs", lambda: ["a", "b", "c"])
-    monkeypatch.setattr(ti, "get_theme_index",
-                        lambda slug, tf="D": {"bars": ti._merged_db_syms("T1", {"name": "AI"})})
+    monkeypatch.setattr(ti, "build_base",
+                        lambda slug: {"days": ti._merged_db_syms("T1", {"name": "AI"})})
     ti.prewarm_all("D")
     assert len(loads) == 1
     assert ti._pass_themes is None

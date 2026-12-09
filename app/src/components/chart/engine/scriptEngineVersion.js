@@ -311,6 +311,44 @@
  *  reading `hi` (`update:props`). `selfOffsetLag` maps it to `self[k - 1]`, in the build and in `partialStateRead`'s
  *  partial update. Drawings move from dropped to drawn; re-keys translation caches. Rail:
  *  ast/pine.guardedSelfHistory.test.js (Pine replay from bar 0, synthetic bars). */
+/** NUMBER PENDING = (pinecov; fix/census-update-props) A SETTER'S BAR COORDINATE OVER GETTERS READS `/` BY A LITERAL
+ *  (`label.set_x(lb, (box.get_left(b) + box.get_right(b)) / 2)`, truncated as `math.avg` already was), and
+ *  `ta.stdev(x, n, true)` is the two-argument (population) call; `biased = false` stays refused. Setters that
+ *  dropped as `update:props` now draw; re-keys translation caches. Rail: ast/pine.updatePropsCensus.test.js. */
+/** NUMBER PENDING = (pinecov; feat/census-update-props-shapes) THREE MORE `update:props` SETTER SHAPES READ, each a
+ *  census script's sole blocker. A: inside a counted loop, a NUMERIC slot and a colour's test read a window element
+ *  the counter picks (`array.get(ys, i - 1)`, inline or through body locals) per pass (`loopNumArith`, `{v:'wget'}`
+ *  as a pass-condition leaf). B: getter arithmetic in a PRICE slot (`(t + b) / 2`, no truncation), a colour `?:` whose
+ *  test compares object state (`t - b > 5`), and a method getter on a list element (`bs.get(0).get_top()`, as a
+ *  getter-fed scalar or inline). C: a `var` number with no window (`hi := na(hi) ? high : math.max(hi, high)`), which
+ *  the columnar grammar refuses `pine:state`, is held by the OBJECT RUNTIME as a state scalar (`setnum`; `max`/`min`
+ *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
+ *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
+ *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-wave2-var-isfirst) A `var` ARRAY FILLED ONCE ON THE FIRST BAR IS READ ON EVERY BAR
+ *  BELOW THE FILL (`var a = array.new_string(0)` / `if barstate.isfirst` / `array.push(a, "x")` / `array.push(a, len)` /
+ *  `for i = 0 to array.size(a) - 1` / `table.cell(tb, 0, i, array.get(a, i))`): a body of only pushes of bar-invariant
+ *  values (literals, inputs, names built from them) rebinds the array with those slots. A value that varies by bar, any
+ *  other statement in the body, a guard other than `barstate.isfirst`, a read above the fill and any later write keep
+ *  their refusal. Cells and labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectFirstBarArray.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-per-bar-arrays) A NON-`var` ARRAY REBUILT EACH BAR IS READ PER BAR
+ *  (`vals = array.new_string(0)` / top-level `array.push(vals, …)` / `for i = 0 to array.size(vals) - 1` /
+ *  `table.cell(tb, 0, i, array.get(vals, i))`): each top-level push rebinds the array with one more per-bar slot
+ *  (a read above a later push sees the shorter array), `array.new_string` creates a text array, a counted loop reads a
+ *  settled array by its counter per pass (`{v:'wget'}`, a text pick), and a top-level `for` body's own locals are bound.
+ *  At most 64 per-bar slots (`MAX_PER_BAR_SLOTS`), refused by name past it; a `var` array's or a block's push keeps its
+ *  refusal. Cells and labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectPerBarArray.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (pinecov; feat/census-cause-reassign-chain) A BLOCK-LOCAL NAME AN `if` CHAIN REASSIGNS IS READ AFTER
+ *  THE CHAIN (`if barstate.islast` / `t = "a"` / `if c` `t := "b"` `else` `t := "c"` / `table.cell(tb, 0, 0, t)`):
+ *  the harvest's fold records the chain's merged value at each of the chain's statements, so `scopeFor` no longer
+ *  reads the name opaque `pine:reassign`. A loop's write stays refused. Cells and labels that dropped now draw;
+ *  re-keys translation caches. Rail: __tests__/objectBlockLocalChain.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (pinecov; feat/census-cause-text-tostring) `tostring("…")` / `str.tostring("…")` OF A BARE STRING
+ *  LITERAL WITH NO FORMAT IS THAT LITERAL in a drawing's text (it went to the numeric reader and dropped
+ *  `pine:text-value`). Labels that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectTostringOfText.test.js (object-runtime replays, synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

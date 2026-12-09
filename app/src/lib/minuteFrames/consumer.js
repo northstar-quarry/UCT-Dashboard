@@ -58,6 +58,18 @@
 //     (the next minute starts a new run).
 // Off (the default), nothing here changes: the device store's consumer is the code above, as it was.
 //
+// ⭐ WHEN TO READ A MINUTE FILE: WHEN THE PUBLISHER SAYS IT IS OUT (2026-12-08, perf/minute-frame-lag). The device store's
+// overlay is complete only through the newest minute applied (deviceStore/live.js `through`), and while the regular
+// session is open a 5m-60m copy short of the bucket that just ended never paints (barStore/prefetch.deviceRefusalOf):
+// every second between a bucket's end and its last minute's frame landing here is a switch that asks the server. The
+// publisher builds a frame its grace after the minute (api/services/minute_frame_publisher.py MINUTE_FRAMES_GRACE_S,
+// 5 s) and puts it up within a few hundred ms; this consumer used to ask 7 s + up to 3 s of jitter after the minute
+// (~8.5 s on average: ~3 s of it waiting for a file that was already there). A head that names the grace
+// (`grace_ms`) now sets the read: grace + PUBLISH_MARGIN_MS + up to TIMED_JITTER_MS, and a file not there yet is asked
+// again after FIRST_RETRY_MS once, then every `retryMs` as before (a publisher that is down costs no more requests than
+// it did). A head without it (an older publisher), or a caller that names `pollDelayMs`, keeps the fixed timing. It
+// changes WHEN a frame is read, never what is applied: the same bytes, through the same check.
+//
 // ⭐ EACH CATCH-UP IS TIMED, IN PHASES (2026-12-08, diagnostics only: a mid-session open missed 60 ms on its first ~33 s of
 // switches with the device copy refused not-fresh, and nobody knew WHERE that time goes). `status().catchUps` holds the
 // newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
@@ -79,6 +91,17 @@ import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { isAppVisible } from '../deskVisibility'
 
 export const DEFAULT_BASE = '/api/hist/live1m/v1'
+/** Fixed timing (a head that does not name the publisher's grace): ask this long after a minute's end, plus jitter. */
+export const POLL_DELAY_MS = 7000
+export const JITTER_MS = 3000
+export const RETRY_MS = 2000
+/** Timed by the head (see the header): the grace plus this (the publisher's build, encode and upload), plus jitter. */
+export const PUBLISH_MARGIN_MS = 700
+export const TIMED_JITTER_MS = 500
+/** Timed by the head: the FIRST ask again for a file not there yet (later ones: `retryMs`). */
+export const FIRST_RETRY_MS = 1000
+/** A head's grace is taken only inside this (ms): anything else keeps the fixed timing. */
+export const MAX_HEAD_GRACE_MS = 30_000
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
 export const FEED_FETCH_PRIORITY = 'low'
 /** The timed catch-ups `status()` keeps (see the header). */
@@ -113,8 +136,8 @@ class HttpError extends Error {
  */
 export function createMinuteFrameConsumer({
   sink, base = DEFAULT_BASE, fetchImpl = (...a) => fetch(...a), now = () => Date.now(),
-  isVisible = isAppVisible, rollup: rollupOpts = {}, maxMinuteFetches = 20, pollDelayMs = 7000,
-  jitterMs = 3000, retryMs = 2000, setTimer = (fn, ms) => setTimeout(fn, ms),
+  isVisible = isAppVisible, rollup: rollupOpts = {}, maxMinuteFetches = 20, pollDelayMs: pollDelayOpt,
+  jitterMs: jitterOpt, retryMs = RETRY_MS, setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
@@ -122,6 +145,11 @@ export function createMinuteFrameConsumer({
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
+  // the read's timing: fixed, or set by the head's `grace_ms` when the caller named no delay (see the header)
+  let pollDelayMs = pollDelayOpt ?? POLL_DELAY_MS
+  let jitterMs = jitterOpt ?? JITTER_MS
+  let timed = false
+  let misses = 0            // asks in a row that found no file (or failed): the first again is FIRST_RETRY_MS when timed
   let day = null            // 'YYYY-MM-DD' being followed
   let lastSeq = null        // newest seq applied (null = none today)
   let timer = null
@@ -235,6 +263,16 @@ export function createMinuteFrameConsumer({
     sink.reset?.({ day: d })
   }
 
+  /** A head naming the publisher's grace times the reads from it (see the header); a caller's own delay wins. */
+  function learnTiming(head) {
+    if (pollDelayOpt !== undefined) return
+    const g = head?.grace_ms
+    if (!Number.isFinite(g) || g < 0 || g > MAX_HEAD_GRACE_MS) return
+    pollDelayMs = g + PUBLISH_MARGIN_MS
+    jitterMs = jitterOpt ?? TIMED_JITTER_MS
+    timed = true
+  }
+
   /** The seq whose frame should exist by `ms` (its minute ended pollDelayMs ago), or -1. */
   function dueSeq(ms) {
     const sec = Math.floor((ms - pollDelayMs) / 1000)
@@ -309,6 +347,7 @@ export function createMinuteFrameConsumer({
       if (e.status === 404) return { idle: true }       // nothing published today (yet)
       throw e
     } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
+    learnTiming(head)
     const target = head.seq
     if (target == null || (lastSeq != null && lastSeq >= target)) return { current: true }
     let from = lastSeq == null ? 0 : lastSeq + 1
@@ -385,7 +424,8 @@ export function createMinuteFrameConsumer({
   }
 
   function nextDelay(result) {
-    if (result?.retry) return retryMs
+    if (result?.retry) return ++misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : retryMs
+    misses = 0
     const t = now()
     const sec = Math.floor(t / 1000)
     const mod = etMinuteOfDay(sec)
@@ -473,8 +513,8 @@ export function createMinuteFrameConsumer({
     },
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
-    status: () => ({ day, lastSeq, lastMinute, running, ...st, gaps: st.gaps.map((g) => ({ ...g })), rollup: rollup.stats(),
-      catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
+    status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, ...st, gaps: st.gaps.map((g) => ({ ...g })),
+      rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }
 }
