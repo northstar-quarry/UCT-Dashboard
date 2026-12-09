@@ -26234,6 +26234,11 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
         return staticEnumValue(b.node, b.env || scope, sub, depth + 1)
       }
       if (b.kind === 'switch') return staticSwitch(b, sub, depth + 1)
+      // ⭐ CENSUS-WAVE2 — a `str.split` array (`vectorFromRhs`; a written one is a `mutableNames` name, above) is the split it was made by
+      if (b.kind === 'vector' && b.splitNodes) {
+        const vals = b.splitNodes.map((n) => staticEnumValue(n, b.env || scope, sub, depth + 1))
+        return vals.every(Boolean) ? staticBuiltin('str.split', vals) : null
+      }
       // a top-level `var x = switch [s]` (its switch hung on the binding, `varSwitch`)
       if (!local && b.varSwitch && neverReassigned(node.name)) return staticSwitch(b.varSwitch, null, depth + 1)
       // a `var` NOTHING reassigns holds its initializer on every bar (enumWordOf's rule)
