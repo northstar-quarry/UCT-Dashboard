@@ -3195,6 +3195,26 @@ def _is_yf_only_symbol(ticker_up: str) -> bool:
     """True for market-index symbols that bypass Massive and use yfinance."""
     return ticker_up in _YF_ONLY or ticker_up.startswith('^')
 
+
+def routed_to_non_vendor(ticker) -> bool:
+    """(2026-12-08, review of #4354) True when the bars routes send `ticker` to a NON-vendor source BY NAME, or the
+    vendor spells it differently: a published breadth series (`breadth_published.serves`, routers/bars.py's first
+    branch), a crypto pair (`crypto_bars.is_pair`, the second), a yfinance-only index (`_is_yf_only_symbol`), a yfinance
+    override (`_YF_TICKERS`: VIX), or a name the vendor boundary remaps (`to_polygon_symbol`, `vendor_symbols.app_symbol`).
+    The SAME objects the routing reads, composed, never restated. The stream's no-trade watermark stamps none of these
+    (ingest_runtime.watermark_ext): the vendor's stream is not where their bars come from. Errors read True (refuse)."""
+    t = str(ticker or "").strip().upper()
+    if not t:
+        return True
+    try:
+        from api.services import breadth_published as _bpub
+        from api import crypto_bars as _cb
+        from api.services.vendor_symbols import app_symbol as _app_symbol
+        return bool(_bpub.serves(t) or _cb.is_pair(t) or _is_yf_only_symbol(t) or t in _YF_TICKERS
+                    or to_polygon_symbol(t) != t or _app_symbol(t) != t)
+    except Exception:  # noqa: BLE001 - unknown is never "the vendor's"
+        return True
+
 # In-memory cache TTLs by timeframe (seconds)
 # Intraday kept very short so charts stay current during market hours
 _CACHE_TTL = {'1': 5, '5': 10, '15': 10, '30': 10, '60': 10, 'D': 300, 'W': 900, 'M': 900}

@@ -46,6 +46,7 @@ const IGNORED = Object.freeze({
   lakeOnly: 'merge bookkeeping of the store (its effect is in status)',
   awaitingClosed: 'the switch hold of the store (its effect is in status)',
   deviceThrough: 'the device copy stamp (deviceRows is compared)',
+  verifiedAt: 'when the answer that set verifiedThrough landed: changes only with verifiedThrough or restSeen (compared)',
   wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
 })
 

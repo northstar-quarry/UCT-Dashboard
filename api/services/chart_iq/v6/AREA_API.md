@@ -156,3 +156,27 @@ projection reach is `compose.PROJ_MAX_BARS` = 10.
   and the latest catalyst within 40 sessions keep their own rules); the rest ships at level 4 / 5 inside the ladder.
 - `pattern.name_from_rails` names every two-rail pattern; `cycle_now.state` reads the leg as a state; the wedge drop is
   a level-4 mark; a structure stop is always under the tight stop (`plan.find_structure`).
+
+## r15 hardening (v6.15, two 100-stock stress audits)
+
+- Bad data (H1): the pipeline runs `bars_sanitize.sanitize_daily_bars` on its read; `common.data_break` finds an
+  unadjusted split / reverse split, a run of missing sessions or a +300% day in the window; compose reads only the
+  sessions after it, `payload.notice` and the read line say so, and the plan is withheld.
+- Tapes: `common.pinned` (a month of sub-0.6% days in a narrow range: read says pinned, compose C16 drops the setups,
+  no plan) and `common.extreme` (ADR over 15% or under $3: `regime` reads the 10/20 EMA, levels only, no plan).
+  `regime`'s Uptrend also needs the close not under a falling (or overhead) 200-day.
+- States: `pattern.today_state` re-checks every breakout against today's close (buy zone only pivot..+5%, failed is
+  dated, a bear pattern "broke down" only under its level); in a downtrend a breakout is "broke out" with no buy zone.
+  A failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only.
+- Geometry: high tight flag pole +100%, double bottom undercut at most 5%, flat base at most 15% (`name_guard`),
+  ascending base pullbacks 10-20%, inverse H&S pivot capped at the higher neckline peak, no classic pattern across a
+  catalyst gap (`gap_inside`), one current shape per span (`same_span`), triangle names hold a day (`hold_name`,
+  pattern now USES_PREV).
+- Plan (`plan.withheld`): no long trigger on a data notice, pinned / extreme tape, downtrend, broken-down bear pattern,
+  failed bull pattern, the cycle's extension / bear / chop phases or its "too wide / no longs / no edge" words, or 2+
+  ATR over the 10 EMA; the cycle's "next buy is a pullback to X" is the trigger (source "pullback"); a stop within
+  max(0.25%, 0.2 ATR) is noise (next swing low, else `stop_note` and no size); a room under the risk is said.
+- Compose: the window's biggest gap event always shows at the default level (`biggest_event`); yields_to resolves only
+  against marks at the yielder's level or lower (raising a level never hides a mark); a trend line that disagrees with
+  a pattern rail from the same anchor goes (C17); S/R levels keep yesterday's id (`sr.hold_identity`); far S/R (50%+)
+  is level 4; ladders S/R 2/3/6/9/14, gap 1/2/3/6/50.
