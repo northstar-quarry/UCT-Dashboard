@@ -262,6 +262,7 @@ export default function JournalWorkspace() {
       </div>
 
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
+        failure={data.error && !data.refreshing ? data.error.message : null}
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
 
       {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} />}

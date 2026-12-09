@@ -56,10 +56,7 @@
      "token": "last_90d"
     },
     "view": {
-     "type": "compare"
-    },
-    "compare": {
-     "mode": "previous"
+     "type": "number"
     }
    }
   },
@@ -377,7 +374,7 @@
    "group": "Performance",
    "blurb": "Running total of R: your results with position size taken out.",
    "w": 6,
-   "h": 6,
+   "h": 7,
    "minW": 4,
    "minH": 4,
    "plan": {
@@ -561,7 +558,7 @@
    "group": "Performance",
    "blurb": "Your ten largest winners.",
    "w": 6,
-   "h": 7,
+   "h": 8,
    "minW": 4,
    "minH": 4,
    "plan": {
@@ -594,7 +591,7 @@
    "group": "Performance",
    "blurb": "Your ten largest losers.",
    "w": 6,
-   "h": 7,
+   "h": 8,
    "minW": 4,
    "minH": 4,
    "plan": {
@@ -627,7 +624,7 @@
    "group": "Performance",
    "blurb": "Where this month's result stands against your goal.",
    "w": 4,
-   "h": 3,
+   "h": 4,
    "minW": 3,
    "minH": 2,
    "plan": {
@@ -1283,9 +1280,9 @@
    "group": "Risk",
    "blurb": "The largest drop from a running peak of your closed-trade results.",
    "w": 4,
-   "h": 3,
+   "h": 4,
    "minW": 3,
-   "minH": 2,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -1308,9 +1305,9 @@
    "group": "Risk",
    "blurb": "Your current streak and your longest winning and losing runs.",
    "w": 6,
-   "h": 3,
+   "h": 4,
    "minW": 4,
-   "minH": 2,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -1637,9 +1634,9 @@
   },
   {
    "id": "day-result",
-   "name": "Day by day",
+   "name": "Days by weekday",
    "group": "Psychology",
-   "blurb": "Your average day's result on each day you traded.",
+   "blurb": "How often each weekday ends green, and its average result.",
    "w": 6,
    "h": 6,
    "minW": 4,
@@ -1649,6 +1646,9 @@
     "source": "trading_days",
     "measures": [
      {
+      "key": "green_day_pct"
+     },
+     {
       "key": "avg_day_pnl"
      }
     ],
@@ -1656,10 +1656,10 @@
      "token": "last_90d"
     },
     "split": {
-     "by": "day"
+     "by": "weekday"
     },
     "view": {
-     "type": "bar"
+     "type": "table"
     }
    }
   }

@@ -48,7 +48,8 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
   )
 }
 
-export default function JournalBoard({ board, cards, view, edit, api, onSettings, phone = false }) {
+// `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
+export default function JournalBoard({ board, cards, view, edit, api, onSettings, phone = false, failure = null }) {
   const widgets = board.widgets
   const [said, setSaid] = useState('')
   const [nonce, setNonce] = useState(0)
@@ -63,7 +64,7 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
     dragging.current = false
     if (!api.acceptLayout(next)) setNonce(n => n + 1)
   }
-  const frame = w => <WidgetFrame w={w} card={cards[w.id]} view={view} edit={edit} api={api} onSettings={onSettings} onSaid={setSaid} phone={phone} />
+  const frame = w => <WidgetFrame w={w} card={cards[w.id] || (failure ? { message: failure } : undefined)} view={view} edit={edit} api={api} onSettings={onSettings} onSaid={setSaid} phone={phone} />
   if (!widgets.length) {
     return <div className={s.empty} data-testid="journal-board"><p>{EMPTY_BOARD}</p><p className={s.wSmall}>Add a widget, or start from a preset.</p></div>
   }

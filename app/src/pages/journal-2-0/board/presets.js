@@ -20,9 +20,9 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'risk', name: 'Risk', starter: true, blurb: 'What you have on, what it could cost and how deep the drawdowns ran.',
     widgets: [
-      W('open-risk', 0, 0, 4, 3), W('open-pnl', 4, 0, 4, 3), W('max-drawdown', 8, 0, 4, 3),
-      W('open-positions', 0, 3, 8, 6), W('streaks', 8, 3, 4, 3), W('avg-win-loss', 8, 6, 4, 3),
-      W('drawdown-months', 0, 9, 6, 6), W('stop-use', 6, 9, 6, 4), W('best-worst', 6, 13, 4, 3),
+      W('open-risk', 0, 0, 4, 4), W('open-pnl', 4, 0, 4, 4), W('max-drawdown', 8, 0, 4, 4),
+      W('open-positions', 0, 4, 6, 8), W('streaks', 6, 4, 6, 4), W('avg-win-loss', 6, 8, 6, 4),
+      W('drawdown-months', 0, 12, 6, 6), W('stop-use', 6, 12, 6, 4), W('best-worst', 6, 16, 4, 3),
     ] },
   { id: 'psychology', name: 'Psychology', blurb: 'What mistakes and feelings cost, and whether planned trades do better.',
     widgets: [
@@ -32,9 +32,9 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'review', name: 'Review', blurb: 'This period against the last, month by month, with your best and worst trades.',
     widgets: [
-      W('period-compare', 0, 0, 6, 3), W('goal', 6, 0, 3, 3), W('profitable-days', 9, 0, 3, 3),
-      W('monthly-pnl', 0, 3, 6, 6), W('monthly-table', 6, 3, 6, 6),
-      W('best-trades', 0, 9, 6, 7), W('worst-trades', 6, 9, 6, 7),
+      W('period-compare', 0, 0, 6, 4), W('goal', 6, 0, 3, 4), W('profitable-days', 9, 0, 3, 4),
+      W('monthly-pnl', 0, 4, 6, 6), W('monthly-table', 6, 4, 6, 6),
+      W('best-trades', 0, 10, 6, 8), W('worst-trades', 6, 10, 6, 8),
     ] },
 ])
 export const presetById = id => PRESETS.find(p => p.id === id) || null

@@ -62,7 +62,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
       {!empty && <Footnotes params={p} />}
       {drill && (
-        <DrillPanel key={drill.n} params={p} cell={drill.cell} what={drill.what} opener={drill.opener}
+        <DrillPanel key={drill.n} params={{ ...p, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
           onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} />
       )}
     </div>

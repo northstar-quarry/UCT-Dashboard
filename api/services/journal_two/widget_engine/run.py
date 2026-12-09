@@ -1425,7 +1425,13 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                 else:
                     acc = wsources.owned_account_id(conn, user_id, requested)
                     notices = [S_ACCOUNT_GONE] if requested and not acc else []
-                merged = validate_merged(p, viewer, acc)
+                try:
+                    merged = validate_merged(p, viewer, acc)
+                except PlanError as e:
+                    # One card's settings do not fit its plan (a comparison asked for all time):
+                    # that card says so, and the rest of the board still runs.
+                    failed[key] = {"key": key, "code": BATCH_CARD_CODE, "message": e.sentence}
+                    continue
                 items.append((key, merged, acc, notices, own))
             stamps = [None if sample and not own else data_stamp(conn, user_id, m["source"], m)
                       for _k, m, _a, _n, own in items]

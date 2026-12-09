@@ -5,6 +5,7 @@ The rule that matters: a card in a board batch answers exactly what its own `run
 """
 from __future__ import annotations
 
+import json
 import threading
 from datetime import datetime, timezone
 
@@ -137,6 +138,18 @@ def test_a_bad_card_answers_its_own_sentence_and_the_rest_still_run(book):
     assert out[2]["code"] == run.BATCH_CARD_CODE
 
 
+def test_a_card_whose_settings_do_not_fit_its_plan_fails_alone(book):
+    """A board's range reaches every widget. One that cannot take it (a comparison with the period
+    before, asked for all time) answers its own sentence; it never takes the board down."""
+    compare = _p(view={"type": "compare"}, compare={"mode": "previous"})
+    extras = {k: {"settings": {"range": {"token": "all"}}} for k in ("cmp", "plain")}
+    out = _board([("cmp", compare), ("plain", _p())], extras)
+    assert out[0] == {"key": "cmp", "code": run.BATCH_CARD_CODE, "message": wplan.S_NO_EARLIER}
+    assert out[1]["key"] == "plain" and "payload" in out[1]
+    alone = _board([("cmp", compare)], extras)
+    assert alone == [out[0]]
+
+
 def test_the_board_holds_forty_cards_and_refuses_the_forty_first(book):
     cards = [(f"k{i}", _p()) for i in range(run.BOARD_MAX_CARDS)]
     assert len(_board(cards)) == 40
@@ -198,6 +211,33 @@ def test_the_route_runs_a_board_and_isolates_a_card_it_cannot_resolve(conn):
     assert cards[1]["payload"]["value"]["v1"] == 42
     assert cards[2]["code"] and cards[2]["message"] and "payload" not in cards[2]
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_a_boards_own_widget_is_not_called_a_saved_copy(conn):
+    """A board sends its widget's plan: that IS the definition. Only a card that named a widget the
+    server could not find, and fell back to the plan beside it, is running from a saved copy."""
+    add_trade(conn, UID, day=_today(), pnl=5.0)
+    r = _client().post(f"{BASE}/board", json={"cards": [
+        {"key": "own", "def": _p()},
+        {"key": "named", "defId": "no-such-widget", "def": _p()},
+    ]})
+    assert r.status_code == 200, r.text
+    own, named = (c["payload"] for c in r.json()["cards"])
+    assert wdr.S_FROZEN not in json.dumps(own)
+    assert wdr.S_FROZEN in json.dumps(named)
+
+
+def test_a_live_board_drill_is_not_called_a_saved_copy(conn):
+    add_trade(conn, UID, day=_today(), pnl=5.0)
+    c = _client()
+    note = c.post(f"{BASE}/drill", json={"def": _p(), "cell": {}})
+    live = c.post(f"{BASE}/drill", json={"def": _p(), "cell": {}, "live": True})
+    named = c.post(f"{BASE}/drill", json={"def": _p(), "defId": "no-such-widget", "cell": {}, "live": True})
+    assert note.status_code == live.status_code == named.status_code == 200, (note.text, live.text)
+    assert note.json()["notice"] == wdr.S_FROZEN
+    assert "notice" not in live.json()
+    assert named.json()["notice"] == wdr.S_FROZEN
+    assert live.json()["rows"] == note.json()["rows"] and live.json()["rows"]
 
 
 @pytest.mark.parametrize("body", [

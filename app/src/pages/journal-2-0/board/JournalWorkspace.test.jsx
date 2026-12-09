@@ -203,6 +203,15 @@ describe('the Journal workspace', () => {
     expect(lastCards()[0].settings).toEqual({ range: { token: 'ytd' }, accountId: 'acc-1', scope: { sides: ['Long'] } })
   })
 
+  it('says so in every widget when the board could not load, instead of loading forever', async () => {
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: { code: 'busy', message: 'Still working on your other widgets. Try again in a moment.' } }), { status: 429, headers: { 'content-type': 'application/json' } }))
+    draw()
+    await waitFor(() => expect(screen.queryAllByText('Loading', { selector: 'p' })).toHaveLength(0))
+    const said = screen.getAllByTestId('board-widget').map(w => w.textContent)
+    expect(said.length).toBe(PRESETS[0].widgets.length)
+    for (const t of said) expect(t).toMatch(/Try again|could not/i)
+  })
+
   it('says a widget from a newer version needs a reload, and keeps it', async () => {
     prefs.value = { [BOARDS_PREF]: { v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'from-the-future', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} } }
     draw()

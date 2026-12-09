@@ -426,7 +426,9 @@ def run_board(user: dict = Depends(require_paid), body: dict = Depends(board_bod
         cards.append((key, plan))
         extras[key] = {"settings": settings, "def_id": def_id, "def_rev": def_rev,
                        "latest_rev": latest}
-        notes[key] = notices
+        # A board's own widget is sent as its plan: it is the definition, not a note's saved copy,
+        # so the frozen-copy sentence belongs only to a card that NAMED a widget it could not find.
+        notes[key] = notices if c.get("defId") else [n for n in notices if n != S_FROZEN]
     ran = _engine_errors(lambda: wrun.run_plans_batch(uid, cards, lane="board", extras=extras)) \
         if cards else {"cards": []}
     by_key = {c["key"]: c for c in ran["cards"]}
@@ -449,6 +451,9 @@ def drill_widget(user: dict = Depends(require_paid), body: dict = Depends(json_b
     snap_at = body.get("snapshotAt") if isinstance(body.get("snapshotAt"), str) else None
     out = _engine_errors(lambda: wdrill.drill(uid, plan, settings, body.get("cell"),
                                               snapshot_count=snap, snapshot_at=snap_at))
+    if body.get("live") is True:
+        # A journal board's widget: its plan IS the definition, so it is no note's saved copy.
+        notices = [n for n in notices if n != S_FROZEN or body.get("defId")]
     if notices:
         out["notice"] = " ".join(notices)
     return _ok(out)

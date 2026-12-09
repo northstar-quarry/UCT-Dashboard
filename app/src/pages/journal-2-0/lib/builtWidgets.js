@@ -235,6 +235,9 @@ export function runBoard(cards) {
  *  `asOf`, so the server can say "Live data; the snapshot was taken on <date>". */
 export function drillBuilt(params, cell) {
   const p = isRecord(params) ? params : {}
+  // A journal board's widget is LIVE (`live: true`, set by the board, never stored): there is no snapshot to
+  // compare the rows with, and its plan is the definition itself, not a note's saved copy.
+  if (p.live === true) return postJson('/drill', { ...runBody(p), cell, live: true })
   return postJson('/drill', {
     ...runBody(p), cell,
     ...(Number.isInteger(p.count) ? { snapshotCount: p.count } : {}),

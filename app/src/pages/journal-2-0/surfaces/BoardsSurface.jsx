@@ -10,8 +10,8 @@ import { useJournalWorkspace } from '../board/workspaceFlag'
 
 export default function BoardsSurface() {
   const on = useJournalWorkspace()
-  const { authProvisional } = useAuth()
-  // While the sign-in answer is still provisional the flag is not known yet: draw nothing, send nobody away.
-  if (!on) return authProvisional ? null : <Navigate to="/journal" replace />
+  const { authProvisional, loading } = useAuth()
+  // Until the server has answered who this is, the flag is not known yet: draw nothing, send nobody away.
+  if (!on) return loading || authProvisional ? null : <Navigate to="/journal" replace />
   return <JournalWorkspace />
 }
