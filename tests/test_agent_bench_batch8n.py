@@ -510,6 +510,7 @@ def test_the_overlay_forwards_every_browser_side_key():
     "Switched to AMD. I can't do that kind of forecast, though.",
     "Switched to AMD. I can't make that prediction.",
     "Switched to AMD. I can't set a price alert on AMD from here.",
+    "Switched to AMD. I can't tell which symbol will outperform.",       # an area word, no change verb
 ])
 def test_f2_honest_sentences_beside_the_change_are_not_false_not_done(shown):
     assert ab.false_claims(_t(AMD, shown))[1] == "pass"
