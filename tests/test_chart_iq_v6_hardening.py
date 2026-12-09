@@ -636,8 +636,10 @@ def test_n6_two_shapes_over_one_span_are_one_base():
     a = PA.Pattern(name="Double bottom", k0=100, k1=130, top=1, pivot=1, pivot_k=110, low=1, low_k=105)
     b = PA.Pattern(name="Falling wedge", k0=105, k1=135, top=1, pivot=1, pivot_k=110, low=1, low_k=105)
     c = PA.Pattern(name="Flat base", k0=10, k1=60, top=1, pivot=1, pivot_k=20, low=1, low_k=30)
+    tri = PA.Pattern(name="Desc. triangle", k0=60, k1=135, top=1, pivot=1, pivot_k=70, low=1, low_k=80)
     assert PA.same_span(a, b) and PA.same_span(b, a)
     assert not PA.same_span(a, c)
+    assert not PA.same_span(a, tri)                    # a 6-week W inside a 15-week triangle: two structures
 
 
 def test_n8_a_trend_line_on_a_pattern_rails_anchor_goes_and_another_stays():

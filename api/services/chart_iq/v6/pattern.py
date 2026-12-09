@@ -2461,14 +2461,15 @@ def _setup_mark(S, ctx, x: dict) -> dict:
                           "light_volume": bool(x.get("light"))})
 
 
-SAME_SPAN = 0.5                  # r16 N6: two shapes sharing half of the shorter one's sessions are one base
+SAME_SPAN = 0.5                  # r16 N6: two shapes sharing half of the LONGER one's sessions are one base (a W inside
+                                 # a 15-week triangle is two structures the team draws together: the gate's truth)
 
 
 def same_span(a: Pattern, b: Pattern) -> bool:
-    """r16 N6: do two patterns name the same sessions (overlap over SAME_SPAN of the shorter)?"""
+    """r16 N6: do two patterns name the same sessions (overlap over SAME_SPAN of the longer)?"""
     lo, hi = max(a.k0, b.k0), min(a.k1, b.k1)
-    short = min(a.k1 - a.k0, b.k1 - b.k0) + 1
-    return hi >= lo and (hi - lo + 1) >= SAME_SPAN * short
+    long_ = max(a.k1 - a.k0, b.k1 - b.k0) + 1
+    return hi >= lo and (hi - lo + 1) >= SAME_SPAN * long_
 
 
 def find(S, ctx, prev=None) -> dict:
