@@ -1298,7 +1298,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
         if ext_syms:
             specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid), dict(kw_tf), claim)
-    pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)))
+    # the audit always rebuilds every symbol a split list of this build names (ffseed_parallel.audit_sample)
+    named = set((sp or {}).get("symbols") or {}) | set(wm_list or ())
+    pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
                     on_ext, refuse_wm)

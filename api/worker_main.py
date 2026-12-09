@@ -49,8 +49,8 @@ _install_log_redaction()   # put RedactSecretsFilter on the handlers basicConfig
 # line. Railway tags all worker stderr as severity=error, so that firehose
 # masquerades as an "error flood" in the log viewer (it isn't — they're 200s).
 # Mirrors the web service's logging config (api/main.py) so both pods are quiet.
-for _noisy in ("httpx", "httpcore", "websockets.client", "websockets.server",
-               "websockets.protocol", "asyncio", "uvicorn.access"):
+from api.services.log_redaction import QUIET_LOGGERS as _QUIET_LOGGERS
+for _noisy in _QUIET_LOGGERS:          # (the seed build's pack child quiets the same list)
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 log = logging.getLogger("worker")
 

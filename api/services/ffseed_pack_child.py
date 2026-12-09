@@ -63,7 +63,10 @@ def load_state(workdir: str) -> None:
 
 def main(argv) -> int:
     _calm()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
+    # ⛔ SECURITY (review of #4379): this process inherits the worker's environment, the vendor keys with it. Its logs
+    # are the worker's (public repo, kept logs): the same redaction of `apiKey=` & co. and the same quiet httpx.
+    from api.services.log_redaction import configure_process_logging
+    configure_process_logging()
     workdir, task_name, out_name = argv[1], argv[2], argv[3]
     t0 = time.time()
     load_state(workdir)

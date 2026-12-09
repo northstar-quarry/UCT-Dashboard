@@ -137,6 +137,12 @@ def _faulty_read(sym, tf, count):
                 time.sleep(3600)
             if kind == "raise":
                 raise KeyboardInterrupt("a pack bug")
+            if kind == "log":
+                import logging
+                logging.getLogger("api.services.bars_fetch").warning(
+                    "vendor read failed: GET https://api.massive.com/v2/aggs/ticker/%s?adjusted=true&apiKey=SEKRET123abc",
+                    sym)
+                logging.getLogger("httpx").info("HTTP Request: GET https://api.massive.com/v2/aggs?apiKey=SEKRET123abc")
     return ffseed.store_read(sym, tf, count)
 
 
@@ -329,7 +335,10 @@ def test_without_readable_cgroup_numbers_it_is_serial(tmp_path, monkeypatch):
     (tmp_path / "memory.stat").write_text("anon 3145728000\n")
     assert par.pool_size(14, root=str(tmp_path))[0] == 1
     (tmp_path / "memory.max").write_text(str(32 * 1024 ** 3) + "\n")
-    assert par.pool_size(14, root=str(tmp_path), cpus=32.0)[0] == 6
+    n, why = par.pool_size(14, root=str(tmp_path))
+    assert n == 1 and why["cpus"] is None                                    # cpu.max "max": serial, not the cores
+    (tmp_path / "cpu.max").write_text("3200000 100000\n")
+    assert par.pool_size(14, root=str(tmp_path))[0] == 6
 
 
 def test_the_cgroup_readers(tmp_path):
@@ -352,3 +361,83 @@ def test_the_pack_time_limits_come_from_the_logged_seconds(monkeypatch):
     assert par.timeout_for("30") == 3 * 616
     monkeypatch.setenv("FFSEED_PARALLEL_TIMEOUT_FACTOR", "0.1")
     assert par.timeout_for("D") == 900.0                                     # the floor
+
+
+@needs_posix
+def test_a_child_redacts_vendor_keys_and_quiets_httpx(store, monkeypatch, capfd):
+    """(review of #4379, SECURITY) A REAL child inherits the worker's environment and its logs are the worker's: a
+    vendor URL it logs carries no key, and httpx's per-request INFO line is not printed at all."""
+    serial = _digest(_build(1, read=_faulty_read))
+    out = _faulted(monkeypatch, "log:5")
+    assert _digest(out) == serial and "5" in par.LAST["in_child"]
+    got = capfd.readouterr()
+    text = got.out + got.err
+    assert "vendor read failed: GET https://api.massive.com/v2/aggs/ticker/" in text      # the child DID log it
+    assert "SEKRET123abc" not in text
+    assert "apiKey=REDACTED" in text
+    assert "HTTP Request: GET" not in text
+
+
+def test_the_audit_sample_always_holds_every_split_named_symbol_and_moves_with_the_build():
+    syms = [f"S{i:03d}" for i in range(400)] + ["SPLT", "ZZW"]
+    must = frozenset({"SPLT", "ZZW", "NOTINPACK"})
+    a = par.audit_sample(syms, 12, "20261209T0211Z/D", must)
+    assert a[:2] == ["SPLT", "ZZW"] and len(a) == 14 and len(set(a)) == 14
+    assert par.audit_sample(syms, 12, "20261209T0211Z/D", must) == a                     # one build: one sample
+    b = par.audit_sample(syms, 12, "20261210T0211Z/D", must)                             # the next build: another
+    assert b[:2] == ["SPLT", "ZZW"] and set(a[2:]) != set(b[2:])
+    assert par.audit_sample(syms, 0, "x", must) == ["SPLT", "ZZW"]                       # n=0: still every named one
+    assert sorted(par.audit_sample(["A", "B"], 12, "x")) == ["A", "B"]
+
+
+@needs_posix
+def test_the_audit_always_rebuilds_the_split_named_symbols(store, monkeypatch):
+    """With no random draw at all (FFSEED_PARALLEL_AUDIT=0) the audit still rebuilds SPLT, which the build's split list
+    names, and so catches children that packed it without the metadata (an empty snapshot)."""
+    def named(a, s):
+        return {"session": "2026-11-19", "symbols": {"SPLT": 4.0}}
+    serial = _digest(_build(1, splits=named))
+
+    def empty(path):
+        import pickle
+        with open(path, "wb") as fh:
+            pickle.dump([], fh)
+        return 0
+    monkeypatch.setattr(par, "_write_meta_snapshot", empty)
+    monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+    out = _build(4, splits=named)
+    assert _digest(out) == serial
+    assert "D" in par.LAST["audit"] and "SPLT" in par.LAST["audit"]["D"]
+
+
+def _bounded(fn, secs=120):
+    import threading
+    box = {}
+    t = threading.Thread(target=lambda: box.setdefault("out", fn()), daemon=True)
+    t.start()
+    t.join(secs)
+    assert "out" in box, f"the build did not return within {secs}s"
+    return box["out"]
+
+
+@needs_posix
+def test_a_scheduler_that_raises_hands_every_unfinished_pack_to_the_parent(store, monkeypatch):
+    serial = _digest(_build(1))
+
+    def broken(key):
+        raise RuntimeError("scheduler bug")
+    monkeypatch.setattr(par, "timeout_for", broken)
+    out = _bounded(lambda: _build(4))
+    assert _digest(out) == serial
+    assert "the scheduler failed" in (par.LAST["stopped"] or "") and par.LAST["in_parent"]
+    time.sleep(0.5)
+    assert _live_children() == []                         # its children were stopped
+
+
+@needs_posix
+def test_a_scheduler_that_is_gone_never_hangs_the_build(store, monkeypatch):
+    serial = _digest(_build(1))
+    monkeypatch.setattr(par.PackPool, "_schedule", lambda self: None)   # the thread ends, answering nothing
+    out = _bounded(lambda: _build(4))
+    assert _digest(out) == serial
+    assert set(par.LAST["failed"].values()) == {"the scheduler is gone"} and par.LAST["in_child"] == []

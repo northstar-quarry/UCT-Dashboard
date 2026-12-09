@@ -18,8 +18,8 @@ HOW: SAFE BY CONSTRUCTION. One task per pack (main and ext, per timeframe), each
   * What the serve formatter reads from memory is HANDED OVER, not inherited: the corporate-action metadata cache
     (`bars_sanitize._META_CACHE`, without which a daily is sanitized on the metadata-free path) is written ONCE per
     build to a read-only snapshot file, and each child loads it before its first read. The store path goes with it.
-  * The parent AUDITS every child's pack before using it: it builds a sample of the pack's symbols itself
-    (`FFSEED_PARALLEL_AUDIT`, default 12) and compares each one's trailer entry and served bars with the child's. One
+  * The parent AUDITS every child's pack before using it: it builds a sample of the pack's symbols itself (every
+    symbol the build's split lists name, and `FFSEED_PARALLEL_AUDIT` (12) more drawn with a per-build seed) and compares each one's trailer entry and served bars with the child's. One
     difference and the child's pack is discarded and the pack is built in the parent. So in-process state the
     snapshot does not carry can cost time, never bytes.
   * A child runs at a lower priority (`nice`) and is the kernel's first choice under memory pressure
@@ -38,23 +38,25 @@ finished are kept. A real error in a pack's build is then raised by the parent, 
 SIZE. `pool_size` = min(`FFSEED_PARALLEL_MAX` (default 6), the CPU quota (cgroup `cpu.max`) minus
 `FFSEED_PARALLEL_CPU_RESERVE` (default 8), the memory the cgroup has left (`memory.max` - `anon` -
 `FFSEED_PARALLEL_MEM_RESERVE_MB`) over one child's (its own interpreter and modules, `CHILD_BASE_MB`, measured on the
-test store, + one pack's working set), the number of packs). The cgroup files unreadable or unlimited: 1 (serial),
-never the host's totals. `FFSEED_PARALLEL_MAX=1` turns it off. Each child's peak RSS is logged with its pack.
+test store, + one pack's working set), the number of packs). The cgroup files unreadable or unlimited (cpu.max or
+memory.max "max"): 1 (serial), never the host's totals. `FFSEED_PARALLEL_MAX=1` turns it off. Each child's peak RSS is logged with its pack.
 """
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
 import logging
 import os
 import pickle
+import random
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger("api.services.ffseed")
 
@@ -88,7 +90,7 @@ def _read(path: str) -> Optional[str]:
 
 
 def cpu_quota(root: str = _CGROUP) -> Tuple[bool, Optional[float]]:
-    """(readable?, vCPUs `cpu.max` allows: "3200000 100000" = 32.0, None when "max")."""
+    """(readable?, vCPUs `cpu.max` allows: "3200000 100000" = 32.0, None when "max": no quota, so serial)."""
     raw = _read(os.path.join(root, "cpu.max"))
     if not raw:
         return False, None
@@ -135,14 +137,14 @@ def pool_size(n_tasks: int, *, root: str = _CGROUP, cpus: Optional[float] = None
     child_mb = (_env_int("FFSEED_PARALLEL_CHILD_BASE_MB", CHILD_BASE_MB)
                 + _env_int("FFSEED_PARALLEL_CHILD_WORK_MB", 1536))      # one pack's working set (D: ~18.5M bars)
     if cpus is None:
-        ok, q = cpu_quota(root)
-        cpus = (q if q is not None else float(os.cpu_count() or 1)) if ok else None
+        # (review of #4379) "max" is serial like an unreadable file, never the host's core count (48 on the worker)
+        cpus = cpu_quota(root)[1]
     limit_mb = limit_mb if limit_mb is not None else mem_limit_mb(root)
     anon_mb = anon_mb if anon_mb is not None else mem_anon_mb(root)
     why: Dict[str, Any] = {"cap": cap, "tasks": n_tasks, "cpus": cpus, "limit_mb": round(limit_mb) if limit_mb else None,
                            "anon_mb": round(anon_mb) if anon_mb is not None else None, "child_mb": child_mb}
     if cpus is None or limit_mb is None or anon_mb is None:
-        why["serial"] = "the cgroup's cpu.max / memory.max / memory.stat cannot be read (or memory is unlimited)"
+        why["serial"] = "the cgroup's cpu.max / memory.max / memory.stat cannot be read, or is unlimited"
         return 1, why
     why["by_cpu"] = by_cpu = int(cpus) - cpu_reserve
     why["by_mem"] = by_mem = int((limit_mb - anon_mb - mem_reserve) // child_mb)
@@ -254,16 +256,26 @@ def _run_spec(spec: Tuple[tuple, dict, bool]) -> Tuple[bytes, dict, Optional[set
     return data, stats, packed
 
 
-def _audit(spec: Tuple[tuple, dict, bool], data: bytes, n: int) -> Optional[str]:
-    """Rebuild `n` of the pack's symbols here and compare each with the child's pack: None when every one is the
-    same (in the pack or not, its trailer entry but the offset, its partial / rth_whole mark, its served bars)."""
+def audit_sample(syms: List[str], n: int, seed: str, must: frozenset = frozenset()) -> List[str]:
+    """The symbols an audit rebuilds: EVERY one of `syms` the build's split lists name (`must`: where a basis step makes
+    a child's missing state show), and `n` more drawn with a seed that changes with every build and pack (`seed`), so
+    no symbol is never looked at."""
+    named = [s for s in syms if str(s).upper() in must]
+    rest = [s for s in syms if str(s).upper() not in must]
+    rng = random.Random(int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big"))
+    return named + (rng.sample(rest, min(max(0, n), len(rest))) if rest else [])
+
+
+def _audit(spec: Tuple[tuple, dict, bool], data: bytes, n: int, key: str = "",
+           must: frozenset = frozenset()) -> Optional[str]:
+    """Rebuild the pack's `audit_sample` here and compare each symbol with the child's pack: None when every one is
+    the same (in the pack or not, its trailer entry but the offset, its partial / rth_whole mark, its served bars)."""
     from api.services import ffseed
     from api.services import ffseed_format as fmt
     args, kw, _claim = spec
-    syms = list(args[1])
-    if n <= 0 or not syms:
+    sample = audit_sample(list(args[1]), n, f"{args[3]}/{key}", must)     # args[3]: the build id
+    if not sample:
         return None
-    sample = syms[::max(1, len(syms) // n)][:n]
     mine, _st = ffseed.build_tf(args[0], sample, *args[2:], packed=None, **kw)
     a, b = fmt.read_trailer(data), fmt.read_trailer(mine)
     for sym in sample:
@@ -285,14 +297,25 @@ def _audit(spec: Tuple[tuple, dict, bool], data: bytes, n: int) -> Optional[str]
     return None
 
 
+class _ProcView:
+    """The scheduler's running children, readable from its exception handler."""
+
+    def __init__(self, running: Dict[str, Tuple[subprocess.Popen, float]]):
+        self._r = running
+
+    def values(self):
+        return [p for p, _t in self._r.values()]
+
+
 class PackPool:
     """`get(key)` -> (pack bytes, stats, the symbols it adds to the `absent` claim or None). Built by clean child
     processes when `workers` > 1 (audited), else (and for every pack no child finished) in the parent at the moment
     it is asked for: the serial build, unchanged."""
 
-    def __init__(self, specs: Dict[str, Tuple[tuple, dict, bool]], workers: int):
+    def __init__(self, specs: Dict[str, Tuple[tuple, dict, bool]], workers: int, audit_must: frozenset = frozenset()):
         self._specs = dict(specs)
         self.workers = workers
+        self._must = frozenset(str(s).upper() for s in audit_must)
         self._cv = threading.Condition()
         self._done: Dict[str, str] = {}               # key -> "ok" | why no child built it
         self._file: Dict[str, int] = {}               # key -> its task / out file number
@@ -300,6 +323,7 @@ class PackPool:
         self._closed = False
         self._dir: Optional[str] = None
         self._thread: Optional[threading.Thread] = None
+        self._running = _ProcView({})
         LAST.clear()
         LAST.update({"workers": workers, "pids": set(), "in_child": [], "in_parent": [], "failed": {},
                      "rss_mb": {}, "audit": {}, "stopped": None})
@@ -363,8 +387,23 @@ class PackPool:
             pass
 
     def _schedule(self) -> None:
+        """(review of #4379) Never leaves a pack unanswered: an exception here stops every child and hands every pack
+        no child finished to the parent."""
+        try:
+            self._schedule_loop()
+        except BaseException as e:  # noqa: BLE001
+            log.exception("[ffseed] parallel packs: the scheduler failed")
+            self._halt = True
+            for p in list(self._running.values()):
+                self._stop(p)
+            for k in self._file:
+                if k not in self._done:
+                    self._finish(k, f"the scheduler failed: {type(e).__name__}: {e}")
+
+    def _schedule_loop(self) -> None:
         queue = sorted(self._file, key=lambda k: -PACK_WEIGHT.get(k, 0))
         running: Dict[str, Tuple[subprocess.Popen, float]] = {}
+        self._running = _ProcView(running)
         while queue or running:
             if self._closed:
                 for k, (p, _t) in list(running.items()):
@@ -415,6 +454,10 @@ class PackPool:
         if self._thread is not None and key in self._file:
             with self._cv:
                 while key not in self._done:
+                    if not self._thread.is_alive():         # a scheduler that is gone answers nothing more
+                        self._done[key] = "the scheduler is gone"
+                        LAST["failed"][key] = self._done[key]
+                        break
                     self._cv.wait(1.0)
                 how = self._done[key]
             if how == "ok":
@@ -438,7 +481,7 @@ class PackPool:
         log.info("[ffseed] pack %s built by child %s in %.1fs, peak RSS %.0f MB", key, res["pid"], res["secs"],
                  res["rss_mb"])
         try:
-            why = _audit(self._specs[key], res["data"], _env_int("FFSEED_PARALLEL_AUDIT", 12))
+            why = _audit(self._specs[key], res["data"], _env_int("FFSEED_PARALLEL_AUDIT", 12), key, self._must)
         except Exception as e:  # noqa: BLE001 - an audit that cannot run is a failed audit
             why = f"the audit failed: {type(e).__name__}: {e}"
         if why is not None:
