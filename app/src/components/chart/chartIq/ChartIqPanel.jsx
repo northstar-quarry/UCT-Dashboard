@@ -7,11 +7,12 @@
 // "Was this read right? Yes · Partly · No" row, and one line "Education only, not advice." Nothing else: the style picker,
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import Switch from '../../ui/Switch'
-import sw from './ChartIqSwitch.module.css'
 import { mutate } from 'swr'
-import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
+import { AREAS, STYLE, SENS_LEVELS, levelOf, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
+import ChartIqContextStrip from './ChartIqContextStrip'
+import ChartIqTonight from './ChartIqTonight'
+import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 import { modalLayerOpen } from '../../../lib/topLayer'
 
@@ -128,12 +129,12 @@ export function marketHours(now = new Date()) {
 /** One switch's glyph, drawn in its area's colour and line style: the switch list is also the legend. */
 export function AreaGlyph({ id }) {
   const g = {
-    sr: <><line x1="1" y1="3" x2="21" y2="3" stroke={STYLE.resistance.color} strokeWidth="1.5" /><line x1="1" y1="9" x2="21" y2="9" stroke={STYLE.support.color} strokeWidth="1.5" /></>,
+    sr: <><line x1="1" y1="3" x2="21" y2="3" stroke={STYLE.sr.resistance} strokeWidth="1.5" /><line x1="1" y1="9" x2="21" y2="9" stroke={STYLE.sr.support} strokeWidth="1.5" /></>,
     trend: <><line x1="1" y1="10" x2="21" y2="1" stroke={STYLE.trend.color} strokeWidth="1.5" /></>,
-    pattern: <><rect x="3" y="2" width="12" height="8" fill="none" stroke={STYLE.pattern.color} strokeWidth="1.25" /><line x1="15" y1="2" x2="21" y2="2" stroke={STYLE.pivot.color} strokeWidth="1.25" strokeDasharray="2 1.5" /></>,
-    candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_bull.color} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_bear.color} /></>,
-    cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.color} fill="none" strokeWidth="1" /></>,
-    gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.color} fillOpacity="0.35" /></>,
+    pattern: <><rect x="3" y="2" width="12" height="8" fill="none" stroke={STYLE.pattern.color} strokeWidth="1.25" /><line x1="15" y1="2" x2="21" y2="2" stroke={STYLE.pattern.pivot} strokeWidth="1.25" strokeDasharray="2 1.5" /></>,
+    candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_mark.bull} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_mark.bear} /></>,
+    cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
+    gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
   }[id]
   return <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" data-glyph={id}>{g}</svg>
 }
@@ -147,28 +148,63 @@ export const KEY = [
   'Grey band: an unfilled gap. It shrinks as price fills it.',
 ]
 
-export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false }) {
+/** The words on the level control: Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
+export const LEVEL_WORDS = ['Off', ...Array.from({ length: SENS_LEVELS }, (_, i) => String(i + 1))]
+
+/** One area's level: a segmented Off | 1 | 2 | 3 | 4 | 5 radio group (44 px targets in the phone sheet). Arrow keys
+ * step the level. */
+export function SensControl({ id, label, level, onPick, sheet = false, labelId }) {
+  const h = sheet ? 44 : 24
+  const step = (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const v = Math.max(0, Math.min(SENS_LEVELS, level + d))
+    if (v !== level) onPick(v)
+  }
+  return (
+    <div role="radiogroup" aria-labelledby={labelId} data-area={id} data-level={level} onKeyDown={step}
+      style={{ display: 'flex', gap: 2, width: '100%', boxSizing: 'border-box' }}>
+      {LEVEL_WORDS.map((w, v) => {
+        const on = v === level
+        return (
+          <button key={w} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-level={v}
+            aria-label={v ? `${label}, level ${v}` : `${label}, off`} onClick={() => onPick(v)}
+            style={{ flex: v ? '1 1 0' : '1.4 1 0', minWidth: sheet ? 44 : 0, minHeight: h, padding: 0, fontSize: sheet ? 13 : 11,
+              cursor: 'pointer', borderRadius: 4, fontWeight: on ? 700 : 400,
+              border: `1px solid ${on ? gold : 'var(--border, #2a2f36)'}`,
+              background: on ? 'rgba(227, 179, 65, 0.18)' : 'none', color: on ? gold : 'inherit' }}>
+            {w}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
   const [key, setKey] = useState(false)
   const uid = useId()
-  const flip = (id, on) => {
-    onLayer?.(id, on)
-    saveAreas({ ...(layers || {}), [id]: on })
+  const pick = (id, level) => {
+    onLayer?.(id, level)
+    saveAreas({ ...(layers || {}), [id]: level })
   }
   const ids = data && data.areas ? visibleIds(data, layers, { weekly }) : []
-  const row = sheet ? 44 : 32
   const body = (
     <>
+      <ChartIqViewToggle layers={layers} onLayer={onLayer} sheet={sheet} />
+      <div style={{ ...sub, padding: '2px 4px 4px' }} data-testid="chart-iq-levels-hint">Level 1 shows only the strongest marks; 5 shows everything Chart IQ finds.</div>
       {AREAS.map((a) => {
-        const on = !!(layers && layers[a.id])
+        const level = levelOf(layers, a.id)
         return (
-          <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: row, padding: '0 4px' }}>
-            <Switch id={`${uid}-${a.id}`} checked={on} onClick={() => flip(a.id, !on)} data-area={a.id}
-              className={sw.track} checkedClassName={sw.on} knobClassName={sw.knob} style={{ minHeight: row }} />
-            <label htmlFor={`${uid}-${a.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, fontSize: 12,
-              cursor: 'pointer', minHeight: row }}>
+          <div key={a.id} data-testid="chart-iq-area" style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%',
+            padding: '3px 4px', boxSizing: 'border-box' }}>
+            <div id={`${uid}-${a.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
               <AreaGlyph id={a.id} />
               <span>{a.label}</span>
-            </label>
+            </div>
+            <SensControl id={a.id} label={a.label} level={level} sheet={sheet} labelId={`${uid}-${a.id}`}
+              onPick={(v) => pick(a.id, v)} />
           </div>
         )
       })}
@@ -179,6 +215,8 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
         </button>
         {key ? <ul data-testid="chart-iq-key" style={{ ...sub, margin: '2px 0 4px', paddingLeft: 16 }}>{KEY.map((k) => <li key={k}>{k}</li>)}</ul> : null}
       </div>
+      {/* ROADMAP 6 + 7: what changed overnight on the member's names, and the names at a trigger (fetched only when opened) */}
+      {data && data.areas ? <ChartIqTonight onPickSymbol={onPickSymbol} /> : null}
       {data && data.ticker ? <div style={{ padding: '0 4px' }}><ChartIqFeedback data={data} markIds={ids} /></div> : null}
       <div style={{ ...sub, padding: '4px 4px 0' }}>Education only, not advice.</div>
       {sheet && onDone ? (
@@ -229,7 +267,8 @@ function useLegendTop(ref) {
   return top
 }
 
-export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false }) {
+export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false,
+  onPickSymbol = null }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const touch = useTouchTier()
@@ -291,7 +330,15 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
         <span style={srOnly}>{open ? 'less' : 'more'}</span>
       </button>
       {closeBtn}
-      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)} /> : null}
+      {/* the context strip (RS, group, ER clock, ADR, stretch, $ volume) hangs one line under the read; the switches
+          popover takes that spot while it is open */}
+      {v6 && !open ? (
+        <ChartIqContextStrip data={data} style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
+          maxWidth: 'min(640px, calc(100vw - 96px))', padding: '1px 8px', borderRadius: 4,
+          background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }} />
+      ) : null}
+      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)}
+        onPickSymbol={onPickSymbol ? (s) => { setOpen(false); onPickSymbol(s) } : null} /> : null}
     </div>
   )
 }

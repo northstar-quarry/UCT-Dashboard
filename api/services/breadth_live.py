@@ -1876,6 +1876,106 @@ _LIVE_TTL_CLOSED_SECONDS = 600
 _live_flight = threading.Lock()
 
 
+# ── the live read off web's leader (the jobs move-out, api/services/jobs_split.py, 2026-12-08) ────────────────────
+#: ⭐ WHY. Measured on production 2026-12-08: the 2-second tip was busy 56% of the leader's time (1.66 s a run, 227
+#: runs skipped) and the minute sample ~27 s a run, beside every member request. Under this name the jobs process
+#: runs BOTH (`breadth_tip.start_in_jobs`: the sampler reads the tip's read in its own process) and writes each read
+#: it computes to the volume (`_share`). A process that does not produce it (the leader) takes the newest copy from
+#: there on a change of the file (`adopt_shared`) and never builds the whole-market read itself while the producer is
+#: on time: only once the copy is PRODUCER_GRACE_S past the read's own TTL (the jobs process gone, or the hours it
+#: does not run) does it compute here, exactly as before. Unmoved, nothing here runs: byte-identical.
+JOB_NAME = "breadth_live_tip"
+#: Beyond the TTL a non-producer still serves the producer's copy. Over the longest gap a producer on time leaves:
+#: the minute sampler's own compute before the open (a pull of its own, seconds) after a 55 s TTL.
+PRODUCER_GRACE_S = 60.0
+#: What a drill / the universes' snapshot read beside the payload (the frame half of the file).
+_FRAME_KEYS = ("members", "prices", "vols", "highs", "lows", "levels", "data_at")
+#: The drill reads only these of the day's levels (`drill_items`).
+_DRILL_LEVEL_KEYS = ("tickers", "prev_close", "vol_avg20")
+_adopted: dict = {"key": None, "frame": False}
+
+
+def share_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "breadth_live_share.pkl")
+
+
+def _produces_here() -> bool:
+    from api.services import jobs_split
+    return jobs_split.produces_here(JOB_NAME)
+
+
+def _share(cache: dict) -> None:
+    """The jobs process only: this read, atomically, as two pickles in one file (the payload, then the frame), so the
+    payload's readers never unpickle the frame. Best-effort: a failed write leaves the last one."""
+    from api.services import jobs_split
+    if not (jobs_split.in_jobs_process and jobs_split.jobs_runs(JOB_NAME)):
+        return
+    p = share_path()
+    tmp = f"{p}.tmp-{os.getpid()}"
+    try:
+        lv = cache.get("levels") or {}
+        from api.services import breadth_intraday
+        head = {"payload": cache["payload"], "at": cache["at"], "pre_open": cache.get("pre_open"),
+                "intraday_health": breadth_intraday.health()}
+        body = {k: cache.get(k) for k in _FRAME_KEYS if k != "levels"}
+        body["levels"] = {k: lv.get(k) for k in _DRILL_LEVEL_KEYS}
+        with open(tmp, "wb") as fh:
+            pickle.dump(head, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump(body, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, p)
+    except Exception as e:  # noqa: BLE001 - the read is the product; the copy is how others see it
+        print(f"[breadth_live] share write failed: {type(e).__name__}: {e}")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def intraday_health() -> dict:
+    """`breadth_intraday.health()` of the process that WRITES the session path (the `/live` payload's `store`): this
+    one, or the producer's as of its newest read."""
+    from api.services import breadth_intraday
+    if not _produces_here():
+        with _live_lock:
+            h = _live_cache.get("intraday_health")
+        if h:
+            return dict(h)
+    return breadth_intraday.health()
+
+
+def adopt_shared(frame: bool = False) -> None:
+    """Where the live read is produced elsewhere: the producer's newest read from the volume into `_live_cache`, read
+    only when the file changed; its frame half (members, prices, ...) only for a reader that needs it. A copy older
+    than what this process already holds (its own stale-fallback compute) is not taken. No-op where it is produced."""
+    if _produces_here():
+        return
+    p = share_path()
+    try:
+        st = os.stat(p)
+    except OSError:
+        return
+    key = (st.st_mtime_ns, st.st_size)
+    if _adopted["key"] == key and (_adopted["frame"] or not frame):
+        return
+    try:
+        with open(p, "rb") as fh:
+            head = pickle.load(fh)
+            body = pickle.load(fh) if frame else None
+    except Exception:  # noqa: BLE001 - a torn or vanished file keeps what is held
+        return
+    with _live_lock:
+        if head["at"] >= _live_cache.get("at", 0):
+            _live_cache.update(payload=head["payload"], at=head["at"], pre_open=head["pre_open"],
+                               intraday_health=head.get("intraday_health"))
+            for k in _FRAME_KEYS:            # never another read's frame beside this payload
+                _live_cache.pop(k, None)
+            if body is not None:
+                _live_cache.update(body)
+        else:
+            frame = True                     # older than this process's own read: nothing to take from this file
+        _adopted.update(key=key, frame=bool(frame))
+
+
 def _live_ttl(now_et: Optional[datetime] = None) -> int:
     """55 s from 9:00 to 16:30 ET on weekdays (the sampler's window, plus the closing prints
     settling); _LIVE_TTL_CLOSED_SECONDS outside it, when the snapshot's day fields cannot move."""
@@ -2001,6 +2101,9 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
     if not enabled():
         return {"ok": False, "reason": "breadth live disabled (BREADTH_LIVE_ENABLED=0)"}
     import time as _time
+    elsewhere = not _produces_here()
+    if elsewhere:
+        adopt_shared()
     now = _time.time()
     ttl = _live_ttl()
     with _live_lock:
@@ -2010,6 +2113,10 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
         # 9:29:55 pre-open read and the day's first point waited for 9:31.
         crossed_open = bool(hit) and _live_cache.get("pre_open") and _session_started()
         if hit and not force and age < ttl and not crossed_open:
+            return hit
+        # The producer is elsewhere and on time: its read, never a whole-market build here (`force` and the open's
+        # crossing included: the producer's next read replaces this one within a tick).
+        if elsewhere and hit and age < ttl + PRODUCER_GRACE_S:
             return hit
         # ⭐ (2026-10-08) A cache-only reader takes a payload up to CACHED_ONLY_GRACE old. The
         # per-minute sampler refreshes a 55 s TTL, so a strict TTL left a few seconds every minute
@@ -2187,6 +2294,8 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
         _live_cache["lows"] = lows
         _live_cache["levels"] = levels
         _live_cache["data_at"] = data_at
+        shared = dict(_live_cache)
+    _share(shared)
     return payload
 
 
@@ -2241,6 +2350,7 @@ def live_drill(metric_key: str) -> dict:
     market snapshot does not carry, which is why `atr_ext_7` is in NOT_LIVE.
     The modal already renders a missing one as an em dash.
     """
+    adopt_shared(frame=True)
     with _live_lock:
         cached = dict(_live_cache)
     payload = cached.get("payload")

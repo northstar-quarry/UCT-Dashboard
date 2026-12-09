@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Per-output marker Shape and Location in the indicator settings panel (visual step 9, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "MLK-1", "mutant": "the resolver stops drawing one marker output's own glyph",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (ownMark && next.marker && typeof next.marker === 'object') next.marker = { ...next.marker, ...ownMark }\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "MLK-2", "mutant": "a stored location is ignored",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "MLK-3", "mutant": "the shape list drifts from the schema's",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "'xcross', 'flag', 'labelUp', 'labelDown'])\nexport const MARKER_POSITION_CHOICES",
+     "to": "'xcross', 'flag', 'labelUp'])\nexport const MARKER_POSITION_CHOICES",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "MLK-4", "mutant": "the writer accepts a glyph the chart does not draw",
+     "file": "app/src/components/chart/engine/instanceControls.js",
+     "from": "  markerShape: { ok: (v) => MARKER_SHAPE_CHOICES.includes(v),",
+     "to": "  markerShape: { ok: (v) => typeof v === 'string',",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/markerLookInspector.test.jsx", "expectRed": "failed"}
+  ]
+}

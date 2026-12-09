@@ -6,6 +6,7 @@ restates nothing. Tests assert against this file.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Optional
 
@@ -21,7 +22,7 @@ CYCLE_TONES = ("bull", "bear", "neutral")
 AREA_TYPES = {
     "sr": ("level", "band"),
     "trend": ("line", "channel"),
-    "pattern": ("box", "bowl", "w", "pivot", "marker"),
+    "pattern": ("box", "bowl", "w", "pivot", "marker", "line"),    # v7 additive: "line" = a past base's outline
     "candle": ("marker",),
     "cycle": ("marker",),
     "gap": ("band",),
@@ -32,10 +33,12 @@ READ_LINE_MAX = 90
 HOVER_TITLE_MAX = 48
 HOVER_TEXT_MAX = 160
 MARK_KEYS = ("id", "area", "type", "role", "label", "tag", "priority", "status", "yields_to", "price", "lo", "hi", "d0",
-             "d_fill", "d1", "pts", "pts2", "dash", "ext_to", "at", "hover", "detail")
+             "d_fill", "d1", "pts", "pts2", "dash", "ext_to", "at", "hover", "detail",
+             "sens")          # v6.13: the lowest sensitivity level (1-5) the mark shows at; compose stamps every mark
 PAYLOAD_KEYS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state",
                 "cycle_now", "candle_now", "notes", "card", "budget", "series", "areas", "validated")
-OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice")
+OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice", "context",   # context: v6/context.py (pipeline)
+                         "plan")                                                 # plan: v6/plan.py (compose, after the areas)
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -103,6 +106,10 @@ def validate_mark(m, asof: Optional[str] = None, dates: Optional[set] = None) ->
     pr = m.get("priority")
     if not (isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 100):
         p.append("%s: priority %r not an int 0-100" % (who, pr))
+    if "sens" in m:
+        sv = m["sens"]
+        if not (isinstance(sv, int) and not isinstance(sv, bool) and 1 <= sv <= C.SENS_LEVELS):
+            p.append("%s: sens %r not an int 1-%d" % (who, sv, C.SENS_LEVELS))
     tag = m.get("tag")
     if not isinstance(tag, bool):
         p.append("%s: tag must be bool" % who)
@@ -175,17 +182,31 @@ def validate_mark(m, asof: Optional[str] = None, dates: Optional[set] = None) ->
     return p
 
 
+def sens_of(m) -> int:
+    """A mark's sensitivity level; a mark without one (an area's raw output, an older payload) is the default level."""
+    sv = m.get("sens") if isinstance(m, dict) else None
+    return sv if isinstance(sv, int) and not isinstance(sv, bool) else C.SENS_DEFAULT
+
+
 def area_cap(area: str, marks: list, budget: Optional[dict] = None) -> list:
-    """Problems with one area's count against the desktop budget (trend: 2 lines OR 1 channel)."""
-    cap = (budget or C.BUDGET)["desktop"][area]
+    """Problems with one area's count against the desktop budget (trend v7: up to the cap, at most 2 channels).
+    v6.13: the budget binds the marks shown at the default level (sens <= 3); the weaker sens 4-5 marks ride on top, at
+    most the level-5 ladder (BUDGET['sens']) in all."""
+    b = budget or C.BUDGET
+    cap = b["desktop"][area]
     p = []
+    total = len(marks)
+    marks = [m for m in marks if sens_of(m) <= C.SENS_DEFAULT]
     if len(marks) > cap:
         p.append("%s: %d marks over the budget of %d" % (area, len(marks), cap))
+    top = max(cap, (b.get("sens") or C.BUDGET["sens"])[area][-1])
+    if total > top:
+        p.append("%s: %d marks over the level-5 ceiling of %d" % (area, total, top))
     if area == "trend":
         ch = sum(1 for m in marks if isinstance(m, dict) and m.get("type") == "channel")
         ln = sum(1 for m in marks if isinstance(m, dict) and m.get("type") == "line")
-        if ch > 1 or (ch and ln):
-            p.append("trend: 2 lines OR 1 channel (got %d channels, %d lines)" % (ch, ln))
+        if ch > 2:
+            p.append("trend: at most 2 channels (got %d channels, %d lines)" % (ch, ln))
     return p
 
 
@@ -253,6 +274,12 @@ def validate(payload) -> list:
             for s in (v if isinstance(v, list) else [v]):
                 if isinstance(s, str):
                     p += ["card.%s: %s" % (k, x) for x in C.check(s)]
+    if payload.get("plan") is not None:
+        p += ["plan: %s" % x for x in validate_plan(payload["plan"])]
+    try:                                          # the router returns this dict through a JSON encoder
+        json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        p.append("payload is not JSON-safe: %s" % e)
     budget = payload.get("budget")
     if budget != C.BUDGET:
         p.append("budget must be common.BUDGET")
@@ -289,6 +316,67 @@ def validate(payload) -> list:
                 p.append("validated is true on an invalid payload")
         else:
             p.append("validated must be true on a valid payload")
+    return p
+
+
+# ------------------------------------------------------------------------------------------------------------- plan
+# The plan card ("the chart's levels", owner ruling D1 12/08) is the ONE place stop / size / position / ATR words may
+# appear: it is a separate card, never mark text. Odds, win rates, scores, targets, "EP" and persona names stay banned.
+PLAN_ALLOWED = ("stop", "size", "position", "ATR", "R multiple")
+PLAN_STATUSES = ("trigger", "no trigger")
+PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle")
+PLAN_STOP_KINDS = ("tight", "structure")
+PLAN_RISK_MAX = 2.0           # UCT: never more than 2% of the account on one trade
+
+
+def plan_text_ok(s) -> list:
+    """The text guard for plan strings: common.check minus the words the plan card is allowed to say."""
+    return [x for x in C.check(s) if not any("(%s)" % w in x for w in PLAN_ALLOWED)]
+
+
+def validate_plan(plan) -> list:
+    """Problems with payload["plan"] (v6/plan.py). Numbers are positive, a trigger has a tight stop under it, the risk
+    stays at or under 2%, and every string passes plan_text_ok."""
+    if not isinstance(plan, dict):
+        return ["not a dict"]
+    p = []
+    if plan.get("status") not in PLAN_STATUSES:
+        p.append("status %r" % plan.get("status"))
+    if plan.get("side") != "long":
+        p.append("side must be 'long'")
+    r = plan.get("risk_pct")
+    if not (_num(r) and 0 <= r <= PLAN_RISK_MAX) or plan.get("max_risk_pct") != PLAN_RISK_MAX:
+        p.append("risk_pct %r / max_risk_pct %r (at most %s)" % (r, plan.get("max_risk_pct"), PLAN_RISK_MAX))
+    t = plan.get("trigger")
+    stops = plan.get("stops")
+    if not isinstance(stops, list):
+        p.append("stops must be a list")
+        stops = []
+    if plan.get("status") == "trigger":
+        if not (isinstance(t, dict) and _num(t.get("price")) and t["price"] > 0 and t.get("source") in PLAN_SOURCES):
+            p.append("trigger %r" % (t,))
+        elif not any(isinstance(s, dict) and s.get("kind") == "tight" for s in stops):
+            p.append("a trigger needs its tight stop")
+    elif t is not None or stops:
+        p.append("no trigger: trigger and stops must be empty (never invent one)")
+    for s in stops:
+        if not (isinstance(s, dict) and s.get("kind") in PLAN_STOP_KINDS and _num(s.get("price")) and s["price"] > 0
+                and _num(s.get("pct")) and s["pct"] >= 0 and _num(s.get("position_pct"))):
+            p.append("stop %r" % (s,))
+        elif isinstance(t, dict) and _num(t.get("price")) and s["price"] > t["price"]:
+            p.append("stop %s over the trigger %s" % (s["price"], t["price"]))
+
+    def walk(x, path):
+        if isinstance(x, str):
+            p.extend("%s: %s" % (path, e) for e in plan_text_ok(x))
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                walk(v, "%s.%s" % (path, k))
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                walk(v, "%s[%d]" % (path, i))
+
+    walk(plan, "plan")
     return p
 
 

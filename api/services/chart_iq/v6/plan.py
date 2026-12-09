@@ -1,0 +1,348 @@
+"""Chart IQ v6 plan: "the chart's levels" (roadmap item 2, owner ruling D1 12/08). Deterministic, run AFTER compose.
+
+It reads the composed payload (its bars and its final marks) and detects nothing new. It answers four questions with
+numbers: where is the trigger, where is the setup wrong, how far is the stop, how much room is there to the first
+resistance. It also gives the size at the member's own account risk %. Long side only.
+
+  trigger     the EARLIEST live one (owner ruling 12/08: get in on the team's earlier call, with the tighter stop and the
+              better reward to risk, rather than wait for the textbook pivot). A pivot that already fired (the close in
+              its buy zone; the trigger day is the breakout day) stands as it is. Otherwise each live candidate below is
+              gathered and the lowest price over the close wins; a tie goes to this order:
+                pivot          the current bull base's live (forming / retest) pivot within TRIGGER_REACH over the close;
+                day high       the as-of bar's high (a move over it tomorrow), in a chart that is not in a downtrend and
+                               closed over its 20 EMA: the most common stated trigger;
+                setup          a pattern setup marker (Inside day, UnR, Pullback 10 EMA, ...) on the last SETUP_RECENT
+                               sessions whose trigger price the close has not taken out yet;
+                trigger level  sr.trigger_level (the prior-day / mother-bar high just over the close);
+                candle         candle_now's confirm price on a bull now-candle.
+              A pivot over the earlier trigger is then the room line ("to the pivot"): the breakout is the add.
+              A downtrend chart gets no pivot or trigger-level long (v5's rule). Nothing live: status "no trigger",
+              never an invented one.
+  fails below the close that ends the setup: the setup's own `invalid`, the candle's cancel price, the base's
+              max(low, pivot x (1 - FAIL_CUT)); else the structure stop.
+  stops       tight      the trigger-day low (the team default): the breakout day's low once a pivot fired, else the
+                         setup bar's / the as-of bar's low (the bar before the trigger day). Its distance in % and in
+                         ATR; over_atr when it is more than TIGHT_FLAG_ATR ATR (then the entry is the problem).
+              structure  the 20 EMA when it sits under the tight stop (the team trails and stops on it); else the
+                         handle / flag / base low of the current bull base, else the highest drawn S/R support that
+                         sr.tag_structural named (hold / reclaim / breakout / base floor / gap low / HVE), else the 20
+                         EMA under the trigger; only within STRUCT_REACH under the trigger, else "no structural support
+                         within ~15%".
+  room        the first drawn resistance (S/R near edge, or the pivot when it is not the trigger) more than ROOM_MIN_ATR
+              over the trigger: % / ATR / multiple of the tight stop distance. None: "no marked resistance overhead".
+  size        the UCT formula: Account Risk % = Position Size % x Stop Distance %, so Position % = Risk % / Stop %.
+              Risk RISK_PCT by default (the member sets their own, at most MAX_RISK_PCT), the position capped at
+              MAX_POSITION_PCT of the account.
+  anatomy     the current base's facts for the "now" chip (roadmap item 13): name, base count (late stage at 3+), weeks,
+              depth vs the advance into it, VCP contractions, volume dry-up. Numbers only; the client writes the words.
+
+No odds, no win rates, no forecasts, no targets: arithmetic on the chart's own levels. `contract.validate_plan` guards
+the words. Every price is rounded the way the marks are (common.rp).
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from . import common as C
+
+RISK_PCT = 1.0               # % of the account risked per trade (member default; stored on the member's device)
+MAX_RISK_PCT = 2.0           # UCT: never more than 2% of the account on one trade
+MAX_POSITION_PCT = 25.0      # % of the account in one name (v5 plan.py; UCT regime table GREEN + A+ is 20-25%)
+TIGHT_FLAG_ATR = 1.0         # a tight stop wider than this (x ATR) is flagged: the entry is the problem
+STRUCT_REACH = 0.15          # a structure stop more than 15% under the trigger is no stop: "no structural support"
+TRIGGER_REACH = 0.15         # a pivot more than 15% over the close is not tomorrow's trigger (compose C9's reach)
+EMA_STOP = 20                # the structure stop's moving average (the 20 EMA)
+BUY_ZONE = 0.05              # pattern.BUY_ZONE: a pivot fired and the close within 5% over it is still "in the zone"
+FAIL_CUT = 0.08              # pattern.FAIL_CUT: a close 8% under the pivot (or under the base low) fails the base
+SETUP_RECENT = 3             # a setup marker on the last 3 sessions is live
+ROOM_MIN_ATR = 0.1           # resistance closer than this over the trigger is the trigger's own level
+ADR_BARS = 20                # ADR%: mean (high / low - 1) of the last 20 sessions (the community's ADR)
+ADVANCE_LOOK = 126           # anatomy: the advance into a base is measured from the lowest low of the 6 months before it
+DRYUP_BARS = 10              # anatomy: volume of the last 10 sessions vs the 50-day average
+LATE_STAGE = 3               # anatomy: a 3rd base or later is late stage
+STRUCT_KINDS = ("holding", "reclaimed", "breakout", "base-floor", "gap-low", "hve")
+FLAG_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Bull flag")
+LIVE_PIVOT = ("forming", "retest")
+EDUCATION = "Education only, not advice."
+NO_TRIGGER = "no trigger"
+NO_STRUCTURE = "no structural support within ~15%"
+NO_ROOM = "no marked resistance overhead"
+
+
+# ------------------------------------------------------------------------------------------------------------ helpers
+
+def _num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) != float("inf")
+
+
+def atr_of(bars: list) -> float:
+    """The engine's Wilder ATR (v5 series.wilder_atr) at the last bar."""
+    return C.wilder_atr(bars)[-1] if bars else 0.0
+
+
+def adr_pct(bars: list, n: int = ADR_BARS) -> Optional[float]:
+    xs = [b["h"] / b["l"] - 1 for b in bars[-n:] if b.get("l")]
+    return round(100 * sum(xs) / len(xs), 2) if xs else None
+
+
+def _marks(payload: dict, area: str) -> list:
+    """The area's marks at the default sensitivity level (v6.13: the sens 4-5 extras never move the plan)."""
+    out = []
+    for m in (payload.get("areas") or {}).get(area) or []:
+        if not isinstance(m, dict):
+            continue
+        sv = m.get("sens")
+        if isinstance(sv, int) and not isinstance(sv, bool) and sv > C.SENS_DEFAULT:
+            continue
+        out.append(m)
+    return out
+
+
+def _current_shape(payload: dict) -> Optional[dict]:
+    shapes = [m for m in _marks(payload, "pattern") if m.get("type") in ("box", "bowl", "w")
+              and (m.get("detail") or {}).get("current", True)]
+    return max(shapes, key=lambda m: m.get("priority", 0)) if shapes else None
+
+
+def _pivot(payload: dict) -> Optional[dict]:
+    return next((m for m in _marks(payload, "pattern") if m.get("type") == "pivot"
+                 and (m.get("detail") or {}).get("role", "bull") != "bear"), None)
+
+
+def _lo_hi(m: dict) -> tuple:
+    if m.get("lo") is not None and m.get("hi") is not None:
+        return float(m["lo"]), float(m["hi"])
+    p = float(m["price"])
+    return p, p
+
+
+def _stop(kind: str, price: float, why: str, trigger: float, atr: float, risk_pct: float, mark_id=None) -> dict:
+    dist = max(0.0, trigger - price)
+    pct = 100 * dist / trigger if trigger else 0.0
+    pos = min(MAX_POSITION_PCT, 100 * risk_pct / pct) if pct > 0 else MAX_POSITION_PCT
+    out = {"kind": kind, "price": C.rp(price), "why": why, "pct": round(pct, 2),
+           "atr": round(dist / atr, 2) if atr else None, "over_atr": bool(atr and dist > TIGHT_FLAG_ATR * atr),
+           "position_pct": round(pos, 1), "capped": bool(pct <= 0 or 100 * risk_pct / pct >= MAX_POSITION_PCT)}
+    if mark_id:
+        out["mark_id"] = mark_id
+    return out
+
+
+def position_pct(risk_pct: float, stop_pct: float, max_position: float = MAX_POSITION_PCT) -> float:
+    """The UCT formula: Account Risk % = Position Size % x Stop Distance % (risk capped at MAX_RISK_PCT)."""
+    r = max(0.0, min(MAX_RISK_PCT, float(risk_pct)))
+    return min(max_position, 100 * r / stop_pct) if stop_pct > 0 else max_position
+
+
+# ------------------------------------------------------------------------------------------------------------ trigger
+
+def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Optional[dict]:
+    """The earliest live long trigger (owner ruling 12/08: the team's earlier call over the textbook pivot, for the
+    tighter stop and the better reward to risk) with its trigger-day low and its own fail price.
+
+    A pivot that already fired (the close in its buy zone) is the trigger as it stands. Otherwise every live candidate
+    is gathered and the LOWEST price over the close wins; a tie goes to the module docstring order (the pivot first,
+    since it carries its own fail price). A pivot the earlier call sits under is then the room line ("to the pivot")."""
+    k = len(bars) - 1
+    close = bars[-1]["c"]
+    idx = {b["t"]: i for i, b in enumerate(bars)}
+    shape, piv = _current_shape(payload), _pivot(payload)
+    sd = (shape or {}).get("detail") or {}
+    cands: list = []
+    # 1. the pivot: fired (in its buy zone) is final; live (forming / retest) within TRIGGER_REACH is a candidate
+    if piv is not None and not downtrend and shape is not None and shape.get("role") != "bear":
+        p = float(piv["price"])
+        state = (piv.get("detail") or {}).get("state") or sd.get("state")
+        fail = max(float(sd["low"]), p * (1 - FAIL_CUT)) if _num(sd.get("low")) else p * (1 - FAIL_CUT)
+        name = sd.get("name") or "base"
+        bk = sd.get("breakout_d")
+        if state == "buy zone" and p <= close <= p * (1 + BUY_ZONE) and bk in idx:
+            return {"price": p, "source": "pivot", "label": "%s pivot" % name, "state": "fired",
+                    "d": bk, "low": bars[idx[bk]]["l"], "low_why": "the breakout day's low", "fail": fail,
+                    "fail_why": "the base fails on a close under it", "mark_id": piv["id"]}
+        if state in LIVE_PIVOT and close < p <= close * (1 + TRIGGER_REACH):
+            cands.append({"price": p, "source": "pivot", "label": "%s pivot" % name, "state": "waiting",
+                          "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
+                          "fail": fail, "fail_why": "the base fails on a close under it", "mark_id": piv["id"]})
+    # 2. the day high: a move over the as-of bar's high, over the 20 EMA, not in a downtrend
+    e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
+    if not downtrend and close >= e20 and bars[-1]["h"] >= close:
+        cands.append({"price": float(bars[-1]["h"]), "source": "day high", "label": "Day high", "state": "waiting",
+                      "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the day's low", "fail": None,
+                      "fail_why": None, "mark_id": None})
+    # 3. a recent setup marker whose trigger price is still over the close (newest first on a tie)
+    first = bars[max(0, k - SETUP_RECENT + 1)]["t"]
+    setups = sorted([m for m in _marks(payload, "pattern") if m.get("type") == "marker" and m.get("role") == "bull"
+                     and _num((m.get("detail") or {}).get("trigger")) and (m.get("d0") or "") >= first],
+                    key=lambda m: m.get("d0") or "", reverse=True)
+    for m in setups:
+        d = m["detail"]
+        t = float(d["trigger"])
+        if close < t <= close * (1 + TRIGGER_REACH) and m.get("d0") in idx:
+            low = bars[idx[m["d0"]]]["l"]
+            cands.append({"price": t, "source": "setup", "label": "%s high" % m["label"], "state": "waiting",
+                          "d": m["d0"], "low": low, "low_why": "the %s day's low" % m["label"],
+                          "fail": float(d["invalid"]) if _num(d.get("invalid")) else low,
+                          "fail_why": "the setup ends on a close under it", "mark_id": m["id"]})
+    # 4. sr.trigger_level
+    if not downtrend:
+        for m in _marks(payload, "sr"):
+            d = m.get("detail") or {}
+            if d.get("trigger") and _num(m.get("price")) and close < m["price"] <= close * (1 + TRIGGER_REACH):
+                kind = str(d["trigger"])
+                cands.append({"price": float(m["price"]), "source": "trigger level", "label": kind[0].upper() + kind[1:],
+                              "state": "waiting", "d": bars[-1]["t"], "low": bars[-1]["l"],
+                              "low_why": "the low of the bar before the trigger day", "fail": None, "fail_why": None,
+                              "mark_id": m["id"]})
+    # 5. the now candle's confirm price
+    cn = payload.get("candle_now") or {}
+    conf, cancel = cn.get("confirm"), cn.get("cancel")
+    cm = next((m for m in _marks(payload, "candle") if m.get("id") == cn.get("id")), None)
+    if _num(conf) and cm is not None and cm.get("role") == "bull" and close < conf <= close * (1 + TRIGGER_REACH) \
+            and cm.get("d0") in idx:
+        low = bars[idx[cm["d0"]]]["l"]
+        cands.append({"price": float(conf), "source": "candle", "label": "%s confirm" % cm["label"],
+                      "state": "waiting", "d": cm["d0"], "low": low, "low_why": "the %s day's low" % cm["label"],
+                      "fail": float(cancel) if _num(cancel) else None,
+                      "fail_why": "the candle read is cancelled on a close under it" if _num(cancel) else None,
+                      "mark_id": cm["id"]})
+    if not cands:
+        return None
+    return min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
+
+
+# ---------------------------------------------------------------------------------------------------------- structure
+
+def find_structure(payload: dict, trigger: float, tight: float, close: float, e20: Optional[float] = None) -> Optional[dict]:
+    """The structure stop (module docstring): the 20 EMA under the tight stop; else the base's handle / flag / base low;
+    else the highest support sr.tag_structural named; else the 20 EMA under the trigger. Within STRUCT_REACH under it."""
+    floor = trigger * (1 - STRUCT_REACH)
+    ref = min(trigger, close)
+    if e20 is not None and floor <= e20 < tight:
+        return {"price": e20, "why": "the 20 EMA", "mark_id": None}
+    shape = _current_shape(payload)
+    if shape is not None and shape.get("role") != "bear":
+        d = shape.get("detail") or {}
+        h = d.get("handle") or {}
+        name = d.get("name") or ""
+        for p, why in ((h.get("low"), "the handle low"),
+                       (d.get("low"), "the flag low" if name in FLAG_NAMES else "the base low")):
+            if _num(p) and floor <= p < ref:
+                return {"price": float(p), "why": why, "mark_id": shape["id"]}
+    sup = []
+    for m in _marks(payload, "sr"):
+        if m.get("role") != "support" or (m.get("price") is None and m.get("lo") is None):
+            continue
+        lo, hi = _lo_hi(m)
+        if hi >= ref:
+            continue
+        sup.append((hi, lo, m))
+    sup.sort(key=lambda x: -x[0])
+    for hi, lo, m in sup:
+        kind = (m.get("detail") or {}).get("structural")
+        if kind not in STRUCT_KINDS or lo < floor:
+            continue
+        return {"price": lo, "why": "under the %s support %s" % (kind.replace("-", " "), C.px(hi)), "mark_id": m["id"]}
+    if e20 is not None and floor <= e20 < trigger:
+        return {"price": e20, "why": "the 20 EMA", "mark_id": None}
+    return None
+
+
+def find_room(payload: dict, trigger: float, atr: float, trigger_id: Optional[str]) -> Optional[dict]:
+    """The first drawn resistance over the trigger (by its near edge), or the pivot when it is not the trigger."""
+    best = None
+    cands = [m for m in _marks(payload, "sr") if m.get("role") == "resistance"]
+    piv = _pivot(payload)
+    if piv is not None:
+        cands.append(piv)
+    for m in cands:
+        if m.get("id") == trigger_id or (m.get("price") is None and m.get("lo") is None):
+            continue
+        lo, _ = _lo_hi(m)
+        if lo > trigger + ROOM_MIN_ATR * atr and (best is None or lo < best[0]):
+            best = (lo, m)
+    if best is None:
+        return None
+    p, m = best
+    word = "the pivot" if m.get("type") == "pivot" else "resistance"
+    return {"price": p, "why": "%s %s" % (word, C.px(p)), "mark_id": m["id"]}
+
+
+# ------------------------------------------------------------------------------------------------------------ anatomy
+
+def anatomy(payload: dict, bars: list) -> Optional[dict]:
+    """The current base's facts (numbers only) for the now chip; None without a current bull base."""
+    shape = _current_shape(payload)
+    if shape is None or shape.get("role") == "bear":
+        return None
+    d = shape.get("detail") or {}
+    idx = {b["t"]: i for i, b in enumerate(bars)}
+    out = {"name": d.get("name") or shape.get("label"), "base_count": d.get("base_count"),
+           "late_stage": bool(isinstance(d.get("base_count"), int) and d["base_count"] >= LATE_STAGE),
+           "weeks": d.get("weeks"), "depth_pct": d.get("depth_pct"), "contractions": d.get("contractions") or None,
+           "state": d.get("state"), "advance_pct": None, "depth_vs_advance": None, "dryup": None}
+    s = idx.get(d.get("start"))
+    if s is not None and s > 0:
+        top = max(b["h"] for b in bars[s:s + 5])
+        lo = min(b["l"] for b in bars[max(0, s - ADVANCE_LOOK):s])
+        if lo > 0 and top > lo:
+            out["advance_pct"] = round(100 * (top / lo - 1), 1)
+            if _num(out["depth_pct"]) and out["advance_pct"] > 0:
+                out["depth_vs_advance"] = round(out["depth_pct"] / out["advance_pct"], 2)
+    vols = [float(b.get("v") or 0) for b in bars]
+    if len(vols) >= 60:
+        base = [v for v in vols[-60:-DRYUP_BARS] if v > 0]
+        last = [v for v in vols[-DRYUP_BARS:] if v > 0]
+        if base and last:
+            out["dryup"] = round((sum(last) / len(last)) / (sum(base) / len(base)), 2)
+    return out
+
+
+# -------------------------------------------------------------------------------------------------------------- build
+
+def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
+    """The plan for one composed payload (None when it has no bars). Pure: payload in, dict out."""
+    bars = payload.get("bars") or []
+    if len(bars) < C.MIN_BARS:
+        return None
+    risk_pct = max(0.0, min(MAX_RISK_PCT, float(risk_pct)))
+    close = float(bars[-1]["c"])
+    atr = atr_of(bars)
+    downtrend = (payload.get("trend_state") or {}).get("tone") == "down"
+    out = {"side": "long", "status": NO_TRIGGER, "note": NO_TRIGGER, "trigger": None, "fails_below": None,
+           "stops": [], "structure_note": None, "room": None, "room_note": None, "risk_pct": risk_pct,
+           "max_risk_pct": MAX_RISK_PCT, "max_position_pct": MAX_POSITION_PCT, "close": C.rp(close),
+           "atr": C.rp(atr) if atr > 0 else None, "atr_pct": round(100 * atr / close, 2) if close else None,
+           "adr_pct": adr_pct(bars), "anatomy": anatomy(payload, bars), "education": EDUCATION}
+    t = find_trigger(payload, bars, atr, downtrend)
+    if t is None:
+        if downtrend:
+            out["note"] = "no trigger (downtrend: no long base trigger)"
+        return out
+    p = t["price"]
+    out["status"], out["note"] = "trigger", None
+    out["trigger"] = {"price": C.rp(p), "source": t["source"], "label": t["label"], "state": t["state"], "d": t["d"],
+                      "dist_pct": round(100 * (p / close - 1), 2) if close else None,
+                      "dist_atr": round((p - close) / atr, 2) if atr else None, "mark_id": t["mark_id"]}
+    tight = min(float(t["low"]), p)
+    out["stops"].append(_stop("tight", tight, t["low_why"], p, atr, risk_pct))
+    e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
+    st = find_structure(payload, p, tight, close, e20)
+    if st is not None:
+        out["stops"].append(_stop("structure", st["price"], st["why"], p, atr, risk_pct, st["mark_id"]))
+    else:
+        out["structure_note"] = NO_STRUCTURE
+    if _num(t.get("fail")) and t["fail"] < p:
+        out["fails_below"] = {"price": C.rp(t["fail"]), "why": t["fail_why"]}
+    elif st is not None:
+        out["fails_below"] = {"price": C.rp(st["price"]), "why": "the structure stop"}
+    room = find_room(payload, p, atr, t["mark_id"])
+    if room is None:
+        out["room_note"] = NO_ROOM
+    else:
+        dist = room["price"] - p
+        risk = p - tight
+        out["room"] = {"price": C.rp(room["price"]), "why": room["why"], "pct": round(100 * dist / p, 2),
+                       "atr": round(dist / atr, 2) if atr else None,
+                       "vs_stop": round(dist / risk, 2) if risk > 0 else None, "mark_id": room["mark_id"]}
+    return out

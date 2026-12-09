@@ -284,3 +284,60 @@ def test_r8_the_child_is_first_for_the_oom_killer_and_niced():
     src = inspect.getsource(sup._child_preexec)
     assert "oom_score_adj" in src and "os.nice(10)" in src
     assert -9 in sup.OOM_RCS and 137 in sup.OOM_RCS
+
+
+# ── the RS post-pass archives a session AGAIN (archive_tonight(again=True)) ─────
+
+def _screener_db(tmp_path, monkeypatch, rating_session):
+    import sqlite3
+    db = tmp_path / "screener.db"
+    monkeypatch.setenv("SCREENER_DB_PATH", str(db))
+    with sqlite3.connect(db) as c:
+        c.execute("DROP TABLE IF EXISTS screener_rows")
+        c.execute("CREATE TABLE screener_rows (ticker TEXT, bars_asof TEXT, rs_rating_session TEXT)")
+        c.executemany("INSERT INTO screener_rows VALUES (?, ?, ?)",
+                      [("AAA", "20261203", rating_session), ("BBB", "20261203", rating_session)])
+
+
+def _archived_rating_session(r2):
+    s = h.Session(r2.objs[h.session_key(20261203)])
+    return s.value("rs_rating_session", "AAA")
+
+
+def test_a1_again_replaces_a_session_the_nightly_archived(r2, tmp_path, monkeypatch):
+    _screener_db(tmp_path, monkeypatch, "20261202")
+    assert h.archive_tonight()["archived"] == 2                        # 03:00: previous day's ratings
+    _screener_db(tmp_path, monkeypatch, "20261203")                    # the post-pass moved them
+    out = h.archive_tonight(again=True)
+    assert out["archived"] == 2 and out["session"] == 20261203
+    assert str(_archived_rating_session(r2)).startswith("20261203")
+
+
+def test_a2_again_never_creates_a_session_the_nightly_did_not_archive(r2, tmp_path, monkeypatch):
+    _screener_db(tmp_path, monkeypatch, "20261203")
+    out = h.archive_tonight(again=True)
+    assert out["archived"] == 0 and "not archived by the nightly" in out["reason"]
+    assert h.session_key(20261203) not in r2.objs
+    assert "20261203" not in (h.read_index("nightly", strict=True) or {})
+
+
+def test_a3_again_archives_nothing_when_the_nightly_index_cannot_be_read(r2, tmp_path, monkeypatch):
+    _screener_db(tmp_path, monkeypatch, "20261202")
+    h.archive_tonight()
+    before = r2.objs[h.session_key(20261203)]
+    _screener_db(tmp_path, monkeypatch, "20261203")
+    r2.fail_reads = True
+    out = h.archive_tonight(again=True)
+    assert out["archived"] == 0 and "unreadable" in out["reason"]
+    assert r2.objs[h.session_key(20261203)] == before
+
+
+def test_a4_the_post_pass_asks_for_again_on_the_command_line(monkeypatch):
+    import subprocess
+    import api.main as m
+    seen = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: seen.append(cmd) or
+                        type("R", (), {"returncode": 0, "stdout": "{}"})())
+    m._archive_screener_history("nightly")
+    m._archive_screener_history("rs post-pass rating", again=True)
+    assert "--again" not in seen[0] and seen[1][-1] == "--again"

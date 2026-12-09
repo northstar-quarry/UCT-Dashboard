@@ -1175,8 +1175,14 @@ export function beginObjects(program, ctx) {
           // ⭐ C25 — Pine's `/` is fractional for ints too (`5 / 2` is 2.5);
           // a zero divisor answers `undefined`, the address this grammar declines.
           if (ref.op === '/') { const q = BINARY['/'](a, b); return Number.isFinite(q) ? q : undefined }
+          // ⭐ (2026-12-08) — a state scalar's `math.max` / `math.min` (an `na` operand is `na`, above).
+          if (ref.op === 'max') return Math.max(a, b)
+          if (ref.op === 'min') return Math.min(a, b)
           return undefined
         }
+        // ⭐ (2026-12-08) — a state scalar's per-bar choice (`?:`, `nz`): Pine's `?:` takes the
+        // `else` arm on a false or `na` test. Only the arm taken is read.
+        case 'pick': return truthy(numOf(value(ref.args[0]))) ? value(ref.args[1]) : value(ref.args[2])
         case 'time': return readTime(bar)
         // ⭐⭐ C9 — `x[e]` with a per-bar `e`: `x` on bar `bar - e`. The op was
         // checked before its values were read (`atCheck`), so here `e` is a

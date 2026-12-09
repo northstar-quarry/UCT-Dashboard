@@ -252,6 +252,18 @@
       ]
     },
     {
+      "key": "charts_density",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Board density",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
       "key": "charts_merged",
       "store": "server-preference",
       "scope": "cross-device",

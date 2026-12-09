@@ -1,0 +1,57 @@
+/* ReplayStepBar: UCT Signature (docs/uct-signature-style.md): graphite panel, hairline outline, grey icons that
+   brighten on hover, near-white date. No gold here; the speed menu's chosen ✓ (ChoiceMenu) is the one gold mark. */
+.bar {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 5px;
+  border: 1px solid #383b41;
+  border-radius: 10px;
+  background: #111214;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-sans, inherit);
+  color: #ededed;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: auto;
+  transition: opacity 160ms ease;
+}
+/* the pointer is off the chart: step back, still readable */
+.rest { opacity: 0.42; }
+.bar:focus-within { opacity: 1; }
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a9a59b;
+  cursor: pointer;
+}
+.icon:hover:not(:disabled) { background: rgba(248, 247, 243, 0.07); color: #ededed; }
+.icon:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 0; }
+.icon:disabled { opacity: 0.3; cursor: default; }
+.icon[aria-pressed='true'] { color: #ededed; }
+
+/* the speed dropdown (ChoiceMenu's soft button, a size down to sit in the pill) */
+.speed { height: 24px; padding: 0 8px; gap: 6px; margin-left: 2px; }
+
+.divider { width: 1px; height: 16px; margin: 0 6px; background: #2a2c31; }
+
+.date {
+  min-width: 84px;
+  padding-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ededed;
+  font-variant-numeric: tabular-nums;
+}

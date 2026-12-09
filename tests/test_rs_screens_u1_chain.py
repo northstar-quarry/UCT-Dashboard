@@ -59,7 +59,10 @@ def chain(tmp_path, monkeypatch):
     bands = []
     monkeypatch.setattr(distribution, "invalidate", lambda: bands.append("dropped"))
     monkeypatch.setattr(distribution, "distributions", lambda: bands.append("measured") or {})
-    return {"events": events, "state": state, "bands": bands}
+    archives = []
+    monkeypatch.setattr(m, "_archive_screener_history",
+                        lambda source, again=False: archives.append((source, again)))
+    return {"events": events, "state": state, "bands": bands, "archives": archives}
 
 
 def test_the_0415_rating_job_is_followed_by_the_pass_and_a_membership_re_record(chain):
@@ -107,6 +110,17 @@ def test_membership_is_re_recorded_only_when_the_pass_moved_the_ratings(chain):
     m._run_rs_lists()
     assert chain["events"] == ["pass:lists", "lists"]
     assert chain["bands"] == [], "nothing moved, so the measured bands still describe the table"
+    assert chain["archives"] == [], "nothing moved, so the archived session still describes the table"
+
+
+def test_a_pass_that_moved_the_ratings_archives_the_session_again(chain):
+    """12-04: the nightly archive ran at 03:00 on the previous session's ratings, so the archived
+    Dec 3 file said rs_rating_session = Dec 2. The post-pass now replaces it -- `again`, so a
+    session the nightly did not archive is never created here."""
+    m._run_rs_history()
+    assert chain["archives"] == [("rs post-pass rating", True)]
+    m._run_rs_lists()
+    assert chain["archives"][-1] == ("rs post-pass lists", True)
 
 
 def test_a_band_refresh_that_fails_does_not_cost_the_membership_record(chain, monkeypatch):

@@ -21,7 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
-from api.services import cookbook
+from api.services import code_paste, cookbook
 from api.services import door_self_verify
 from api.services import output_budget
 from api.services import script_reply
@@ -1127,6 +1127,13 @@ def js_simulation_facts(message: Any) -> str:
 
 def _request_text(message: str, chart: Any) -> str:
     on = dconv.chart_symbol_line(chart)          # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for
+    # ⭐⭐ (2026-12-08 h2h H07) a pasted Pine script asked as a native indicator: CONVERTED, the script carried as DATA
+    # (`code_paste.PINE_CONVERT_TASK`), every substitution listed in the reply. Pasted Pine reaches this lane only to be
+    # converted (`definition_conversation._with_script_lane`).
+    if code_paste.kind_of(message) == code_paste.PINE:
+        return (f"<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
+                f"{code_paste.PINE_CONVERT_TASK} Write the indicator with the {TOOL_NAME} tool."
+                + cookbook.facts(message, "js"))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")

@@ -73,26 +73,33 @@ def test_holding_daily_bars_falls_back_to_massive_when_cold(monkeypatch):
     assert ti._holding_daily_bars("XYZ", "2020-01-01", "2026-01-01") == sentinel
 
 
-def test_overlay_today_replaces_stale_and_appends_missing(monkeypatch):
-    import datetime as _dt
+def test_live_today_takes_the_snapshot_candle_and_skips_a_pre_open_row(monkeypatch):
     from api.services import theme_index as ti
     from api.services import massive
-    today = _dt.date.today()
-    t_today = ti._ymd_to_ms(today.year * 10000 + today.month * 100 + today.day)
-    t_prev = ti._ymd_to_ms(20200102)
     snap = {
         "AAPL": {"day_open": 10.0, "day_high": 12.0, "day_low": 9.5, "day_c": 11.0, "today_vol": 500},
-        "MSFT": {"day_open": 20.0, "day_high": 21.0, "day_low": 19.0, "day_c": 20.5, "today_vol": 300},
+        "MSFT": {"day_open": 20.0, "day_high": 20.2, "day_low": 19.0, "day_c": 20.5, "today_vol": 300},
         "ZZZZ": {"day_open": 0.0, "day_high": 0.0, "day_low": 0.0, "day_c": 0.0, "today_vol": 0},  # pre-open → skip
     }
     monkeypatch.setattr(massive, "get_full_market_snapshot_hl_cached", lambda ttl=2.0: snap)
-    hb = {
-        "AAPL": [{"t": t_prev, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
-                 {"t": t_today, "o": 9, "h": 9, "l": 9, "c": 9, "v": 1}],   # stale today-bar
-        "MSFT": [{"t": t_prev, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],     # no today-bar
-        "ZZZZ": [{"t": t_prev, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],     # no RTH print
-    }
-    ti._overlay_today(hb)
-    assert len(hb["AAPL"]) == 2 and hb["AAPL"][-1]["c"] == 11.0 and hb["AAPL"][-1]["t"] == t_today  # replaced
-    assert len(hb["MSFT"]) == 2 and hb["MSFT"][-1]["c"] == 20.5 and hb["MSFT"][-1]["t"] == t_today   # appended
-    assert len(hb["ZZZZ"]) == 1   # pre-open snapshot ignored
+    live = ti._live_today(["AAPL", "MSFT", "ZZZZ", "NONE"])
+    assert live["AAPL"] == [10.0, 12.0, 9.5, 11.0, 500.0]
+    assert live["MSFT"] == [20.0, 20.5, 19.0, 20.5, 300.0]      # high clamped up to the close: a valid candle
+    assert "ZZZZ" not in live and "NONE" not in live
+
+
+def test_today_replaces_a_stale_warm_bar_and_is_appended_when_missing():
+    import datetime as _dt
+    from api.services import theme_index as ti
+    today = _dt.date.today()
+    t_today = ti._ymd_to_ms(today.year * 10000 + today.month * 100 + today.day)
+    day = ti._et_date_str(t_today)
+    prev = [{"t": ti._ymd_to_ms(20200102), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}]
+    hb = {"AAPL": prev + [{"t": t_today, "o": 9, "h": 9, "l": 9, "c": 9, "v": 1}],   # stale today-bar
+          "MSFT": list(prev)}                                                         # no today-bar
+    days, members = ti._base_parts(["AAPL", "MSFT"], hb, day)
+    assert members[0]["today"] == [9, 9, 9, 9, 1.0] and members[1]["today"] is None
+    bars, _ = ti._assemble(days, members, day, {"AAPL": [1.0, 1.2, 1.0, 1.1, 5.0], "MSFT": [1.0, 1.3, 1.0, 1.3, 5.0]})
+    assert bars[-1]["t"] == day and abs(bars[-1]["c"] - 120.0) < 1e-6               # mean(+10%, +30%) from 100
+    bars, _ = ti._assemble(days, members, day, None)                                  # closed: the warm bar
+    assert abs(bars[-1]["c"] - 900.0) < 1e-6                                          # AAPL alone, x9

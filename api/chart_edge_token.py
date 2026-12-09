@@ -47,7 +47,7 @@ import os
 import time
 from typing import Optional, Tuple
 
-from api.middleware.auth_middleware import PAID_PLANS, meets_plan_gate
+from api.middleware.auth_middleware import PAID_PLANS, is_paid_user, meets_plan_gate
 
 #: Wire format version. The Worker rejects anything it does not know, so this is
 #: the lever that retires a format without a flag day: mint v2, let v1 expire.
@@ -112,12 +112,17 @@ BARS_HISTORY_COOKIE_PATH = "/api/bars-history"
 #: ⭐ THE PER-SYMBOL REFERENCE READS (2026-12-01, the 500-member load test). Ticker meta, ticker IPO, chart markers,
 #: and research snapshot are member-independent answers the Worker
 #: (edge/bars-edge-router/reference.js) serves from a shared cache to an ENTITLED read; none of the paths above reaches
-#: them. Exactly these four paths. `REFERENCE_ROUTES` prefixes in reference.js must stay these paths + "/"
+#: them. `REFERENCE_ROUTES` prefixes in reference.js must stay these paths + "/"
 #: (`tests/test_edge_reference_reads.py` reads both). Until a route exists the origin ignores the extra cookie, and a
 #: member without it is served by the origin from the session (uncached), never refused.
-REFERENCE_COOKIE_PATHS = ("/api/ticker-meta", "/api/ticker-ipo", "/api/chart/markers", "/api/research/snapshot")
-#: ⛔ `/api/single-stock-etfs` is deliberately absent (review of #3549, N1): its origin gate refuses `comped`, which the
-#: edge entitlement admits. It joins when the two gates are one predicate.
+#: ⭐ (2026-12-08) + the two PAID per-symbol reads, `/api/delisted` and `/api/single-stock-etfs`. Their origin gate
+#: (`is_paid_user`) refuses `comped`, which the edge entitlement admits (review of #3549, N1), so the Worker serves
+#: their copy only to a token whose signed GATE CLASS says "paid" (`gate_class` below: that same predicate).
+REFERENCE_COOKIE_PATHS = ("/api/ticker-meta", "/api/ticker-ipo", "/api/chart/markers", "/api/research/snapshot",
+                          "/api/delisted", "/api/single-stock-etfs")
+
+#: The one gate class a member token can state (claim `g`). reference.js `GATE_PAID` must stay this value.
+GATE_PAID = "paid"
 
 #: Every path the entitlement cookie is issued AND revoked on (auth.py `_set_chart_edge_cookie`).
 COOKIE_PATHS = (COOKIE_PATH, HIST_COOKIE_PATH, STREAM_COOKIE_PATH, SEED_COOKIE_PATH, QUOTES_COOKIE_PATH,
@@ -226,7 +231,7 @@ def mint_service(now: Optional[int] = None) -> Optional[str]:
 
 
 def mint(entitlement: str = ENTITLEMENT_BARS, now: Optional[int] = None,
-         ttl: Optional[int] = None) -> Optional[str]:
+         ttl: Optional[int] = None, gate: Optional[str] = None) -> Optional[str]:
     """Return a signed token, or None when no secret is configured.
 
     ⚠️ NONE IS THE SAFE ANSWER, NOT AN EXCEPTION. An unconfigured
@@ -242,6 +247,11 @@ def mint(entitlement: str = ENTITLEMENT_BARS, now: Optional[int] = None,
     lifetime = ttl if ttl is not None else ttl_seconds()
     payload = {"v": TOKEN_VERSION, "iat": issued, "exp": issued + lifetime,
                "ent": entitlement}
+    # ⭐ The GATE CLASS (2026-12-08): a statement about what the bearer may read, never who they are. Only a member
+    # token carries it, and only the one value; anything else is simply absent (the edge then treats the bearer as
+    # not in the class and the origin answers, exactly as before).
+    if gate == GATE_PAID and entitlement == ENTITLEMENT_BARS:
+        payload["g"] = GATE_PAID
     # `separators` keeps the token compact; `sort_keys` makes it byte-stable so
     # a test can compare two mints of the same instant.
     payload_b64 = _b64u(json.dumps(payload, separators=(",", ":"),
@@ -263,6 +273,23 @@ def is_entitled(user: dict, plan: Optional[str] = None) -> bool:
     if plan is not None:
         resolved["plan"] = plan
     return meets_plan_gate(resolved, list(PAID_PLANS))
+
+
+def gate_class(user: dict, plan: Optional[str] = None) -> Optional[str]:
+    """The member's GATE CLASS for the paid per-symbol reads: "paid" when the ORIGIN's own paid gate would admit them.
+
+    ⛔⛔ THE SAME PREDICATE, NOT A RESTATEMENT. `/api/delisted/{sym}` and `/api/single-stock-etfs/{symbol}` gate on
+    `is_paid_user` (admin, a paid plan, or an active trial; NOT `comped`), so this calls exactly that. The Worker
+    (edge/bars-edge-router/reference.js) serves those routes' shared copy only to a token that states this class, so a
+    comped member keeps getting the origin's own answer. Any error: no class (the origin answers).
+    """
+    try:
+        resolved = dict(user)
+        if plan is not None:
+            resolved["plan"] = plan
+        return GATE_PAID if is_paid_user(resolved) else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def verify(token: Optional[str], now: Optional[int] = None,

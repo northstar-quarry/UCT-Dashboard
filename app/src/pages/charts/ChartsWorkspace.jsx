@@ -100,9 +100,9 @@ import { recordBoardWrites, replayBoardWrites, applyColumnsSteps, boardDocumentP
 import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc'
 import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
 import { jsonEqual } from '../../lib/jsonMerge3'
-import { addWidgetTab, resolveActiveTab } from './widgetTabs'
+import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
-import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, MARGIN_Y as _MARGIN_Y, BODY_PAD as _BODY_PAD } from './rowHeight'
+import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, BODY_PAD as _BODY_PAD } from './rowHeight'
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, labelMap, menuGroups, catalogMeta } from '../../widgets/registry'
 import { GRID_COLS, repackAroundMoved } from './repackAroundMoved'
 import useTracingsSync from '../../components/chart/useTracingsSync'
@@ -120,6 +120,12 @@ import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
+import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
+import { WidgetLookContext } from './density/WidgetSettingsSection'
+import WidgetSettingsWindow, { resetLabelFor } from './density/WidgetSettingsWindow'
+import { WidgetDockContext } from './density/widgetDock'
+import './density/boardDensity.css'
+import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -183,7 +189,6 @@ const PANEL_ADMIT_INTERVAL_MS = 300
 // legacy first-fit + full-width bottom strip. Flip to false for an instant rollback
 // to the old behavior. Phase 1 = instant-place (no ghost preview yet).
 const SMART_PLACEMENT = true
-const MARGIN_Y = _MARGIN_Y       // px gap between widgets vertically
 const BODY_PAD = _BODY_PAD       // px padding around the grid (matches .workspaceBody)
 
 // New users (and Reset) land on an EMPTY workspace + the "get started" panel.
@@ -1167,7 +1172,28 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const merged = parsePref(prefs?.charts_merged, false) === true
   // Merged: zero gap so adjacent widget borders TOUCH into one continuous thin grey
   // line (no dark seam showing between them).
-  const gridGap = merged ? 0 : MARGIN_Y
+  // Board density (Chart settings → Widgets, via WidgetLookContext): how much room widget chrome takes. Its gutter is the grid's
+  // margin AND the row-height math's gap (one number, `gapFor`), so the viewport-lock fit stays exact.
+  const density = useMemo(() => resolveDensity(prefs?.charts_density), [prefs?.charts_density])
+  const densityDom = useMemo(() => densityAttrs(density), [density])
+  // A merge, never a whole write: a preset sends every setting, a single pick sends only its own.
+  const setDensity = useCallback((change) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', mergeDensity(change)) }, [setPrefMerged])
+  const gridGap = gapFor(density, merged)
+  const widgetLook = useMemo(() => ({ density, setDensity }), [density, setDensity])
+  // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
+  const [wsPage, setWsPage] = useState(null)
+  const [wsSlotEl, setWsSlotEl] = useState(null)
+  const wsLayoutRef = useRef(null)   // the board's widgets, for the docked panel's reset label (layout is declared below)
+  const widgetDock = useMemo(() => ({
+    open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
+    dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2).split('~')[0] : null,   // a tab's page docks its slot
+    slotEl: wsSlotEl,
+    resetLabelOf: (id) => {
+      const slot = wsLayoutRef.current?.widgets?.find(w => w.id === id)
+      const t = slot ? resolveActiveTab(slot).type : null
+      return t ? resetLabelFor(t, WIDGET_LABELS[t] || t) : 'Reset this widget'
+    },
+  }), [wsPage, wsSlotEl])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
@@ -1198,8 +1224,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // The formula lives in ./rowHeight.js so the popped board runs the identical math
   // and so the "grid always fits inside the measured body" invariant is testable.
   const computeRowHeight = useCallback(
-    (clientHeight) => rowHeightFor(clientHeight, merged),
-    [merged],
+    (clientHeight) => rowHeightFor(clientHeight, merged, gridGap),
+    [merged, gridGap],
   )
 
   // ⭐ (2026-11-29, zero shifts) a LAYOUT effect: the row height is the measured one at the board's first paint (as an
@@ -1231,6 +1257,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
 
   // Layout state — seed from prefs or default.
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
+  wsLayoutRef.current = layout
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)
@@ -1925,7 +1952,23 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // The tab the open panel shows ('overlay' | 'rotation'), as the panel reports it (onTabChange); null while it is closed.
   const [compareTab, setCompareTab] = useState(null)
   // Replay mode: an ISO 'YYYY-MM-DD' cutoff — linked charts hide every bar after it.
-  const [replayCutoff, setReplayCutoff] = useState(null)
+  // ⭐ (owner 12-08, the replay step bar) ONE replay, three days:
+  //   cutoff — the day the charts show now (what every reader means by "the replay date"; ‹ › ← → and ▶ move it)
+  //   load   — the day the charts' windows were fetched to (an intraday `to=`): a step back never moves it, so a step
+  //            back is a re-filter of bars already held, never a fetch; it moves only past the loaded window
+  //   origin — the day the replay was started at (the Scanner's "Replaying" chip stays on its own day while it steps)
+  // Every writer that STARTS (or clears) a replay goes through setReplayCutoff (all three to one day, playback stopped);
+  // only stepReplayTo moves `cutoff` (and `load`) alone.
+  const [replay, setReplay] = useState(NO_REPLAY)
+  const replayCutoff = replay.cutoff
+  // Playback: the chart widget id whose chart drives ▶ (one chart steps; every linked chart follows the cutoff), or null.
+  const [replayPlayId, setReplayPlayId] = useState(null)
+  const [replaySpeed, setReplaySpeed] = useState(1)
+  const setReplayCutoff = useCallback((iso) => { setReplay(replayStartedAt(iso)); setReplayPlayId(null) }, [])
+  const stepReplayTo = useCallback((view, load = null) => {
+    if (!view) return
+    setReplay((r) => replayStepped(r, view, load))
+  }, [])
   // Tools → Replay Mode: the dedicated replay dialog (separate from Custom-Period Sort;
   // it writes the SAME shared `replayCutoff` chart prop but edits no CPS file).
   const [replayOpen, setReplayOpen] = useState(false)
@@ -1940,11 +1983,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setPeriodSortSel({ sym, start, end, pct })
   }, [])
   const handlePeriodCancel = useCallback(() => setPeriodSortMode(false), [])
-  const exitReplay = useCallback(() => { setReplayCutoff(null); setStartMarker(null) }, [])
+  const exitReplay = useCallback(() => { setReplayCutoff(null); setStartMarker(null) }, [setReplayCutoff])
   // Replay Mode "Pick on chart" — defined here (before workspaceValue) since the memo
   // exposes them to the charts. A picked cutoff sets the shared cutoff, disarms the pick,
   // and reopens the dialog (now showing the picked date) so the timeframe can be adjusted.
-  const handleReplayCutoffPicked = useCallback((iso) => { setReplayCutoff(iso || null); setReplayArmPick(false); setReplayOpen(true) }, [])
+  const handleReplayCutoffPicked = useCallback((iso) => { setReplayCutoff(iso || null); setReplayArmPick(false); setReplayOpen(true) }, [setReplayCutoff])
   const cancelReplayPick = useCallback(() => { setReplayArmPick(false); setReplayOpen(true) }, [])
 
   // Stable indirection to handleAddWidget's float path (defined far below, after
@@ -1956,6 +1999,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const setMatchChartRef = useRef(null)
   // Scanner "As of" → "Replay this day" (owner 12-03): the replay cutoff set from a widget (startReplay, below)
   const startReplayAtRef = useRef(null)
+  // The chart toolbar's Replay button: Tools → Replay's own dialog (openReplay, below)
+  const openReplayRef = useRef(null)
   // The link as the controls read it: on (default) / off, and which chart leads right now.
   const matchChartOnNow = matchChartOn(layout)
   const matchChartLeadId = matchChartOnNow ? (leadChartWidget(layout.widgets, layout.matchChart?.chartId)?.id ?? null) : null
@@ -1978,10 +2023,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0,
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
     startReplayAt: (iso) => startReplayAtRef.current?.(iso),
+    openReplay: () => openReplayRef.current?.(),
+    stepReplayTo,
+    setReplayPlayId,
+    setReplaySpeed,
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
-    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
+    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
   // ── TERM-021 read-new: the Watchlist column layout rides the board document ──
@@ -2407,6 +2456,23 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const handleOptsChange = useCallback((id, opts) => {
     setLayout(prev => {
       const next = { ...prev, widgets: prev.widgets.map(w => w.id === id ? { ...w, opts } : w) }
+      scheduleSave(next)
+      return next
+    })
+  }, [scheduleSave])
+  // Widget settings window writes: a tab's page (`<slot>~<tab>`) writes THAT tab, whichever one is in front.
+  const wsOptsFor = useCallback((key, opts) => {
+    const [id, tabId] = String(key).split('~')
+    if (!tabId) return handleOptsChange(id, opts)
+    setLayout(prev => {
+      const next = { ...prev, widgets: prev.widgets.map(w => (w.id === id ? patchWidgetTabOpts(w, tabId, opts) : w)) }
+      scheduleSave(next)
+      return next
+    })
+  }, [handleOptsChange, scheduleSave])
+  const wsShowTab = useCallback((id, index) => {
+    setLayout(prev => {
+      const next = { ...prev, widgets: prev.widgets.map(w => (w.id === id ? setActiveWidgetTab(w, index) : w)) }
       scheduleSave(next)
       return next
     })
@@ -2968,9 +3034,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setReplayCutoff(cutoffIso || null)
     if (tf) applyTfToCharts(tf)
     setReplayOpen(false)
-  }, [applyTfToCharts])
-  const exitReplayMode = useCallback(() => { setReplayCutoff(null); setStartMarker(null); setReplayOpen(false); setReplayArmPick(false) }, [])
+  }, [applyTfToCharts, setReplayCutoff])
+  const exitReplayMode = useCallback(() => { setReplayCutoff(null); setStartMarker(null); setReplayOpen(false); setReplayArmPick(false) }, [setReplayCutoff])
   startReplayAtRef.current = (iso) => startReplay(iso || null)
+  openReplayRef.current = openReplay
   // "Pick on chart": close the dialog + arm the drag so the chart is visible to click on.
   const armReplayPick = useCallback(() => { setReplayOpen(false); setReplayArmPick(true) }, [])
 
@@ -2990,7 +3057,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (markStart === 'line' || markStart === 'candle') setStartMarkerStyle(markStart)
     // Timeframe: switch every chart to the chosen D/W/M (composes with replay).
     applyTfToCharts(tf)
-  }, [applyTfToCharts])
+  }, [applyTfToCharts, setReplayCutoff])
   // Custom-Period Sort → dock the floating results as a real grid widget (carrying the
   // highlighted range), or fold it into an existing widget as a Period-Sort tab.
   // Returns the new widget's id (UCT Agent's periodSort.dock reads it back and its Undo removes exactly it).
@@ -5385,7 +5452,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                     data-board-slot={rec.slot}
                     data-board-deferred={deferred ? '' : undefined}
                   >
-                    <SlotBoard el={content} hidden={!isFront} />
+                    {/* A board kept alive behind the front one shares widget ids with it (a copied board): its
+                        widgets must never dock into the Widget settings window. */}
+                    <WidgetDockContext.Provider value={isFront ? widgetDock : null}>
+                      <SlotBoard el={content} hidden={!isFront} />
+                    </WidgetDockContext.Provider>
                   </div>
                 </SWRConfig>
               </BoardSlotWorkspace>
@@ -5401,7 +5472,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       <BoardVisibilityContext.Provider key={`board-slot-${bd.slot}`} value={bd.vis}>
         <Activity mode={bd.front ? 'visible' : 'hidden'}>
           <div className={styles.boardSlot} data-board-current={bd.front ? '' : undefined}>
-            {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
+            {/* ONE wrapper whether front or kept (only its value changes): swapping the element type here would
+                remount the board on every switch and undo the keep-alive. A kept board never docks. */}
+            <WidgetDockContext.Provider value={bd.front ? widgetDock : null}>
+              {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
+            </WidgetDockContext.Provider>
           </div>
         </Activity>
       </BoardVisibilityContext.Provider>
@@ -5428,7 +5503,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   return (
     <ContextChannelsProvider>
     <WorkspaceContext.Provider value={workspaceValue}>
-      <div className={styles.workspace} data-charts-theme={chartsTheme} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
+    <WidgetLookContext.Provider value={widgetLook}>
+    <WidgetDockContext.Provider value={widgetDock}>
+      <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
             that has no widget anchor). Below the popup band (8500+). */}
@@ -5646,6 +5723,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </div>
           )}
 
+          {/* WIDGET SETTINGS — its own window, always here (a board with no chart still finds it). */}
+          {!gridMode && (
+          <div className={styles.toolbarBtnGroup}>
+            <button type="button" className={styles.tbSoft} data-testid="open-widget-settings"
+              aria-haspopup="dialog" aria-expanded={!!wsPage}
+              onClick={() => { closeToolbarMenus(); setWsPage(p => p ? null : 'looks') }}
+            ><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
+          </div>
+          )}
           {/* TOOLS — chart-analysis utilities. Custom-Period Sort ranks the whole US
               market by % change over a time period you highlight on the chart. */}
           {!gridMode && (
@@ -5982,6 +6068,30 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {noticeHost}
         </>)}
       </div>
+      {wsPage && (
+        <WidgetSettingsWindow
+          page={wsPage}
+          setPage={setWsPage}
+          onClose={() => setWsPage(null)}
+          widgets={visibleWidgets}
+          labelOf={(t) => WIDGET_LABELS[t] || t}
+          iconOf={(t) => catalogMeta(t)?.icon || 'board'}
+          density={density}
+          setDensity={setDensity}
+          densityDom={densityDom}
+          theme={chartsTheme}
+          setSlotEl={setWsSlotEl}
+          onOptsFor={wsOptsFor}
+          onShowTab={wsShowTab}
+          renderPreview={(w) => (
+            <WidgetHost widget={w} merged={false} uctFrame preview
+              onRemove={() => {}} onColorChange={() => {}} onReplaceWidget={() => {}}
+              onOptsChange={(opts) => handleOptsChange(w.id, opts)} />
+          )}
+        />
+      )}
+    </WidgetDockContext.Provider>
+    </WidgetLookContext.Provider>
     </WorkspaceContext.Provider>
     </ContextChannelsProvider>
   )

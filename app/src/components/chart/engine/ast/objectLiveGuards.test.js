@@ -53,9 +53,13 @@ describe('⛔ …and nowhere else', () => {
   // ⭐ C14 (2026-09-29): a getter is legal as a WHOLE coordinate now — the
   // runtime answers it at the op, where Pine evaluates the argument
   // (`objectGetterState.test.js`). Inside arithmetic it is still refused.
-  it("a getter inside a PROPERTY's arithmetic is refused", () => {
+  // ⭐ (2026-12-08, census update:props) — a PROPERTY may read getter arithmetic (a price
+  // `(t + b) / 2`); inside a loop body, where no loop scalar is declared, it is still refused.
+  it("a getter inside a PROPERTY's arithmetic is legal; inside a loop body it is refused", () => {
     const op = { ...label(null), props: { x: { v: 'bar' }, y: { v: 'op', op: '+', args: [GET, { v: 'const', value: 1 }] } } }
-    expect(() => assertObjectProgram(prog(op))).toThrow(/legal only in a guard/)
+    expect(() => assertObjectProgram(prog(op))).not.toThrow()
+    const loop = { k: 'loop', id: 'i', from: { v: 'const', value: 0 }, to: { v: 'const', value: 1 }, body: [op] }
+    expect(() => assertObjectProgram(prog(loop))).toThrow(/legal only in a guard/)
   })
 
   it('a CROSSING inside a LOOP BODY is refused — it is observed once per bar', () => {

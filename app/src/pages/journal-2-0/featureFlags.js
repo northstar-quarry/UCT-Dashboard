@@ -31,6 +31,8 @@ export const FEATURE_DEFAULTS = {
   celebrate: true,    // celebration moments (CoachStrip success rows)
   // P0 launch — First-Insight onboarding
   firstInsight: true, // Your First Edge Report at the end of the new-user funnel
+  // Journal workspace foundations
+  dataSignal: true,   // open pages refresh when the journal change counter moves (useJournalDataVersion)
 }
 
 const KEY_PREFIX = 'uct.j2.feature.'          // per-feature override: '1' | '0'

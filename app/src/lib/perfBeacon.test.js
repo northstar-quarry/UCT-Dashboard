@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FIRST_CANDLES_MARK, INTERACTION_GLOBAL, MAX_API, MAX_BODY_BYTES, MAX_SWITCH_SENDS, REPORT_AFTER_MS, SWITCH_SEND_GAP_MS, SWITCH_SPEED_GLOBAL, apiTemplate, buildReport, interactionsBody, interactionsField, pageTemplate, startPerfBeacon, switchesField } from './perfBeacon'
-import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_TYPES } from './interactionSpeed'
+import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_RIG_KEY, RUM_TYPES } from './interactionSpeed'
 import { FIRST_CHART_PAINT_EVENT } from './barsPackClient'
 import { SWITCH_SPEED_GLOBAL as INSTRUMENT_GLOBAL } from './switchSpeed'
 
@@ -185,6 +185,21 @@ describe('the chart-switch counts ride the same door', () => {
     expect(load.switches).toBeUndefined()
     expect(sw).toEqual({ page: '/charts', client: 'desktop', kind: 'switches', switches: COUNTS() })
     expect([env.peeks, env.takes]).toEqual([1, 1])       // read to build the report; forgotten once it was queued
+  })
+
+  it('an AUTOMATED browser (webdriver, or localStorage uct.rum.rig = 1) marks its switches report `rig: 1`; a member page sends no mark', async () => {
+    expect(RUM_RIG_KEY).toBe('uct.rum.rig')                // the key the speed rig and the A/B testers set
+    const marked = async (setup) => {
+      const env = switchEnv(COUNTS)
+      setup(env.win)
+      startPerfBeacon({ ...env, desktop: false })
+      env.hide()
+      return (await env.bodies())[1].switches
+    }
+    expect(await marked((w) => { w.navigator.webdriver = true })).toEqual({ ...COUNTS(), rig: 1 })
+    expect(await marked((w) => { w.localStorage = { getItem: (k) => (k === 'uct.rum.rig' ? '1' : null) } })).toEqual({ ...COUNTS(), rig: 1 })
+    expect(await marked((w) => { w.localStorage = { getItem: () => '0' }; w.navigator.webdriver = false })).toEqual(COUNTS())
+    expect(await marked((w) => { w.localStorage = { getItem: () => { throw new Error('blocked') } } })).toEqual(COUNTS())
   })
 
   it('a report the browser REFUSES keeps its counts: they are forgotten only once a report is queued', async () => {

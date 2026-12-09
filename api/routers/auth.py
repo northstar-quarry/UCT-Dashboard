@@ -3051,6 +3051,7 @@ _PREFERENCE_KEYS = {
     "chart_templates": _PREF_OPAQUE,
     "charts_active_template": _PREF_OPAQUE,
     "charts_layout_dock": _PREF_OPAQUE,
+    "charts_density": _PREF_OPAQUE,
     "charts_merged": _PREF_OPAQUE,
     "charts_theme": _PREF_OPAQUE,
     "charts_vol_pane_pct": _PREF_OPAQUE,
@@ -3727,7 +3728,9 @@ def _set_chart_edge_cookie(response: Response, user: dict, plan: str):
     """
     try:
         entitled = chart_edge_token.is_entitled(user, plan)
-        token = chart_edge_token.mint() if entitled else None
+        # the paid per-symbol reads' gate class rides the same token (chart_edge_token.gate_class: the origin's own
+        # `is_paid_user`), so the edge can serve their shared copy to exactly the members the origin would answer
+        token = chart_edge_token.mint(gate=chart_edge_token.gate_class(user, plan)) if entitled else None
     except Exception:  # noqa: BLE001
         # ⛔ AN OPTIMISATION MUST NEVER COST A LOGIN. Anything wrong here means
         # no edge token — invisible in Phase 1, one denial later, never a failed

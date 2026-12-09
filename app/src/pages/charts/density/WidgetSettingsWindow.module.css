@@ -1,0 +1,177 @@
+/* Widget Settings window — Chart settings' frame (ms.*), widened for a live preview + a settings column. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3900;               /* under the widget settings panels (4000) that dock into it, and their colour pickers */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.42);
+}
+.backdrop .win {
+  /* Grows with the screen (to 1680 x 1000) so the live preview gets the room: 1180 wide on a 1366 laptop,
+     1680 on a 1920 monitor. */
+  width: min(1680px, max(1180px, 88vw), 96vw) !important;
+  height: min(1000px, 90vh) !important;
+  display: flex;
+  flex-direction: column;
+}
+.side { flex-basis: 214px !important; }
+/* UCT Signature graphite in BOTH app themes: the widgets' own ⚙ settings drawn inside it are graphite cards,
+   so the window keeps Chart settings' dark menu tokens even where the light theme would turn its frame white. */
+:global([data-theme='light']) .backdrop .win {
+  --menu-surface: #111214 !important;
+  --menu-bg: #111214 !important;
+  --menu-bg-top: #161618 !important;
+  --menu-input-bg: #1a1b1f !important;
+  --menu-border: #2a2b30 !important;
+  --menu-divider: #202022 !important;
+  --menu-text: #ededed !important;
+  --menu-text-dim: #a9a59b !important;
+  --menu-text-faint: #77736b !important;
+  --menu-hover: rgba(248, 247, 243, 0.05) !important;
+  --menu-shadow: rgba(0, 0, 0, 0.5) !important;
+  --csm-ink: 255 255 255;
+  color: #ededed;
+  background: #111214 !important;
+  color-scheme: dark;
+}
+.rail { overflow-y: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 8px !important; }
+.railGroup {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #77736b;
+  padding: 14px 10px 4px;
+}
+.railGroup:first-child { padding-top: 2px; }
+.railNote { margin-left: auto; font-size: 11px; color: #77736b; font-weight: 400; white-space: nowrap; }
+.railEmpty, .railHint { font-size: 11.5px; color: #77736b; padding: 6px 10px; line-height: 1.4; }
+.railHint { padding-top: 12px; }
+.customDot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); flex: 0 0 auto; }
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--menu-divider, #202022);
+}
+.headTitle { font-size: 15px; font-weight: 600; color: var(--menu-text, #ededed); }
+.headSub { font-size: 12px; color: #a9a59b; margin-top: 2px; }
+.boardBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+.widgetPage { flex: 1 1 auto; min-height: 0; display: flex; }
+.previewArea {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 14px;
+  border-radius: 10px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0) 0 0 / 14px 14px,
+    #0b0b0d;
+  border: 1px solid var(--menu-divider, #202022);
+}
+.previewLabel {
+  position: absolute;
+  left: 12px;
+  top: 9px;
+  font-size: 11px;
+  color: #77736b;
+  z-index: 1;
+}
+.previewBoard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  transform-origin: center;
+  display: flex;
+}
+.previewBoard > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+
+.inspector {
+  flex: 0 0 320px;
+  border-left: 1px solid var(--menu-divider, #202022);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.slot { min-height: 0; }
+.slot:empty::after {
+  content: 'Its look settings show here while it has a list open. Pick a list in the widget, then come back.';
+  display: block; padding: 18px 16px 6px; font-size: 12px; color: #a9a59b; line-height: 1.5;
+}
+.noOwn { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px 6px; font-size: 12.5px; color: #a9a59b; line-height: 1.5; }
+.noOwn b { color: var(--menu-text, #ededed); font-weight: 600; font-size: 13px; }
+
+/* One column, same order for every widget: its own settings, Layout, Copy look to… */
+.sec { padding: 6px 14px 14px; border-top: 1px solid var(--menu-divider, #202022); }
+.secHead { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px 6px; font-size: 13px; font-weight: 600; color: var(--menu-text, #ededed); }
+.secAction { background: none; border: none; color: #a9a59b; font-size: 11.5px; cursor: pointer; padding: 0; }
+.secAction:hover { color: var(--menu-text, #ededed); }
+.secSub { font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: #77736b; padding: 10px 2px 4px; }
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 34px; padding: 3px 10px; background: #1a1b1f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  font-size: 12.5px; color: var(--menu-text, #ededed);
+}
+.row:first-of-type { border-radius: 7px 7px 0 0; }
+.row:last-child { border-radius: 0 0 7px 7px; border-bottom: none; }
+.rowLabel { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ownTag { font-size: 10px; color: var(--ut-gold); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent); border-radius: 4px; padding: 0 4px; line-height: 14px; }
+.copyIntro { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 12px; color: #a9a59b; line-height: 1.45; padding: 0 2px; }
+.copyDone { color: var(--ut-gold); font-size: 11.5px; }
+.copyList { display: flex; flex-direction: column; gap: 2px; }
+.copyRow { display: flex; align-items: center; gap: 8px; padding: 5px 4px; font-size: 12.5px; color: var(--menu-text, #ededed); cursor: pointer; border-radius: 5px; }
+.copyRow:hover { background: #1a1b1f; }
+.copyRow input { accent-color: var(--ut-gold); }
+.copyBtns { display: flex; gap: 8px; padding-top: 8px; }
+.ghostBtn {
+  background: transparent; color: var(--menu-text, #ededed); border: 1px solid #2a2b30; border-radius: 6px;
+  padding: 5px 11px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.ghostBtn:hover { border-color: #3a3b41; background: #1a1b1f; }
+.ghostOn { border-color: color-mix(in srgb, var(--ut-gold) 60%, transparent); color: var(--ut-gold); }
+.primaryBtn { background: #ededed; color: #111214; border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.primaryBtn:disabled { opacity: 0.4; cursor: default; }
+.headBtns { display: flex; align-items: center; gap: 8px; }
+
+.matchRow {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  margin: 0 0 14px; padding: 12px 14px; background: #1a1b1f; border-radius: 8px;
+}
+.matchTitle { font-size: 13px; font-weight: 600; color: var(--menu-text, #ededed); }
+.matchHint { font-size: 11.5px; color: #a9a59b; margin-top: 2px; line-height: 1.4; }
+
+.railCat { font-size: 10.5px; color: #5f5c56; padding: 8px 10px 2px; }
+.railSearch {
+  margin: 4px 8px 2px; width: calc(100% - 16px); box-sizing: border-box;
+  background: #1a1b1f; border: 1px solid #2a2b30; border-radius: 6px; color: var(--menu-text, #ededed);
+  font-size: 12px; padding: 5px 8px; outline: none;
+}
+.railSearch:focus { border-color: #3a3b41; }
+
+/* Show on board: no dimming, clicks reach the board, the window folds to a right-hand panel. */
+.backdropPeek { background: transparent; pointer-events: none; justify-content: flex-end; align-items: stretch; padding: 12px; }
+.backdropPeekLeft { justify-content: flex-start; padding-left: 72px; }
+.backdropPeek .win { pointer-events: auto; width: 560px !important; height: auto !important; max-height: none; }
+:global([data-ws-focus]) { outline: 2px solid var(--ut-gold) !important; outline-offset: 1px; border-radius: 8px; z-index: 5 !important; }
+
+/* A widget's own ⚙ panel, drawn inside the settings column (useDockedPanel → data-docked). */
+:global([data-docked]) {
+  position: static !important;
+  inset: auto !important;
+  width: auto !important;
+  max-height: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  animation: none !important;
+  overflow: visible !important;
+}

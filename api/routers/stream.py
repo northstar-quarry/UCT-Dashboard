@@ -78,12 +78,13 @@ def parse_stream_pairs(raw_list: str) -> list[tuple[str, str]]:
     return out
 
 
-def subscribe(stream: str):
+def subscribe(stream: str, cap: int | None = None):
     """Register one SSE connection. Returns its token, or None if the subscriber
-    cap is hit (the caller should refuse with 503 and let the client poll)."""
+    cap is hit (the caller should refuse with 503 and let the client poll).
+    `cap`: a stream with its own cap (quote_stream.max_subscribers); None = MAX_SUBSCRIBERS."""
     global _conn_seq
     conns = _subscribers.setdefault(stream, set())
-    if len(conns) >= MAX_SUBSCRIBERS:
+    if len(conns) >= (MAX_SUBSCRIBERS if cap is None else cap):
         return None
     _conn_seq += 1
     conns.add(_conn_seq)
