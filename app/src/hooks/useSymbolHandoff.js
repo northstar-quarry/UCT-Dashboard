@@ -298,6 +298,9 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
       out = `error:${why ?? 'unknown'}`
     }
     const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome: out, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate })
+    // (`dev`, 2026-12-09) what happened to the key's device copy before this commit: read latency, refusal and its rule,
+    // a price-basis drop, who asked the answer before Enter (data/deviceStore/keyDiag; null when nothing is known)
+    try { rec.dev = storePrefetch.keyDiagFor(sym, vtf, intraday ? sess : {}, rec.at) ?? null } catch { rec.dev = null }
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
     else deviceWhy(sym, vtf).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })

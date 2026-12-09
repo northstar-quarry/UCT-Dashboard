@@ -57,6 +57,7 @@ import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefus
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { _closeMismatch } from '../../utils/barsMerge'
+import { keyDiagOn, noteKeyDiag } from '../deviceStore/keyDiag'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
  *  at most WINDOW_FILL_ROUNDS times (~30 s), then left to the next chart or warm of the key. */
@@ -350,6 +351,21 @@ export function idleLand(fn, { timeout = DEEPEN_IDLE_TIMEOUT_MS, now = () => Dat
 export const PARTIAL_RETRY_MS = Object.freeze([5000, 15000, 60000, 120000, 300000])
 /** The first PARTIAL_RETRY_MS step that is jittered (the 60 s one and every step after it). */
 export const PARTIAL_JITTER_FROM = 2
+
+/** (diagnostics) how many LOCAL rows (a device copy's, a saved copy's) an entry holds */
+function _localRows(s) {
+  let n = 0
+  for (const b of s?.bars || []) if (b.src === 'local') n++
+  return n
+}
+/** (diagnostics, deviceStore/keyDiag) an answer dispatched on `key`, and the local rows the price-basis rule dropped with it
+ *  (reducer applyRest: an unproven or rescaled local copy goes; the entry then says `invalidatedFor: 'basis'`). */
+function _noteAnswerDiag(key, type, json, localBefore, after) {
+  const localAfter = _localRows(after)
+  noteKeyDiag(key, 'answer', { how: type === ACTION.REST_DELTA ? 'delta' : 'full', rows: Array.isArray(json?.bars) ? json.bars.length : 0,
+    local: [localBefore, localAfter], inv: after?.invalidatedFor ?? null })
+  if (after?.invalidatedFor === 'basis' && localAfter < localBefore) noteKeyDiag(key, 'basis-drop', { rows: localBefore - localAfter })
+}
 
 export function createNetwork({
   registry, request = barsLaneRequest, promote = promoteLaneRequest,
@@ -658,6 +674,8 @@ export function createNetwork({
       const landed = staged && !staged.failed ? staged : null
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
+      // (diagnostics, a tester's page: deviceStore/keyDiag) the local (device / saved) rows the entry held before the answer
+      const localBefore = keyDiagOn() ? _localRows(registry.peek(r.key)) : 0
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
@@ -666,6 +684,7 @@ export function createNetwork({
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
+      if (keyDiagOn()) _noteAnswerDiag(r.key, type, json, localBefore, after)
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now

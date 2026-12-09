@@ -15,6 +15,8 @@
 //     pre      the device rule's verdict the LAST time the switch asked it while no server answer held the key
 //              (null: it never waited, or the answer was already there). `reason` is taken at the commit, after
 //              the answer of a switch that waited, where it can only read 'held:rest'; `pre` is why it waited.
+//     dev      (2026-12-09) the key's device-copy ledger summarised at the commit (deviceStore/keyDiag keyDiagSummary):
+//              {had, readMs, readT, hitT, refused, noRead, answerT, asker, basisDrop, log}, times relative to `at`
 // Read in the page as window.__uctDeviceDiag.log() (the proofs: uct-desktop scripts/proofs). Nothing reads
 // it to decide anything. Bounded; lazy (the handoff is chart code, never on the first-open closure).
 //

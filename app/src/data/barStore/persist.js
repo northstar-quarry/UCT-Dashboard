@@ -60,6 +60,7 @@ import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { createQuietGate, INPUT_QUIET_MS, INPUT_QUIET_HOLD_MAX_MS } from './inputQuiet'
+import { keyDiagOn, keyDiagT, noteKeyDiag } from '../deviceStore/keyDiag'
 
 export const PERSIST_DEBOUNCE_MS = 1000
 /** At most this many warm answers wait for their write (`writeSoon`); past it the oldest is written at once. Each one waiting
@@ -382,10 +383,19 @@ export function createPersist({
    *  every background read (deviceStore/client.js, TWO LANES); a warm passes nothing and waits its turn. */
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
   // the device client then never answers it from its recently-read cache with a copy no newer than that one.
-  const _devRead = (p, urgent, newerThan = null) => {
-    if (!Number.isFinite(newerThan)) return urgent === true ? DEV.read(p.sym, p.cacheTf, { urgent: true }) : DEV.read(p.sym, p.cacheTf)
-    return DEV.read(p.sym, p.cacheTf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+  // (`key`, diagnostics only: deviceStore/keyDiag notes the read's latency and the copy's row count, on a tester's page)
+  const _devRead = (p, urgent, newerThan = null, key = null) => {
+    const t0 = key ? keyDiagT() : null
+    const r = !Number.isFinite(newerThan) ? (urgent === true ? DEV.read(p.sym, p.cacheTf, { urgent: true }) : DEV.read(p.sym, p.cacheTf))
+      : DEV.read(p.sym, p.cacheTf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    if (t0 == null) return r
+    return Promise.resolve(r).then((got) => {
+      noteKeyDiag(key, 'read', { ms: Math.round(keyDiagT() - t0), n: got ? (got.n ?? got.rows?.length ?? 0) : 0 })
+      return got
+    })
   }
+  /** (diagnostics) why no device read is made for an entry `_deviceMay` shuts out: a server answer holds it, or a claim */
+  const _noRead = (key, s) => { if (keyDiagOn()) noteKeyDiag(key, 'no-read', s?.restSeen ? 'answered' : 'claim') }
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
@@ -591,26 +601,28 @@ export function createPersist({
     // ⛔ A DEVICE W / M COPY IS ONLY EVER A WHOLE ONE (zero-network PR 3.3; the source derives them only from a whole D
     // copy whose period in progress is known, deviceStore/resample.deriveServed). Held here too, by the copy's own
     // `wholeFrom`: a W / M copy that does not say it is whole is never applied (the H1 behaviour of #2537).
-    if ((p.cacheTf === 'W' || p.cacheTf === 'M') && !Number.isFinite(got.wholeFrom)) return false
+    if ((p.cacheTf === 'W' || p.cacheTf === 'M') && !Number.isFinite(got.wholeFrom)) { noteKeyDiag(key, 'refused', 'wm-not-whole'); return false }
     // ⛔ NOTHING JOINS ONCE THE PAGE HAS SEEN A KILL (review of #2615, item 2). The kill marks only the entries holding
     // device rows at that moment (onDeviceStoreKill above); a copy read before it whose join waited for idle would join
     // after it, unmarked, and its rows would read as vouched.
-    if (deviceStoreKillSeen()) return false
+    if (deviceStoreKillSeen()) { noteKeyDiag(key, 'refused', 'killed'); return false }
     const before = registry.peek(key)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
     // `rows` of deviceStore/source.js, not this check's place in the order.)
-    if (before?.source === 'device' && held != null && !(got.through > held)) return false   // not newer
+    if (before?.source === 'device' && held != null && !(got.through > held)) { noteKeyDiag(key, 'refused', 'not-newer'); return false }   // not newer
     // a join onto the lake's rows on a chart already showing them, its answer on the way: at idle (_joinWaits)
     if (!atIdle && _joinWaits(key, before)) {
       const job = { p, gen, got, ownDev }
       if (!joinsWaiting.has(key)) joinsWaiting.set(key, [])
       joinsWaiting.get(key).push(job)
       idle(() => _runWaiting(key, job))
+      noteKeyDiag(key, 'refused', 'join-waits')
       return false
     }
-    if (_joinRefused(before, p, got, ownDev)) return false
+    const refusedBy = _joinRefused(before, p, got, ownDev)
+    if (refusedBy) { if (keyDiagOn()) noteKeyDiag(key, 'refused', `join:${refusedBy}`); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
     // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
@@ -619,7 +631,7 @@ export function createPersist({
     // forming bar, the same minute. ⛔ FAIL CLOSED: a copy that does not name its columns, or any difference, dispatches.
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
-    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) return false
+    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) { noteKeyDiag(key, 'refused', 'same-copy'); return false }
     const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key) }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
@@ -642,6 +654,11 @@ export function createPersist({
       wholeFirst.delete(key)
       wholeFirst.set(key, got.wholeFrom)
       if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+    }
+    // (diagnostics) applied, or what the entry stayed when the reducer refused it
+    if (keyDiagOn()) {
+      if (after !== before && after?.source === 'device') noteKeyDiag(key, 'hit', { n: got.n ?? got.rows?.length ?? 0 })
+      else noteKeyDiag(key, 'refused', `reducer:${after === before ? 'kept' : String(after?.source ?? 'none')}`)
     }
     // (rth_whole) noted for the copy the entry now holds, forgotten for a device copy that does not say it
     if (after !== before && after?.source === 'device') {
@@ -689,7 +706,7 @@ export function createPersist({
     let got = null
     try { got = DEV.peek(p.sym, p.cacheTf) } catch { got = null }
     if (got) { _deviceHit(key, p, gen, got, ownDev); return }
-    Promise.resolve().then(() => _devRead(p, urgent)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
+    Promise.resolve().then(() => _devRead(p, urgent, null, key)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
   }
   /** key → {first, last} of the deep-history segment last written / read (bounded). */
   const hist = new Map()
@@ -859,8 +876,9 @@ export function createPersist({
     // holds no server answer and nothing but (at most) an older device copy.
     // (`_deviceMay` is the whole rule: a mem record that makes no claim is joined, any other shuts the read out)
     const dev = _devKey(p) && _deviceMay(registry.peek(key))
-      ? Promise.resolve().then(() => _devRead(p, urgent)).then((got) => _deviceHit(key, p, gen, got)).catch(() => false)
+      ? Promise.resolve().then(() => _devRead(p, urgent, null, key)).then((got) => _deviceHit(key, p, gen, got)).catch(() => false)
       : null
+    if (!dev && _devKey(p)) _noRead(key, registry.peek(key))
     // Woken by a hydrate something waits on, a held read JOINS that one (the same two records, read once) and reads
     // nothing itself; woken any other way, or released, it reads now. `ticket.done()` when its IndexedDB reads have
     // answered: the gate releases the next held work only then.
@@ -998,7 +1016,8 @@ export function createPersist({
     refreshDevice(key, { urgent = false, newer = false } = {}) {
       const p = parseKey(key)
       _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now
-      if (!p || p.window || !_devKey(p) || !_deviceMay(registry.peek(key))) return Promise.resolve(false)
+      if (!p || p.window || !_devKey(p)) return Promise.resolve(false)
+      if (!_deviceMay(registry.peek(key))) { _noRead(key, registry.peek(key)); return Promise.resolve(false) }
       const gen = registry.getSnapshot(key).gen
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf))) return Promise.resolve(true) } catch { /* optional */ }
       // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes
@@ -1009,7 +1028,7 @@ export function createPersist({
         const m = newerMiss.get(key)
         if (m && m.through === held && now() - m.at < NEWER_RETRY_MS) return Promise.resolve(false)
       }
-      return Promise.resolve().then(() => _devRead(p, urgent, held)).then((got) => {
+      return Promise.resolve().then(() => _devRead(p, urgent, held, key)).then((got) => {
         const moved = _deviceHit(key, p, gen, got)
         if (Number.isFinite(held)) { if (moved) newerMiss.delete(key); else _noteMiss(key, held) }
         return moved || claimed

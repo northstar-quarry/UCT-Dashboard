@@ -79,6 +79,7 @@ import { bucketStartUnix, etDateOf, etMinuteOfDay, isRthBar } from '../../compon
 import { serverNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
+import { noteKeyDiag, keyDiagSummary } from '../deviceStore/keyDiag'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
 import {
   _packStillIngesting, URGENT_MAX_PER_CALL, GRID_WARM_TFS, listPrewarmDisabled, _typedCachePaints,
@@ -1621,6 +1622,13 @@ export function createPrefetch(o = {}) {
    * dispatch, no promise. A flip decides while rendering a key press; refused, the press takes the switch, which asks
    * here again without it (and re-reads the device then).
    */
+  /** (diagnostics, the switch's record: hooks/useSymbolHandoff noteDeviceFor) what happened to the device copy of the key
+   *  (sym, tf) shows, relative to `at` (deviceStore/keyDiag keyDiagSummary); null when the ledger is off. Decides nothing. */
+  function keyDiagFor(sym, tf, { showExtended, viewWindow = null } = {}, at) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return key ? keyDiagSummary(key, at) : null
+  }
+
   function deviceHold(sym, tf, { showExtended, viewWindow = null, peekOnly = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
@@ -2794,6 +2802,7 @@ export function createPrefetch(o = {}) {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
         try { S().primeLake?.(k) } catch { /* a warm only */ }
+        noteKeyDiag(k, 'ask', 'linked')   // (diagnostics: deviceStore/keyDiag, a tester's page only)
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
@@ -2875,6 +2884,7 @@ export function createPrefetch(o = {}) {
       // server too, here, like a ticker with no copy at all: by Enter its answer covers the view and the switch paints it.
       if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key); return 'cache' }
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)
+      noteKeyDiag(key, 'ask', 'typed')   // (diagnostics: deviceStore/keyDiag, a tester's page only)
       const s = await ensure(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: s0 || {} })
       if (ctl.signal.aborted && !mine.kept) return false
       // ⭐ AND ITS WHOLE DEPTH BEFORE ENTER (2026-11-17): the handoff paints a held key at once, so a
@@ -3071,7 +3081,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, keyDiagFor, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3109,6 +3119,7 @@ export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sy
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
+export function keyDiagFor(sym, tf, opts = {}, at) { return _f().keyDiagFor(sym, tf, opts, at) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }
