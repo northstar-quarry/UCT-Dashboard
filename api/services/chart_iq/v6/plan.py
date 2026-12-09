@@ -4,17 +4,18 @@ It reads the composed payload (its bars and its final marks) and detects nothing
 numbers: where is the trigger, where is the setup wrong, how far is the stop, how much room is there to the first
 resistance. It also gives the size at the member's own account risk %. Long side only.
 
-  trigger     the first live one, in this order (order chosen in the private lab 12/08, tuned on one half of a held-out
-              set and reported on the other):
-                pivot          the current bull base's pivot while it is forming / retesting with the close within
-                               PIVOT_NEAR_ATR under it, or in its buy zone (fired; the trigger day is the breakout day);
+  trigger     the EARLIEST live one (owner ruling 12/08: get in on the team's earlier call, with the tighter stop and the
+              better reward to risk, rather than wait for the textbook pivot). A pivot that already fired (the close in
+              its buy zone; the trigger day is the breakout day) stands as it is. Otherwise each live candidate below is
+              gathered and the lowest price over the close wins; a tie goes to this order:
+                pivot          the current bull base's live (forming / retest) pivot within TRIGGER_REACH over the close;
                 day high       the as-of bar's high (a move over it tomorrow), in a chart that is not in a downtrend and
                                closed over its 20 EMA: the most common stated trigger;
-                pivot          a live pivot farther over the close (within TRIGGER_REACH);
                 setup          a pattern setup marker (Inside day, UnR, Pullback 10 EMA, ...) on the last SETUP_RECENT
                                sessions whose trigger price the close has not taken out yet;
                 trigger level  sr.trigger_level (the prior-day / mother-bar high just over the close);
                 candle         candle_now's confirm price on a bull now-candle.
+              A pivot over the earlier trigger is then the room line ("to the pivot"): the breakout is the add.
               A downtrend chart gets no pivot or trigger-level long (v5's rule). Nothing live: status "no trigger",
               never an invented one.
   fails below the close that ends the setup: the setup's own `invalid`, the candle's cancel price, the base's
@@ -50,7 +51,6 @@ MAX_POSITION_PCT = 25.0      # % of the account in one name (v5 plan.py; UCT reg
 TIGHT_FLAG_ATR = 1.0         # a tight stop wider than this (x ATR) is flagged: the entry is the problem
 STRUCT_REACH = 0.15          # a structure stop more than 15% under the trigger is no stop: "no structural support"
 TRIGGER_REACH = 0.15         # a pivot more than 15% over the close is not tomorrow's trigger (compose C9's reach)
-PIVOT_NEAR_ATR = 1.0         # a live pivot this close over the close comes before the day high
 EMA_STOP = 20                # the structure stop's moving average (the 20 EMA)
 BUY_ZONE = 0.05              # pattern.BUY_ZONE: a pivot fired and the close within 5% over it is still "in the zone"
 FAIL_CUT = 0.08              # pattern.FAIL_CUT: a close 8% under the pivot (or under the base low) fails the base
@@ -128,44 +128,40 @@ def position_pct(risk_pct: float, stop_pct: float, max_position: float = MAX_POS
 # ------------------------------------------------------------------------------------------------------------ trigger
 
 def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Optional[dict]:
-    """The first live long trigger (module docstring order) with its trigger-day low and its own fail price."""
+    """The earliest live long trigger (owner ruling 12/08: the team's earlier call over the textbook pivot, for the
+    tighter stop and the better reward to risk) with its trigger-day low and its own fail price.
+
+    A pivot that already fired (the close in its buy zone) is the trigger as it stands. Otherwise every live candidate
+    is gathered and the LOWEST price over the close wins; a tie goes to the module docstring order (the pivot first,
+    since it carries its own fail price). A pivot the earlier call sits under is then the room line ("to the pivot")."""
     k = len(bars) - 1
     close = bars[-1]["c"]
     idx = {b["t"]: i for i, b in enumerate(bars)}
     shape, piv = _current_shape(payload), _pivot(payload)
     sd = (shape or {}).get("detail") or {}
-    # 1. the pivot
+    cands: list = []
+    # 1. the pivot: fired (in its buy zone) is final; live (forming / retest) within TRIGGER_REACH is a candidate
     if piv is not None and not downtrend and shape is not None and shape.get("role") != "bear":
         p = float(piv["price"])
         state = (piv.get("detail") or {}).get("state") or sd.get("state")
         fail = max(float(sd["low"]), p * (1 - FAIL_CUT)) if _num(sd.get("low")) else p * (1 - FAIL_CUT)
         name = sd.get("name") or "base"
-        if state in LIVE_PIVOT and close < p <= close + PIVOT_NEAR_ATR * atr:
-            return {"price": p, "source": "pivot", "label": "%s pivot" % name, "state": "waiting", "d": bars[-1]["t"],
-                    "low": bars[-1]["l"],
-                    "low_why": "the low of the bar before the trigger day", "fail": fail,
-                    "fail_why": "the base fails on a close under it", "mark_id": piv["id"]}
         bk = sd.get("breakout_d")
         if state == "buy zone" and p <= close <= p * (1 + BUY_ZONE) and bk in idx:
             return {"price": p, "source": "pivot", "label": "%s pivot" % name, "state": "fired",
                     "d": bk, "low": bars[idx[bk]]["l"], "low_why": "the breakout day's low", "fail": fail,
                     "fail_why": "the base fails on a close under it", "mark_id": piv["id"]}
+        if state in LIVE_PIVOT and close < p <= close * (1 + TRIGGER_REACH):
+            cands.append({"price": p, "source": "pivot", "label": "%s pivot" % name, "state": "waiting",
+                          "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
+                          "fail": fail, "fail_why": "the base fails on a close under it", "mark_id": piv["id"]})
     # 2. the day high: a move over the as-of bar's high, over the 20 EMA, not in a downtrend
     e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
     if not downtrend and close >= e20 and bars[-1]["h"] >= close:
-        return {"price": float(bars[-1]["h"]), "source": "day high", "label": "Day high", "state": "waiting",
-                "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the day's low", "fail": None, "fail_why": None,
-                "mark_id": None}
-    # 3. a live pivot farther over the close
-    if piv is not None and not downtrend and shape is not None and shape.get("role") != "bear":
-        p = float(piv["price"])
-        state = (piv.get("detail") or {}).get("state") or sd.get("state")
-        if state in LIVE_PIVOT and close < p <= close * (1 + TRIGGER_REACH):
-            fail = max(float(sd["low"]), p * (1 - FAIL_CUT)) if _num(sd.get("low")) else p * (1 - FAIL_CUT)
-            return {"price": p, "source": "pivot", "label": "%s pivot" % (sd.get("name") or "Base"), "state": "waiting",
-                    "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
-                    "fail": fail, "fail_why": "the base fails on a close under it", "mark_id": piv["id"]}
-    # 4. a recent setup marker whose trigger price is still over the close
+        cands.append({"price": float(bars[-1]["h"]), "source": "day high", "label": "Day high", "state": "waiting",
+                      "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the day's low", "fail": None,
+                      "fail_why": None, "mark_id": None})
+    # 3. a recent setup marker whose trigger price is still over the close (newest first on a tie)
     first = bars[max(0, k - SETUP_RECENT + 1)]["t"]
     setups = sorted([m for m in _marks(payload, "pattern") if m.get("type") == "marker" and m.get("role") == "bull"
                      and _num((m.get("detail") or {}).get("trigger")) and (m.get("d0") or "") >= first],
@@ -175,33 +171,35 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
         t = float(d["trigger"])
         if close < t <= close * (1 + TRIGGER_REACH) and m.get("d0") in idx:
             low = bars[idx[m["d0"]]]["l"]
-            return {"price": t, "source": "setup", "label": "%s high" % m["label"], "state": "waiting", "d": m["d0"],
-                    "low": low, "low_why": "the %s day's low" % m["label"],
-                    "fail": float(d["invalid"]) if _num(d.get("invalid")) else low, "fail_why": "the setup ends on a close under it",
-                    "mark_id": m["id"]}
-    # 5. sr.trigger_level
+            cands.append({"price": t, "source": "setup", "label": "%s high" % m["label"], "state": "waiting",
+                          "d": m["d0"], "low": low, "low_why": "the %s day's low" % m["label"],
+                          "fail": float(d["invalid"]) if _num(d.get("invalid")) else low,
+                          "fail_why": "the setup ends on a close under it", "mark_id": m["id"]})
+    # 4. sr.trigger_level
     if not downtrend:
         for m in _marks(payload, "sr"):
             d = m.get("detail") or {}
-            if d.get("trigger") and _num(m.get("price")) and m["price"] > close:
+            if d.get("trigger") and _num(m.get("price")) and close < m["price"] <= close * (1 + TRIGGER_REACH):
                 kind = str(d["trigger"])
-                return {"price": float(m["price"]), "source": "trigger level", "label": kind[0].upper() + kind[1:],
-                        "state": "waiting", "d": bars[-1]["t"], "low": bars[-1]["l"],
-                        "low_why": "the low of the bar before the trigger day", "fail": None, "fail_why": None,
-                        "mark_id": m["id"]}
-    # 6. the now candle's confirm price
+                cands.append({"price": float(m["price"]), "source": "trigger level", "label": kind[0].upper() + kind[1:],
+                              "state": "waiting", "d": bars[-1]["t"], "low": bars[-1]["l"],
+                              "low_why": "the low of the bar before the trigger day", "fail": None, "fail_why": None,
+                              "mark_id": m["id"]})
+    # 5. the now candle's confirm price
     cn = payload.get("candle_now") or {}
     conf, cancel = cn.get("confirm"), cn.get("cancel")
     cm = next((m for m in _marks(payload, "candle") if m.get("id") == cn.get("id")), None)
     if _num(conf) and cm is not None and cm.get("role") == "bull" and close < conf <= close * (1 + TRIGGER_REACH) \
             and cm.get("d0") in idx:
         low = bars[idx[cm["d0"]]]["l"]
-        return {"price": float(conf), "source": "candle", "label": "%s confirm" % cm["label"],
-                "state": "waiting", "d": cm["d0"], "low": low, "low_why": "the %s day's low" % cm["label"],
-                "fail": float(cancel) if _num(cancel) else None,
-                "fail_why": "the candle read is cancelled on a close under it" if _num(cancel) else None,
-                "mark_id": cm["id"]}
-    return None
+        cands.append({"price": float(conf), "source": "candle", "label": "%s confirm" % cm["label"],
+                      "state": "waiting", "d": cm["d0"], "low": low, "low_why": "the %s day's low" % cm["label"],
+                      "fail": float(cancel) if _num(cancel) else None,
+                      "fail_why": "the candle read is cancelled on a close under it" if _num(cancel) else None,
+                      "mark_id": cm["id"]})
+    if not cands:
+        return None
+    return min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
 
 
 # ---------------------------------------------------------------------------------------------------------- structure

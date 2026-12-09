@@ -82,7 +82,7 @@ def stop(pl, kind):
 # ------------------------------------------------------------------------------------------------------------ trigger
 
 def test_a_forming_pivot_is_the_trigger_with_the_prior_day_low_the_structure_stop_and_the_room():
-    bars = flat_bars(last={"l": 99.0})
+    bars = flat_bars(last={"l": 99.0, "c": 99.9})                       # closed under the 20 EMA: no day-high call
     p = payload(bars, pattern=[base(bars, 60, 118, 102.0, 95.0), pivot(bars, 100, 102.0)],
                 sr=[level("resistance", 110.0, bars[50]["t"])])
     pl = ok(PL.build(p))
@@ -106,7 +106,23 @@ def test_no_live_trigger_says_no_trigger_and_never_invents_one():
     assert down["status"] == "no trigger" and "downtrend" in down["note"]
 
 
-def test_the_day_high_comes_after_a_near_pivot_and_before_a_far_one_and_only_over_the_20_ema():
+def test_the_earliest_live_call_is_the_trigger_and_the_pivot_over_it_is_the_room():
+    bars = flat_bars(last={"l": 99.0})                                   # close 100 = the 20 EMA, high 101, ATR ~2
+    near = payload(bars, pattern=[base(bars, 40, 118, 102.0, 90.0), pivot(bars, 60, 102.0)])
+    pl = ok(PL.build(near))                                              # the day high (101) is earlier than the pivot
+    assert pl["trigger"]["source"] == "day high" and pl["trigger"]["price"] == 101.0
+    assert pl["room"]["price"] == 102.0 and pl["room"]["why"].startswith("the pivot")
+    under = payload(bars, pattern=[base(bars, 40, 118, 100.6, 90.0), pivot(bars, 60, 100.6)])
+    pl = ok(PL.build(under))                                             # a pivot under the day high is the earlier call
+    assert pl["trigger"]["source"] == "pivot" and pl["trigger"]["price"] == 100.6
+    tie = payload(bars, pattern=[base(bars, 40, 118, 101.0, 90.0), pivot(bars, 60, 101.0)])
+    assert ok(PL.build(tie))["trigger"]["source"] == "pivot"            # a tie goes to the pivot (its own fail price)
+    lvl = level("resistance", 100.4, bars[-2]["t"], trigger="prior-day high")
+    pl = ok(PL.build(payload(bars, sr=[lvl], pattern=[base(bars, 40, 118, 102.0, 90.0), pivot(bars, 60, 102.0)])))
+    assert pl["trigger"]["source"] == "trigger level" and pl["trigger"]["price"] == 100.4
+
+
+def test_the_day_high_comes_before_a_far_pivot_and_only_over_the_20_ema():
     bars = flat_bars()                                                   # close 100 = the 20 EMA, high 101
     far = 108.0                                                          # 4 ATR over the close, inside the 15% reach
     p = payload(bars, pattern=[base(bars, 40, 118, far, 90.0), pivot(bars, 60, far)])
@@ -199,7 +215,7 @@ def test_size_is_risk_over_stop_distance_capped_and_the_risk_never_passes_two_pe
     assert PL.position_pct(1.0, 8.0) == 12.5
     assert PL.position_pct(1.0, 2.0) == PL.MAX_POSITION_PCT               # 50% wanted, the cap holds
     assert PL.position_pct(5.0, 8.0) == 25.0 and PL.position_pct(2.0, 8.0) == 25.0   # 5% risk is read as 2%
-    bars = flat_bars(last={"l": 98.0})
+    bars = flat_bars(last={"l": 98.0, "c": 99.9})
     pl = ok(PL.build(payload(bars, pattern=[base(bars, 60, 118, 102.0, 90.0), pivot(bars, 100, 102.0)]), risk_pct=9))
     assert pl["risk_pct"] == 2.0
     t = stop(pl, "tight")
