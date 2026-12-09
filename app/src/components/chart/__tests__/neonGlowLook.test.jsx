@@ -93,9 +93,10 @@ describe('the neon Look glows', () => {
       runs.push(performance.now() - t0)
     }
     runs.sort((a, b) => a - b)
-    expect(pts.length).toBeLessThanOrEqual(GLOW_MAX_POINTS)
+    expect(GLOW_MAX_POINTS).toBe(1500)
+    expect(pts.length).toBeLessThanOrEqual(1500)
     expect(ctx.shadowBlur).toBe(GLOW_BLUR)
-    expect(ops / 5).toBeLessThanOrEqual(GLOW_MAX_POINTS + 10)
+    expect(ops / 5).toBeLessThanOrEqual(1500 + 10)
     expect(runs[2]).toBeLessThan(30)
   })
 
