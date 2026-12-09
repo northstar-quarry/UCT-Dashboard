@@ -932,6 +932,8 @@ export function planRows(plan, riskPct = RISK_DEFAULT) {
     out.rows.push({ k: tight ? 'Size (tight)' : 'Size (structure)',
       v: `${pos.pct.toFixed(1)}% of the account`, note: `at ${clampRisk(riskPct)}% risk${pos.capped ? `, capped at ${POSITION_MAX}%` : ''}` })
   }
+  // r15 H4: a trigger whose nearest low is within noise of it and has no structural low under it: no stop, no size
+  if (plan.stop_note) out.rows.push({ k: 'Stop', v: '—', note: plan.stop_note, warn: 'no size without a valid stop' })
   if (plan.structure_note) out.rows.push({ k: 'Structure stop', v: '—', note: plan.structure_note })
   if (plan.room) {
     out.rows.push({ k: 'Room', v: pct1(plan.room.pct),

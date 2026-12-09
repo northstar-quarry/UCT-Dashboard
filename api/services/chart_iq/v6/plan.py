@@ -79,6 +79,10 @@ EXT_EMA_ATR = 2.0            # r15 H3: a close this far (x ATR) over the 10 EMA 
 PULLBACK_RX = re.compile(r"next buy is a pullback to (\d+(?:\.\d+)?)")
 NO_STRUCTURE = "no structural support within ~15%"
 NO_ROOM = "no marked resistance overhead"
+NO_STOP = "no valid stop: the nearest low is within noise of the trigger and no structural low sits under it"
+STOP_FLOOR_PCT = 0.0025      # r15 H4: a stop closer than max(0.25%, 0.2 ATR) to the trigger is noise, not a stop
+STOP_FLOOR_ATR = 0.2
+SWING_LOOK = 40              # r15 H4: the structural lows searched (sessions back) for a stop under a noise stop
 
 
 # ------------------------------------------------------------------------------------------------------------ helpers
@@ -349,6 +353,26 @@ def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[st
     return None
 
 
+def stop_floor(trigger: float, atr: float) -> float:
+    """r15 H4: the least distance a stop needs from its trigger: max(0.25%, 0.2 ATR)."""
+    return max(STOP_FLOOR_PCT * trigger, STOP_FLOOR_ATR * (atr or 0.0))
+
+
+def swing_low_under(bars: list, under: float, floor: float) -> Optional[tuple]:
+    """(price, date) of the most recent swing low (a low strictly under the two bars each side) at or under `under` and not
+    under `floor`, in the last SWING_LOOK sessions; None without one. The bar two sessions back is the newest that
+    can be a confirmed swing."""
+    k = len(bars) - 1
+    for j in range(k - 2, max(1, k - SWING_LOOK) - 1, -1):
+        lo = bars[j]["l"]
+        if j < 2 or not (floor <= lo <= under):
+            continue
+        nb = [bars[i]["l"] for i in range(j - 2, j + 3) if i != j]
+        if lo < min(nb):                     # strictly under its neighbours: a flat run of equal lows is no swing
+            return float(lo), bars[j]["t"]
+    return None
+
+
 def pullback_trigger(payload: dict, bars: list, atr: float) -> Optional[dict]:
     """r15 H3: the cycle's "next buy is a pullback to X" as the trigger (module docstring), else None."""
     cn = payload.get("cycle_now") or {}
@@ -377,7 +401,7 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
     atr = atr_of(bars)
     downtrend = (payload.get("trend_state") or {}).get("tone") == "down"
     out = {"side": "long", "status": NO_TRIGGER, "note": NO_TRIGGER, "trigger": None, "fails_below": None,
-           "stops": [], "structure_note": None, "room": None, "room_note": None, "risk_pct": risk_pct,
+           "stops": [], "structure_note": None, "stop_note": None, "room": None, "room_note": None, "risk_pct": risk_pct,
            "max_risk_pct": MAX_RISK_PCT, "max_position_pct": MAX_POSITION_PCT, "close": C.rp(close),
            "atr": C.rp(atr) if atr > 0 else None, "atr_pct": round(100 * atr / close, 2) if close else None,
            "adr_pct": adr_pct(bars), "anatomy": anatomy(payload, bars), "education": EDUCATION}
@@ -396,12 +420,29 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
                       "dist_pct": round(100 * (p / close - 1), 2) if close else None,
                       "dist_atr": round((p - close) / atr, 2) if atr else None, "mark_id": t["mark_id"]}
     tight = min(float(t["low"]), p)
-    out["stops"].append(_stop("tight", tight, t["low_why"], p, atr, risk_pct))
+    tight_why = t["low_why"]
     e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
-    st = find_structure(payload, p, tight, close, e20)
+    floor = stop_floor(p, atr)
+    if p - tight < floor:
+        # r15 H4: a stop within noise of the trigger is no stop (it sized to the cap on a 0.06% stop): the next
+        # structural low under it, else no valid stop and no size
+        alt = swing_low_under(bars, p - floor, p * (1 - STRUCT_REACH))
+        if alt is not None:
+            tight, tight_why = alt[0], "the swing low %s (the trigger day's low sits within noise of it)" % C.md(alt[1])
+        else:
+            st0 = find_structure(payload, p, p - floor, close, e20)
+            if st0 is not None:
+                tight, tight_why = st0["price"], st0["why"]
+            else:
+                out["stop_note"] = NO_STOP
+                tight = None
+    st = None
+    if tight is not None:
+        out["stops"].append(_stop("tight", tight, tight_why, p, atr, risk_pct))
+        st = find_structure(payload, p, tight, close, e20)
     if st is not None:
         out["stops"].append(_stop("structure", st["price"], st["why"], p, atr, risk_pct, st["mark_id"]))
-    else:
+    elif tight is not None:
         out["structure_note"] = NO_STRUCTURE
     if _num(t.get("fail")) and t["fail"] < p:
         out["fails_below"] = {"price": C.rp(t["fail"]), "why": t["fail_why"]}
@@ -410,14 +451,14 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
     fb = (out["fails_below"] or {}).get("price")
     if _num(fb) and close < fb:
         # r15 H6: the setup already failed (the close is under the price that ends it): no live trigger
-        return dict(out, status=NO_TRIGGER, trigger=None, stops=[], fails_below=None, structure_note=None,
+        return dict(out, status=NO_TRIGGER, trigger=None, stops=[], fails_below=None, structure_note=None, stop_note=None,
                     note="no trigger (setup failed: the close %s is under %s)" % (C.px(close), C.px(fb)))
     room = find_room(payload, p, atr, t["mark_id"])
     if room is None:
         out["room_note"] = NO_ROOM
     else:
         dist = room["price"] - p
-        risk = p - tight
+        risk = (p - tight) if tight is not None else 0.0
         out["room"] = {"price": C.rp(room["price"]), "why": room["why"], "pct": round(100 * dist / p, 2),
                        "atr": round(dist / atr, 2) if atr else None,
                        "vs_stop": round(dist / risk, 2) if risk > 0 else None, "mark_id": room["mark_id"]}

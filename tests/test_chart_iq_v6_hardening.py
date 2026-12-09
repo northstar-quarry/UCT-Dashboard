@@ -7,6 +7,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       is "extended"
   H3  the plan respects the cycle: no long trigger in an extension / bear phase or 2+ ATR over the 10 EMA, and the
       cycle's "next buy is a pullback to X" IS the trigger
+  H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
+      stop and no size
   H6  a failed setup has no live trigger; a bearish pattern "broke down" only while the close is under its level
 """
 import datetime as dt
@@ -295,3 +297,40 @@ def test_h3_the_cycles_pullback_level_is_the_trigger_not_the_day_high():
     assert tight["price"] < t["price"] and tight["why"] == "the 20 EMA"
     plain = PL.build(pl_payload(bars, cycle_now=dict(cn, line="riding the rising 10/20 EMA")))
     assert plain["trigger"]["source"] == "day high"                         # no pullback named: the earliest call
+
+
+# ------------------------------------------------------------------------------------------------------------ H4
+
+def test_h4_a_noise_stop_moves_to_the_next_swing_low_under_it():
+    bars = flat(n=120, close=100.0, rng=2.0)
+    bars[-6].update(l=97.0)                                                 # a swing low five sessions back
+    t = len(bars) - 2
+    su = setup_mark(bars, t, "Inside day", 101.0, 97.5)
+    bars[t].update(l=100.95, h=101.0, o=100.97, c=100.98)                   # the setup bar's low = the trigger, almost
+    bars[-1].update(c=99.6, h=100.4, l=99.0)
+    pl = PL.build(pl_payload(bars, pattern=[su]))
+    assert K.validate_plan(pl) == [] and pl["status"] == "trigger"
+    tight = next(s for s in pl["stops"] if s["kind"] == "tight")
+    assert tight["price"] == 97.0 and "swing low" in tight["why"] and tight["position_pct"] < PL.MAX_POSITION_PCT
+    assert 101.0 - tight["price"] >= PL.stop_floor(101.0, PL.atr_of(bars))
+
+
+def test_h4_no_structural_low_under_a_noise_stop_means_no_valid_stop_and_no_size():
+    bars = flat(n=120, close=100.95, rng=0.1)                              # a pinned tape: no low under the trigger
+    t = len(bars) - 2
+    su = setup_mark(bars, t, "Inside day", 101.0, 80.0)
+    bars[-1].update(c=100.92)
+    pl = PL.build(pl_payload(bars, pattern=[su]))
+    assert pl["status"] == "trigger" and pl["stops"] == [] and pl["stop_note"] == PL.NO_STOP
+    assert K.validate_plan(pl) == []
+    bad = dict(pl, stop_note=None)
+    assert K.validate_plan(bad)                                             # a trigger without a stop must say why
+
+
+def test_h4_a_stop_past_the_floor_is_left_alone():
+    bars = flat(n=120, close=100.0, rng=2.0)
+    su = setup_mark(bars, len(bars) - 2, "Inside day", 101.0, 98.0)
+    bars[-1].update(c=99.6, h=100.4, l=99.0)
+    pl = PL.build(pl_payload(bars, pattern=[su]))
+    tight = next(s for s in pl["stops"] if s["kind"] == "tight")
+    assert tight["price"] == bars[-2]["l"] and pl["stop_note"] is None
