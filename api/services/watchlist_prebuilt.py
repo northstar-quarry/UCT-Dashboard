@@ -586,7 +586,51 @@ def _apply_overlay(lists):
             # breadth + Thematic Indexes lists on the next boot without a fresh refresh).
             l["tickers"] = [t for t in l["tickers"]
                             if t not in delisted or _is_synthetic_ticker(t)]
+    _drop_served_delisted(lists)
     return [l for l in lists if l["tickers"]]
+
+
+# ── A NAME THE BARS ENDPOINT SERVES AS DELISTED IS NEVER A LIST MEMBER (2026-12-08) ─────────────
+# ⛔ FOUND 2026-12-08: the committed seed (and an overlay between monthly refreshes) still listed
+# registry-delisted names: ROKU in the S&P MidCap 400 (registry: acquired, halted 2026-11-06), EA in
+# the Nasdaq 100 (2026-08-05), LC in the Russell 2000 (2026-06-22): 24 rows, 21 names. Every intraday chart of one
+# answers `no_data: delisted`: a guaranteed miss and wrong data in front of members. The overlay's
+# `delisted` set only catches what stopped trading BEFORE the last refresh, and only names in the
+# committed seed. ⭐ ONE RULE, NOT A COPY: a member is dropped exactly when `/api/bars/<sym>` would
+# answer from the registry (`bars_fetch.delisted_serve_record`), so a reused ticker that trades again
+# stays in its list. Applied at load, so the seed, the overlay and any future generator run all pass
+# through it. Synthetic pseudo-tickers are never registry entities and are left alone.
+_logged_dead: frozenset = frozenset()
+
+
+def _served_dead(sym) -> bool:
+    try:
+        from api.services import bars_fetch
+        return bars_fetch.delisted_serve_record(sym) is not None
+    except Exception:
+        # No store/bars module: the registry's own answer stands (a dead name stays out).
+        from api.services import delisted_registry
+        return delisted_registry.resolve(sym) is not None
+
+
+def _drop_served_delisted(lists) -> dict:
+    """Remove, in place, every member the bars endpoint serves as delisted. Returns
+    {list name: [dropped]}; a change in the dropped set is logged once, not per request."""
+    global _logged_dead
+    dropped = {}
+    for l in lists:
+        dead = [t for t in l["tickers"] if not _is_synthetic_ticker(t) and _served_dead(t)]
+        if dead:
+            gone = set(dead)
+            l["tickers"] = [t for t in l["tickers"] if t not in gone]
+            dropped[l["name"]] = dead
+    now = frozenset((n, t) for n, ts in dropped.items() for t in ts)
+    if now != _logged_dead:
+        _logged_dead = now
+        if dropped:
+            _log.info("[prebuilt] dropped registry-delisted members: %s",
+                      "; ".join(f"{n}: {','.join(ts)}" for n, ts in sorted(dropped.items())))
+    return dropped
 
 
 def _load_lists():

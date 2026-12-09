@@ -7,6 +7,8 @@ list is filtered to tickers that actually traded (grouped-daily data present) an
 dollar volume so the most liquid appear first. Consumed by api/services/watchlist_prebuilt.
 
 Run: railway run --service web -- python tools/build_prebuilt_lists.py
+Re-apply only the registry-delisted drop to the committed file (no vendor calls, repo venv,
+DATA_DIR = a bars store): python tools/build_prebuilt_lists.py --prune
 """
 import os
 import sys
@@ -168,11 +170,44 @@ def main():
         ticks = sorted(ticks, key=lambda t: dvol.get(t.upper(), 0), reverse=True)
         lists.append({"name": name, "desc": desc, "category": ic.CATEGORY, "tickers": ticks})
 
-    json.dump(lists, open(OUT, "w", encoding="utf-8"), separators=(",", ":"))
+    # A registry-delisted member is a chart that answers `no_data: delisted` (ROKU, EA, LC were
+    # shipped that way). The server's rule (bars_fetch.delisted_serve_record) lets a registry name
+    # back in only once it trades again; here the evidence of that is a print on the grouped day.
+    from api.services import delisted_registry as dr
+    drop_delisted(lists, lambda s: dr.resolve(s) is not None
+                  and s not in dvol and s.replace("-", ".") not in dvol)
+    _write(lists)
+
+
+def drop_delisted(lists, dead):
+    """Remove, in place, every member `dead(sym)` names, and print what went per list."""
+    for l in lists:
+        gone = [t for t in l["tickers"] if dead(t.upper())]
+        if gone:
+            l["tickers"] = [t for t in l["tickers"] if t not in gone]
+            print(f"  {l['name']}: dropped registry-delisted: {gone}")
+
+
+def _write(lists):
+    tmp = OUT + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(lists, fh, separators=(",", ":"))
+    os.replace(tmp, OUT)
     print(f"\nwrote {len(lists)} lists -> {OUT}")
     for l in lists:
         print(f"  {l['name']:26s} {len(l['tickers']):3d}  {l['tickers'][:6]}")
 
 
+def prune_existing():
+    """`--prune`: no vendor calls. Re-apply the drop to the committed file with the SERVER's own
+    rule (watchlist_prebuilt._served_dead -> bars_fetch.delisted_serve_record) against the bars
+    store under DATA_DIR. Needs the repo's venv; the full rebuild does not."""
+    from api.services import watchlist_prebuilt as wp
+    with open(OUT, encoding="utf-8") as fh:
+        lists = json.load(fh)
+    drop_delisted(lists, wp._served_dead)
+    _write(lists)
+
+
 if __name__ == "__main__":
-    main()
+    prune_existing() if "--prune" in sys.argv[1:] else main()
