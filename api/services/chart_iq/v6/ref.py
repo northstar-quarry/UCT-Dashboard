@@ -8,11 +8,12 @@ the drawn S/R levels), so compose calls `build(S, ctx, areas)` after the cross-a
           typical price x volume from the anchor session, daily bars; never a second formula here):
             event   from the latest PEG / ER Gapper / HVE session in the window (pattern._events: the same catalysts the
                     pattern area names, memoised on the Series, so one reading);
-            anchor  from the 52-week high while price is under that line (2 of the last 3 closes: the line to reclaim,
-                    everyone who bought since the high is under water), else from the undercut low (an Undercut &
-                    reclaim / UnR in the last 20 sessions), else the current base's low, else the swing low (the lowest
-                    low since the 52-week high, or of the last 63 sessions). A second line that says the same thing as
-                    the first (same anchor, or within 0.25 ATR of it today) is not drawn.
+            anchor  from the 52-week high while the close is 8%+ under it (a correction: the line to reclaim,
+                    everyone who bought since the high is under water), else from the base's low (the lowest low since
+                    the 52-week high, else of the last 63 sessions; "undercut low" when it took out a swing low of the
+                    40 sessions before it and price closed back over that swing low). Read from price alone, so the
+                    choice and the anchor move only when price does. A second line that says the same thing as the
+                    first (same anchor, or within 0.25 ATR of it today) is not drawn.
           A split artefact never anchors one: compose reads only the sessions after a data break, and a suspect session
           (pattern._suspects: a split not adjusted, a bad print) is never the 52-week high or a catalyst.
   W       the weekly swing levels on the daily (TrendSpider's convention: dashed, tagged W, at most 2), from the ONE weekly
@@ -22,8 +23,9 @@ the drawn S/R levels), so compose calls `build(S, ctx, areas)` after the cross-a
           bar completes it). The line is ANCHORED ON THE DAILY BAR THAT MADE THE WEEK'S EXTREME, never the weekly bar's
           date (the weekly bar is dated the calendar Friday: a holiday, or a day after the as-of in the running week;
           TrendSpider's documented bug snapped a daily anchor to the next weekly candle). A weekly level within
-          max(W_MERGE_ATR ATR, 1%) of a default-level S/R level or the pivot JOINS it (detail.weekly + a hover sentence):
-          never a second line at that price.
+          max(W_MERGE_ATR ATR, 1%) of an S/R level (any level, the extras too) or the pivot JOINS it (detail.weekly +
+          a hover sentence): never a second line at that price (joining only the default-level ones flickered: a
+          level-4 S/R line moving in and out of level 3 took the W line with it).
   Plan    plan.py's "AVWAP reclaim" trigger candidate reads these marks (detail.kind "avwap").
 
 Sensitivity (BUDGET["sens"]["ref"] = [1, 2, 3, 4, 4]): the event AVWAP first, the anchored AVWAP, then one weekly level
@@ -45,10 +47,13 @@ AREA = "ref"
 EVENT_KINDS = {"PEG": "PEG", "ER Gapper": "ER Gapper", "HVE": "HVE"}       # never "ER gap down", never "EP"
 HI_LOOK = 252                 # the 52-week high
 HI_MIN_AGE = 5                # a high this recent is where price is: no line from it
-UNDER_OF = (2, 3)             # price "under" the high's AVWAP: 2 of the last 3 closes (no flip on one close)
-UNDERCUT_RECENT = 20          # an Undercut & reclaim / UnR this recent anchors the low line
-UNDERCUT_BACK = 5             # ... at the lowest low of the sessions up to it
+HI_DD = 0.08                  # the high's line while the close is this far under the 52-week high (a correction: the line
+                              # to reclaim); nearer the high, the base low's line (the support). Drawdown, not a cross of
+                              # the line itself: it moves slowly, so the choice does not flip on a close or two (r19 B3
+                              # rotation: choosing by "2 of 3 closes under the line" flickered on 3 of 200 charts)
 SWING_LOOK = 63
+UNDERCUT_LOOK = 40            # the base low "undercut" a swing low of the 40 sessions before it ...
+UNDERCUT_GAP = 3              # ... at least 3 sessions earlier, and price closed back over that swing low
 SAME_LINE_ATR = 0.25          # two AVWAPs this close today are one line
 MIN_PTS = 2
 PRI = {"event": 90, "anchor": 80, "w1": 70, "w2": 60}
@@ -60,9 +65,9 @@ W_MERGE_ATR = 0.5             # ... and this near a drawn S/R level / the pivot 
 W_MERGE_PCT = 0.01
 
 ANCHOR_WORDS = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE", "52w-high": "52w high", "undercut-low": "undercut low",
-                "base-low": "base low", "swing-low": "swing low"}
+                "base-low": "base low"}
 ANCHOR_HOVER = {"peg": "the PEG", "er": "the ER Gapper", "hve": "the HVE session", "52w-high": "the 52-week high",
-                "undercut-low": "the undercut low", "base-low": "the base low", "swing-low": "the swing low"}
+                "undercut-low": "the undercut low", "base-low": "the base low"}
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 _AUTH: dict = {}
@@ -164,46 +169,23 @@ def high_anchor(S, ctx) -> Optional[int]:
     return j if k - j >= HI_MIN_AGE else None
 
 
-def _undercut_k(S, ctx, areas: dict) -> Optional[int]:
-    idx = S.idx()
+def low_anchor(S, ctx, j_hi: Optional[int]) -> Optional[tuple]:
+    """(k, key): the base's low, read from price alone so it moves only when price makes a new low: the lowest low since
+    the 52-week high (the correction the base is), else of the last SWING_LOOK sessions. It is an "undercut low" when it
+    took out a swing low of the UNDERCUT_LOOK sessions before it and price has closed back over that swing low since."""
     k = ctx.k
-    best = None
-    for a in ("pattern", "candle"):
-        for m in areas.get(a) or []:
-            lab = m.get("label") or ""
-            if m.get("type") != "marker" or not (lab == "UnR" or lab.startswith("Undercut")):
-                continue
-            j = idx.get(m.get("d0"))
-            if j is None or k - j > UNDERCUT_RECENT:
-                continue
-            best = j if best is None else max(best, j)
-    if best is None:
+    sus = _suspects(S)
+    j0 = j_hi if j_hi is not None else max(0, k - SWING_LOOK + 1)
+    look = [i for i in range(j0, k) if i not in sus]          # never today: a line needs two points
+    if not look:
         return None
-    j0 = max(0, best - UNDERCUT_BACK)
-    return min(range(j0, best + 1), key=lambda i: (S.l[i], -i))
-
-
-def _base_low_k(S, ctx, areas: dict) -> Optional[int]:
-    idx = S.idx()
-    for m in areas.get("pattern") or []:
-        d = m.get("detail") or {}
-        if m.get("type") in ("box", "bowl", "w") and d.get("current", True) and m.get("role") != "bear":
-            j0 = idx.get(d.get("start"))
-            if j0 is None:
-                continue
-            return min(range(j0, ctx.k + 1), key=lambda i: (S.l[i], -i))
-    return None
-
-
-def low_anchor(S, ctx, areas: dict, j_hi: Optional[int]) -> Optional[tuple]:
-    """(k, key): the undercut low, else the current base's low, else the swing low."""
-    k = ctx.k
-    for key, j in (("undercut-low", _undercut_k(S, ctx, areas)), ("base-low", _base_low_k(S, ctx, areas))):
-        if j is not None and j <= k - 1:
-            return j, key
-    j0 = j_hi if j_hi is not None and j_hi < k - HI_MIN_AGE else max(0, k - SWING_LOOK + 1)
-    j = min(range(j0, k + 1), key=lambda i: (S.l[i], -i))
-    return (j, "swing-low") if j <= k - 1 else None
+    j = min(look, key=lambda i: (S.l[i], -i))
+    prior = [i for i in range(max(0, j - UNDERCUT_LOOK), max(0, j - UNDERCUT_GAP)) if i not in sus]
+    if prior:
+        lo = min(S.l[i] for i in prior)
+        if S.l[j] < lo and any(S.c[i] > lo for i in range(j, k + 1)):
+            return j, "undercut-low"
+    return j, "base-low"
 
 
 def _crossed(S, vals: list, j0: int, k: int) -> Optional[int]:
@@ -258,15 +240,13 @@ def avwap_marks(S, ctx, areas: dict) -> list:
                 ev_now = vals[-1]
     j_hi = high_anchor(S, ctx)
     pick = None
-    if j_hi is not None:
+    close = S.c[k]
+    if j_hi is not None and S.h[j_hi] > 0 and close <= S.h[j_hi] * (1 - HI_DD):
         vh = avwap_series(S, j_hi, k)
         if vh is not None:
-            under = sum(1 for i in range(max(j_hi, k - UNDER_OF[1] + 1), k + 1)
-                        if vh[i - j_hi] is not None and S.c[i] < vh[i - j_hi])
-            if under >= UNDER_OF[0]:
-                pick = (j_hi, "52w-high", vh)
+            pick = (j_hi, "52w-high", vh)
     if pick is None:
-        lo = low_anchor(S, ctx, areas, j_hi)
+        lo = low_anchor(S, ctx, j_hi)
         if lo is not None:
             vl = avwap_series(S, lo[0], k)
             if vl is not None:
@@ -338,9 +318,9 @@ def weekly_levels(S, ctx) -> list:
     return out
 
 
-def _horizontals(areas: dict) -> list:
+def _horizontals(areas: dict, extras: Optional[dict] = None) -> list:
     out = []
-    for m in areas.get("sr") or []:
+    for m in list(areas.get("sr") or []) + list((extras or {}).get("sr") or []):
         out.append(m)
     for m in areas.get("pattern") or []:
         if m.get("type") == "pivot":
@@ -365,7 +345,7 @@ def _append_hover(m: dict, text: str) -> None:
         hv["text"] = new
 
 
-def weekly_marks(S, ctx, areas: dict) -> tuple:
+def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
     """(base marks, extra marks): the nearest unmerged weekly level over the close (the base one when there is one) and
     under it. A level a drawn S/R line or the pivot already holds joins it instead (in place)."""
     levels = weekly_levels(S, ctx)
@@ -373,7 +353,7 @@ def weekly_marks(S, ctx, areas: dict) -> tuple:
         return [], []
     close = S.c[ctx.k]
     tol = max(W_MERGE_ATR * (ctx.atr or 0.0), W_MERGE_PCT * close)
-    hz = _horizontals(areas)
+    hz = _horizontals(areas, extras)
     picks = {}
     for kind in ("high", "low"):
         side = sorted((x for x in levels if x["kind"] == kind), key=lambda x: abs(x["price"] - close))
@@ -414,7 +394,7 @@ def weekly_marks(S, ctx, areas: dict) -> tuple:
     return base, extra
 
 
-def build(S, ctx, areas: dict) -> dict:
+def build(S, ctx, areas: dict, extras: Optional[dict] = None) -> dict:
     """{"marks": [...], "extra": [...]} for the ref area. Pure but for the two authority imports; never raises."""
     marks, extra = [], []
     try:
@@ -422,7 +402,7 @@ def build(S, ctx, areas: dict) -> dict:
     except Exception:  # noqa: BLE001
         logger.exception("chart_iq v6 ref: AVWAP failed for %s %s", ctx.ticker, ctx.asof)
     try:
-        b, e = weekly_marks(S, ctx, areas)
+        b, e = weekly_marks(S, ctx, areas, extras)
         marks += b
         extra += e
     except Exception:  # noqa: BLE001

@@ -1521,7 +1521,7 @@ def build_plan(payload: dict, debug: Optional[dict] = None) -> Optional[dict]:
 
 # ---------------------------------------------------------------------------------------------------------- payload
 
-def build_ref(S, ctx, areas: dict, dates: set, debug: Optional[dict]) -> list:
+def build_ref(S, ctx, areas: dict, dates: set, debug: Optional[dict], extras_raw: Optional[dict] = None) -> list:
     """r19 B3: the reference lines (v6/ref.py) into areas["ref"] (in place, validated and capped; a weekly level a drawn
     S/R level holds joins it there instead). Returns the ref extras (level 4). Never raises: a failure ships no lines."""
     mod = area_module("ref")
@@ -1529,7 +1529,7 @@ def build_ref(S, ctx, areas: dict, dates: set, debug: Optional[dict]) -> list:
     if build is None or S.n < C.FLOORS["ref"]:
         return []
     try:
-        rb = build(S, ctx, areas)
+        rb = build(S, ctx, areas, extras_raw)
         areas["ref"] = _cap("ref", _valid("ref", [plain(m) for m in rb.get("marks") or []], ctx.asof, dates, debug),
                             debug)
         extra = _valid("ref", [plain(m) for m in rb.get("extra") or []], ctx.asof, dates, debug)
@@ -1617,7 +1617,7 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
         if dbg is not None:
             dbg.setdefault("errors", []).append("compose: %s: %s" % (type(e).__name__, e))
 
-    ref_extra = build_ref(S, ctx, areas, dates, dbg)   # r19 B3: AVWAP + weekly levels (read the finished areas)
+    ref_extra = build_ref(S, ctx, areas, dates, dbg, extras_raw)   # r19 B3: AVWAP + weekly levels (read the finished areas)
     cyc_now = results["cycle"]["now"] if isinstance(results["cycle"]["now"], dict) else None
     can_now = results["candle"]["now"] if isinstance(results["candle"]["now"], dict) else None
     notes = []

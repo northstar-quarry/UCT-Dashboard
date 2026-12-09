@@ -305,10 +305,12 @@ found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone
 - Anchored VWAP (item 4), at most two lines, each the ONE authority `indicator_compute.compute_avwap_raw` (an instant
   anchor at the session; daily bars; no second formula). `event`: the latest PEG / ER Gapper / HVE session in the window
   (`pattern._events`, now memoised on the Series with `_suspects`, so the pattern area and the lines read one answer).
-  `anchor`: the 52-week high while 2 of the last 3 closes are under its AVWAP (the line to reclaim), else the undercut
-  low (an UnR / Undercut & reclaim in the last 20 sessions), the current base's low, or the swing low. A second line on
-  the first one's anchor or within 0.25 ATR of it today is not drawn. Type `line`, one `pts` point a session; labels
-  `AVWAP PEG | ER Gapper | HVE | 52w high | undercut low | base low | swing low`; the hover says the anchor and its date,
+  `anchor`: the 52-week high while the close is 8%+ under it (a correction: the line to reclaim), else the base low (the
+  lowest low since that high, else of the last 63 sessions; "undercut low" when it took out a swing low of the 40
+  sessions before it and price closed back over it). Price alone decides, so the choice moves only when price does
+  (choosing by closes against the line flickered in the rotation). A second line on the first one's anchor or within
+  0.25 ATR of it today is not drawn. Type `line`, one `pts` point a session; labels
+  `AVWAP PEG | ER Gapper | HVE | 52w high | undercut low | base low`; the hover says the anchor and its date,
   where price is against the line and since when; `detail.kind = "avwap"`, `slot`, `anchor`, `anchor_d`, `now`.
 - AVWAP reclaim: `plan.find_trigger` candidate 7 (source `avwap`, label "AVWAP reclaim"): a default-level AVWAP within
   1.5 ATR (and 15%) over the close that price closed on or over within 10 sessions; its fail price is the low since it
@@ -317,7 +319,8 @@ found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone
   over (under) the two weeks each side with no completed weekly close through it since, within 20% of the close; the
   nearest over and under. The running week is never judged (a Friday as-of completes it). The level is anchored on the
   DAILY bar that made the week's extreme (`d0`), never on the weekly bar's date (the calendar Friday: a holiday, or a day
-  after the as-of). Within max(0.5 ATR, 1%) of a default-level S/R level or the pivot it JOINS that mark
+  after the as-of). Within max(0.5 ATR, 1%) of an S/R level (any level: joining only the default ones flickered) or the
+  pivot it JOINS that mark
   (`detail.weekly` + one hover sentence; the client's tag adds "· W"). Otherwise a `level` labelled `W R 123.45` /
   `W S 98.10`, tagged (TAG_TYPES gains ("ref", "level")), long-dashed (`STYLE["ref"]["weekly_dash"]`); the overhead one
   is the level-3 one, the other level 4.

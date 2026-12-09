@@ -212,7 +212,7 @@ def test_second_line_from_a_low_when_price_is_over_the_highs_line():
     closes = _path((150, 300), (130, 40), (149, 30), start=80)       # a shallow pullback, price back up near the high
     p = compose.analyze("FIX", bars=_bars(closes))
     an = [m for m in _ref(p) if m["detail"].get("slot") == "anchor"]
-    assert len(an) == 1 and an[0]["detail"]["anchor"] in ("undercut-low", "base-low", "swing-low")
+    assert len(an) == 1 and an[0]["detail"]["anchor"] in ("undercut-low", "base-low")
     assert an[0]["role"] == "support"
 
 

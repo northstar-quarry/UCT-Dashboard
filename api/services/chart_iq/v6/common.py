@@ -553,7 +553,7 @@ GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap
              "PEG", "ER Gapper", "ER gap down", "HVE")   # v7 (owner 12/07): never "EP"; r15 H10: "ER gap down"
 
 
-REF_ANCHORS = ("PEG", "ER Gapper", "HVE", "52w high", "undercut low", "base low", "swing low")   # r19 B3 AVWAP anchors
+REF_ANCHORS = ("PEG", "ER Gapper", "HVE", "52w high", "undercut low", "base low")   # r19 B3 AVWAP anchors
 
 
 def _alt(xs):
