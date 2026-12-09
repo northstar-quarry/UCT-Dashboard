@@ -87,7 +87,7 @@ import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSi
          plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES, isMarkerText,
          isPlotColor, plotColorEditable, PLOT_PRECISION_CHOICES, PLOT_VALUE_FORMAT_CHOICES,
          plotPerBarColorEditable, plotFillGradientEditable, isFillGradientChoice,
-         PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES } from './presentation'
+         PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES, OBJECT_STYLE_FIELDS, isObjectStyleValue } from './presentation'
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
@@ -1481,6 +1481,44 @@ export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
       const presentation = { ...(i.presentation || {}) }
       if (on) presentation.avoidLabelOverlap = true
       else delete presentation.avoidLabelOverlap
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
+/**
+ * ⭐ visual step 18 — the member's style for one family of a script's drawings (`presentation.objects[family]`):
+ * `line` colour / width, `label` colour / text size, `box` (border) colour / width / text size. `null` clears the
+ * field; nothing stored draws them as the script wrote them.
+ */
+export function setInstanceObjectStyle(cs, instanceId, family, field, value) {
+  if (!cs || typeof cs !== 'object') return cs
+  const fields = Object.prototype.hasOwnProperty.call(OBJECT_STYLE_FIELDS, family) ? OBJECT_STYLE_FIELDS[family] : null
+  if (!fields || !fields.includes(field)) return cs
+  const clear = value === null || value === undefined || value === ''
+  if (!clear && !isObjectStyleValue(field, value)) return cs
+  const inst = findInstance(cs, instanceId)
+  if (!inst) return cs
+  const presentation = { ...(inst.presentation || {}) }
+  const objects = { ...(presentation.objects || {}) }
+  const entry = { ...(objects[family] || {}) }
+  if (clear) {
+    if (!Object.prototype.hasOwnProperty.call(entry, field)) return cs
+    delete entry[field]
+  } else {
+    if (entry[field] === value) return cs
+    entry[field] = value
+  }
+  if (Object.keys(entry).length) objects[family] = entry
+  else delete objects[family]
+  if (Object.keys(objects).length) presentation.objects = objects
+  else delete presentation.objects
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
       if (Object.keys(presentation).length) return { ...i, presentation }
       const { presentation: _drop, ...rest } = i
       return rest

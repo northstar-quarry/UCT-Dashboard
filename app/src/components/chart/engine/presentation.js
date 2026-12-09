@@ -982,3 +982,69 @@ export function styleIrrelevantInputs(def, instance) {
   for (const k of keep) hide.delete(k)
   return hide
 }
+
+/** ⭐ visual step 18 — A SCRIPT'S DRAWINGS (`line.new` / `label.new` / `box.new`), restyled per instance
+ *  (`presentation.objects[family] = {color?, width?, textSize?}`). Nothing stored draws every object exactly as
+ *  the script wrote it; a stored field replaces that one property on every object of the family, never a
+ *  coordinate or a text. */
+export const OBJECT_STYLE_FAMILIES = Object.freeze(['line', 'label', 'box'])
+export const OBJECT_STYLE_FIELDS = Object.freeze({
+  line: Object.freeze(['color', 'width']),
+  label: Object.freeze(['color', 'textSize']),
+  box: Object.freeze(['color', 'width', 'textSize']),
+})
+export const OBJECT_WIDTH_CHOICES = Object.freeze([1, 2, 3, 4])
+export const OBJECT_TEXT_SIZE_CHOICES = Object.freeze(['tiny', 'small', 'normal', 'large', 'huge'])
+
+/** Is `v` a valid value of one object-style field? */
+export function isObjectStyleValue(field, v) {
+  if (field === 'color') return isPlotColor(v)
+  if (field === 'width') return OBJECT_WIDTH_CHOICES.includes(v)
+  if (field === 'textSize') return OBJECT_TEXT_SIZE_CHOICES.includes(v)
+  return false
+}
+
+/** The member's drawing styles for an instance — `{line?, label?, box?}`, valid fields only — or `null`. */
+export function objectStyleOf(instance) {
+  const pres = instance && instance.presentation
+  const o = pres && pres.objects
+  if (!o || typeof o !== 'object') return null
+  const out = {}
+  for (const fam of OBJECT_STYLE_FAMILIES) {
+    const e = o[fam]
+    if (!e || typeof e !== 'object') continue
+    const kept = {}
+    for (const f of OBJECT_STYLE_FIELDS[fam]) if (isObjectStyleValue(f, e[f])) kept[f] = e[f]
+    if (Object.keys(kept).length) out[fam] = kept
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** A render state (`toRenderState`) with the member's drawing styles applied; the very same state when none. */
+export function withObjectStyle(state, style) {
+  if (!state || !style) return state
+  const next = { ...state }
+  const L = style.line
+  if (L && Array.isArray(state.lines)) {
+    next.lines = state.lines.map((r) => ({ ...r, ...(L.color ? { color: L.color } : {}), ...(L.width ? { width: L.width } : {}) }))
+  }
+  const B = style.label
+  if (B && Array.isArray(state.labels)) {
+    next.labels = state.labels.map((r) => ({ ...r, ...(B.color ? { color: B.color } : {}), ...(B.textSize ? { size: B.textSize } : {}) }))
+  }
+  const X = style.box
+  if (X && Array.isArray(state.boxes)) {
+    next.boxes = state.boxes.map((r) => ({
+      ...r,
+      ...(X.color ? { border_color: X.color } : {}),
+      ...(X.width ? { border_width: X.width } : {}),
+      ...(X.textSize && r.text !== undefined ? { text_size: X.textSize } : {}),
+    }))
+  }
+  return next
+}
+
+/** The part of a drawing layer's signature the member's styles own (`''` when none). */
+export function objectStyleSig(style) {
+  return style ? `:os${JSON.stringify(style)}` : ''
+}

@@ -462,8 +462,10 @@ describe('⛔ the writer census (2a-12)', () => {
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
       'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceHidden', 'setInstanceInput',
-      'setInstancePaintLook', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
+      'setInstanceObjectStyle', 'setInstancePaintLook', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
     ])
+    // setInstanceObjectStyle (visual step 18, 2026-12-09): a script's line / label / box colour, width and text
+    // size, railed in objectStyleInspector.test.jsx.
     // setInstancePaintLook (visual step 17, 2026-12-09): a script's bgcolor / barcolor shown and opacity, railed in
     // paintsGradientInspector.test.jsx.
     // setInstanceAvoidLabelOverlap (visual step 16, 2026-12-09): the opt-in "Avoid label overlap", railed in

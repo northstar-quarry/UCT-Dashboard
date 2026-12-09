@@ -232,7 +232,10 @@ import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColor
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
   plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
   plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES,
-  plotPerBarColorEditable, plotPerBarColorOff, plotFillGradientEditable, paintLookOf, PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES } from './engine/presentation'
+  plotPerBarColorEditable, plotPerBarColorOff, plotFillGradientEditable, paintLookOf, PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES,
+  objectStyleOf, OBJECT_STYLE_FAMILIES, OBJECT_STYLE_FIELDS, OBJECT_WIDTH_CHOICES, OBJECT_TEXT_SIZE_CHOICES } from './engine/presentation'
+import { objectFamiliesOf } from './engine/heldWithholds'
+import { drawsRuntimeObjects } from './engine/runtime/runtimeObjects.js'
 import { staticFillOf } from './engine/fillPaint'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
@@ -248,7 +251,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstancePaintLook, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstancePaintLook, setInstanceObjectStyle, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3397,7 +3400,12 @@ export default function ChartSettingsIndicators({
     // ⭐ visual step 17 — a script's backgrounds / bar colours, and the bands a member may grade
     const paintKinds = PAINT_LOOK_KINDS.filter((k) => Array.isArray(def.paints) && def.paints.some((p) => p && p.kind === k))
     const gradientPlots = plots.filter((pl) => plotFillGradientEditable(def, pl))
-    if (!restyleable.length && !dots.length && !paintKinds.length && !gradientPlots.length) return null
+    // ⭐ visual step 18 — the drawing families the script draws (a program that names none, or a runtime
+    // document whose drawings come from its run, offers all three)
+    const drawsObjects = !!def.objects || drawsRuntimeObjects(def)
+    const namedFams = def.objects ? objectFamiliesOf(def.objects).filter((f) => OBJECT_STYLE_FAMILIES.includes(f)) : []
+    const objectFams = !drawsObjects ? [] : (namedFams.length ? namedFams : OBJECT_STYLE_FAMILIES.slice())
+    if (!restyleable.length && !dots.length && !paintKinds.length && !gradientPlots.length && !objectFams.length) return null
 
     // ⭐ ONE OUTPUT ⇒ NO OUTPUT NAME. Printing "Value" above a single control,
     // inside a panel already titled `QQQ`, is furniture.
@@ -3582,6 +3590,44 @@ export default function ChartSettingsIndicators({
             </div>,
           )
         }
+      }
+    }
+    // ⭐ visual step 18 — THE SCRIPT'S DRAWINGS: lines, labels, boxes (colour, width, text size); never a coordinate
+    const objStyle = objectStyleOf(inst) || {}
+    const FAM_WORD = { line: 'Lines', label: 'Labels', box: 'Boxes' }
+    const FIELD_WORD = { color: 'colour', width: 'width', textSize: 'text size' }
+    for (const fam of objectFams) {
+      const cur = objStyle[fam] || {}
+      const writeObj = (field, v) => {
+        const next = setInstanceObjectStyle(settings, row.instanceId, fam, field, v)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      for (const field of OBJECT_STYLE_FIELDS[fam]) {
+        const label = `${FAM_WORD[fam]} ${FIELD_WORD[field]}`
+        const aria = `${row.label} ${label.toLowerCase()}`
+        const ctl = field === 'color' ? (
+          <>
+            <input type="color" value={(cur.color || '#2962ff').slice(0, 7).toLowerCase()} aria-label={aria}
+              onChange={(e) => writeObj('color', e.target.value)} />
+            {cur.color ? <button type="button" className={styles.insPresetReset} aria-label={`${aria} as drawn`}
+              onClick={() => writeObj('color', null)}>As drawn</button> : null}
+          </>
+        ) : (
+          <select className={styles.indSelect} aria-label={aria}
+            value={cur[field] === undefined ? '' : String(cur[field])}
+            onChange={(e) => writeObj(field, e.target.value === '' ? null : (field === 'width' ? Number(e.target.value) : e.target.value))}>
+            <option value="">As drawn</option>
+            {(field === 'width' ? OBJECT_WIDTH_CHOICES.map((n) => [n, `${n}px`])
+              : OBJECT_TEXT_SIZE_CHOICES.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))
+              .map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
+          </select>
+        )
+        rows.push(
+          <div className={styles.insField} data-field={`__objectStyle__:${fam}:${field}`} data-measure="compact" key={`obj-${fam}-${field}`}>
+            <span className={styles.insFieldLabel}>{label}</span>
+            <span className={styles.insFieldCtl}>{ctl}</span>
+          </div>,
+        )
       }
     }
     // ⭐ visual step 17 — the script's backgrounds (`bgcolor`) and bar colours (`barcolor`): shown, opacity

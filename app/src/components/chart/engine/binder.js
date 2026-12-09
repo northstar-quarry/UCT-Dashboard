@@ -116,7 +116,8 @@ import { economicMeta } from './economicSeries'
 import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundamentalFormat'
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
-import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotFillGradientOverride, paintLookOf } from './presentation'
+import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotFillGradientOverride, paintLookOf,
+  objectStyleOf, withObjectStyle, objectStyleSig } from './presentation'
 import { splitGapRuns, hasPitLineage, isConnectedPool, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
@@ -622,6 +623,13 @@ export function paintRenderColours(paint, colours, n) {
 
 /** ⭐ visual step 17 — a paint's colours under the member's Opacity (`paintLookOf`): each colour's
  *  alpha multiplied; `na` stays `na`. No opacity stored ⇒ the very same array. */
+/** ⭐ visual step 18 — what a drawing layer is handed: the render state under the instance's drawing styles,
+ *  and its signature extended by them (so a restyle repaints). No style ⇒ the same state and signature. */
+export function styledObjectLayer(state, sig, inst) {
+  const style = objectStyleOf(inst)
+  return [withObjectStyle(state, style), sig + objectStyleSig(style)]
+}
+
 export function memberPaintColours(colours, look) {
   if (!look || look.opacity === null || !Array.isArray(colours)) return colours
   return colours.map((c) => (c == null || isNaColour(c) ? c : (withAlphaByte(c, look.opacity) || c)))
@@ -1845,7 +1853,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
         const rsig = `rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
           + markSig
-        const rset = attempt(() => rlayer.set(rstate, rsig, {
+        // ⭐ visual step 18 — the member's drawing styles (colour / width / text size), never a coordinate
+        const [rDrawn, rDrawnSig] = styledObjectLayer(rstate, rsig, inst)
+        const rset = attempt(() => rlayer.set(rDrawn, rDrawnSig, {
           liveIds: payload.live.map((o) => o.id),
           createdBars: payload.live.map((o) => o.createdBar),
           lane: 'runtime',
@@ -2039,7 +2049,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         familiesAll: (built.value.run.withheldBy || {})['objects:collector-all'] || null,
         why: runHalfWhy ? { ...(hostWhy || {}), [RUN_HALF_WHY_KEY]: runHalfWhy } : hostWhy,
       })
-      if (!attempt(() => layer.set(hstate, sig + markSig, meta)).ok) markersCleared()
+      const [hDrawn, hDrawnSig] = styledObjectLayer(hstate, sig + markSig, inst)
+      if (!attempt(() => layer.set(hDrawn, hDrawnSig, meta)).ok) markersCleared()
     }
     for (const [id, layer] of objectLayers) {
       if (alive.has(id)) continue
