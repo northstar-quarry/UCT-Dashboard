@@ -154,7 +154,7 @@ export const KEY = [
   'Rising wedge: both lines rise, the lower one faster (red, a warning beside the main read; its lower line is the breakdown level). H&S top / Inverse H&S: three peaks or troughs with the middle one furthest out, and the neckline drawn.',
   'Pennant: after a sharp run, falling highs and rising lows that close in on each other.',
   // r19 B1 (v6.18): facts on the chart
-  'Pivot and Breakout cards: the breakout day's volume against its 50-day average, where it closed in the day's range, whether it opened over the pivot, whether the RS line made a new high that day, and the pivot's state (active, extended, failed) with the day it began.',
+  "Pivot and Breakout cards: the breakout day's volume against its 50-day average, where it closed in the day's range, whether it opened over the pivot, whether the RS line made a new high that day, and the pivot's state (active, extended, failed) with the day it began.",
   'Fact row under the read: the 8 trend-template checks as ticks (✓ passes, ✗ misses, – no data yet: a 200-day needs 200 sessions, RS 70+ needs the nightly RS rating), the stage on the 30-week average with the week it began, and how tight the last 5 sessions are: their range as a percentile of the past year (0 = the tightest; a window holding a gap day is left out).',
   'Under a year of bars the fact row says "Short history" and the 52-week and 200-day checks are not judged; the first base can be an IPO base. Ants (12+ up days of the last 15) is said in the now chip.',
 ]
