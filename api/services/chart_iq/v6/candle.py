@@ -210,7 +210,7 @@ LIB = {
     "evening_star": ("Evening star", 0, "rev", 2.6, "a long green day, a small stalled day, then a red day under the first's middle"),
     "tweezer_bot": ("Tweezer bottom", 1, "rev", 1.7, "two sessions held the same low; that price was defended"),
     "tweezer_top": ("Tweezer top", 0, "rev", 1.7, "two sessions topped at the same high; that price was sold"),
-    "bull_kick": ("Kicker", 1, "rev", 3.0, "a red day, then an open over its open and the 10/20 EMA that held; sentiment flipped overnight"),
+    "bull_kick": ("Kicker", 1, "rev", 3.0, "a red day, then a gap up over its open that held; sentiment flipped overnight"),
     "bear_kick": ("Kicker", 0, "rev", 3.0, "a green day, then a gap down under its open that held; sentiment flipped overnight"),
     "bull_gaprev": ("Gap reversal", 1, "rev", 3.0, "gapped down on heavy volume and closed near the high; the sellers were absorbed"),
     "bear_gaprev": ("Gap reversal", 0, "rev", 3.0, "gapped up on heavy volume and closed near the low; the buyers were absorbed"),
@@ -699,7 +699,7 @@ def context(B: Chart, k: int, key: str, nb: int):
     fam = FAMILY[name]
     bull = name in BULL
     score, notes = WEIGHT[name], []
-    if fam in ("rev", "weak") and name != "bull_kick":   # r13: the team's kicker carries its own context (the EMAs)
+    if fam in ("rev", "weak"):
         need = MOVE_INTO_ATR if nb == 1 and name not in ("bull_kr", "bear_kr", "oops", "bull_outside", "bear_outside",
                                                          "up_rev2", "down_rev2",
                                                          "bull_gaprev", "bear_gaprev", "up_rev", "down_rev") \
