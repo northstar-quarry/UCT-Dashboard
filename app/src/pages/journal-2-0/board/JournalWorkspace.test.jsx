@@ -380,13 +380,20 @@ describe('the Journal workspace', () => {
   })
 
   it('a widget\'s settings explain it in the server\'s own words: its sentence, what each figure means, range and rows', async () => {
-    explain = { summary: 'Net P&L for closed trades in the last 90 days. 3 trades.', rangeLabel: 'Last 90 days', scopeLabel: 'All my accounts', count: 3, sample: false, asOf: '2026-12-09T15:00:00Z', notice: 'Two trades have no fees recorded.' }
+    explain = { summary: 'Net P&L for closed trades in the last 90 days. 3 trades.', rangeLabel: 'Last 90 days', scopeLabel: 'All my accounts', count: 3, sample: false, asOf: '2026-12-09T15:00:00Z', notice: 'Two trades have no fees recorded.',
+      // as the engine sends them: a label and no key, except a member's own formula field
+      measures: [{ label: 'Net P&L', fmt: 'money' }, { label: 'Net P&L: Conviction', fmt: 'number' }, { label: 'Unlisted', fmt: 'number' }, { key: 'f1', label: 'My ratio', fmt: 'number' }] }
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
     const box = await screen.findByTestId('what-this-shows')
     expect(box.textContent).toContain('Net P&L for closed trades in the last 90 days. 3 trades.')
-    expect(await within(box).findByText('What you kept after fees.')).toBeTruthy()
+    await within(box).findAllByText('What you kept after fees.')
+    const hint = (label) => within(box).getByText(label, { exact: true }).querySelector('span')?.textContent
+    expect(hint('Net P&L')).toBe('What you kept after fees.')
+    expect(hint('Net P&L: Conviction')).toBe('What you kept after fees.')
+    expect(hint('Unlisted')).toBe('')
+    expect(hint('My ratio')).toBe('Your own field.')
     expect(box.textContent).toContain('RangeLast 90 days')
     expect(box.textContent).toContain('AccountsAll my accounts')
     expect(box.textContent).toContain('Read3 rows')

@@ -304,13 +304,20 @@ function asOfText(iso) {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
+const OWN_FIELD = 'Your own field.'
+function meaningOf(meanings, m) {
+  if (typeof m.key === 'string') return OWN_FIELD
+  return meanings?.get(m.label) || meanings?.get(m.label.split(':')[0].trim()) || ''
+}
 function WhatThisShows({ card }) {
   const p = card?.payload
   const [meanings, setMeanings] = useState(null)
   useEffect(() => {
     let live = true
     loadCatalog().then((c) => {
-      if (live) setMeanings(new Map((Array.isArray(c?.measures) ? c.measures : []).map(m => [m.key, m.meaning])))
+      // The engine names a measure by its label (only a member's own formula field carries a key), and a property
+      // measure reads "Label: property name", so the catalog is matched on the label before any colon.
+      if (live) setMeanings(new Map((Array.isArray(c?.measures) ? c.measures : []).map(m => [m.label, m.meaning])))
     }, () => {})
     return () => { live = false }
   }, [])
@@ -328,7 +335,7 @@ function WhatThisShows({ card }) {
         {typeof p.summary === 'string' && p.summary && <p className={s.wNote} style={{ padding: '10px 12px', color: '#ededed' }}>{p.summary}</p>}
         {counted.map((m, i) => (
           <div key={`${m.key}-${i}`} className={s.field}>
-            <span className={s.fieldText}>{m.label}<span className={s.rowHint}>{meanings?.get(m.key) || 'Your own field.'}</span></span>
+            <span className={s.fieldText}>{m.label}<span className={s.rowHint}>{meaningOf(meanings, m)}</span></span>
           </div>
         ))}
         {facts.map(([k, v]) => (
