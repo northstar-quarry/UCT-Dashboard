@@ -256,9 +256,12 @@ def test_u14_rule_vocabulary_is_read_off_brokerRules():
     # 63 since 2026-11-19 (the strategy unit): B-ROUND-LEVEL and B-QTY-REVERSE-M0 (the community capture
     # macd-shortlong-strategy-is-rddt-1d-2026-11-18), B-MARGIN-ZERO (w9-q-s1b-v4-shape-b)
     # 64 since 2026-11-19 (the strategy-only daily window): B-START-DEEP (unpinned until Q-SU-7 / Q-SU-8)
-    assert len(BROKER_RULE_IDS) == 64 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+    # 68 since 2026-12-06 (coverage C, W9-X1 / W9-X2): B-ROUND-TRAIL, B-TRAIL-PLACED, B-EXIT-GAP-ORDER, B-EXIT-QTY-BASE
+    # (strategiesAreRuled.test.js has pinned 68 since that commit; this copy was left at 64)
+    assert len(BROKER_RULE_IDS) == 68 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
     assert "B-ROUND" in RULE_IDS and "B-TXT-CLOSE-ID" in RULE_IDS and "B-PYR-PRICE" in RULE_IDS
     assert "B-FUNDS" in RULE_IDS
+    assert {"B-ROUND-TRAIL", "B-TRAIL-PLACED", "B-EXIT-GAP-ORDER", "B-EXIT-QTY-BASE"} <= set(RULE_IDS)
     assert "B-FUNDS-SHORT" in RULE_IDS and "B-MARGIN-CALL" in RULE_IDS
     assert {"B-QTY-REVERSE", "B-FUNDS-REVERSE", "B-MARGIN-CALL-ALL", "B-ENTRY-ORDER", "B-V3", "B-V4-MARGIN0"} <= set(RULE_IDS)
     assert {"B-ROUND-LEVEL", "B-QTY-REVERSE-M0", "B-MARGIN-ZERO", "B-START-DEEP"} <= set(RULE_IDS)
