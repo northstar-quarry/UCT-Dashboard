@@ -55,6 +55,18 @@ describe('the Journal workspace', () => {
     expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length)
   })
 
+  it('moves between boards with the arrow keys, wrapping, and focus follows the chosen tab', async () => {
+    draw()
+    const names = PRESETS.filter(p => p.starter).map(p => p.name)
+    screen.getByRole('tab', { name: names[0] }).focus()
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[0] }), { key: 'ArrowRight' })
+    await waitFor(() => expect(document.activeElement.textContent).toBe(names[1]))
+    expect(screen.getByRole('tab', { name: names[1] }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[1] }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(screen.getByRole('tab', { name: names[0] }), { key: 'ArrowLeft' })
+    await waitFor(() => expect(document.activeElement.textContent).toBe(names[names.length - 1]))
+  })
+
   it('asks for the whole board in ONE request, with the account and the default range', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))

@@ -230,8 +230,11 @@ export default function JournalWorkspace() {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
                 const i = boards.boards.findIndex(x => x.id === b.id) + (e.key === 'ArrowRight' ? 1 : -1)
                 const next = boards.boards[(i + boards.boards.length) % boards.boards.length]
+                // The event's target is gone by the time the frame runs: keep the tab row now.
+                const row = e.currentTarget.parentElement
+                e.preventDefault()
                 api.pickBoard(next.id)
-                requestAnimationFrame(() => e.currentTarget?.parentElement?.querySelector('[aria-selected="true"]')?.focus())
+                requestAnimationFrame(() => row.querySelector('[aria-selected="true"]')?.focus())
               }}>{b.name}</button>
           ))}
         </div>
