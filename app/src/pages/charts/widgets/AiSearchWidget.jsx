@@ -1,3 +1,4 @@
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useState, useCallback, useRef, useEffect, useMemo, Suspense, lazy } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import { useWorkspace } from '../WorkspaceContext'
@@ -567,7 +568,7 @@ export default function AiSearchWidget({
     },
     [prefs?.[AIS_SETTINGS_KEY], placedTheme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   // ── Send this conversation to the Journal (the capture door — shared flow:
   // last-active note → inbox fallback). The THREAD is the frozen params;
   // AiSearchEmbed replays it read-only. Hidden until an answer exists and in

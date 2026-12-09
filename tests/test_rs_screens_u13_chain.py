@@ -54,6 +54,7 @@ def chain(tmp_path, monkeypatch):
     monkeypatch.setattr(membership, "rerecord_all", lambda: events.append("membership") or {"recorded": 3})
     monkeypatch.setattr(rs_lists, "nightly_job", lambda: events.append("lists") or {"enabled": False})
     monkeypatch.setattr(A, "run_nightly", _alerts)
+    monkeypatch.setattr(m, "_archive_screener_history", lambda *a, **k: None)  # its own test: u1_chain
     monkeypatch.setattr(distribution, "invalidate", lambda: None)
     monkeypatch.setattr(distribution, "distributions", lambda: {})
     A._done.clear()

@@ -26,6 +26,7 @@ Values are rounded on the way in (VALUE_DP) so a row stays a few KB: ~390 rows a
 """
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -33,6 +34,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
@@ -100,6 +102,8 @@ def reset() -> None:
     """Tests: forget the in-memory forming candles and the schema memo."""
     _forming.clear()
     _schema_ready["path"] = None
+    with _series_lock:
+        _series.clear()
     _last_prune["at"] = 0.0
 
 
@@ -226,10 +230,9 @@ def _rows(universe: str, since_minute: int = 0, session_date: Optional[str] = No
         return []
 
 
-def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
-    """[(minute, session_date, [o, h, l, c], updated_at)] for one metric, oldest first."""
+def _parse(rows: list, metric: str) -> list:
     out = []
-    for minute, sd, raw, upd in _rows(universe, since_minute):
+    for minute, sd, raw, upd in rows:
         try:
             b = json.loads(raw).get(metric)
         except Exception:                            # noqa: BLE001
@@ -237,6 +240,69 @@ def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
         if b and len(b) == 4:
             out.append((int(minute), sd, [float(x) for x in b], float(upd)))
     return out
+
+
+def _count_rows(universe: str, lo: int, hi: int) -> Optional[int]:
+    """Rows stored for `universe` with lo <= minute < hi (answered from the primary key alone: no row is read)."""
+    try:
+        with _conn() as c:
+            return int(c.execute("SELECT COUNT(*) FROM breadth_minute_bar WHERE universe = ? AND minute >= ? "
+                                 "AND minute < ?", (universe, lo, hi)).fetchone()[0])
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+# ⭐ (2026-12-08) THE PARSED SERIES STAYS IN MEMORY; AN ASK READS ONLY THE TAIL.
+# ⚰️ Every ask used to re-read and JSON-decode EVERY stored minute of the universe — a row holds every metric (~11 KB)
+# — to pick one metric out of it. The chart's live poll asks every ~2 s per open timeframe, so a request for 5 candles
+# cost the whole window (~100 ms of CPU locally with 2 sessions stored, ~10x that at RETENTION_DAYS), and on the shared
+# web process every breadth answer took 0.4-6 s while a stock's took ~0.1 s (audit 12-08).
+# Now each (universe, metric) keeps its parsed minutes; an ask re-reads only the rows from TAIL_REREAD_S before its
+# newest minute (the forming minute is rewritten every tick, possibly by another process), and keeps the rest.
+# ⛔ The one writer only ever rewrites the CURRENT minute (`observe`), so an older row never changes in place. Rows
+# that APPEAR or VANISH below the tail (a backfill, the retention sweep) change the stored count there — checked on
+# every ask from the primary key — and that reloads the series whole. Never trust the cache past that check.
+SERIES_CACHE = 64
+TAIL_REREAD_S = 120
+_series_lock = threading.Lock()
+_series: "OrderedDict[tuple, dict]" = OrderedDict()
+_series_stats = {"hits": 0, "loads": 0}
+
+
+def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
+    """[(minute, session_date, [o, h, l, c], updated_at)] for one metric, oldest first."""
+    since_minute = max(0, int(since_minute or 0))
+    key = (_db_path(), universe, metric)
+    with _series_lock:
+        ent = _series.get(key)
+        if ent is not None:
+            _series.move_to_end(key)
+    if ent is not None and ent["since"] <= since_minute:
+        minutes = ent["minutes"]                     # every stored minute (metric present or not), sorted
+        cut = (minutes[-1] - TAIL_REREAD_S) if minutes else ent["since"]
+        cut = max(cut, ent["since"])
+        n_below = bisect.bisect_left(minutes, cut)
+        if _count_rows(universe, ent["since"], cut) == n_below:
+            tail = _rows(universe, cut)
+            keep = ent["rows"][:bisect.bisect_left(ent["rows"], (cut,))]
+            rows = keep + _parse(tail, metric)
+            ent = {"since": ent["since"], "rows": rows, "minutes": minutes[:n_below] + [int(r[0]) for r in tail]}
+            _series_stats["hits"] += 1
+        else:
+            ent = None
+    else:
+        ent = None
+    if ent is None:
+        raw = _rows(universe, since_minute)
+        ent = {"since": since_minute, "rows": _parse(raw, metric), "minutes": [int(r[0]) for r in raw]}
+        _series_stats["loads"] += 1
+    with _series_lock:
+        _series[key] = ent
+        _series.move_to_end(key)
+        while len(_series) > SERIES_CACHE:
+            _series.popitem(last=False)
+    rows = ent["rows"]
+    return rows[bisect.bisect_left(rows, (since_minute,)):] if since_minute > ent["since"] else list(rows)
 
 
 def _session_open_ts(session_date: str) -> int:
@@ -287,23 +353,58 @@ def live_state(last: Optional[dict], tf_minutes: int, now: Optional[float] = Non
     return "live" if now - last["upd"] <= STALE_AFTER_S else "stale"
 
 
-def bars(universe: str, metric: str, tf_minutes: int, limit: int = 400, now: Optional[float] = None) -> dict:
+def merged_series(universe: str, metric: str, since_minute: int, end_ts: Optional[int] = None) -> list:
+    """The minute series from `since_minute` (to `end_ts`, inclusive) out of BOTH records: a session the published
+    history holds (`breadth_minute_history`, the frozen history's own minute path, final) comes from it; any other
+    session — today's, and every recent one the history does not hold yet — from this live record."""
+    from api.services import breadth_minute_history as bmh
+    end = int(end_ts) if end_ts is not None else None
+    live = [r for r in minute_series(universe, metric, since_minute=since_minute) if end is None or r[0] <= end]
+    hist: list = []
+    try:
+        d_from = bmh.et_date(max(0, since_minute))
+        d_to = bmh.et_date(end if end is not None else _now())
+        hist = [r for r in bmh.minute_series(universe, metric, d_from, d_to)
+                if r[0] >= since_minute and (end is None or r[0] <= end)]
+    except Exception as e:                           # noqa: BLE001 - the history is an addition, never a failure
+        _log.debug("[breadth-minute] history read failed: %s", e)
+    if not hist:
+        return live
+    held = {r[1] for r in hist}
+    return sorted(hist + [r for r in live if r[1] not in held], key=lambda r: r[0])
+
+
+def bars(universe: str, metric: str, tf_minutes: int, limit: int = 400, now: Optional[float] = None,
+         to: Optional[str] = None) -> dict:
     """The served intraday candles for one breadth series: `{bars: [{t, o, h, l, c, v, ohlc}], live, provisional}`.
 
     `t` is unix SECONDS (int), the time key every intraday lane of `/api/bars` emits. Every candle is an observation
-    (`ohlc: 1`). `live` is 'live' | 'stale' | 'closed' for the NEWEST candle (see `live_state`)."""
+    (`ohlc: 1`). `live` is 'live' | 'stale' | 'closed' for the NEWEST candle (see `live_state`).
+
+    `to` (YYYY-MM-DD, the chart's scroll-back window) ends the answer at 23:59:59 ET of that date — the origin's
+    `to=` cutoff for every intraday series — so a scroll-back reaches the published history (`merged_series`). Such
+    a window is never 'live'."""
     now = float(now if now is not None else _now())
     tf_minutes = max(1, int(tf_minutes))
+    end_ts = None
+    if to:
+        try:
+            d = datetime.strptime(str(to)[:10], "%Y-%m-%d")
+            end_ts = int(datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=_ET).timestamp())
+        except ValueError:
+            end_ts = None
+    anchor = float(end_ts) if end_ts is not None else now
     # Read only as far back as `limit` candles can reach (sessions are 390 minutes; a day off holds none).
     sessions_back = max(1, math.ceil(limit * tf_minutes / 390)) + 4
-    since = minute_of(now) - int(sessions_back * 86400 * 7 / 5) - 86400
-    agg = aggregate(minute_series(universe, metric, since_minute=max(0, since)), tf_minutes)
+    since = minute_of(anchor) - int(sessions_back * 86400 * 7 / 5) - 86400
+    agg = aggregate(merged_series(universe, metric, max(0, since), end_ts), tf_minutes)
     if limit and len(agg) > limit:
         agg = agg[-limit:]
-    state = live_state(agg[-1] if agg else None, tf_minutes, now)
+    state = "closed" if end_ts is not None else live_state(agg[-1] if agg else None, tf_minutes, now)
     out = [{"t": int(b["t"]), "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": 0, "ohlc": 1} for b in agg]
-    return {"bars": out, "live": state, "provisional": universe in PROVISIONAL,
-            "as_of": int(agg[-1]["upd"]) if agg else None}
+    upd = agg[-1]["upd"] if agg else 0
+    return {"bars": out, "live": state, "provisional": universe in PROVISIONAL and end_ts is None,
+            "as_of": int(upd) if upd else None}
 
 
 def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[str]] = None) -> dict:
@@ -331,4 +432,4 @@ def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[st
 
 
 def health() -> dict:
-    return dict(_health, db=_db_path())
+    return dict(_health, db=_db_path(), series_cached=len(_series), **_series_stats)

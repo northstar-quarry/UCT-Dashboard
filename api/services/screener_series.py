@@ -515,6 +515,35 @@ def next_session(session: int) -> Optional[str]:
     return None
 
 
+#: a session published (indexed) within this long of its own close is the NIGHTLY build's; later, a backfill's rebuild
+NIGHTLY_WINDOW_S = 4 * 86400.0
+
+
+def knowable_session(session: int, published: Any = None) -> Optional[str]:
+    """⭐⭐ (2026-12-08 maint1, 5) The ISO day a session's value is FIRST drawn on: the next session (``next_session``),
+    or LATER when the nightly build that holds it was published after that session's close. Measured: the oracle's
+    knowable-from check found the NEWEST screener row (1 value of 1,498) one session early: its nightly build landed
+    after the next session's close, and ``next_session`` alone drew it on that session. ``published``: when the index
+    took the session (unix seconds; the manifest's ``sessions``), read only within ``NIGHTLY_WINDOW_S`` of the
+    session's close; a backfill's point-in-time rebuild (published long after) keeps the next-session rule. Never
+    earlier than ``next_session``."""
+    day = next_session(session)
+    if day is None:
+        return None
+    try:
+        at = float(published) if published is not None else 0.0
+        if at <= 0:
+            return day
+        from api.services import pine_financial as pf
+        close = pf._session_close_utc(date.fromisoformat(_iso(session)))
+        if close is None or at - close.timestamp() > NIGHTLY_WINDOW_S:
+            return day
+        known = pf.known_from(at)
+        return known if known and known > day else day
+    except Exception:  # noqa: BLE001 -- the next-session rule stands
+        return day
+
+
 def series(column: str, symbol: str, m: Optional[dict] = None) -> dict:
     """``{bars, begins, first_session, column_begins, archive_begins}``: the symbol's value of one column on every
     archived session that holds it, each drawn on the NEXT session's bar (``next_session``); ``first_session`` is the
@@ -532,7 +561,7 @@ def series(column: str, symbol: str, m: Optional[dict] = None) -> dict:
             f = float(v)
             if not math.isfinite(f):
                 continue
-            day = next_session(s)
+            day = knowable_session(s, (m.get("sessions") or {}).get(str(int(s))))
             if day is None:
                 continue
             bars.append({"t": day, "o": f, "h": f, "l": f, "c": f, "v": 0, "session": _iso(s)})

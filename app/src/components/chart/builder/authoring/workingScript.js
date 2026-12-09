@@ -84,6 +84,17 @@ export function currentScriptOf(transcript) {
   return i < 0 ? null : scriptOfEntry(list[i])
 }
 
+/**
+ * ⭐⭐ (2026-12-08 maint1, 1) A COMPANION RIDES BESIDE THE BENCH: true once any entry of this conversation carried a
+ * companion script. Held for the whole conversation, NOT read from the latest script (`currentScriptOf`): after one
+ * refused Undo the latest entries are the undo/noop answers, the latest script is no longer the companion, and the
+ * second press used to empty the preview the first press had refused to empty.
+ */
+export function companionBesideBench(transcript) {
+  const list = Array.isArray(transcript) ? transcript : []
+  return list.some((e) => { const s = scriptOfEntry(e); return !!(s && s.companion) })
+}
+
 /** The working script as it goes on the wire (`body.script`), or null. Never shortened: the server's caps refuse a
  *  script over them by name (`definition_conversation.carried_script`). */
 export function scriptCarrierBlock(script) {

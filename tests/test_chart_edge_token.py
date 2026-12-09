@@ -57,6 +57,46 @@ def test_the_token_carries_ONLY_what_verification_needs():
     assert set(_payload_of(cet.mint())) == {"v", "iat", "exp", "ent"}
 
 
+def test_the_GATE_CLASS_is_the_only_addition_and_has_ONE_value():
+    """(2026-12-08) The paid per-symbol reads' gate class: a statement about what the bearer may read, never who. Pinned
+    as an exact set again, and only the one value travels; any other value, or a service token, carries nothing."""
+    tok = cet.mint(gate=cet.GATE_PAID)
+    assert set(_payload_of(tok)) == {"v", "iat", "exp", "ent", "g"}
+    assert _payload_of(tok)["g"] == cet.GATE_PAID == "paid"
+    assert cet.verify(tok)[0] == "VALID"
+    for other in (None, "", "comped", "free", "PAID"):
+        assert "g" not in _payload_of(cet.mint(gate=other)), other
+    assert "g" not in _payload_of(cet.mint(cet.ENTITLEMENT_SERVICE, gate=cet.GATE_PAID))
+    assert "g" not in _payload_of(cet.mint_service())
+
+
+@pytest.mark.parametrize("user,plan,expected", [
+    ({"id": "u", "role": "user"}, "pro", "paid"),
+    ({"id": "u", "role": "user"}, "premium", "paid"),
+    ({"id": "u", "role": "user"}, "lifetime", "paid"),
+    ({"id": "u", "role": "admin"}, "free", "paid"),
+    ({"id": "u", "role": "user"}, "comped", None),        # ⛔ the case: entitled at the edge, refused by the paid gate
+    ({"id": "u", "role": "user"}, "free", None),
+    ({"id": "u", "role": "user"}, None, None),
+])
+def test_the_gate_class_is_the_ORIGIN_paid_gate(user, plan, expected):
+    """`gate_class` is `is_paid_user` (the predicate `/api/delisted/{sym}` and `/api/single-stock-etfs/{symbol}` enforce),
+    not `is_entitled`: a comped member is entitled to the edge and holds NO paid class."""
+    from api.middleware.auth_middleware import is_paid_user
+    assert cet.gate_class(user, plan) == expected
+    assert (cet.gate_class(user, plan) == cet.GATE_PAID) is is_paid_user({**user, "plan": plan})
+
+
+def test_an_ACTIVE_TRIAL_holds_the_paid_class(monkeypatch):
+    import api.services.trial as trial
+    monkeypatch.setattr(trial, "is_account_in_trial", lambda _u, now=None: True)
+    assert cet.gate_class({"id": "u", "role": "user"}, "free") == cet.GATE_PAID
+
+
+def test_the_gate_class_never_raises():
+    assert cet.gate_class(None) is None
+
+
 def test_the_token_is_opaque_to_a_reader_and_carries_no_email():
     token = cet.mint()
     assert "@" not in token
@@ -268,7 +308,15 @@ def test_the_COOKIE_PATH_does_not_reach_the_historical_cache_surfaces():
         assert rfc6265_sends(rp, ok)
         for other in refused:
             assert not rfc6265_sends(rp, other), (rp, other)
-    assert not any(p.startswith("/api/single-stock-etfs") for p in cet.COOKIE_PATHS)   # #3549 N1: gates differ
+    # (2026-12-08) the two PAID per-symbol reads, served from the copy only to the token's signed paid class
+    for rp, ok, refused in (
+            ("/api/delisted", "/api/delisted/LEH", ("/api/delistedx/LEH", "/api/delisted-list", "/api/bars/LEH")),
+            ("/api/single-stock-etfs", "/api/single-stock-etfs/TSLA", ("/api/single-stock-etfsx/TSLA",
+                                                                       "/api/single-stock/TSLA", "/api/etf/TSLA"))):
+        assert rp in cet.REFERENCE_COOKIE_PATHS
+        assert rfc6265_sends(rp, ok)
+        for other in refused:
+            assert not rfc6265_sends(rp, other), (rp, other)
     assert cet.COOKIE_PATHS == (cet.COOKIE_PATH, cet.HIST_COOKIE_PATH, cet.STREAM_COOKIE_PATH, cet.SEED_COOKIE_PATH,
                                 cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH) + cet.REFERENCE_COOKIE_PATHS
 

@@ -510,8 +510,8 @@
    "name": "chartReplay.playback",
    "domain": "chartReplay",
    "target": "chart",
-   "summary": "ONE chart's bar replay (its toolbar's Replay / Time Machine button and replay bar): start it, play, pause, step forward or back by bars, jump to its first or last bar or to a date, speed 1× / 5× / 20×, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.",
-   "hints": "op: enter (start / open the bar replay) | play (resume) | pause | forward | back (bars = how many, 1 when unsaid; \"next bar\" = forward 1) | first | last | date (date = YYYY-MM-DD or a day word: scrub there) | speed (speed = 1, 5 or 20) | exit. bars / date / speed null unless their op. \"Replay as of <date>\" / \"go back to <date>\" / Replay Mode = chart.replay (the cutoff). \"Next bar\" / step with NO bar replay on = chartSetup.stepBars. Replaying a tutorial, video or alert is not this.",
+   "summary": "The replay step bar on a chart (its toolbar’s Replay button; the same one replay as Replay Mode, shown on every chart): start it, play, pause, step forward or back by bars (a trading day on intraday), jump to its first or last bar or to a date, speed 1× / 2× / 5× / 10×, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.",
+   "hints": "op: enter (start / open the bar replay) | play (resume) | pause | forward | back (bars = how many, 1 when unsaid; \"next bar\" = forward 1) | first | last | date (date = YYYY-MM-DD or a day word: scrub there) | speed (speed = 1, 2, 5 or 10) | exit. bars / date / speed null unless their op. \"Replay as of <date>\" / \"go back to <date>\" / Replay Mode = chart.replay (the cutoff). \"Next bar\" / step with NO bar replay on = chartSetup.stepBars. Replaying a tutorial, video or alert is not this.",
    "args": {
     "type": "object",
     "properties": {
@@ -549,8 +549,9 @@
       ],
       "enum": [
        1,
+       2,
        5,
-       20,
+       10,
        null
       ]
      }
@@ -2667,6 +2668,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ]
+   },
    "capabilities": [
     "chartGrid.set"
    ]
@@ -2708,6 +2714,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -2739,6 +2750,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "market"
+    ]
+   },
    "capabilities": [
     "stock.dailyBars"
    ]
@@ -2766,6 +2782,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.setSession"
    ]
@@ -2789,6 +2810,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "alert"
     ]
    },
    "capabilities": [
@@ -2819,6 +2845,11 @@
        ]
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -2854,6 +2885,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.runSaved"
    ]
@@ -2879,6 +2915,11 @@
        "name": "Swing 2"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "layouts"
     ]
    },
    "capabilities": [
@@ -2912,6 +2953,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "indicatorAlertLibrary"
+    ]
+   },
    "capabilities": [
     "indicatorAlert.create"
    ]
@@ -2941,6 +2987,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addLevel"
    ]
@@ -2970,6 +3021,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addLevel"
    ]
@@ -2995,6 +3051,11 @@
        "drawing": "uuid-1"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -3031,6 +3092,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.addTab"
    ]
@@ -3064,6 +3133,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.closeTab"
    ]
@@ -3092,6 +3169,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "definitionLibrary"
+    ]
+   },
    "capabilities": [
     "definition.search"
    ]
@@ -3118,6 +3200,11 @@
        "sound": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "settings"
     ]
    },
    "capabilities": [
@@ -3161,6 +3248,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -3188,6 +3280,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "savedScreens"
+    ]
+   },
    "capabilities": [
     "screener.saveAs"
    ]
@@ -3213,6 +3310,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.listSaved"
    ]
@@ -3236,6 +3338,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "watchlist"
     ]
    },
    "capabilities": [
@@ -3267,6 +3374,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ]
+   },
    "capabilities": [
     "watchlist.showList"
    ]
@@ -3290,6 +3402,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "layouts"
     ]
    },
    "capabilities": [
@@ -3317,6 +3434,11 @@
        "state": "hidden"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3355,6 +3477,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addTrendline"
    ]
@@ -3391,6 +3518,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addFib"
    ]
@@ -3417,6 +3549,11 @@
        "value": false
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3449,6 +3586,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "comparePanel"
+    ]
+   },
    "capabilities": [
     "compare.openView"
    ]
@@ -3476,6 +3618,11 @@
        "switch": true
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3533,6 +3680,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -3564,6 +3716,11 @@
        "within": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screener"
     ]
    },
    "capabilities": [
@@ -3600,6 +3757,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -3634,6 +3799,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -3660,6 +3833,11 @@
        "inputs": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
     ]
    },
    "capabilities": [
@@ -3696,6 +3874,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -3729,6 +3915,14 @@
        ]
       }
      }
+    ]
+   },
+   "refTargets": {
+    "b2": [
+     "indicatorEdits"
+    ],
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3772,6 +3966,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -3797,6 +3996,11 @@
        "template": "Swing Setup"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
     ]
    },
    "capabilities": [
@@ -3832,6 +4036,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "listView"
+    ]
+   },
    "capabilities": [
     "watchlist.setColumns"
    ]
@@ -3861,6 +4070,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "watchlist"
+    ]
+   },
    "capabilities": [
     "watchlist.keepOnly"
    ]
@@ -3888,6 +4102,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartSetup.setRange"
    ]
@@ -3911,6 +4130,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3938,6 +4162,11 @@
        "op": "open"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3970,6 +4199,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartReplay.playback"
    ]
@@ -3996,6 +4230,11 @@
        "layer": "setups"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4028,6 +4267,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a0": [
+     "multiChart"
+    ]
+   },
    "capabilities": [
     "multiChart.set"
    ]
@@ -4054,6 +4298,11 @@
        "kind": "screen"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "recentlyDeleted"
     ]
    },
    "capabilities": [
@@ -4088,6 +4337,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "terminalBoard"
+    ]
+   },
    "capabilities": [
     "terminal.setPanelView"
    ]
@@ -4114,6 +4368,11 @@
        "size": 30
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
     ]
    },
    "capabilities": [
@@ -4150,6 +4409,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -4182,6 +4449,12 @@
      }
     ]
    },
+   "refTargets": {
+    "b2": [
+     "indicatorDrafts"
+    ],
+    "a1": []
+   },
    "capabilities": [
     "indicator.previewDraft"
    ]
@@ -4212,6 +4485,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
+    ]
+   },
    "capabilities": [
     "indicatorStyle.set"
    ]
@@ -4237,6 +4515,11 @@
        "defId": "u_aaaaaaaaae10"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "definitionLibrary"
     ]
    },
    "capabilities": [
@@ -4276,6 +4559,11 @@
        "style": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -4319,6 +4607,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "chart"
+    ],
+    "a1": [
+     "board"
+    ]
+   },
    "capabilities": [
     "chart.setSymbol",
     "chart.addTab"
@@ -4345,6 +4641,11 @@
        "name": "Clean"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chartTemplates"
     ]
    },
    "capabilities": [
@@ -4375,6 +4676,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "savedScreens"
+    ]
+   },
    "capabilities": [
     "screener.duplicateSaved"
    ]
@@ -4388,6 +4694,7 @@
     "disposition": "unsupported",
     "ops": []
    },
+   "refTargets": {},
    "capabilities": []
   },
   {
@@ -4419,6 +4726,11 @@
        "symbol": "AMD"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "workspace"
     ]
    },
    "capabilities": [

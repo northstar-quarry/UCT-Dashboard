@@ -1,0 +1,31 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Per-output Line width and Opacity in the indicator settings panel, and Undo for a per-output restyle (visual step 8, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "PLK-1", "mutant": "the resolver stops drawing one output's own width",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "    if (ownW !== null) put('width', ownW)\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/plotLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "PLK-2", "mutant": "the resolver stops drawing one output's own opacity",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (ownAlpha !== null) next.opacity = ownAlpha\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/plotLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "PLK-3", "mutant": "a width a setting owns is offered a second control",
+     "file": "app/src/components/chart/engine/presentation.js",
+     "from": "  if (plot.$refs && plot.$refs.width) return false\n",
+     "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/plotLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "PLK-4", "mutant": "a per-output restyle is no longer recorded for Undo",
+     "file": "app/src/components/chart/indicatorHistoryStore.js",
+     "from": "    if (!restyled.length) return null\n",
+     "to": "    return null\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/plotLookInspector.test.jsx", "expectRed": "failed"},
+    {"id": "PLK-5", "mutant": "the opacity writer accepts no value",
+     "file": "app/src/components/chart/engine/instanceControls.js",
+     "from": "opacity: { ok: (v) => PLOT_OPACITY_CHOICES.includes(v),",
+     "to": "opacity: { ok: () => false,",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/plotLookInspector.test.jsx", "expectRed": "failed"}
+  ]
+}

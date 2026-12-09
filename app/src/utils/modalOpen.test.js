@@ -164,6 +164,10 @@ describe('🔴 every chart key handler actually CONSULTS it', () => {
     // Same class as BoardsToolButton: the effect opens with `if (!open) return`, so the listener exists only while the
     // Chart IQ panel is open, and all it does is close that panel. (Classified 2026-12-07 with the v6 panel.)
     'components/chart/chartIq/ChartIqPanel.jsx': "the Chart IQ panel's own Escape, registered only while it is open",
+    // Same class: the click-to-pin mark card's effect opens with `if (!id) return`, so the listener exists only while a card
+    // is pinned; it acts on Escape alone, yields to a modal layer above (modalLayerOpen), and only closes the card.
+    // (Classified 2026-12-08 with the mark card, roadmap items 8/9.)
+    'components/chart/chartIq/ChartIqMarkCard.jsx': "the pinned mark card's own Escape, registered only while a card is pinned",
     'components/chart/SymbolSearch.jsx': "the ticker box's own dropdown navigation",
     'components/chart/PatternSidePanel.jsx': "the side panel's own Escape",
     // ⭐ NARROWER THAN `isModalOpen`, NOT LOOSER. This one claims Escape only

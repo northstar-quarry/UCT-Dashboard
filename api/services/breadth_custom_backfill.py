@@ -39,6 +39,20 @@ ROOT = os.environ.get("BREADTH_CUSTOM_PIT_ROOT", "/data/_audit/uct_pit")
 CHUNK = 250
 #: The cube path's window (sessions per block; each block also reads WARMUP sessions before it).
 CHUNK_FAST = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_CHUNK", "1000"))
+#: (owner 2026-12-08, "start filling … as fast as we can") the newest windows come first and small, so the rows on
+#: screen (the last quarter, then the last year) land in seconds; the rest goes in CHUNK_FAST blocks.
+FIRST_WINDOWS = (63, 250)
+
+
+def _windows(first: int, n: int, chunk: int, lead: tuple = FIRST_WINDOWS) -> list:
+    """[(start, end)] over sessions [first, n), newest first: the `lead` sizes, then `chunk` each."""
+    out, e, sizes = [], n, list(lead)
+    while e > first:
+        size = sizes.pop(0) if sizes else chunk
+        s = max(first, e - size)
+        out.append((s, e))
+        e = s
+    return out
 #: The website holds the runner's queue request open this long and answers the moment a column is queued (so a new
 #: column starts within a second). POLL_S only paces a website that answers at once (an older deploy).
 WAIT_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_WAIT_S", "25"))
@@ -56,6 +70,19 @@ def norm(t: str) -> str:
 
 
 # ── the website (service credential) ────────────────────────────────────────────────────────────────
+
+def _why(e: Exception) -> str:
+    """(owner 2026-12-08) an error the log can act on: the HTTP status and the start of the website's reply, not
+    just the type ("HTTPError" an hour apart all night said nothing). Never the request (it carries the secret)."""
+    code = getattr(e, "code", None)
+    if code is None:
+        return f"{type(e).__name__}: {str(e)[:120]}"
+    try:
+        body = e.read()[:160].decode("utf-8", "replace").replace("\n", " ")   # type: ignore[attr-defined]
+    except Exception:                              # noqa: BLE001
+        body = ""
+    return f"HTTP {code} {getattr(e, 'reason', '')} {body}".strip()
+
 
 def _call(path: str, body: Optional[dict] = None, timeout: int = 120) -> dict:
     url = (os.environ.get("DASHBOARD_URL") or "").rstrip("/") + path
@@ -358,33 +385,111 @@ def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, c
     first = next((i for i, d in enumerate(sessions) if d >= START[u]), None)
     if first is None:
         return []
-    src = cube.src
     out: list = []
-    for s in reversed(range(first, len(sessions), chunk)):
-        e = min(s + chunk, len(sessions))
-        lo_i = max(0, s - bcd.WARMUP)
-        days = sessions[lo_i:e]
-        target = sessions[s:e]
-        names, mask_t, known = cube.members(u, s, e, getattr(src, "_collector", None))
-        if not names:
+    _timing().clear()
+    for s, e in _windows(first, len(sessions), chunk):
+        b = _cube_block(rule, cube, s, e, meta)
+        if b is None:
             continue
-        pos = {t: i for i, t in enumerate(names)}
-        mask = np.zeros((len(names), len(days)), dtype=bool)
-        mask[:, s - lo_i:] = mask_t
-
-        def load(f, names=names, lo_i=lo_i, e=e, days=days, pos=pos):
-            return lambda: _adjust(src, days, pos, f, cube.field(f, names, lo_i, e))
-        vocab, meta_rows = _meta_rows(meta, pos, len(names))
-        c = load("c")()
-        fr, lv = bcd.block(load("o"), load("h"), load("l"), c, load("v"), len(days) - len(target), {u: mask},
-                           meta_rows)
-        vals = bcd.values(rule, fr, lv, vocab)
-        rows = [(d, val) for d, val, k in zip(target, vals, known) if k and val is not None]
+        with _timed("math"):
+            vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"])
+        rows = [(d, val) for d, val, k in zip(b["target"], vals, b["known"]) if k and val is not None]
         out += rows
         if on_chunk:
-            on_chunk(rows)
+            with _timed("send"):
+                on_chunk(rows)
     out.sort()
     return out
+
+
+#: (owner 2026-12-08, "do 2 and 3") where a history's time goes, per phase, for the log line after each one. "math"
+#: is timed around the engine, which reads o / h / l / v lazily; those reads are also counted under "lazy" and
+#: `timing_line` takes them back out, so the phases add up.
+_TL = threading.local()
+
+
+def _timing() -> dict:
+    """This thread's phase times (the day-list thread builds blocks too: its times never mix in)."""
+    if not hasattr(_TL, "t"):
+        _TL.t = {}
+    return _TL.t
+
+
+class _timed:
+    def __init__(self, phase: str):
+        self.phase = phase
+
+    def __enter__(self):
+        self.t0 = time.perf_counter()
+
+    def __exit__(self, *exc):
+        t = _timing()
+        t[self.phase] = t.get(self.phase, 0.0) + time.perf_counter() - self.t0
+
+
+def timing_line() -> str:
+    t = dict(_timing())
+    lazy = t.pop("lazy", 0.0)
+    if "math" in t:
+        t["math"] = max(0.0, t["math"] - lazy)
+    return ", ".join(f"{k} {v:.1f}s" for k, v in sorted(t.items(), key=lambda kv: -kv[1]))
+
+
+def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None) -> Optional[dict]:
+    """Sessions [s, e) of the cube as the daily engine's block (with WARMUP sessions before it for the levels):
+    {"target", "known", "names", "fr", "lv", "vocab"}, or None when the universe had no members then. Shared by the
+    history and a day's stock list, so a list always matches its number."""
+    u = rule.get("universe") or "uct"
+    src = cube.src
+    sessions = cube.sessions()
+    lo_i = max(0, s - bcd.WARMUP)
+    days = sessions[lo_i:e]
+    target = sessions[s:e]
+    with _timed("members"):
+        names, mask_t, known = cube.members(u, s, e, getattr(src, "_collector", None))
+    if not names:
+        return None
+    pos = {t: i for i, t in enumerate(names)}
+    mask = np.zeros((len(names), len(days)), dtype=bool)
+    mask[:, s - lo_i:] = mask_t
+
+    def load(f, lazy=True):
+        def go():
+            t0 = time.perf_counter()
+            with _timed("read"):
+                a = cube.field(f, names, lo_i, e)
+            with _timed("adjust"):
+                a = _adjust(src, days, pos, f, a)
+            if lazy:                                  # read inside the engine's "math": counted once, here
+                t = _timing()
+                t["lazy"] = t.get("lazy", 0.0) + time.perf_counter() - t0
+            return a
+        return go
+    with _timed("meta"):
+        vocab, meta_rows = _meta_rows(meta, pos, len(names))
+    c = load("c", lazy=False)()
+    fr, lv = bcd.block(load("o"), load("h"), load("l"), c, load("v"), len(days) - len(target), {u: mask},
+                       meta_rows)
+    return {"target": target, "known": known, "names": names, "fr": fr, "lv": lv, "vocab": vocab}
+
+
+#: a day's list is capped (the Monitor's lists are read, not exported); the total is always the full count
+DRILL_MAX = 2000
+
+
+def drill_day(rule: dict, cube, date: str, meta: Optional[dict] = None) -> dict:
+    """(owner 2026-12-08: "that cell is clickable to view all the stocks that meet the criteria that day") the
+    stocks behind one session's value, from the same block and masks as its number: {"items": [{t, pct, c, v}],
+    "total": n}, biggest volume first. A day outside the universe's history is empty with a reason."""
+    u = rule.get("universe") or "uct"
+    sessions = cube.sessions()
+    if u not in START or date < START[u] or date not in sessions:
+        return {"items": [], "total": 0, "reason": "No history for that day."}
+    i = sessions.index(date)
+    b = _cube_block(rule, cube, i, i + 1, meta)
+    if b is None or not b["known"][0]:
+        return {"items": [], "total": 0, "reason": "No membership recorded for that day."}
+    return bcd.day_items(rule, b["fr"], b["lv"], b["names"], b["vocab"], DRILL_MAX)
 
 
 def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None) -> list:
@@ -456,6 +561,7 @@ def _source() -> Source:
 
 
 _CUBE: dict = {"cube": None}
+_CUBE_LOCK = threading.Lock()
 
 
 def cube_enabled() -> bool:
@@ -473,7 +579,8 @@ def _cube(src: Source):
             cube = _CUBE["cube"] = cm.Cube(src)
         cube.src = src
         t0 = time.time()
-        got = cube.refresh(log=lambda m: print(m, flush=True))
+        with _CUBE_LOCK:                           # a day's list reads the cube from the other thread
+            got = cube.refresh(log=lambda m: print(m, flush=True))
         if got["built"] or got["uct"]:
             print(f"[custom-backfill] cube ready: {len(got['built'])} years built, {len(got['uct'])} membership "
                   f"refreshed in {time.time() - t0:.0f}s", flush=True)
@@ -498,8 +605,13 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
     if not queued:
         return 0
     explicit = src is not None
+    t_src = time.time()
     src = src or _source()
+    t_cube = time.time()
     cube = _cube(src) if not explicit else None
+    if not explicit and time.time() - t_src > 2:   # (owner 2026-12-08) the wait before a column even starts
+        print(f"[custom-backfill] ready to start in {time.time() - t_src:.1f}s (membership lists "
+              f"{t_cube - t_src:.1f}s, cube refresh {time.time() - t_cube:.1f}s)", flush=True)
     meta = q.get("meta") or {}
     finished = 0
     for item in queued:
@@ -533,7 +645,7 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
             except Exception:                      # noqa: BLE001 - only a cache
                 pass
             print(f"[custom-backfill] {key}: {n[0]} sessions in {time.time() - t0:.1f}s "
-                  f"({'cube' if cube is not None else 'day files'})", flush=True)
+                  f"({'cube' if cube is not None else 'day files'}; {timing_line()})", flush=True)
         except Exception as e:                     # noqa: BLE001 - one metric never stops the rest
             _STATUS["failed"] += 1
             print(f"[custom-backfill] {key} failed: {type(e).__name__}: {e}", flush=True)
@@ -559,11 +671,53 @@ def loop() -> None:
         try:
             run_once(wait=WAIT_S)
         except Exception as e:                     # noqa: BLE001 - the website may be redeploying: next poll
-            print(f"[custom-backfill] poll failed: {type(e).__name__}", flush=True)
+            print(f"[custom-backfill] poll failed: {_why(e)}", flush=True)
             time.sleep(10)
             continue
         if not _STATUS.get("last_queue") and time.time() - t0 < 2:   # nothing, at once: a website without the wait
             time.sleep(POLL_S)
+
+
+def drill_once(wait: int = 0) -> int:
+    """(owner 2026-12-08) answer the website's day-list requests (a Monitor cell clicked on an older day) from the
+    cube. Its own thread, so a click never waits behind a history. Returns how many were answered."""
+    q = _call(f"/api/breadth-monitor/custom/internal/drill-queue?meta=1{f'&wait={wait}' if wait else ''}",
+              timeout=wait + 60)
+    reqs = q.get("requests") or []
+    cube = _CUBE.get("cube")
+    if not reqs or cube is None:
+        return 0                                   # no cube yet: the website asks again once its request goes stale
+    done = 0
+    for r in reqs:
+        t0 = time.time()
+        try:
+            with _CUBE_LOCK:
+                if not cube.ready():
+                    return done
+                ans = drill_day(r["rule"], cube, r["date"], q.get("meta"))
+        except Exception as e:                     # noqa: BLE001 - one bad request never stops the rest
+            print(f"[custom-drill] {r.get('key')} {r.get('date')} failed: {type(e).__name__}: {e}", flush=True)
+            ans = {"items": [], "total": 0, "reason": "The list for that day could not be worked out."}
+        _call("/api/breadth-monitor/custom/internal/drill", {"key": r["key"], "date": r["date"], **ans})
+        done += 1
+        print(f"[custom-drill] {r['key']} {r['date']}: {ans.get('total', 0)} stocks in {time.time() - t0:.1f}s",
+              flush=True)
+    return done
+
+
+def drill_loop() -> None:
+    while True:
+        t0 = time.time()
+        try:
+            n = drill_once(wait=WAIT_S)
+        except Exception as e:                     # noqa: BLE001 - the website may be redeploying
+            print(f"[custom-drill] poll failed: {_why(e)}", flush=True)
+            time.sleep(10)
+            continue
+        # (owner 2026-12-08) pace only an empty answer that came back at once (an older website, or no cube yet):
+        # after real work it asks again straight away (the next click, the days either side)
+        if not n and time.time() - t0 < 2:
+            time.sleep(5)
 
 
 def start_thread() -> Optional[threading.Thread]:
@@ -571,6 +725,7 @@ def start_thread() -> Optional[threading.Thread]:
         return None
     th = threading.Thread(target=loop, name="breadth-custom-backfill", daemon=True)
     th.start()
+    threading.Thread(target=drill_loop, name="breadth-custom-drill", daemon=True).start()
     return th
 
 

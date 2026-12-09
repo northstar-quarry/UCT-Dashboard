@@ -219,8 +219,10 @@ function drawGlyphBox(ctx, style, x, y, [w, h, top], c) {
   }
 }
 
-/** One glyph centred at (cx, cy), filled (and stroked, for the line glyphs) in `c`. */
-function drawShape(ctx, style, cx, cy, s, c) {
+/** One glyph centred at (cx, cy), filled (and stroked, for the line glyphs) in `c`.
+ *  ⭐ Exported (visual step 3c): the marker glyph primitive (`markerPrimitive.paintGlyphMarkers`) draws the
+ *  shapes lightweight-charts' own markers cannot (diamond, triangles, crosses, flag, labels) with these glyphs. */
+export function drawShape(ctx, style, cx, cy, s, c) {
   const h = s / 2
   ctx.fillStyle = c
   ctx.strokeStyle = c
@@ -278,6 +280,20 @@ function drawShape(ctx, style, cx, cy, s, c) {
       ctx.moveTo(cx - h, cy - h); ctx.lineTo(cx + h, cy - h * 0.5); ctx.lineTo(cx - h, cy)
       ctx.closePath(); ctx.fill()
       return
+    case 'labelup':
+    case 'labeldown': {
+      // a body with a pointer: `labelup` points up at its bar (it sits below), `labeldown` points down
+      const d = style === 'labelup' ? -1 : 1
+      const bw = s * 1.2
+      const bh = s * 0.75
+      const top = d < 0 ? cy - h + s * 0.25 : cy - h
+      ctx.fillRect(cx - bw / 2, top, bw, bh)
+      ctx.beginPath()
+      const base = d < 0 ? top : top + bh
+      ctx.moveTo(cx - s * 0.2, base); ctx.lineTo(cx, base + d * s * 0.25); ctx.lineTo(cx + s * 0.2, base)
+      ctx.closePath(); ctx.fill()
+      return
+    }
     default:
   }
 }

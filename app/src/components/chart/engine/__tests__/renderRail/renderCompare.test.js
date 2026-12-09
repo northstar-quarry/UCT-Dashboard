@@ -10,6 +10,11 @@
 // The source-level break (DASH flipped in objectCanvas.js) is mutant RR-1 in ci/mutants/render-rail.json.
 import { describe, it, expect } from 'vitest'
 import { paintObjects } from '../../objectCanvas'
+import { paintGlyphMarkers, GLYPH_OF } from '../../markerPrimitive'
+import { gradientFillStyle } from '../../fillPrimitive'
+import { HOUSE_SLOTS, houseColourOn } from '../../housePalette'
+import { presetOps } from '../../../builder/authoring/stylePresets'
+import { gradientPointColour } from '../../pool'
 import {
   THEMES, newCanvas, fixtureBars, mappingFor, compareGolden, diffCount, pixelsOf, ALLOWED_DIFF_PX,
   paintLineSeries, paintCandles, sma, canvasLib,
@@ -51,10 +56,77 @@ export const SCENES = {
     paintCandles(ctx, bars, m, theme)
     paintLineSeries(ctx, sma(bars, 20), m, { color: THEMES[theme].line, lineWidth: 2, lineStyle: tweak.lineStyle ?? 2 })
   },
+  // ⭐ step 3c: the eight shapes LWC's markers cannot draw, through the glyph primitive's own painter, above and below
+  'markers.glyphs': (ctx, theme) => {
+    paintCandles(ctx, bars, m, theme)
+    const byTime = new Map(bars.map((b) => [b.time, b]))
+    const t = THEMES[theme]
+    const markers = Object.keys(GLYPH_OF).map((shape, i) => ({ time: 20 + i * 30, shape,
+      position: i % 2 ? 'belowBar' : 'aboveBar', color: i % 2 ? t.down : t.up, size: 1.5 }))
+    markers.push({ time: 270, shape: 'labelDown', position: 'aboveBar', color: t.line, text: 'SELL' })
+    paintGlyphMarkers(ctx, markers, { ...m, barAt: (tm) => byTime.get(tm) || null })
+  },
+  // ⭐ step 4: Pine's gradient fill between two averages (the product's own canvas gradient), top colour at their high
+  'fill.gradient': (ctx, theme) => {
+    paintCandles(ctx, bars, m, theme)
+    const fast = sma(bars, 10)
+    const slow = sma(bars, 40)
+    const byT = new Map(slow.map((p) => [p.time, p.value]))
+    const pairs = fast.filter((p) => byT.has(p.time)).map((p) => ({ t: p.time, u: p.value, l: byT.get(p.time) }))
+    ctx.save()
+    const vs = pairs.flatMap((q) => [q.u, q.l])
+    ctx.fillStyle = gradientFillStyle(ctx, { topValue: Math.max(...vs), bottomValue: Math.min(...vs),
+      topColor: '#00C853CC', bottomColor: '#D5000033' }, m.priceToY)
+    ctx.beginPath()
+    pairs.forEach((q, i) => (i ? ctx.lineTo(m.timeToX(q.t), m.priceToY(q.u)) : ctx.moveTo(m.timeToX(q.t), m.priceToY(q.u))))
+    for (let i = pairs.length - 1; i >= 0; i -= 1) ctx.lineTo(m.timeToX(pairs[i].t), m.priceToY(pairs[i].l))
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  },
+  // ⭐ step 4: a colour ramp (OKLab) on a line by its own value, each segment in its bar's colour
+  'series.ramp': (ctx, theme, tweak = {}) => {
+    paintCandles(ctx, bars, m, theme)
+    const line = sma(bars, 20)
+    const lo = Math.min(...line.map((p) => p.value))
+    const hi = Math.max(...line.map((p) => p.value))
+    const g = { a: 0, b: 0, transparency: null, space: tweak.space ?? 'oklab', fromHex: '#2962FF', toHex: '#FF6D00' }
+    ctx.save()
+    ctx.lineWidth = 3
+    for (let i = 1; i < line.length; i += 1) {
+      const w = (line[i].value - lo) / (hi - lo)
+      ctx.strokeStyle = g.space === 'oklab' ? gradientPointColour(g, w) : (w > 0.5 ? g.toHex : g.fromHex)
+      ctx.beginPath()
+      ctx.moveTo(m.timeToX(line[i - 1].time), m.priceToY(line[i - 1].value))
+      ctx.lineTo(m.timeToX(line[i].time), m.priceToY(line[i].value))
+      ctx.stroke()
+    }
+    ctx.restore()
+  },
+  // ⭐ step 5: five house lines, each in its slot's variant for this canvas (the light goldens are the point)
+  'house.palette': (ctx, theme, tweak = {}) => {
+    paintCandles(ctx, bars, m, theme)
+    HOUSE_SLOTS.forEach((slot, i) => {
+      const color = tweak.raw ? slot : houseColourOn(slot, THEMES[theme].bg)
+      paintLineSeries(ctx, sma(bars, [10, 20, 40, 80, 120][i]), m, { color, lineWidth: 2 })
+    })
+  },
+  // ⭐ step 6: a look by name (the same ops `set_style_preset` applies), on three averages
+  'preset.print': (ctx, theme) => paintPreset(ctx, theme, 'print'),
+  'preset.colourblind': (ctx, theme) => paintPreset(ctx, theme, 'colourblind'),
   'series.dotted': (ctx, theme) => {
     paintCandles(ctx, bars, m, theme)
     paintLineSeries(ctx, sma(bars, 20), m, { color: THEMES[theme].line, lineWidth: 2, lineStyle: 1 })
   },
+}
+
+const LWC_STYLE = { solid: 0, dotted: 1, dashed: 2, largeDashed: 3 }
+function paintPreset(ctx, theme, preset) {
+  paintCandles(ctx, bars, m, theme)
+  const periods = [10, 30, 100]
+  presetOps(preset, periods.map((n) => ({ key: `ma${n}` }))).forEach((op, i) => {
+    paintLineSeries(ctx, sma(bars, periods[i]), m, { color: op.color, lineWidth: op.width, lineStyle: LWC_STYLE[op.lineStyle] })
+  })
 }
 
 const draw = (scene, theme, tweak) => {
@@ -89,6 +161,20 @@ describe('render rail: the controls', () => {
     expect(r.ok).toBe(false)
     const solidAsDashed = draw('series.dashed', 'light', { lineStyle: 0 })
     expect((await compareGolden('series.dashed.light', solidAsDashed, { record: false })).ok).toBe(false)
+  })
+})
+
+describe('render rail: step 3c/4 controls', () => {
+  it('CONTROL 5: on the light canvas the house variants are not the raw slots (and on the dark one they are)', () => {
+    expect(diffCount(pixelsOf(draw('house.palette', 'light')), pixelsOf(draw('house.palette', 'light', { raw: true }))))
+      .toBeGreaterThan(ALLOWED_DIFF_PX * 4)
+    expect(diffCount(pixelsOf(draw('house.palette', 'dark')), pixelsOf(draw('house.palette', 'dark', { raw: true })))).toBe(0)
+  })
+
+  it('CONTROL 4: an OKLab ramp is not a two-colour switch (the comparator sees the blend)', () => {
+    const a = draw('series.ramp', 'dark')
+    const b = draw('series.ramp', 'dark', { space: 'none' })
+    expect(diffCount(pixelsOf(a), pixelsOf(b))).toBeGreaterThan(ALLOWED_DIFF_PX * 4)
   })
 })
 

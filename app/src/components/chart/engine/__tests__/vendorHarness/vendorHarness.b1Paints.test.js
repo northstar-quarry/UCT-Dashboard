@@ -159,7 +159,13 @@ describe('B1 — paints graded against the captures that record them', () => {
     'fx-market-sessions-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'heikin-ashi-true-strength-index-and-optimized-trend-tracker-erebor-rddt-1d-2026-11-14.json': ['refused pine:cycle'],
     'ict-institutional-order-flow-fadi-rddt-1d-2026-11-14.json': ['refused pine:objects-only'],
-    'ict-killzone-index-version-rddt-1d-2026-11-14.json': ['refused pine:objects-only'],   // bt (Engine 66 (#1473)): its session translates now, so the door reaches the objects-only refusal
+    // bt (Engine 66 (#1473)): its session translates now, so the door reached the objects-only refusal.
+    // ⭐ #4263 (guarded var self-history): its `t1high := high>t1high[1] ? high : t1high[1]` no longer times out,
+    // so its object program is CLEAN (0/36 dropped) and the host lane answers `ok: true`, selected -1, instead of
+    // `pine:objects-only`. Same category (one bgcolor + drawings, no column; refused because the objects-only/paint
+    // admission flag is off here), now reaching paneGate's clean-program sentence. TradingView drew no objects
+    // (`bsw` defaults false), so there are none to grade; its bgcolor is graded once that flag is on.
+    'ict-killzone-index-version-rddt-1d-2026-11-14.json': ['refused member door refused: this script declares nothing a chart can draw'],
     'inside-bar-boxes-rddt-1d-2026-11-14.json': ['refused pine:reassign'],
     'kalman-psar-backquant-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'kernel-channel-backquant-rddt-1d-2026-11-14.json': ['refused pine:block'],

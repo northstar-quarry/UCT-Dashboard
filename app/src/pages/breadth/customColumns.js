@@ -46,6 +46,9 @@ export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {
   return { tone: good ? 'bull' : 'bear', level }
 }
 
+/** A metric that counts stocks meeting a condition has a list per day; a median / mean of a field does not. */
+export const listable = m => !!m?.rule?.when && !['median', 'mean'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
+
 /** True while any column's history is queued or being built. */
 export const historyFilling = d =>
   Object.values(d?.columns ?? {}).some(c => ['queued', 'running'].includes(c?.history?.state))
@@ -67,6 +70,8 @@ export default function useMonitorCustomColumns(tip) {
     const cols = metrics.map(m => ({
       key: m.key, label: m.name, group: CUSTOM_COL_GROUP, custom: true, measure: m.measure, readback: m.readback,
       better: m.better, fmt: fmtFor(m.measure), history: columns[m.key]?.history ?? { state: null },
+      // (owner 2026-12-08) a cell opens the stocks meeting the rule that day (liveDrill.drillTarget)
+      customId: listable(m) ? m.id : null,
     }))
     const byDate = {}
     const sorted = {}

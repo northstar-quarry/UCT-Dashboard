@@ -18,6 +18,12 @@
  * `carried_from` gives a working click AND a truthful list.
  */
 export function drillTarget(row, col, live = null) {
+  // (owner 2026-12-08) a custom column's cell: the stocks meeting its rule that day, live row included (its own
+  // rule and universe, so the Monitor's universe does not gate it)
+  if (col?.custom) {
+    if (!col.customId || !row?.date) return null
+    return { url: `/api/breadth-monitor/custom/${col.customId}/drill/${row.date}`, date: row.date, live: !!row._live }
+  }
   if (!col?.drillKey || !row) return null
 
   if (!row._live) {

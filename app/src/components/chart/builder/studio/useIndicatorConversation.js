@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
-import { currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
+import { companionBesideBench, currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
@@ -256,8 +256,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const cur = stateRef.current
     if (!cur.history.length || busy || saving) return false
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) a companion beside the bench: Undo never empties the preview under it
-    const working = currentScriptOf(transcriptRef.current)
-    const out = undoTurn(cur, gateCtx, { keepFirstBuild: !!(working && working.companion) })
+    // ⭐⭐ (2026-12-08 maint1, 1) held from the conversation (bench state), never re-read per press from the latest script
+    const out = undoTurn(cur, gateCtx, { keepFirstBuild: companionBesideBench(transcriptRef.current) })
     commit(out.state)
     // Shape only, once per conversation: a preview drew and was taken back.
     logStudioAction(cur.lineage, 'undone', { surface: 'studio' })

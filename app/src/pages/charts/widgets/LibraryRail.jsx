@@ -92,7 +92,7 @@ export default function LibraryRail({ currentKey, initialTab = 'prebuilt', tab: 
       )
     }
     return (
-      <div key={sel.key} className={`${styles.row}${own ? ' ' + styles.rowOwn : ''}`}>
+      <div key={sel.key} data-chrome-row="" className={`${styles.row}${own ? ' ' + styles.rowOwn : ''}`}>
         <button
           type="button"
           className={`${styles.item}${sel.key === currentKey ? ' ' + styles.itemOn : ''}`}
@@ -174,14 +174,14 @@ export default function LibraryRail({ currentKey, initialTab = 'prebuilt', tab: 
 
   return (
     <nav className={`${styles.rail}${overlay ? ' ' + styles.overlay : ''}${closing ? ' ' + styles.overlayOut : ''}`} aria-label="Watchlist library" data-guide="watchlist.library">
-      <div className={styles.seg} role="tablist" aria-label="Library">
+      <div className={styles.seg} data-chrome="subrow" role="tablist" aria-label="Library">
         {LIBRARY_TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
             className={`${styles.segBtn}${tab === t.key ? ' ' + styles.segOn : ''}`}
             onClick={() => setTab(t.key)}>{t.label}</button>
         ))}
       </div>
-      <label className={styles.find}>
+      <label className={styles.find} data-chrome="search">
         <UIcon name="search" size={12} gold={false} />
         <input id="watchlist-library-find" placeholder="Find a list…" aria-label="Find a list" value={q} onChange={(e) => setQ(e.target.value)} />
       </label>

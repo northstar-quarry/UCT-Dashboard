@@ -1861,6 +1861,31 @@ def get_grouped_daily_frame(day_iso: str, adjusted: bool = False, store: bool = 
     return {"rows": out, "empty": not out, "closed": bool(not out and settled)}
 
 
+def list_reference_tickers_complete(market: str, active: bool = True, limit: int = 1000,
+                                   max_pages: int = 400) -> Optional[list]:
+    """(2026-12-08) The WHOLE /v3/reference/tickers listing of `market` (active or not), fetched NOW, or None: any page
+    that fails or does not answer `status: OK`, a listing still paginating after `max_pages`, or no key. Never cached
+    and never partial (`list_reference_tickers` is best-effort: a failed page truncates it and the truncated list is
+    cached for 24 h). The device seed's structural no-data claims read it (ticker_search_index.fresh_reference)."""
+    try:
+        cli = _get_client()
+        url = (f"{_REST_BASE}/v3/reference/tickers?market={market}"
+               f"&active={'true' if active else 'false'}&limit={limit}&apiKey={cli._api_key}")
+        out: list = []
+        for _ in range(max_pages):
+            j = cli._get(url) or {}
+            if str(j.get("status") or "").upper() != "OK" or not isinstance(j.get("results", []), list):
+                return None
+            out.extend(j.get("results") or [])
+            nxt = j.get("next_url")
+            if not nxt:
+                return out
+            url = nxt + f"&apiKey={cli._api_key}"
+        return None   # still paginating: not the whole listing
+    except Exception:  # noqa: BLE001 - no listing, never part of one
+        return None
+
+
 def list_reference_tickers(active: bool = True, market: str = "stocks",
                            limit: int = 1000, max_pages: int = 60) -> list[dict]:
     """Paginated /v3/reference/tickers enumeration (active OR delisted). Returns raw

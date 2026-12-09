@@ -193,6 +193,10 @@ class TurnIn(BaseModel):
     # M1 PR2b: the browser's ledger mode for this turn. Honoured ONLY when the server's own ledger_mode for this user is
     # `on` too (ON-2: an ADMIN on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on) — otherwise ignored entirely.
     ledger: Optional[str] = None
+    # PLAN REPAIR a3k (12-07; blind review F1): per short ref in `context`, the offered target adapters that accept it
+    # ({ref: [kind…]}), beside the context and never shown to the model; turn.bounded_ref_targets bounds it and turn.plan_faults
+    # reads it under UCT_AGENT_PLAN_REPAIR. Absent (an older browser) or malformed: no a3k fault.
+    refTargets: Optional[dict] = None
 
 
 class RecordIn(BaseModel):
@@ -270,7 +274,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"carryover": True} if carryover_enabled() else {}),
             # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
             # browser sends no `choose` and the manifest is master's
-            **({"choose_lines": True} if turn.choose_lines_enabled() else {})}
+            **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
+            # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
+            # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
@@ -417,13 +424,16 @@ def _v2_finish(uid, cid: str, out: dict, voice: bool, background: BackgroundTask
     from api.services.uct_agent import store
     env, usage = out["envelope"], out["usage"]
     try:
-        turn_id = store.add_turn(uid, cid, "agent", env.get("reply") or "", {"envelope": env, "citations": usage.get("citations"), "planner": "v2"})
+        # V2 STRUCTURED ASK: a `clarify` stores its question's text (as v1's turn does), so the next turn's history has it
+        text = env.get("reply") or (env.get("question") or {}).get("text") or ""
+        turn_id = store.add_turn(uid, cid, "agent", text, {"envelope": env, "citations": usage.get("citations"), "planner": "v2"})
     except Exception:  # noqa: BLE001
         log.exception("[uct-agent] could not store the v2 agent turn")
         turn_id = None
     background.add_task(store.record_telemetry, uid, cid, {
-        "path": "model", "disposition": "answer", "actions": [s.get("action") for s in env.get("steps") or []],
-        "clarified": False, "latency_ms": usage.get("latency_ms"), "model": usage.get("model"), "cost_usd": usage.get("cost_usd"),
+        "path": "model", "disposition": "clarify" if env.get("disposition") == "clarify" else "answer",
+        "actions": [s.get("action") for s in env.get("steps") or []],
+        "clarified": env.get("disposition") == "clarify", "latency_ms": usage.get("latency_ms"), "model": usage.get("model"), "cost_usd": usage.get("cost_usd"),
         "research_calls": usage.get("research_calls"), "unsupported": None, "voice": voice, **_speed_fields(usage),
     })
     log.info("[uct-agent] v2 turn rounds=%s steps=%s calls=%s in=%s out=%s cache_read=%s stopped=%s", usage.get("rounds"),
@@ -760,7 +770,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
-                                 headline=headline, answer_only=answer_only, v2=v2,
+                                 headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
         # refused BEFORE a paid call: nothing was sent, nothing changed; the day's count is given back

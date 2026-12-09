@@ -26,6 +26,7 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
@@ -184,6 +185,7 @@ import useSWR from 'swr'
 import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
+import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
 import useLongPress from '../components/mobile/useLongPress'
@@ -540,6 +542,8 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
   )
 })
 
+// (2026-12-07) A row writes a price in cents, except a currency pair (BTCUSD, PEPEUSD), which reads by
+// `cryptoPairs.pairPriceDigits` (`pxDigits` here) so a coin worth a fraction of a cent is not "0.00".
 // Memoized columnar ticker row: Flag(star) | Symbol(logo) | Price | Volume | % Change.
 // PERF: this is the single hottest render path — with 4 watchlist widgets × ~150 rows,
 // a naive re-render on every arrow-key selection change reconciles ~600 rows per keypress
@@ -666,7 +670,7 @@ const WatchRow = React.memo(function WatchRow({
     }
     if (key === 'price') return (
       <FlashCell key="price" value={price} className={styles.priceCell} flashEnabled={tintEnabled}
-        display={price != null ? price.toFixed(2) : '—'} />
+        display={price != null ? price.toFixed(pxDigits(sym, price)) : '—'} />
     )
     if (key === 'vol') return (
       <FlashCell key="vol" value={volume} className={styles.volCell} flashEnabled={tintEnabled} display={fmtVol(volume)} />
@@ -687,7 +691,7 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'dchg') return (
       <FlashCell key="dchg" value={dchg} tint={tintEnabled} flashEnabled={tintEnabled}
         className={`${styles.changeCell} ${dchg != null ? (dchg >= 0 ? styles.gain : styles.loss) : ''}`}
-        display={dchg != null ? `${dchg >= 0 ? '+' : ''}${dchg.toFixed(2)}` : '—'} />
+        display={dchg != null ? `${dchg >= 0 ? '+' : ''}${dchg.toFixed(pxDigits(sym, price))}` : '—'} />
     )
     if (key === 'fromopen') return pctCell('fromopen', fromOpen)
     if (key === 'fromhigh') return pctCell('fromhigh', fromHigh)
@@ -790,6 +794,7 @@ const WatchRow = React.memo(function WatchRow({
     <div
       data-watch-sym={sym}
       className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
+      data-chrome-row=""
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
@@ -1203,7 +1208,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       ?? (onSettingsPersist ? themeDefault : (parsePref(prefs?.[WATCHLIST_SETTINGS_KEY], null) ?? themeDefault))
     return mergeWatchlistSettings(base)
   }, [settingsOverride, onSettingsPersist, prefs, placedTheme])
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget settings window (charts/density/widgetDock)
   const [copiedNote, setCopiedNote] = useState(null)
   useEffect(() => {
     if (!copiedNote) return undefined
@@ -3124,7 +3129,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       const signed = live ? live.signed : FACT_COLUMNS[key].signed
       return { sym, text: live ? live.fmt(v) : factText(key, v), sign: signed && typeof v === 'number' ? Math.sign(v) : 0 }
     }
-    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: q.price.toFixed(2) }
+    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: q.price.toFixed(pxDigits(sym, q.price)) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: `${q.change_pct >= 0 ? '+' : ''}${q.change_pct.toFixed(2)}%`, sign: Math.sign(q.change_pct) }
     if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
@@ -3458,7 +3463,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     )
   }
   const columnHeader = (
-    <div className={styles.gridHead} data-sticky-head="" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
+    <div className={styles.gridHead} data-sticky-head="" data-chrome="colhead" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
       {orderedKeys.map(renderHeaderCell)}
       {/* Column library (owner 11-14): the + opens it under itself; right-click opens it at the cursor. */}
       {!isAllIdxList && (
@@ -4204,6 +4209,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 data-guide="widget.settings"
                 onClick={() => setSettingsOpen(o => !o)}
                 title="Watchlist settings"
+          aria-label="Watchlist settings"
               ><UIcon name="gear" size={14} /></button>
               )}
             </div>
@@ -4434,7 +4440,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {scanMode && scanFooter}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
-          <div className={styles.wlCountFooter}>
+          <div className={styles.wlCountFooter} data-chrome="footer">
             <span className={styles.wlCountText}>{pickLoading ? 'Loading…' : `${pickCount} ${pickCount === 1 ? 'stock' : 'stocks'}`}</span>
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the

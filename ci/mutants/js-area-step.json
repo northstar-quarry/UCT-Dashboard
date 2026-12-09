@@ -1,0 +1,21 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "JS area/step outputs and the Pine gradient-fill sentence (2026-12-07 visual plan step 3).",
+  "mutants": [
+    {"id": "AS-1", "mutant": "a JS area is drawn as a plain line",
+     "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+     "from": "plots.push(o.type === 'area' ? { ...base, style: 'area',",
+     "to": "plots.push(o.type === 'area' ? { ...base, style: 'line',",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLineStyle.test.js", "expectRed": "area"},
+    {"id": "AS-2", "mutant": "a step cannot be a fill edge",
+     "file": "app/src/components/chart/engine/jsLane/prelude.js",
+     "from": "(eo && [\"line\", \"histogram\", \"value\", \"area\", \"step\"].indexOf(",
+     "to": "(eo && [\"line\", \"histogram\", \"value\"].indexOf(",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLineStyle.test.js", "expectRed": "fill edge"},
+    {"id": "AS-3", "mutant": "the Pine lane stops saying a gradient fill",
+     "file": "api/services/style_capabilities.py",
+     "from": "        if (_GRADIENT_NAMES.search(text) or _top_level_args(text) >= 6) and not (",
+     "to": "        if False and not (",
+     "rail": "python -m pytest tests/test_style_capabilities.py -q -p no:cacheprovider", "expectRed": "failed"}
+  ]
+}

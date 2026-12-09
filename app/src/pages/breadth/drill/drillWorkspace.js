@@ -53,6 +53,12 @@ function inertWorkspaceMembers() {
 
     // Replay Mode is a whole-board mode driven by the workspace's Replay panel.
     replayCutoff: null,
+    // The /charts step bar's replay state (fetched-to day, start day, which chart plays, candles per
+    // second). The drill hosts no step bar, so all are "off".
+    replayLoadCutoff: null,
+    replayOrigin: null,
+    replayPlayId: null,
+    replaySpeed: 1,
     exitReplay: () => {},
     // No "Exit Replay Mode" pill in the drill (owner 2026-11-20): the header's Replay chip is the
     // one switch. ChartWidget shows the pill unless a host sets this false.

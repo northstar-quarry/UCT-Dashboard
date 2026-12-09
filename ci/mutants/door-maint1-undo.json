@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (1): the keep-first-build flag is held from the conversation, so consecutive Undo presses beside a companion agree.",
+  "mutants": [
+    {
+      "id": "MU-1",
+      "mutant": "the flag is read from the latest script only (the per-press recompute)",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "  return list.some((e) => { const s = scriptOfEntry(e); return !!(s && s.companion) })",
+      "to": "  const c = currentScriptOf(list); return !!(c && c.companion)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/maint1Undo.test.js",
+      "expectRed": "press 2 refuses"
+    },
+    {
+      "id": "MU-2",
+      "mutant": "the dock's Undo stops asking to keep the build",
+      "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+      "from": "    const out = undoTurn(cur, gateCtx, { keepFirstBuild: companionBesideBench(transcriptRef.current) })",
+      "to": "    const out = undoTurn(cur, gateCtx)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/setH4f75960.test.js",
+      "expectRed": "the dock asks for it"
+    }
+  ]
+}

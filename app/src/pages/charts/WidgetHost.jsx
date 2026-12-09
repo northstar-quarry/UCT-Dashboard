@@ -1,3 +1,5 @@
+import { WidgetIdContext } from './density/widgetDock'
+import { widgetDensityAttrs } from './density/boardDensity'
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext, startTransition } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
@@ -99,7 +101,7 @@ export const WORKSPACE_WIDGETS = {
   // …and market context has no per-widget options either, so it receives NONE
   // (the aisearch idiom: a widget takes what it uses). Growing one is a
   // decision the registry rail makes visible.
-  marketcontext: { component: MarketContextWidget, props: () => ({}) },
+  marketcontext: { component: MarketContextWidget, props: ({ opts, onOptsChange }) => ({ opts, onOptsChange }) },
   aisearch: { component: AiSearchWidget, props: ({ colorKey }) => ({ color: colorKey }) },
   news: { component: NewsWidget, props: standardProps },
   notebook: { component: NotebookWidget, props: standardProps },
@@ -252,7 +254,9 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // still queued behind PANEL_MOUNT_CAP concurrent mounts.
   mounted = true,
   // The main board's mount queue: called with this widget's id once its first content is up.
-  onPanelReady }) {
+  onPanelReady,
+  // Widget Settings window preview: a second, look-only render — its settings never dock.
+  preview = false }) {
   // ⚡ (2026-12-04, the owner's board: a widget tab press 40-112 ms; its click rendered and committed the WHOLE BOARD, the
   // tab index being board layout state) A TAB PRESS SHOWS ITS TAB AT ONCE FROM THIS HOST'S OWN STATE, and the board's
   // layout (and its save) follows in a transition, after the frame is painted. The pressed index stands only while the
@@ -572,7 +576,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   [!!ws, active.type, ownLook, active.opts, widget])
   const subRow = tabbedUct ? <div className={styles.uctSubRow} ref={setSubSlotEl} data-uct-subrow="" /> : null
   const body = (
-    <div className={styles.widgetBody} ref={bodyRef}>
+    <div className={styles.widgetBody} ref={bodyRef} data-chrome="body" data-widget-type={active.type}>
       {mounted
         ? (
           <>
@@ -597,6 +601,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
               return (
                 <Activity key={id} mode={shown ? 'visible' : 'hidden'}>
                   <TabShownContext.Provider value={shown}>
+                  <WidgetIdContext.Provider value={shown && !preview ? widget.id : null}>
                   <UctHeaderSlotContext.Provider value={shown ? headerSlots : PARKED_HEADER_SLOTS}>
                     <WidgetLookContext.Provider value={shown ? lookCtx : null}>
                     <WidgetBody
@@ -609,6 +614,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
                     />
                     </WidgetLookContext.Provider>
                   </UctHeaderSlotContext.Provider>
+                  </WidgetIdContext.Provider>
                   </TabShownContext.Provider>
                 </Activity>
               )
@@ -628,12 +634,13 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
     <PlacedThemeContext.Provider value={frozenTheme}>
       <div
         ref={widgetRootRef}
-        className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
+        className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated + ' uct-chart-frame' : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
           frozenLightOn
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */
             : (themeFollow && !ctxTheme ? ' ' + styles.widgetThemeFollow : '')  /* loading/sunrise: live fallback */
         }`}
         style={uct || integrated ? { ...(widgetStyle || {}), '--uhd-s': String(headScale) } : widgetStyle}
+        {...(uct && !integrated ? widgetDensityAttrs(widget.opts?.density) : null)}
       >
         {/* TERM-027: WidgetBody's boundary covers only the body, and the header used
             to render outside it — a header-side throw escaped to the route boundary

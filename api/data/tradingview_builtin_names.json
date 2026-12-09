@@ -1,9 +1,25 @@
 {
- "_": "TradingView built-in indicator names (docs/indicators/builtin-parity-inventory.json: every census slug whose status is not needs-data). The chart door never refuses one of these as an unknown NAME before the model is asked (definition_concierge._tradingview_builtin). tests/test_tradingview_builtin_names.py keeps this file equal to the inventory.",
+ "_": "TradingView built-in indicator names: every built-in slug of the census (docs/pine/census-full/population.json, population builtin), those on data UCT does not serve included (2026-12-08 maint1: the model is asked and says what it cannot read). The chart door never refuses one of these as an unknown NAME before the model is asked (definition_concierge._tradingview_builtin). tests/test_door_maint1_builtin_names.py keeps it covering the census.",
  "names": [
+  {
+   "slug": "24-hour-volume",
+   "name": "24 Hour Volume"
+  },
   {
    "slug": "accumulationdistribution",
    "name": "Accumulationdistribution"
+  },
+  {
+   "slug": "advance-decline-line",
+   "name": "Advance Decline Line"
+  },
+  {
+   "slug": "advance-decline-ratio",
+   "name": "Advance Decline Ratio"
+  },
+  {
+   "slug": "advance-decline-ratio-bars",
+   "name": "Advance Decline Ratio Bars"
   },
   {
    "slug": "arnaud-legoux-moving-average",
@@ -136,6 +152,14 @@
   {
    "slug": "correlation-coefficient",
    "name": "Correlation Coefficient"
+  },
+  {
+   "slug": "cumulative-volume-delta",
+   "name": "Cumulative Volume Delta"
+  },
+  {
+   "slug": "cumulative-volume-index",
+   "name": "Cumulative Volume Index"
   },
   {
    "slug": "detrended-price-oscillator",
@@ -278,8 +302,16 @@
    "name": "Negative Volume Index"
   },
   {
+   "slug": "net-volume",
+   "name": "Net Volume"
+  },
+  {
    "slug": "on-balance-volume",
    "name": "On Balance Volume"
+  },
+  {
+   "slug": "open-interest",
+   "name": "Open Interest"
   },
   {
    "slug": "outside-bar-strategy",
@@ -296,6 +328,10 @@
   {
    "slug": "percentage-volume-oscillator",
    "name": "Percentage Volume Oscillator"
+  },
+  {
+   "slug": "performance",
+   "name": "Performance"
   },
   {
    "slug": "pivot-extension-strategy",
@@ -328,6 +364,10 @@
   {
    "slug": "price-oscillator",
    "name": "Price Oscillator"
+  },
+  {
+   "slug": "price-target",
+   "name": "Price Target"
   },
   {
    "slug": "price-volume-trend",
@@ -382,6 +422,10 @@
    "name": "Rsi Strategy"
   },
   {
+   "slug": "seasonality",
+   "name": "Seasonality"
+  },
+  {
    "slug": "simple-moving-average",
    "name": "Simple Moving Average"
   },
@@ -420,6 +464,10 @@
   {
    "slug": "supertrend-strategy",
    "name": "Supertrend Strategy"
+  },
+  {
+   "slug": "technical-ratings",
+   "name": "Technical Ratings"
   },
   {
    "slug": "technical-ratings-strategy",
@@ -462,6 +510,10 @@
    "name": "Ultimate Oscillator"
   },
   {
+   "slug": "updown-volume",
+   "name": "Updown Volume"
+  },
+  {
    "slug": "visible-average-price",
    "name": "Visible Average Price"
   },
@@ -472,6 +524,10 @@
   {
    "slug": "volatility-stop",
    "name": "Volatility Stop"
+  },
+  {
+   "slug": "volume-delta",
+   "name": "Volume Delta"
   },
   {
    "slug": "volume-weighted-average-price",

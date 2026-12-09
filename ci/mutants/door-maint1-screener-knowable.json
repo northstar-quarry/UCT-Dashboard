@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (5): a screener row is drawn on the session it became knowable (a nightly build published after the next session's close moves a session later), never one early.",
+  "mutants": [
+    {
+      "id": "MK-1",
+      "mutant": "the publication time is ignored (the one-early placement)",
+      "file": "api/services/screener_series.py",
+      "from": "        return known if known and known > day else day",
+      "to": "        return day",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_screener_knowable.py",
+      "expectRed": "test_a_build_published_after_the_next_sessions_close_is_drawn_a_session_later"
+    },
+    {
+      "id": "MK-2",
+      "mutant": "a backfill's rebuild is placed on its publication day",
+      "file": "api/services/screener_series.py",
+      "from": "        if close is None or at - close.timestamp() > NIGHTLY_WINDOW_S:",
+      "to": "        if close is None:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_screener_knowable.py",
+      "expectRed": "test_control_a_backfill_rebuild_keeps_the_next_session_rule"
+    },
+    {
+      "id": "MK-3",
+      "mutant": "series places rows by the next session alone",
+      "file": "api/services/screener_series.py",
+      "from": "            day = knowable_session(s, (m.get(\"sessions\") or {}).get(str(int(s))))",
+      "to": "            day = next_session(s)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_screener_knowable.py",
+      "expectRed": "test_series_places_each_row_by_its_knowable_session"
+    }
+  ]
+}

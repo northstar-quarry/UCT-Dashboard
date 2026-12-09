@@ -170,7 +170,7 @@ def test_label_rules_are_stricter_than_hover():
     ("sr", "R 433.23"), ("sr", "S 338.30–342.99"), ("sr", "S 0.4512"), ("pattern", "Pivot 360.83"),
     ("trend", "Uptrend line"), ("trend", "Falling channel"),
     ("pattern", "Flat base 8w"), ("pattern", "Cup w/ handle 6w"), ("pattern", "PEG flag 4d"), ("pattern", "Base 9w"),
-    ("pattern", "High tight flag 3w"), ("pattern", "Breakout retest"), ("pattern", "EP"), ("pattern", "Inside day"),
+    ("pattern", "High tight flag 3w"), ("pattern", "Breakout retest"), ("pattern", "PEG"), ("pattern", "Inside day"),
     ("candle", "Big volume"), ("candle", "Gap & go"), ("cycle", "Base n' break"), ("cycle", "Exhaustion ext."),
     ("gap", "Power gap 11/5"), ("gap", "Island 12/3"), ("gap", "Gaps 11/16 + 12/3"), ("gap", "Earnings gap 11/24"),
 ])
@@ -179,9 +179,9 @@ def test_vocabulary_accepts(area, label):
 
 
 @pytest.mark.parametrize("area,label", [
-    ("sr", "R"), ("sr", "Support 338.30"), ("sr", "R 433.2"), ("trend", "TL"), ("trend", "Falling channel · broke out"),
+    ("pattern", "EP"), ("sr", "R"), ("sr", "Support 338.30"), ("sr", "R 433.2"), ("trend", "TL"), ("trend", "Falling channel · broke out"),
     ("pattern", "Base 9w -32%"), ("pattern", "Squat (breakout retest)"), ("pattern", "Flat base"), ("candle", "HVC"),
-    ("candle", "Inside day"), ("candle", "inside"), ("cycle", "Reversal extension"), ("cycle", "Downtrend (no long)"),
+    ("candle", "Inside dayz"), ("candle", "inside"), ("cycle", "Reversal extension"), ("cycle", "Downtrend (no long)"),
     ("gap", "Gap"), ("gap", "Earnings gap down 11/6 · island"), ("gap", "Gap 2026-11-05"), ("trend", "Pivot 360.83"),
 ])
 def test_vocabulary_rejects(area, label):
@@ -211,7 +211,17 @@ def test_every_label_in_the_closed_lists_fits():
 def test_budget_shape():
     for dev in ("desktop", "phone"):
         assert set(C.BUDGET[dev]) == set(C.AREAS) | {"global"}
-    assert C.BUDGET["desktop"]["global"] == 12 and C.BUDGET["phone"]["global"] == 7
+        assert all(C.BUDGET[dev][a] >= 1 for a in C.AREAS)
+    # v7 (owner 12/07 "more lines, more patterns, more candles"): caps raised; gap 50 = Deepvue's Gap Limit
+    assert C.BUDGET["desktop"] == {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "global": 90}
+    assert C.BUDGET["phone"]["global"] == 20
+    for a in C.AREAS:                                     # a phone never draws more than a desktop
+        assert C.BUDGET["phone"][a] <= C.BUDGET["desktop"][a]
+
+
+def test_inside_day_is_a_candle_word_since_v8():
+    """v8 (candle seat 12/07): the team's inside day is a candle read on the now bar (it was rejected before v8)."""
+    assert C.label_ok("candle", "Inside day") == [] and C.label_ok("pattern", "Inside day") == []
 
 
 # ------------------------------------------------------------------------------------------------------ contract: marks
@@ -309,13 +319,16 @@ def test_marker_side_and_shape_point_counts():
 
 def test_area_caps():
     S = _S()
-    four = [sr_level(S, j) for j in (10, 20, 30, 40)]
-    assert K.area_cap("sr", four) == []
-    assert K.area_cap("sr", four + [sr_level(S, 50)])
+    cap = C.BUDGET["desktop"]["sr"]                                               # v7: 10
+    full = [sr_level(S, j) for j in range(5, 5 + 5 * cap, 5)]
+    assert len(full) == cap and K.area_cap("sr", full) == []
+    assert K.area_cap("sr", full + [sr_level(S, 5 + 5 * cap)])
     ln = K.mark("trend", "line", "support", "Support line", anchors=("a",), pts=[(S.t(1), 50.0), (S.t(9), 51.0)])
     ch = K.mark("trend", "channel", "neutral", "Rising channel", anchors=("b",), pts=ln["pts"], pts2=ln["pts"])
     assert K.area_cap("trend", [ln, ln]) == [] and K.area_cap("trend", [ch]) == []
-    assert K.area_cap("trend", [ch, ln])
+    assert K.area_cap("trend", [ch, ln]) == [] and K.area_cap("trend", [ch, ch, ln, ln]) == []     # v7: together
+    assert K.area_cap("trend", [ch, ch, ch])                                                          # 3 channels
+    assert K.area_cap("trend", [ln] * (C.BUDGET["desktop"]["trend"] + 1))                            # over the cap
 
 
 # --------------------------------------------------------------------------------------------------- compose + payload
@@ -366,7 +379,11 @@ def test_validate_catches_duplicate_ids_and_misfiled_marks():
 def test_compose_runs_areas_drops_invalid_caps_by_priority_and_validates(monkeypatch):
     def sr_find(S, ctx, prev):
         lows = [s for s in C.fractal(S, 3, "L") if s.k >= ctx.w0]
-        out = [sr_level(S, s.k, priority=10 + i) for i, s in enumerate(lows)]       # more than the budget of 4
+        out = [sr_level(S, s.k, priority=10 + i) for i, s in enumerate(lows)]       # more than the budget (10)
+        best = {}                                   # a valley of two equal lows yields one id twice: compose keeps one
+        for m in out:
+            best[m["id"]] = max(best.get(m["id"], 0), m["priority"])
+        sr_find.offered = list(best.values())
         bad = sr_level(S, lows[0].k)
         bad["label"] = "S %s stop" % C.px(bad["price"])
         bad["id"] = "sr:bad"
@@ -376,15 +393,18 @@ def test_compose_runs_areas_drops_invalid_caps_by_priority_and_validates(monkeyp
     p = compose.analyze("TEST", bars=zig(n=300, drift=0.05), debug=True)     # drift: every swing low a distinct price
     assert K.validate(p) == [] and p["validated"] is True
     sr = p["areas"]["sr"]
-    assert len(sr) == C.BUDGET["desktop"]["sr"]
+    cap = C.BUDGET["desktop"]["sr"]
+    assert len(sr) == cap
     assert "sr:bad" not in {m["id"] for m in sr} and p["debug"]["dropped"]
-    pr = sorted(m["priority"] for m in sr)
-    assert pr == sorted(pr)[-4:] and min(pr) > 10                       # the lowest priorities were dropped
+    offered = sr_find.offered                                               # every valid priority the area offered
+    assert len(offered) > cap                                               # the fixture must exceed the cap to test it
+    assert sorted(m["priority"] for m in sr) == sorted(offered)[-cap:]      # the lowest priorities were dropped
     assert p["card"] == {"prior_base": "Flat base 6w, broke out"}
     assert "support" in p["read_line"]
 
 
-def test_trend_keeps_two_lines_or_one_channel(monkeypatch):
+def test_trend_keeps_up_to_its_cap_lines_and_channels_together(monkeypatch):
+    """v7: a primary channel and the current leg's lines are drawn together (budget trend 4, at most 2 channels)."""
     def trend_find(S, ctx, prev):
         t = S.t
         pts = [(t(ctx.w0), 50.0), (t(ctx.k), 52.0)]
@@ -394,7 +414,10 @@ def test_trend_keeps_two_lines_or_one_channel(monkeypatch):
 
     fake_area(monkeypatch, "trend", trend_find)
     p = compose.analyze("TEST", bars=zig(n=300))
-    assert [m["id"] for m in p["areas"]["trend"]] == ["trend:a", "trend:b"] and K.validate(p) == []
+    assert [m["id"] for m in p["areas"]["trend"]] == ["trend:c", "trend:a", "trend:b"] and K.validate(p) == []
+    chans = [{"type": "channel", "id": "x%d" % i} for i in range(3)]
+    assert K.area_cap("trend", chans) == ["trend: at most 2 channels (got 3 channels, 0 lines)"]
+    assert K.area_cap("trend", chans[:2] + [{"type": "line"}, {"type": "line"}]) == []
 
 
 def test_one_area_crashing_never_takes_the_chart_down(monkeypatch):

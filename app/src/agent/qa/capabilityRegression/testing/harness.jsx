@@ -38,7 +38,7 @@ import { ECON_SYMBOLS } from '../../../../pages/terminal/panels/economyModel'
 import { LIQ_SYMBOLS } from '../../../../pages/terminal/panels/liquidityModel'
 import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
 import { terminalStandIn } from './terminalStandIn'
-import { recordServerReplay } from './serverReplay'
+import { recordServerReplay, replayLog } from './serverReplay'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
 // C5: the product's board geometry (ChartsWorkspace's resolveResize + repackAroundMoved), imported ONLY when a *_GEOM board
@@ -1006,6 +1006,10 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
   const nlm1 = nlm1Of(seed)
   vi.stubEnv('VITE_INDICATOR_TEMPLATES_ENABLED', seed.indicatorTemplates ? '1' : '0')     // the build flag, for this case only
   try { if (nlm1) { localStorage.setItem('uct.agent.routingV2', '1'); _resetAgentConfig() } else localStorage.setItem('uct.agent.routingV2', '0') } catch { /* */ }
+  // SERVER REPLAY recording (#4152, blind review): the capture runs as a server that REPAIRS plans (config plan_repair: true), so
+  // the browser computes and sends refTargets and every recorded row carries it — the zero-a3k rail replays real adapters. Only
+  // while recording (replayLog.label); every other case reads master's config.
+  if (replayLog.label) _resetAgentConfig()
   // NLM-1's third key (in-plan rules, nlm1/inplan.js): ON only for a case seeded nlm1Inplan, cleared otherwise
   try { if (seed.nlm1Inplan) localStorage.setItem('uct.agent.nlm1.inplan', '1'); else localStorage.removeItem('uct.agent.nlm1.inplan') } catch { /* */ }
   const srv = stepScript ? installStepServer(p, stepScript, { planner: 'v2' }) : null
@@ -1028,7 +1032,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (u === '/api/agent/turn' || u === '/api/agent/record' || u.startsWith('/api/ticker-search')) return base(url, init)
     p.st.calls.push([method, u, body])
-    if (u === '/api/agent/config') { const cfg = srv ? { ...configFor(kinds), planner: 'v2' } : configFor(kinds); return json(nlm1 ? { ...cfg, routing_v2: true } : cfg) }
+    if (u === '/api/agent/config') { const cfg0 = srv ? { ...configFor(kinds), planner: 'v2' } : configFor(kinds); const cfg = replayLog.label ? { ...cfg0, plan_repair: true } : cfg0; return json(nlm1 ? { ...cfg, routing_v2: true } : cfg) }
     // PACKAGE 3: one definition (GET read-back, DELETE = the server's soft delete, PUT = a re-save under the same id —
     // definition.delete's Undo), as api/routers/user_definitions.py answers them
     const one = /^\/api\/user-definitions\/([^/?]+)/.exec(u)
@@ -1203,7 +1207,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     return base(url, init)
   }
   // NLM-1: the config cleared above is read again through THIS case's config route (routing_v2: true) before any turn
-  if (nlm1) loadAgentConfig()
+  if (nlm1 || replayLog.label) loadAgentConfig()
   const spec = BOARDS[boardName]()
   let mounted = null
   mounted = p.mount(...spec)
