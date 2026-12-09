@@ -12,6 +12,9 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       last lows); the per-session pennant slope test was measured and dropped (gate: it moved bull flags to pennant)
   S5  a right-edge flag that starts at a cup's rim, stays in its upper half and gives back <= 15% is the cup's HANDLE:
       one "Cup w/ handle" (pivot = the handle high); a deeper pullback is no handle
+  S6  candle precedence: when several team words fire on one bar the ledger's order wins (kicker > oops > UnR >
+      engulfing > hammer), a kicker outranks a plain gap reading of its bar, and a pattern setup marker never takes a
+      candle's label (both are drawn); other bars keep their own word
 """
 from __future__ import annotations
 
@@ -234,3 +237,69 @@ def test_s5_a_deep_pullback_at_the_rim_is_no_handle():
 def test_s5_no_flag_no_handle():
     S, _ = _series(_bars(_path((100, 150), (80, 25), (80.5, 12), (101, 25), (95, 6), start=50)))
     assert P._cup_with_edge_handle(_cx(S), [], None) is None
+
+
+# ---- S6 candle precedence --------------------------------------------------------------------------------------------
+from api.services.chart_iq.v6 import candle as CA  # noqa: E402
+
+
+def _cdl(rows, n=40):
+    fill = [((99.6, 101.0, 99.0, 100.4) if i % 2 == 0 else (100.4, 101.0, 99.0, 99.6)) for i in range(n)]
+    out, day = [], datetime.date(2025, 1, 2)
+    for o, h, l, c in fill + rows:
+        while day.weekday() >= 5:
+            day += datetime.timedelta(days=1)
+        out.append({"t": day.isoformat(), "o": o, "h": h, "l": l, "c": c, "v": 1e6})
+        day += datetime.timedelta(days=1)
+    return CA.Chart(C.build(out))
+
+
+def _decline(c0=100.0, n=10, step=1.0):
+    rows, c = [], c0
+    for _ in range(n):
+        o, c = c, c - step
+        rows.append((o, o + 0.2, c - 0.2, c))
+    return rows
+
+
+def test_s6_an_oops_that_also_engulfs_reads_oops():
+    B = _cdl(_decline() + [(90.6, 91.0, 89.6, 89.8), (89.2, 91.0, 89.0, 90.95)])
+    k = B.n - 1
+    assert {"oops", "bull_engulf"} <= {s_[0] for s_ in CA.shapes(B, k)}
+    last = [x for x in CA.candidates(B, 30) if x["k"] == k]
+    assert last and last[0]["name"] == "oops"
+
+
+def test_s6_an_engulfing_without_an_oops_stays_engulfing():
+    B = _cdl(_decline() + [(90.6, 91.0, 89.6, 89.8), (89.7, 91.0, 89.5, 90.95)])     # opened inside the prior range
+    k = B.n - 1
+    assert "oops" not in {s_[0] for s_ in CA.shapes(B, k)}
+    last = [x for x in CA.candidates(B, 30) if x["k"] == k]
+    assert last and last[0]["name"] == "bull_engulf"
+
+
+def test_s6_the_ledger_order():
+    o = CA.TEAM_ORDER
+    assert o.index("bull_kick") < o.index("oops") < o.index("unr") < o.index("bull_engulf") < o.index("hammer")
+    assert set(CA.KICK_OVER) == {"gap_go", "gap_up", "gap_down"}
+
+
+def _m(area, typ, label, d0, mid, pri=50):
+    return {"id": mid, "area": area, "type": typ, "label": label, "d0": d0, "priority": pri, "role": "bull",
+            "yields_to": []}
+
+
+def test_s6_a_setup_marker_never_takes_a_candles_label():
+    areas = {a: [] for a in C.AREAS}
+    areas["pattern"] = [_m("pattern", "marker", "UnR", "2025-03-03", "pattern:unr", 82)]
+    areas["candle"] = [_m("candle", "marker", "Oops reversal", "2025-03-03", "candle:oops", 70)]
+    CO.c5_labels(areas, None, [])
+    assert "pattern:unr" not in (areas["candle"][0].get("yields_to") or [])
+
+
+def test_s6_a_cycle_label_on_the_bar_still_takes_the_candles_label():
+    areas = {a: [] for a in C.AREAS}
+    areas["gap"] = [_m("gap", "band", "Gap 3/3", "2025-03-03", "gap:1", 60)]
+    areas["candle"] = [_m("candle", "marker", "Oops reversal", "2025-03-03", "candle:oops", 70)]
+    CO.c5_labels(areas, None, [])
+    assert "gap:1" in (areas["candle"][0].get("yields_to") or [])
