@@ -180,3 +180,27 @@ projection reach is `compose.PROJ_MAX_BARS` = 10.
   against marks at the yielder's level or lower (raising a level never hides a mark); a trend line that disagrees with
   a pattern rail from the same anchor goes (C17); S/R levels keep yesterday's id (`sr.hold_identity`); far S/R (50%+)
   is level 4; ladders S/R 2/3/6/9/14, gap 1/2/3/6/50.
+
+## r17 STRUCTURES round (v6.16, the structure example library as a permanent eval)
+
+Every rule below was kept only after both lab gates (the v8 truth set and the structure library's train split: no
+structure's level-3 recall down by more than max(2 points, 1 example), no near-miss / confusable false-name rate up by
+more than 5 points) and only when it moved its target structure.
+- Bear side (`pattern._edge_bear_flag`, read()): a bear flag at the right edge (a 15%+ / 3.5 ATR drop within 5 weeks,
+  a 3-20 session bounce retracing <= 50% on a rising or flat floor, price under the 21 EMA or the 50-day) is "Bear flag"
+  (role bear); a rising wedge / H&S top is a second mark beside a bull base that has not broken out while price is weak
+  (a bearish second is not demoted by the same-span rule).
+- Double bottom (`_edge_double_bottom`): a W whose second low is in the last 5 weeks, price over its midpoint, beats a
+  falling wedge / descending triangle laid on the same lows; a W after a shallower advance counts near the 52w high.
+- Flags: a flag under 4 sessions (was 5) may lay its floor on the pole's last lows.
+- Cup with handle (`_cup_with_edge_handle`): an edge flag at the cup's rim, in its upper half, <= 15% deep is the handle.
+- Candles: the kicker outranks the other team words and a plain gap reading of its bar; a pattern setup marker never
+  takes a candle's label (C5).
+- Failed breakout: a dated "Failed breakout" marker (role bear) on the first close 3%+ under the pivot within 15
+  sessions of the breakout (FAIL_CUT 8% stays the base's own fail rule); a failure price has reclaimed is level 4.
+- PEG / ER Gapper: an inferred report gap prints its word when 2+ earlier reactions sit 63 +-4 sessions apart in a chain
+  before it (hover: inferred); the HVE word stays on its day; a rhythm-only PEG is no flag pole. Never "EP".
+- 3 weeks tight: a pattern line over 3 ISO-week closes within 1.5% after a 20%+ advance (uptrend); dropped on a pinned
+  tape (C16). Slingshot, Exhaustion gap and the gap-type words (Breakaway / Runaway gap, Island) are built and tested
+  but OFF (`SLINGSHOT_ON`, `EXHAUSTION_ON`, `gap.GAP_TYPES_ON`): their false names failed the gate; owner to rule.
+- Base ladder: a 20-22 session range <= 15% deep after an advance is a Flat base, not a flag.
