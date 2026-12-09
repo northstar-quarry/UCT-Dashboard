@@ -41,8 +41,8 @@ def render(data: dict[str, Any], *, by_type: bool = False, day: str | None = Non
     keep = (lambda r: r.get("day") == day) if day else (lambda r: True)
     goal = data.get("goal_ms", 60)
     out = [f"Chart-switch speed from members' pages, last {data.get('days')} ET day(s). Goal: every switch under {goal} ms.",
-           "NOTE: the switch tables include the speed rig's switches when it runs against this server unmarked;",
-           "      the device-class tables are members only (cohort `rig` excluded).", ""]
+           "Members only: pages marked as automated (the speed rig, the A/B testers) are in the last tables alone.",
+           "A page from before 2026-12-08 sends no mark and counts as a member.", ""]
 
     counters = next((list(r.get("counters", {})) for r in data["by_day"]), [])
     rows = []
@@ -60,6 +60,11 @@ def render(data: dict[str, Any], *, by_type: bool = False, day: str | None = Non
     out += ["Per day x trigger x timeframe class x in-session"] + _table(
         ["day", "trigger", "tf", "rth", "switches", f"<{goal}ms", "<40ms", f"over {goal}", "reports", "senders"], rows) + [""]
 
+    rows = [[r["day"], r["region"], r["switches"], _pct(r["under_60_pct"]), r["over_60"]]
+            for r in filter(keep, data.get("by_region", []))]
+    out += ["Per day x region (members; the country is never stored)"] + (
+        _table(["day", "region", "switches", f"<{goal}ms", f"over {goal}"], rows) if rows else ["none"]) + [""]
+
     env = data.get("env") or {}
     pooled: dict[tuple, list[int]] = {}
     for r in filter(keep, env.get("rows", [])):
@@ -73,9 +78,13 @@ def render(data: dict[str, Any], *, by_type: bool = False, day: str | None = Non
     out += [f"Members by device class (interactions `content` samples, at or under {goal} ms)"] + _table(
         [*head, "samples", f"<={goal}ms", "<=40ms", f"over {goal}", "reports"], rows) + [""]
 
+    rows = [[r["day"], r["switches"], _pct(r["under_60_pct"]), r["reports"]] for r in filter(keep, data.get("rig_by_day", []))]
+    out += ["Automated-browser switches (excluded above)"] + (
+        _table(["day", "switches", f"<{goal}ms", "reports"], rows) if rows else ["none"]) + [""]
     rows = [[r["day"], r["samples"], _pct(r["le_60_pct"])] for r in filter(keep, env.get("rig_by_day", []))]
-    out += ["Marked rig samples (excluded above)"] + (_table(["day", "samples", f"<={goal}ms"], rows) if rows else ["none"])
-    out += ["", "Not carried by any switch report: connection class, region. See `legend` in the saved file."]
+    out += ["Automated-browser interaction samples (excluded above)"] + (
+        _table(["day", "samples", f"<={goal}ms"], rows) if rows else ["none"])
+    out += ["", "Not carried: connection class; region only per day (not per trigger). See `legend` in the saved file."]
     return "\n".join(out) + "\n"
 
 

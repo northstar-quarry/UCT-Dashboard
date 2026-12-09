@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -41,9 +44,9 @@ def client(store):
     return app, TestClient(app)
 
 
-def _switches(cells, client="desktop", counters=None):
+def _switches(cells, client="desktop", counters=None, **extra):
     return {"page": "/charts", "client": client, "kind": "switches",
-            "switches": {"v": 1, "cells": cells, "counters": counters or [0] * len(pb.SWITCH_COUNTERS)}}
+            "switches": {"v": 1, "cells": cells, "counters": counters or [0] * len(pb.SWITCH_COUNTERS), **extra}}
 
 
 def _icell(measure, itype, tf, counts):
@@ -97,7 +100,7 @@ def test_switches_pool_to_trigger_tf_and_session_per_day_with_the_goal_share(sto
     assert day["by_client"]["browser"]["under_60_pct"] == 100.0 and day["by_client"]["desktop"]["switches"] == 12
     assert day["counters"] == {"superseded": 4, "abandoned": 0, "unpressed": 2, "untracked": 0, "unclocked": 0,
                                "overflow": 0, "released": 0}
-    assert f["goal_ms"] == 60 and set(f["legend"]["not_carried"]) == {"connection", "region"}
+    assert f["goal_ms"] == 60 and set(f["legend"]["not_carried"]) == {"connection", "region_detail"}
 
 
 def test_device_classes_are_members_only_and_content_samples_only(store):
@@ -145,7 +148,7 @@ def test_the_cli_prints_the_saved_answer(store, tmp_path, capsys):
     assert walk.split() == [DAY, "list-key", "intraday-1m", "yes", "10", "90.0%", "60.0%", "1", "2", "1-2"]
     big = next(line for line in out.splitlines() if line.split()[:3] == [DAY, "memory", ">=8"])
     assert big.split()[3:6] == ["4", "75.0%", "25.0%"]
-    assert "Marked rig samples" in out and out.isascii()
+    assert "Automated-browser switches (excluded above)" in out and out.isascii()
     assert cli.main([str(saved), "--day", "2026-01-01"]) == 0
     assert "list-key" not in capsys.readouterr().out
     assert cli.main([str(saved), "--by-type"]) == 0
@@ -157,3 +160,72 @@ def test_the_cli_refuses_a_file_that_is_not_the_answer(tmp_path):
     other.write_text(json.dumps({"loads": 3}), encoding="utf-8")
     with pytest.raises(SystemExit, match="field-switches"):
         cli.main([str(other)])
+
+
+# ── (2026-12-08) automated browsers kept apart; members by coarse region ─────────────────────────────────────────────
+
+def test_a_rig_report_is_kept_apart_and_never_reaches_a_members_number(store):
+    _seed()
+    before = pb.field_switch_speed(days=1, now=_T + 60)
+    rig = _switches([[0, 1, 0, 1, 1, *([0] * 10 + [7])]], counters=[3, 0, 0, 0, 0, 0, 0], rig=1)
+    assert pb.record(rig, ip="10.0.9.9", country_header="US", now=_T) == {"stored": 1, "dropped": 0, "invalid": 0}
+    after = pb.field_switch_speed(days=1, now=_T + 60)
+    # every member number is what it was: cells, day totals, counters, senders, regions
+    for k in ("cells", "by_day", "by_region"):
+        assert after[k] == before[k], k
+    (rd,) = after["rig_by_day"]
+    assert (rd["day"], rd["switches"], rd["under_60"], rd["reports"], rd["counters"]["superseded"]) == (DAY, 7, 0, 1, 3)
+    assert rd["n"] == [0] * 10 + [7]
+    assert sum(c["switches"] for c in pb.switch_summary(1, now=_T + 60)["cells"]) == 16      # the admin read too
+
+
+def test_an_older_page_with_no_mark_is_a_member_and_a_bad_mark_refuses_the_report(store):
+    assert pb.record(_switches([[0, 1, 0, 1, 1, *_FAST]], rig=0), ip="10.0.0.5", country_header="US", now=_T)["stored"] == 1
+    assert pb.field_switch_speed(days=1, now=_T)["by_day"][0]["switches"] == 4
+    for bad in (2, "1", True, 1.0, None):
+        assert pb.record(_switches([[0, 1, 0, 1, 1, *_FAST]], rig=bad), ip="10.0.0.6", country_header="US", now=_T)["invalid"] == 1
+
+
+@pytest.mark.parametrize("header,region", [("US", "NA"), ("ca", "NA"), ("DE", "EU"), ("GB", "EU"), ("JP", "APAC"),
+                                           ("AU", "APAC"), ("IN", "APAC"), ("BR", "OTHER"), ("ZA", "OTHER"),
+                                           ("XX", "UNKNOWN"), ("T1", "UNKNOWN"), (None, "UNKNOWN"), ("", "UNKNOWN"),
+                                           ("USA", "UNKNOWN")])
+def test_the_country_header_maps_to_one_coarse_region(header, region):
+    assert pb.region_of(header) == region
+
+
+def test_members_switches_are_counted_per_region_and_the_country_is_never_stored(store):
+    for i, (country, cell) in enumerate((("US", _MIXED), ("CA", _FAST), ("DE", _MIXED), ("BR", _FAST), (None, _FAST))):
+        assert pb.record(_switches([[0, 1, 0, 1, 1, *cell]]), ip=f"10.0.2.{i}", country_header=country, now=_T)["stored"] == 1
+    regions = {r["region"]: r for r in pb.field_switch_speed(days=1, now=_T)["by_region"]}
+    assert list(regions) == ["NA", "EU", "OTHER", "UNKNOWN"]                     # in REGIONS order, none empty
+    na = regions["NA"]                                                           # US 6 (5 under 60) + CA 4 (all under)
+    assert (na["day"], na["switches"], na["under_60"], na["over_60"], na["under_60_pct"]) == (DAY, 10, 9, 1, 90.0)
+    assert (regions["EU"]["switches"], regions["EU"]["under_60_pct"]) == (6, 83.3)
+    conn = sqlite3.connect(store)
+    try:
+        dump = "\n".join(str(r) for t in ("perf_switch_days", "perf_switch_counters", "perf_switch_senders", "perf_switch_sends")
+                         for r in conn.execute(f"SELECT * FROM {t}"))
+    finally:
+        conn.close()
+    for country in ("US", "CA", "DE", "BR"):
+        assert f"'{country}'" not in dump and f":{country}:" not in dump
+
+
+def test_the_cli_prints_regions_and_the_automated_browsers_apart(store, tmp_path, capsys):
+    _seed()
+    pb.record(_switches([[0, 1, 0, 1, 1, *([0] * 10 + [7])]], rig=1), ip="10.0.9.9", country_header="US", now=_T)
+    saved = tmp_path / "field-switches.json"
+    saved.write_text(json.dumps(pb.field_switch_speed(days=1, now=_T + 60)), encoding="utf-8")
+    assert cli.main([str(saved)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [DAY, "NA", "16", "87.5%", "2"] in [line.split() for line in lines]   # the seed's 16 member switches, all US
+    rig_at = lines.index("Automated-browser switches (excluded above)")
+    assert lines[rig_at + 3].split() == [DAY, "7", "0.0%", "1"]
+
+
+def test_the_speed_rig_marks_its_browser_with_the_pages_own_key():
+    root = Path(__file__).resolve().parents[1]
+    key = re.search(r"export const RUM_RIG_KEY = '([^']+)'", (root / "app/src/lib/interactionSpeed.js").read_text(encoding="utf-8")).group(1)
+    launch = (root / "scripts/proofs/speed-rig/launch.mjs").read_text(encoding="utf-8")
+    assert key == "uct.rum.rig" and f"localStorage.setItem('{key}', '1')" in launch

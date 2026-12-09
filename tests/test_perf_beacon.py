@@ -226,7 +226,9 @@ def test_switch_reports_merge_into_one_row_per_day_and_combination_and_write_no_
     assert (row["day"], row["client"]) == ("2026-11-18", "desktop")       # the ET day, not the UTC one
     assert [row[f"b{i}"] for i in range(11)] == [3, 14, 9, 3, 0, 0, 0, 0, 0, 0, 2]
     assert (row["reports"], row["reports_all_under"]) == (2, 1)
-    assert {(r["name"], r["n"]) for r in _rows(store, "perf_switch_counters")} == {("superseded", 5), ("unpressed", 2)}
+    # the day counters: the no-sample reasons, and (2026-12-08) the region's switches under and over the goal: US -> NA
+    assert {(r["name"], r["n"]) for r in _rows(store, "perf_switch_counters")} == {
+        ("superseded", 5), ("unpressed", 2), ("region:NA:under60", 29), ("region:NA:over60", 2)}
 
 
 def test_the_switch_read_gives_each_combination_its_histogram_and_share_under_40_per_day(store):
@@ -288,7 +290,9 @@ def test_the_switch_store_holds_whole_numbers_a_day_and_fixed_names_only(store):
     # to count a day's DISTINCT senders per cell: a hash salted with the day (kept until the day is over)
     assert sorted(c for c, t in cols["perf_switch_senders"].items() if t != "INTEGER") == ["client", "day", "sender"]
     assert "203.0.113.9" not in dump and "/charts" not in dump
-    assert {r["name"] for r in _rows(store, "perf_switch_counters")} <= set(pb.SWITCH_COUNTERS)
+    assert {r["name"] for r in _rows(store, "perf_switch_counters")} <= set(pb.SWITCH_COUNTERS) | {
+        f"region:{r}:{side}" for r in pb.REGIONS for side in ("under60", "over60")}
+    assert "'US'" not in dump and ":US:" not in dump                          # the region is stored, never the country
 
 
 _BAD_SWITCHES = [

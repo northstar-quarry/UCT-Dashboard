@@ -287,6 +287,25 @@ _PAGE_RE = re.compile(r"/[a-z0-9-]{0,40}")
 _API_RE = re.compile(r"/api/[a-z][a-z0-9_-]{0,40}(?:/[a-z][a-z-]{0,40})?")
 _COUNTRY_RE = re.compile(r"[A-Z]{2}")
 
+# -- members' switch speed by coarse region (2026-12-08). The country (CF-IPCountry) is mapped to one of REGIONS in
+# memory and ONLY the region is stored, as day counters `region:<REGION>:under60|over60` in perf_switch_counters. A
+# missing or unreadable header, Cloudflare's XX (unknown) and T1 (Tor) are UNKNOWN; any other country is OTHER.
+REGIONS = ("NA", "EU", "APAC", "OTHER", "UNKNOWN")
+REGION_PREFIX = "region:"
+_REGION_OF: dict[str, str] = {
+    **dict.fromkeys(("US CA MX GT BZ SV HN NI CR PA CU DO HT JM BS BB TT PR AG DM GD KN LC VC BM KY TC VG VI AW CW SX "
+                     "BQ MF BL GP MQ PM GL AI MS").split(), "NA"),
+    **dict.fromkeys(("AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV "
+                     "MC MD ME MK MT NL NO PL PT RO RS RU SE SI SK SM UA VA XK AX SJ").split(), "EU"),
+    **dict.fromkeys(("AU NZ JP KR KP CN HK MO TW MN SG MY ID TH VN PH KH LA MM BN TL IN PK BD LK NP BT MV FJ PG SB VU "
+                     "NC PF WS TO KI TV NR PW FM MH GU MP AS CK NU NF CX CC").split(), "APAC"),
+    "XX": "UNKNOWN", "T1": "UNKNOWN",
+}
+#: the speed rig's and the A/B testers' switches (report field `rig: 1`), kept apart from the members' as day counters:
+#: `swrig:b0`..`swrig:b10` (the histogram over every cell), `swrig:reports` and `swrig:<counter>`. Never in
+#: perf_switch_days, perf_switch_senders or a `region:` counter.
+SWITCH_RIG_PREFIX = "swrig:"
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS perf_loads (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -515,8 +534,10 @@ def _whole(v: Any, cap: int) -> int:
 def validate_switches(sw: Any) -> dict[str, Any]:
     """The `switches` field as {'cells': [(key, counts)], 'counters': [...]}, or ValueError. Pure: no I/O.
     Exactly the keys v / cells / counters, and whole numbers in range everywhere: there is nothing to clean."""
-    if not isinstance(sw, dict) or set(sw) != {"v", "cells", "counters"}:
+    # `rig` (2026-12-08, optional: older pages send none, and are members): 1 = an automated browser
+    if not isinstance(sw, dict) or set(sw) - {"rig"} != {"v", "cells", "counters"}:
         raise ValueError("switches keys")
+    rig = _whole(sw["rig"], 1) if "rig" in sw else 0
     if type(sw["v"]) is not int or sw["v"] != SWITCH_VERSION:
         raise ValueError("switches version")
     cells, counters = sw["cells"], sw["counters"]
@@ -539,7 +560,7 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     totals = [_whole(v, MAX_SWITCH_COUNT) for v in counters]
     if not out and not any(totals):
         raise ValueError("switches empty")
-    return {"cells": out, "counters": totals}
+    return {"cells": out, "counters": totals, "rig": bool(rig)}
 
 
 def validate_switch_report(report: Any) -> dict[str, Any]:
@@ -852,6 +873,12 @@ def country_from(header: str | None) -> str:
     return v if _COUNTRY_RE.fullmatch(v) else ""
 
 
+def region_of(header: str | None) -> str:
+    """The coarse region (REGIONS) of a CF-IPCountry header: never the country itself."""
+    c = country_from(header)
+    return _REGION_OF.get(c, "OTHER") if c else "UNKNOWN"
+
+
 def _rate_keys(ip: str | None, now: float) -> tuple[str, str]:
     """A sender for the hourly quotas: (under this clock hour's key, under the hour before's). New rows are written
     under the first; a count looks for both, so the quota holds over any 60 minutes, across the clock hour too. After a
@@ -1116,9 +1143,11 @@ _SWITCH_UPSERT = (
 _SWITCH_CELL_WHERE = " AND ".join(f"{k}=?" for k in _SWITCH_KEY)
 
 
-def _record_switches(row: dict[str, Any], ip: str | None, now: float) -> dict[str, int]:
+def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: str = "UNKNOWN") -> dict[str, int]:
     """Merge one switches report into its day. Its own hourly quota per IP hash (reports, and the switches they hold
-    together), and the global one. A report over a quota is dropped whole, never trimmed."""
+    together), and the global one. A report over a quota is dropped whole, never trimmed. A member's report also adds
+    its switches under and over GOAL_MS to its region's day counters; a rig report (`rig`) goes ONLY to the
+    SWITCH_RIG_PREFIX counters."""
     global _last_prune
     held = sum(sum(counts) for _, counts in row["cells"])
     key, key_before = _rate_keys(ip, now)
@@ -1141,6 +1170,21 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float) -> dict[st
             with conn:
                 conn.execute("DELETE FROM perf_switch_sends WHERE created_at <= ?", (hour_ago,))
                 conn.execute("INSERT INTO perf_switch_sends (created_at, rate_key, switches) VALUES (?,?,?)", (now, key, held))
+                if row["rig"]:
+                    hist = [sum(c[i] for _, c in row["cells"]) for i in range(_SWITCH_NB)]
+                    names = [(f"{SWITCH_RIG_PREFIX}b{i}", n) for i, n in enumerate(hist) if n]
+                    names.append((f"{SWITCH_RIG_PREFIX}reports", 1))
+                    names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in zip(SWITCH_COUNTERS, row["counters"]) if n)
+                    conn.executemany(
+                        "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
+                        " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
+                        [(day, client, name, n) for name, n in names])
+                    return {"stored": 1, "dropped": 0, "invalid": 0}
+                under = sum(sum(c[:_SWITCH_GOAL]) for _, c in row["cells"])
+                for name, n in ((f"{REGION_PREFIX}{region}:under60", under), (f"{REGION_PREFIX}{region}:over60", held - under)):
+                    if n:
+                        conn.execute("INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
+                                     " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n", (day, client, name, n))
                 for cell, counts in row["cells"]:
                     all_under = 0 if any(counts[_SWITCH_UNDER:]) else 1
                     conn.execute(_SWITCH_UPSERT, (day, client, *cell, *counts, all_under))
@@ -1177,7 +1221,7 @@ def record(report: Any, *, ip: str | None, country_header: str | None, now: floa
         return {"stored": 0, "dropped": 0, "invalid": 1}
     _forget_keys(now)
     if kind == "switches":
-        return _record_switches(row, ip, now)
+        return _record_switches(row, ip, now, region_of(country_header))
     if kind == "ew":
         return _record_ew(row, ip, now, authed=authed)
     if kind == "interactions":
@@ -1396,9 +1440,10 @@ FIELD_LEGEND: dict[str, Any] = {
     "senders": "a pooled cell's distinct senders are not stored: senders_at_least is the largest one cell's count, "
                "senders_at_most the sum over its cells. Each cell's own count is exact within one server process "
                "between restarts and an upper bound across them (SWITCH_LEGEND['senders']).",
-    "members": "⛔ the switches report carries NO rig flag: the speed rig's switches, when it runs against this server, "
-               "are pooled with the members' in `cells` and `by_day`. `env.rig_by_day` shows how many marked rig samples "
-               "the interactions report saw that day; a browser the rig did not mark is counted as a member everywhere.",
+    "members": "a page marked as an automated browser (navigator.webdriver, or localStorage `uct.rum.rig` = '1': the "
+               "speed rig and the A/B testers) sends `rig: 1`; its switches are kept apart (`rig_by_day`) and are in no "
+               "cell, day total, sender count or region. A page from before 2026-12-08, or an unmarked automated "
+               "browser, is counted as a member.",
     "env": "the interactions report's `content` samples (the same press-to-drawn number), members only (cohort `rig` "
            "excluded), per ET day x type x board tf x one device class at a time. le_60 counts samples AT OR UNDER 60 ms "
            "(an edge is in its own bucket there). type: flip-key = a list key or a hotkey, flip-click = a pointer, "
@@ -1407,9 +1452,12 @@ FIELD_LEGEND: dict[str, Any] = {
            "instrument started (after load).",
     "not_carried": {
         "connection": "no report carries a network class (navigator.connection). Not stored anywhere.",
-        "region": "only page-load rows keep a country (CF-IPCountry); no switch or interaction row has one, so switch "
-                  "speed cannot be split by location today.",
+        "region_detail": "switches carry a coarse region only (by_region), per day and not per trigger or tf; "
+                         "interactions carry none.",
     },
+    "by_region": "members' switches per ET day and coarse region (NA, EU, APAC, OTHER, UNKNOWN), from Cloudflare's "
+                 "country header mapped on the server; the country itself is never stored. under_60 counts samples "
+                 "UNDER 60 ms. Counted from 2026-12-08 on.",
 }
 
 _ENV_DIMS = (("memory", 4, RUM_MEM), ("cores", 5, RUM_CORES), ("dpr", 6, RUM_DPR), ("viewport", 7, RUM_VW))
@@ -1420,6 +1468,30 @@ def _shares(counts: list[int], under: int, goal: int, prefix: str) -> dict[str, 
     pct = (lambda x: round(100 * x / total, 1) if total else None)
     return {"samples" if prefix == "le" else "switches": total, f"{prefix}_60": g, f"{prefix}_60_pct": pct(g),
             f"{prefix}_40": u, f"{prefix}_40_pct": pct(u)}
+
+
+def _region_and_rig(rows: list[tuple[str, str, int]]) -> dict[str, Any]:
+    """`by_region` and `rig_by_day` from the day counters. A name outside the fixed lists is not read."""
+    regions: dict[tuple[str, str], list[int]] = {}
+    rig: dict[str, dict[str, int]] = {}
+    for day, name, n in rows:
+        if name.startswith(REGION_PREFIX):
+            region, _, side = name[len(REGION_PREFIX):].partition(":")
+            if region in REGIONS and side in ("under60", "over60"):
+                regions.setdefault((day, region), [0, 0])[side == "over60"] += int(n)
+        elif name.startswith(SWITCH_RIG_PREFIX):
+            rig.setdefault(day, {})[name[len(SWITCH_RIG_PREFIX):]] = int(n)
+    by_region = [{"day": d, "region": r, "switches": u + o, "under_60": u, "over_60": o,
+                  "under_60_pct": round(100 * u / (u + o), 1) if u + o else None}
+                 for (d, r), (u, o) in sorted(regions.items(), key=lambda kv: (kv[0][0], REGIONS.index(kv[0][1])))]
+    by_region.sort(key=lambda x: x["day"], reverse=True)
+    rig_by_day = []
+    for d in sorted(rig, reverse=True):
+        counts = [rig[d].get(f"b{i}", 0) for i in range(_SWITCH_NB)]
+        rig_by_day.append({"day": d, "n": counts, **_shares(counts, _SWITCH_UNDER, _SWITCH_GOAL, "under"),
+                           "reports": rig[d].get("reports", 0),
+                           "counters": {c: rig[d].get(c, 0) for c in SWITCH_COUNTERS}})
+    return {"by_region": by_region, "rig_by_day": rig_by_day}
 
 
 def field_switch_speed(days: int = 7, now: float | None = None) -> dict[str, Any]:
@@ -1442,6 +1514,9 @@ def field_switch_speed(days: int = 7, now: float | None = None) -> dict[str, Any
         counter_rows = conn.execute(
             f"SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND name IN ({', '.join('?' * len(SWITCH_COUNTERS))})"
             " GROUP BY day, name", (first, *SWITCH_COUNTERS)).fetchall()
+        side_rows = conn.execute(
+            "SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND (name LIKE ? OR name LIKE ?)"
+            " GROUP BY day, name", (first, REGION_PREFIX + "%", SWITCH_RIG_PREFIX + "%")).fetchall()
         env_rows = conn.execute(
             f"SELECT day, itype, tf, (cohort & ?) != 0 AS rig, mem, cores, dpr, vw, {rsums}, SUM(reports)"
             " FROM perf_interaction_days WHERE day >= ? AND measure = ? GROUP BY day, itype, tf, rig, mem, cores, dpr, vw",
@@ -1489,7 +1564,7 @@ def field_switch_speed(days: int = 7, now: float | None = None) -> dict[str, Any
     env_rows_out.sort(key=lambda x: x["day"], reverse=True)       # newest day first, the rest in key order (stable)
     return {
         "days": days, "goal_ms": GOAL_MS, "under_ms": SWITCH_UNDER_MS, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS),
-        "by_day": by_day, "cells": cells,
+        "by_day": by_day, "cells": cells, **_region_and_rig(side_rows),
         "env": {"dims": [d for d, _, _ in _ENV_DIMS], "rows": env_rows_out,
                 "members_by_day": [{"day": d, **_shares(c, _RUM_UNDER, _RUM_GOAL, "le")}
                                    for d, c in sorted(members_day.items(), reverse=True)],
