@@ -762,8 +762,11 @@ def _check_display_w10(rd: dict, display: dict, plan: dict, catalog: Catalog,
         display["quadrants"] = q
 
 
-def validate_plan(raw: dict, catalog: Catalog) -> dict:
-    """Upgrade, refuse with a member sentence, return the plan with defaults filled."""
+def validate_plan(raw: dict, catalog: Catalog, *, extra_filters: int = 0) -> dict:
+    """Upgrade, refuse with a member sentence, return the plan with defaults filled.
+
+    `extra_filters` raises the filter cap for a plan the engine itself added filters to (a board's
+    filter bar, `run._merge`): the widget's own filters were already held to `MAX_FILTERS`."""
     _need(isinstance(raw, dict))
     upgrade_plan(raw)
     # Formulas compile FIRST: a formula error keeps its code, position and id (a lone surrogate in
@@ -799,7 +802,7 @@ def validate_plan(raw: dict, catalog: Catalog) -> dict:
     # filters
     raw_filters = raw.get("filters", [])
     _need(isinstance(raw_filters, list))
-    if len(raw_filters) > MAX_FILTERS:
+    if len(raw_filters) > MAX_FILTERS + max(0, int(extra_filters)):
         raise PlanError(S_TOO_MANY_FILTERS)
     filters = []
     for f in raw_filters:

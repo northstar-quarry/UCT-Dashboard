@@ -691,6 +691,10 @@ def build_payload(*, result: Any, plan: dict, settings: dict | None, def_id: str
         payload["def"] = plan
     else:
         payload["defRef"] = {"id": def_id, "rev": def_rev}
+    if settings.get("scope"):
+        # A board's filter bar, as the run applied it (`run.applied_scope`): present only on a run
+        # that was given one, so a widget stored in a note keeps the payload it always had.
+        payload["scope"] = settings["scope"]
     payload.update({
         "scopeLabel": _scope_label(scan, account_name),
         "rangeLabel": _range_label(plan, rng, scan, source_key, count),
