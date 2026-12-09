@@ -470,7 +470,7 @@ export default function JournalWorkspace() {
   const build = useBuildYourOwn({ api, board, uid: auth?.user?.id, navigate, onSaid: setBuilt })
 
   return (
-    <div className={s.page} data-testid="journal-workspace" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
+    <div className={s.page} data-testid="journal-workspace" data-jboard="" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
       <div className={s.top}>
         <div className={s.tabs} role="tablist" aria-label="Boards">
           {boards.boards.map(b => (

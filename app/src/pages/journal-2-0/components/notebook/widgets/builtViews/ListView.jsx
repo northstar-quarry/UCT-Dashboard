@@ -1,4 +1,4 @@
-import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE } from './builtModel'
+import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, signedValue } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -11,7 +11,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 const BAR_W = 60
 const BAR_H = 8
 
-export default function ListView({ params, onDrill }) {
+export default function ListView({ params, onDrill, board = false }) {
   const p = params || {}
   const model = tableModelOf(p)
   const measures = measuresOf(p)
@@ -40,7 +40,7 @@ export default function ListView({ params, onDrill }) {
               )}
             </svg>
             {r.values.map((c, k) => (
-              <span key={`v${k}`} className={`${styles.listValue} ${c.hidden ? styles.valueDimText : toneOf(c.value)}`}>
+              <span key={`v${k}`} className={`${styles.listValue} ${c.hidden || (board && typeof c.value !== 'number') ? styles.valueDimText : toneOf(board ? signedValue(c) : c.value)}`}>
                 {c.text}
                 {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>

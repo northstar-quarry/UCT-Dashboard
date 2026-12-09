@@ -136,6 +136,10 @@ export function compactValue(v, fmt) {
   }
 }
 
+/** The value a cell is TONED by: a number written with its sign ("+$120.00", "-0.4R") reads up or down; a count,
+ *  a rate or a ratio is a plain figure and takes no colour (UCT Signature: colour on signed numbers only). */
+export const signedValue = (c) => (c && typeof c.value === 'number' && /^[+\-\u2212]/.test(String(c.text)) ? c.value : null)
+
 /** One slot of one row (or of the total) as `{text, small, hidden, value}`: a hidden value says
  *  "Not enough trades yet (n)", a small one carries the badge, a missing one is "no data", never a zero. */
 export function cellOf(row, i, measure) {

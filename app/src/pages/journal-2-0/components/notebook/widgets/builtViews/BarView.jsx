@@ -58,7 +58,7 @@ export const VALUE_SLACK = 8
 export const lineWidth = (l) => (l.prefix ? textW(l.prefix, BADGE_PX) : 0) + textW(l.text, l.px)
   + (l.badge ? 6 + textW(l.badge, BADGE_PX) : 0)
 
-export default function BarView({ params, onDrill, width: forced }) {
+export default function BarView({ params, onDrill, width: forced, board = false }) {
   const p = params || {}
   const model = tableModelOf(p)
   const ms = measuresOf(p)
@@ -76,7 +76,9 @@ export default function BarView({ params, onDrill, width: forced }) {
   const linesPerSlot = wrap ? Math.max(1, ...model.rows.flatMap((r) => ms.map((m, k) => valueLines(r.values[k] || { text: '' }, prefixOf(k), true).length))) : 1
   const slotH = Math.max(BAR + BAR_GAP, linesPerSlot * LINE_H)
   const rowH = Math.max(floor, ms.length * slotH + 8, 30)
-  const labelW = Math.max(60, Math.min(clamp(Math.round(width * 0.3), 80, 220), width - valueW - MIN_PLOT - PAD * 2))
+  const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => textW(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
+  // On a Journal board the label column is as wide as its longest label needs; elsewhere it keeps its share.
+  const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * 0.3), 80, 220), width - valueW - MIN_PLOT - PAD * 2))
   const plotX = labelW + PAD
   const plotW = Math.max(MIN_PLOT, width - labelW - valueW - PAD)
   const valueX = width - valueW + PAD

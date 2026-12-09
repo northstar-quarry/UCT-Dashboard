@@ -27,11 +27,39 @@ const VIEWS = {
   ...Object.fromEntries(Object.entries(LOOKS).map(([k, V]) => [`bar:${k}`, V])),
 }
 const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
-export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null }) {
+/** The frame body's own padding (top and bottom), the gap between a widget's blocks, and the least change in the
+ *  room worth a re-layout. */
+const BODY_PAD = 18
+const BLOCK_GAP = 8
+const TALL_STEP = 6
+/** How tall a line chart may be: the frame body's height less its padding and less everything else the widget
+ *  draws (legend, notes). The rest is measured, so a widget with long notes keeps them in view. */
+export function lineRoom(bodyH, blocks, chartH) {
+  const rest = blocks.reduce((a, h) => a + h, 0) + BLOCK_GAP * Math.max(0, blocks.length - 1) - chartH
+  return Math.max(0, Math.floor(bodyH - BODY_PAD - Math.max(0, rest)))
+}
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null }) {
   const [drill, setDrill] = useState(null)
   const seq = useRef(0)
   const wrap = useRef(null)
   const refocus = useRef(null)
+  // The room the frame's body gives a line chart: it is drawn that tall instead of leaving a gap under it.
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    const inner = wrap.current
+    const body = inner?.parentElement
+    if (!body || typeof ResizeObserver !== 'function') return undefined
+    const read = () => {
+      const svg = inner.querySelector('[data-testid="built-line-view"]')
+      if (!svg) return
+      const next = lineRoom(body.clientHeight, [...inner.children].map((el) => el.offsetHeight), svg.getBoundingClientRect().height)
+      setRoom((prev) => (Math.abs(prev - next) < TALL_STEP ? prev : next))
+    }
+    const ro = new ResizeObserver(read)
+    ro.observe(body)
+    read()
+    return () => ro.disconnect()
+  }, [card])
   useEffect(() => {
     if (drill || !refocus.current) return
     const el = refocus.current
@@ -59,7 +87,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
         ? <p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p>
         : asTable && view !== 'table'
           ? <TableAlt params={p} onDrill={onDrill} />
-          : <View params={p} onDrill={onDrill} width={width} />}
+          : <View params={p} onDrill={onDrill} width={width} title={title} board height={view === 'line' && room ? room : undefined} />}
       {!empty && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
       {typeof p.notice === 'string' && p.notice && <p className={s.wSmall}>{p.notice}</p>}
       {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}

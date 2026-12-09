@@ -31,7 +31,7 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  * colour alone), and its readout reads "-$50.00 total · -$250.00 that day". A gap breaks the band as it breaks the
  * line. The y axis reaches the running high the band hangs from. A shared body draws none of it (W10-R7).
  */
-const H = 190
+const H0 = 190
 const PAD_R = 10
 const PAD_T = 26
 const PAD_B = 26
@@ -54,7 +54,7 @@ export function nearestIndex(xs, x) {
  * covered. Too wide to sit beside the point, it goes in the largest clear gap between the period's points (`v: 'at'`,
  * with `top`), so it covers none of them. Returns `{ v: 'top' | 'bottom' | 'at', left, top? }`.
  */
-export function readoutPlace({ ys, h, x, w, width, padL, height = H }) {
+export function readoutPlace({ ys, h, x, w, width, padL, height = H0 }) {
   const centred = clamp(x - w / 2, padL, Math.max(padL, width - w))
   if (ys.every((y) => y - DOT_R >= TIP_EDGE + h + TIP_GAP)) return { v: 'top', left: centred }
   if (ys.every((y) => y + DOT_R <= height - TIP_EDGE - h - TIP_GAP)) return { v: 'bottom', left: centred }
@@ -76,7 +76,9 @@ export function readoutPlace({ ys, h, x, w, width, padL, height = H }) {
   return { v: mid < height / 2 ? 'bottom' : 'top', left: centred }
 }
 
-export default function LineView({ params, onDrill, width: forced }) {
+export default function LineView({ params, onDrill, width: forced, height: tall, board = false }) {
+  // A host that knows how tall its frame is (a Journal board widget) may ask for more than the standing height.
+  const H = Math.max(H0, Math.floor(Number(tall) || 0))
   const p = params || {}
   const model = tableModelOf(p)
   const ms = measuresOf(p)
@@ -186,6 +188,11 @@ export default function LineView({ params, onDrill, width: forced }) {
           {lo0 < 0 && hi0 > 0 && (
             <line x1={padL} x2={width - PAD_R} y1={yOfs[0](0)} y2={yOfs[0](0)} className={styles.grid} />
           )}
+          {/* A single series carries a faint fill down to the plot's floor (a Journal board only: `board`). */}
+          {board && !multi && runsOf(0).filter((pts) => pts.length > 1).map((pts, j) => (
+            <polygon key={`a${j}`} className={styles.area} data-area="" aria-hidden="true"
+              points={`${pts.join(' ')} ${pts[pts.length - 1].split(',')[0]},${H - PAD_B} ${pts[0].split(',')[0]},${H - PAD_B}`} />
+          ))}
           {ms.map((m, k) => runsOf(k).map((pts, j) => (
             <polyline key={`m${k}r${j}`} points={pts.join(' ')} className={styles.line} fill="none"
               strokeDasharray={DASHES[k] || undefined} data-measure={k + 1} />
@@ -273,7 +280,7 @@ export default function LineView({ params, onDrill, width: forced }) {
           const h = tip.h || Math.ceil(lines.length * 12 * 1.35) + 10
           const ys = ms.map((m, k) => rows[active].values[k]?.value)
             .map((v, k) => (typeof v === 'number' ? yOfs[k](v) : null)).filter((y) => y !== null)
-          const at = readoutPlace({ ys, h, x: xs[active], w, width, padL })
+          const at = readoutPlace({ ys, h, x: xs[active], w, width, padL, height: H })
           return (
             <div ref={tipRef} className={styles.readout} aria-hidden="true" data-testid="built-line-readout"
               data-place={at.v}

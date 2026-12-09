@@ -10,26 +10,30 @@
   padding: 8px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 36px;
 }
 .tab:hover { color: #ededed; }
-.tab[aria-selected='true'] { color: #ededed; border-bottom-color: var(--ut-gold); }
+.tab[aria-selected='true'] { color: #f8f7f3; border-bottom-color: var(--ut-gold); }
+.tab { transition: color 0.12s ease; }
 .tab:focus-visible, .btn:focus-visible, .wBtn:focus-visible, .row:focus-visible, .wBar:focus-visible, .input:focus-visible {
-  outline: 2px solid var(--ut-gold); outline-offset: 2px;
+  outline: 2px solid rgba(248, 247, 243, 0.5); outline-offset: 2px;
 }
 .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .btn {
-  appearance: none; border: 1px solid rgba(255, 255, 255, 0.08); background: #1a1b1f; color: #ededed; font: inherit;
-  font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; min-height: 32px; white-space: nowrap;
+  appearance: none; border: 0; background: rgba(248, 247, 243, 0.06); color: #ededed; font: inherit;
+  font-size: 12.5px; font-weight: 600; padding: 0 11px; border-radius: 7px; cursor: pointer; min-height: 30px; white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.btn:hover:not(:disabled) { background: #222329; }
-.btn:disabled { opacity: 0.45; cursor: default; }
-.btn[aria-pressed='true'] { border-color: var(--ut-gold); }
+.btn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.11); color: #f8f7f3; }
+.btn:disabled { opacity: 0.3; cursor: default; }
+/* A control that is on (Customize, a narrowed filter) takes the Selected tone, never gold. */
+.btn[aria-pressed='true'] { background: #2c2e33; color: #f8f7f3; }
 .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.barLabel { color: #a9a59b; font-size: 12.5px; }
-.barNote { color: #a9a59b; font-size: 12.5px; margin-left: auto; }
+.barLabel { color: #93939a; font-size: 12px; }
+.barNote { color: #93939a; font-size: 12px; margin-left: auto; }
 .input {
-  border: 1px solid rgba(255, 255, 255, 0.08); background: #1a1b1f; color: #ededed; font: inherit; font-size: 13px;
-  padding: 6px 10px; border-radius: 8px; min-height: 32px; width: 110px;
+  border: 1px solid transparent; background: #0f1012; color: #ededed; font: inherit; font-size: 12.5px;
+  padding: 0 10px; border-radius: 7px; min-height: 30px; width: 110px; transition: border-color 0.12s ease;
 }
-.input::placeholder { color: #7d7a72; }
+.input:hover { border-color: #26282c; }
+.input::placeholder { color: #93939a; }
 
 .board { min-width: 0; }
 .grid { min-height: 60px; }
@@ -40,59 +44,80 @@
 .empty { background: #111214; border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 40px 16px; text-align: center; color: #a9a59b; }
 .empty p { margin: 0 0 4px; }
 
-.w { height: 100%; display: flex; flex-direction: column; min-width: 0; background: #1a1b1f; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; overflow: hidden; }
+.w {
+  height: 100%; display: flex; flex-direction: column; min-width: 0; background: #1a1b1f; border: 1px solid rgba(248, 247, 243, 0.05);
+  border-radius: 9px; overflow: hidden; transition: border-color 0.15s ease;
+}
+.w:hover, .w:focus-within { border-color: rgba(248, 247, 243, 0.1); }
 .board[data-edit] .w { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
-.wHead { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; min-width: 0; }
+.wHead { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px; min-width: 0; min-height: 26px; }
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 13.5px; font-weight: 600; color: #ededed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wTag { color: #a9a59b; font-size: 12px; white-space: nowrap; }
+.wTitle { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: #c9c6be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wTag { color: #93939a; font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
 .wSpace { flex: 1; }
 .wBtn {
   appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 16px; line-height: 1;
-  width: 26px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 0; flex: none;
+  width: 26px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 0; flex: none; margin: -4px -4px -4px 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 .w:hover .wBtn, .w:focus-within .wBtn, .board[data-edit] .wBtn, .stack .wBtn { opacity: 1; }
-.wBtn:hover { background: rgba(255, 255, 255, 0.07); color: #ededed; }
-.wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; }
-.wInner { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 100%; }
+.wBtn:hover { background: rgba(248, 247, 243, 0.07); color: #ededed; }
+.wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+.wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; }
 .part { min-width: 0; container-type: inline-size; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
-.wNote { margin: 0; color: #a9a59b; font-size: 13px; padding: 8px 0; }
-.wSmall { margin: 0; color: #a9a59b; font-size: 12px; }
+.wNote { margin: 0; color: #a9a59b; font-size: 13px; line-height: 1.45; padding: 8px 0; }
+.wSmall { margin: 0; color: #93939a; font-size: 11.5px; line-height: 1.5; }
 .wLink { color: #ededed; text-decoration: underline; }
+/* Links inside a widget ("Add stops to see R for more trades") are quiet text links, never gold. */
+.wInner a { margin-left: 0; color: #c9c6be; text-decoration: underline; text-decoration-color: rgba(248, 247, 243, 0.3); text-underline-offset: 2px; }
+.wInner a:hover { color: #f8f7f3; text-decoration-color: currentColor; }
+/* A widget's table: hairline rows on the card, a faint sentence-case header, no boxes. */
+.wInner table { font-size: 12.5px; color: #ededed; }
+.wInner th { padding: 4px 8px 7px; border-bottom: 1px solid #26282c; color: #93939a; font-size: 11.5px; font-weight: 600; }
+/* No colour on a cell itself: a signed figure keeps its up or down tone, the rest inherit the table's. */
+.wInner td { padding: 7px 8px; border-bottom: 1px solid #26282c; transition: background 0.12s ease; }
+.wInner td:first-child { color: #c9c6be; font-weight: 500; }
+.wInner tbody tr:last-child td { border-bottom: 0; }
+.wInner tbody tr:hover td { background: rgba(248, 247, 243, 0.04); }
+.wInner th:first-child, .wInner td:first-child { padding-left: 2px; }
+.wInner th:last-child, .wInner td:last-child { padding-right: 2px; }
 
 /* The picker and the settings windows: one graphite panel, cards of hairline rows. */
 .panel {
   position: fixed; z-index: 60; top: 72px; right: 16px; width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 96px);
-  display: flex; flex-direction: column; background: #111214; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); color: #ededed; overflow: hidden;
+  display: flex; flex-direction: column; background: #111214; border: 1px solid #383b41; border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); color: #ededed; overflow: hidden;
 }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
-.panelTitle { margin: 0; font-size: 14px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panelTitle { margin: 0; font-size: 15px; font-weight: 700; color: #f8f7f3; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panelBody { overflow: auto; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
 .panelFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
-.group { margin: 6px 4px 0; color: #a9a59b; font-size: 12px; }
-.card { background: #1a1b1f; border-radius: 10px; overflow: hidden; }
+.group { margin: 6px 4px 0; color: #c9c6be; font-size: 11.5px; font-weight: 600; }
+.card { background: #1a1b1f; border-radius: 9px; overflow: hidden; }
 .row {
   appearance: none; border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%;
   display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 40px; cursor: pointer;
 }
-.row + .row, .field + .field { border-top: 1px solid rgba(255, 255, 255, 0.05); }
-.row:hover { background: rgba(255, 255, 255, 0.04); }
+.row + .row, .field + .field { border-top: 1px solid #26282c; }
+.row { transition: background 0.12s ease; }
+.row:hover { background: #222327; }
 .rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.rowName { font-size: 13.5px; }
-.rowHint { color: #a9a59b; font-size: 12px; }
-.rowCount { color: #a9a59b; font-size: 12px; }
+.rowName { font-size: 13px; font-weight: 500; }
+.rowHint { color: #93939a; font-size: 11.5px; }
+.rowCount { color: #93939a; font-size: 11.5px; }
 .field { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 44px; }
 .fieldText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+/* The soft square: off is a ring, on is the Selected fill with a white tick. Never gold (a list of ticks would turn gold). */
 .tick {
-  width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center;
-  justify-content: center; font-size: 12px; color: transparent; flex: none;
+  width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22); display: inline-flex; align-items: center;
+  justify-content: center; font-size: 11px; color: transparent; flex: none; transition: background 0.12s ease, box-shadow 0.12s ease;
 }
-.row[aria-checked='true'] .tick { border-color: var(--ut-gold); color: var(--ut-gold); }
+.row:hover .tick { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
+.row[aria-checked='true'] .tick { background: #2c2e33; box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28); color: #f8f7f3; }
 .search { margin: 0 4px; width: auto; }
 .quiet { appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
 .quiet:hover { color: #ededed; }
@@ -111,21 +136,21 @@
 /* ── the day views (DayViews.jsx): upright columns and the calendar heat map ── */
 .cols { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 120px; }
 .colsPlot { position: relative; flex: 1; display: flex; align-items: stretch; gap: 2px; min-height: 90px; }
-.colsZero { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, 0.22); pointer-events: none; }
+.colsZero { position: absolute; left: 0; right: 0; height: 1px; background: #383b41; pointer-events: none; }
 .col { position: relative; flex: 1; min-width: 3px; border-radius: 2px; cursor: default; outline: none; }
 .col[role='button'] { cursor: pointer; }
 .col[role='button']:hover { background: rgba(255, 255, 255, 0.05); }
-.col:focus-visible { box-shadow: 0 0 0 2px var(--ut-gold, #c9a84c); }
-.colUp, .colDown { position: absolute; left: 0; right: 0; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--info, #6ea8fe); }
-.colDown { border-radius: 0 0 2px 2px; background: var(--ind-warn, #e0a03c); }
-.colsEnds { display: flex; justify-content: space-between; color: #a9a59b; font-size: 11px; font-variant-numeric: tabular-nums; }
+.col:focus-visible { box-shadow: 0 0 0 2px rgba(248, 247, 243, 0.5); }
+.colUp, .colDown { position: absolute; left: 12%; right: 12%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
+.colDown { border-radius: 0 0 3px 3px; background: var(--ind-warn, #e0a03c); }
+.colsEnds { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
 .heat { height: 100%; min-height: 120px; display: flex; }
 .heatGrid { flex: 1; display: grid; gap: 3px; align-items: stretch; }
 .heatHead, .heatSide { color: #a9a59b; font-size: 10px; line-height: 1; white-space: nowrap; }
 .heatSide { padding-right: 4px; align-self: center; }
 .heatCell { border-radius: 3px; background: rgba(255, 255, 255, 0.04); outline: none; min-height: 12px; }
 .heatCell[role='button'] { cursor: pointer; }
-.heatCell:focus-visible { box-shadow: 0 0 0 2px var(--ut-gold, #c9a84c); }
+.heatCell:focus-visible { box-shadow: 0 0 0 2px rgba(248, 247, 243, 0.5); }
 .heatCell[data-dir='up'] { background: color-mix(in srgb, var(--info, #6ea8fe) calc(var(--k) * 1%), transparent); }
 .heatCell[data-dir='down'] {
   background:
@@ -142,7 +167,8 @@
 
 /* ── Journal settings (workspaceSettings.js): the look the page root carries ── */
 /* Up and down colours: the engine's views draw a gain in --info and a loss in --ind-warn. */
-.page[data-palette='classic'] { --info: var(--ut-green-bright, #34d17c); --ind-warn: var(--ut-red-bright, #f24b42); }
+/* Classic is the Signature pair (#3fbf9a up, #e8665a down), on the charts and on every signed number alike. */
+.page[data-palette='classic'] { --info: #3fbf9a; --ind-warn: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a; }
 .page[data-style='outlined'] .w { background: transparent; border-color: rgba(255, 255, 255, 0.14); }
 .page[data-spacing='compact'] { gap: 8px; }
 .page[data-spacing='compact'] .wHead { padding: 7px 10px 2px; }

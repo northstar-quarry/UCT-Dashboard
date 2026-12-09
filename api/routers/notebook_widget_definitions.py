@@ -161,12 +161,14 @@ def _uid(user: dict) -> str:
     return str(user["id"])
 
 
-async def json_body(request: Request) -> dict:
-    """The request body as a JSON object: at most `MAX_BODY` bytes, counted while it is read whatever the
-    Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
-    `invalid`, as is a body the parser recurses out on). The one reader: `widget_request_body`."""
+async def json_body(request: Request, cap: int | None = None) -> dict:
+    """The request body as a JSON object: at most `cap` bytes (`MAX_BODY` unless the route names its own),
+    counted while it is read whatever the Content-Length says (413 `invalid` over it), and at most
+    `MAX_BODY_DEPTH` levels of nesting (400 `invalid`, as is a body the parser recurses out on). The one
+    reader in this router: `widget_request_body`."""
+    limit = MAX_BODY if cap is None else cap
     return await wbody.read_json_object(
-        lambda: body_cap.read_capped_body(request, MAX_BODY, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
+        lambda: body_cap.read_capped_body(request, limit, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
         bad_character=wdefs.S_BAD_CHARACTER)
 
 
@@ -381,10 +383,8 @@ def run_examples(user: dict = Depends(require_paid), body: dict = Depends(json_b
 async def board_body(request: Request) -> dict:
     """The request body as a JSON object: at most `BOARD_MAX_BODY` bytes (a board names many widgets), counted while it is read whatever the
     Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
-    `invalid`, as is a body the parser recurses out on). The one reader: `widget_request_body`."""
-    return await wbody.read_json_object(
-        lambda: body_cap.read_capped_body(request, BOARD_MAX_BODY, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
-        bad_character=wdefs.S_BAD_CHARACTER)
+    `invalid`, as is a body the parser recurses out on). Read by `json_body`, this router's one reader."""
+    return await json_body(request, BOARD_MAX_BODY)
 
 
 @router.post("/board")

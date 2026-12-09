@@ -1,4 +1,4 @@
-import { measuresOf, cellOf, SMALL_SAMPLE, figureNotesOf } from './builtModel'
+import { signedValue, measuresOf, cellOf, SMALL_SAMPLE, figureNotesOf } from './builtModel'
 import { useCellGroup } from './cellGroup'
 import { CountLine, FigureNotes } from './Counts'
 import styles from './builtViews.module.css'
@@ -15,7 +15,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  * (`drawdown.line`) and the stop-after line (`stop.line`). Placed under the plan's `max_drawdown` / `current_streak`
  * figure, or after the figures when the note carries no plan; absent keys (and a shared page, W10-R7) draw nothing.
  */
-export default function NumberView({ params, onDrill }) {
+export default function NumberView({ params, onDrill, title = null, board = false }) {
   const p = params || {}
   const measures = measuresOf(p)
   const value = p.value && typeof p.value === 'object' ? p.value : {}
@@ -33,8 +33,9 @@ export default function NumberView({ params, onDrill }) {
         return (
           <div key={`m${i}`} className={styles.metric}>
             <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
-              <span className={styles.metricLabel}>{label}</span>
-              <span className={`${styles.metricValue} ${c.hidden ? styles.metricHidden : toneOf(c.value)}`}>
+              {/* A lone figure whose label only repeats its frame's title keeps the label for a screen reader. */}
+              <span className={measures.length === 1 && title && label === title ? styles.altCaption : styles.metricLabel}>{label}</span>
+              <span className={`${styles.metricValue} ${c.hidden ? styles.metricHidden : toneOf(board ? signedValue(c) : c.value)}`}>
                 {c.text}
                 {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>

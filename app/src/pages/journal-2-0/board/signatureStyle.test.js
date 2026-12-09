@@ -36,7 +36,9 @@ describe('UCT Signature on the boards', () => {
 
   it('gold is only on what is current, chosen or focused', () => {
     const gold = rules.filter(r => GOLD.test(r.body))
-    expect(gold.length).toBeGreaterThan(3)                    // the sheet does use gold: the check sees it
+    // The sheet does use gold (the open board's underline), so the check sees it. Focus rings and ticks are
+    // light grey since the 2026-12-09 polish (the spec keeps both out of gold), so the count is small.
+    expect(gold.length).toBeGreaterThan(0)
     expect(gold.filter(isDecoration).map(r => r.selector)).toEqual([])
   })
 
