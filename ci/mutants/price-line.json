@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Per-output price line (track price) in the indicator settings panel (visual step 19, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "PL-1",
+      "mutant": "the price line never reaches the plot",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  if (ownPriceLine) next.priceLine = ownPriceLine\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PL-2",
+      "mutant": "the series never shows the price line",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "    base.priceLineVisible = true\n    base.priceLineColor",
+      "to": "    base.priceLineColor",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PL-3",
+      "mutant": "no colour leaves an earlier colour standing",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "    base.priceLineColor = plot.priceLine.color || ''",
+      "to": "    if (plot.priceLine.color) base.priceLineColor = plot.priceLine.color",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PL-4",
+      "mutant": "the default style is not TradingView's dotted",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "PRICE_LINE_STYLE_CHOICES.includes(e.priceLineStyle) ? e.priceLineStyle : 'dotted'",
+      "to": "PRICE_LINE_STYLE_CHOICES.includes(e.priceLineStyle) ? e.priceLineStyle : 'solid'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PL-5",
+      "mutant": "off keeps the colour and style stored",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "      if (field === 'priceLine') { delete entry.priceLineColor; delete entry.priceLineStyle }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PL-6",
+      "mutant": "colour shows while the switch is off",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  if (!e || e.priceLine !== true) return null\n  return {",
+      "to": "  if (!e) return null\n  return {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PL-7",
+      "mutant": "the writer accepts any style",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "  priceLineStyle: { ok: (v) => PRICE_LINE_STYLE_CHOICES.includes(v),",
+      "to": "  priceLineStyle: { ok: (v) => typeof v === 'string',",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/priceLineInspector.test.jsx",
+      "expectRed": "failed"
+    }
+  ]
+}

@@ -87,7 +87,8 @@ import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSi
          plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES, isMarkerText,
          isPlotColor, plotColorEditable, PLOT_PRECISION_CHOICES, PLOT_VALUE_FORMAT_CHOICES,
          plotPerBarColorEditable, plotFillGradientEditable, isFillGradientChoice,
-         PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES, OBJECT_STYLE_FIELDS, isObjectStyleValue } from './presentation'
+         PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES, OBJECT_STYLE_FIELDS, isObjectStyleValue,
+         PRICE_LINE_STYLE_CHOICES } from './presentation'
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
@@ -1527,7 +1528,7 @@ export function setInstanceObjectStyle(cs, instanceId, family, field, value) {
 }
 
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
-  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow', 'perBarColor', 'fillGradient'].includes(field)) return cs
+  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow', 'perBarColor', 'fillGradient', 'priceLine', 'priceLineColor', 'priceLineStyle'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)
 }
 
@@ -1548,6 +1549,10 @@ const PLOT_ENTRY_RULES = {
   // ⭐ visual step 17 — only `false` is stored (per-bar colours on is the absent key)
   perBarColor: { ok: (v) => v === false, editable: (def, plot) => plotPerBarColorEditable(def, plot) },
   fillGradient: { ok: (v) => isFillGradientChoice(v), editable: (def, plot) => plotFillGradientEditable(def, plot) },
+  // ⭐ visual step 19 — price line: only `true` is stored for the switch
+  priceLine: { ok: (v) => v === true, editable: () => true },
+  priceLineColor: { ok: (v) => isPlotColor(v), editable: () => true },
+  priceLineStyle: { ok: (v) => PRICE_LINE_STYLE_CHOICES.includes(v), editable: () => true },
 }
 
 /**
@@ -1609,6 +1614,8 @@ function writePlotEntry(cs, instanceId, plotKey, field, value, registry) {
     if (clear) {
       if (!Object.prototype.hasOwnProperty.call(entry, field)) return i
       delete entry[field]
+      // ⭐ visual step 19 — the price line off takes its colour and style with it (off is today, exactly)
+      if (field === 'priceLine') { delete entry.priceLineColor; delete entry.priceLineStyle }
     } else {
       if (entry[field] === value) return i
       entry[field] = value

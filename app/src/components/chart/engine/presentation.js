@@ -491,10 +491,12 @@ export function presentedPlot(plot, instance, ctx) {
   const ownGlow = plotGlowByMember(instance, plot)
   // ⭐ visual step 17 — per-bar colours off (one colour) and a member's gradient fill
   const oneColour = plotPerBarColorOff(instance, plot)
+  // ⭐ visual step 19 — the output's price line (track price)
+  const ownPriceLine = plotPriceLineOverride(instance, plot)
   const ownGradient = plotFillGradientOverride(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
     && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow
-    && !oneColour && !ownGradient) return plot
+    && !oneColour && !ownGradient && !ownPriceLine) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
@@ -504,6 +506,7 @@ export function presentedPlot(plot, instance, ctx) {
   }
   if (ownGlow) next.glow = true
   if (oneColour) delete next.colorMode
+  if (ownPriceLine) next.priceLine = ownPriceLine
   if (ownGradient) next.fill = { ...plot.fill, gradient: ownGradient }
   if (ownFormat !== null) {
     next.valueFormat = ownFormat
@@ -687,6 +690,20 @@ export function plotValueFormatOverride(instance, plot) {
 export function plotGlowByMember(instance, plot) {
   const e = entryFor(instance, plot)
   return !!(e && e.glow === true)
+}
+
+/** ⭐ visual step 19 — PRICE LINE (TradingView's "track price"): ONE output's last value drawn as a
+ *  horizontal line across the pane, in its own colour (absent ⇒ the output's) and style. */
+export const PRICE_LINE_STYLE_CHOICES = Object.freeze(['solid', 'dotted', 'dashed'])
+
+/** The price line a member turned on for ONE output — `{color: string|null, style}` — or `null` (off). */
+export function plotPriceLineOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  if (!e || e.priceLine !== true) return null
+  return {
+    color: isPlotColor(e.priceLineColor) ? e.priceLineColor : null,
+    style: PRICE_LINE_STYLE_CHOICES.includes(e.priceLineStyle) ? e.priceLineStyle : 'dotted',
+  }
 }
 
 /** ⭐ visual step 17 — does ONE output colour itself bar by bar (a colour column: Pine's

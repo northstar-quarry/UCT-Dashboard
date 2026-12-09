@@ -232,7 +232,7 @@ import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColor
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
   plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
   plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES,
-  plotPerBarColorEditable, plotPerBarColorOff, plotFillGradientEditable, paintLookOf, PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES,
+  plotPerBarColorEditable, plotPerBarColorOff, plotPriceLineOverride, PRICE_LINE_STYLE_CHOICES, plotFillGradientEditable, paintLookOf, PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES,
   objectStyleOf, OBJECT_STYLE_FAMILIES, OBJECT_STYLE_FIELDS, OBJECT_WIDTH_CHOICES, OBJECT_TEXT_SIZE_CHOICES } from './engine/presentation'
 import { objectFamiliesOf } from './engine/heldWithholds'
 import { drawsRuntimeObjects } from './engine/runtime/runtimeObjects.js'
@@ -3553,7 +3553,46 @@ export default function ChartSettingsIndicators({
           </span>
         </div>
       ) : null
-      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, perBarRow, precisionRow, formatRow].filter(Boolean)
+      // ⭐ visual step 19 — PRICE LINE (track price): the last value as a line across the pane; colour, style
+      const pl = plotPriceLineOverride(inst, plot)
+      const plName = single ? 'Price line' : `${nameOf(plot)} price line`
+      const plSpoken = `${row.label} ${single ? 'price line' : `${spoken.get(plot.key)} price line`}`
+      const writePl = (field, v) => {
+        const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, v, registry)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      const priceLineRows = plotOpacityEditable(def, plot) ? [
+        <div className={styles.insField} data-field={`__priceLine__:${plot.key}`} data-measure="compact" key={`priceline-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{plName}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch checked={!!pl} aria-label={plSpoken}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => writePl('priceLine', pl ? null : true)} />
+          </span>
+        </div>,
+        pl ? (
+          <div className={styles.insField} data-field={`__priceLineColor__:${plot.key}`} data-measure="compact" key={`priceline-color-${plot.key}`}>
+            <span className={styles.insFieldLabel}>{`${plName} colour`}</span>
+            <span className={styles.insFieldCtl}>
+              <input type="color" aria-label={`${plSpoken} colour`}
+                value={(pl.color || (typeof plot.color === 'string' && /^#[0-9a-f]{6}/i.test(plot.color) ? plot.color : '#2962ff')).slice(0, 7).toLowerCase()}
+                onChange={(e) => writePl('priceLineColor', e.target.value)} />
+            </span>
+          </div>
+        ) : null,
+        pl ? (
+          <div className={styles.insField} data-field={`__priceLineStyle__:${plot.key}`} data-measure="compact" key={`priceline-style-${plot.key}`}>
+            <span className={styles.insFieldLabel}>{`${plName} style`}</span>
+            <span className={styles.insFieldCtl}>
+              <select className={styles.indSelect} aria-label={`${plSpoken} style`} value={pl.style}
+                onChange={(e) => writePl('priceLineStyle', e.target.value === 'dotted' ? null : e.target.value)}>
+                {PRICE_LINE_STYLE_CHOICES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+              </select>
+            </span>
+          </div>
+        ) : null,
+      ] : []
+      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, perBarRow, precisionRow, formatRow, ...priceLineRows].filter(Boolean)
     })
     // ⭐ visual step 17 — GRADIENT FILL: a band between two outputs, top colour to bottom colour
     // (off = the band as its author drew it; on starts from the band's colour fading out)
