@@ -244,6 +244,8 @@ function _metaOf(s, sealedT, sealedH) {
     historyEpoch: s.historyEpoch ?? null,
     // (review of #3448) optional: the oldest row a SERVER answer carried (older copies: absent -> keep everything)
     serverFrom: s.serverFrom ?? null,
+    // ⭐ (2026-12-09) optional: the oldest row of the name's whole series (reducer `wholeFrom`; older copies: absent -> unknown)
+    wholeFrom: s.wholeFrom ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     // (2026-12-08, review of #4348 F2) the tail judgement the proof came with: decodeEntry restores the proof only beside it
     tailStatus: s.tailStatus ?? null,
@@ -283,6 +285,9 @@ export function decodeEntry(key, entry) {
   // `verified_through` of a tail the server marked `unverified` vouches for nothing (prefetch provenThroughClose), and a copy
   // saved without its tail status (older code) cannot say which it was: both come back with no proof, so they are asked.
   if (m.verifiedThrough != null && typeof m.tailStatus === 'string' && m.tailStatus !== 'unverified') out.verified_through = m.verifiedThrough
+  // (2026-12-09) the whole-series mark comes back with the copy: a thin name reloaded paints whole at once, while the rows
+  // restored still reach back to it (prefetch holdsWholeSeries)
+  if (m.wholeFrom != null) out.whole_from = m.wholeFrom
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out
 
   const st = { key, tf: p.tf, grid: m.grid ?? null }
