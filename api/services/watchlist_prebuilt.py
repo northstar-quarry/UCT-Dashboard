@@ -4,8 +4,8 @@ The full set is data-driven from `api/data/prebuilt_lists.json` (built by
 tools/build_prebuilt_lists.py): 'Liquid Major ETFs' plus the curated theme lists
 (Sector SPDRs, Broad Market, Industry/Thematic, Country/Region, Commodities, Bonds/Rates,
 Crypto, Factor/Smart-Beta). Idempotent + self-healing + MANAGED: on every boot it makes the
-prebuilt set match the config EXACTLY — reconciles each configured list (rebuild if its ticker
-set drifted or a duplicate exists) and DELETES any prebuilt list not in the config (so a
+prebuilt set match the config EXACTLY — reconciles each configured list (rewrite its members in place,
+same id, if its ticker set drifted; delete a duplicate) and DELETES any prebuilt list not in the config (so a
 retired/renamed list — e.g. the removed 'Delisted Legends' — can never linger or reappear).
 Two job-written families are exempt from that delete: Sunday Scans (the desk store) and
 UCT Relative Strength (RS Leaders / RS Emerging, written by `rs_lists_nightly`).
@@ -681,8 +681,8 @@ def seed_prebuilt_watchlists() -> None:
                     if w.get("user_id"):
                         wl.delete_watchlist(w["user_id"], w["id"])
 
-        # 2. Reconcile each configured list — keep exactly one with the right ticker set,
-        #    rebuild if the set drifted (bulk_add only ADDS, so removals need a recreate).
+        # 2. Reconcile each configured list — keep exactly one, its membership rewritten IN PLACE
+        #    if the set drifted (`replace_items`), so its id never changes.
         #    The Sunday Scans family is step 3's (its rosters are NOT overlay-pruned: a
         #    dated issue list is a record of what the issue covered).
         admin = None
@@ -691,14 +691,25 @@ def seed_prebuilt_watchlists() -> None:
                 continue
             desired = {t.upper() for t in l["tickers"]}
             rows = existing_by_name.get(nm, [])
-            keep = None
+            # ⛔ A MEMBERSHIP CHANGE KEEPS THE LIST'S ID (2026-12-08). This used to delete a drifted
+            # list and create a new one, so every monthly refresh and every membership change gave the
+            # list a NEW id. Members refer to a prebuilt list BY ID: a watchlist widget's pick
+            # (`community:<id>` in the saved layout) then opened 0 rows, and a member's linked copy
+            # (`watchlist_origins.source_id`) went `source_unavailable` for good. Same in-place rule as
+            # `write_rs_list`: keep a row already right, else the first row, rewritten in place; only
+            # a true duplicate is deleted.
+            match = next((w for w in rows
+                          if {(i.get("sym") or "").upper() for i in (w.get("items") or [])} == desired), None)
+            keep = match or next((w for w in rows if w.get("user_id")), None)
             for w in rows:
-                cur = {(i.get("sym") or "").upper() for i in (w.get("items") or [])}
-                if cur == desired and keep is None:
-                    keep = w                                  # first correct one stays
-                elif w.get("user_id"):
-                    wl.delete_watchlist(w["user_id"], w["id"])  # stale set or duplicate → drop
-            if keep:
+                if w is not keep and w.get("user_id"):
+                    wl.delete_watchlist(w["user_id"], w["id"])  # duplicate → drop
+            if keep is not None:
+                if keep is not match:
+                    if wl.replace_items(keep["user_id"], keep["id"], [{"sym": t} for t in l["tickers"]]):
+                        _log.info("[prebuilt] updated '%s' in place: %d tickers", l["name"], len(l["tickers"]))
+                    else:
+                        _log.warning("[prebuilt] in-place update of '%s' failed", l["name"])
                 continue
             if admin is None:
                 admin = _admin_user_id()

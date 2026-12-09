@@ -82,3 +82,48 @@ def test_a_reused_ticker_that_trades_again_stays_in_its_list(monkeypatch):
     assert bars_fetch.delisted_serve_record("LC") is None
     served = _served(monkeypatch, {"index_constituents": {"russell 2000": ["LC", "AXTI"]}})
     assert served["Russell 2000"] == ["LC", "AXTI"]
+
+
+# ---- a membership change keeps the list's id (what members refer to) ---------------------------------------------
+
+@pytest.fixture
+def auth(tmp_path, monkeypatch):
+    """A real auth.db in tmp: one admin (`ADMIN_EMAILS`) who owns the prebuilt lists, one member."""
+    import uuid
+    from api.services import auth_db
+    from api.services.auth_service import create_user
+    monkeypatch.setattr(auth_db, "_DB_PATH", str(tmp_path / "auth.db"))
+    auth_db.init_db()
+    admin = f"admin_{uuid.uuid4().hex[:8]}@example.test"
+    admin_id = create_user(admin, "pw-not-used")["id"]
+    member_id = create_user(f"member_{uuid.uuid4().hex[:8]}@example.test", "pw-not-used")["id"]
+    monkeypatch.setenv("ADMIN_EMAILS", admin)
+    monkeypatch.setattr(wp, "sunday_scans_specs", lambda: [])
+    return admin_id, member_id
+
+
+def test_a_membership_change_keeps_the_id_a_member_refers_to(auth, monkeypatch):
+    from api.services import watchlist_origin
+    from api.services import watchlist_service as wl
+    _admin, member = auth
+    config = {"tickers": ["AAPL", "ROKU", "MSFT"]}
+    monkeypatch.setattr(wp, "_load_lists", lambda: [
+        {"name": "S&P MidCap 400", "desc": "d", "category": "UCT Index Components",
+         "tickers": list(config["tickers"])}])
+    wp.seed_prebuilt_watchlists()
+    [before] = wl.list_prebuilt_watchlists(500)
+    # What a member holds: a widget's pick (`community:<id>` in the saved layout) and a LINKED copy.
+    monkeypatch.setenv(watchlist_origin.FLAG, "1")
+    copy = watchlist_origin.save_from_list(member, before["id"], "link")
+    assert copy and copy["origin"]["source_id"] == before["id"]
+
+    config["tickers"] = ["AAPL", "MSFT"]                     # ROKU delisted: the monthly refresh / next boot
+    wp.seed_prebuilt_watchlists()
+
+    [after] = wl.list_prebuilt_watchlists(500)
+    assert after["id"] == before["id"], "the prebuilt list was recreated: every member pick of it now opens empty"
+    assert [i["sym"] for i in after["items"]] == ["AAPL", "MSFT"]
+    assert wl.get_watchlist(before["id"]) is not None          # the widget's `community:<id>` still resolves
+    [linked] = watchlist_origin.annotate(member, [wl.get_watchlist(copy["id"], member)])
+    assert linked["origin"]["state"] == watchlist_origin.STATE_CURRENT, linked["origin"]
+    assert sorted(i["sym"] for i in linked["items"]) == ["AAPL", "MSFT"]
