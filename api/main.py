@@ -7005,6 +7005,11 @@ async def lifespan(app: FastAPI):
                 if _rss is not None:
                     # role-aware with several processes (web_roles.mem_line); byte-identical in the single process
                     print(_web_roles.mem_line(_rss, threading.active_count()))
+                    # the pod's cgroup split (page cache vs process memory): one process speaks for the shared cgroup
+                    if _web_roles.role() in ("leader", "solo"):
+                        _cg = _web_roles.cgroup_mem_line()
+                        if _cg:
+                            print(_cg)
                     # TERM-014: retain the sample (dark: RSS_SERIES_ENABLED unset => no I/O).
                     from api.services import rss_series as _rss_series
                     _rss_series.record(_rss, threading.active_count())
