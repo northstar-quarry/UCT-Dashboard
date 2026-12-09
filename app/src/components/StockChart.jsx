@@ -12286,14 +12286,18 @@ function StockChartBody({
   // The overlay parses with Date.parse, which cannot read a bare epoch, so an intraday
   // series (numeric t) is projected onto ISO strings — same length, same order, therefore
   // the same index space. Without this an intraday anchor drew no line at all.
+  // ⚡ (2026-12-09, GO TO A DATE: 62 ms of script on the date box's Enter) NOTHING IS PROJECTED FOR A LINE THAT IS NOT DRAWN.
+  // The /charts date box anchors with `hideAnchorMarker` (ChartWidget layerAnchorProps), and the projection below is one
+  // Date + one ISO string per bar of the series (a 6,000-row 1h window at a date: ~2-3 ms per anchored render, every date
+  // Enter and every switch at a date, both layers), read only by the overlay that `hideAnchorMarker` never mounts.
   const anchorMarker = useMemo(() => {
-    if (!anchorActive) return null
+    if (!anchorActive || hideAnchorMarker) return null
     const t = __heavy.filteredBars[anchorIdx]?.t
     if (t == null) return null
     if (typeof t !== 'number') return { bars: __heavy.filteredBars, date: t }
     const iso = (v) => new Date(v < 1e12 ? v * 1000 : v).toISOString()
     return { bars: __heavy.filteredBars.map(b => ({ t: iso(b.t) })), date: iso(t) }
-  }, [anchorActive, anchorIdx, filteredBars])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  }, [anchorActive, anchorIdx, filteredBars, hideAnchorMarker])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // Latest-ref: `updateChart` is a useCallback that does NOT list anchorDate (adding it,
   // or the frame helper, would re-create the callback every render and re-fire the whole
