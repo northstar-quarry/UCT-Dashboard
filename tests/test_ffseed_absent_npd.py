@@ -153,6 +153,19 @@ def test_the_switch_withdraws_the_list_devices_already_hold(monkeypatch):
     assert ffseed.withdraw_npd_if_off() is None and len(puts) == 1, "already withdrawn: nothing republished"
 
 
+def test_every_builder_tick_withdraws_first(monkeypatch):
+    """FIX 4 wired: the builder loop's tick runs the withdrawal before anything else, build or no build."""
+    from api.services import data_sync, ffseed_onemin
+    calls = []
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(ffseed, "withdraw_npd_if_off", lambda: calls.append("withdraw"))
+    monkeypatch.setattr(ffseed, "forced_rebuild_due", lambda now: None)
+    monkeypatch.setattr(ffseed, "should_build", lambda now: False)
+    monkeypatch.setattr(ffseed, "gated_retry_due", lambda now: None)
+    monkeypatch.setattr(ffseed_onemin, "pass_due", lambda now: None)
+    assert ffseed.tick(NOW) is None and calls == ["withdraw"]
+
+
 def test_the_default_takes_its_candidates_from_tonights_whole_reference(monkeypatch):
     from api.services import ticker_search_index as tsi
     listings = {("indices", True): [{"ticker": "I:IDXA", "name": "An Index"}, {"ticker": "I:BRK.X"}, {"ticker": ""},
