@@ -8,7 +8,7 @@
       named "H&S top"; three equal highs (a triple top) are not; the inverse form names "Inverse H&S"
   S3  a flag whose regression lines through its highs fall and through its lows rise, converging, is a "Pennant"; a
       falling flag with parallel rails stays "Flag"
-  S5  over the 200-day a bear flag needs a pole whose second half takes 3+ sessions: a one-day flush is no pole; the
+  S5  (measured and OFF: BF_UP_POLE 0) at 3, over the 200-day a bear flag needs a pole whose second half takes 3+ sessions: a one-day flush is no pole; the
       same flush under the 200-day, or a steady 12-session drop, still is
   S6  a "Flat base" whose reported depth (from the higher of its left high and pivot) is over 15% is a Consolidation
 """
@@ -206,16 +206,21 @@ def _over_200(S):
     return S.s200[e] is not None and S.c[e] >= S.s200[e]
 
 
-def test_s5_a_one_day_pole_over_the_200_day_is_no_bear_flag(monkeypatch):
+def test_s5_the_guard_is_off_by_default():
+    assert P.BF_UP_POLE == 0                     # gate: it cut library bear flags 45.6 -> 37.8%
+
+
+def test_s5_a_one_day_pole_over_the_200_day_is_no_bear_flag_when_on(monkeypatch):
     S, _ = _series(_bars(ONE_DAY_UP))
     assert _over_200(S)
-    assert P._edge_bear_flag(_cx(S)) is None
-    monkeypatch.setattr(P, "BF_UP_POLE", 0)
     f = P._edge_bear_flag(_cx(S))
     assert f is not None and f.name == "Bear flag"
+    monkeypatch.setattr(P, "BF_UP_POLE", 3)
+    assert P._edge_bear_flag(_cx(S)) is None
 
 
-def test_s5_a_steady_pole_or_price_under_the_200_day_keeps_the_bear_flag():
+def test_s5_a_steady_pole_or_price_under_the_200_day_keeps_the_bear_flag(monkeypatch):
+    monkeypatch.setattr(P, "BF_UP_POLE", 3)
     S, _ = _series(_bars(STEADY_UP))
     assert _over_200(S)
     assert P._edge_bear_flag(_cx(S)) is not None
