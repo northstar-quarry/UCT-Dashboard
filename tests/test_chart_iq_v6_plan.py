@@ -274,7 +274,8 @@ def test_compose_ships_the_plan_and_the_payload_stays_valid(no_areas):
                                 level("support", 97.0, S.t(ctx.k - 30), structural="holding")])
     p = compose.analyze("TEST", bars=bars)
     assert K.validate(p) == [] and p["validated"] is True
-    assert p["plan"]["trigger"]["source"] == "day high" and stop(p["plan"], "structure")["price"] == 97.0
+    # r16 N11: the prior-day high (101.5) sits within 0.25 ATR over the day high (101): the same call, the stable one
+    assert p["plan"]["trigger"]["source"] == "trigger level" and stop(p["plan"], "structure")["price"] == 97.0
 
 
 def test_a_plan_bug_never_takes_the_chart_down(no_areas, monkeypatch):
