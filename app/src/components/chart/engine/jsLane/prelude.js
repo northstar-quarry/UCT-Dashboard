@@ -48,7 +48,7 @@ function __pack(hex) {
   return tb * 16777216 + b * 65536 + g * 256 + r;
 }
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
-var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step"];
+var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
 function __checkOutputs(outs) {
   var keys = Object.keys(outs);
@@ -56,7 +56,7 @@ function __checkOutputs(outs) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
     if (k.indexOf("__") >= 0) __refuse("script:output", who + ": an output's name may not contain '__' (UCT names its own columns with it)");
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
-    if (od.barColor === true || t === "fill" || t === "background") __colour(od.color, who + ".color");
+    if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
     if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
       __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
@@ -523,10 +523,10 @@ function __run(IN) {
         : __pack(given || (cc >= co ? (__colour(od.colorUp, who) || "#26A69A") : (__colour(od.colorDown, who) || "#EF5350")));
       return;
     }
-    if (t === "background" || t === "fill") {
+    if (t === "background" || t === "fill" || t === "barcolor") {
       // a colour, null / false (nothing on this bar), or undefined / true (the declared colour)
       var paint = val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
-      if (t === "background") { out[key][__i] = __pack(paint); return; }
+      if (t === "background" || t === "barcolor") { out[key][__i] = __pack(paint); return; }
       var a = od.between[0], b = od.between[1];
       out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];
       if (out[key + "__with"]) out[key + "__with"][__i] = __num(__S[b][__i]);
@@ -552,6 +552,8 @@ function __run(IN) {
     if (od.barColor === true) m3.barColor = true;
     // (2026-12-04, capability matrix B0060) a marker's own shape: one of the four the chart draws
     if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
+    // (2026-12-09, visual step 13) Pine's plotchar: a marker that draws a character (24 at most)
+    if (t3 === "marker" && typeof od.char === "string" && od.char) m3.char = od.char.slice(0, 24);
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
@@ -559,7 +561,7 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
-    if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");
+    if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background" || t3 === "barcolor")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");
     meta.outputs[keys[k3]] = m3;
   }
   // ⭐⭐ (gap #2) the drawings alive after the last bar, in creation order, each with the bar it was born on and the bar
