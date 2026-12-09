@@ -230,6 +230,23 @@ export function createDeviceClient({
   let absent = new Map()
   let absentAsking = false
   let absentAgain = false
+  /** (2026-12-08) The reason lists can be long (`no_provider_data`: the index names, about ten thousand) and are mostly
+   *  the same list in every timeframe and in every answer (a pack generation asks again): a symbol -> reason map is built
+   *  once per distinct set of lists and reused for an identical one (a compare, not a rebuild; measured ~5 ms a build of
+   *  four timeframes on the page's thread). Held: the maps of the answer held now. */
+  let whyBuilt = []
+  const _sameLists = (x, y) => x.length === y.length && x.every(([r, l], i) => r === y[i][0] && l.length === y[i][1].length
+    && l.every((s, k) => s === y[i][1][k]))
+  function _whyOf(lists, built, used) {
+    let hit = used.find((b) => _sameLists(b.lists, lists)) || built.find((b) => _sameLists(b.lists, lists))
+    if (!hit) {
+      const why = new Map()
+      for (const [r, l] of lists) for (const s of l) if (typeof s === 'string' && s) why.set(s, r)
+      hit = { lists, why }
+    }
+    if (!used.includes(hit)) used.push(hit)
+    return hit.why
+  }
   function _refreshAbsent() {
     if (dead) return
     if (absentAsking) { absentAgain = true; return }
@@ -238,6 +255,7 @@ export function createDeviceClient({
       absentAsking = false
       if (dead) return
       const next = new Map()
+      const used = []
       const tfs = res && typeof res === 'object' ? res.tfs : null
       if (tfs && typeof tfs === 'object') {
         for (const tf of Object.keys(tfs)) {
@@ -251,20 +269,22 @@ export function createDeviceClient({
           // symbol is one claim, named once (the engine drops one named twice). Each reason to its own end: the leader's
           // `untilBy` (a leader on older code names none: the plain list's end, as that code meant), never past
           // absentClaimUntil of that reason (only a STRUCTURAL one outlives the next session's open)
-          const why = new Map()
           const untilOf = new Map()
+          const lists = []
           if (a.reasons && typeof a.reasons === 'object') {
             for (const r of Object.keys(a.reasons)) {
               if (!Array.isArray(a.reasons[r])) continue
               const named = a.untilBy && typeof a.untilBy === 'object' && Number.isFinite(a.untilBy[r]) ? a.untilBy[r] : until
               untilOf.set(r, Math.min(named, absentClaimUntil(a.asof, r) ?? -Infinity))
-              for (const s of a.reasons[r]) if (typeof s === 'string' && s) why.set(s, r)
+              lists.push([r, a.reasons[r]])
             }
           }
-          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set([...a.symbols, ...why.keys()]), why, untilOf })
+          const why = lists.length ? _whyOf(lists, whyBuilt, used) : new Map()
+          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set(a.symbols), why, untilOf })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
+      whyBuilt = used
       if (absentAgain) { absentAgain = false; _refreshAbsent() }
     })
   }
@@ -579,10 +599,11 @@ export function createDeviceClient({
       if (dead || !sym) return false
       const a = absent.get(String(tf))
       const S = String(sym).toUpperCase()
-      if (!a || !a.set.has(S)) return false
+      if (!a) return false
       // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
       const r = a.why.get(S)
-      return now() < (r ? a.untilOf.get(r) : a.until)
+      if (r) return now() < a.untilOf.get(r)
+      return a.set.has(S) && now() < a.until
     },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
@@ -628,6 +649,7 @@ export function createDeviceClient({
       cache.clear()
       cacheBytes = 0
       absent = new Map()
+      whyBuilt = []
       try { worker?.terminate() } catch { /* gone */ }
       worker = null
     },
