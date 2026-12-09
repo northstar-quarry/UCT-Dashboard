@@ -27464,7 +27464,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
    *  getter-free values; `int(x)`; `math.avg(a, b)` of two such. Only for a bar
    *  coordinate (`objectProgram.js::BAR_COORD_PROPS`, which the validator holds
    *  too), only outside a loop body (`stateOk`).
-   *  A price, a colour, `*` / `/`, a getter's history — still refused.
+   *  A getter's history — still refused. (2026-12-08: a PRICE reads `stateNumber`'s arithmetic, untruncated, and `*` / `/` are read.)
    *  ⭐ e96 — a TEXT's number is `stateNumber`'s, below, with the same leaves. */
   const stateArith = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 16) return null
@@ -29246,6 +29246,78 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     if (readsState(node)) return null
     return valueRef(node)
   }
+  /** ⭐⭐ (2026-12-08, census `pine:state`) — WHAT A STATE SCALAR'S `:=` WRITES: the value
+   *  operators over the scalar itself (and other carried scalars), numbers, and per-bar trees
+   *  that read no object state; `math.max` / `math.min` (Pine's: an `na` operand is `na`);
+   *  `na(x)`, `nz(x[, d])` and `?:` as a per-bar choice (`{v:'pick'}`), whose test may compare
+   *  any of these. Anything else is null and the scalar is lost (its readers keep their refusal). */
+  const stateScalarValue = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 24) return null
+    const s = node.type === 'name' ? scalarRef(node) : null
+    if (s) return s
+    if (node.type === 'number' && Number.isFinite(Number(node.value))) return { v: 'const', value: Number(node.value) }
+    const naOf = (x) => ({ v: 'bool', op: 'not', args: [{ v: 'cmp', op: '==', args: [x, x] }] })
+    const args = node.type === 'call' && Array.isArray(node.args) && !node.args.some((x) => !x || x.name)
+      ? node.args.map((x) => x.value) : null
+    if (readsState(node)) {
+      if (node.type === 'paren' && node.expr) return stateScalarValue(node.expr, depth + 1)
+      if (node.type === 'binary' && OBJECT_VALUE_OPS.includes(node.op)) {
+        const a = stateScalarValue(node.left, depth + 1)
+        const b = a && stateScalarValue(node.right, depth + 1)
+        return a && b ? { v: 'op', op: node.op, args: [a, b] } : null
+      }
+      if (node.type === 'unary' && node.op === '-') {
+        const a = stateScalarValue(node.arg, depth + 1)
+        return a ? { v: 'op', op: '-', args: [a] } : null
+      }
+      if (args && (node.name === 'math.max' || node.name === 'math.min') && args.length === 2) {
+        const a = stateScalarValue(args[0], depth + 1)
+        const b = a && stateScalarValue(args[1], depth + 1)
+        return a && b ? { v: 'op', op: node.name === 'math.max' ? 'max' : 'min', args: [a, b] } : null
+      }
+      if (args && node.name === 'nz' && (args.length === 1 || args.length === 2)) {
+        const a = stateScalarValue(args[0], depth + 1)
+        const d = a && (args.length === 2 ? stateScalarValue(args[1], depth + 1) : { v: 'const', value: 0 })
+        return a && d ? { v: 'pick', args: [naOf(a), d, a] } : null
+      }
+      if (node.type === 'ternary' && !node.noElse) {
+        const c = stateScalarCond(node.test, depth + 1)
+        const a = c && stateScalarValue(node.yes, depth + 1)
+        const b = a && stateScalarValue(node.no, depth + 1)
+        return c && a && b ? { v: 'pick', args: [c, a, b] } : null
+      }
+      return null
+    }
+    const v = valueRef(node)
+    return v && ['const', 'bar', 'tree', 'graph', 'param'].includes(v.v)
+      && !(v.v === 'const' && typeof v.value !== 'number') ? v : null
+  }
+  /** A state scalar's choice test: `na(x)`, comparisons over `stateScalarValue`, `and`/`or`/
+   *  `not`; one that reads no object state is a per-bar tree. */
+  const stateScalarCond = (node, depth = 0) => {
+    if (!node || depth > 24) return null
+    if (!readsState(node)) return resolveTree(node)
+    if (node.type === 'paren' && node.expr) return stateScalarCond(node.expr, depth + 1)
+    if (node.type === 'call' && node.name === 'na' && Array.isArray(node.args) && node.args.length === 1 && !node.args[0].name) {
+      const x = stateScalarValue(node.args[0].value, depth + 1)
+      return x ? { v: 'bool', op: 'not', args: [{ v: 'cmp', op: '==', args: [x, x] }] } : null
+    }
+    if (node.type === 'unary' && (node.op === 'not' || node.op === '!')) {
+      const a = stateScalarCond(node.arg, depth + 1)
+      return a ? { v: 'bool', op: 'not', args: [a] } : null
+    }
+    if (node.type === 'binary' && ['and', '&&', 'or', '||'].includes(node.op)) {
+      const a = stateScalarCond(node.left, depth + 1)
+      const b = a && stateScalarCond(node.right, depth + 1)
+      return a && b ? { v: 'bool', op: node.op === 'and' || node.op === '&&' ? 'and' : 'or', args: [a, b] } : null
+    }
+    if (node.type === 'binary' && ['<', '<=', '>', '>=', '==', '!='].includes(node.op)) {
+      const a = stateScalarValue(node.left, depth + 1)
+      const b = a && stateScalarValue(node.right, depth + 1)
+      return a && b ? { v: 'cmp', op: node.op, args: [a, b] } : null
+    }
+    return null
+  }
   const shortWhy = (err) => {
     if (!err) return 'a value this reader cannot compute'
     // the refusal's own specifics — the text after its generic clause
@@ -29296,6 +29368,30 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       getnumPlan.set(op, { value, g })
       continue
     }
+    // ⭐ (2026-12-08, census `pine:state`) — a state scalar's write (`stateScalarValue`), under
+    // its guard read as a C14 write's is.
+    if (op.stateScalar) {
+      lastCanonRefusal = null
+      const counters = PLAN_COUNTERS.map((k) => diagnostics[k])
+      let value = null
+      try { value = node ? stateScalarValue(node) : null } catch { value = null }
+      PLAN_COUNTERS.forEach((k, i) => { if (counters[i] === undefined) delete diagnostics[k]; else diagnostics[k] = counters[i] })
+      const stateGuardS = (op.guards || []).some((gd) => {
+        try { return readsState(parseWholeExpression(gd.toks)) } catch { return true }
+      })
+      const gS = value && !stateGuardS ? guardOf(op.guards, op) : undefined
+      if (!value || gS === undefined) {
+        lostScalars.add(op.name)
+        if (!stateScalarWhy.has(op.name)) {
+          stateScalarWhy.set(op.name, `its write at line ${op.line} ${value ? 'stands under a condition' : 'reads a value'} this reader cannot carry (${shortWhy(lastCanonRefusal)})`)
+        }
+        continue
+      }
+      const staleS = staleReads(op, { k: 'setnum', when: gS.when })
+      if (staleS.length) { noteReadBeforeWrite(op, staleS); lostScalars.add(op.name); continue }
+      getnumPlan.set(op, { value, g: gS })
+      continue
+    }
     // ⭐ C33 — in an INLINED body only on the body's own handle (C14's rule for a
     // whole coordinate, `stateOperand`): a getter pasted in from the call's
     // arguments was evaluated at the call, before the body's earlier statements.
@@ -29316,6 +29412,42 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     if (stale.length) { noteReadBeforeWrite(op, stale); lostScalars.add(op.name); continue }
     getnumPlan.set(op, { value, g })
   }
+  }
+  // ⭐⭐ (2026-12-08, census `pine:state`) — STATE SCALARS (`pineObjects.js::stateScalars`): a
+  // `var` number whose every write is a whole `:=` this reader can carry, held by the OBJECT
+  // RUNTIME (one per call site of an inlined helper, its own name), written where each `:=`
+  // stands and read whole by the drawings — Pine's per-bar order, from bar 0. ⛔ ONLY a name the
+  // columnar lane refuses as `pine:state` (a running state with no window, which its grammar
+  // refuses by ruling): a name it reads keeps that reading, byte for byte.
+  const stateScalarWhy = new Map()
+  {
+    const stateDecls = collected.stateScalars || new Map()
+    const firstWrite = new Map()
+    const scanW = (list) => {
+      for (const o of list || []) {
+        if (o.k === 'loop') { scanW(o.body); continue }
+        if (o.k === 'getnum' && o.stateScalar && !firstWrite.has(o.name)) firstWrite.set(o.name, o)
+      }
+    }
+    scanW(collected.ops)
+    for (const [name, d] of stateDecls) {
+      if (d.refused || numId.has(name) || !firstWrite.has(name) || !hostPasses) continue
+      const w = firstWrite.get(name)
+      scopeEnv = scopeFor(w.locals, w)
+      loopIds = []
+      lastCanonRefusal = null
+      const counters = PLAN_COUNTERS.map((k) => diagnostics[k])
+      let tree = null
+      try { tree = resolveTree({ type: 'name', name, tok: w.at }) } catch (err) { tree = null; lastCanonRefusal = lastCanonRefusal || err }
+      PLAN_COUNTERS.forEach((k, i) => { if (counters[i] === undefined) delete diagnostics[k]; else diagnostics[k] = counters[i] })
+      const why = lastCanonRefusal
+      lastCanonRefusal = null
+      if (tree || !why || why.guard !== 'pine:state') continue
+      const id = `n${nums.length}`
+      numId.set(name, id)
+      nums.push({ id, init: d.init, state: true })
+    }
+    scopeEnv = env
   }
   // ⭐ C25 — to a fixed point: a loop scalar written from another that turned
   // out lost is lost too (its plan read a scalar no `setnum` will ever write).

@@ -320,7 +320,10 @@
  *  the counter picks (`array.get(ys, i - 1)`, inline or through body locals) per pass (`loopNumArith`, `{v:'wget'}`
  *  as a pass-condition leaf). B: getter arithmetic in a PRICE slot (`(t + b) / 2`, no truncation), a colour `?:` whose
  *  test compares object state (`t - b > 5`), and a method getter on a list element (`bs.get(0).get_top()`, as a
- *  getter-fed scalar or inline). Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
+ *  getter-fed scalar or inline). C: a `var` number with no window (`hi := na(hi) ? high : math.max(hi, high)`), which
+ *  the columnar grammar refuses `pine:state`, is held by the OBJECT RUNTIME as a state scalar (`setnum`; `max`/`min`
+ *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
+ *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 

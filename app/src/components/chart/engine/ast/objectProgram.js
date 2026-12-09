@@ -347,6 +347,9 @@ export const OBJECT_VALUE_OPS = Object.freeze(['+', '-', '*', '/'])
  *  ⭐ C43 — `trunc`: a float handed to an `int` bar coordinate, and `int(x)` —
  *  Pine drops the fraction (measured non-negative, `vw-int-array-avg`). */
 export const OBJECT_VALUE_UNARY = Object.freeze(['-', 'round', 'trunc'])
+/** ⭐ (2026-12-08, census `pine:state`) — `math.max` / `math.min`, binary, written by a STATE
+ *  SCALAR's `setnum` (`pine.js::stateScalarValue`); an `na` operand is `na`, as Pine's. */
+export const OBJECT_STATE_OPS = Object.freeze(['max', 'min'])
 /** ⭐ C43 — the BAR coordinates: the only properties whose value may be a getter
  *  in arithmetic (`pine.js::stateArith`). A price, a text, a colour may not. */
 export const BAR_COORD_PROPS = Object.freeze(['x', 'x1', 'x2', 'left', 'right'])
@@ -469,7 +472,7 @@ export const AUTO_MAX_BARS_BACK = 400
  * The converter (`pine.js`, `staleReads`/`statePass`) decides where it is exact.
  */
 /** The value-reference kinds whose `args` are value references too. */
-const NESTED_KINDS = new Set(['op', 'bool', 'cmp', 'cross', 'at', 'wget'])
+const NESTED_KINDS = new Set(['op', 'bool', 'cmp', 'cross', 'at', 'wget', 'pick'])
 
 const ID_RE = /^[a-z][a-z0-9_]*$/
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -991,7 +994,8 @@ function assertValueRef(v, where, live = null) {
     // below belongs in a tree, evaluated by whichever lane owns the values.
     case 'op': {
       const unary = Array.isArray(v.args) && v.args.length === 1
-      if (!(unary ? OBJECT_VALUE_UNARY.includes(v.op) || OBJECT_VALUE_OPS.includes(v.op) : OBJECT_VALUE_OPS.includes(v.op))) {
+      if (!(unary ? OBJECT_VALUE_UNARY.includes(v.op) || OBJECT_VALUE_OPS.includes(v.op)
+        : OBJECT_VALUE_OPS.includes(v.op) || OBJECT_STATE_OPS.includes(v.op))) {
         throw new Error(`${where}: unknown value operator ${JSON.stringify(v.op)} `
           + `— this grammar offsets an address, it is not an expression language`)
       }
@@ -1001,6 +1005,11 @@ function assertValueRef(v, where, live = null) {
       v.args.forEach((a, i) => assertValueRef(a, `${where}.args[${i}]`, live))
       return
     }
+    // ⭐ (2026-12-08) — a state scalar's per-bar choice: test, then, else.
+    case 'pick':
+      if (!Array.isArray(v.args) || v.args.length !== 3) throw new Error(`${where}: a choice takes a test and two values`)
+      v.args.forEach((a, i) => assertValueRef(a, `${where}.args[${i}]`, live))
+      return
     case 'param':
       if (typeof v.id !== 'string' || !v.id) throw new Error(`${where}: a param reference needs an id`)
       return
@@ -1193,6 +1202,8 @@ export function assertObjectProgram(program) {
   const nums = new Set((program.nums || []).map((n) => n.id))
   /** ⭐ C25 — scalars carried in a loop (`{id, init, loop: true}`). */
   const loopNums = new Set((program.nums || []).filter((n) => n && n.loop === true).map((n) => n.id))
+  /** ⭐ (2026-12-08) — state scalars (`pine.js`, census `pine:state`): written by any value. */
+  const stateNums = new Set((program.nums || []).filter((n) => n && n.state === true).map((n) => n.id))
   if (program.runtime !== undefined) assertRuntimeProgram(program.runtime)
 
   const ops = program.ops
@@ -1395,6 +1406,10 @@ export function assertObjectProgram(program) {
       if (loopNums.has(op.num)) {
         if (!live.inLoop) throw new Error(`${where}: a loop scalar written outside a loop body`)
         assertValueRef(op.value, `${where}.value`, { ...live, loopNumsOnly: true })
+      } else if (stateNums.has(op.num)) {
+        // ⭐ (2026-12-08) — a state scalar: outside loops, any value this grammar carries.
+        if (!opLive || live.inLoop) throw new Error(`${where}: a state scalar written in a loop body`)
+        assertValueRef(op.value, `${where}.value`, opLive)
       } else {
         // ⭐ e96 — a bare getter, or arithmetic over getters and numbers (`isGetterArith`).
         const arith = isGetterArith(op.value)

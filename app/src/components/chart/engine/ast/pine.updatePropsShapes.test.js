@@ -13,6 +13,12 @@
 //      is a nested `?:` / `color.new` over those locals. A per-pass number was read only in a
 //      TEXT (`loopNumOf`); a numeric slot and a comparison in a colour's test now read it too
 //      (`loopNumArith`), and the validator's pass condition admits a window read (`wget`).
+//   C. `pine:state` — a `var` running max / min (`hi := na(hi) ? src : math.max(hi, src)`) fed
+//      to setters, at the top level and inside a helper called more than once. A running state
+//      with no window is refused by the columnar grammar by ruling; the OBJECT RUNTIME runs every
+//      bar in order, so it now holds such a number (a state scalar, `setnum`), one per call site
+//      of an inlined helper (Pine's per-call-site `var`), written where each `:=` stands. A name
+//      the columnar lane already reads keeps that reading.
 // Each case is replayed through the object runtime on synthetic bars and compared with
 // Pine's answer computed by hand.
 import { describe, it, expect } from 'vitest'
@@ -192,5 +198,67 @@ describe('A — setters in a counted loop over window elements the counter picks
     const t = host([...head, 'if barstate.islast', '    for i = 1 to 5',
       '        line.set_y1(array.get(ls, i - 1), math.log(array.get(ys, i)))', 'plot(close)'].join(LF))
     expect(dropsOf(t)['update:props']).toBe(1)
+  })
+})
+
+// ─── C — `var` running state read by drawings, from the object runtime ─────────
+describe('C — a var running max / min held by the object runtime', () => {
+  const maxOf = (xs) => xs.reduce((m, x) => Math.max(m, x), -Infinity)
+  const minOf = (xs) => xs.reduce((m, x) => Math.min(m, x), Infinity)
+  it('top level, guarded write: the line reads the running max of the up-bar highs', () => {
+    const t = host(['//@version=6', 'indicator("c", overlay = true)',
+      'var float hi = na',
+      'var label pre = label.new(bar_index, close, "pre")',
+      'label.set_xy(pre, bar_index, hi)',
+      'if close > open', '    hi := na(hi) ? high : math.max(hi, high)',
+      'var line l = line.new(bar_index, close, bar_index, close)',
+      'line.set_xy1(l, bar_index - 5, hi)', 'line.set_xy2(l, bar_index, hi)', 'plot(close)'].join(LF))
+    expect(dropsOf(t), JSON.stringify(dropsOf(t))).toEqual({})
+    expect((t.objects.nums || []).filter((n) => n.state === true).length).toBe(1)
+    const r = runBars(t)
+    const ups = BARS.filter((b) => b.c > b.o)
+    const ln = r.live.find((o) => o.family === 'line')
+    expect(ln.props.y1).toBeCloseTo(maxOf(ups.map((b) => b.h)), 9)
+    expect(ln.props.y2).toBeCloseTo(maxOf(ups.map((b) => b.h)), 9)
+    // read ABOVE the write: the value at the end of the previous bar (Pine's order)
+    const upsBefore = BARS.slice(0, N - 1).filter((b) => b.c > b.o)
+    expect(r.live.find((o) => o.family === 'label').props.y).toBeCloseTo(maxOf(upsBefore.map((b) => b.h)), 9)
+  })
+  it('a helper called twice keeps one state per call site', () => {
+    const t = host(['//@version=6', 'indicator("c", overlay = true)',
+      'f(src, len) =>',
+      '    var float hi = na', '    var float lo = na',
+      '    hi := na(hi) ? src : math.max(hi, src)',
+      '    lo := nz(lo, src)', '    lo := math.min(lo, src)',
+      '    var line l = line.new(bar_index, src, bar_index, src)',
+      '    line.set_xy1(l, bar_index - len, hi)', '    line.set_xy2(l, bar_index, lo)',
+      'f(high, 5)', 'f(low, 10)', 'plot(close)'].join(LF))
+    expect(dropsOf(t), JSON.stringify(dropsOf(t))).toEqual({})
+    expect((t.objects.nums || []).filter((n) => n.state === true).length).toBe(4)
+    const lines = runBars(t).live.filter((o) => o.family === 'line').sort((a, b) => a.props.x1 - b.props.x1)
+    expect(lines.length).toBe(2)
+    const last = N - 1
+    // call 2 (`len` 10) starts further left
+    expect(lines[0].props.x1).toBe(last - 10)
+    expect(lines[0].props.y1).toBeCloseTo(maxOf(BARS.map((b) => b.l)), 9)
+    expect(lines[0].props.y2).toBeCloseTo(minOf(BARS.map((b) => b.l)), 9)
+    expect(lines[1].props.x1).toBe(last - 5)
+    expect(lines[1].props.y1).toBeCloseTo(maxOf(BARS.map((b) => b.h)), 9)
+    expect(lines[1].props.y2).toBeCloseTo(minOf(BARS.map((b) => b.h)), 9)
+  })
+  it('a write this reader cannot carry loses the scalar, and its reader still drops, counted', () => {
+    const t = host(['//@version=6', 'indicator("c", overlay = true)',
+      'var float hi = na', 'hi := na(hi) ? high : math.log(math.max(hi, high))',
+      'var line l = line.new(bar_index, close, bar_index, close)',
+      'line.set_xy1(l, bar_index - 5, hi)', 'plot(close)'].join(LF))
+    expect(dropsOf(t)['update:props']).toBe(1)
+  })
+  it('a var the columnar lane already reads (re-seeded) keeps that reading', () => {
+    const t = host(['//@version=6', 'indicator("c", overlay = true)',
+      'var float hi = na', 'if close > open and not (close[1] > open[1])', '    hi := high',
+      'var line l = line.new(bar_index, close, bar_index, close)',
+      'line.set_xy1(l, bar_index - 5, hi)', 'plot(close)'].join(LF))
+    expect(dropsOf(t)).toEqual({})
+    expect((t.objects.nums || []).filter((n) => n.state === true).length).toBe(0)
   })
 })

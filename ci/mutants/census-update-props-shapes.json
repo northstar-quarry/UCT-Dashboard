@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Census update:props shapes A (per-pass window reads in a counted loop: numeric slots, colour tests) and B (getters on a list element; getter arithmetic in a price slot; a colour test over object state). Rails: synthetic fixtures replayed through the object runtime in pine.updatePropsShapes.test.js.",
+ "about": "Census update:props shapes A (per-pass window reads in a counted loop: numeric slots, colour tests) B (getters on a list element; getter arithmetic in a price slot; a colour test over object state). Rails: synthetic fixtures replayed through the object runtime in pine.updatePropsShapes.test.js; and C (a var running max/min held by the object runtime as a state scalar, one per call site of an inlined helper).",
  "mutants": [
   {
    "id": "UPS-B1",
@@ -58,10 +58,10 @@
   },
   {
    "id": "UPS-B7",
-   "mutant": "a list-element getter is not a getter-fed scalar write",
+   "mutant": "a list-element getter is not a getter-fed scalar write (`isGetterArithAt`)",
    "file": "app/src/components/chart/engine/ast/objectFnInline.js",
-   "from": "  { const e = elemGetterLen(t, from, h); if (e && e === n) return true }",
-   "to": "  { const e = elemGetterLen(t, from, h); if (false && e === n) return true }",
+   "from": "      if (e) { getters += 1; i += e; continue }",
+   "to": "      if (false) { getters += 1; i += e; continue }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"method chain\"",
    "expectRed": "method chain"
   },
@@ -100,6 +100,78 @@
    "to": "    if (false) return (x.order",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"body locals\"",
    "expectRed": "body locals"
+  },
+  {
+   "id": "UPS-C1",
+   "mutant": "no var is held as a state scalar",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (tree || !why || why.guard !== 'pine:state') continue",
+   "to": "      continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C2",
+   "mutant": "a var the columnar lane reads is ALSO made a state scalar",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (tree || !why || why.guard !== 'pine:state') continue",
+   "to": "      if (false) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"keeps that reading\"",
+   "expectRed": "keeps that reading"
+  },
+  {
+   "id": "UPS-C3",
+   "mutant": "an inlined helper's own var is not a per-call-site state scalar",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "            stateScalars.set(sname, { init: lit.init, synthetic: true })",
+   "to": "            void lit",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"a helper called twice\"",
+   "expectRed": "a helper called twice"
+  },
+  {
+   "id": "UPS-C4",
+   "mutant": "a state scalar's := emits no write",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "            at: t[0], line: st.header[0].line, stateScalar: true,",
+   "to": "            at: t[0], line: st.header[0].line, stateScalar: false,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C5",
+   "mutant": "the runtime reads math.max as math.min",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "          if (ref.op === 'max') return Math.max(a, b)",
+   "to": "          if (ref.op === 'max') return Math.min(a, b)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C6",
+   "mutant": "the runtime takes a choice's other arm",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "        case 'pick': return truthy(numOf(value(ref.args[0]))) ? value(ref.args[1]) : value(ref.args[2])",
+   "to": "        case 'pick': return truthy(numOf(value(ref.args[0]))) ? value(ref.args[2]) : value(ref.args[1])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C7",
+   "mutant": "the validator refuses a state scalar's write",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "      } else if (stateNums.has(op.num)) {",
+   "to": "      } else if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C8",
+   "mutant": "nz(x, d) answers x when x is na",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        return a && d ? { v: 'pick', args: [naOf(a), d, a] } : null",
+   "to": "        return a && d ? { v: 'pick', args: [naOf(a), a, d] } : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"a helper called twice\"",
+   "expectRed": "a helper called twice"
   }
  ]
 }
