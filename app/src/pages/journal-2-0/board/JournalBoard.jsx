@@ -8,6 +8,7 @@ import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, inOrder } from './boardModel'
 import { TYPES, widgetDef, widgetTitle, rangeLabel, RANGE_KEYS } from './widgetRegistry'
 import EngineWidget from './EngineWidget'
+import PartWidget from './PartWidget'
 import s from './Board.module.css'
 
 const Grid = WidthProvider(GridLayout)
@@ -16,6 +17,7 @@ const MOVED = { left: 'moved left', right: 'moved right', up: 'moved up', down: 
 const SIZED = { left: 'is narrower', right: 'is wider', up: 'is shorter', down: 'is taller' }
 export const UNKNOWN_SENTENCE = 'This widget needs a newer version of the app. Reload to see it.'
 export const EMPTY_BOARD = 'This board is empty.'
+export const OWN_FILTERS = 'Uses its own filters'
 
 function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
   const def = widgetDef(w.type)
@@ -35,12 +37,16 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
         {edit && !phone && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
         <h3 className={s.wTitle}>{title}</h3>
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
+        {/* A piece of the Journal keeps its own filters: say so while the board's bar is narrowing the rest. */}
+        {def?.part && view.scope && <span className={s.wTag} data-testid="own-filters">{OWN_FILTERS}</span>}
         <span className={s.wSpace} />
         {def && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} onClick={(e) => onSettings(w.id, e.currentTarget)}>⋯</button>}
         {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} onClick={() => api.removeWidget(w.id)}>×</button>}
       </header>
       <div className={s.wBody}>
-        {def
+        {def?.part
+          ? <PartWidget part={def.part} />
+          : def
           ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && w.opts?.drill !== false} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>

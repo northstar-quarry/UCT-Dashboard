@@ -30,6 +30,22 @@ export const PRESETS = Object.freeze([
       W('plan-linked', 0, 6, 6, 4), W('result-split', 6, 6, 6, 4),
       W('day-result', 0, 10, 12, 6),
     ] },
+  { id: 'trades', name: 'Trades', blurb: 'The full trade log with the headline numbers above it.',
+    widgets: [
+      W('net-pnl', 0, 0, 3, 3), W('win-rate', 3, 0, 3, 3), W('profit-factor', 6, 0, 3, 3), W('expectancy', 9, 0, 3, 3),
+      W('trade-log', 0, 3, 12, 12),
+      W('setup-net', 0, 15, 6, 6), W('symbol-table', 6, 15, 6, 6),
+    ] },
+  { id: 'book', name: 'Open book', blurb: 'What you hold right now, what it risks, and the account.',
+    widgets: [
+      W('open-risk', 0, 0, 4, 3), W('open-pnl', 4, 0, 4, 3), W('days-open', 8, 0, 4, 3),
+      W('open-book', 0, 3, 12, 10),
+    ] },
+  { id: 'calendar', name: 'Calendar', blurb: 'The month day by day, with how each weekday goes.',
+    widgets: [
+      W('month-calendar', 0, 0, 12, 13),
+      W('weekday-net', 0, 13, 6, 6), W('day-result', 6, 13, 6, 6),
+    ] },
   { id: 'review', name: 'Review', blurb: 'This period against the last, month by month, with your best and worst trades.',
     widgets: [
       W('period-compare', 0, 0, 6, 4), W('goal', 6, 0, 3, 4), W('profitable-days', 9, 0, 3, 4),

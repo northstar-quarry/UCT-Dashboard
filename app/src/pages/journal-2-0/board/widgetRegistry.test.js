@@ -12,7 +12,7 @@ describe('the journal widget list', () => {
       expect(GROUPS).toContain(w.group)
       expect(w.id.length).toBeLessThanOrEqual(MAX_ID)
       expect(TYPES[w.id].w).toBeLessThanOrEqual(COLS)
-      expect(w.plan.source).toBeTruthy()
+      expect(Boolean(w.plan?.source) !== Boolean(w.part), w.id).toBe(true)
     }
   })
   it('finds a widget by name, group or a word from its description', () => {
@@ -43,14 +43,14 @@ describe('what a widget asks the engine for', () => {
   it('never sends the board\'s range to a widget that has none of its own to follow', () => {
     const own = WIDGET_LIST.filter(w => w.ownRange)
     expect(own.length).toBeGreaterThan(0)
-    for (const w of own) expect('range' in cardFor({ id: 'w-1', type: w.id }, board).settings).toBe(false)
+    for (const w of own.filter(o => o.plan)) expect('range' in cardFor({ id: 'w-1', type: w.id }, board).settings).toBe(false)
   })
   it('sends nothing it was not given, and no card for a type it does not know', () => {
     expect(cardFor({ id: 'w-1', type: 'net-pnl' }, { range: 'bad', scope: {} }).settings).toEqual({})
     expect(cardFor({ id: 'w-1', type: 'from-the-future' }, board)).toBeNull()
   })
   it('offers only ranges the catalogue itself uses or the engine names', () => {
-    for (const w of WIDGET_LIST) expect(RANGE_KEYS).toContain(w.plan.range.token)
+    for (const w of WIDGET_LIST.filter(o => o.plan)) expect(RANGE_KEYS).toContain(w.plan.range.token)
   })
 })
 

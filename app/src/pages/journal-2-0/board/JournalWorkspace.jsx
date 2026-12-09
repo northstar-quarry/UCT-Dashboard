@@ -116,7 +116,7 @@ function WidgetSettings({ widget, api, onClose, opener }) {
   const [title, setTitle] = useState(widget.title || '')
   const name = widgetTitle(widget)
   const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
-  const canTable = def.plan.view?.type && def.plan.view.type !== 'table'
+  const canTable = Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table'
   return (
     <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
       foot={<>
@@ -151,7 +151,8 @@ function WidgetSettings({ widget, api, onClose, opener }) {
       <p className={s.group}>Display</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
-        <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />
+        {def.plan && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
+        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>This is the Journal's own view. It keeps its own filters and is not changed by the board's.</p>}
       </div>
     </Panel>
   )

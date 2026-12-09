@@ -4,10 +4,13 @@
 // catalogue.json is the one list: each entry is a widget the engine runs (its `plan`), and the server
 // validates every plan in it with the engine's own validator (tests/test_journal_board_catalogue.py).
 import catalogue from './catalogue.json'
+// The Journal's own pieces (trade log, open book, calendar): widgets with a component instead of a plan.
+import { PARTS, PARTS_GROUP } from './parts'
 
-export const GROUPS = Object.freeze([...catalogue.groups])
-export const WIDGETS = Object.freeze(Object.fromEntries(catalogue.widgets.map(w => [w.id, Object.freeze(w)])))
-export const WIDGET_LIST = Object.freeze(catalogue.widgets.map(w => WIDGETS[w.id]))
+const ALL = [...PARTS, ...catalogue.widgets.map(w => Object.freeze(w))]
+export const GROUPS = Object.freeze([PARTS_GROUP, ...catalogue.groups])
+export const WIDGETS = Object.freeze(Object.fromEntries(ALL.map(w => [w.id, w])))
+export const WIDGET_LIST = Object.freeze(ALL)
 // What the board model needs to know about a type: its sizes and nothing else.
 export const TYPES = Object.freeze(Object.fromEntries(WIDGET_LIST.map(w => [w.id, Object.freeze({ minW: w.minW, minH: w.minH, w: w.w, h: w.h })])))
 
@@ -37,7 +40,7 @@ export const DEFAULT_RANGE = 'last_90d'
 //   board  = { range, accountId, scope }     widget.opts.range = a range of its own
 export function cardFor(widget, board) {
   const def = widgetDef(widget?.type)
-  if (!def) return null
+  if (!def || !def.plan) return null
   const own = RANGE_KEYS.includes(widget.opts?.range) ? widget.opts.range : null
   const settings = {}
   if (own) settings.range = { token: own }

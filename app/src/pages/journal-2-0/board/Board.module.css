@@ -57,6 +57,7 @@
 .wBtn:hover { background: rgba(255, 255, 255, 0.07); color: #ededed; }
 .wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 100%; }
+.part { min-width: 0; container-type: inline-size; }
 .wNote { margin: 0; color: #a9a59b; font-size: 13px; padding: 8px 0; }
 .wSmall { margin: 0; color: #a9a59b; font-size: 12px; }
 .wLink { color: #ededed; text-decoration: underline; }

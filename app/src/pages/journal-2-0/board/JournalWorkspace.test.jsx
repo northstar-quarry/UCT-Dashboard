@@ -15,6 +15,7 @@ vi.mock('react-grid-layout', () => {
   return { default: Grid, WidthProvider: C => C }
 })
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
+vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
 
 import JournalWorkspace from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
@@ -222,6 +223,19 @@ describe('the Journal workspace', () => {
     const said = screen.getAllByTestId('board-widget').map(w => w.textContent)
     expect(said.length).toBe(PRESETS[0].widgets.length)
     for (const t of said) expect(t).toMatch(/Try again|could not/i)
+  })
+
+  it('draws a piece of the Journal without asking the engine, and says it keeps its own filters once the board has one', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
+      { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 }] }], settings: {} }) }
+    draw()
+    expect(screen.getByTestId('part-widget').dataset.part).toBe('trade-log')
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards().map(c => c.key)).toEqual(['w-2'])
+    expect(screen.queryByTestId('own-filters')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
+    expect(screen.getByTestId('own-filters').textContent).toBe('Uses its own filters')
   })
 
   it('says a widget from a newer version needs a reload, and keeps it', async () => {
