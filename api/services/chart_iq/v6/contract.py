@@ -329,7 +329,7 @@ def validate(payload) -> list:
 # appear: it is a separate card, never mark text. Odds, win rates, scores, targets, "EP" and persona names stay banned.
 PLAN_ALLOWED = ("stop", "size", "position", "ATR", "R multiple")
 PLAN_STATUSES = ("trigger", "no trigger")
-PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle")
+PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle", "pullback")   # pullback: r15 H3
 PLAN_STOP_KINDS = ("tight", "structure")
 PLAN_RISK_MAX = 2.0           # UCT: never more than 2% of the account on one trade
 

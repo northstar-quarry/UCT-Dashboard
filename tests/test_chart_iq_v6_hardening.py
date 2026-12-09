@@ -5,6 +5,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       after it, says so, and the plan is withheld; the pipeline runs the served-bars sanitizer first
   H2  a pattern's state re-checks today's close whatever namer set it: under the pivot is never "buy zone", over +5%
       is "extended"
+  H3  the plan respects the cycle: no long trigger in an extension / bear phase or 2+ ATR over the 10 EMA, and the
+      cycle's "next buy is a pullback to X" IS the trigger
   H6  a failed setup has no live trigger; a bearish pattern "broke down" only while the close is under its level
 """
 import datetime as dt
@@ -252,3 +254,44 @@ def test_h6_a_close_already_under_the_fails_below_price_is_no_trigger():
     assert pl["status"] == "no trigger" and "setup failed" in pl["note"] and K.validate_plan(pl) == []
     ok = setup_mark(bars, len(bars) - 2, "Inside day", 101.0, 99.0)
     assert PL.build(pl_payload(bars, pattern=[ok]))["status"] == "trigger"
+
+
+# ------------------------------------------------------------------------------------------------------------ H3
+
+@pytest.mark.parametrize("phase", PL.BLOCK_PHASES)
+def test_h3_no_long_trigger_in_an_extension_or_bear_phase_and_the_cycle_says_why(phase):
+    bars = flat()
+    cn = {"phase": phase, "line": "extended; trim into strength, do not chase", "tone": "bear"}
+    pl = PL.build(pl_payload(bars, cycle_now=cn))
+    assert pl["status"] == "no trigger" and pl["note"].startswith("no trigger (%s" % phase) and K.validate_plan(pl) == []
+    ok = PL.build(pl_payload(bars, cycle_now={"phase": "Basing", "line": "tight 99-101", "tone": "bull"}))
+    assert ok["status"] == "trigger" and ok["trigger"]["source"] == "day high"
+
+
+def test_h3_no_long_trigger_more_than_two_atr_over_the_10_ema():
+    bars = flat(n=120, close=100.0, rng=2.0)
+    bars[-1].update(o=100.0, h=105.2, l=99.8, c=105.0)                     # ~2.5 ATR over the 10 EMA
+    pl = PL.build(pl_payload(bars))
+    assert pl["status"] == "no trigger" and "10 EMA" in pl["note"] and "pullback" in pl["note"]
+    near = flat(n=120, close=100.0, rng=2.0)
+    near[-1].update(o=100.0, h=101.6, l=99.8, c=101.5)                     # ~0.7 ATR over: still a trigger
+    assert PL.build(pl_payload(near))["status"] == "trigger"
+
+
+def test_h3_the_cycles_pullback_level_is_the_trigger_not_the_day_high():
+    bars = flat(n=120, close=100.0, rng=2.0)
+    for i, b in enumerate(bars):                                            # a steady climb: the 20 EMA under the 10
+        c = 80.0 + 0.2 * i
+        b.update(o=c - 0.1, h=c + 0.5, l=c - 0.5, c=c)
+    close = bars[-1]["c"]
+    e10 = C.ema([b["c"] for b in bars], 10)[-1]
+    cn = {"phase": "Up phase", "tone": "bull",
+          "line": "riding the rising 10/20 EMA, 1.0% over the 10; next buy is a pullback to %s" % C.px(e10)}
+    pl = PL.build(pl_payload(bars, cycle_now=cn))
+    assert K.validate_plan(pl) == []
+    t = pl["trigger"]
+    assert t["source"] == "pullback" and t["price"] == C.rp(float(C.px(e10))) and t["price"] < close
+    tight = next(s for s in pl["stops"] if s["kind"] == "tight")
+    assert tight["price"] < t["price"] and tight["why"] == "the 20 EMA"
+    plain = PL.build(pl_payload(bars, cycle_now=dict(cn, line="riding the rising 10/20 EMA")))
+    assert plain["trigger"]["source"] == "day high"                         # no pullback named: the earliest call

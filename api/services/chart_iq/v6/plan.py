@@ -16,6 +16,13 @@ resistance. It also gives the size at the member's own account risk %. Long side
                 trigger level  sr.trigger_level (the prior-day / mother-bar high just over the close);
                 candle         candle_now's confirm price on a bull now-candle.
               A pivot over the earlier trigger is then the room line ("to the pivot"): the breakout is the add.
+              r15 H3: the earliest call is picked among VALID calls only. The plan respects the cycle (cycle_now):
+              no long trigger at all while the phase is an extension or a bear phase (BLOCK_PHASES: Exhaustion /
+              Reversal extension, Bear crossback, Wedge drop, Down phase, Stretched down) or the close is more than
+              EXT_EMA_ATR (2) ATR over the 10 EMA ("no trigger" with the cycle's reason); and when the cycle line
+              names "next buy is a pullback to X", buying over today's high is chasing, so the trigger IS that
+              pullback (source "pullback", a level under the close, state "waiting"; its tight stop is the 20 EMA
+              under it, else the next structural low).
               A downtrend chart gets no pivot or trigger-level long (v5's rule). Nothing live: status "no trigger",
               never an invented one.
   fails below the close that ends the setup: the setup's own `invalid`, the candle's cancel price, the base's
@@ -41,6 +48,7 @@ the words. Every price is rounded the way the marks are (common.rp).
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from . import common as C
@@ -65,6 +73,10 @@ FLAG_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Bull flag")
 LIVE_PIVOT = ("forming", "retest")
 EDUCATION = "Education only, not advice."
 NO_TRIGGER = "no trigger"
+BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", "Wedge drop", "Down phase",
+                "Stretched down")       # r15 H3: the cycle's own "no longs" / "do not chase" phases
+EXT_EMA_ATR = 2.0            # r15 H3: a close this far (x ATR) over the 10 EMA gets no long trigger
+PULLBACK_RX = re.compile(r"next buy is a pullback to (\d+(?:\.\d+)?)")
 NO_STRUCTURE = "no structural support within ~15%"
 NO_ROOM = "no marked resistance overhead"
 
@@ -324,7 +336,33 @@ def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[st
             fail = max(float(sd["low"]), piv * (1 - FAIL_CUT)) if _num(sd.get("low")) else piv * (1 - FAIL_CUT)
             when = (" on %s" % C.md(sd["fail_d"])) if isinstance(sd.get("fail_d"), str) else ""
             return "the %s failed: closed under %s%s" % (name, C.px(fail), when)
+    cn = payload.get("cycle_now") or {}
+    ph = cn.get("phase")
+    if ph in BLOCK_PHASES:
+        line = str(cn.get("line") or "").strip()
+        return ("%s: %s" % (ph, line) if line else ph)[:150]
+    if atr > 0 and len(bars) >= 10:
+        e10 = C.ema([b["c"] for b in bars], 10)[-1]
+        st = (close - e10) / atr
+        if st > EXT_EMA_ATR:
+            return "extended %.1f ATR over the 10 EMA %s: the next entry is a pullback to it" % (st, C.px(e10))
     return None
+
+
+def pullback_trigger(payload: dict, bars: list, atr: float) -> Optional[dict]:
+    """r15 H3: the cycle's "next buy is a pullback to X" as the trigger (module docstring), else None."""
+    cn = payload.get("cycle_now") or {}
+    m = PULLBACK_RX.search(str(cn.get("line") or ""))
+    close = float(bars[-1]["c"])
+    if not m:
+        return None
+    x = float(m.group(1))
+    if not (0 < x < close):
+        return None
+    e20 = C.ema([b["c"] for b in bars], EMA_STOP)[-1]
+    low, why = (e20, "the 20 EMA") if e20 < x else (x - 0.5 * atr, "half an ATR under the pullback level")
+    return {"price": x, "source": "pullback", "label": "Pullback to the 10 EMA", "state": "waiting",
+            "d": bars[-1]["t"], "low": low, "low_why": why, "fail": None, "fail_why": None, "mark_id": None}
 
 
 # -------------------------------------------------------------------------------------------------------------- build
@@ -347,7 +385,7 @@ def build(payload: dict, risk_pct: float = RISK_PCT) -> Optional[dict]:
     if why:
         out["note"] = "no trigger (%s)" % why
         return out
-    t = find_trigger(payload, bars, atr, downtrend)
+    t = pullback_trigger(payload, bars, atr) or find_trigger(payload, bars, atr, downtrend)
     if t is None:
         if downtrend:
             out["note"] = "no trigger (downtrend: no long base trigger)"
