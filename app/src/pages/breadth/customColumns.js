@@ -36,10 +36,91 @@ export function shownOf(show, v) {
   }
   return null
 }
+/** (owner 2026-12-09) a formula over the Monitor's columns on one session; `get(key)` = that column's value. Same
+ *  rule as the server's `breadth_custom.formula_value` (÷ 0 or a missing column → null). */
+export function formulaValue(expr, get) {
+  if (!expr) return null
+  if ('num' in expr) return expr.num
+  if ('col' in expr) {
+    const x = get(expr.col)
+    return typeof x === 'number' && Number.isFinite(x) ? x : null
+  }
+  const op = Object.keys(expr)[0]
+  const [ea, eb] = expr[op] ?? []
+  const a = formulaValue(ea, get), b = formulaValue(eb, get)
+  if (a == null || b == null) return null
+  if (op === 'add') return a + b
+  if (op === 'sub') return a - b
+  if (op === 'mul') return a * b
+  if (op === 'div') return b !== 0 ? a / b : null
+  return null
+}
+
+const round = (v, d = 4) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d)
+/** (owner 2026-12-09) math ACROSS DAYS on a column's own series: [[date, value]] oldest first → the same dates with
+ *  the derived value (null until enough sessions). `over` = { avg | sum | change | pct_change | max | min |
+ *  percentile | zscore: N } | { streak: [op, X] } | { days: [N, op, X] } | { thrust: [N, low, high] }. Sessions
+ *  without a number are skipped (they are not sessions of this column). */
+export function deriveSeries(points, over) {
+  if (!over) return points
+  const pts = (points ?? []).filter(p => typeof p[1] === 'number' && Number.isFinite(p[1]))
+  const v = pts.map(p => p[1])
+  const [kind] = Object.keys(over)
+  const arg = over[kind]
+  const out = new Array(pts.length)
+  let streak = 0
+  for (let i = 0; i < pts.length; i++) {
+    let r = null
+    const win = n => (i + 1 >= n ? v.slice(i + 1 - n, i + 1) : null)
+    if (kind === 'avg' || kind === 'sum') {
+      const w = win(arg)
+      if (w) { const s = w.reduce((a, b) => a + b, 0); r = kind === 'avg' ? s / arg : s }
+    } else if (kind === 'change' || kind === 'pct_change') {
+      if (i >= arg) {
+        const a = v[i - arg]
+        r = kind === 'change' ? v[i] - a : a !== 0 ? (v[i] / a - 1) * 100 : null
+      }
+    } else if (kind === 'max' || kind === 'min') {
+      const w = win(arg)
+      if (w) r = kind === 'max' ? Math.max(...w) : Math.min(...w)
+    } else if (kind === 'percentile') {
+      const w = win(arg)
+      if (w) r = (w.filter(x => x < v[i]).length / (arg - 1)) * 100
+    } else if (kind === 'zscore') {
+      const w = win(arg)
+      if (w) {
+        const m = w.reduce((a, b) => a + b, 0) / arg
+        const sd = Math.sqrt(w.reduce((a, b) => a + (b - m) ** 2, 0) / arg)
+        r = sd > 0 ? (v[i] - m) / sd : null
+      }
+    } else if (kind === 'streak') {
+      streak = OPS[arg[0]]?.(v[i], arg[1]) ? streak + 1 : 0
+      r = streak
+    } else if (kind === 'days') {
+      const w = win(arg[0])
+      if (w) r = w.filter(x => OPS[arg[1]]?.(x, arg[2])).length
+    } else if (kind === 'thrust') {
+      const w = win(arg[0])
+      if (w) r = v[i] > arg[2] && Math.min(...w) < arg[1] ? 1 : 0
+    }
+    out[i] = [pts[i][0], round(r)]
+  }
+  return out.filter(p => p[1] != null)
+}
+
+/** Sessions before today that `over` reads (a streak reads them all). */
+export function overSpan(over) {
+  const [kind] = Object.keys(over ?? {})
+  const arg = over?.[kind]
+  if (kind === 'streak') return Infinity
+  if (kind === 'days' || kind === 'thrust') return arg[0]
+  return Number(arg) || 0
+}
+
 /** The cell's text for any custom value: a name as it is, `show` words, else the measure's number format. */
-export function displayFor(measure, show) {
+export function displayFor(measure, show, over) {
   if (isPick(measure)) return v => (typeof v === 'string' ? v : '')
-  const num = fmtFor(measure)
+  const num = overFmt(over) ?? fmtFor(measure)
   if (!show) return num
   return v => shownOf(show, v) ?? num(v)
 }
@@ -51,10 +132,20 @@ export function customCh(measure, rule) {
   if (show?.bands) return Math.max(5, ...[...show.bands.map(b => b[1]), show.else ?? ''].map(w => String(w).length))
   return measure === 'net' || measure === 'median' || measure === 'mean' ? 6 : 5
 }
+/** A derived value keeps its own format: a streak or count of days is whole, a % change / z-score signed. */
+function overFmt(over) {
+  const kind = over && Object.keys(over)[0]
+  if (!kind) return null
+  if (kind === 'streak' || kind === 'days' || kind === 'thrust') return v => (v == null || !Number.isFinite(v) ? '' : String(Math.round(v)))
+  if (kind === 'percentile') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(0))
+  if (kind === 'change' || kind === 'pct_change' || kind === 'zscore') return v => (v == null || !Number.isFinite(v) ? '' : signed(v, 2))
+  return null
+}
 export function fmtFor(measure) {
   if (measure === 'pct') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(1))
   if (measure === 'ratio') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(2))
   if (measure === 'median' || measure === 'mean') return v => (v == null || !Number.isFinite(v) ? '' : signed(v, 2))
+  if (measure === 'formula') return v => (v == null || !Number.isFinite(v) ? '' : Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : String(round(v, 2)))
   if (measure === 'net') return v => (v == null || !Number.isFinite(v) ? '' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString()}`)
   return v => (v == null || !Number.isFinite(v) ? '' : Math.round(v).toLocaleString())
 }
@@ -97,29 +188,51 @@ export default function useMonitorCustomColumns(tip) {
     refreshInterval: filling ? 2_000 : 300_000,
   })
   useEffect(() => { setFilling(historyFilling(data)) }, [data])
-  return useMemo(() => {
+  // the columns and their (derived) history: once per load, not per 2-second tip
+  const built = useMemo(() => {
     const columns = data?.columns ?? {}
     const cols = metrics.map(m => ({
       key: m.key, label: m.name, group: CUSTOM_COL_GROUP, custom: true, measure: m.measure, readback: m.readback,
-      better: m.better, fmt: displayFor(m.measure, m.rule?.show), history: columns[m.key]?.history ?? { state: null },
+      better: m.better, fmt: displayFor(m.measure, m.rule?.show, m.rule?.over),
+      history: columns[m.key]?.history ?? { state: null }, over: m.rule?.over ?? null,
+      expr: m.measure === 'formula' ? m.rule?.expr : null,
       ch: customCh(m.measure, m.rule),
       // (owner 2026-12-08) a cell opens the stocks meeting the rule that day (liveDrill.drillTarget)
       customId: listable(m) ? m.id : null,
     }))
     const byDate = {}
     const sorted = {}
+    const base = {}
     for (const c of cols) {
-      const pts = columns[c.key]?.points ?? EMPTY
+      base[c.key] = columns[c.key]?.points ?? EMPTY
+      const pts = deriveSeries(base[c.key], c.over)
       byDate[c.key] = new Map(pts.map(([d, v]) => [d, v]))
       sorted[c.key] = pts.map(p => p[1]).filter(Number.isFinite).sort((a, b) => a - b)
+    }
+    return { cols, byDate, sorted, base }
+  }, [metrics, data])
+  return useMemo(() => {
+    const { cols, byDate, sorted, base } = built
+    // today's live value: the tip's (a formula: off the live row and the other columns' live values, as its history
+    // reads their stored ones), then the column's own across-days math on its recent sessions
+    const rawLive = (c, r) => (c.expr
+      ? formulaValue(c.expr, k => (k.startsWith('custom:') ? tip?.custom?.[k] ?? null : r[k]))
+      : tip?.custom?.[c.key])
+    const liveOf = (c, r) => {
+      const raw = rawLive(c, r)
+      if (!(Number.isFinite(raw) || (typeof raw === 'string' && raw))) return undefined
+      if (!c.over) return raw
+      const prior = base[c.key].filter(p => p[0] < r.date)
+      const got = deriveSeries([...prior.slice(-overSpan(c.over)), [r.date, raw]], c.over)
+      const last = got[got.length - 1]
+      return last && last[0] === r.date ? last[1] : undefined
     }
     const mergeRow = r => {
       if (!r || !cols.length) return r
       const add = {}
       for (const c of cols) {
-        const live = r._live ? tip?.custom?.[c.key] : undefined
-        const ok = Number.isFinite(live) || (typeof live === 'string' && live)
-        add[c.key] = ok ? live : byDate[c.key].get(r.date) ?? null
+        const live = r._live ? liveOf(c, r) : undefined
+        add[c.key] = live !== undefined ? live : byDate[c.key].get(r.date) ?? null
       }
       return { ...r, ...add }
     }
@@ -128,5 +241,5 @@ export default function useMonitorCustomColumns(tip) {
       better: col.better, signedZero: col.measure === 'net' || col.measure === 'median' || col.measure === 'mean',
     })
     return { cols, byKey: Object.fromEntries(cols.map(c => [c.key, c])), merge, mergeRow, shade, refresh: mutate }
-  }, [metrics, data, tip, mutate])
+  }, [built, tip, mutate])
 }
