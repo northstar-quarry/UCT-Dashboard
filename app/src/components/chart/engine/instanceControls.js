@@ -82,7 +82,8 @@ import {
 import { severInfoValuesTo, stampLegacyInfoValueLines } from './infoValues'
 import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSize,
          CANDLE_COLOR_KEYS, LINE_WIDTH_CHOICES, LINE_STYLE_CHOICES,
-         DEFAULT_LINE_WIDTH_CHOICE, DEFAULT_LINE_STYLE_CHOICE, plotLineStyleEditable } from './presentation'
+         DEFAULT_LINE_WIDTH_CHOICE, DEFAULT_LINE_STYLE_CHOICE, plotLineStyleEditable,
+         plotLineWidthEditable, plotOpacityEditable, PLOT_OPACITY_CHOICES } from './presentation'
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
@@ -1450,15 +1451,39 @@ export function setInstancePlotStyle(cs, instanceId, style, registry, plotKey) {
  * (`plotLineStyleEditable`), and for an unknown output.
  */
 export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, registry) {
+  return writePlotEntry(cs, instanceId, plotKey, 'lineStyle', lineStyle, registry)
+}
+
+/**
+ * ⭐ visual step 8 — ONE output's own Line width (`lineWidth`, 1 to 4 px) or Opacity
+ * (`opacity`, a multiplier on its colour: 1, 0.75, 0.5, 0.25), or clear it with `null`
+ * / `''` ("As drawn"). The same per-output entry, delete-the-default and identity rules
+ * as `setInstancePlotLineStyle`. A width is refused where a setting owns it
+ * (`plotLineWidthEditable`).
+ */
+export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
+  if (field !== 'lineWidth' && field !== 'opacity') return cs
+  return writePlotEntry(cs, instanceId, plotKey, field, value, registry)
+}
+
+const PLOT_ENTRY_RULES = {
+  lineStyle: { ok: (v) => LINE_STYLE_CHOICES.includes(v), editable: (def, plot) => plotLineStyleEditable(def, plot) },
+  lineWidth: { ok: (v) => LINE_WIDTH_CHOICES.includes(v), editable: (def, plot) => plotLineWidthEditable(def, plot) },
+  opacity: { ok: (v) => PLOT_OPACITY_CHOICES.includes(v), editable: (def, plot) => plotOpacityEditable(def, plot) },
+}
+
+function writePlotEntry(cs, instanceId, plotKey, field, value, registry) {
   if (!cs || typeof cs !== 'object') return cs
   if (typeof plotKey !== 'string' || !plotKey) return cs
-  const clear = lineStyle === null || lineStyle === '' || lineStyle === undefined
-  if (!clear && !LINE_STYLE_CHOICES.includes(lineStyle)) return cs
+  const rule = PLOT_ENTRY_RULES[field]
+  if (!rule) return cs
+  const clear = value === null || value === '' || value === undefined
+  if (!clear && !rule.ok(value)) return cs
   const inst = findInstance(cs, instanceId)
   if (!inst) return cs
   const def = resolveRegistry(registry)(inst.defId)
   const plot = def && Array.isArray(def.plots) ? def.plots.find((p) => p && p.key === plotKey) : null
-  if (!plot || !plotLineStyleEditable(def, plot)) return cs
+  if (!plot || !rule.editable(def, plot)) return cs
   let changed = false
   const next = cs.indicatorInstances.map((i) => {
     if (!i || i.instanceId !== instanceId) return i
@@ -1466,11 +1491,11 @@ export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, reg
     const plots = { ...(presentation.plots || {}) }
     const entry = { ...(plots[plotKey] || {}) }
     if (clear) {
-      if (!Object.prototype.hasOwnProperty.call(entry, 'lineStyle')) return i
-      delete entry.lineStyle
+      if (!Object.prototype.hasOwnProperty.call(entry, field)) return i
+      delete entry[field]
     } else {
-      if (entry.lineStyle === lineStyle) return i
-      entry.lineStyle = lineStyle
+      if (entry[field] === value) return i
+      entry[field] = value
     }
     changed = true
     if (Object.keys(entry).length) plots[plotKey] = entry

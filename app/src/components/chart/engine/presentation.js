@@ -474,8 +474,11 @@ export function presentedPlot(plot, instance, ctx) {
   // for SAR or for the RS new-high dots. A STORED size is a change; the declared
   // radius stands until one is.
   const dotSized = effective === 'markers' && !styleChanged && storedDotSize(instance, plot) !== null
-  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized) return plot
+  // ⭐ visual step 8 — ONE OUTPUT's own opacity (`presentation.plots[key].opacity`), any shape
+  const ownAlpha = plotOpacityOverride(instance, plot)
+  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null) return plot
   const next = { ...plot }
+  if (ownAlpha !== null) next.opacity = ownAlpha
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
   // scale would show Commercials alone; each of the three reads its own net
@@ -567,6 +570,48 @@ export function plotLineStyleOverride(instance, plot) {
  *  nothing else already owns: a setting (`$refs.lineStyle`), a setting-chosen arm
  *  (`lineStyleWhen`), or the instance-level Line style a definition declares
  *  (`meta.appearance`) would be a second authority over the one stroke. */
+/** The opacities a member may choose for one output (a multiplier on its colour). */
+export const PLOT_OPACITY_CHOICES = Object.freeze([1, 0.75, 0.5, 0.25])
+
+const plotEntryOf = (instance, plot) => {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const e = pres.plots[key]
+  return e && typeof e === 'object' ? e : null
+}
+
+/** The line width a member stored for ONE output, or `null`. */
+export function plotLineWidthOverride(instance, plot) {
+  const e = plotEntryOf(instance, plot)
+  const w = e ? Number(e.lineWidth) : NaN
+  return LINE_WIDTH_CHOICES.includes(w) ? w : null
+}
+
+/** The opacity a member stored for ONE output, or `null`. */
+export function plotOpacityOverride(instance, plot) {
+  const e = plotEntryOf(instance, plot)
+  const o = e ? e.opacity : undefined
+  return PLOT_OPACITY_CHOICES.includes(o) ? o : null
+}
+
+/** Does ONE output offer its own Line width? Not where a setting already owns the width
+ *  (`$refs.width`, a `$` reference) or the definition declares an instance-level Line width. */
+/** Does ONE output offer its own Opacity? Every output, except of a definition that declares
+ *  its own instance-level appearance (the Moving Average's Line style / width panel). */
+export function plotOpacityEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  return !(def && def.meta && Array.isArray(def.meta.appearance) && def.meta.appearance.length)
+}
+
+export function plotLineWidthEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.width) return false
+  if (typeof plot.width === 'string' && plot.width.startsWith('$')) return false
+  const app = def && def.meta && Array.isArray(def.meta.appearance) ? def.meta.appearance : []
+  return !app.includes('lineWidth')
+}
+
 export function plotLineStyleEditable(def, plot) {
   if (!plot || typeof plot.key !== 'string' || !plot.key) return false
   if (plot.$refs && plot.$refs.lineStyle) return false
@@ -611,6 +656,9 @@ export function lineLookPatch(instance, effectiveStyle, plot) {
     // per-output-over-instance chain `resolvePlotStyle` and `resolveDotSize` walk.
     const own = plotLineStyleOverride(instance, plot)
     if (own) put('lineStyle', own)
+    // ⭐ visual step 8 — and its own width, over the instance-level one
+    const ownW = plotLineWidthOverride(instance, plot)
+    if (ownW !== null) put('width', ownW)
   }
   if (look && typeof look === 'object') {
     // ⛔ CURVES ARE A LINE'S, NEVER A STEP'S. A step drawn with `Curved` would stop
