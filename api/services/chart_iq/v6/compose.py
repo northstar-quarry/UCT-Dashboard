@@ -118,7 +118,9 @@ STALE_PIVOT_PCT = 0.08       # ... and this share of its price is not drawn as a
 GENERIC_BOX_BARS = 100       # C15b (v11): an unnamed range box longer than this (sessions) ...
 GENERIC_BOX_DEPTH = 30.0     # ... or deeper than this (%) is not drawn
 FOCUS_MAX = 4                # Focus (roadmap item 1): at most 4 items (the base + its pivot are one item) ...
-FOCUS_AREAS = ("sr", "pattern", "gap", "trend")   # ... from these areas only: no candle or cycle ink in Focus
+FOCUS_AREAS = ("sr", "pattern", "gap", "trend", "ref")   # ... from these areas only: no candle or cycle ink in Focus
+FOCUS_REF_ATR = 1.0          # r19 B4 (owner 12/09): Focus draws the one reference line (AVWAP or weekly level) nearest the
+                             # close when it is within this many ATR; the AVWAP behind an "AVWAP reclaim" trigger always
 FOCUS_TREND_MAX = 1          # r13 fix 1: Focus also draws the top-priority trendline (the traders' second most drawn object)
 FOCUS_SUPPORT2_ATR = 1.5     # r13 fix 2: plus a second support (base floor / breakout shelf) this far from every drawn
 FOCUS_SUPPORT2_DEPTH = 0.40  # horizontal and within this share of the close, a structural one first, else the nearest
@@ -1405,6 +1407,15 @@ def _gap_dist(m: dict, close: float) -> float:
     return 0.0 if lo <= close <= hi else min(abs(close - lo), abs(close - hi))
 
 
+def _ref_price(m: dict) -> Optional[float]:
+    """r19 B4: where a reference line is today: an AVWAP's value on the last session (detail.now), a weekly level's
+    price."""
+    d = m.get("detail") or {}
+    if d.get("kind") == "avwap":
+        return d.get("now") if isinstance(d.get("now"), (int, float)) else None
+    return m.get("price") if isinstance(m.get("price"), (int, float)) else None
+
+
 def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
     """The Focus view (roadmap item 1, owner ruling D2: selectable, default unchanged): at most FOCUS_MAX items, in
     this order, each only when its area is switched on and no item already drawn says the same price:
@@ -1419,7 +1430,9 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
     every drawn horizontal and within FOCUS_SUPPORT2_DEPTH of the close, a structural one (detail.structural) first,
     else the nearest. Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no
     slivers). Candles and cycle get no ink here: candle_now / cycle_now go to the now chip. The reference for the
-    client's focusMarks (chartIqPlan.js); the two must agree."""
+    client's focusMarks (chartIqPlan.js); the two must agree.
+    r19 B4: the ref area joins Focus. The AVWAP behind an "AVWAP reclaim" trigger is the trigger item (2.); else the one
+    reference line nearest the close within FOCUS_REF_ATR is drawn, outside the FOCUS_MAX items."""
     A = default_areas(payload.get("areas"))         # v6.13: the default level's marks (all the gaps, as before)
     # r15 H8: a level held over from yesterday (sr.hold_identity, detail.held) is Full-view continuity, not a Focus pick
     A["sr"] = [m for m in A.get("sr") or [] if not (m.get("detail") or {}).get("held")]
@@ -1488,6 +1501,12 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
         if cand:
             struct2 = [m for m in cand if (m.get("detail") or {}).get("structural")]
             marks.append(max(struct2 or cand, key=near_price))
+    if "ref" in on and not any(m.get("area") == "ref" for m in marks):
+        # r19 B4: the one reference line nearest the close, within FOCUS_REF_ATR (an AVWAP's price is today's value)
+        near = [(abs(p - close), i, m) for i, m in enumerate(A.get("ref") or []) for p in (_ref_price(m),) if p is not None]
+        best = min(near, default=None)
+        if best is not None and best[0] <= FOCUS_REF_ATR * atr:
+            marks.append(best[2])
     if "gap" in on:
         gaps = [m for m in A.get("gap") or [] if not (m.get("detail") or {}).get("sliver")
                 and m.get("lo") is not None and _gap_dist(m, close) <= FOCUS_GAP_ATR * atr]
