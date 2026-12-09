@@ -1228,7 +1228,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     to `on_pack`, the manifest does not name it under `tfs` and says why under `refused`, and the other
     timeframes build on. Raises when nothing at all is fit to publish.
 
-    `workers` > 1 builds the packs in that many forked children (`ffseed_parallel`); None sizes the pool on the nightly
+    `workers` > 1 builds the packs in that many clean child processes (`ffseed_parallel`); None sizes the pool on the nightly
     path only (`ffseed_parallel.nightly_packs`) and builds serially everywhere else. Either way the packs are consumed
     here in the order below, so the manifest, the refusals and every hand-over are the serial build's."""
     symbols = list(symbols) if symbols is not None else universe()
@@ -1283,16 +1283,17 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                     st.get("underived_why") or {})
 
     # THE PACKS (2026-12-09, `ffseed_parallel`): every pack this build may make, main and ext per timeframe, with the
-    # very arguments the serial loop passed. An ext pack is built ahead of knowing whether its main pack is fit: it is
+    # very arguments the serial loop passed (its closures as picklable stand-ins: `Const`, `OneMin`). An ext pack is built ahead of knowing whether its main pack is fit: it is
     # used (and its symbols join the `absent` claim) only where the serial build would have built it.
     from api.services import ffseed_parallel as par
     specs: Dict[str, tuple] = {}
     for tf in tfs:
         if tf in WM_TFS:
             specs[tf] = ((tf, symbols, asof, bid), {"comp": comp, "read": read, "complete": complete,
-                                                    "wm_recent": lambda _asof: wm_list}, False)
+                                                    "wm_recent": par.Const(wm_list)}, False)
             continue
-        kw_tf = {"comp": comp, "read": read, "complete": complete, "complete_1m": one_min if tf == "1" else None}
+        kw_tf = {"comp": comp, "read": read, "complete": complete,
+                 "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None}
         claim = tf in GATED_TFS                # the `absent` claim covers these timeframes and no other
         specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
         if ext_syms:
