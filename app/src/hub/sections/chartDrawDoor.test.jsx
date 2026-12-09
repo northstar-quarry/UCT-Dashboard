@@ -91,12 +91,16 @@ vi.mock('../../hooks/useTickerMeta', () => ({ default: () => null }))
 // and `breadthRecord` answers null — and that is consistent with the empty Map
 // the default already returns. A mock that claimed the registry was READY while
 // handing back nothing would be a different product than the one under test.
-vi.mock('../../hooks/useBreadthSymbols', () => ({
+// (2026-12-09) `ChartPane` also imports `canonicalBreadthSymbol` (241681411e, the A/D
+// blank-chart fix). It is a pure function of (symbol, record), so the module's OWN copy is
+// taken, never a restated one: with the empty Map above it hands every symbol back unchanged.
+vi.mock('../../hooks/useBreadthSymbols', async (importOriginal) => ({
   default: () => new Map(),
   symbolFamily: () => 'unknown',
   breadthRegistryReady: () => false,
   breadthRecord: () => null,
   loadBreadthSymbols: () => Promise.resolve(null),
+  canonicalBreadthSymbol: (await importOriginal()).canonicalBreadthSymbol,
 }))
 vi.mock('../../hooks/useFlagged', () => ({ useFlagged: () => ({ isFlagged: () => false, toggle: vi.fn() }) }))
 vi.mock('../../hooks/useWatchlistAlerts', () => ({
