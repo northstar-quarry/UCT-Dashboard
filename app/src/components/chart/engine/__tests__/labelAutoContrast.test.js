@@ -33,6 +33,8 @@ describe('auto-contrast label text', () => {
     expect(autoLabelTextColor('#ffeb3b')).toBe(LABEL_DARK_INK)
     expect(autoLabelTextColor('#ffffff')).toBe(LABEL_DARK_INK)
     expect(autoLabelTextColor('#2962ff')).toBe('#FFFFFF')
+    // white still reads at 3:1 or better (3.49), though the dark ink would read better: TradingView's white stands
+    expect(autoLabelTextColor('#ef5350')).toBe('#FFFFFF')
     expect(autoLabelTextColor('#ffeb3b33')).toBe('#FFFFFF')
     expect(autoLabelTextColor('rgba(255,255,0,1)')).toBe('#FFFFFF')
     expect(autoLabelTextColor(undefined)).toBe('#FFFFFF')
