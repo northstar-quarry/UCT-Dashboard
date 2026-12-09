@@ -9,6 +9,9 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       cycle's "next buy is a pullback to X" IS the trigger
   N10 (r16) the cycle's other verdicts also withhold the trigger: Chop, "too wide", "no longs", "no edge"
   H13 a room smaller than the tight-stop risk is said (room.warn, room_note)
+  R1/R2 (r16) a trend line is never lost to a duplicate id; a kept line re-proves its touches and is not drawn 40%+
+      from the close
+  H7  a level 4-5 pool line price closed through is drawn as broken
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -28,6 +31,7 @@ from api.services.chart_iq.v6 import compose
 from api.services.chart_iq.v6 import contract as K
 from api.services.chart_iq.v6 import pattern as PA
 from api.services.chart_iq.v6 import plan as PL
+from api.services.chart_iq.v6 import trend as TR
 
 V = 1_000_000
 
@@ -441,3 +445,48 @@ def test_h13_a_room_smaller_than_the_risk_is_said_and_a_larger_one_is_not():
                                                anchors=(110.0,), price=110.0, d0=bars[50]["t"])]))
     assert far["room"]["vs_stop"] > 1 and "warn" not in far["room"] and far["room_note"] is None
     assert K.validate_plan(near) == [] and K.validate_plan(far) == []
+
+
+# ------------------------------------------------------------------------------------------------------------ R1 / R2 / H7
+
+def _line(bars, i0, i1, p0, p1, role="resistance", touches=None):
+    return K.mark("trend", "line", role, "Resistance line" if role == "resistance" else "Support line",
+                  anchors=(bars[i0]["t"], role), pts=[(bars[i0]["t"], p0), (bars[i1]["t"], p1)],
+                  detail={"touches": touches or []})
+
+
+def test_r1_two_lines_from_one_anchor_keep_both_with_distinct_stable_ids():
+    bars = flat()
+    a, b = _line(bars, 10, 40, 101.0, 101.0), _line(bars, 10, 60, 101.0, 100.5)
+    assert a["id"] == b["id"]
+    out = TR.unique_ids([a, b])
+    assert len({m["id"] for m in out}) == 2 and out[0]["id"] == "trend:%s:resistance" % bars[10]["t"]
+    assert out[1]["id"] == C.mark_id("trend", bars[10]["t"], bars[60]["t"], "resistance")
+    c = _line(bars, 20, 50, 101.0, 101.0)
+    assert [m["id"] for m in TR.unique_ids([c])] == [c["id"]]          # a single line keeps its plain id
+
+
+def test_r2_claimed_touches_off_the_line_are_dropped_and_a_far_line_is_not_drawn():
+    bars = flat()                                                     # highs 101 everywhere, ATR ~2
+    dates, h, l, c = [b["t"] for b in bars], [b["h"] for b in bars], [b["l"] for b in bars], [b["c"] for b in bars]
+    bars[70]["h"] = 101.0
+    m = _line(bars, 10, 40, 101.0, 101.0, touches=[bars[10]["t"], bars[70]["t"]])
+    m["detail"]["touches"].append("2025-01-01")                        # a date not on the bars: left alone
+    off = _line(bars, 10, 40, 110.0, 110.0, touches=[bars[10]["t"], bars[70]["t"]])
+    assert TR.verify_touches(m, dates, h, l, c, 2.0) and m["detail"]["touches"][:2] == [bars[10]["t"], bars[70]["t"]]
+    assert TR.verify_touches(off, dates, h, l, c, 2.0) and off["detail"]["touches"] == []     # 110 is 9 off every bar
+    far = _line(bars, 10, 40, 150.0, 150.0)
+    assert TR.verify_touches(far, dates, h, l, c, 2.0) is False
+    assert TR.geometry_filter([far], dates, h, l, c, 2.0) == []
+
+
+def test_h7_a_pool_line_two_closes_through_is_broken_and_one_is_not():
+    bars = flat()
+    S = C.build(bars)
+    k = S.n - 1
+    x = {"a": 10, "b": 30, "pa": 101.0, "slope": 0.0}
+    assert TR._pool_break(S, x, "resistance", k, 2.0) is None
+    S.c[90] = 103.0
+    assert TR._pool_break(S, x, "resistance", k, 2.0) is None            # one close through holds
+    S.c[95] = 103.0
+    assert TR._pool_break(S, x, "resistance", k, 2.0) == 90
