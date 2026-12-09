@@ -5,8 +5,9 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       named "Bear flag" (role bear); a bounce that retraced most of the drop, or no drop at all, is not; a bearish
       second beside a bullish base is a different read and ships at the default level (same-role seconds stay level 4)
   S2  one rails namer: two rails converge only over the span BOTH cover (a parallel falling channel is no wedge, a
-      converging one is); trend's own two-rail flag is named by pattern.name_from_rails ("Falling wedge" when its rails
-      converge); a channel under a short pattern keeps both rails when each is touched twice over 6+ weeks
+      converging one is); trend's own two-rail flag is read by pattern.name_from_rails (a wedge when its rails
+      converge, its title says so; the label stays "Falling channel"); a channel under a short pattern keeps both
+      rails when each is touched twice over 6+ weeks
 """
 from __future__ import annotations
 
@@ -185,7 +186,6 @@ def test_s2_trend_rails_are_named_by_the_pattern_namer():
     channel_floor = _line("support", 2, 89.0, -0.5, [2, 12, 22])      # parallel
     assert TR.rails_name(top, wedge_floor, 24) == "Falling wedge"
     assert TR.rails_name(top, channel_floor, 24) is None
-    assert C.label_ok("trend", "Falling wedge") == []
 
 
 def _chan_mark(base, opp):

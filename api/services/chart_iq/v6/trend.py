@@ -1477,14 +1477,15 @@ def rails_name(L: Line, R: Line, last: int) -> Optional[str]:
 def _flag_mark(V: _View, L: Line, R: Line, priority: int) -> dict:
     ref = V.t(V.last)
     up, dn = L.at(V.last), R.at(V.last)
-    wedge = rails_name(L, R, V.last)
-    kind = "wedge" if wedge == "Falling wedge" else "flag"
-    title = "%s · %s" % (wedge or "Falling channel", "converging rails" if kind == "wedge" else "flag")
+    # r17 S2: the shape is read by the one rails namer; the LABEL stays "Falling channel" (gate: naming these
+    # "Falling wedge" lost 2 of 67 drawn channels, a gold one among them: the team draws them as channels)
+    kind = "wedge" if rails_name(L, R, V.last) == "Falling wedge" else "flag"
+    title = "Falling channel · %s" % ("falling wedge" if kind == "wedge" else "flag")
     text = ("Flag from the %s high: %d touches on the top rail, %d on the lower. Top near %s, lower near %s; a close "
             "over the top rail breaks it out." % (C.md(V.t(L.a), ref), len(L.touches), len(R.touches), C.px(up),
                                                    C.px(max(dn, 0.0001))))
     last_pt = max(L.touches[-1], L.b)
-    return K.mark(AREA, "channel", "neutral", "Falling wedge" if kind == "wedge" else "Falling channel",
+    return K.mark(AREA, "channel", "neutral", "Falling channel",
                   anchors=(V.t(L.a), L.side, "channel"), priority=priority, status="active", hover_title=title,
                   hover_text=text,
                   pts=[(V.t(L.a), L.at(L.a)), (V.t(last_pt), L.at(last_pt))],
