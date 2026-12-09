@@ -46,6 +46,7 @@ import * as registry from '../nativeRegistry'
 import { assessObjectLoss } from './objectLoss'
 import { TABLE, parseFormula } from './parse'
 import { translatePine } from './pine'
+import { causeOf, dropCausesOf } from './censusCause'
 import { functionReachability } from './doorCoverage'
 import { probeRuntimeProgram, runtimeColumnsFor } from '../runtime/runtimeColumns'
 import { runHalfOf } from '../runtime/runtimeObjects'
@@ -132,6 +133,7 @@ function runtimeProbeOf(source, declined) {
       line: Number.isInteger(r.line) ? r.line : null,
       token: r.token != null ? short(r.token, 80) : null,
       message: short(r.message, 240),
+      ...causeOf(r),
       agrees: !!declined && (r.guard || null) === declined.code,
     }
   } catch (err) {
@@ -192,6 +194,7 @@ function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
     line: Number.isInteger(r.line) ? r.line : ((r.at && Number.isInteger(r.at.line)) ? r.at.line : null),
     token: r.token != null ? short(r.token, 80) : (r.at && r.at.token != null ? short(r.at.token, 80) : null),
     message: short(r.message, 240),
+    ...causeOf(r),
   }))
   let loss = null
   try { loss = assessObjectLoss(t) } catch { loss = null }
@@ -230,6 +233,7 @@ function oneDoor(source, { runtimeDetail = RT_ON, bound = false } = {}) {
     attemptedOps: diag.attemptedOps || 0,
     dropReasons: diag.dropReasons || {},
     dropHeads: dropHeads(diag),
+    dropCauses: dropCausesOf(diag),
     unsupported: diag.unsupported || [],
     outOfScope: diag.outOfScope || [],
     loopBlockedCalls: diag.loopBlockedCalls || [],

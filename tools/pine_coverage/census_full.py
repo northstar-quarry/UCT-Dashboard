@@ -932,7 +932,45 @@ def cmd_report(a):
 
 # ── RUNNER: per-reason SOLE-blocker counts for the clear step summary (counts only, no source text) ──────
 CLEAR_SUMMARY_REASONS = ("loop:empty", "update:props")
-CLEAR_COUNTS_SCHEMA = "uct.pine-census-full-clear-counts/v1"
+CLEAR_COUNTS_SCHEMA = "uct.pine-census-full-clear-counts/v2"   # v2: + per-lane `causes`
+# an engine cause CODE (`request:tf-unservable`, `pine:state`): lower-case words and colons, never a script's
+# identifier. A code outside this shape is counted under "other" (the subject never leaves the sealed rows).
+CAUSE_CODE_RE = re.compile(r"^[a-z][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)+$")
+# ⛔ and its FIRST word is an engine family, so a drop key that carries a script's name (`fn:<name>`) never passes
+CAUSE_FAMILIES = frozenset((
+    "pine", "request", "runtime", "budget", "builtin", "text-value", "cell", "interpret", "probe", "script",
+    "other-symbol", "lower-tf", "strategy", "line", "linefill", "label", "box", "polyline", "table", "array",
+    "matrix", "map", "str", "syminfo", "ticker", "timeframe", "session", "barstate", "chart", "color", "log",
+    "alert", "currency", "earnings", "dividends"))
+
+
+def is_cause_code(c):
+    return bool(CAUSE_CODE_RE.match(c or "")) and c.split(":", 1)[0] in CAUSE_FAMILIES
+
+
+def row_causes(row):
+    """The cause codes behind one census row (every step's refusals, runtime probe and dropped ops), as a set.
+    Codes only: the subject identifiers stay in the sealed rows."""
+    out = set()
+    for st in (row or {}).get("steps") or []:
+        for r in st.get("refusals") or []:
+            out.add(r.get("cause") or r.get("guard"))
+        rp = st.get("rtProbe") or {}
+        if rp.get("guard"):
+            out.add(rp.get("cause") or rp.get("guard"))
+        for d in st.get("dropCauses") or []:
+            out.add(d.get("cause") or d.get("guard"))
+    return {c for c in out if c}
+
+
+def cause_counts(rows_not_clean):
+    """{code: scripts} over the not-clean rows; a code that is not an engine code shape counts as `other`."""
+    n = {}
+    for row in rows_not_clean:
+        for c in row_causes(row):
+            k = c if is_cause_code(c) else "other"
+            n[k] = n.get(k, 0) + 1
+    return dict(sorted(n.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
 def clear_summary(items, rows, ref):
@@ -957,8 +995,9 @@ def clear_summary(items, rows, ref):
     sole["other drop reasons"] = sum(n for r, n in counts.items() if r not in CLEAR_SUMMARY_REASONS)
     # the keys behind the counts, for the SEALED file only (`--keys-out`): script key -> its sole drop reason
     sole_keys = {k: r for k, r in ((k, cm.sole_drop_of(cl, w)) for k, (cl, w) in zip(keys, pairs)) if r}
+    causes = cause_counts([rows[k] for k, (cl, _w) in zip(keys, pairs) if not cl])
     return {"scripts": len(pairs), "notClean": sum(1 for cl, _ in pairs if not cl), "soleDrop": sole,
-            "soleKeys": sole_keys}
+            "soleKeys": sole_keys, "causes": causes}
 
 
 def cmd_clear_summary(a):
@@ -976,7 +1015,8 @@ def cmd_clear_summary(a):
         sealed[os.path.basename(os.path.normpath(lane_dir))] = s["soleKeys"]
         # ⛔ counts only (integers and the NAMED reasons): this file is uploaded UNSEALED for `gh run download`
         counts[os.path.basename(os.path.normpath(lane_dir))] = {
-            "scripts": s["scripts"], "notClean": s["notClean"], "soleDrop": dict(s["soleDrop"])}
+            "scripts": s["scripts"], "notClean": s["notClean"], "soleDrop": dict(s["soleDrop"]),
+            "causes": dict(s["causes"])}
         out.append("sole drop blockers, %s: %d scripts, %d not clean; %s" % (
             os.path.basename(os.path.normpath(lane_dir)), s["scripts"], s["notClean"],
             ", ".join("`%s` %d" % kv for kv in s["soleDrop"].items())))
