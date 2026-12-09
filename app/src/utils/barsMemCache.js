@@ -1,4 +1,5 @@
 import { mergeMonotonic } from './barsMerge'
+import { serverStampNow } from '../lib/serverClock'
 import { BAR_BUDGET_DESKTOP, barBudget, registerBarHolder, isDailyTf } from '../lib/barBudget'
 // Synchronous in-memory LRU cache of chart bars, keyed by `${SYM}_${TF}`.
 // This is the FAST layer in front of IndexedDB: a switch to a (sym, tf) that's
@@ -72,7 +73,10 @@ export function memPut(sym, tf, bars, { savedAt, meta } = {}) {
   // `savedAt`: stamping the promotion time would make an 11:00 set read as written
   // at 18:00, i.e. as holding the sealed close. Fresh-from-server callers omit it.
   // A promoted set whose own stamp is missing is stored as UNKNOWN (null), never now.
-  const stamp = savedAt === undefined ? Date.now()
+  // ⛔ (2026-12-08, review of #4330) ON THE SERVER'S CLOCK (lib/serverClock.serverStampNow, the raw estimate): every age
+  // rule that reads it reads the server's time. Stamped on a member clock 48 s FAST the set was dated 48 s in the future,
+  // and the 90 s daily age rule (DAILY_TODAY_MAX_AGE_MS) passed a today bar 138 s old.
+  const stamp = savedAt === undefined ? serverStampNow()
     : (Number.isFinite(savedAt) && savedAt > 0 ? savedAt : null)
   // `meta`: the BarStore's provenance envelope (data/barStore/persist.js). Only the writer
   // that passes it keeps it — every other write replaces the record WITHOUT it, so a set

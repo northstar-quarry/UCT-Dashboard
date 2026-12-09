@@ -476,7 +476,10 @@ export function presentedPlot(plot, instance, ctx) {
   const dotSized = effective === 'markers' && !styleChanged && storedDotSize(instance, plot) !== null
   // ⭐ visual step 8 — ONE OUTPUT's own opacity (`presentation.plots[key].opacity`), any shape
   const ownAlpha = plotOpacityOverride(instance, plot)
-  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null) return plot
+  // ⭐ visual step 9 — ONE marker output's own glyph and location (`presentation.plots[key]
+  // .markerShape` / `.markerPosition`), over what its author declared
+  const ownMark = effective === 'markers' && !styleChanged ? plotMarkerOverride(instance, plot) : null
+  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
@@ -506,6 +509,7 @@ export function presentedPlot(plot, instance, ctx) {
       next.width = DOT_SIZES[resolveDotSize(instance, plot)]
     }
   }
+  if (ownMark && next.marker && typeof next.marker === 'object') next.marker = { ...next.marker, ...ownMark }
   if (sign) {
     next.colorMode = 'sign'
     next.colorUp = sign.up
@@ -570,6 +574,29 @@ export function plotLineStyleOverride(instance, plot) {
  *  nothing else already owns: a setting (`$refs.lineStyle`), a setting-chosen arm
  *  (`lineStyleWhen`), or the instance-level Line style a definition declares
  *  (`meta.appearance`) would be a second authority over the one stroke. */
+/** The glyphs and locations a member may choose for one marker output: the renderer's own
+ *  (`styleCapabilities.json`, held equal to `defSchema.MARKER_SHAPES` by its tests). */
+export const MARKER_SHAPE_CHOICES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
+export const MARKER_POSITION_CHOICES = Object.freeze(['aboveBar', 'belowBar', 'inBar'])
+
+/** Does ONE output carry a glyph the member can restyle? */
+export function plotMarkerEditable(def, plot) {
+  return !!(plot && typeof plot.key === 'string' && plot.key && plot.marker && typeof plot.marker === 'object'
+    && typeof plot.marker.shape === 'string')
+}
+
+/** The glyph / location a member stored for ONE marker output, as a `marker` patch, or `null`. */
+export function plotMarkerOverride(instance, plot) {
+  if (!plotMarkerEditable(null, plot)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.plots && pres.plots[plot.key]
+  if (!e || typeof e !== 'object') return null
+  const out = {}
+  if (MARKER_SHAPE_CHOICES.includes(e.markerShape)) out.shape = e.markerShape
+  if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition
+  return Object.keys(out).length ? out : null
+}
+
 /** The opacities a member may choose for one output (a multiplier on its colour). */
 export const PLOT_OPACITY_CHOICES = Object.freeze([1, 0.75, 0.5, 0.25])
 

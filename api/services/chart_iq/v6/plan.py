@@ -215,7 +215,9 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
 
 def find_structure(payload: dict, trigger: float, tight: float, close: float, e20: Optional[float] = None) -> Optional[dict]:
     """The structure stop (module docstring): the 20 EMA under the tight stop; else the base's handle / flag / base low;
-    else the highest support sr.tag_structural named; else the 20 EMA under the trigger. Within STRUCT_REACH under it."""
+    else the highest support sr.tag_structural named. Within STRUCT_REACH under the trigger, and always UNDER the tight
+    stop (r13 fix 12: a live chart drew its structure stop over its tight stop; a structural level at or over the
+    tight stop is not a stop, the next one under it is, and with none the plan shows the tight stop alone)."""
     floor = trigger * (1 - STRUCT_REACH)
     ref = min(trigger, close)
     if e20 is not None and floor <= e20 < tight:
@@ -227,7 +229,7 @@ def find_structure(payload: dict, trigger: float, tight: float, close: float, e2
         name = d.get("name") or ""
         for p, why in ((h.get("low"), "the handle low"),
                        (d.get("low"), "the flag low" if name in FLAG_NAMES else "the base low")):
-            if _num(p) and floor <= p < ref:
+            if _num(p) and floor <= p < min(ref, tight):
                 return {"price": float(p), "why": why, "mark_id": shape["id"]}
     sup = []
     for m in _marks(payload, "sr"):
@@ -242,9 +244,9 @@ def find_structure(payload: dict, trigger: float, tight: float, close: float, e2
         kind = (m.get("detail") or {}).get("structural")
         if kind not in STRUCT_KINDS or lo < floor:
             continue
+        if lo >= tight:
+            continue                       # its low is not under the tight stop: the next support down
         return {"price": lo, "why": "under the %s support %s" % (kind.replace("-", " "), C.px(hi)), "mark_id": m["id"]}
-    if e20 is not None and floor <= e20 < trigger:
-        return {"price": e20, "why": "the 20 EMA", "mark_id": None}
     return None
 
 

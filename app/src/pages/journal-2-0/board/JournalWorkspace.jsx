@@ -1,0 +1,279 @@
+// The Journal as a workspace of boards (dark behind `journal_workspace_enabled`). This page is the
+// shell: the boards' tabs, the filter bar every widget follows, Customize, the widget picker and a
+// widget's own settings. boardModel.js holds the rules, useJournalBoards.js the saved state, and
+// useBoardData.js loads a whole board in one request.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import useSWR from 'swr'
+import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
+import { DEFS_URL, getJson } from '../lib/builtWidgets'
+import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
+import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
+import { PRESETS } from './presets'
+import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
+import useJournalBoards from './useJournalBoards'
+import useBoardData from './useBoardData'
+import JournalBoard from './JournalBoard'
+import s from './Board.module.css'
+
+const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
+const SIDE_OPTIONS = SIDES.map(([value, label]) => ({ value, label }))
+const FOLLOW = 'follow'
+export const FOLLOW_LABEL = 'Follow the board'
+
+async function vocabulary(url) {
+  const got = await getJson(url)
+  return got.ok && Array.isArray(got.data.values) ? got.data.values.filter(v => typeof v === 'string') : []
+}
+
+// A floating panel: Escape closes it and focus goes back to whatever opened it.
+function Panel({ title, onClose, children, foot, testId, opener }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    ref.current?.querySelector('input, button')?.focus()
+    return () => { if (opener?.isConnected) opener.focus() }
+  }, [opener])
+  return (
+    <div ref={ref} className={s.panel} role="dialog" aria-label={title} data-testid={testId}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+      <div className={s.panelHead}>
+        <h2 className={s.panelTitle}>{title}</h2>
+        <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <div className={s.panelBody}>{children}</div>
+      {foot && <div className={s.panelFoot}>{foot}</div>}
+    </div>
+  )
+}
+
+function Tick({ checked, onChange, name, hint }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={checked} className={s.row} onClick={() => onChange(!checked)}>
+      <span className={s.tick} aria-hidden="true">✓</span>
+      <span className={s.rowText}><span className={s.rowName}>{name}</span>{hint && <span className={s.rowHint}>{hint}</span>}</span>
+    </button>
+  )
+}
+
+function ListFilter({ list, chosen, onToggle, onClose, opener }) {
+  const { data, isLoading } = useSWR(`${DEFS_URL}/vocabulary?field=${list.field}`, vocabulary, { revalidateOnFocus: false })
+  // A value chosen earlier and since gone from the member's own list can still be unticked.
+  const values = useMemo(() => [...new Set([...(data || []), ...chosen])], [data, chosen])
+  return (
+    <Panel title={list.label} onClose={onClose} opener={opener} testId="list-filter"
+      foot={<><span className={s.rowCount}>{chosen.length ? `${chosen.length} chosen` : list.all}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+      {isLoading && <p className={s.wNote} role="status">Loading</p>}
+      {!isLoading && !values.length && <p className={s.wNote}>{`You have not used a ${list.label.toLowerCase()} on a trade yet.`}</p>}
+      {values.length > 0 && <div className={s.card}>{values.map(v => <Tick key={v} name={v} checked={chosen.includes(v)} onChange={() => onToggle(v)} />)}</div>}
+    </Panel>
+  )
+}
+
+function WidgetPicker({ board, api, onClose, opener }) {
+  const [q, setQ] = useState('')
+  const [said, setSaid] = useState('')
+  const found = searchWidgets(q)
+  const full = board.widgets.length >= MAX_WIDGETS
+  const onBoard = type => board.widgets.filter(w => w.type === type).length
+  const add = (w) => {
+    if (api.addWidget(w.id)) setSaid(`${w.name} added to ${board.name}.`)
+    else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
+  }
+  return (
+    <Panel title="Add a widget" onClose={onClose} opener={opener} testId="widget-picker"
+      foot={<><span className={s.rowCount}>{`${board.widgets.length} on this board · ${WIDGET_LIST.length} to choose from`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+      <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget or a stat" aria-label="Find a widget or a stat"
+        onChange={e => setQ(e.target.value)} />
+      <p className={s.said} role="status" aria-live="polite">{said}</p>
+      {!found.length && <p className={s.wNote}>No widget matches that.</p>}
+      {GROUPS.map((g) => {
+        const rows = found.filter(w => w.group === g)
+        if (!rows.length) return null
+        return (
+          <div key={g}>
+            <p className={s.group}>{g}</p>
+            <div className={s.card}>
+              {rows.map((w) => {
+                const n = onBoard(w.id)
+                return (
+                  <button key={w.id} type="button" className={s.row} disabled={full} onClick={() => add(w)} data-widget={w.id}>
+                    <span className={s.rowText}><span className={s.rowName}>{w.name}</span><span className={s.rowHint}>{w.blurb}</span></span>
+                    {n > 0 && <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
+    </Panel>
+  )
+}
+
+function WidgetSettings({ widget, api, onClose, opener }) {
+  const def = widgetDef(widget.type)
+  const [title, setTitle] = useState(widget.title || '')
+  const name = widgetTitle(widget)
+  const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
+  const canTable = Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table'
+  return (
+    <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
+      foot={<>
+        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined } }) }}>Reset</button>
+        <span>
+          <button type="button" className={s.quiet} onClick={() => api.duplicateWidget(widget.id)}>Duplicate</button>
+          <button type="button" className={s.quiet} onClick={() => { api.removeWidget(widget.id); onClose() }}>Remove</button>
+          <button type="button" className={s.quiet} onClick={onClose}>Done</button>
+        </span>
+      </>}>
+      <p className={s.wSmall} style={{ padding: '0 4px' }}>{def.blurb}</p>
+      <p className={s.group}>Name</p>
+      <div className={s.card}>
+        <div className={s.field}>
+          <input className={s.input} style={{ width: '100%' }} value={title} maxLength={MAX_TITLE} placeholder={def.name} aria-label="Widget name"
+            onChange={e => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') saveTitle() }} />
+        </div>
+      </div>
+      {!def.ownRange && (
+        <>
+          <p className={s.group}>Range</p>
+          <div className={s.card}>
+            <div className={s.field}>
+              <span className={s.fieldText}>Date range<span className={s.rowHint}>Its own range, or follow the board.</span></span>
+              <ChoiceMenu ariaLabel="Date range" value={widget.opts?.range || FOLLOW}
+                options={[{ value: FOLLOW, label: FOLLOW_LABEL }, ...RANGE_OPTIONS]}
+                onChange={v => api.setWidget(widget.id, { opts: { range: v === FOLLOW ? undefined : v } })} />
+            </div>
+          </div>
+        </>
+      )}
+      <p className={s.group}>Display</p>
+      <div className={s.card}>
+        {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
+        {def.plan && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
+        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>This is the Journal's own view. It keeps its own filters and is not changed by the board's.</p>}
+      </div>
+    </Panel>
+  )
+}
+
+function BoardsPanel({ boards, api, onClose, opener }) {
+  const board = boards.board
+  const [name, setName] = useState(board.name)
+  const [fresh, setFresh] = useState('')
+  const full = boards.boards.length >= MAX_BOARDS
+  const at = boards.boards.findIndex(b => b.id === board.id)
+  return (
+    <Panel title="Boards" onClose={onClose} opener={opener} testId="boards-panel"
+      foot={<><span className={s.rowCount}>{`${boards.boards.length} of ${MAX_BOARDS} boards`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+      <p className={s.group}>This board</p>
+      <div className={s.card}>
+        <div className={s.field}>
+          <input className={s.input} style={{ width: '100%' }} value={name} maxLength={MAX_NAME} aria-label="Board name"
+            onChange={e => setName(e.target.value)} onBlur={() => api.renameBoard(board.id, name)} onKeyDown={(e) => { if (e.key === 'Enter') api.renameBoard(board.id, name) }} />
+        </div>
+        <button type="button" className={s.row} disabled={at <= 0} onClick={() => api.moveBoard(board.id, at - 1)}><span className={s.rowName}>Move left</span></button>
+        <button type="button" className={s.row} disabled={at >= boards.boards.length - 1} onClick={() => api.moveBoard(board.id, at + 1)}><span className={s.rowName}>Move right</span></button>
+        <button type="button" className={s.row} disabled={full} onClick={() => api.duplicateBoard(board.id)}><span className={s.rowName}>Duplicate</span></button>
+        {board.preset && <button type="button" className={s.row} disabled={!board.changed} onClick={() => api.resetBoard(board.id)}>
+          <span className={s.rowText}><span className={s.rowName}>Reset to the preset</span><span className={s.rowHint}>Undo brings your version back.</span></span></button>}
+        <button type="button" className={s.row} disabled={boards.boards.length <= 1} onClick={() => { api.deleteBoard(board.id); onClose() }}>
+          <span className={s.rowText}><span className={s.rowName}>Delete this board</span><span className={s.rowHint}>Undo brings it back.</span></span></button>
+      </div>
+      <p className={s.group}>New board</p>
+      <div className={s.card}>
+        <div className={s.field}>
+          <input className={s.input} style={{ flex: 1 }} value={fresh} maxLength={MAX_NAME} placeholder="Name a blank board" aria-label="New board name"
+            onChange={e => setFresh(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && api.addBoard(fresh)) { setFresh(''); onClose() } }} />
+          <button type="button" className={s.btn} disabled={full || !fresh.trim()} onClick={() => { if (api.addBoard(fresh)) { setFresh(''); onClose() } }}>Add</button>
+        </div>
+      </div>
+      <p className={s.group}>Start from a preset</p>
+      <div className={s.card}>
+        {PRESETS.map(p => (
+          <button key={p.id} type="button" className={s.row} disabled={full} data-preset={p.id} onClick={() => { if (api.addPresetBoard(p)) onClose() }}>
+            <span className={s.rowText}><span className={s.rowName}>{p.name}</span><span className={s.rowHint}>{p.blurb}</span></span>
+            <span className={s.rowCount}>{`${p.widgets.length} widgets`}</span>
+          </button>
+        ))}
+      </div>
+    </Panel>
+  )
+}
+
+export default function JournalWorkspace() {
+  const phone = useIsPhone()
+  const tablet = useIsTablet()
+  const [boards, api] = useJournalBoards(true, tablet ? 'tablet' : null)
+  const { accountId } = useJ2SelectedAccount()
+  const [open, setOpen] = useState(null)          // { kind: 'picker' | 'boards' | 'widget' | 'list', id?, opener }
+  const view = useMemo(() => viewOf(boards.settings, accountId), [boards.settings, accountId])
+  const board = boards.board
+  const data = useBoardData(board.widgets, view)
+  const [symbol, setSymbol] = useState(boards.settings.symbol || '')
+  const close = () => setOpen(null)
+  const show = (kind, e, id) => setOpen(o => (o && o.kind === kind && o.id === id ? null : { kind, id, opener: e?.currentTarget || null }))
+  const edit = boards.edit && !phone
+  const filters = filterCount(boards.settings)
+  const openWidget = open?.kind === 'widget' ? board.widgets.find(w => w.id === open.id) : null
+  const openList = open?.kind === 'list' ? LISTS.find(l => l.key === open.id) : null
+  const commitSymbol = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
+
+  return (
+    <div className={s.page} data-testid="journal-workspace">
+      <div className={s.top}>
+        <div className={s.tabs} role="tablist" aria-label="Boards">
+          {boards.boards.map(b => (
+            <button key={b.id} type="button" role="tab" className={s.tab} aria-selected={b.id === board.id} tabIndex={b.id === board.id ? 0 : -1}
+              onClick={() => api.pickBoard(b.id)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                const i = boards.boards.findIndex(x => x.id === b.id) + (e.key === 'ArrowRight' ? 1 : -1)
+                const next = boards.boards[(i + boards.boards.length) % boards.boards.length]
+                // The event's target is gone by the time the frame runs: keep the tab row now.
+                const row = e.currentTarget.parentElement
+                e.preventDefault()
+                api.pickBoard(next.id)
+                requestAnimationFrame(() => row.querySelector('[aria-selected="true"]')?.focus())
+              }}>{b.name}</button>
+          ))}
+        </div>
+        <div className={s.actions}>
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'boards'} onClick={e => show('boards', e)}>Boards</button>
+          {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>Undo</button>}
+          {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}>{boards.edit ? 'Done' : 'Customize'}</button>}
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}>Add widget</button>
+        </div>
+      </div>
+
+      <div className={s.bar} role="group" aria-label="Filters for every widget on this board">
+        <span className={s.barLabel}>Range</span>
+        <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={RANGE_OPTIONS} onChange={v => api.setSetting('range', v)} />
+        <ChoiceMenu ariaLabel="Side" value={boards.settings.side === 'Long' || boards.settings.side === 'Short' ? boards.settings.side : 'all'} options={SIDE_OPTIONS}
+          onChange={v => api.setSetting('side', v === 'all' ? undefined : v)} />
+        {LISTS.map((l) => {
+          const n = Array.isArray(boards.settings[l.key]) ? boards.settings[l.key].length : 0
+          return <button key={l.key} type="button" className={s.btn} aria-expanded={open?.kind === 'list' && open.id === l.key} aria-pressed={n > 0}
+            onClick={e => show('list', e, l.key)}>{n ? `${l.label} · ${n}` : l.label}</button>
+        })}
+        <input className={s.input} value={symbol} placeholder="Symbol" aria-label="Symbol" maxLength={12}
+          onChange={e => setSymbol(e.target.value)} onBlur={commitSymbol} onKeyDown={(e) => { if (e.key === 'Enter') commitSymbol() }} />
+        {filters > 0 && <button type="button" className={s.quiet} onClick={() => { setSymbol(''); Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v)) }}>Clear filters</button>}
+        <span className={s.barNote} role="status">
+          {data.error ? data.error.message : data.loading ? 'Loading' : filters ? `${filters} ${filters === 1 ? 'filter' : 'filters'} · every widget follows these` : 'Every widget follows these'}
+        </span>
+      </div>
+
+      <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
+        failure={data.error && !data.refreshing ? data.error.message : null}
+        onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
+
+      {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} />}
+      {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
+      {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} api={api} onClose={close} opener={open.opener} />}
+      {openList && <ListFilter list={openList} chosen={Array.isArray(boards.settings[openList.key]) ? boards.settings[openList.key] : []}
+        onToggle={v => api.setSetting(openList.key, toggled(boards.settings[openList.key], v))} onClose={close} opener={open.opener} />}
+    </div>
+  )
+}

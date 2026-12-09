@@ -497,7 +497,7 @@ def test_seeds_at_one_price_are_one_level_but_not_across_the_close():
 def test_a_line_born_before_the_window_starts_at_its_first_test_inside_it():
     S = C.build(flat(n=400))
     k = S.n - 1
-    w0 = k - C.WINDOW + 1
+    w0 = k - SR.RAY_FRAME + 1                     # r13: the default frame, not the 252-bar window
     assert SR._ray_start(lvl(100.0, tests=[sw(10, 100.0), sw(k - 50, 100.0)]), S, k, 0) == k - 50 - SR.RAY_STUB
     assert SR._ray_start(lvl(100.0, tests=[sw(w0 + 5, 100.0), sw(k - 50, 100.0)]), S, k, 0) == w0 + 5
     assert SR._ray_start(lvl(150.0, tests=[sw(10, 150.0), sw(20, 150.0)]), S, k, 0) == w0
