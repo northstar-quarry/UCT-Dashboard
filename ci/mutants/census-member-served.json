@@ -51,8 +51,8 @@
    "id": "MS-6",
    "mutant": "the host-only verdict is not kept",
    "file": "tools/pine_coverage/census_full.py",
-   "from": "        r[\"cleanHostOnly\"] = host_only\r\n",
-   "to": "",
+   "from": "r[\"cleanHostOnly\"] = host_only",
+   "to": "pass",
    "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
    "expectRed": "test_assemble_rewrites_production_rows_and_keeps_the_host_verdict"
   }
