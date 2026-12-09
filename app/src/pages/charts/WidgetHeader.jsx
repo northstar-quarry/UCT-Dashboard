@@ -345,6 +345,9 @@ export default function WidgetHeader({
         type="button"
         className={styles.wtabAdd}
         onClick={() => setAddOpen(o => !o)}
+        // aria-expanded also keeps a Show-on-hover header open while this menu is (boardDensity.css).
+        aria-haspopup="menu"
+        aria-expanded={addOpen}
         data-guide="widget.addTab"
         aria-label="Add a tab to this widget"
         title="Add a tab — hold multiple widgets in this one slot"

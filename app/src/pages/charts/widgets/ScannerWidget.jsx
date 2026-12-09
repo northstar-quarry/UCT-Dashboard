@@ -12,6 +12,7 @@ import railStyles from './LibraryRail.module.css'
 import styles from './ScannerWidget.module.css'
 import { useUctControlsSlot } from '../uctHeaderSlot'
 import { useScanLibrary, useScreenerMeta, isPresetKey, useAsOfInfo } from './scanLibrary'
+import { railPaneWidth } from './railPaneWidth'
 
 // The Scanner widget: a library of scans and the stocks that pass the open one.
 //
@@ -77,9 +78,9 @@ export default function ScannerWidget({ color, opts, onOptsChange }) {
     if (!splitEl) return undefined
     // measured before the first paint, so a narrow widget never mounts the side rail first
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setNarrow(splitEl.clientWidth < RAIL_SIDE_MIN_W)
+    setNarrow(railPaneWidth(splitEl) < RAIL_SIDE_MIN_W)
     if (!view?.ResizeObserver) return undefined
-    const ro = new view.ResizeObserver(() => setNarrow(splitEl.clientWidth < RAIL_SIDE_MIN_W))
+    const ro = new view.ResizeObserver(() => setNarrow(railPaneWidth(splitEl) < RAIL_SIDE_MIN_W))
     ro.observe(splitEl)
     return () => ro.disconnect()
   }, [splitEl])
