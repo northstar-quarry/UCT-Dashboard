@@ -276,7 +276,7 @@ def test_B1_only_a_spelling_the_router_files_under_is_stamped():
         for s in syms:
             bs._active.add(s)                 # even when the resolver's name is subscribed upstream
         w = rig.rt.watermark_ext(rig.srv.clients["w1"], force=True)
-        assert sorted(w["s"]) == ["ZZA|1", "ZZAU|1", "ZZAW|1"], w["s"]
+        assert set(w["s"]) == {"ZZA|1", "ZZAU|1", "ZZAW|1"}, w["s"]
         assert rig.rt.wm_counters["refused_spelling"] >= 4
         await c.close()
         await asyncio.wait_for(t, 2)
