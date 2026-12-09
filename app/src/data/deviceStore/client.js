@@ -334,12 +334,15 @@ export function createDeviceClient({
       if (absentAgain) { absentAgain = false; _refreshAbsent() }
     })
   }
-  /** One `ds` ask, unless one is in flight (the newest answer wins; a null, an old leader or a timeout, keeps the last). */
+  /** One `ds` ask, unless one is in flight (the newest answer wins; a null or an old leader keeps the last).
+   *  ⛔ (2026-12-09, master red: client.readTimeout T6, client.desktopDisk) NO READ TIMEOUT: only a READ times out
+   *  (READ_TIMEOUT_MS frees a lane a member's chart waits on, and counts in readTimeouts). A `ds` ask is a fact query like
+   *  `absent`: it waits as long as the leader takes, and nothing waits on it (the last facts stand meanwhile). */
   function _refreshDs() {
     if (dsAsking || dead) return
     dsAsking = true
     dsAskedAt = now()
-    _call({ op: 'ds' }, readTimeoutMs).then((r) => {
+    _call({ op: 'ds' }).then((r) => {
       dsAsking = false
       if (r && r.supported === false) dsFacts = { supported: false }
       else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true }
