@@ -2075,6 +2075,7 @@ import {
   volRecipeOf, volExtremesRecipeOf, deriveVolExtremes, neighborPlainOf,
 } from './chart/useNeighborFrames'
 import { BARSTORE } from './chart/barStoreSwitch'
+import { serverNow } from '../lib/serverClock'
 import {
   LEGACY_LIVE, devOnScreenSource, liveAfterSetData, liveAfterVolumeSetData,
   useLegacyGapWatchdog, useLegacyLiveReset, useLegacyWriterA, useLegacyPushWriterB, useLegacyHeldPushFold,
@@ -3085,7 +3086,7 @@ export const DAILY_RESERVE_MAX = 2
 export function _dailyReserveDates(lastISO) {
   if (!_intradayLoadAnchorEnabled()) return []
   if (typeof lastISO !== 'string' || lastISO.length < 10) return []
-  return dailyMissingSessionsForPaint(lastISO, DAILY_RESERVE_MAX)
+  return dailyMissingSessionsForPaint(lastISO, DAILY_RESERVE_MAX, serverNow())
 }
 
 // How far behind the paint frontier a cached DAILY set may be and still be allowed to

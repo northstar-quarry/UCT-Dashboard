@@ -111,7 +111,7 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
-import { serverSkewMs } from '../../lib/serverClock'
+import { serverSkewMs, serverNow } from '../../lib/serverClock'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -196,6 +196,7 @@ export function createDeviceClient({
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
   skew = serverSkewMs,
+  serverClock = serverNow,
 } = {}) {
   let worker = null
   let dead = false
@@ -565,7 +566,8 @@ export function createDeviceClient({
     isAbsent(sym, tf) {
       if (dead || !sym) return false
       const a = absent.get(String(tf))
-      return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
+      // (`until` is the leader's, on the server's clock: workerCore `clock`; review of #4330)
+      return !!a && serverClock() < a.until && a.set.has(String(sym).toUpperCase())
     },
     info() { return _call({ op: 'info' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */

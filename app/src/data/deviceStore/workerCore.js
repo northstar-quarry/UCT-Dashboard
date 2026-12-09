@@ -115,6 +115,8 @@ export function transferablesOf(res) {
  *  has been asked for FEED_QUIET_MS, at most FEED_QUIET_MAX_MS (the page-load start already waits for the page's own
  *  idle: client.js, the catch-up gate). Until it runs, a read is what it was before the seed landed. */
 export const FEED_QUIET_MS = 2500
+/** A tab whose pages have not posted a skew for this long no longer counts in the median (a closed tab). */
+export const SKEW_TAB_MAX_AGE_MS = 10 * 60_000
 export const FEED_QUIET_MAX_MS = 90_000
 
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
@@ -135,20 +137,38 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
-  let skew = 0               // the server's time minus this browser's clock, as the newest ask that knew it said (ms)
+  let skew = 0               // the server's time minus this browser's clock: the median of the tabs' latest (ms)
+  const skews = new Map()    // tab -> { k, at }: each tab's latest skew and when it came (`now`)
+  let clockLast = -Infinity  // the newest time `clock` answered (never backwards once a skew is known)
 
   /**
    * ⭐ (2026-12-08) THE SERVER'S CLOCK, IN THE WORKER. A worker hears no answer's `Date` header of the page's, so its pages
-   * post what they learned (`skew`, lib/serverClock.serverSkewMs) with every ask, and the leader keeps the newest. The
+   * post what they learned (`skew`, lib/serverClock.serverSkewMs) with every ask, and the leader reads them. The
    * minute feed asks for the minute the SERVER has published by it, and the engine's ET day (the split guard, the absent
    * list) is the server's: on a member clock 48 s fast the feed asked every minute ~41 s before it ended and retried every
    * 2 s until it existed; 48 s slow, it read each minute 48 s late, so the copy's `through` lagged the server's buckets
    * (refused by the page's rule, which reads the server's clock). Until a page knows it: 0, the member's clock, as before.
    * The local durations (the manifest re-check, the quiet page, the visibility window) keep `now` / `quietClock`.
+   * ⛔ (review of #4330) NEVER A FLIP BETWEEN TABS, NEVER BACKWARDS. Every tab of the browser reads the same wall clock, so
+   * their estimates differ only by their sampling noise (a Date header counts whole seconds): the skew is the MEDIAN of
+   * each tab's latest (a tab silent for SKEW_TAB_MAX_AGE_MS drops out), never the newest of any tab, and the clock never
+   * answers less than it did (as lib/serverClock.serverNow: before a skew is known it is the member's clock exactly, and
+   * is recorded, so the first skew cannot step it back either). A step back across midnight ET was a new day twice (the
+   * feed's day reset, its rollup cleared).
    */
-  const clock = () => now() + skew
-  function _noteSkew(k) {
-    if (typeof k === 'number' && Number.isFinite(k) && Math.abs(k) <= OFFSET_MAX_MS) skew = k
+  const clock = () => {
+    const t = now() + skew
+    if (t > clockLast) clockLast = t
+    return skews.size ? clockLast : t
+  }
+  function _noteSkew(k, tab) {
+    if (typeof k !== 'number' || !Number.isFinite(k) || Math.abs(k) > OFFSET_MAX_MS) return
+    const at = now()
+    skews.set(String(tab ?? ''), { k, at })
+    for (const [t, e] of skews) if (!(at - e.at <= SKEW_TAB_MAX_AGE_MS)) skews.delete(t)
+    const ks = [...skews.values()].map((e) => e.k).sort((a, b) => a - b)
+    const mid = ks.length >> 1
+    skew = ks.length % 2 ? ks[mid] : (ks[mid - 1] + ks[mid]) / 2
   }
 
   /** Tell every page of the site that a minute file is in the browser's cache (lib/minuteFrames/applied.js): only for
@@ -310,7 +330,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   // The leader's handler: this worker's own page and every follower tab come through here.
   async function serve(req) {
-    _noteSkew(req?.skew)   // (every ask that knew the server's clock: this page's and every follower tab's)
+    _noteSkew(req?.skew, req?.skewTab)   // (every ask that knew the server's clock: this page's and every follower tab's)
     // ⛔ NEVER A TIMEFRAME THE DEVICE DOES NOT SERVE (review of #2549, P2-L2): W / M from the device's D window lack the
     // period in progress and the depth (tfs.SERVED_TFS). The page stopped asking, but this is the LEADER: any tab asks it,
     // a tab still on the previous client (the deploy overlap) included. Its reads answer null, its diagnostics 'tf'.
@@ -382,7 +402,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew } : {}) })
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

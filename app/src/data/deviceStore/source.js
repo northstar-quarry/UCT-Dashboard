@@ -242,7 +242,7 @@ function _offCleanup({ offReason, afterPaint, idle, storage, now }) {
     keyStored = k === 'on' || k === 'off' || k === 'not-a-choice'
   } catch { return }
   if (!deviceFilesMayExist(keyStored)) return
-  if (rule === 'stale' && !deviceFilesStaleConfirmed((now || Date.now)())) return
+  if (rule === 'stale' && !deviceFilesStaleConfirmed((now || serverNow)())) return   // (the server's day: review of #4330)
   // (the defaults are taken only here, on the rare path: a page that never needs them never touches them)
   const paint = afterPaint || afterFirstChartPaint
   const whenFree = idle || whenIdle

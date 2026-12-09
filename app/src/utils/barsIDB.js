@@ -11,6 +11,7 @@
  */
 
 import { classifyIntradayTail } from './marketSession'
+import { serverStampNow } from '../lib/serverClock'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
 import { mergeDelta, mergeMonotonic, _closeMismatch } from './barsMerge'
 import {
@@ -522,7 +523,7 @@ export async function idbPut(sym, tf, bars) {
         key: _key(sym, tf),
         bars,
         lastT,
-        savedAt: Date.now(),
+        savedAt: serverStampNow(),   // (the server's clock: barsMemCache.memPut, review of #4330)
         v: CACHE_LOGIC_VERSION,
       })
       tx.oncomplete = resolve
@@ -620,7 +621,7 @@ function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOv
       if (capped.length > chunkOver) { out = _GO_CHUNKED; return }
       const born = history ? { createdAt: (cur && Number.isFinite(e.createdAt)) ? e.createdAt : (cur ? (e.savedAt || Date.now()) : Date.now()) } : {}
       if (_isManifest(e)) _deleteChunks(store, key)
-      store.put({ key, bars: capped, lastT: capped[capped.length - 1]?.t, savedAt: Date.now(), v: CACHE_LOGIC_VERSION, ...born, ...(meta ? { meta } : {}) })
+      store.put({ key, bars: capped, lastT: capped[capped.length - 1]?.t, savedAt: serverStampNow(), v: CACHE_LOGIC_VERSION, ...born, ...(meta ? { meta } : {}) })
       out = capped
     }
     tx.oncomplete = () => resolve(out)
@@ -911,7 +912,7 @@ function _commitChunked(db, key, eRead, step) {
       }
       if (!step.staged) for (const p of step.puts) store.put(_chunkRecord(key, p))
       // (`keepSavedAt`, the layout migration: the same rows in another layout are no newer than they were)
-      store.put({ key, ...manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: _isManifest(e) ? (e.wseq || 0) + 1 : _firstWseq() })
+      store.put({ key, ...manifest, savedAt: step.keepSavedAt ? e?.savedAt : serverStampNow(), wseq: _isManifest(e) ? (e.wseq || 0) + 1 : _firstWseq() })
       out = true
     }
     tx.oncomplete = () => resolve(out)
@@ -1172,7 +1173,7 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           key,
           bars,
           lastT: bars[bars.length - 1]?.t,
-          savedAt: Date.now(),
+          savedAt: serverStampNow(),   // (the server's clock: barsMemCache.memPut, review of #4330)
           v: CACHE_LOGIC_VERSION,
           ...(e.sha ? { sha: e.sha } : {}),
         })
@@ -1310,7 +1311,7 @@ function _deltaBatch(db, batch) {
             if (!step || !step.write) { skipped++; return }
             for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
             for (const p of step.puts) store.put(_chunkRecord(key, p))
-            store.put({ key, ...step.manifest, savedAt: Date.now(), wseq: (cur.wseq || 0) + 1 })
+            store.put({ key, ...step.manifest, savedAt: serverStampNow(), wseq: (cur.wseq || 0) + 1 })
             updated++
           })
           return
@@ -1322,7 +1323,7 @@ function _deltaBatch(db, batch) {
           key,
           bars: merged,
           lastT: merged[merged.length - 1]?.t,
-          savedAt: Date.now(),
+          savedAt: serverStampNow(),   // (the server's clock: barsMemCache.memPut, review of #4330)
           v: CACHE_LOGIC_VERSION,
         })
         updated++

@@ -17,7 +17,7 @@ import { memHas as _memHasRaw, memPutMonotonic as _memPutMono, memPeek as _memPe
 import { seriesCacheTf, barsSessionQuery, barsGridQuery } from '../components/chart/barTime'
 import { setViewShowExtended } from './viewSession'
 import { isBarsSymbol } from './barsSymbol'
-import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
+import { noteServerDate, monoNow, serverNow, serverStampNow } from '../lib/serverClock'
 import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
@@ -830,7 +830,9 @@ export function _typedCachePaints(sym, tf, lastT, savedAt) {
   if (typeof lastT !== 'string' || lastT.length < 10) return false
   let hasSeed = false
   try { hasSeed = todayPackUsable() && !!getTodayBar(sym) } catch { hasSeed = false }
-  return dailyCachePaintVerdict(lastT, savedAt, { hasSeed }) === 'ok'
+  // (review of #4330) THE CHART'S CLOCK: the server's, as useBarSnapshotBars reads the same verdict with (the warm and the
+  // chart must agree on what will paint, or a warm skips the request the chart then waits for)
+  return dailyCachePaintVerdict(lastT, savedAt, { hasSeed }, serverNow()) === 'ok'
 }
 
 function _packStamped() {
@@ -857,7 +859,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     _typedLatest = null
   }
   const saved = memPeekSavedAt(S, tf)
-  if (memHas(S, tf) && Number.isFinite(saved) && Date.now() - saved < TYPED_REASK_MS) {
+  if (memHas(S, tf) && Number.isFinite(saved) && serverStampNow() - saved < TYPED_REASK_MS) {   // (the stamp's clock)
     tellSymbolWarmers([S], tf, { priority: true, typed: true })   // a known name, bars current: its companions may not be
     return null
   }
@@ -1198,7 +1200,7 @@ export function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immedia
 // screener's neighbour warm relies on this: a refused neighbour drew only after its
 // own /api/bars landed, 530-850 ms per ArrowDown (2026-10-16).
 function _dailyNeedsRefresh(lastT, savedAt) {
-  return isDailyTailStale(lastT) || isDailyTodayCloseProvisionalForPaint(lastT, savedAt)
+  return isDailyTailStale(lastT) || isDailyTodayCloseProvisionalForPaint(lastT, savedAt, serverNow())
 }
 // "Already warm" means the chart would PAINT what mem holds, not merely that mem
 // holds something: a refused daily entry must not make the warmers skip the repair.

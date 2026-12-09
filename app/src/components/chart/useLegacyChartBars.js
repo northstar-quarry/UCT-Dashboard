@@ -28,6 +28,7 @@ import { prependOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS, historyRe
 import { memPeek, memPut, memPeekSavedAt } from '../../utils/barsMemCache'
 import { timingMark } from '../../utils/intradayTiming'
 import { classifyIntradayTail, isCacheCurrentForView, expectedFormingBar, isDailyTodayBarStaleForPaint, dailyCachePaintVerdict } from '../../utils/marketSession'
+import { serverNow } from '../../lib/serverClock'
 import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs, livePollOf, dailyPollMs, dailyDedupMs } from '../../utils/intradayTailPoll'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, spliceDeepLeftOfFresh } from '../../utils/barsBackfill'
@@ -534,7 +535,7 @@ export function useLegacyChartBars({
   //   no-local-today / today-stale → paintable only with a REAL local today bar (seed)
   const _dailyCacheVerdict = (tailISO, savedAtMs) => {
     if (resolvedTf !== 'D') return 'ok'
-    return dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries })
+    return dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow())
   }
 
   // Three ways a cached daily tail is not fit to be the FIRST frame:
@@ -1649,7 +1650,7 @@ export function useLegacyChartBars({
   // server heal re-stamps the cache.
   dailyRepairTodayRef.current = resolvedTf === 'D' && !!bars
     && (bars === idbBars || bars === _memBars)
-    && isDailyTodayBarStaleForPaint(idbSinceRef.current, idbSavedAtRef.current)
+    && isDailyTodayBarStaleForPaint(idbSinceRef.current, idbSavedAtRef.current, serverNow())
 
   // The live-bar writers consult this to freeze until a CURRENT-session payload
   // replaces the data — BUT only when the stale tail is from a PRIOR session
