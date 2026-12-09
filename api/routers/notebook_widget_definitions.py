@@ -88,6 +88,11 @@ MAX_BODY_DEPTH = 32
 RUN_RATE = "60/minute"
 SCOPE_RUN = "notebook-widgets"
 PREVIEW_RATE = "120/minute"
+#: A journal board loads all of its widgets in one request (`POST /board`): one hit per batch.
+BOARD_RATE = "40/minute"
+SCOPE_BOARD = "journal-board"
+#: A board's body names up to `run.BOARD_MAX_CARDS` widgets, some with a frozen plan.
+BOARD_MAX_BODY = 256 * 1024
 SCOPE_PREVIEW = "notebook-widget-preview"
 
 #: Ruling R-28: the spec 5.10 sentence, the one the client (lib/builtWidgets.js FAILURE_COPY.rate) shows too.
@@ -371,6 +376,64 @@ def run_examples(user: dict = Depends(require_paid), body: dict = Depends(json_b
             kept.append(i)
         ids = kept
     return _ok(_engine_errors(lambda: wrun.run_examples(uid, ids, allowed=allowed)))
+
+
+async def board_body(request: Request) -> dict:
+    """The request body as a JSON object: at most `BOARD_MAX_BODY` bytes (a board names many widgets), counted while it is read whatever the
+    Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
+    `invalid`, as is a body the parser recurses out on). The one reader: `widget_request_body`."""
+    return await wbody.read_json_object(
+        lambda: body_cap.read_capped_body(request, BOARD_MAX_BODY, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
+        bad_character=wdefs.S_BAD_CHARACTER)
+
+
+@router.post("/board")
+def run_board(user: dict = Depends(require_paid), body: dict = Depends(board_body)) -> Any:
+    """Every widget on a journal board, in ONE run: `{"cards": [{"key", "defId"|"def", "defRev",
+    "settings"}]}` -> `{"cards": [{"key", "payload"} | {"key", "code", "message"}]}`, in order.
+
+    One scan per source covers the cards that read it (`run.run_plans_batch`, the `board` lane), so
+    a board of twenty widgets costs a handful of reads instead of twenty runs. A card that cannot
+    run (an unknown widget, a plan that does not validate, a dark wave) answers its own sentence;
+    the other cards still run. Each card takes `run`'s settings: range, accountId, filter, scope."""
+    uid = _uid(user)
+    _rate(BOARD_RATE, SCOPE_BOARD, uid, "rate", S_RATE)
+    raw = body.get("cards")
+    if not isinstance(raw, list):
+        raise _err(400, "invalid", wplan.S_UNREADABLE)
+    if len(raw) > wrun.BOARD_MAX_CARDS:
+        raise _err(400, "invalid", wrun.S_TOO_MANY_BOARD_CARDS)
+    order: list[str] = []
+    refused: dict[str, dict] = {}
+    cards: list[tuple[str, dict]] = []
+    extras: dict[str, dict] = {}
+    notes: dict[str, list[str]] = {}
+    for c in raw:
+        key = c.get("key") if isinstance(c, dict) else None
+        if not isinstance(key, str) or not key or len(key) > 80 or key in order:
+            raise _err(400, "invalid", wplan.S_UNREADABLE)
+        order.append(key)
+        try:
+            settings = _settings(c)
+            plan, def_id, def_rev, latest, notices = _resolve(uid, c)
+            _gate_tools(plan)
+            _gate_w10(plan)
+        except HTTPException as e:
+            detail = e.detail if isinstance(e.detail, dict) else {}
+            refused[key] = {"key": key, "code": detail.get("code") or "unavailable",
+                            "message": detail.get("message") or S_NO_WIDGET}
+            continue
+        cards.append((key, plan))
+        extras[key] = {"settings": settings, "def_id": def_id, "def_rev": def_rev,
+                       "latest_rev": latest}
+        notes[key] = notices
+    ran = _engine_errors(lambda: wrun.run_plans_batch(uid, cards, lane="board", extras=extras)) \
+        if cards else {"cards": []}
+    by_key = {c["key"]: c for c in ran["cards"]}
+    for key, c in by_key.items():
+        if "payload" in c:
+            _with_notices(c["payload"], notes.get(key) or [])
+    return _ok({"cards": [by_key.get(k) or refused[k] for k in order]})
 
 
 @router.post("/drill")
