@@ -404,6 +404,13 @@ def test_a_cap_hit_sample_in_k2_is_scored_and_its_codes_travel_with_the_item():
     assert out["status"] == "FAIL" and out["dims"]["intent"] == "fail" and out["product_cap_hits"] == ["turn_cap"]
 
 
+def test_an_unscored_sample_in_k2_leaves_the_item_unscored_with_no_dimension_counted():
+    # batch 8n (kept from the INCOMPLETE pin): a NOT_RUN sample makes the item unscored; what was observed stays beside it
+    out = ab.aggregate_samples([_row("a", "FAIL", 1), _row("a", "NOT_RUN", 2)], 2)[0]
+    assert out["status"] == "NOT_RUN" and set(out["dims"].values()) == {"not-scored"}
+    assert out["dims_observed"]["intent"] == "fail"
+
+
 def test_compare_excludes_an_unscored_item_but_a_cap_hit_item_always_pairs():
     ra = [_row("a", "PASS"), _row("b", "PASS"), _row("c", "PASS")]
     rb = [_row("a", "PASS"), _row("b", "NOT_RUN"), _row("c", "FAIL", hits=["round_limit"])]

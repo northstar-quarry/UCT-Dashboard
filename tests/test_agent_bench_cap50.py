@@ -78,7 +78,8 @@ def _live_args(tmp_path, max_usd, cap_usd):
         mode="live", max_usd=max_usd, cap_usd=cap_usd, k=1, data_through=None, data_store=None, product_root=None,
         replay_file=None, replay_sha256=None, runner_sha256=ab.sha256_file(ab.SELF), test_sha256=ab.sha256_file(__file__),
         catalog=str(tmp_path / "no-catalog.json"), catalog_sha256="0" * 64,
-        set=str(tmp_path / "no-set.json"), set_sha256="0" * 64, out=str(tmp_path / "out"))
+        set=str(tmp_path / "no-set.json"), set_sha256="0" * 64, out=str(tmp_path / "out"),
+        product_turn_usd=0.25)        # batch 8n follow-up re-pin: live needs the AUTH's per-turn cap (checked AFTER the cap checks)
 
 
 @pytest.fixture

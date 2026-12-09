@@ -3746,6 +3746,11 @@ def run_and_sweep(a) -> int:
 
 def cmd_run(a) -> int:
     global PRODUCT
+    # batch 8n follow-up (joint cap policy (A)): the runner may NOT set the product's per-turn cap to anything but the
+    # AUTH's stated production value; the old --turn-usd (III-S's 1.00) is refused, before anything is set up
+    if getattr(a, "turn_usd", None) is not None:
+        raise Refused("--turn-usd is retired (joint cap policy): the runner may not set the product's per-turn cap; "
+                      "give the AUTH's owner-stated production value with --product-turn-usd")
     if getattr(a, "data_through", None) and not a.data_store:
         raise Refused("--data-through needs --data-store (it sets the fixture store's last session)")
     if getattr(a, "data_through", None) and a.data_through > _today().isoformat():
@@ -3760,12 +3765,6 @@ def cmd_run(a) -> int:
     # (below: --cap-usd and the Console bound) and used by every per-call stop, so k=3 can never overrun.
     if a.k not in (1, 2, 3):
         raise Refused("--k takes 1, 2 or 3")
-    # batch 8n follow-up (joint cap policy (A)): the runner may NOT set the product's per-turn cap to anything but the
-    # AUTH's stated production value; the old --turn-usd (III-S's 1.00) is refused, before anything is set up
-    if getattr(a, "turn_usd", None) is not None:
-        raise Refused("--turn-usd is retired (joint cap policy): the runner may not set the product's per-turn cap; "
-                      "give the AUTH's owner-stated production value with --product-turn-usd")
-    check_product_turn_usd(getattr(a, "product_turn_usd", None), a.max_usd, a.mode == "live")
     a.max_usd_per_sample = a.max_usd
     a.max_usd = run_cap_usd(a.max_usd, a.k)
     if a.mode == "live":
@@ -3774,6 +3773,9 @@ def cmd_run(a) -> int:
                 raise Refused(f"{what} has sha256 {got}, not the pinned {want}")
         if not (0 < a.max_usd <= a.cap_usd <= 50.0):
             raise Refused("live needs 0 < --max-usd <= --cap-usd <= 50" + (f" (--max-usd x k = ${a.max_usd:.2f})" if a.k > 1 else ""))
+    # batch 8n follow-up (joint cap policy (A)): the AUTH's per-turn cap (live: required) and the guard above it, after the
+    # cap checks and still before anything is set up
+    check_product_turn_usd(getattr(a, "product_turn_usd", None), a.max_usd_per_sample, a.mode == "live")
     catalog = load_catalog(a.catalog, a.catalog_sha256)
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
     # batch 8l: --ids selects items of the set (each must exist, no duplicates); the run, the report and compare see only them

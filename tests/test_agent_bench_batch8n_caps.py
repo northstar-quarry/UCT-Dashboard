@@ -98,7 +98,8 @@ def test_a_live_run_needs_a_passed_gate_for_this_set_guard_and_cap(tmp_path):
 
 
 # ── 2. the product's per-turn cap: the AUTH's production value, never overridden ──────────────────────────────────
-def test_turn_usd_is_retired_and_refused_before_anything_is_set_up(tmp_path):
+def test_turn_usd_is_retired_and_refused_before_anything_is_set_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(ab, "product_paths", lambda a: (_ for _ in ()).throw(AssertionError("set-up reached")))
     a = types.SimpleNamespace(data_through=None, data_store=None, mode="stub", k=1, max_usd=1.5, turn_usd=1.0, product_turn_usd=0.25,
                               out=str(tmp_path / "o"), replay_file=None, replay_sha256=None, product_root=None)
     with pytest.raises(ab.Refused, match="--turn-usd is retired"):
