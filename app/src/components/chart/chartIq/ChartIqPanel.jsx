@@ -168,6 +168,10 @@ export const KEY = [
   'Pink curve: the anchored VWAP from the latest PEG / ER Gapper / HVE day (the volume-weighted average price of every session since). Teal curve: the anchored VWAP from the 52-week high while price is 8%+ under it, else from the base low (or the undercut low when that low took out an earlier one and price came back). The card says the anchor and its date.',
   'AVWAP reclaim: when price lost an AVWAP in the last 10 sessions and sits just under it, a close back over it is the call (the chart’s levels card names it). Long-dashed red / green line tagged "W R" / "W S": a weekly swing high / low no weekly close has gone through, anchored on the day that made it.',
   'An S/R tag ending in "· W" is also a weekly swing level; "· POC" is the most traded price of the last year and "· VP" another high-volume shelf (volume by price, as the chart volume profile reads it). Level 1-2 show the AVWAPs, 3 adds one weekly level, 4 the other.',
+  // r19 B4 (v6.21): context chips from the platform's own sources
+  "Blue dot in the context line: the RS line (the close over SPY's close) made a 52-week high, dated when it was not today; 'before price' when price had not reached its own high. 'Price high, RS line 4.1% under': price closed at a 52-week high while the RS line stayed under its own.",
+  "Group chip: the industry's rank among all industries (GRPS) and its change over 4 weeks; its hover gives the members over their 50- and 200-day. 'Leaders setting up': members with an RS rating of 80+ just under a Chart IQ trigger tonight.",
+  "Market chip: the latest follow-through day and the Nasdaq 100 distribution-day count from the Breadth Monitor (hover: both indexes). A chip whose source is older than the chart says '(as of' its date.",
 ]
 
 const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
