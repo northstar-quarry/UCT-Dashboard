@@ -280,7 +280,7 @@ def test_health_does_not_depend_on_the_upstream(dist):
     with _Server(front_app.create_app(dist=str(dist), upstream=dead)) as url:
         r = httpx.get(url + "/__front/health", timeout=10)
         assert r.status_code == 200
-        assert r.json() == {"status": "ok", "role": "front", "build_id": ENTRY, "commit": ""}
+        assert r.json() == {"status": "ok", "role": "front", "build_id": ENTRY, "commit": "", "built_at": ""}
         assert r.headers["cache-control"] == "no-store"
 
 
