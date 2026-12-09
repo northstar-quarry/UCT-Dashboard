@@ -54,8 +54,9 @@ function labelBoxes(root) {
 }
 
 describe('the overlay draws v6 marks through the chart', () => {
-  it('default view: five tags, the base box, the trendline, the S/R zone and the gap band; no markers', () => {
-    const { container } = mount()
+  it('default view: five tags, the base box, the trendline, the S/R zone and the gap band; no markers with candles and cycle off', () => {
+    expect(mount().container.querySelectorAll('[data-chart-iq-marker]').length).toBeGreaterThan(0)   // on by default (12/08)
+    const { container } = mount({ areas: { ...defaultAreas(), candle: false, cycle: false } })
     expect(container.querySelectorAll('[data-chart-iq-tag]')).toHaveLength(5)
     expect(container.querySelectorAll('[data-chart-iq-shape="box"]')).toHaveLength(1)
     expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(1)

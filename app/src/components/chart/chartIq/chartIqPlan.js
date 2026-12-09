@@ -17,13 +17,13 @@ import STYLE from './chartIqStyle.json'
 
 export { STYLE }
 
-/** The six switches, in the owner's words, with the plan's defaults (S/R, trend, patterns, gaps on). */
+/** The six switches, in the owner's words. All six on by default (owner 12/08: candles and cycle were off and read as missing). */
 export const AREAS = Object.freeze([
   { id: 'sr', label: 'Support & resistance', on: true },
   { id: 'trend', label: 'Trendlines & channels', on: true },
   { id: 'pattern', label: 'Patterns & setups', on: true },
-  { id: 'candle', label: 'Candlesticks', on: false },
-  { id: 'cycle', label: 'Cycle', on: false },
+  { id: 'candle', label: 'Candlesticks', on: true },
+  { id: 'cycle', label: 'Cycle', on: true },
   { id: 'gap', label: 'Gaps', on: true },
 ])
 const AREA_IDS = AREAS.map((a) => a.id)
