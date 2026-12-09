@@ -295,7 +295,7 @@ def test_one_spelling_on_both_sides_and_the_store_read_under_every_spelling(stor
     got = bars.no_provider_data_intraday_symbols(names, ["brk-x", "IDX.Y"], sample=4, min_clean=1, verdict=_none())
     assert got == ["IDXW", "IDXZ"]
     store.put_bars("IDXZ.A", "5", [{"t": 1763485200, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}])
-    store.put_bars("IDXW", "D", [{"t": "2026-11-17", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}], date_tf=True)
+    store.put_bars("IDX-W", "D", [{"t": "2026-11-17", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}], date_tf=True)
     got = bars.no_provider_data_intraday_symbols(["IDXZ-A", "IDX.W", "IDXV"], sample=3, min_clean=1, verdict=_none())
     assert got == ["IDXV"]
 

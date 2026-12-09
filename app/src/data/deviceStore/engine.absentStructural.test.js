@@ -197,14 +197,14 @@ describe('the build vouches, the engine keeps it apart (review fixes)', () => {
   })
 
   it('AS6 the switch withdraws: a list published EMPTY drops the claims held, in memory and on disk', async () => {
-    const io = memoryIO(new Map())
+    const disk = new Map()
     const site = siteOf()
     const clock = { t: IN_SESSION }
     const events = []
-    const eng = createDeviceEngine({ now: () => clock.t, io, fetchFn: site.fetchFn, onEvent: (e) => events.push(e) })
+    const eng = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn, onEvent: (e) => events.push(e) })
     await eng.ingestAll(site.manifest)
     expect(eng.absentFor('5').reasons.no_provider_data, 'CONTROL: held').toEqual(['IDXNAME'])
-    const reload = async () => { const e = createDeviceEngine({ now: () => clock.t, io, fetchFn: site.fetchFn }); await e.open(); return e.absentFor('5') }
+    const reload = async () => { const e = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn }); await e.open(); return e.absentFor('5') }
     expect((await reload()).reasons.no_provider_data, 'NON-VACUITY: a reload restores it from disk, vouch included').toEqual(['IDXNAME'])
     events.length = 0
     const withdrawn = { ...site.manifest, absent: LIST({ reasons: { delisted: ['DEADCO'], no_provider_data: [] }, allSession: { delisted: ['DEADCO'] } }) }
