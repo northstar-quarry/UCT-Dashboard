@@ -82,6 +82,9 @@ AVWAP_RECLAIM = True         # r19 B3: a drawn AVWAP just over the close that pr
 RECLAIM_LOOK = 10            # ... "lately": a close on or over the line within this many sessions (an undercut of the
                              # line, not a stock living under it)
 RECLAIM_ATR = 1.5            # ... and the line within this many ATR over the close
+RECLAIM_YIELD_ATR = 1.0      # ... a structural call (pivot, setup, trigger level) within this over the reclaim is the call:
+                             # the AVWAP moves every session, the structure does not (and its fail price is the base's;
+                             # r19 B3 gate: the reclaim taking a setup marker's call cost the Focus view a setup object)
 EDUCATION = "Education only, not advice."
 NO_TRIGGER = "no trigger"
 BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", "Wedge drop", "Down phase",
@@ -272,6 +275,11 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
     if not cands:
         return None
     best = min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
+    if best["source"] == "avwap":
+        near = [c for c in cands if c["source"] in ("pivot", "setup", "trigger level")
+                and c["price"] - best["price"] <= RECLAIM_YIELD_ATR * atr]
+        if near:
+            best = min(near, key=lambda c: c["price"])
     if best["source"] == "day high":
         # r16 N11: the day high moves every session and the earliest-call rule flipped the source daily (pivot -> day
         # high -> pivot); a structural call within SAME_CALL_ATR over it is the same call, and it is the stable one
