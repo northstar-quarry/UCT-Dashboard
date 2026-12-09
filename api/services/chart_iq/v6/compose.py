@@ -1326,7 +1326,7 @@ def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: st
     chosen = []
     for area in C.AREAS:
         if lv[area]:
-            every = list(payload["areas"][area])
+            every = list(payload["areas"].get(area) or [])     # an older payload has no `ref` area
             ms = [m for m in every if K.sens_of(m) <= view_level(area, lv[area], on_set)]
             if area == "gap" and not any("sens" in m for m in every):
                 ms = gap_view_marks(ms, on_set)       # an older payload (no sens): the C13 view rule

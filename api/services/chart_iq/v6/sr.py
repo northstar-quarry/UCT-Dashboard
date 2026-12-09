@@ -702,7 +702,13 @@ def add_shelves(S: C.Series, k: int, start: int, out: list, env: "Env", prof: "P
                 host.tags = host.tags + [tag]
                 _rescore(host, k)
             continue
-        j = sh["k_last"]
+        # a lone shelf is drawn on a real price (the chart's lines sit on a high or a low, never a row's middle): the
+        # high or low of the last year inside the row nearest its middle, from the latest session that made it
+        j0 = max(start, k - VP.SHELF_BARS + 1)
+        real = [(abs(x - p), -j, j, x) for j in range(j0, k + 1) for x in (S.h[j], S.l[j]) if sh["lo"] <= x <= sh["hi"]]
+        if not real:
+            continue
+        _, _, j, p = min(real)
         sw = Swing(j, p, "P", 0.0, 0.0, 0, fresh=k - j < SIDE, vm=0.0)
         lv = Level(price=p, lo=p, hi=p, tests=[sw], ep0={sw.key: j}, tags=[tag])
         lv.band = (p, p)
@@ -1360,7 +1366,7 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
             word = "Major high" if t.kind == "H" else "Major low"
         head = "%s of %s" % (word, _day(S.t(t.k), asof))
         if t.kind == "P":
-            head = "Volume shelf, last traded through %s" % _day(S.t(t.k), asof)
+            head = "Volume shelf at the %s %s" % ("high of" if S.h[t.k] == t.p else "low of", _day(S.t(t.k), asof))
     bits = []
     ew = _ext_words(x, S, k, start)
     if ew:
