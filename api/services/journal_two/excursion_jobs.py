@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import excursions_store
@@ -81,8 +81,18 @@ def _now_iso() -> str:
 
 # ── core batch ────────────────────────────────────────────────────────────────
 
+#: The day-time catch-up (Journal workspace, 1d): how far back it looks, how long a trade whose
+#: bars were not there yet waits before it is tried again, and how many computes one pass makes.
+CATCHUP_DAYS = 5
+CATCHUP_RETRY_AFTER_S = 2 * 3600
+CATCHUP_LIMIT = 300
+CATCHUP_EVERY_MIN = 20
+
+
 def run_backfill(*, user_id: str | None = None, force: bool = False,
-                 bar_fetch=None, conn=None, limit: int | None = None) -> dict:
+                 bar_fetch=None, conn=None, limit: int | None = None,
+                 since_days: int | None = None, retry_insufficient: bool = False,
+                 now: datetime | None = None) -> dict:
     """Compute + persist excursions for closed equity trades + closed option
     strategies. All users, or one when `user_id` is given.
 
@@ -99,6 +109,12 @@ def run_backfill(*, user_id: str | None = None, force: bool = False,
     Concurrency: refuses an overlapping run — if a backfill is already in flight
     (`_state['running']`) it returns `{"skipped": "already running"}` WITHOUT
     touching the DB. The flag is cleared in a finally so a crash can't wedge it.
+
+    `since_days` (the day-time catch-up) reads only trades and strategies closed in the last
+    that many days, and skips the orphan prune (the nightly run owns it). With
+    `retry_insufficient`, a stored row whose bars were not there yet ('insufficient') and
+    that was computed more than `CATCHUP_RETRY_AFTER_S` ago is computed again: without it
+    such a trade kept "no data" for good, because the nightly run skips every stored row.
 
     `bar_fetch` (when injected) is threaded into `compute_for_*` — that keeps the
     core network-free for tests. `conn` (when injected) is used for the SELECTs
@@ -123,13 +139,34 @@ def run_backfill(*, user_id: str | None = None, force: bool = False,
     try:
         return _run_backfill_locked(
             user_id=user_id, force=force, bar_fetch=bar_fetch, conn=conn, limit=limit,
+            since_days=since_days, retry_insufficient=retry_insufficient,
+            now=now or datetime.now(timezone.utc),
         )
     finally:
         with _STATE_LOCK:
             _state["running"] = False
 
 
-def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit) -> dict:
+def _stale_insufficient(conn, uid: str, now: datetime) -> set[str]:
+    """Refs whose stored row is 'insufficient' and old enough to try again."""
+    cutoff = (now - timedelta(seconds=CATCHUP_RETRY_AFTER_S)).isoformat()
+    out: set[str] = set()
+    for r in conn.execute(
+            "SELECT trade_ref, computed_at FROM j2_trade_excursions"
+            " WHERE user_id = ? AND data_quality = 'insufficient'", (uid,)).fetchall():
+        try:
+            at = datetime.fromisoformat(str(r["computed_at"]).replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            if at.isoformat() <= cutoff:
+                out.add(r["trade_ref"])
+        except ValueError:
+            out.add(r["trade_ref"])           # an unreadable stamp: try again
+    return out
+
+
+def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit, since_days=None,
+                         retry_insufficient=False, now=None) -> dict:
     """The actual batch, run under the `_state['running']` guard set by
     `run_backfill`. Split out so the guard's try/finally stays trivial."""
     started = _now_iso()
@@ -148,19 +185,30 @@ def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit) -> dict:
 
     def _refs_for(uid: str) -> set[str]:
         if uid not in existing_by_user:
-            existing_by_user[uid] = existing_refs(uid, conn)
+            refs = existing_refs(uid, conn)
+            if retry_insufficient:
+                refs = refs - _stale_insufficient(conn, uid, now)
+            existing_by_user[uid] = refs
         return existing_by_user[uid]
+
+    # the catch-up window: closed on or after this instant (ISO text compares in time order)
+    since_sql, since_args = "", ()
+    opt_since_sql = ""
+    if since_days is not None:
+        since_args = ((now - timedelta(days=int(since_days))).strftime("%Y-%m-%dT%H:%M:%S"),)
+        since_sql = " AND exit_date >= ?"
+        opt_since_sql = " AND closed_at >= ?"
 
     try:
         # ── closed equity trades (exit_date IS NOT NULL) ──────────────────────
         if user_id:
             trade_rows = conn.execute(
-                "SELECT * FROM j2_trades WHERE exit_date IS NOT NULL AND user_id = ?",
-                (user_id,),
+                "SELECT * FROM j2_trades WHERE exit_date IS NOT NULL AND user_id = ?" + since_sql,
+                (user_id, *since_args),
             ).fetchall()
         else:
             trade_rows = conn.execute(
-                "SELECT * FROM j2_trades WHERE exit_date IS NOT NULL",
+                "SELECT * FROM j2_trades WHERE exit_date IS NOT NULL" + since_sql, since_args,
             ).fetchall()
 
         for row in trade_rows:
@@ -186,12 +234,13 @@ def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit) -> dict:
         # ── closed option strategies (status = 'closed') ─────────────────────
         if user_id:
             opt_rows = conn.execute(
-                "SELECT * FROM j2_option_strategies WHERE status = 'closed' AND user_id = ?",
-                (user_id,),
+                "SELECT * FROM j2_option_strategies WHERE status = 'closed' AND user_id = ?"
+                + opt_since_sql, (user_id, *since_args),
             ).fetchall()
         else:
             opt_rows = conn.execute(
-                "SELECT * FROM j2_option_strategies WHERE status = 'closed'",
+                "SELECT * FROM j2_option_strategies WHERE status = 'closed'" + opt_since_sql,
+                since_args,
             ).fetchall()
 
         # Contract-tier upgrade budget (2026-08-21): a stored 'underlying'
@@ -255,7 +304,8 @@ def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit) -> dict:
         # output, recomputed above for the live refs) would otherwise accumulate
         # forever. Rows with user attachments are kept (Trust Center queue).
         try:
-            pruned = prune_dead_excursions(user_id=user_id, conn=conn)
+            if since_days is None:            # the catch-up leaves the prune to the nightly run
+                pruned = prune_dead_excursions(user_id=user_id, conn=conn)
         except Exception:  # noqa: BLE001 — hygiene must never fail the backfill
             logger.exception("[j2-excursion] orphan prune failed")
     except Exception as e:  # noqa: BLE001 — a fatal (e.g. SELECT) error is recorded, not raised
@@ -299,9 +349,17 @@ def _nightly() -> None:
     run_backfill()
 
 
+def _catchup() -> None:
+    """Day-time target: best and worst move for trades closed in the last few days, so a trade
+    closed this morning has them within `CATCHUP_EVERY_MIN` minutes instead of after 03:10
+    tomorrow, and a trade whose bars were late is tried again. Bounded by `CATCHUP_LIMIT`."""
+    run_backfill(since_days=CATCHUP_DAYS, retry_insufficient=True, limit=CATCHUP_LIMIT)
+
+
 def register_jobs(scheduler) -> bool:
-    """Nightly 03:10 ET Mon-Sat excursion backfill. Gated by
-    EXCURSION_ENGINE_ENABLED. Returns True iff the job was registered."""
+    """Nightly 03:10 ET Mon-Sat excursion backfill, plus the day-time catch-up every
+    `CATCHUP_EVERY_MIN` minutes, 09:00 to 20:59 ET Mon-Fri. Gated by
+    EXCURSION_ENGINE_ENABLED. Returns True iff the jobs were registered."""
     if not _enabled():
         logger.info("[j2-excursion] disabled (EXCURSION_ENGINE_ENABLED != 1)")
         return False
@@ -313,5 +371,12 @@ def register_jobs(scheduler) -> bool:
                     timezone=ZoneInfo("America/New_York")),
         id="j2_excursion_backfill", max_instances=1, replace_existing=True,
     )
-    logger.info("[j2-excursion] scheduled 03:10 ET Mon-Sat")
+    scheduler.add_job(
+        _catchup,
+        CronTrigger(day_of_week="mon-fri", hour="9-20", minute=f"*/{CATCHUP_EVERY_MIN}",
+                    timezone=ZoneInfo("America/New_York")),
+        id="j2_excursion_catchup", max_instances=1, coalesce=True, replace_existing=True,
+    )
+    logger.info("[j2-excursion] scheduled 03:10 ET Mon-Sat, catch-up every %d min 09-20 ET Mon-Fri",
+                CATCHUP_EVERY_MIN)
     return True
