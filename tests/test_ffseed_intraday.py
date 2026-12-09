@@ -2171,3 +2171,21 @@ def test_a_serve_reach_that_cannot_be_read_turns_the_depth_request_off_and_the_p
     stats = intraday.complete_session(FRI, ["AAA"], **st.kw(provider(calls), depth=None))
     assert sorted(calls) == [("AAA", "15", FRI, FRI), ("AAA", "5", FRI, FRI)]
     assert stats["tfs"]["5"]["done"] == 1 and stats["tfs"]["15"]["deepened"] == 0
+
+
+def test_a_series_marked_more_is_asked_again_when_its_store_is_short_of_a_packs_depth(monkeypatch):
+    # (review of #4364) a `more:` series cut at the row cap before every timeframe reached the pack's depth, or whose
+    # rows the store lost, would never be asked again: it is, once a month at most, while its store is short
+    _two_days_deep(monkeypatch)
+    old = (_span("15") - timedelta(days=intraday.MORE_REASK_DAYS + 1)).isoformat()
+    fresh = (_span("15") - timedelta(days=intraday.MORE_REASK_DAYS - 1)).isoformat()
+    intraday.save_depth({"15": {"OLD": "more:" + old, "NEW": "more:" + fresh, "FULL": "more:" + old}})
+    st, calls = FakeStore(), []
+    _thin_symbols(st, ("OLD", "NEW"))                                     # one morning: short of two sessions
+    st.put("FULL", "15", [r for d in (WED, THU) for r in day_bars(d, 15)])   # two whole sessions at every timeframe
+    st.put("FULL", "5", [r for d in (WED, THU) for r in day_bars(d, 5)])
+    for tf in ("30", "60"):
+        st.put("FULL", tf, bars_fetch._resample_derived(tf, [st.rows[("FULL", "15")][t] for t in sorted(st.rows[("FULL", "15")])]))
+    intraday.complete_session(FRI, ["FULL", "NEW", "OLD"],
+                              **st.kw(provider(calls), depth={"15": DEEP["15"]}))
+    assert [(c[0], c[1]) for c in calls if c[2] < THU] == [("OLD", "15")]
