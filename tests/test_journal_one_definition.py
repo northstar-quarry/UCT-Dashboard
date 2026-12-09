@@ -336,3 +336,14 @@ def test_the_metrics_page_day_spread_is_the_widgets_day_spread(book):
     assert old["dailyStdev"] == pytest.approx(_total(book, "day_spread")[0], abs=0.01)
     # hand-worked: day nets 92, -2, 396, -258, 296, -54, 4 -> mean 67.714, sample spread 219.96 (203.65 if divided by n)
     assert old["dailyStdev"] == pytest.approx(219.96, abs=0.01)
+
+
+def test_the_asset_type_profit_factor_counts_a_win_or_loss_by_its_stored_result():
+    """Insights' Equity vs Options block: a scratch the member marked breakeven is on neither side."""
+    rows = [{"pnl_dollar": 200.0, "fees": 0.0, "r_multiple": 2.0, "result": "Win"},
+            {"pnl_dollar": -100.0, "fees": 0.0, "r_multiple": -1.0, "result": "Loss"},
+            {"pnl_dollar": 5.0, "fees": 0.0, "r_multiple": 0.05, "result": "BE"},
+            {"pnl_dollar": -50.0, "fees": 0.0, "r_multiple": -0.5, "result": "BE"}]
+    out = analytics._options_section(rows, [])["byAssetType"]["equity"]
+    assert out["profitFactor"] == pytest.approx(2.0)          # by sign it read 205 / 150 = 1.367
+    assert out["winRate"] == pytest.approx(0.5) and out["count"] == 4
