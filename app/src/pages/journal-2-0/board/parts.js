@@ -34,4 +34,6 @@ export const PARTS = Object.freeze([
     blurb: 'Your note for the day: prep, mid-day and recap.' },
   { id: 'notices', name: 'Notices', group: PARTS_GROUP, part: 'notices', ownRange: true, w: 6, h: 4, minW: 4, minH: 2,
     blurb: 'Earnings and events on the names you hold or watch.' },
+  { id: 'my-metrics', name: 'My metrics', group: PARTS_GROUP, part: 'my-metrics', ownRange: true, w: 12, h: 10, minW: 6, minH: 5,
+    blurb: 'The cards and custom KPIs you set up on Insights, as you left them.' },
 ].map(Object.freeze))

@@ -3,6 +3,7 @@
 import { Suspense } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
+import useScope from '../hooks/useScope'
 import lazyChunk from '../lib/lazyChunk'
 import { LOADING_SENTENCE } from './boardWords'
 import s from './Board.module.css'
@@ -18,6 +19,14 @@ const MyRulesPanel = lazyChunk(() => import('../surfaces/today/panels/MyRulesPan
 const RegimePanel = lazyChunk(() => import('../surfaces/today/panels/RegimePanel'))
 const TodayNotePanel = lazyChunk(() => import('../surfaces/today/panels/TodayNotePanel'))
 const NoticesPanel = lazyChunk(() => import('../surfaces/today/panels/NoticesPanel'))
+const MetricsDashboard = lazyChunk(() => import('../components/metrics/MetricsDashboard'))
+
+// "My metrics" is the dashboard a member composed on Insights, before boards: the same cards and
+// their own KPIs, read from the same saved list, so nothing they built is left behind.
+function MyMetrics() {
+  const { apiParams } = useScope()
+  return <MetricsDashboard apiParams={apiParams} />
+}
 
 // part -> what draws it. `settings` is the Journal's own (the layout hands it to every section).
 const BOUND = {
@@ -33,6 +42,7 @@ const BOUND = {
   regime: () => <RegimePanel />,
   'today-note': () => <TodayNotePanel />,
   notices: () => <NoticesPanel />,
+  'my-metrics': () => <MyMetrics />,
 }
 export const BOUND_PARTS = Object.freeze(Object.keys(BOUND))
 
