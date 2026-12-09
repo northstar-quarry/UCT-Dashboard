@@ -77,10 +77,10 @@ describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rid
     expect(d.definition.objects && d.definition.objects.ops.length).toBeGreaterThan(100)
     const bytes = storedBytesOf(d.definition)
     expect(bytes).toBeGreaterThan(DOCUMENT_BYTE_BUDGET)
-    // #2248's sentence still names the host document as the run half's cause, at the SAME count
-    const m = /^the document is (\d+) bytes as the store counts it WITHOUT the run half/.exec(d.runHalfDeclined.why)
-    expect(m, d.runHalfDeclined.why).toBeTruthy()
-    expect(Number(m[1])).toBe(bytes)
+    // ⭐ #4342 — vdubus's host now draws every op (its last cell was a block-local `if`-chain text), so
+    // no run half is minted or declined: the host document alone is what is past the cap.
+    expect(d.runHalf).toBeFalsy()
+    expect(d.runHalfDeclined).toBeFalsy()
     // what Add keeps
     expect(d.oversize).toMatchObject({ guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET })
     expect(d.oversize.refusal).toBeUndefined()
