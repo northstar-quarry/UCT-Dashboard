@@ -182,9 +182,11 @@ WATCH_SCORE = 3.6          # a setup read only fills an empty now slot: any real
 # a shape the team names beats the library's name for the same bar (ZM 1/23/25 hammer, BROS 5/22/25 engulfing: both
 # read Key reversal); the score stays the better of the two
 TEAM_WORDS = ("hammer", "star", "bull_engulf", "bear_engulf", "oops", "unr", "bull_kick", "bear_kick")
-# r17 S6: when several of the team's words fire on ONE bar, the word the ledger uses most wins (calls: oops 427 >
-# engulfing 133 > hammer 106; the kicker outranks engulfing and gap & go on its bar), not the higher score
-TEAM_ORDER = ("bull_kick", "bear_kick", "oops", "unr", "bull_engulf", "bear_engulf", "hammer", "star")
+# r17 S6: when several of the team's words fire on ONE bar, the kicker outranks the others (and a gap & go / gap
+# reading of its bar); the rest go by score. Gate: the ledger-frequency order (oops 427 > engulfing 133 > hammer 106
+# calls) only traded drawn engulfings for oops on the same bars (oops +4.4 pts, engulfing -3.4)
+TEAM_RANK = {"bull_kick": 0, "bear_kick": 0, "oops": 1, "unr": 1, "bull_engulf": 1, "bear_engulf": 1, "hammer": 1,
+             "star": 1}
 KICK_OVER = ("gap_go", "gap_up", "gap_down")        # a kicker's bar is a kicker before it is a plain gap
 LIBRARY_WORDS = ("bull_kr", "bear_kr", "bull_outside", "bear_outside", "up_rev", "down_rev", "tweezer_bot", "tweezer_top",
                  "piercing", "dark_cloud", "bull_gaprev")   # a bull gap reversal that is an oops reads "red to green"
@@ -1186,7 +1188,7 @@ def candidates(B: Chart, first: int) -> list:
             if best["name"] in KICK_OVER:
                 team = [c for c in team if c["name"] in ("bull_kick", "bear_kick")]
             if team:
-                t = min(team, key=lambda c: (TEAM_ORDER.index(c["name"]), -c["score"]))     # r17 S6: ledger order
+                t = min(team, key=lambda c: (TEAM_RANK[c["name"]], -c["score"]))     # r17 S6: kicker first
                 best = dict(t, score=max(t["score"], best["score"]), major=t["major"] or best["major"])
         if best and best["name"] == "unr" and best["nb"] == 1:
             # a one-session sweep and reclaim that closed as a hammer: the eye sees the hammer (ZM 1/23/25, "swept

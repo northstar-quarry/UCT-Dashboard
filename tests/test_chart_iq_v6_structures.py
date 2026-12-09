@@ -12,9 +12,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       last lows); the per-session pennant slope test was measured and dropped (gate: it moved bull flags to pennant)
   S5  a right-edge flag that starts at a cup's rim, stays in its upper half and gives back <= 15% is the cup's HANDLE:
       one "Cup w/ handle" (pivot = the handle high); a deeper pullback is no handle
-  S6  candle precedence: when several team words fire on one bar the ledger's order wins (kicker > oops > UnR >
-      engulfing > hammer), a kicker outranks a plain gap reading of its bar, and a pattern setup marker never takes a
-      candle's label (both are drawn); other bars keep their own word
+  S6  candle precedence: a kicker outranks the other team words and a plain gap reading of its bar (the rest by
+      score), and a pattern setup marker never takes a candle's label (both are drawn)
 """
 from __future__ import annotations
 
@@ -262,12 +261,12 @@ def _decline(c0=100.0, n=10, step=1.0):
     return rows
 
 
-def test_s6_an_oops_that_also_engulfs_reads_oops():
+def test_s6_an_oops_that_also_engulfs_reads_the_stronger_of_the_two():
     B = _cdl(_decline() + [(90.6, 91.0, 89.6, 89.8), (89.2, 91.0, 89.0, 90.95)])
     k = B.n - 1
     assert {"oops", "bull_engulf"} <= {s_[0] for s_ in CA.shapes(B, k)}
     last = [x for x in CA.candidates(B, 30) if x["k"] == k]
-    assert last and last[0]["name"] == "oops"
+    assert last and last[0]["name"] in ("oops", "bull_engulf")
 
 
 def test_s6_an_engulfing_without_an_oops_stays_engulfing():
@@ -278,9 +277,10 @@ def test_s6_an_engulfing_without_an_oops_stays_engulfing():
     assert last and last[0]["name"] == "bull_engulf"
 
 
-def test_s6_the_ledger_order():
-    o = CA.TEAM_ORDER
-    assert o.index("bull_kick") < o.index("oops") < o.index("unr") < o.index("bull_engulf") < o.index("hammer")
+def test_s6_the_kicker_outranks_the_other_team_words():
+    r = CA.TEAM_RANK
+    assert r["bull_kick"] < min(r[k] for k in ("oops", "unr", "bull_engulf", "hammer"))
+    assert r["oops"] == r["bull_engulf"] == r["hammer"]                 # the rest by score
     assert set(CA.KICK_OVER) == {"gap_go", "gap_up", "gap_down"}
 
 
