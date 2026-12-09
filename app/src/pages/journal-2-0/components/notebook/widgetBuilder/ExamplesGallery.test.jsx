@@ -23,6 +23,8 @@ import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { __resetBuiltCaches, FAILURE_COPY } from '../../../lib/builtWidgets'
 import { installFetch, answer, refusal, payload, callsTo, bodyOf, deferred } from './__fixtures__/builderFixtures'
 import { openWidgetBuilder } from './openWidgetBuilder'
+import { BuilderDoor } from './builderDoor'
+import { snapshotCommand } from '../SlashMenu'
 import { openRoutineEditor } from '../routines/openRoutineEditor'
 import { FIRST_STEP } from './ExamplesGallery'
 import { TOOL_SAVED_NOT_ADDED } from '../../../lib/toolEmbed'
@@ -112,9 +114,13 @@ const escape = () => fireEvent.keyDown(document.activeElement || document.body, 
 async function openGallery(props = {}) {
   const onClose = vi.fn()
   let renders = 0
+  // Opened from a note, the / menu hands its own insert in through the door (openWidgetBuilder's `snapshot`).
+  // `noSnapshot` is a door that was handed none (My tools, a Journal board).
+  const { noSnapshot = false, ...sheetProps } = props
+  const sheet = <WidgetBuilderSheet uid="u1" onClose={onClose} start="examples" {...sheetProps} />
   const utils = render(
     <Profiler id="builder" onRender={() => { renders += 1 }}>
-      <WidgetBuilderSheet uid="u1" onClose={onClose} start="examples" {...props} />
+      {sheetProps.editor && !noSnapshot ? <BuilderDoor.Provider value={{ snapshot: snapshotCommand }}>{sheet}</BuilderDoor.Provider> : sheet}
     </Profiler>,
   )
   await flush()              // the catalog and accounts
@@ -752,7 +758,7 @@ describe('ExamplesGallery: the first step on sample data', () => {
     waves.nine = true
     sampleAnswers(true)
     const { ed, calls } = noteEditor()
-    await act(async () => { openWidgetBuilder({ editor: ed, start: 'examples', uid: 'u1' }) })
+    await act(async () => { openWidgetBuilder({ editor: ed, start: 'examples', uid: 'u1', snapshot: snapshotCommand }) })
     await flush()
     await flush()
     await inView(IDS.slice(0, 2))
@@ -820,7 +826,7 @@ describe('ExamplesGallery: wave 10, ready-made and dedicated widgets straight in
   }
   async function openFromNote() {
     realNote()
-    await act(async () => { closeBuilder = openWidgetBuilder({ editor: ed, start: 'examples', uid: 'u1' }) })
+    await act(async () => { closeBuilder = openWidgetBuilder({ editor: ed, start: 'examples', uid: 'u1', snapshot: snapshotCommand }) })
     await flush()
     await flush()
   }
@@ -932,6 +938,24 @@ describe('ExamplesGallery: wave 10, ready-made and dedicated widgets straight in
       expect(within(card(id)).getByText('Last 90 days')).toBeInTheDocument()       // answered, with its range
       expect(within(card(id)).queryByText(SAMPLE_RIBBON)).toBeNull()
     }
+  })
+
+  it('a door that was handed no insert offers nothing to put in the note, even with a note editor', async () => {
+    waves.ten = true
+    realNote()
+    await act(async () => { closeBuilder = openWidgetBuilder({ editor: ed, start: 'examples', uid: 'u1' }) })
+    await flush()
+    await flush()
+    expect(screen.queryAllByText(ADD_TO_NOTE)).toHaveLength(0)
+    expect(screen.queryByTestId('example-card-dedicated:myTiltCheck')).toBeNull()
+    expect(within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('listitem')).toHaveLength(W10_IDS.length)
+    // a `snapshot` that is not a function is no insert either
+    act(() => { closeBuilder() })
+    await flush()
+    await act(async () => { closeBuilder = openWidgetBuilder({ editor: ed, start: 'examples', uid: 'u1', snapshot: 'yes' }) })
+    await flush()
+    await flush()
+    expect(screen.queryAllByText(ADD_TO_NOTE)).toHaveLength(0)
   })
 
   it('wave 10 off: no dedicated cards and no Add to note, even from a note; on, both (fix round 1, I-1)', async () => {
