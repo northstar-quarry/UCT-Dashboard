@@ -534,8 +534,9 @@ def test_h9_a_filled_big_gap_with_no_word_gets_a_dated_event_marker_at_the_defau
     p = compose.analyze("SYN", bars=bars)
     assert p["validated"] is True
     ev = [m for m in p["areas"]["pattern"] if m.get("d0") == d and m["type"] == "marker"]
-    assert ev and ev[0]["label"] == "Gap up" and ev[0]["sens"] <= C.SENS_DEFAULT
-    assert "Filled" in ev[0]["hover"]["text"] and C.check(ev[0]["hover"]["text"]) == []
+    # r17 S9: a gap after a run that filled within days is named "Exhaustion gap" on its day (it holds the event)
+    assert ev and ev[0]["label"] in ("Gap up", "Exhaustion gap") and ev[0]["sens"] <= C.SENS_DEFAULT
+    assert "illed" in ev[0]["hover"]["text"] and C.check(ev[0]["hover"]["text"]) == []
 
 
 def test_h9_an_unfilled_big_gap_is_a_key_gap_at_the_default_level():
