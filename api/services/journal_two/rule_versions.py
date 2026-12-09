@@ -170,12 +170,14 @@ def _window(trades: list[tuple[str | None, sqlite3.Row]], frm: str | None, to: s
     lo, hi = _day(frm), _day(to)
     rows = [r for day, r in trades if day is not None and (lo is None or day >= lo) and (hi is None or day < hi)]
     wins = sum(1 for r in rows if r["result"] == "Win")
+    losses = sum(1 for r in rows if r["result"] == "Loss")
     rs = [float(r["r_multiple"]) for r in rows if r["r_multiple"] is not None]
     recs = (adherence_of_trade(adh.get, trade_ref_for_row(r), r["position_id"]) for r in rows)
     ad = [rec["adherencePct"] for rec in recs if rec is not None and rec.get("adherencePct") is not None]
     n = len(rows)
     return {"from": frm, "to": to, "trades": n, "wins": wins,
-            "winRate": (wins / n) if n else None,
+            # the one win rate: wins over wins and losses; a breakeven trade is neither
+            "winRate": (wins / (wins + losses)) if wins + losses else None,
             "rCount": len(rs), "avgR": round(sum(rs) / len(rs), 2) if rs else None,
             "adherenceCount": len(ad), "adherence": round(sum(ad) / len(ad), 4) if ad else None,
             "small": n < SMALL_SAMPLE}
