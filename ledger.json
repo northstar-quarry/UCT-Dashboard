@@ -45377,6 +45377,56 @@
     "BRX",
     "RKDA"
    ]
+  },
+  {
+   "id": "cloud/48209944579-1/COV-def-dd-arrows",
+   "at": "2026-12-09T02:03:46+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SA",
+    "PTOR",
+    "AZTR",
+    "CCLD",
+    "LSBK",
+    "DAO",
+    "VACI",
+    "P",
+    "SVRE",
+    "PRLB",
+    "TGE",
+    "ANDE",
+    "SONM"
+   ],
+   "reused": [
+    "SA",
+    "PTOR",
+    "AZTR",
+    "CCLD",
+    "LSBK",
+    "DAO",
+    "VACI",
+    "P",
+    "SVRE",
+    "PRLB",
+    "TGE",
+    "ANDE",
+    "SONM"
+   ]
+  },
+  {
+   "id": "cloud/48209944579-1/COV-def-tabs",
+   "at": "2026-12-09T02:03:46+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MRNO",
+    "WMK",
+    "EVTL"
+   ],
+   "reused": [
+    "MRNO",
+    "WMK",
+    "EVTL"
+   ]
   }
  ]
 }
