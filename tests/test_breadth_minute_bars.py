@@ -299,8 +299,8 @@ def test_a_warm_ask_decodes_only_the_tail(monkeypatch):
         bmb.observe({"nyse": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
     bmb.minute_series("nyse", "adv_decline")                            # the one whole read
     seen = []
-    real = bmb._parse
-    monkeypatch.setattr(bmb, "_parse", lambda rows, metric: seen.append(len(rows)) or real(rows, metric))
+    real = bmb._parse_extracted
+    monkeypatch.setattr(bmb, "_parse_extracted", lambda rows: seen.append(len(rows)) or real(rows))
     bmb.observe({"nyse": {"adv_decline": 999}}, DAY, now=at(11, 0, 5))
     got = bmb.minute_series("nyse", "adv_decline")
     assert seen and max(seen) <= bmb.TAIL_REREAD_S // 60 + 2           # a few rows, never the 60 stored
@@ -338,7 +338,59 @@ def test_asks_with_different_windows_share_one_series_and_answer_their_own_windo
         bmb.observe({"nasdaq": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
     late = int(at(10, 20))
     assert bmb.minute_series("nasdaq", "adv_decline", since_minute=late) == _fresh("nasdaq", "adv_decline", late)
-    assert bmb.minute_series("nasdaq", "adv_decline") == _fresh("nasdaq", "adv_decline")      # wider: reloads
     loads = bmb._series_stats["loads"]
+    assert bmb.minute_series("nasdaq", "adv_decline") == _fresh("nasdaq", "adv_decline")      # wider: older part only
     assert bmb.minute_series("nasdaq", "adv_decline", since_minute=late) == _fresh("nasdaq", "adv_decline", late)
     assert bmb._series_stats["loads"] == loads                                                # narrower: served
+
+
+# ── 12-09: a cold series is read with the metric taken out inside SQLite; the A/D series are kept resident ──
+
+def test_a_wider_window_reads_only_the_older_minutes_it_lacks(monkeypatch):
+    for k in range(40):
+        bmb.observe({"nyse": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    late = int(at(10, 30))
+    bmb.minute_series("nyse", "adv_decline", since_minute=late)
+    asked = []
+    real = bmb._metric_rows
+    monkeypatch.setattr(bmb, "_metric_rows", lambda u, m, lo, hi=None: asked.append((lo, hi)) or real(u, m, lo, hi))
+    got = bmb.minute_series("nyse", "adv_decline")
+    assert got == _fresh("nyse", "adv_decline")
+    assert (0, late) in asked                                  # the older span, bounded by what was already held
+    assert all(lo >= late - bmb.TAIL_REREAD_S for lo, hi in asked if hi is None)    # and the tail: never a whole read
+
+
+def test_the_sql_extraction_answers_what_the_python_decode_answers_metric_present_or_not():
+    for k in range(12):
+        row = {"adv_decline": k * 3 - 10}
+        if k % 3 == 0:
+            row["only_sometimes"] = k
+        bmb.observe({"us": row}, DAY, now=at(10, 0) + k * 60)
+    for m in ("adv_decline", "only_sometimes", "never_stored", 'we"ird'):
+        bmb.reset()
+        assert bmb.minute_series("us", m) == _fresh("us", m)
+
+
+def test_a_malformed_row_falls_back_to_the_python_decode_and_is_skipped():
+    for k in range(5):
+        bmb.observe({"uct": {"adv_decline": k}}, DAY, now=at(10, 0) + k * 60)
+    with bmb._conn() as c:
+        c.execute("INSERT INTO breadth_minute_bar (universe, minute, session_date, bars, updated_at) "
+                  "VALUES ('uct', ?, ?, 'not json', ?)", (int(at(9, 45)), DAY, at(9, 46)))
+        c.commit()
+    assert bmb._metric_rows("uct", "adv_decline", 0) is None              # json_extract refuses the whole read
+    got = bmb.minute_series("uct", "adv_decline")
+    assert got == _fresh("uct", "adv_decline") and len(got) == 5
+
+
+def test_the_warm_keeps_every_ad_series_resident_so_each_timeframe_first_ask_is_a_hit():
+    for k in range(30):
+        bmb.observe({u: {"adv_decline": k} for u in bmb.UNIVERSES}, DAY, now=at(10, 0) + k * 60)
+    now = at(10, 30)
+    assert bmb.warm_series(now=now)["warmed"] == len(bmb.UNIVERSES)
+    assert {(u, m) for (_db, u, m) in bmb._series} >= set(bmb.WARM_SERIES)
+    loads = bmb._series_stats["loads"]
+    for tf in bmb.TF_MINUTES.values():
+        for u in bmb.UNIVERSES:
+            assert bmb.bars(u, "adv_decline", tf, now=now)["bars"]
+    assert bmb._series_stats["loads"] == loads                            # no timeframe paid a cold read

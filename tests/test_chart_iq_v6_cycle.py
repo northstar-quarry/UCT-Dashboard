@@ -576,9 +576,12 @@ def test_composer_carries_the_area_and_the_payload_validates():
     assert not [e for e in p["debug"].get("errors", []) if e.startswith("cycle")]
     S = C.build(C.clean(b))
     mine = _find(S)["marks"]
-    # the default level is the area's own read (v6.13: the sens 4-5 extras come from its "extra" list)
-    assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] <= 3} <= {m["id"] for m in mine}
-    assert {m["id"] for m in p["areas"]["cycle"] if m["sens"] > 3} <= {m["id"] for m in _find(S).get("extra") or []}
+    # the default level is the area's own read (v6.13: the sens 4-5 extras come from its "extra" list); r19 B2: plus the
+    # health marks compose adds to the cycle area (detail.kind "health", v6/health.py), which the area never makes
+    own = [m for m in p["areas"]["cycle"] if (m.get("detail") or {}).get("kind") != "health"]
+    assert {m["id"] for m in own if m["sens"] <= 3} <= {m["id"] for m in mine}
+    # levels 4-5: the area's extras (r13: its wedge drops among them) or its own marks compose's declutter moved there
+    assert {m["id"] for m in own if m["sens"] > 3} <=         {m["id"] for m in (_find(S).get("extra") or []) + mine}
     assert p["cycle_now"]["phase"] == _find(S)["now"]["phase"]
     short = compose.analyze("TEST", bars=b[:59])
     assert short["areas"]["cycle"] == [] and short["validated"] is True

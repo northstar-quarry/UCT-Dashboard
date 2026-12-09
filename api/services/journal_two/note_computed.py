@@ -427,6 +427,9 @@ def _link_sets(conn, user_id, direction: str, src_ids: list[str] | None) -> dict
 def _trade_sets(conn, user_id, field: str | None, src_ids: list[str] | None) -> dict[str, tuple[int, list[Any]]]:
     """src note id -> (set size, [the trade field's value per linked trade, capped])."""
     col = field if field in TRADE_FIELDS else "id"     # whitelisted: never member text
+    # One definition (journal_two.measures): a stock trade's P&L is NET, what it made after its
+    # fees. An option strategy's stored P&L is net already.
+    tval = "(t.pnl_dollar - COALESCE(t.fees, 0))" if col == "pnl_dollar" else f"t.{col}"
     out: dict[str, tuple[int, list[Any]]] = {}
 
     def run(filter_sql: str, params: tuple):
@@ -441,7 +444,7 @@ def _trade_sets(conn, user_id, field: str | None, src_ids: list[str] | None) -> 
         # exactly one of the two tables; and an open position that closed into
         # exactly one trade. An ambiguous legacy ref is in neither branch.
         rows = (
-            f"SELECT r.src AS src, 't:' || t.id AS mid, t.exit_date AS ord, t.{col} AS val"
+            f"SELECT r.src AS src, 't:' || t.id AS mid, t.exit_date AS ord, {tval} AS val"
             " FROM refs r JOIN j2_trades t ON t.id = r.ref AND t.user_id = ?"
             " WHERE r.rtype = 'equity_trade' OR (r.rtype IS NULL AND NOT EXISTS ("
             "   SELECT 1 FROM j2_option_strategies s WHERE s.id = r.ref AND s.user_id = ?))"
@@ -451,7 +454,7 @@ def _trade_sets(conn, user_id, field: str | None, src_ids: list[str] | None) -> 
             " WHERE r.rtype = 'option_strategy' OR (r.rtype IS NULL AND NOT EXISTS ("
             "   SELECT 1 FROM j2_trades t2 WHERE t2.id = r.ref AND t2.user_id = ?))"
             " UNION"
-            f" SELECT r.src, 't:' || t.id, t.exit_date, t.{col}"
+            f" SELECT r.src, 't:' || t.id, t.exit_date, {tval}"
             " FROM refs r JOIN j2_trades t ON t.position_id = r.ref AND t.user_id = ?"
             " WHERE r.rtype = 'position' AND (SELECT COUNT(*) FROM j2_trades t3"
             "   WHERE t3.position_id = r.ref AND t3.user_id = ?) = 1"
@@ -565,6 +568,9 @@ def _aggregate(config: dict, prop: dict | None, values: list[Any], set_size: int
         opt = config.get("optionId")
         if opt is not None:
             filled = [v for v in values if isinstance(v, str) and v]
+            if source == "trades" and config.get("tradeField") == "result" and str(opt) == "Win":
+                # The one win rate: wins over wins and losses; a breakeven trade is neither.
+                filled = [v for v in filled if v in ("Win", "Loss")]
             if not filled:
                 return None, f"None of these has a {label} yet"
             wins = sum(1 for v in filled if v.lower() == str(opt).lower())
@@ -572,7 +578,12 @@ def _aggregate(config: dict, prop: dict | None, values: list[Any], set_size: int
         nums = [float(v) for v in values if _is_num(v)]
         if not nums:
             return None, f"None of these has a {label} yet"
-        return sum(1 for v in nums if v > 0) / len(nums) * 100.0, None
+        # The one win rate, on a number: above zero over above-or-below zero. A zero is a
+        # breakeven, on neither side (it was in the denominator, so it read as a loss).
+        decided = [v for v in nums if v != 0]
+        if not decided:
+            return None, f"None of these has a {label} above or below zero yet"
+        return sum(1 for v in decided if v > 0) / len(decided) * 100.0, None
     nums = [float(v) for v in values if _is_num(v)]
     if not nums:
         return None, f"None of these has a {label} yet"

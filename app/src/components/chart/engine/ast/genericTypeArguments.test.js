@@ -55,47 +55,43 @@ describe('generic collection type arguments', () => {
     expect(shape('x = array.size(a) < 3 ? 1 : 0')).toMatch(/punct:</)
   })
 
-  it('the generic LINE is understood; the HOST lane is still refused by its collection', () => {
-    // ⛔ THE ASSERTION IS PER LINE, AND DELIBERATELY SO. Line 3 is the generic
-    // declaration this file is about; line 4 is `array.push(a, close)`, a
-    // mutator call in STATEMENT position, which is a different gap in a
-    // different wave (the collections plan). Asserting over the whole script
-    // would either fail for a reason this change does not own, or tempt someone
-    // to weaken it until it says nothing.
+  it('the generic LINE is understood; the HOST lane reads the per-bar push and refuses a push in a block', () => {
+    // ⭐ CENSUS-ARRAYS (2026-12-08) — `array.push(a, close)` at the top level on a NON-`var` array is
+    // modelled per bar (the array is made again each bar; its contents are that bar's pushes), so the
+    // host lane now translates this script: `array.get(a, 0)` is this bar's `close`. Pine agrees.
     const src = H + 'a = array.new<float>()\narray.push(a, close)\nplot(array.get(a, 0))\n'
     const host = translatePine(src, { strict: true })
-    expect(host.ok).toBe(false)
-
+    expect(host.ok).toBe(true)
     const all = [...(host.refusals || []), ...(host.notes || [])].filter((r) => r && r.message)
     const atLine3 = all.filter((r) => r.line === 3).map((r) => r.message).join(' | ')
     expect(atLine3).not.toMatch(/not a shape the translator reads/)
     expect(atLine3).toMatch(/array|vector|collection/i)
 
-    // And the script as a whole still refuses, by a collection sentence.
-    const sentences = all.map((r) => r.message).join(' | ')
+    // ⛔ CONTROL — the same push inside a block (runs on some bars only) is still refused,
+    // by a collection sentence.
+    const ctl = translatePine(H + 'a = array.new<float>()\nif close > open\n    array.push(a, close)\nplot(array.get(a, 0))\n', { strict: true })
+    expect(ctl.ok).toBe(false)
+    const sentences = [...(ctl.refusals || []), ...(ctl.notes || [])].filter((r) => r && r.message).map((r) => r.message).join(' | ')
     expect(sentences).toMatch(/array|matrix|map|collection/i)
 
     // ⭐⭐ AND THE RUNTIME LANE NOW RUNS IT. This asserted `rt.ok === false`
     // with a collection sentence, which was true when the generic syntax landed
     // and the collections wave had not. It has: `array.new<float>()`, the
     // statement-position `array.push`, and `array.get` all execute in that lane
-    // now (`runtime/__tests__/arrays.test.js`). The HOST-lane half above is
-    // unchanged and still refuses — the two lanes genuinely differ here, which
-    // is the fact worth keeping.
+    // now (`runtime/__tests__/arrays.test.js`); since CENSUS-ARRAYS the host lane reads it too.
     const rt = buildRuntimeIr(src)
     expect(rt.ok, rt.refusal && rt.refusal.message).toBe(true)
   })
 
-  it('records what is still unread on a collection line: a mutator in statement position', () => {
-    // ⭐ A MEASUREMENT, NOT A WISH. `array.push(a, close)` on its own line is
-    // still `pine:statement` after this change, and both RVOL-slice acceptance
-    // scripts use that form inside their loops. Pinning it here means the
-    // collections wave inherits a failing-by-name fact instead of rediscovering
-    // it, and this test turns into a green one the day that wave lands.
+  it('a mutator in statement position: top-level per-bar push read; a `var` array push still unread', () => {
+    // ⭐ CENSUS-ARRAYS — the statement-position push on a non-`var` array is now modelled (no line-4 note).
     const src = H + 'a = array.new<float>()\narray.push(a, close)\nplot(array.get(a, 0))\n'
     const host = translatePine(src, { strict: true })
     const atLine4 = [...(host.refusals || []), ...(host.notes || [])]
       .filter((r) => r && r.line === 4).map((r) => r.message).join(' | ')
-    expect(atLine4).toMatch(/not a shape the translator reads/)
+    expect(atLine4).not.toMatch(/not a shape the translator reads/)
+    // ⛔ CONTROL — a `var` array pushed each bar is state: still refused.
+    const ctl = translatePine(H + 'var a = array.new<float>()\narray.push(a, close)\nplot(array.get(a, 0))\n', { strict: true })
+    expect(ctl.ok).toBe(false)
   })
 })

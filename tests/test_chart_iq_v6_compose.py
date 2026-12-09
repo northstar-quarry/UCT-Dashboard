@@ -48,8 +48,10 @@ BARS = zig()
 
 @pytest.fixture(autouse=True)
 def _no_area_modules(monkeypatch):
-    """Every test starts with no real area modules; each injects the marks it needs."""
+    """Every test starts with no real area modules; each injects the marks it needs. The r13 declutter (history markers
+    to levels 4-5) is off here so each older rule is tested alone; tests/test_chart_iq_v6_r13.py tests it."""
     monkeypatch.setattr(compose, "_MODULES", {a: None for a in C.AREAS})
+    monkeypatch.setattr(compose, "DECLUTTER", False)
 
 
 def areas(**finds):
@@ -859,7 +861,8 @@ def test_focus_draws_the_base_pivot_trigger_structure_and_nearest_levels_and_nev
     every = set(C.AREAS)
     sel = compose.select_view(p, every, view="focus")
     got = [m for m, _, _ in sel]
-    assert {m["area"] for m in got} <= {"sr", "pattern", "gap"}                  # no trend / candle / cycle ink
+    assert {m["area"] for m in got} <= {"sr", "pattern", "gap", "trend"}         # no candle / cycle ink
+    assert len([m for m in got if m["area"] == "trend"]) == compose.FOCUS_TREND_MAX   # r13: the top trendline
     non_gap = [m for m in got if m["area"] != "gap"]
     assert any(m["type"] == "box" for m in non_gap) and any(m["type"] == "pivot" for m in non_gap)
     pl = p.get("plan") or {}
@@ -870,7 +873,8 @@ def test_focus_draws_the_base_pivot_trigger_structure_and_nearest_levels_and_nev
     far = max((m for m in p["areas"]["sr"] if m["role"] == "resistance"), key=lambda m: m["price"])
     assert far["id"] not in {m["id"] for m in got}                                # the far level is Full-only
     assert len([m for m in got if m["area"] == "gap"]) == 1                       # the gap 9 ATR away is not
-    assert len(non_gap) <= compose.FOCUS_MAX + 1                                  # 4 items, the base + pivot are one
+    assert len(non_gap) <= compose.FOCUS_MAX + 1 + compose.FOCUS_TREND_MAX + 1   # 4 items (base + pivot one), the
+                                                                                  # trendline and a second support (r13)
     full = compose.select_view(p, every)
     assert len(full) > len(sel) and any(m["area"] in ("trend", "candle", "cycle") for m, _, _ in full)
 
@@ -890,8 +894,9 @@ def test_focus_is_selectable_and_the_default_view_is_unchanged():
     close = p["bars"][-1]["c"]
     want = {min((m for m in p["areas"]["sr"] if m["role"] == r), key=lambda m: abs(m["price"] - close))["id"]
             for r in ("support", "resistance")}
-    assert {m["id"] for m in focus} == want                                        # the nearest S and R, nothing else
-    assert all(m["area"] != "trend" for m, _, _ in compose.view_labels(p, C.DEFAULT_AREAS, view="focus"))
+    want.add(max(p["areas"]["trend"], key=lambda m: m["priority"])["id"])           # r13 fix 1: the top trendline
+    sup2 = [m for m in focus if m["role"] == "support" and m["id"] not in want]     # r13 fix 2: one second support
+    assert {m["id"] for m in focus} == want | {m["id"] for m in sup2} and len(sup2) <= 1
 
 
 def test_focus_skips_a_nearest_level_that_says_the_structure_levels_price_and_respects_the_switches():
@@ -910,5 +915,7 @@ def test_focus_skips_a_nearest_level_that_says_the_structure_levels_price_and_re
     p["areas"]["sr"].append(twin)
     got = [m for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS, view="focus")]
     sup = [m for m in got if m["role"] == "support"]
-    assert len(sup) == 1 and sup[0]["detail"].get("structural") == "holding"
+    assert twin["id"] not in {m["id"] for m in sup}                                 # the twin is the hold's price
+    assert sup[0]["detail"].get("structural") == "holding"
+    assert len(sup) <= 2 and all(abs(m["price"] - hold["price"]) > compose.FOCUS_SUPPORT2_ATR * a for m in sup[1:])
     assert compose.select_view(p, ("pattern", "gap"), view="focus") == []         # S/R switched off: no S/R in Focus

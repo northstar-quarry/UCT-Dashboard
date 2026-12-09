@@ -1284,3 +1284,15 @@ def test_revenge_no_dates_only_line_without_dates_only_days(S):
     assert got["notChecked"] == 0
     assert got["lines"] == [S.S_REVENGE_EVERY_DAY]
     assert not any("dates only" in ln for ln in got["lines"])
+
+
+def test_tilt_check_counts_a_loss_by_its_stored_result(S):
+    """A scratch marked breakeven (a few dollars under after fees) starts no 30-minute window;
+    the same trade marked a Loss does."""
+    for day, marked, after in (("2026-10-20", "BE", 0), ("2026-10-21", "Loss", 1)):
+        with _conn() as c:
+            trade(c, A, day=day, pnl=-3, result=marked, entry="10:00", exit_="10:30", symbol="NVDA")
+            trade(c, A, day=day, pnl=40, entry="10:40", exit_="11:00", symbol="AMD")
+            c.commit()
+        got = S.my_tilt_check(A, {"from": day, "to": day}, NOW)
+        assert (got["after"]["n"], got["other"]["n"]) == (after, 2 - after), marked

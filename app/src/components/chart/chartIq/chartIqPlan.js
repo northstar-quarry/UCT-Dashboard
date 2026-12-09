@@ -37,8 +37,8 @@ export const BUDGET = Object.freeze({
   phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, global: 7 },
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
-    sr: [2, 4, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
-    cycle: [2, 4, 6, 9, 14], gap: [1, 3, 3, 12, 50],
+    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
+    cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
   },
 })
 
@@ -105,6 +105,10 @@ export const HORIZONTAL = Object.freeze(['level', 'band', 'pivot'])
 export const DEFAULT_VIEW_BARS = 126  // ~6 months shown at first; the whole loaded history stays pannable / zoomable
 export const VIEW_MAX_BARS = 200      // the frame widens to hold the current pattern, never past this
 export const VIEW_PAD_BARS = 8        // sessions shown before the current pattern's first bar
+export const SHORT_VIEW_BARS = 70     // compose.SHORT_VIEW_BARS (r13 fix 11): a current flag / wedge of at most
+export const SHORT_PATTERN_BARS = 20  // SHORT_PATTERN_BARS sessions is framed at about 60-80 sessions
+const SHORT_NAMES = ['Flag', 'PEG flag', 'High tight flag', 'Pennant', 'Falling wedge', 'Bull flag']
+export const BAND_FILL_ATR = 2.0      // r13 fix 11: at most ONE filled band within this x ATR of the close (the rest as lines)
 export const PROJ_MAX_BARS = 10       // a trend projection runs at most this far past the last bar (and stops at the pane;
                                       // v11: was 15, the judge's defect 2: projections flew off the chart)
 // C5 label priority: pattern name > setup/catalyst (PEG, ER Gapper, HVE) > gap > trend > cycle > candle
@@ -160,7 +164,10 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap'])   // no trendline, candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend'])   // no candle or cycle ink in Focus
+export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
+export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
+export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
 export const FOCUS_DUP_ATR = 0.5        // compose.FOCUS_DUP_ATR (= LEVEL_DUP_ATR)
 export const FOCUS_GAP_ATR = 2.0        // compose.FOCUS_GAP_ATR
 export const FOCUS_GAPS_MAX = 2         // compose.FOCUS_GAPS_MAX
@@ -220,9 +227,14 @@ export function displayLabel(m) {
   const lab = String((m && m.label) || '')
   if (lab === 'EP' || /episodic/i.test(lab)) {
     const ev = m.detail && (m.detail.tag_text || m.detail.kind)
-    return ['PEG', 'ER Gapper', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
+    return ['PEG', 'ER Gapper', 'ER gap down', 'HVE'].includes(ev) ? ev : (m.role === 'bear' ? 'Gap down' : 'Gap up')
   }
   return lab
+}
+
+/** r19 B2: a health mark (engine v6/health.py) rides in the cycle area but is not a cycle turn: detail.kind 'health'. */
+export function isHealth(m) {
+  return !!(m && m.area === 'cycle' && m.detail && m.detail.kind === 'health')
 }
 
 /** Colour, width, dash and opacity of one mark (C11, v7 VISUAL.md). The only place a mark's look is decided. */
@@ -266,6 +278,11 @@ export function styleOf(m) {
     return { color, width: 1, opacity: 1, dash: null, glyph: bear ? 'down' : 'up', size: CM.glyph_px,
       outline: now ? CM.pending_ring : null, outlineWidth: 1.2, hollow: now }
   }
+  if (a === 'cycle' && isHealth(m)) {
+    // r19 B2: a health mark (a dated holding fact: 50-day break, largest down day, ...) is its own glyph, a hollow
+    // diamond in the bear colour over the bar, so it never reads as a cycle turn
+    return { color: CY.bear, width: 1, opacity: 1, dash: null, glyph: 'diamond', hollow: true }
+  }
   if (a === 'cycle') {
     const color = m.role === 'bear' ? CY.bear : m.role === 'bull' ? CY.bull : (m.at === 'high' ? CY.bear : CY.neutral)
     return { color, width: 1, opacity: broken ? 0.55 : 1, dash: null, glyph: 'dot', r: CY.dot_r,
@@ -304,8 +321,10 @@ function horizontalSpan(m) {
 
 /** The Focus view (compose.focus_marks; the two must agree): the current base + its pivot, the plan's trigger, its
  * structural stop level, the nearest R then the nearest S (one within FOCUS_DUP_ATR of a drawn horizontal is that
- * horizontal), at most FOCUS_MAX items, plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas switched off stay
- * off; trendlines, candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
+ * horizontal), at most FOCUS_MAX items; then (r13) the top-priority trendline and a second support (the base floor /
+ * breakout shelf: under the close, more than FOCUS_SUPPORT2_ATR from every drawn horizontal, within FOCUS_SUPPORT2_DEPTH of
+ * the close, a structural one first, else the nearest); plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas
+ * switched off stay off; candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
 export function focusMarks(payload, areas = defaultAreas()) {
   const A = (payload && payload.areas) || {}
   const bars = Array.isArray(payload && payload.bars) ? payload.bars : []
@@ -315,8 +334,9 @@ export function focusMarks(payload, areas = defaultAreas()) {
   const plan = (payload && payload.plan) || null
   const atr = (plan && fx(plan.atr) > 0 ? plan.atr : wilderAtr(bars)) || 1e-9
   // v6.13 (compose.default_areas): Focus reads the default level's marks; the gaps keep their own 2 ATR rule over all
+  // r15 H8: a level held over from yesterday (detail.held) is Full-view continuity, not a Focus pick (compose agrees)
   const list = (a) => (Array.isArray(A[a]) ? A[a] : []).filter((m) => m && typeof m === 'object' && m.id
-    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT))
+    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT) && !(a === 'sr' && m.detail && m.detail.held))
   const pool = new Map()
   for (const a of AREA_IDS) if (on.has(a)) for (const m of list(a)) pool.set(m.id, m)
   const items = [], used = new Set(), prices = []
@@ -354,6 +374,20 @@ export function focusMarks(payload, areas = defaultAreas()) {
     }
   }
   const marks = items.slice(0, FOCUS_MAX).flat()
+  if (on.has('trend') && FOCUS_TREND_MAX) {
+    const best = list('trend').reduce((a, b) => (a == null || (b.priority || 0) > (a.priority || 0) ? b : a), null)
+    if (best) marks.push(best)
+  }
+  if (on.has('sr')) {
+    const drawn = marks.filter((m) => HORIZONTAL.includes(m.type) && edgePrice(m) != null).map(edgePrice)
+    const have = new Set(marks.map((m) => m.id))
+    const cand = list('sr').filter((m) => m.role === 'support' && !have.has(m.id) && edgePrice(m) != null
+      && edgePrice(m) < close && (close - edgePrice(m)) / close <= FOCUS_SUPPORT2_DEPTH
+      && drawn.every((q) => Math.abs(edgePrice(m) - q) > FOCUS_SUPPORT2_ATR * atr))
+    const struct2 = cand.filter((m) => m.detail && m.detail.structural)
+    const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
+    if (pick) marks.push(pick)
+  }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     const gaps = list('gap').filter((m) => !(m.detail && m.detail.sliver) && fx(m.lo) != null && fx(m.hi) != null && gd(m) <= FOCUS_GAP_ATR * atr)
@@ -444,7 +478,13 @@ export function globalCap(marks, cap, close) {
   return marks.filter((m) => !drop.has(m.id))
 }
 
+// r15 H7: `visible` a Set of ids, or a Map id -> sens; with a Map a mark yields only to a mark at its own or a lower
+// level, so raising a level never hides what a lower level shows (compose._yields agrees)
 function yieldsTo(m, visible) {
+  if (visible instanceof Map) {
+    const mine = sensOf(m)
+    return (m.yields_to || []).some((id) => id !== m.id && visible.has(id) && visible.get(id) <= mine)
+  }
   return (m.yields_to || []).some((id) => id !== m.id && visible.has(id))
 }
 
@@ -465,12 +505,14 @@ export function defaultViewBars(payload) {
   if (!n) return DEFAULT_VIEW_BARS
   const idx = new Map(bars.map((b, i) => [b.t, i]))
   let want = DEFAULT_VIEW_BARS
-  const pats = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
-  for (const m of pats) {
-    const d = (m && m.detail) || {}
-    if (['box', 'bowl', 'w'].includes(m && m.type) && d.current !== false && idx.has(d.start)) {
-      want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(d.start) + VIEW_PAD_BARS))
-    }
+  const all = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
+  const pats = all.filter((m) => m && sensOf(m) <= SENS_DEFAULT && ['box', 'bowl', 'w'].includes(m.type)
+    && !(m.detail && m.detail.current === false) && idx.has(m.detail && m.detail.start))
+  for (const m of pats) want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(m.detail.start) + VIEW_PAD_BARS))
+  if (pats.length === 1) {
+    const m = pats[0]
+    const named = SHORT_NAMES.includes(m.detail.name) || SHORT_NAMES.some((w) => String(m.label || '').startsWith(w))
+    if (named && n - idx.get(m.detail.start) <= SHORT_PATTERN_BARS) want = SHORT_VIEW_BARS
   }
   return Math.max(1, Math.min(n, want))
 }
@@ -507,15 +549,15 @@ export function selectMarks(payload, areas = defaultAreas(), { weekly = false, p
     chosen.push(...capArea(area, ms, levelCap(full, area, lv, phone)))
   }
   // C3 first pass: a catalyst marker whose gap band is drawn is hidden whole, so it does not take a slot under the global cap
-  let ids = new Set(chosen.map((m) => m.id))
+  let ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   const whole = chosen.filter((m) => isWhole(m) && yieldsTo(m, ids))
   chosen = chosen.filter((m) => !whole.includes(m))
   const cap = globalCapAt(full, areas, phone)
   chosen = globalCap(chosen, cap, lastClose(payload))
-  ids = new Set(chosen.map((m) => m.id))
+  ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   // a winner the global cap dropped hands its hidden catalyst marker back (room permitting)
   for (const m of whole) {
-    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.add(m.id) }
+    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.set(m.id, sensOf(m)) }
   }
   const order = new Map(AREA_IDS.map((a, i) => [a, i]))
   chosen.sort((a, b) => order.get(a.area) - order.get(b.area))
@@ -662,17 +704,19 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       } else {
         out.bands.push({ ...base, kind: 'zone', t0: clip(m.d0), halfBar: false, t1: m.d1 ? clip(m.d1) : null, lo, hi,
           price: nearPrice(m), fill: st.fill, fillColor: st.color, edgeWidth: st.edgeWidth, edgeOpacity: st.edgeOpacity,
-          dots: dots(det.tests, det.touch_prices, nearPrice(m)), dotR: st.dot, geomHidden: !!geomHidden })
+          dots: dots(det.tests, det.touch_prices, nearPrice(m)), dotR: st.dot, geomHidden: !!geomHidden, lastAgo: fx(det.last_ago) })
       }
     } else if (m.type === 'level') {
       if (fx(m.price) == null) continue
       out.lines.push({ ...base, kind: 'level', t0: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
-        dots: dots(det.tests, det.touch_prices, m.price), dotR: st.dot })
+        dots: dots(det.tests, det.touch_prices, m.price), dotR: st.dot, lastAgo: fx(det.last_ago) })
     } else if (m.type === 'pivot') {
       if (fx(m.price) == null) continue
       const bz = Array.isArray(det.buy_zone) && fx(det.buy_zone[1]) != null ? det.buy_zone[1] : m.price * (1 + PT.buy_zone_pct / 100)
       out.lines.push({ ...base, kind: 'pivot', t0: clip(det.pivot_d || m.d0), tBox: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
-        buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity })
+        buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity,
+        breakout: breakoutOf(det), pivotState: det.pivot_state && typeof det.pivot_state === 'object' ? det.pivot_state : null,
+        life: det.life && typeof det.life === 'object' && Array.isArray(det.life.path) ? det.life : null })
     } else if (m.type === 'line' && m.area === 'pattern') {
       // a past base (v9): its box, quieter (never the zigzag of its legs)
       const g = shapeGeometry(m, pts, clip)
@@ -703,7 +747,7 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       const t = clip(m.d0)
       if (t == null || !idx.has(m.d0)) continue               // a day marker off the loaded bars is not drawn
       out.markers.push({ ...base, kind: m.area, t, at: m.at === 'high' ? 'high' : 'low', glyph: st.glyph, size: st.size || 0,
-        r: st.r || 0, hollow: !!st.hollow, outline: st.outline || null, outlineWidth: st.outlineWidth || 0 })
+        r: st.r || 0, hollow: !!st.hollow, outline: st.outline || null, outlineWidth: st.outlineWidth || 0, breakout: breakoutOf(det) })
     }
     if (m.tag && (m.type === 'level' || m.type === 'band' || m.type === 'pivot')) {
       const p = nearPrice(m)
@@ -711,6 +755,24 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
         out.tags.push({ id: m.id, price: p, text: phone ? px(p) : label, full: label, color: st.color, role: m.role, hover,
           filled: m.type === 'pivot' })
       }
+    }
+  }
+  // r13 fix 11: at most ONE translucent band within BAND_FILL_ATR of the close (S/R zone, gap, the pivot's buy zone): the
+  // buy zone first, else the nearest band; the others keep their edges and lose their fill (drawn as lines)
+  const closeNow = lastClose(payload)
+  const atrNow = wilderAtr(Array.isArray(payload.bars) ? payload.bars : [])
+  if (closeNow != null && atrNow > 0) {
+    const gapTo = (lo, hi) => (lo <= closeNow && closeNow <= hi ? 0 : Math.min(Math.abs(closeNow - lo), Math.abs(closeNow - hi)))
+    const near = []
+    for (const b of out.bands) if (b.fill > 0 && !b.geomHidden && gapTo(b.lo, b.hi) <= BAND_FILL_ATR * atrNow) near.push({ o: b, d: gapTo(b.lo, b.hi), buy: false })
+    for (const l of out.lines) {
+      if (l.kind === 'pivot' && l.buyZone && l.fill > 0 && gapTo(l.buyZone[0], l.buyZone[1]) <= BAND_FILL_ATR * atrNow) {
+        near.push({ o: l, d: gapTo(l.buyZone[0], l.buyZone[1]), buy: true })
+      }
+    }
+    if (near.length > 1) {
+      near.sort((a, b) => (b.buy - a.buy) || (a.d - b.d))
+      for (const x of near.slice(1)) x.o.fill = 0
     }
   }
   out.labels = planLabels(sel, barIndex, barTimes.length, { phone })
@@ -721,7 +783,7 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
   // the cycle ribbon: each cycle mark colours the floor strip from its session to the next mark's (Cycle on, daily)
   const focus = viewOf(areas) === 'focus'
   if (areas && areas.cycle && !weekly && !focus) {
-    const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && idx.has(m.d0) && m.status !== 'broken')
+    const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && !isHealth(m) && idx.has(m.d0) && m.status !== 'broken')
       .sort((a, b) => String(a.d0).localeCompare(String(b.d0)))
     cyc.forEach((m, i) => {
       const t1 = i + 1 < cyc.length ? cyc[i + 1].d0 : last
@@ -797,6 +859,12 @@ export function levelsOnly(plan) {
   return plan
 }
 
+/** r19 B1: a mark's breakout-day facts (detail.breakout from v6/facts.py), only when its shape is the engine's. */
+export function breakoutOf(det) {
+  const b = det && det.breakout
+  return b && typeof b === 'object' && typeof b.d === 'string' && fx(b.close_pos) != null ? b : null
+}
+
 // ---- the now chip (roadmap item 13) --------------------------------------------------------------------------------
 
 const ORD = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`
@@ -822,8 +890,12 @@ export function nowChip(payload) {
     }
     if (fx(an.dryup) != null && an.dryup < 0.7) parts.push('volume drying up')
   }
-  const cyc = payload.cycle_now && payload.cycle_now.phase
+  // r13 fix 9: the cycle as a state ("Wedge pop 3/20 → EMA crossback, day 4"); the phase word for an older payload
+  const cyc = payload.cycle_now && (payload.cycle_now.state || payload.cycle_now.phase)
   if (cyc) parts.push(`Kell: ${cyc}`)
+  // r19 B1 item 11: Ants (12+ up closes of the last 15) is a now-chip word only, never ink
+  const ants = payload.facts && payload.facts.ants
+  if (ants && Number.isInteger(ants.up) && Number.isInteger(ants.of)) parts.push(`Ants: ${ants.up} of ${ants.of} days up`)
   const can = payload.candle_now && payload.candle_now.text
   if (can) {
     const head = String(can).split(/\.\s|:\s/)[0].replace(/\s+\d{1,2}\/\d{1,2}$/, '').replace(/\.$/, '').trim()
@@ -888,10 +960,15 @@ export function planRows(plan, riskPct = RISK_DEFAULT) {
     out.rows.push({ k: tight ? 'Size (tight)' : 'Size (structure)',
       v: `${pos.pct.toFixed(1)}% of the account`, note: `at ${clampRisk(riskPct)}% risk${pos.capped ? `, capped at ${POSITION_MAX}%` : ''}` })
   }
+  // r15 H4: a trigger whose nearest low is within noise of it and has no structural low under it: no stop, no size
+  if (plan.stop_note) out.rows.push({ k: 'Stop', v: '—', note: plan.stop_note, warn: 'no size without a valid stop' })
   if (plan.structure_note) out.rows.push({ k: 'Structure stop', v: '—', note: plan.structure_note })
   if (plan.room) {
+    // r15 H13: a room smaller than the risk is said, never left as a bare number
+    const short = plan.room.warn === true || (plan.room.vs_stop != null && plan.room.vs_stop < 1)
     out.rows.push({ k: 'Room', v: pct1(plan.room.pct),
-      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}` })
+      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}`,
+      warn: short ? (plan.room_note || 'the room is smaller than the risk') : null })
   } else if (plan.room_note) {
     out.rows.push({ k: 'Room', v: '—', note: plan.room_note })
   }

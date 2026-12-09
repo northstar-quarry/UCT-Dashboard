@@ -5,6 +5,7 @@ import Input from '../../../components/ui/Input'
 import useCustomMetrics, { compileMetric, previewMetric, useCustomSources, sourceParts, sourceOf } from './useCustomMetrics'
 import { UNIVERSE_CHOICES } from './intradayPanels'
 import styles from './CustomMetricBuilder.module.css'
+import { isPick, shownOf } from '../customColumns'
 
 /**
  * Custom breadth metrics (owner 2026-12-04): describe it → we read it back → it's a card.
@@ -61,8 +62,11 @@ function Choice({ label, options, value, onPick, disabled, open, setOpen, testId
 }
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-const fmtNow = (now, measure) => {
+const fmtNow = (now, measure, show) => {
   if (!now || now.value == null) return null
+  if (isPick(measure)) return typeof now.value === 'string' ? now.value : null
+  const words = shownOf(show, Number(now.value))
+  if (words) return words
   if (measure === 'pct') return `${Number(now.value).toFixed(1)}%`
   if (measure === 'ratio') return Number(now.value).toFixed(2)
   if (measure === 'median' || measure === 'mean') return `${now.value > 0 ? '+' : now.value < 0 ? '−' : ''}${Math.abs(Number(now.value)).toFixed(2)}`
@@ -217,7 +221,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
   }, [onClose, showOpen, goodOpen, uniOpen, splitOpen])
 
   const measure = draft?.rule?.measure
-  const nowText = fmtNow(draft?.now, measure)
+  const nowText = fmtNow(draft?.now, measure, draft?.rule?.show)
 
   return createPortal(
     <div className={styles.overlay} onMouseDown={e => { if (e.target === e.currentTarget) onClose?.() }}>
@@ -309,7 +313,8 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
                   <span className={styles.note}>
                     {measure === 'pct' ? `of ${Number(draft.now.of).toLocaleString()} stocks`
                       : measure === 'median' || measure === 'mean' ? `across ${Number(draft.now.count ?? 0).toLocaleString()} stocks`
-                        : measure === 'ratio' ? 'right now' : 'stocks, from the latest minute'}
+                        : measure === 'ratio' || isPick(measure) || draft.rule?.show ? 'right now'
+                          : 'stocks, from the latest minute'}
                   </span>
                 </>
               ) : (
