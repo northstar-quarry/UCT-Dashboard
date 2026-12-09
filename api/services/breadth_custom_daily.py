@@ -41,8 +41,9 @@ DAILY_FIELDS = frozenset({
 
 def history_support(rule: dict) -> tuple:
     """(True, None) when every part of the rule has a daily history, else (False, a plain reason)."""
-    if rule.get("within"):
-        return False, "A list or scan has no past membership, so this column starts today."
+    if (rule.get("within") or {}).get("list"):
+        return False, "A watchlist has no past membership, so this column starts today."
+    # (owner 2026-12-09) a saved scan is re-run on every past day from the scanner's daily archive (the runner)
     if (rule.get("universe") or "uct") not in HISTORY_UNIVERSES:
         return False, "This index has no point-in-time membership yet, so this column starts today."
     for c in bc._conds(rule):
