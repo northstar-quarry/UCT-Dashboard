@@ -40,9 +40,12 @@ import { useIsPaid } from '../../context/AuthContext'
 import useJ2Settings from './hooks/useJ2Settings'
 import useBrokerSync from './hooks/useBrokerSync'
 import useInstantFills from './hooks/useInstantFills'
+import useJournalDataVersion from './hooks/useJournalDataVersion'
+import { useFeatureFlag } from './featureFlags'
 import { mapJ2TabToRoute } from './j2tabRedirect'
 import { isCompactHeaderRoute } from './lib/compactHeaderRoute'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
+import { useJournalWorkspace, withBoards } from './board/workspaceFlag'
 import J2PriceProvider from './J2PriceProvider'
 import { runJ2LocalStorageMigrations } from './lib/localStorageMigrate'
 import AccountSelector from './components/accounts/AccountSelector'
@@ -122,7 +125,11 @@ export default function JournalLayout() {
   const isPaid = useIsPaid()
   // Best-effort refresh of broker-synced trades when the journal opens
   // (server-side cooldown keeps it cheap; no-op if broker sync unconfigured).
-  useBrokerSync()
+  // The change signal: an open page refreshes itself when the member's journal data
+  // changes (a sync, an import, another device). The on-open sync asks it to look again
+  // once the sync has had time to land.
+  const { recheck: recheckJournalData } = useJournalDataVersion({ enabled: useFeatureFlag('dataSignal') })
+  useBrokerSync(recheckJournalData)
   // Instant fills: opening/focusing the journal polls Recent Orders NOW so a
   // trade placed a minute ago is already here (budget-shared with the
   // background sweep; market hours only).
@@ -212,6 +219,7 @@ export default function JournalLayout() {
   // No role, label, route or visible order changes: `renderItem`'s existing
   // <NavLink>/<button disabled> elements only gain tabIndex/data-roving-item/
   // onFocus from `itemProps`.
+  const primaryNav = withBoards(PRIMARY_NAV, useJournalWorkspace())
   const { containerProps: primaryNavRovingProps, itemProps: primaryNavItemProps } =
     useRovingTabIndex({ orientation: 'horizontal' })
 
@@ -293,7 +301,7 @@ export default function JournalLayout() {
           aria-label="Journal sections"
           {...primaryNavRovingProps}
         >
-          {PRIMARY_NAV.map((item) => {
+          {primaryNav.map((item) => {
             const locked = item.paidOnly && !isPaid
             if (locked) {
               return (

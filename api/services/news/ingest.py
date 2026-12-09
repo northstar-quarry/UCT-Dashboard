@@ -691,6 +691,56 @@ def release_sweep_memory() -> int:
         return 0
 
 
+#: The 5-minute FMP poll's name in jobs_split (moved by code: jobs_split.MOVED_BY_DEFAULT).
+FMP_JOB = "company_news_fmp"
+#: api/main.py's first run: boot + 1 minute (`_soon`).
+FMP_FIRST_S = 60.0
+
+
+def fmp_every_s() -> float:
+    """The poll's cadence: COMPANY_NEWS_POLL_MINUTES (5), as api/main.py's IntervalTrigger reads it."""
+    return 60.0 * int(os.environ.get("COMPANY_NEWS_POLL_MINUTES", "5"))
+
+
+def fmp_poll() -> str:
+    """One scheduled FMP cycle, the ONE body both processes run. Never raises; returns what it did."""
+    try:
+        res = run_fmp_cycle()
+        line = f"mode={res.get('mode')} items={res.get('items')} req={res.get('requests')}"
+        print(f"[news] fmp cycle {line}", flush=True)
+        return line
+    except Exception as e:  # noqa: BLE001
+        print(f"[news] fmp cycle error: {e}", flush=True)
+        return f"error ({type(e).__name__})"
+
+
+def start_fmp_in_jobs() -> bool:
+    """The jobs process's starter (jobs_split.MOVABLE): the FMP poll on its own thread, first at FMP_FIRST_S, then
+    every fmp_every_s() from each start. Nothing unless COMPANY_NEWS_INGEST_ENABLED is on, exactly as the leader
+    registers nothing then. True when started."""
+    if not percompany_enabled():
+        print("[web-jobs] company news fmp poll: COMPANY_NEWS_INGEST_ENABLED is off, not started", flush=True)
+        return False
+    import time
+
+    def _loop():
+        nxt = time.monotonic() + FMP_FIRST_S
+        while True:
+            time.sleep(max(0.0, nxt - time.monotonic()))
+            nxt = time.monotonic() + fmp_every_s()
+            fmp_poll()
+            nxt = max(nxt, time.monotonic() + 1.0)   # an overrun never runs two back to back (coalesce)
+
+    threading.Thread(target=_loop, name="web-jobs-company-news-fmp", daemon=True).start()
+    return True
+
+
+def start_fmp_on_leader() -> None:
+    """The leader's start after a hand-back: nothing to start. Its interval job `company_news_fmp` stays registered
+    and asks `jobs_split.leader_runs` at RUN time, so its next run polls here."""
+    print("[news] fmp poll handed back: the leader's interval job polls from its next run", flush=True)
+
+
 def start_percompany_on_leader() -> None:
     """The leader's start after a hand-back: nothing to start. Its interval job `company_news_percompany` stays
     registered (when the switch is on) and asks `jobs_split.leader_runs` at RUN time, so its next run sweeps here."""

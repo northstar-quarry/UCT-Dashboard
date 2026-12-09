@@ -4,8 +4,8 @@ The full set is data-driven from `api/data/prebuilt_lists.json` (built by
 tools/build_prebuilt_lists.py): 'Liquid Major ETFs' plus the curated theme lists
 (Sector SPDRs, Broad Market, Industry/Thematic, Country/Region, Commodities, Bonds/Rates,
 Crypto, Factor/Smart-Beta). Idempotent + self-healing + MANAGED: on every boot it makes the
-prebuilt set match the config EXACTLY — reconciles each configured list (rebuild if its ticker
-set drifted or a duplicate exists) and DELETES any prebuilt list not in the config (so a
+prebuilt set match the config EXACTLY — reconciles each configured list (rewrite its members in place,
+same id, if its ticker set drifted; delete a duplicate) and DELETES any prebuilt list not in the config (so a
 retired/renamed list — e.g. the removed 'Delisted Legends' — can never linger or reappear).
 Two job-written families are exempt from that delete: Sunday Scans (the desk store) and
 UCT Relative Strength (RS Leaders / RS Emerging, written by `rs_lists_nightly`).
@@ -288,8 +288,9 @@ def alias_map():
 
 def _reconcile_sunday_family(existing) -> dict:
     """Make the prebuilt store's Sunday Scans family match the specs: create a
-    missing issue list, rebuild one whose ticker set drifted (set comparison,
-    delete-and-recreate — bulk_add only ADDS), keep exactly one per issue, and
+    missing issue list, rewrite one whose ticker set drifted IN PLACE (set comparison,
+    `_reconcile_in_place`: the list keeps its id, so a member's pick or linked copy of
+    a dated issue survives), keep exactly one per issue, and
     RETIRE what fell out of the window: the legacy undated list, plus — only once
     the store can fill the whole window — any dated list older than the oldest
     kept issue. A dated list inside the window with no spec (its post gone from
@@ -316,19 +317,15 @@ def _reconcile_sunday_family(existing) -> dict:
     admin = None
     for spec in specs:
         nm = spec["name"].strip().lower()
-        desired = {t.upper() for t in spec["tickers"]}
-        keep = None
-        for w in standing:
-            if (w.get("name") or "").strip().lower() != nm:
-                continue
-            cur = {(i.get("sym") or "").upper() for i in (w.get("items") or [])}
-            if cur == desired and keep is None:
-                keep = w                                   # first correct one stays
-            elif w.get("user_id"):
-                wl.delete_watchlist(w["user_id"], w["id"])   # drifted set or duplicate → drop
-                pruned += 1
-        if keep:
-            current += 1
+        keep, deleted, updated = _reconcile_in_place(
+            [w for w in standing if (w.get("name") or "").strip().lower() == nm],
+            spec["tickers"], spec["desc"])
+        pruned += deleted
+        if keep is not None:
+            if updated:
+                rebuilt += 1
+            else:
+                current += 1
             continue
         if admin is None:
             admin = _admin_user_id()
@@ -586,7 +583,63 @@ def _apply_overlay(lists):
             # breadth + Thematic Indexes lists on the next boot without a fresh refresh).
             l["tickers"] = [t for t in l["tickers"]
                             if t not in delisted or _is_synthetic_ticker(t)]
+    _drop_served_delisted(lists)
     return [l for l in lists if l["tickers"]]
+
+
+# ── A NAME THE BARS ENDPOINT SERVES AS DELISTED IS NEVER A LIST MEMBER (2026-12-08) ─────────────
+# ⛔ FOUND 2026-12-08: the committed seed (and an overlay between monthly refreshes) still listed
+# registry-delisted names: ROKU in the S&P MidCap 400 (registry: acquired, halted 2026-11-06), EA in
+# the Nasdaq 100 (2026-08-05), LC in the Russell 2000 (2026-06-22): 24 rows, 21 names. Every intraday chart of one
+# answers `no_data: delisted`: a guaranteed miss and wrong data in front of members. The overlay's
+# `delisted` set only catches what stopped trading BEFORE the last refresh, and only names in the
+# committed seed. ⭐ ONE RULE, NOT A COPY: a member is dropped exactly when `/api/bars/<sym>` would
+# answer from the registry (`bars_fetch.delisted_serve_record`), so a reused ticker that trades again
+# stays in its list. Applied at load, so the seed, the overlay and any future generator run all pass
+# through it. Synthetic pseudo-tickers are never registry entities and are left alone.
+# ⭐ ONE FUNCTION: `served_delisted` is what the load filter, tools/build_prebuilt_lists.py (the build
+# and `--prune`) and the tests call. Nothing else may decide "dead" for a list member.
+# ⏱️ THE WINDOW, BOUNDED: members SEE the seeded rows (a picked list's members come from the
+# watchlist rows), and the rows follow this rule at boot and on the DAILY 06:00 ET run of
+# `prebuilt_watchlists_refresh` (`watchlist_prebuilt_refresh.run_scheduled_refresh`: the vendor
+# refresh on the 1st, a reseed alone every other day; in place, same ids, a write only when a list
+# drifted). The verdict is cached per symbol per ET day (`bars_fetch._trading_again`) and the store
+# holds the prior session's daily bar by 06:00 ET, so a name that dies, or a reused ticker that
+# starts trading again, reaches the lists by the next 06:00 ET run: at most one day late.
+_logged_dead: frozenset = frozenset()
+
+
+def served_delisted(sym) -> bool:
+    """True when `/api/bars/<sym>` answers from the delisted registry (the server's ONE rule:
+    `bars_fetch.delisted_serve_record`, a registered dead entity with no trade since). A reused
+    ticker that trades again is False."""
+    try:
+        from api.services import bars_fetch
+        return bars_fetch.delisted_serve_record(sym) is not None
+    except Exception:
+        # No store/bars module: the registry's own answer stands (a dead name stays out).
+        from api.services import delisted_registry
+        return delisted_registry.resolve(sym) is not None
+
+
+def _drop_served_delisted(lists) -> dict:
+    """Remove, in place, every member the bars endpoint serves as delisted. Returns
+    {list name: [dropped]}; a change in the dropped set is logged once, not per request."""
+    global _logged_dead
+    dropped = {}
+    for l in lists:
+        dead = [t for t in l["tickers"] if not _is_synthetic_ticker(t) and served_delisted(t)]
+        if dead:
+            gone = set(dead)
+            l["tickers"] = [t for t in l["tickers"] if t not in gone]
+            dropped[l["name"]] = dead
+    now = frozenset((n, t) for n, ts in dropped.items() for t in ts)
+    if now != _logged_dead:
+        _logged_dead = now
+        if dropped:
+            _log.info("[prebuilt] dropped registry-delisted members: %s",
+                      "; ".join(f"{n}: {','.join(ts)}" for n, ts in sorted(dropped.items())))
+    return dropped
 
 
 def _load_lists():
@@ -600,6 +653,87 @@ def _load_lists():
     `category_map()` would start answering from overlaid rows. Copy each row, and
     copy its ticker list, before the overlay touches it."""
     return _apply_overlay([{**l, "tickers": list(l["tickers"])} for l in _load_committed()])
+
+
+def _member_refs(ids):
+    """{list id: how many member references}: linked copies (`watchlist_origins.source_id`) plus
+    saved preferences naming `community:<id>` (a watchlist widget's pick in a layout). Asked only
+    when one name has duplicate rows. ⛔ UNKNOWN IS NEVER ZERO: any read failure returns None, and
+    the caller then deletes nothing. A missing `watchlist_origins` table is a KNOWN zero (no member
+    has made a copy or link yet), checked by name, never inferred from an exception."""
+    try:
+        from api.services import auth_db
+        conn = auth_db.get_connection()
+        try:
+            has_origins = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                       "AND name='watchlist_origins'").fetchone() is not None
+            out = {}
+            for i in ids:
+                n = conn.execute("SELECT COUNT(*) FROM user_preferences WHERE pref_value LIKE ?",
+                                 (f'%community:{i}"%',)).fetchone()[0]
+                if has_origins:
+                    n += conn.execute("SELECT COUNT(*) FROM watchlist_origins WHERE source_id = ?",
+                                      (i,)).fetchone()[0]
+                out[i] = int(n or 0)
+            return out
+        finally:
+            conn.close()
+    except Exception as e:
+        _log.warning("[prebuilt] member references unreadable (%s): no prebuilt row is deleted", e)
+        return None
+
+
+def _reconcile_in_place(rows, tickers, desc) -> tuple:
+    """Make the rows of ONE managed list name hold exactly `tickers`, keeping the list's id.
+
+    ⛔ A MEMBERSHIP CHANGE KEEPS THE LIST'S ID (2026-12-08). The seeder and the Sunday Scans reconcile
+    used to delete a drifted list and create a new one, so every monthly refresh and every roster
+    change gave the list a NEW id. Members refer to a prebuilt list BY ID: a watchlist widget's pick
+    (`community:<id>` in the saved layout) then opened 0 rows, and a member's linked copy
+    (`watchlist_origins.source_id`) went `source_unavailable` for good. Same rule as `write_rs_list`:
+    rewrite members (`replace_items`) and description in place.
+
+    ⛔ DUPLICATES: A STOP IS NEVER A DELETE OF MEMBER DATA. Of several rows under one name, the one
+    members reference most (then one already right, then the first) is THE list. Another row is
+    deleted ONLY when it is known that no member refers to it. A referenced duplicate STAYS, with its
+    membership and description brought in line in place: deleting it would empty a member's pick or
+    orphan a linked copy, and leaving it stale would serve the very dead names this exists to drop.
+    When the references cannot be read, nothing is deleted this pass (every row is brought in line).
+
+    Returns (the list's row or None when there is none, rows deleted, the list's members rewritten)."""
+    rows = [w for w in rows if w.get("user_id")]
+    if not rows:
+        return None, 0, False
+    desired = {str(t).upper() for t in tickers}
+
+    def _syms(w):
+        return {(i.get("sym") or "").upper() for i in (w.get("items") or [])}
+
+    def _in_line(w) -> bool:
+        changed = False
+        if _syms(w) != desired:
+            changed = bool(wl.replace_items(w["user_id"], w["id"], [{"sym": t} for t in tickers]))
+            if changed:
+                _log.info("[prebuilt] updated '%s' (%s) in place: %d tickers", w.get("name"), w["id"], len(tickers))
+            else:
+                _log.warning("[prebuilt] in-place update of '%s' (%s) failed", w.get("name"), w["id"])
+        if desc is not None and "description" in w and (w.get("description") or "") != desc:
+            wl.update_watchlist(w["user_id"], w["id"], {"description": desc})
+        return changed
+
+    refs = _member_refs([w["id"] for w in rows]) if len(rows) > 1 else {}
+    keep = max(rows, key=lambda w: ((refs or {}).get(w["id"], 0), _syms(w) == desired))   # first wins a tie
+    deleted = 0
+    for w in rows:
+        if w is keep:
+            continue
+        if refs is None or refs.get(w["id"], 0) > 0:
+            _in_line(w)                                # referenced, or unknown: never deleted
+        else:
+            wl.delete_watchlist(w["user_id"], w["id"])
+            deleted += 1
+    updated = _in_line(keep)
+    return keep, deleted, updated
 
 
 def _create_list(admin, name, desc, tickers):
@@ -637,24 +771,16 @@ def seed_prebuilt_watchlists() -> None:
                     if w.get("user_id"):
                         wl.delete_watchlist(w["user_id"], w["id"])
 
-        # 2. Reconcile each configured list — keep exactly one with the right ticker set,
-        #    rebuild if the set drifted (bulk_add only ADDS, so removals need a recreate).
+        # 2. Reconcile each configured list — keep exactly one, its membership rewritten IN PLACE
+        #    if the set drifted (`replace_items`), so its id never changes.
         #    The Sunday Scans family is step 3's (its rosters are NOT overlay-pruned: a
         #    dated issue list is a record of what the issue covered).
         admin = None
         for nm, l in config.items():
             if _is_sunday_family(nm):
                 continue
-            desired = {t.upper() for t in l["tickers"]}
-            rows = existing_by_name.get(nm, [])
-            keep = None
-            for w in rows:
-                cur = {(i.get("sym") or "").upper() for i in (w.get("items") or [])}
-                if cur == desired and keep is None:
-                    keep = w                                  # first correct one stays
-                elif w.get("user_id"):
-                    wl.delete_watchlist(w["user_id"], w["id"])  # stale set or duplicate → drop
-            if keep:
+            keep, _deleted, _updated = _reconcile_in_place(existing_by_name.get(nm, []), l["tickers"], l["desc"])
+            if keep is not None:
                 continue
             if admin is None:
                 admin = _admin_user_id()

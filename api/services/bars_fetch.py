@@ -1467,7 +1467,7 @@ def _local_tail_repair(ticker_up: str, tf: str, last_ts: int):
                                       _bm.get("sealed_checked_at") or _time.time())
         new_last = max(int(b["t"]) for b in d["rows"])
         current = (not _needs_fresh(new_last, tf)
-                   and intraday_tail_status(ticker_up, tf, new_last)["tail_status"] != "unverified")
+                   and intraday_tail_status(ticker_up, tf, new_last)["tail_status"] in TAIL_STATUSES_PROVEN)
         return new_last, current, d["rows"]
     except Exception as _e:               # noqa: BLE001 — fall back to the provider path
         import logging as _log_ld
@@ -2076,6 +2076,17 @@ def normalize_session(session) -> str | None:
 
 _VT_UNSET = object()
 
+#: ⭐ THE TAIL JUDGEMENTS (2026-12-09), the ONE definition: every `tail_status` an intraday answer carries
+#: (`intraday_tail_status`, then the router's downgrade, routers/bars.py `_apply_tail_status`), and the ones that say the
+#: served tail is PROVEN through the frontier it was judged against:
+#:   current    AT the frontier, or ONE bucket short with `verified_through` reaching that bucket's end (any other
+#:              one-short tail, and a pending one, the router answers `unverified`);
+#:   verified   further behind, the provider asked after the frontier closed and had nothing newer.
+#: The client reads THESE lines (app marketSession `tailStatusProven`; its rail, marketSession.tailStatus.test.js).
+TAIL_STATUS_UNPROVEN = "unverified"
+TAIL_STATUSES_PROVEN = ("current", "verified")
+TAIL_STATUSES = TAIL_STATUSES_PROVEN + (TAIL_STATUS_UNPROVEN,)
+
 
 def intraday_tail_status(ticker: str, tf: str, tail_ts, now: float | None = None,
                          session: str | None = None, verified_through=_VT_UNSET) -> dict:
@@ -2092,7 +2103,7 @@ def intraday_tail_status(ticker: str, tf: str, tail_ts, now: float | None = None
     # `verified_through` given = judge THAT proof (the bar contract passes the one it
     # attached to the payload, read before the payload's rows — never a newer one).
     vt = tail_verified_through(ticker, tf) if verified_through is _VT_UNSET else verified_through
-    out = {"tail_status": "unverified", "verified_through": vt}
+    out = {"tail_status": TAIL_STATUS_UNPROVEN, "verified_through": vt}
     try:
         tail = int(tail_ts) if tail_ts is not None else None
     except (TypeError, ValueError):
@@ -2269,7 +2280,7 @@ def _needs_fresh(last_ts: int | None, tf: str, ticker: str | None = None) -> boo
                 # while the stream's proof makes the tail current/verified; otherwise
                 # fall through so the normal rules (incl. the extended re-ask, which
                 # marks verified) can repair it — e.g. a new epoch with no minute yet.
-                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] != "unverified":
+                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] in TAIL_STATUSES_PROVEN:
                     return False
                 if _live_proof_in_boundary_grace(ticker, tf):
                     return False
@@ -3183,6 +3194,26 @@ _YF_ONLY = {'^IXIC': '^IXIC', 'IXIC': '^IXIC', '^GSPC': '^GSPC', '^DJI': '^DJI',
 def _is_yf_only_symbol(ticker_up: str) -> bool:
     """True for market-index symbols that bypass Massive and use yfinance."""
     return ticker_up in _YF_ONLY or ticker_up.startswith('^')
+
+
+def routed_to_non_vendor(ticker) -> bool:
+    """(2026-12-08, review of #4354) True when the bars routes send `ticker` to a NON-vendor source BY NAME, or the
+    vendor spells it differently: a published breadth series (`breadth_published.serves`, routers/bars.py's first
+    branch), a crypto pair (`crypto_bars.is_pair`, the second), a yfinance-only index (`_is_yf_only_symbol`), a yfinance
+    override (`_YF_TICKERS`: VIX), or a name the vendor boundary remaps (`to_polygon_symbol`, `vendor_symbols.app_symbol`).
+    The SAME objects the routing reads, composed, never restated. The stream's no-trade watermark stamps none of these
+    (ingest_runtime.watermark_ext): the vendor's stream is not where their bars come from. Errors read True (refuse)."""
+    t = str(ticker or "").strip().upper()
+    if not t:
+        return True
+    try:
+        from api.services import breadth_published as _bpub
+        from api import crypto_bars as _cb
+        from api.services.vendor_symbols import app_symbol as _app_symbol
+        return bool(_bpub.serves(t) or _cb.is_pair(t) or _is_yf_only_symbol(t) or t in _YF_TICKERS
+                    or to_polygon_symbol(t) != t or _app_symbol(t) != t)
+    except Exception:  # noqa: BLE001 - unknown is never "the vendor's"
+        return True
 
 # In-memory cache TTLs by timeframe (seconds)
 # Intraday kept very short so charts stay current during market hours
@@ -5017,6 +5048,70 @@ def _normalize_since_param(since_str: str, date_tf: bool):
         return "" if date_tf else 0
 
 
+# ── A DEAD RECORD NEVER ANSWERS FOR A SYMBOL THAT TRADES AGAIN (2026-12-08) ──────────────────────
+# ⛔ MEASURED ON PRODUCTION 2026-12-08: AGII (now the REX AI Growth & Income ETF), NLST (Netlist, back on
+# Nasdaq), MAPS and SBDS (both still trading, MAPS 1.8M shares on 12-07) answered every intraday tf with
+# `{"bars": [], "no_data": true, "reason": "delisted"}` while tf=D served rows dated 12-07/12-08 -- from
+# the SAME frozen branch, which reads whatever the store holds under the bare key. The registry
+# (`delisted_tickers_bulk.json`, enumerated once) still keys their dead records by the bare symbol
+# (AGII delisted 2018-05-07, NLST 2018-09-27, MAPS 2026-04-27, SBDS 2026-04-06). MAPS and SBDS are not in
+# the vendor's active reference list either, so no list-based exclusion catches them.
+# ⭐ THE RULE, one for every timeframe: the registry's record answers only while the store shows NO trade
+# for the requested symbol after BOTH the record's last date AND the start of the recent window. A recent
+# trade after the delisting means the symbol trades again (a reused ticker or the same company relisted):
+# the request takes the normal live path. The recent window keeps a record whose date is merely early
+# (BK: registry 2026-05-21, last trade 2026-07-17) dead. Verdict cached per symbol per ET day (one index
+# seek per symbol per day); a registry correction (another last date) re-asks at once.
+# ⛔ A store fault is not evidence: the registry's answer stands and nothing is cached.
+_TRADING_AGAIN_DAYS = 14   # calendar days: longer than any market closure and a thin name's quiet week
+_trading_again: dict = {}  # SYMBOL -> ((et_day, last_date), verdict); bounded by the registry's size
+
+
+def delisted_serve_record(ticker: str, now: datetime | None = None) -> dict | None:
+    """The delisted record `/api/bars/{ticker}` serves from, or None when the symbol is not a
+    registered dead entity OR trades again (the live path answers it then)."""
+    from api.services import delisted_registry as _dr
+    rec = _dr.resolve(ticker)
+    if rec is None:
+        return None
+    last = str(rec.get("last_date") or rec.get("delisted_date") or "").replace("-", "")
+    if not last.isdigit():
+        return rec
+    t = str(ticker or "").strip().upper()
+    today = (now or datetime.now(_ZI("America/New_York"))).date()
+    key = (today.isoformat(), last)
+    hit = _trading_again.get(t)
+    if hit is not None and hit[0] == key:
+        return None if hit[1] else rec
+    floor = max(int(last), int((today - timedelta(days=_TRADING_AGAIN_DAYS)).strftime("%Y%m%d")))
+    try:
+        again = bool(_sqlite.has_daily_trade_after(t, floor))
+    except Exception:
+        return rec
+    _trading_again[t] = (key, again)
+    return None if again else rec
+
+
+def delisted_never_traded_after(ticker: str):
+    """(2026-12-08) True when `ticker` is a registered dead entity and THIS store holds no daily row with a trade
+    (v > 0) after its record's last date, at any time since and in any spelling (stricter than
+    `delisted_serve_record`'s recent window); False when it holds one; None on any doubt (no record, no date, a store
+    that cannot be read). The device seed lets a delisted claim hold all session only on True."""
+    from api.services import delisted_registry as _dr
+    try:
+        rec = _dr.resolve(ticker)
+        if rec is None:
+            return None
+        last = str(rec.get("last_date") or rec.get("delisted_date") or "").replace("-", "")
+        if not (len(last) == 8 and last.isdigit()):
+            return None
+        t = str(ticker or "").strip().upper()
+        spells = {s for s in (t, t.replace(".", "-"), t.replace("-", ".")) if s}
+        return not any(_sqlite.has_daily_trade_after(s, int(last)) for s in spells)
+    except Exception:  # noqa: BLE001 - doubt
+        return None
+
+
 def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str | None = None) -> JSONResponse:
     """Serve a DELISTED entity's FROZEN historical bars.
 
@@ -5058,9 +5153,10 @@ def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str 
     # shape is the router's `_no_data_response`: 200, an empty list, `no_data`, the reason.
     # Not cached: the registry decides, so a registry correction takes effect at once.
     if not date_tf:
+        from api.services.delisted_registry import NO_DATA_REASON
         _mark_serve("delisted-no-intraday")
         return JSONResponse(content={"ticker": serve_key, "tf": tf, "bars": [],
-                                     "no_data": True, "reason": "delisted"},
+                                     "no_data": True, "reason": NO_DATA_REASON},
                             headers={"Cache-Control": "no-store"})
     _mark_serve("delisted")
 
@@ -5883,7 +5979,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
-            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": NO_PROVIDER_DATA_REASON}
             if not date_tf:
                 content.update(_window_signal(ticker_up, tf, _to_window_final(cache.get(_win_key))))
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
@@ -6350,6 +6446,12 @@ _cold_negative: dict[str, float] = {}     # key -> monotonic expiry
 _cold_negative_lock = _threading.Lock()
 
 
+#: (2026-12-08) The `reason` of the no-data answer a cold-negative (ticker, tf) gets (routers/bars `_serve_bars_impl`, and
+#: a proven empty replay window here). ONE spelling: the device seed's `absent` list names its structural no-provider
+#: symbols under this same key (ffseed._absent_reasons), and the chart's note keys on it.
+NO_PROVIDER_DATA_REASON = "no_provider_data"
+
+
 def _cold_neg_key(ticker: str, tf: str) -> str:
     return f"{(ticker or '').strip().upper()}_{tf}"
 
@@ -6378,6 +6480,57 @@ def cold_negative(ticker: str, tf: str) -> bool:
         return True
 
 
+def _cold_fetch_raw(ticker_up: str, tf: str, bars: int, deep: bool):
+    """The cold provider fetch itself, `(rows, clean)`: what the providers answered for (ticker, tf) and whether none
+    of them faulted (`provider_fault_scope`). ONE copy: `_do_cold_fetch` stores or negative-caches from it, and
+    `cold_fetch_finds_none` gives its verdict."""
+    with _provider_fault_scope.scope() as _faults:
+        if tf in ("1", "5", "15", "30", "60"):
+            raw = _fetch_intraday(ticker_up, tf, bars)
+        elif tf == "W":
+            raw = _fetch_weekly(ticker_up, bars, deep=deep)
+        elif tf == "M":
+            raw = _fetch_monthly(ticker_up, bars, deep=deep)
+        else:
+            raw = _fetch_daily(ticker_up, bars, deep=deep)
+    return raw, _faults.clean
+
+
+def cold_chain_unconfigured() -> list:
+    """(2026-12-08) The providers of the cold fetch's chain (`fetch_with_validation`: Massive, FMP, yfinance) that THIS
+    process has no key for, so the chain would skip them without a fault (`_fetch_intraday_fmp` answers [] with no key).
+    yfinance needs none."""
+    missing = []
+    if not _os.environ.get("MASSIVE_API_KEY", "").strip():
+        missing.append("massive")
+    if not _os.environ.get("FMP_API_KEY", "").strip():
+        missing.append("fmp")
+    return missing
+
+
+def cold_fetch_finds_none(ticker: str, tf: str, bars: int = 300):
+    """(2026-12-08) The cold fetch's own verdict on (ticker, tf), asked now: True when every provider answered nothing
+    and none faulted (exactly when `_do_cold_fetch` negative-caches, so `/api/bars` answers `no_provider_data`), False
+    when one answered rows (stale ones included: they are no proof of "none"), None on a fault, any error, or a
+    provider of the chain this process has no key for (`cold_chain_unconfigured`: no verdict). Stores nothing and caches nothing. The device seed's no_provider_data list proves its premise with it
+    (routers/bars.no_provider_data_intraday_symbols)."""
+    missing = cold_chain_unconfigured()
+    if missing:
+        # a provider the chain would skip says nothing: "none" from the rest is no proof (fail closed)
+        import logging as _log
+        _log.getLogger(__name__).warning("[bars] cold_fetch_finds_none %s tf=%s: no verdict, provider(s) not configured: %s",
+                                         ticker, tf, ",".join(missing))
+        return None
+    try:
+        t = str(ticker or "").strip().upper()
+        raw, clean = _cold_fetch_raw(t, tf, bars, _is_deep_request(bars))
+    except Exception:  # noqa: BLE001 - no verdict
+        return None
+    if raw:
+        return False
+    return True if clean else None
+
+
 def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
     """The cold provider fetch, run OFF the request thread → warms bars.db so the
     client's next poll is a SQLite hit. Same fetch + persist as the old inline path.
@@ -6389,15 +6542,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
     try:
         _deep = _is_deep_request(bars)
         _t0 = _time.time()                # this fetch's provider check instant
-        with _provider_fault_scope.scope() as _faults:
-            if tf in ("1", "5", "15", "30", "60"):
-                raw = _fetch_intraday(ticker_up, tf, bars)
-            elif tf == "W":
-                raw = _fetch_weekly(ticker_up, bars, deep=_deep)
-            elif tf == "M":
-                raw = _fetch_monthly(ticker_up, bars, deep=_deep)
-            else:
-                raw = _fetch_daily(ticker_up, bars, deep=_deep)
+        raw, _clean = _cold_fetch_raw(ticker_up, tf, bars, _deep)
         if raw and (date_tf or not _is_intraday_stale(raw)):
             if date_tf:
                 _sqlite.put_bars(ticker_up, tf, raw, date_tf=date_tf)
@@ -6407,7 +6552,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
                 _record_full_cover(ticker_up, tf, raw, _t0)
             if _deep:
                 _mark_history_complete(ticker_up, tf, bars)
-        elif not raw and _faults.clean:
+        elif not raw and _clean:
             _record_cold_negative(ticker_up, tf)
             _lg.info("[bars] cold bg fetch %s tf=%s: no provider has data — "
                      "negative-cached %.0fs", ticker_up, tf, _COLD_NEGATIVE_TTL_S)
@@ -6522,7 +6667,7 @@ def _start_bounded_delta(ticker_up: str, tf: str, last_ts: int, date_tf: bool):
             _lt_now = None
         if _lt_now and int(_lt_now) > int(last_ts):
             if (not _needs_fresh(int(_lt_now), tf)
-                    and intraday_tail_status(ticker_up, tf, _lt_now)["tail_status"] != "unverified"):
+                    and intraday_tail_status(ticker_up, tf, _lt_now)["tail_status"] in TAIL_STATUSES_PROVEN):
                 _mark_serve("derived-local")
                 _kick_tail_gapfill(ticker_up, tf)   # interior holes: provider, background
                 done_now = _threading.Event()

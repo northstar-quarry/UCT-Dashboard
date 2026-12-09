@@ -456,7 +456,7 @@ export function presentedPlot(plot, instance, ctx) {
   const sign = effective === 'histogram'
     ? resolveSignColors(instance, plot, ctx && ctx.candles) : null
   const styleChanged = !!defStyle && defStyle !== plot.style
-  const look = lineLookPatch(instance, effective)
+  const look = lineLookPatch(instance, effective, plot)
   const bar = effective === 'histogram' ? histogramBarOf(instance) : null
   // ⭐ AUDIT P0-5 (2026-10-13): `lastValueHorizontal` was offered and drew the whole
   // line, because nothing ever asked `drawsHistory`. It asks here, and the pool reads
@@ -474,8 +474,26 @@ export function presentedPlot(plot, instance, ctx) {
   // for SAR or for the RS new-high dots. A STORED size is a change; the declared
   // radius stands until one is.
   const dotSized = effective === 'markers' && !styleChanged && storedDotSize(instance, plot) !== null
-  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized) return plot
+  // ⭐ visual step 8 — ONE OUTPUT's own opacity (`presentation.plots[key].opacity`), any shape
+  const ownAlpha = plotOpacityOverride(instance, plot)
+  // ⭐ visual step 9 — ONE marker output's own glyph and location (`presentation.plots[key]
+  // .markerShape` / `.markerPosition`), over what its author declared
+  const ownMark = effective === 'markers' && !styleChanged ? plotMarkerOverride(instance, plot) : null
+  // ⭐ visual step 10 — ONE output's own colour, for an output whose colour no setting owns
+  // (a style preset applied in the settings panel writes it; a setting-owned colour is written
+  // to its setting instead, `instanceStylePreset.js`)
+  const ownColor = plotColorOverride(instance, plot)
+  // ⭐ visual step 11 — ONE output's own decimals: the axis / crosshair (`precision`) and its chip
+  const ownPrecision = plotPrecisionOverride(instance, plot)
+  if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
+    && ownColor === null && ownPrecision === null) return plot
   const next = { ...plot }
+  if (ownAlpha !== null) next.opacity = ownAlpha
+  if (ownColor !== null) next.color = ownColor
+  if (ownPrecision !== null) {
+    next.precision = ownPrecision
+    next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
+  }
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
   // scale would show Commercials alone; each of the three reads its own net
@@ -503,6 +521,7 @@ export function presentedPlot(plot, instance, ctx) {
       next.width = DOT_SIZES[resolveDotSize(instance, plot)]
     }
   }
+  if (ownMark && next.marker && typeof next.marker === 'object') next.marker = { ...next.marker, ...ownMark }
   if (sign) {
     next.colorMode = 'sign'
     next.colorUp = sign.up
@@ -552,6 +571,138 @@ export const LINE_STYLE_CHOICES = Object.freeze(['solid', 'dashed', 'dotted'])
 export const DEFAULT_LINE_WIDTH_CHOICE = 1
 export const DEFAULT_LINE_STYLE_CHOICE = 'solid'
 
+/** The line style a member stored for ONE output (`presentation.plots[key].lineStyle`),
+ *  or `null` when they stored none (the output draws as its author declared). */
+export function plotLineStyleOverride(instance, plot) {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const entry = pres.plots[key]
+  const v = entry && entry.lineStyle
+  return LINE_STYLE_CHOICES.includes(v) ? v : null
+}
+
+/** Does ONE output offer its own Line style control? Only an output whose line style
+ *  nothing else already owns: a setting (`$refs.lineStyle`), a setting-chosen arm
+ *  (`lineStyleWhen`), or the instance-level Line style a definition declares
+ *  (`meta.appearance`) would be a second authority over the one stroke. */
+/** The glyphs and locations a member may choose for one marker output: the renderer's own
+ *  (`styleCapabilities.json`, held equal to `defSchema.MARKER_SHAPES` by its tests). */
+export const MARKER_SHAPE_CHOICES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
+export const MARKER_POSITION_CHOICES = Object.freeze(['aboveBar', 'belowBar', 'inBar'])
+
+/** Does ONE output carry a glyph the member can restyle? */
+export function plotMarkerEditable(def, plot) {
+  return !!(plot && typeof plot.key === 'string' && plot.key && plot.marker && typeof plot.marker === 'object'
+    && typeof plot.marker.shape === 'string')
+}
+
+/** The glyph / location a member stored for ONE marker output, as a `marker` patch, or `null`. */
+export function plotMarkerOverride(instance, plot) {
+  if (!plotMarkerEditable(null, plot)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.plots && pres.plots[plot.key]
+  if (!e || typeof e !== 'object') return null
+  const out = {}
+  if (MARKER_SHAPE_CHOICES.includes(e.markerShape)) out.shape = e.markerShape
+  if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition
+  return Object.keys(out).length ? out : null
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/
+/** Is `v` a colour one output may store as its own (`#rrggbb` / `#rrggbbaa`)? */
+export const isPlotColor = (v) => typeof v === 'string' && HEX_COLOR_RE.test(v)
+
+/** Does ONE output's colour belong to no setting (so the member's choice is stored per output)? */
+export function plotColorEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.color) return false
+  return !(typeof plot.color === 'string' && plot.color.startsWith('$'))
+}
+
+/** The colour a member stored for ONE output, or `null`. */
+export function plotColorOverride(instance, plot) {
+  if (!plotColorEditable(null, plot)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.plots && pres.plots[plot.key]
+  return e && isPlotColor(e.color) ? e.color : null
+}
+
+/** The decimals a member may choose for one output. */
+export const PLOT_PRECISION_CHOICES = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
+
+const entryFor = (instance, plot) => {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const e = pres.plots[key]
+  return e && typeof e === 'object' ? e : null
+}
+
+/** The decimals a member stored for ONE output, or `null`. */
+export function plotPrecisionOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  return e && PLOT_PRECISION_CHOICES.includes(e.precision) ? e.precision : null
+}
+
+/** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still
+ *  computes (alerts, scans and the other outputs read it); only its ink is not planned. */
+export function plotHiddenByMember(instance, plot) {
+  const e = entryFor(instance, plot)
+  return !!(e && e.hidden === true)
+}
+
+/** The opacities a member may choose for one output (a multiplier on its colour). */
+export const PLOT_OPACITY_CHOICES = Object.freeze([1, 0.75, 0.5, 0.25])
+
+const plotEntryOf = (instance, plot) => {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const e = pres.plots[key]
+  return e && typeof e === 'object' ? e : null
+}
+
+/** The line width a member stored for ONE output, or `null`. */
+export function plotLineWidthOverride(instance, plot) {
+  const e = plotEntryOf(instance, plot)
+  const w = e ? Number(e.lineWidth) : NaN
+  return LINE_WIDTH_CHOICES.includes(w) ? w : null
+}
+
+/** The opacity a member stored for ONE output, or `null`. */
+export function plotOpacityOverride(instance, plot) {
+  const e = plotEntryOf(instance, plot)
+  const o = e ? e.opacity : undefined
+  return PLOT_OPACITY_CHOICES.includes(o) ? o : null
+}
+
+/** Does ONE output offer its own Line width? Not where a setting already owns the width
+ *  (`$refs.width`, a `$` reference) or the definition declares an instance-level Line width. */
+/** Does ONE output offer its own Opacity? Every output, except of a definition that declares
+ *  its own instance-level appearance (the Moving Average's Line style / width panel). */
+export function plotOpacityEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  return !(def && def.meta && Array.isArray(def.meta.appearance) && def.meta.appearance.length)
+}
+
+export function plotLineWidthEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.width) return false
+  if (typeof plot.width === 'string' && plot.width.startsWith('$')) return false
+  const app = def && def.meta && Array.isArray(def.meta.appearance) ? def.meta.appearance : []
+  return !app.includes('lineWidth')
+}
+
+export function plotLineStyleEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.lineStyle) return false
+  if (typeof plot.lineStyle === 'string' && plot.lineStyle.startsWith('$')) return false
+  if (Array.isArray(plot.lineStyleWhen) && plot.lineStyleWhen.length) return false
+  const app = def && def.meta && Array.isArray(def.meta.appearance) ? def.meta.appearance : []
+  return !app.includes('lineStyle')
+}
+
 /**
  * The stroke a LINE-SHAPED output wears — as distinct from its GEOMETRY.
  *
@@ -571,7 +722,7 @@ export const DEFAULT_LINE_STYLE_CHOICE = 'solid'
  *
  * Returns `null` when nothing applies, so the common case allocates nothing.
  */
-export function lineLookPatch(instance, effectiveStyle) {
+export function lineLookPatch(instance, effectiveStyle, plot) {
   const pres = instance && instance.presentation
   const look = instance && instance.renderLook
   if (!pres && !look) return null
@@ -582,6 +733,14 @@ export function lineLookPatch(instance, effectiveStyle) {
     const w = Number(pres.lineWidth)
     if (LINE_WIDTH_CHOICES.includes(w)) put('width', w)
     if (LINE_STYLE_CHOICES.includes(pres.lineStyle)) put('lineStyle', pres.lineStyle)
+    // ⭐ visual step 7 — ONE OUTPUT's own line style (the settings panel's per-output
+    // "Line style", `setInstancePlotLineStyle`), over the instance-level answer: the
+    // per-output-over-instance chain `resolvePlotStyle` and `resolveDotSize` walk.
+    const own = plotLineStyleOverride(instance, plot)
+    if (own) put('lineStyle', own)
+    // ⭐ visual step 8 — and its own width, over the instance-level one
+    const ownW = plotLineWidthOverride(instance, plot)
+    if (ownW !== null) put('width', ownW)
   }
   if (look && typeof look === 'object') {
     // ⛔ CURVES ARE A LINE'S, NEVER A STEP'S. A step drawn with `Curved` would stop

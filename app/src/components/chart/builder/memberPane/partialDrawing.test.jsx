@@ -101,7 +101,10 @@ const CASES = [
   // cells whose guard now reads but whose text does not). Same verdict:
   // partial, drawn.
   { cls: 'partial objects-only, lost deletes remove nothing drawn', script: 'htf-liquidity-dashboard-tfo__ec8f8316a4',
-    objectsOnly: true, kind: 'partial', text: partial(147, 215) },
+    // ⭐ (2026-12-08, census update:props shape B) 147 -> 135: a method getter on a list element
+    // (`list.get(k).get_*()`) is read now (`pine.js::getterRef`, `{r:'coll'}` target), so 12 setters
+    // that read one are carried; vendorHarness.c11bHtfLiquidity still matches id for id.
+    objectsOnly: true, kind: 'partial', text: partial(135, 215) },
   // ⭐ C16 (2026-09-29) — the corpus's bounded-eviction idiom, served whole:
   // `if array.size(rays) > maxRays` + `line.delete(array.shift(rays))`. This row
   // was the 'removal lost: a delete' fixture until the shift became a readable

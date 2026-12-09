@@ -128,7 +128,9 @@ describe('⭐ C22 — vdubus-pattern-gen draws TradingView\'s zigzag structures'
     // convert now: `patName` is `f_getHarmonicName`'s LOCAL (`name`, an `if`
     // chain over literals), and a helper's own locals are visible to the text
     // reader. The capture's five labels are unchanged (the test above).
-    expect(diag.dropReasons).toEqual({ 'cell:text': 1 })
+    // ⭐ CENSUS-CAUSES (pine:reassign, #4342) — the last cell's text, a block local an `if`
+    // chain reassigns (`objectBlockLocalChain.test.js`), is read after the chain now.
+    expect(diag.dropReasons).toEqual({})
     expect(reader.failed.length).toBeLessThanOrEqual(1)
   })
 })

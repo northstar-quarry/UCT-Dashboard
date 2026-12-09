@@ -1117,7 +1117,7 @@ def read(S, first: Optional[int] = None) -> dict:
         if len(shown) + len(fm) > SHOW_MAX:
             shown = shown[len(shown) + len(fm) - SHOW_MAX:]
     return {"phases": W["phases"], "events": W["events"], "shown": shown, "forming": fm, "pending": W["pending"],
-            "failed": W["failed"], "now": nw, "legs": legs(S, W, first, nw[2])}
+            "failed": W["failed"], "now": nw, "legs": legs(S, W, first, nw[2]), "deduped": deduped}
 
 
 def _to_mark(S, ev: Ev, asof: str, events: list, n_shown: int, i: int, status: Optional[str] = None) -> dict:
@@ -1144,6 +1144,37 @@ def _to_mark(S, ev: Ev, asof: str, events: list, n_shown: int, i: int, status: O
                   at="high" if bear else "low")
 
 
+UP_STAGES = (XB, BNB, EXH)
+DOWN_STAGES = (BXB, REV)
+DROP_DEFAULT = False      # r13 fix 9: the wedge drop is never drawn at levels 1-3 (0 of 9 ledger calls; level 4 shows it)
+
+
+def state_line(S, W: dict) -> Optional[str]:
+    """r13 fix 9, the cycle as a STATE (the team: "wedge pop 3/20, crossback day 4"): the turn that opened the live leg,
+    the latest stage since, and the session count from that stage (its own bar is day 1), e.g. "Wedge pop 3/20 ->
+    EMA crossback, day 4". None without a dated turn in the live leg."""
+    P = W.get("phases") or []
+    if not P:
+        return None
+    k = S.n - 1
+    cur = P[-1]
+    want = POP if cur.up else DROP
+    start = min(cur.s, cur.resumed if cur.resumed is not None else cur.s)
+    turns = [e for e in W.get("events") or [] if e.phase == want and start - 3 <= e.k <= k]
+    if cur.turn_ev is not None and cur.turn_ev.phase == want and cur.turn_ev.k <= k:
+        turns.append(cur.turn_ev)
+    if not turns:
+        return None
+    op = max(turns, key=lambda e: e.k)
+    kinds = UP_STAGES if cur.up else DOWN_STAGES
+    st = [e for e in W.get("events") or [] if e.phase in kinds and op.k < e.k <= k]
+    head = "%s %s" % (LABEL[op.phase], _md(S, op.k))
+    if st:
+        last = max(st, key=lambda e: e.k)
+        return "%s → %s, day %d" % (head, LABEL[last.phase], k - last.k + 1)
+    return "%s, day %d" % (head, k - op.k + 1)
+
+
 def find(S, ctx, prev=None) -> dict:
     """Area entry point (AREA_API.md): the live leg and the one before it (v8 sparse, at most SHOW_MAX), oldest first,
     then the stage forming at the right edge (hollow), and `now` -> cycle_now."""
@@ -1152,8 +1183,51 @@ def find(S, ctx, prev=None) -> dict:
     P = r["phases"]
     nw = {"phase": phase, "line": line, "tone": tone, "d": ctx.asof,
           "leg": ({"up": P[-1].up, "since": S.t(P[-1].s)} if P else None), "legs": r.get("legs") or []}
+    try:
+        stl = state_line(S, {"phases": P, "events": r["events"]})
+    except Exception:  # noqa: BLE001  the chip falls back to the phase word
+        stl = None
+    if stl:
+        # the phase word joins the leg when it says something the leg does not (a pending turn against it, a test of
+        # the EMAs, chop): "Wedge pop 9/12 -> Base n' break, day 19; wedge drop" never hides today's turn
+        if phase and phase not in ("Up phase", "Down phase") and phase not in stl:
+            stl = "%s; %s" % (stl, phase[0].lower() + phase[1:])
+        nw["state"] = stl
     shown = r["shown"]
     n = len(shown) + len(r["forming"])
     out = [_to_mark(S, ev, ctx.asof, r["events"], n, i) for i, ev in enumerate(shown)]
     out += [_to_mark(S, ev, ctx.asof, r["events"], n, n - 1, status=st) for ev, st in r["forming"]]
-    return {"marks": out, "note": None, "card": None, "now": nw}
+    extra = []
+    if SENS_EXTRAS:
+        try:
+            extra = sens_extras(S, ctx, r, out)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            extra = []
+    if not DROP_DEFAULT:
+        drops = [m for m in out if m["label"] == LABEL[DROP]]
+        out = [m for m in out if m["label"] != LABEL[DROP]]
+        extra = [dict(m, sens=4) for m in drops] + extra
+    return {"marks": out, "note": None, "card": None, "now": nw, "extra": extra}
+
+
+# v6.13 sensitivity (owner 12/08): the stages a member sees at levels 4-5 of the cycle control. Every printed stage in
+# the window (select's one-per-bar dedupe, the same walk and the same confirmation rules) that the sparse read left out
+# (the live leg and the one before it, SHOW_MAX, SEC_MAX, HIST_BARS): within SENS_RECENT_4 sessions level 4, else 5.
+SENS_EXTRAS = True
+SENS_RECENT_4 = 126           # sessions: the default frame (compose.DEFAULT_VIEW_BARS)
+SENS_PRIORITY = {4: 30, 5: 20}  # under every drawn stage's priority (those start at 40)
+
+
+def sens_extras(S, ctx, r: dict, drawn: list) -> list:
+    """The level 4-5 cycle marks: deduped printed stages not drawn, newest first."""
+    k = S.n - 1
+    have = {m["d0"] for m in drawn}
+    out = []
+    evs = sorted((e for e in r.get("deduped") or [] if S.t(e.k) not in have), key=lambda e: -e.k)
+    for i, ev in enumerate(evs):
+        lvl = 4 if k - ev.k <= SENS_RECENT_4 else 5
+        m = _to_mark(S, ev, ctx.asof, r["events"], 1, 0)
+        m["priority"] = max(1, SENS_PRIORITY[lvl] - i // 2)
+        m["sens"] = lvl
+        out.append(m)
+    return out

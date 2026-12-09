@@ -56,6 +56,12 @@ const BARS = Array.from({ length: 300 }, (_, i) => {
 const CTX = Object.freeze({ tf: 'D', symbol: { ticker: 'SPY', exchange: 'AMEX' }, newestBarIsForming: false, historyFromListing: true })
 const GUARD_TOKEN = /\b(pane|runtime|run-half|interpret|pine):[a-z]/
 
+// ⭐ A6 SYNTHETIC FIXTURE (written for this rail, not vendor source): a host-partial script whose HOST document is
+// past the store's cap on its own — many last-bar labels the host program carries, one it loses inside a loop.
+const HOST_PARTIAL_OVER_CAP = ['//@version=5', 'indicator("host partial over cap", overlay = true)',
+  'm = ta.sma(close, 5)', 'plot(m, "m")', 'if barstate.islast',
+  ...Array.from({ length: 700 }, (_, k) => `    label.new(bar_index - ${k % 50}, high + ${k}, "synthetic host label number ${k} ${'w'.repeat(40)}")`),
+  '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
 let seq = 0
 const door = (source = SRC, opts = {}) => memberPaneDefinition({ source, name: 'rh', ...opts, id: opts.id || `u_member-pane-rh${++seq}` })
 function install(def) {
@@ -188,16 +194,33 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
   // sentence blamed the run half for a size the host document already has.
   const committed = (slug) => fs.readFileSync(path.resolve(process.cwd(), '..', 'corpus/committed', `${slug}.pine`), 'utf8')
   it('A6 — a host document already past the cap is named as the cause, with the run half\'s small share', () => {
+    // ⭐ #4342 — vdubus's host is no longer partial (its last cell, a block-local `if`-chain text, is read), so the
+    // door mints no run half and declines none: the oversize verdict names the HOST document alone. The
+    // "already past its cap WITHOUT the run half" sentence has no committed host-partial subject left here;
+    // its wording stays covered by the door's own unit (`runHalfDeclined` builder).
     const d = door(committed('vdubus-pattern-gen-v2-restored-refined__66dc68412e'))
+    expect(d.runHalf).toBeFalsy()
+    expect(d.runHalfDeclined).toBeFalsy()
+    expect(d.definition.compute.kind).toBe('ast')
+    expect(d.oversize && d.oversize.bytes).toBe(storedBytesOf(d.definition))
+  }, 240000)
+  // ⭐ A6 SYNTHETIC — the host-partial subject #4342 took away, restored as a fixture WRITTEN HERE (never vendor
+  // source): `HOST_PARTIAL_OVER_CAP` draws hundreds of last-bar labels the host program carries (its `objects`
+  // document alone is past the cap) and one label from inside a loop the host cannot follow (`partial`), so the
+  // door mints a run half and declines it naming the HOST document as the cause.
+  it('A6 SYNTHETIC — a host-partial document already past the cap WITHOUT the run half says so, with the run half share', () => {
+    const d = door(HOST_PARTIAL_OVER_CAP)
+    expect(d.ok, d.reason).toBe(true)
+    expect(assessObjectLoss(d.translation).verdict).toBe('partial')
     expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
     const m = /^the document is (\d+) bytes as the store counts it WITHOUT the run half, already past its (\d+)-byte cap; the run half would add (\d+) bytes$/.exec(d.runHalfDeclined.why)
     expect(m, d.runHalfDeclined.why).toBeTruthy()
     expect(Number(m[1])).toBe(storedBytesOf(d.definition))
+    expect(Number(m[2])).toBe(DOCUMENT_BYTE_BUDGET)
     expect(Number(m[1])).toBeGreaterThan(Number(m[2]))
-    expect(Number(m[3])).toBeLessThan(Number(m[1]))
-    // ⭐ ITEM 2 — the preview is still this host answer; what Add keeps is decided on the SAME count
-    // (`oversizeKeep.test.jsx` holds the rest)
+    expect(Number(m[3])).toBeGreaterThan(0)
     expect(d.definition.compute.kind).toBe('ast')
+    expect(d.definition.compute.runtimeObjects).toBeUndefined()
     expect(d.oversize && d.oversize.bytes).toBe(Number(m[1]))
   }, 240000)
   it('A6 CONTROL — where the run half is what passes the cap (dual-view-htf), the sentence still says so', () => {

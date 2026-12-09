@@ -24,7 +24,7 @@
       "id": "MA-3",
       "mutant": "the turn lets a words-only answer to a build ask through",
       "file": "api/services/definition_conversation.py",
-      "from": "            if (envelope.get(\"disposition\") == \"answer\" and not soft_final and not picture\n                    and build_ask(message)):",
+      "from": "            if (envelope.get(\"disposition\") == \"answer\" and not soft_final and not picture\n                    and build_ask(message) and not _lane_limit_sentences(envelope.get(\"reply\"))):",
       "to": "            if False:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_build_answer.py",
       "expectRed": "test_the_turn_sends_a_words_only_answer_back_as_a_build"

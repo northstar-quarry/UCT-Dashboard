@@ -107,6 +107,40 @@ test("the Worker dispatches every stream path (not only bars) to handleStream", 
 });
 
 
+// ── what the deployed Worker does with the quotes route TODAY: wrangler.json's own vars, no QUOTES_EDGE_ORIGIN ──
+// (2026-12-08) The route `uctintelligence.com/api/stream/quotes*` exists; a quote-edge service does not, so
+// QUOTES_EDGE_ORIGIN is deliberately absent and the quotes stream shares stream-edge with the bars stream.
+test("the deployed vars: no QUOTES_EDGE_ORIGIN, so quotes go to STREAM_EDGE_ORIGIN for everyone", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vars = JSON.parse(readFileSync(new URL("./wrangler.json", import.meta.url), "utf8")).vars;
+  assert.equal(vars.QUOTES_EDGE_ORIGIN, undefined, "a quote-edge origin is an owner decision, not this file's");
+  assert.equal(vars.STREAM_EDGE_ALL, "1");
+  const { f, calls } = recorder(sse());
+  const r = await handleStream(req("uct_session=SECRET; uct_chart_edge=t", QURL), vars, f);
+  assert.equal(calls[0].target, `${vars.STREAM_EDGE_ORIGIN}/api/stream/quotes?tickers=ZZA,ZZB`);
+  assert.equal(calls[0].init.headers.get("cookie"), "uct_chart_edge=t");
+  assert.equal(r.headers.get("X-Stream-Edge"), "edge");
+});
+
+test("the deployed vars: stream-edge's 503 'disabled' falls back to web, and web's own 503 reaches the browser", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vars = JSON.parse(readFileSync(new URL("./wrangler.json", import.meta.url), "utf8")).vars;
+  const disabled = () => new Response(JSON.stringify({ error: "quote stream disabled", reason: "disabled" }),
+    { status: 503, headers: { "content-type": "application/json" } });
+  const calls = [];
+  const f = async (u, init) => {
+    calls.push({ target: typeof u === "string" ? u : u.url, isOriginal: typeof u !== "string", init });
+    return disabled();                       // QUOTE_STREAM_ENABLED unset on stream-edge AND on web
+  };
+  const r = await handleStream(req("uct_chart_edge=t", QURL), vars, f);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].isOriginal, false);
+  assert.equal(calls[1].isOriginal, true, "the SAME request, to web");
+  assert.equal(r.status, 503, "not a 200 event stream: the browser's EventSource fails and the REST poll stays");
+  assert.equal(r.headers.get("X-Stream-Edge"), "web-fallback");
+  assert.equal((await r.json()).reason, "disabled");
+});
+
 test("quotes may have their OWN origin (a quote-edge), and bars stay on stream-edge", async () => {
   const env = { ...ENV, QUOTES_EDGE_ORIGIN: "https://quotes.example" };
   const q = recorder(sse());

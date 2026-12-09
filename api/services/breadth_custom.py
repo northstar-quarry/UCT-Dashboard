@@ -243,6 +243,7 @@ def _universes_state():
         from api.services import breadth_live_universes as blu
         if not blu.serving():
             return None
+        blu.adopt_tip_state()                    # the jobs process: the leader's state, from the volume
         st = blu._state.get("value")
         return st if st and st.get("levels_today") is not None else None
     except Exception:                            # noqa: BLE001
@@ -1406,6 +1407,21 @@ def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS
     vol = np.nan_to_num(fr[_FI["volume"]][idx].astype(np.float64), nan=0.0)
     order = idx[np.argsort(-vol, kind="stable")][:max(0, limit)]
     return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
+
+
+_CATEGORY_KEYS = ("is", "group", "for")
+
+
+def uses_categories(rule) -> bool:
+    """True if the rule reads a stock's sector / industry / theme anywhere (an `is`, a `group` statistic, a `for` each
+    category, or a split `by`): only then does the runner need today's categories sent with it."""
+    if isinstance(rule, dict):
+        if rule.get("by") or any(k in rule for k in _CATEGORY_KEYS):
+            return True
+        return any(uses_categories(v) for v in rule.values())
+    if isinstance(rule, list):
+        return any(uses_categories(v) for v in rule)
+    return False
 
 
 def stored_sessions() -> list:

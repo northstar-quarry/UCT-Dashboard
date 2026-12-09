@@ -135,6 +135,10 @@ def _stand_in_turn(conv, provider):
 
 def test_L_the_stand_in_hands_off_to_the_script_lane(conv, clean_env, provider, lane, monkeypatch):
     monkeypatch.setattr(conv, "silent_label_stand_in", lambda result, words: result.get("ok") is True)
+    # the scripted formula turn is an `answer` standing in for a build (the stand-in detector is forced above); since
+    # d7df78986f (maint1, 9) an answer to a build ask is first asked again as a build, which is not what this rail
+    # measures, so that gate is held off here (its own rails: tests/test_door_maint1_build_answer.py)
+    monkeypatch.setattr(conv, "build_ask", lambda message: False)
     client = _stand_in_turn(conv, provider)
     # an ask the router sends to the formula lane first (the label words alone route straight to a script)
     conv.converse("show the RSI value in a hover tooltip on each bar", user_id="u1", view=empty_view(0), chart={"sym": "MSFT", "tf": "D"}, admin=True,

@@ -10,7 +10,7 @@
  *   C3 the localStorage key and the kill switch are still read on every call: they act at once
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { quotePushFlagOn, whenQuotePush, __resetQuotePushFlagForTest } from './quotePushGate'
+import { quotePushFlagOn, whenQuotePush, __resetQuotePushFlagForTest, __setQuotePushDefaultForTest } from './quotePushGate'
 
 let reads = 0
 let jar = ''
@@ -19,9 +19,26 @@ beforeEach(() => {
   jar = ''
   localStorage.clear()
   __resetQuotePushFlagForTest()
+  __setQuotePushDefaultForTest(false)   // C1-C3 are about the cookie and the keys: with the default off
   vi.spyOn(Document.prototype, 'cookie', 'get').mockImplementation(() => { reads += 1; return jar })
 })
-afterEach(() => { vi.restoreAllMocks(); __resetQuotePushFlagForTest() })
+afterEach(() => { vi.restoreAllMocks(); __resetQuotePushFlagForTest(); __setQuotePushDefaultForTest(true) })
+
+describe('the default (2026-12-08: on for every member)', () => {
+  it('D1 a browser that set nothing is on, without reading the cookie; the kill switch beats the default', () => {
+    __setQuotePushDefaultForTest(true)
+    expect(quotePushFlagOn()).toBe(true)
+    expect(reads).toBe(0)
+    localStorage.setItem('uct.quotePush.disabled', '1')
+    expect(quotePushFlagOn()).toBe(false)
+  })
+
+  it('D2 the shipped default is ON (a fresh module, nothing set)', async () => {
+    vi.resetModules()
+    const fresh = await import('./quotePushGate')
+    expect(fresh.quotePushFlagOn()).toBe(true)
+  })
+})
 
 describe('the quote-push cookie', () => {
   it('C1 many flag reads (every switch) read the cookie once', () => {

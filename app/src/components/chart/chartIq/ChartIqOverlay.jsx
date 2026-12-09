@@ -20,9 +20,13 @@
 // default frame (plan.viewBars, ~6 months) once per payload, and the whole loaded history stays pannable / zoomable.
 // 12/08 (roadmap items 1, 2, 13): the plan's `view` (Focus | Full) is already applied by buildPlan; this layer adds, at the
 // price pane's bottom-left, the now chip (plan.now) and the separate "The chart's levels" card (plan.plan, ChartIqPlanCard).
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+// 12/08 (roadmap items 8, 9): a click or a tap on any mark pins ChartIqMarkCard (why, numbers, "Set alert" through the
+// drawing-alert path with the geometry frozen, "This is wrong"); hover keeps the small read-only card.
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
 import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
+import ChartIqMarkCard from './ChartIqMarkCard'
+import { findMark } from './chartIqMarkAlert'
 
 const TH = STYLE.theme
 const FONT = TH.label_px                      // 11
@@ -238,12 +242,43 @@ export function HoverCard({ hover, width }) {
 
 const pathOf = (xy) => (xy.length ? `M ${xy.map((q) => `${q.x} ${q.y}`).join(' L ')}` : '')
 
+
+// The plan dock sits at the foot of the price pane and grows upward. In a short pane (a multi-widget board) an opened
+// plan card used to climb over the read line and the context strip at the top of the same chart. This measures the
+// room between the dock's foot and the bottom of those two (found in the same chart, never another widget's) and
+// returns it, so the card scrolls inside that room instead of covering them. null = not measured: no cap.
+const TOP_STRIP_SEL = '[data-testid="chart-iq-panel"], [data-testid="chart-iq-context"]'
+export function dockRoom(dockRect, stripRects, gap = 6) {
+  if (!dockRect) return null
+  const tops = (stripRects || []).filter((r) => r && r.height > 0 && r.bottom <= dockRect.bottom).map((r) => r.bottom)
+  if (!tops.length) return null
+  return Math.max(0, Math.floor(dockRect.bottom - Math.max(...tops) - gap))
+}
+function useDockRoom() {
+  const ref = useRef(null)
+  const [room, setRoom] = useState(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) { if (room !== null) setRoom(null); return }
+    let host = el.parentElement
+    while (host && !(host.querySelector && host.querySelector('[data-testid="chart-iq-panel"]'))) host = host.parentElement
+    const strips = host ? [...host.querySelectorAll(TOP_STRIP_SEL)] : []
+    const next = dockRoom(el.getBoundingClientRect(), strips.map((n) => n.getBoundingClientRect()))
+    if (next !== room && (next == null || room == null || Math.abs(next - room) > 1)) setRoom(next)
+  })
+  return [ref, room]
+}
+
 export default function ChartIqOverlay({ chart, series, containerRef, plan, candles }) {
   const [size, bump] = useRedraw(chart, containerRef)
   useDefaultFrame(chart, plan)
   const [hover, setHover] = useState(null)
-  const pinnedHover = useRef(false)
+  // the click-to-pin mark card: { id, x, y }; the mark itself is re-read from the current plan on every render, so a
+  // refreshed payload (a vote saved, a switch flipped) keeps the card on its mark or closes it when the mark is gone
+  const [pin, setPin] = useState(null)
+  const closePin = useCallback(() => setPin(null), [])
   const svgRef = useRef(null)
+  const [dockRef, dockMax] = useDockRoom()
   const clipId = `ciq-pane-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   if (!chart || !series || !plan || !size.width) return null
   const W = size.width
@@ -265,23 +300,29 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   const half = spacing / 2
   const projX = (bars) => (lastX == null ? plotRight : Math.min(plotRight, lastX + Math.min(PROJ_MAX_BARS, bars) * spacing))
   const bar = new Map((candles || []).map((c) => [c.time, c]))
+  const lastCandle = candles && candles.length ? candles[candles.length - 1] : null
+  const lastClose = lastCandle && Number.isFinite(lastCandle.close) ? lastCandle.close : null
   const ribbonH = (P.ribbon && P.ribbon.length) ? P.ribbon[0].h : 0
   const floor = paneH - 2                                   // the ribbon's bottom; glyphs and labels stay above it
 
-  const show = (h, e) => {
+  const at = (e) => {
     const r = svgRef.current && svgRef.current.getBoundingClientRect ? svgRef.current.getBoundingClientRect() : { left: 0, top: 0 }
-    setHover({ ...h, x: (e && e.clientX != null ? e.clientX - r.left : 0), y: (e && e.clientY != null ? e.clientY - r.top : 0) })
+    return { x: (e && e.clientX != null ? e.clientX - r.left : 0), y: (e && e.clientY != null ? e.clientY - r.top : 0) }
   }
-  const hoverProps = (h, color) => {
+  const show = (h, e) => setHover({ ...h, ...at(e) })
+  // mouse: hover shows the small card; a click (or a tap: touch has no hover) pins the mark card, the same click again closes it
+  const hoverProps = (h, color, id) => {
     const card = color ? { ...h, color } : h
     return {
-      onPointerEnter: (e) => { if (e.pointerType !== 'touch') { pinnedHover.current = false; show(card, e) } },
-      onPointerLeave: (e) => { if (e.pointerType !== 'touch' && !pinnedHover.current) setHover(null) },
-      onClick: (e) => {                                       // touch: a tap opens the card, the next tap closes it
-        if (pinnedHover.current && hover && hover.title === h.title) { pinnedHover.current = false; setHover(null); return }
-        pinnedHover.current = true; show(card, e)
+      'data-ciq-hit': id,
+      onPointerEnter: (e) => { if (e.pointerType !== 'touch') show(card, e) },
+      onPointerLeave: (e) => { if (e.pointerType !== 'touch') setHover(null) },
+      onClick: (e) => {
+        setHover(null)
+        if (pin && pin.id === id) { setPin(null); return }
+        setPin({ id, ...at(e) })
       },
-      style: { cursor: 'help' },
+      style: { cursor: 'pointer' },
     }
   }
   const clip = `url(#${clipId})`
@@ -503,6 +544,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
     <text key={key} x={x} y={y} fill={color} fontSize={FONT} fontFamily={FAMILY} textAnchor={anchor}
       style={{ paintOrder: 'stroke', stroke: HALO, strokeWidth: 3, strokeLinejoin: 'round', pointerEvents: 'none' }} {...extra}>{s}</text>
   )
+  const pinMark = pin ? findMark(P, pin.id) : null          // null when the pinned mark left the plan: the card closes
   const svgStyle = { position: 'absolute', top: 0, left: 0, pointerEvents: 'none', overflow: 'hidden' }
   return (
     <>
@@ -545,7 +587,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
               </>
             )}
             <rect x={Math.min(o.x0, o.x1)} y={o.y} width={Math.max(0, Math.abs(o.x1 - o.x0))} height={Math.max(1, o.h)} fill="none"
-              stroke="transparent" strokeWidth={HIT} pointerEvents="stroke" {...hoverProps(o.b.hover, o.b.color)} />
+              stroke="transparent" strokeWidth={HIT} pointerEvents="stroke" {...hoverProps(o.b.hover, o.b.color, o.b.id)} />
           </g>
         ) : null))}
         {series2.map((o) => (o ? (
@@ -564,7 +606,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
             {(o.dots || []).map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={o.l.dotR || 2.2} fill={o.l.color} fillOpacity={0.9} />)}
             {o.breakAt ? <path d={`M ${o.breakAt.x - o.l.breakR} ${o.breakAt.y - o.l.breakR} L ${o.breakAt.x + o.l.breakR} ${o.breakAt.y + o.l.breakR} M ${o.breakAt.x - o.l.breakR} ${o.breakAt.y + o.l.breakR} L ${o.breakAt.x + o.l.breakR} ${o.breakAt.y - o.l.breakR}`}
               stroke={o.l.color} strokeWidth={1.2} fill="none" /> : null}
-            <path d={o.d} fill="none" stroke="transparent" strokeWidth={HIT} pointerEvents="stroke" {...hoverProps(o.l.hover, o.l.color)} />
+            <path d={o.d} fill="none" stroke="transparent" strokeWidth={HIT} pointerEvents="stroke" {...hoverProps(o.l.hover, o.l.color, o.l.id)} />
           </g>
         ) : null))}
         {shapes.map((o) => (o ? (
@@ -572,21 +614,21 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
             {o.s.geomHidden ? null : <path d={o.d} fill="none" stroke={o.s.color} strokeWidth={o.s.width} strokeDasharray={dashOf(o.s.dash)}
               opacity={o.s.opacity} strokeLinejoin="round" />}
             {o.s.dots && !o.s.geomHidden ? o.all.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={2.4} fill={o.s.color} opacity={o.s.opacity} />) : null}
-            <path d={o.d} fill="none" stroke="transparent" strokeWidth={HIT} pointerEvents="stroke" {...hoverProps(o.s.hover, o.s.color)} />
+            <path d={o.d} fill="none" stroke="transparent" strokeWidth={HIT} pointerEvents="stroke" {...hoverProps(o.s.hover, o.s.color, o.s.id)} />
           </g>
         ) : null))}
         {ribbon.map((o) => (o ? (
           <rect key={`rb${o.r.id}`} data-chart-iq-ribbon={o.r.id} x={o.x} y={floor - o.r.h} width={o.w} height={o.r.h}
-            fill={o.r.color} fillOpacity={o.r.opacity} pointerEvents="all" {...hoverProps(o.r.hover, o.r.color)} />
+            fill={o.r.color} fillOpacity={o.r.opacity} pointerEvents="all" {...hoverProps(o.r.hover, o.r.color, o.r.id)} />
         ) : null))}
         {bands.map((o) => (o && o.ev && !o.b.geomHidden ? (
-          <g key={`ev${o.b.id}`} data-chart-iq-event={o.ev.text} pointerEvents="all" {...hoverProps(o.b.hover, o.b.color)}>
+          <g key={`ev${o.b.id}`} data-chart-iq-event={o.ev.text} pointerEvents="all" {...hoverProps(o.b.hover, o.b.color, o.b.id)}>
             <circle cx={o.ev.x} cy={o.ev.y} r={HIT} fill="transparent" />
             <Glyph g={o.ev.at === 'low' ? 'down' : 'up'} x={o.ev.x} y={o.ev.y} color={o.b.color} size={7} />
           </g>
         ) : null))}
         {markers.map((o) => (o ? (
-          <g key={o.m.id} data-chart-iq-marker={o.m.kind} data-mark-id={o.m.id} pointerEvents="all" {...hoverProps(o.m.hover, o.m.color)}>
+          <g key={o.m.id} data-chart-iq-marker={o.m.kind} data-mark-id={o.m.id} pointerEvents="all" {...hoverProps(o.m.hover, o.m.color, o.m.id)}>
             <circle cx={o.x} cy={o.y} r={HIT} fill="transparent" />
             <Glyph g={o.m.glyph} x={o.x} y={o.y} color={o.m.color} outline={o.m.outline} outlineWidth={o.m.outlineWidth}
               size={o.m.size || 7} r={o.m.r || 3} hollow={o.m.hollow} />
@@ -598,7 +640,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
           const label = r.pinned === 'top' ? `▲ ${t.text}` : r.pinned === 'bottom' ? `▼ ${t.text}` : t.text
           const w = textWidth(label, TAG_FONT, 600) + 10
           const x = plotRight - w - 2
-          const fit = r.pinned ? { onClick: () => { fitTo(series, t.price, paneH); bump() }, style: { cursor: 'pointer' } } : hoverProps(t.hover, t.color)
+          const fit = r.pinned ? { onClick: () => { fitTo(series, t.price, paneH); bump() }, style: { cursor: 'pointer' } } : hoverProps(t.hover, t.color, t.id)
           return (
             <g key={t.id} data-chart-iq-tag={t.role} data-pinned={r.pinned || undefined} pointerEvents="all" {...fit}>
               {r.moved && !r.pinned && raw != null ? <line x1={x} y1={r.y} x2={x - 8} y2={raw} stroke={t.color} strokeWidth={0.75} /> : null}
@@ -625,13 +667,20 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
           )
         })}
       </svg>
-      <HoverCard hover={hover} width={W} />
+      {pinMark ? null : <HoverCard hover={hover} width={W} />}
+      {pinMark ? (
+        <ChartIqMarkCard pin={pin} refMark={pinMark} width={W} height={size.height} source={P.source || plan.source}
+          lastClose={lastClose} lastT={P.lastT} weekly={!!plan.weekly} onClose={closePin} />
+      ) : null}
       {P.now || P.plan ? (
-        <div data-testid="chart-iq-plan-dock" style={{ position: 'absolute', left: 8, top: Math.max(0, paneH - 8), transform: 'translateY(-100%)',
+        <div ref={dockRef} data-testid="chart-iq-plan-dock" style={{ position: 'absolute', left: 8, top: Math.max(0, paneH - 8), transform: 'translateY(-100%)',
           zIndex: 6, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, pointerEvents: 'none',
-          maxWidth: Math.max(160, plotRight - 24) }}>
+          maxWidth: Math.max(160, plotRight - 24), ...(dockMax != null ? { maxHeight: dockMax } : null) }}>
           <ChartIqNowChip text={P.now} />
-          <ChartIqPlanCard plan={P.plan} phone={phone} />
+          <div data-testid="chart-iq-plan-scroll" style={{ minHeight: 0, flex: '0 1 auto', overflowY: dockMax != null ? 'auto' : 'visible',
+            pointerEvents: 'auto', overscrollBehavior: 'contain' }}>
+            <ChartIqPlanCard plan={P.plan} phone={phone} />
+          </div>
         </div>
       ) : null}
     </>

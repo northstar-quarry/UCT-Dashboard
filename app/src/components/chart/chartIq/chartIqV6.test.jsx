@@ -54,8 +54,9 @@ function labelBoxes(root) {
 }
 
 describe('the overlay draws v6 marks through the chart', () => {
-  it('default view: five tags, the base box, the trendline, the S/R zone and the gap band; no markers', () => {
-    const { container } = mount()
+  it('default view: five tags, the base box, the trendline, the S/R zone and the gap band; no markers with candles and cycle off', () => {
+    expect(mount().container.querySelectorAll('[data-chart-iq-marker]').length).toBeGreaterThan(0)   // on by default (12/08)
+    const { container } = mount({ areas: { ...defaultAreas(), candle: false, cycle: false } })
     expect(container.querySelectorAll('[data-chart-iq-tag]')).toHaveLength(5)
     expect(container.querySelectorAll('[data-chart-iq-shape="box"]')).toHaveLength(1)
     expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(1)
@@ -324,13 +325,14 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     expect(defaultLayers().view).toBe('focus')
     window.localStorage.removeItem(VIEW_KEY)
   })
-  it('draws the base + pivot and the nearest S and R; never trendlines, candles or cycle, even with every switch on', () => {
+  it('draws the base + pivot, the nearest S and R, the top trendline and a second support; never candles or cycle', () => {
     const got = selectMarks(FIX, { ...ALL, view: 'focus' }).map((x) => x.m)
-    expect(got.filter((m) => ['trend', 'candle', 'cycle'].includes(m.area))).toEqual([])
+    expect(got.filter((m) => ['candle', 'cycle'].includes(m.area))).toEqual([])
+    expect(got.filter((m) => m.area === 'trend').map((m) => m.id)).toEqual(['trend:2026-09-03:support'])   // r13 fix 1
     const nonGap = got.filter((m) => m.area !== 'gap').map((m) => m.id)
     expect(nonGap).toEqual(expect.arrayContaining(['pattern:2026-11-02:box', 'pattern:2026-11-02:pivot', 'sr:104.00', 'sr:112.00']))
-    expect(nonGap).not.toContain('sr:98.00')                     // the far levels are Full-only
-    expect(nonGap).not.toContain('sr:125.00')
+    expect(nonGap).toContain('sr:98.00')                         // r13 fix 2: the second support (base floor)
+    expect(nonGap).not.toContain('sr:125.00')                    // the far resistance is Full-only
     const close = FIX.bars[FIX.bars.length - 1].c
     const near = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     for (const g of got.filter((m) => m.area === 'gap')) expect(near(g)).toBeLessThanOrEqual(2 * wilderAtr(FIX.bars))
@@ -339,8 +341,8 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     const p = { ...FIX, plan: { ...PLAN, trigger: { ...PLAN.trigger, mark_id: 'sr:125.00' } } }
     const got = focusMarks(p, ALL).map((m) => m.id)
     expect(got).toEqual(expect.arrayContaining(['sr:125.00', 'sr:98.00']))
-    const items = got.filter((id) => !id.startsWith('gap:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
-    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX)
+    const items = got.filter((id) => !id.startsWith('gap:') && !id.startsWith('trend:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
+    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX + 1)          // r13: + one second support (and the trendline, excluded)
   })
   it('a switch turned off stays off in Focus', () => {
     expect(focusMarks(FIX, { ...defaultAreas(), sr: false }).filter((m) => m.area === 'sr')).toEqual([])
@@ -349,7 +351,7 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     const { container } = mount({ areas: { ...ALL, view: 'focus' } })
     expect(container.querySelectorAll('[data-chart-iq-marker="candle"], [data-chart-iq-marker="cycle"]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-chart-iq-ribbon], [data-chart-iq-series]')).toHaveLength(0)
-    expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(1)   // r13 fix 1: the top trendline
   })
   it('the panel control writes the view through onLayer and remembers it', () => {
     const seen = []
@@ -423,5 +425,141 @@ describe("the chart's levels (item 2, owner ruling D1)", () => {
     render(<ChartIqPlanCard plan={NO_TRIGGER} />)
     expect(screen.getByTestId('chart-iq-plan-none').textContent).toBe('no trigger')
     expect(screen.queryByTestId('chart-iq-plan-risk')).toBeNull()
+  })
+})
+
+// ---- the click-to-pin mark card (roadmap items 8, 9; 12/08): why, numbers, "Set alert" through the drawing-alert path with
+// the geometry frozen, "This is wrong" with the mark id. fetch is stubbed; nothing leaves the test.
+import { waitFor } from '@testing-library/react'
+import { afterEach, beforeEach } from 'vitest'
+
+describe('the click-to-pin mark card', () => {
+  let calls
+  let realFetch
+  beforeEach(() => {
+    calls = []
+    realFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push({ url: String(url), body: init && init.body ? JSON.parse(init.body) : null })
+      return { ok: true, status: 200, json: async () => (String(url).includes('feedback') ? { vote: 'partly', note: 'x', mark_ids: [] } : { id: 7 }) }
+    })
+  })
+  afterEach(() => { globalThis.fetch = realFetch })
+  const hitOf = (container, id) => container.querySelector(`[data-mark-id="${id}"] [data-ciq-hit]`) ||
+    container.querySelector(`[data-mark-id="${id}"][data-ciq-hit]`)
+  const LAST_CLOSE = CANDLES[CANDLES.length - 1].close
+  const statusText = () => (screen.getByTestId('chart-iq-mark-card').querySelector('[role="status"]') || {}).textContent || ''
+
+  it('a click pins the card: the title, the why, the numbers, Set alert and This is wrong; the hover card steps aside', () => {
+    const { container } = mount()
+    const hit = hitOf(container, 'sr:104.00')
+    fireEvent.pointerEnter(hit)
+    fireEvent.click(hit)
+    const card = screen.getByTestId('chart-iq-mark-card')
+    expect(card.getAttribute('data-mark-id')).toBe('sr:104.00')
+    expect(card.textContent).toContain('Support 104.00')
+    expect(screen.getByTestId('chart-iq-mark-why').textContent).toContain('Held 3 times')
+    expect(screen.getByTestId('chart-iq-mark-facts').textContent).toContain('104.00')
+    expect(screen.getByRole('button', { name: 'Set alert at 104.00' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'This is wrong' })).not.toBeNull()
+    expect(screen.queryByTestId('chart-iq-hover')).toBeNull()
+    expect(card.textContent).not.toMatch(/odds|win rate|probab|Target|Record|random/)
+  })
+
+  it('a tap pins it (touch has no hover), and the same tap again closes it', () => {
+    const { container } = mount()
+    const hit = hitOf(container, 'sr:104.00')
+    fireEvent.click(hit)
+    expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()
+    fireEvent.pointerDown(hit)
+    expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()     // a pointer-down on a mark is the mark's own click
+    fireEvent.click(hit)
+    expect(screen.queryByTestId('chart-iq-mark-card')).toBeNull()
+  })
+
+  it('Escape and a pointer-down outside close it; a pointer-down inside does not', () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    fireEvent.pointerDown(screen.getByTestId('chart-iq-mark-why'))
+    expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('chart-iq-mark-card')).toBeNull()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByTestId('chart-iq-mark-card')).toBeNull()
+  })
+
+  it('Escape belongs to a dialog above the chart while one is open', () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    const dlg = document.createElement('div'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true')
+    document.body.appendChild(dlg)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()
+    } finally { dlg.remove() }
+  })
+
+  it('Set alert on a level posts a FIXED line alert through /api/watchlist-alerts: no drawing_id, the side from the last close', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert at 104.00' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].url).toBe('/api/watchlist-alerts')
+    expect(calls[0].body).toEqual({ sym: 'TEST', direction: LAST_CLOSE > 104 ? 'below' : 'above', alert_type: 'line', target_price: 104 })
+    await waitFor(() => expect(statusText()).toMatch(/Alert set/))
+  })
+
+  it('the pivot alerts at its price, above the last close', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'pattern:2026-11-02:pivot'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert at the pivot 110.00' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].body).toMatchObject({ alert_type: 'line', target_price: 110, direction: 'above' })
+    expect(calls[0].body).not.toHaveProperty('drawing_id')
+  })
+
+  it('a gap offers both edges', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'gap:2026-11-10'))
+    expect(screen.getByRole('button', { name: 'Set alert at the top 106.20' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert at the bottom 105.00' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].body).toMatchObject({ alert_type: 'line', target_price: 105, direction: 'below' })
+  })
+
+  it('an unbroken trend line alerts as a SLOPED line frozen on its anchors (noon ET of each anchor day)', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'trend:2026-09-03:support'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert on this line' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    const b = calls[0].body
+    expect(b).toMatchObject({ sym: 'TEST', alert_type: 'trendline', anchor_p1: 90, anchor_p2: 98.4,
+      anchor_t1: Date.UTC(2026, 8, 3, 16) / 1000, anchor_t2: Date.UTC(2026, 9, 13, 16) / 1000 })
+    expect(b).not.toHaveProperty('drawing_id')
+    expect(b.direction).toBe('below')                                     // the line runs ~107 on the last bar, the close is above
+  })
+
+  it('a pattern drawing or a glyph carries no alert, only This is wrong', () => {
+    const { container } = mount({ areas: ALL })
+    fireEvent.click(hitOf(container, 'pattern:2026-11-02:box'))
+    expect(screen.queryByRole('button', { name: /Set alert/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'This is wrong' })).not.toBeNull()
+    fireEvent.click(hitOf(container, 'candle:2026-11-20'))
+    expect(screen.getByTestId('chart-iq-mark-card').getAttribute('data-mark-id')).toBe('candle:2026-11-20')
+    expect(screen.queryByRole('button', { name: /Set alert/ })).toBeNull()
+  })
+
+  it('This is wrong posts the mark id with the optional reason to the Chart IQ feedback endpoint', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'pattern:2026-11-02:box'))
+    fireEvent.click(screen.getByRole('button', { name: 'This is wrong' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Not a pattern' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].url).toBe('/api/chart-iq/TEST/feedback')
+    expect(calls[0].body).toEqual({ asof: FIX.asof, vote: 'partly', note: 'Wrong mark pattern:2026-11-02:box: not a pattern',
+      version: FIX.version, mark_ids: ['pattern:2026-11-02:box'] })
+    await waitFor(() => expect(statusText()).toMatch(/Noted/))
   })
 })

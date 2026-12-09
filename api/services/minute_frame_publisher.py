@@ -27,6 +27,16 @@ WHEN A FRAME IS PUBLISHED. Massive sends minute M's AM bar just after M closes. 
 M is built `MINUTE_FRAMES_GRACE_S` (default 5 s) after M's end, then every minute after it in
 the 04:00-20:00 ET session is published, EMPTY when nothing traded: an empty frame is the
 statement "nothing arrived in this minute", which is what makes a missing one detectable.
+⭐ (2026-12-08, perf/minute-frame-lag) AT the grace, not up to a second after it: the loop sleeps until the next
+frame is due (`next_wait_s`, still at least once a second), so a frame no longer waits for the 1 s beat's phase.
+head.json carries the grace (`grace_ms`), and the browser times its read from it (app/src/lib/minuteFrames/
+consumer.js), so a grace changed here on stream-ingest reaches every device without a client release.
+⛔ THE GRACE IS AN ACCURACY KNOB, MEASURE BEFORE LOWERING IT: an AM bar that arrives after its minute's frame was
+built rides the next frame as LATE, so for up to a minute every device holds that symbol's minute as "no trade"
+(a closed bar that appears later). `am_first_lag_ms` (status) counts every (symbol, minute)'s FIRST AM bar by how
+long after its minute's end it arrived, whatever the grace: the share above a candidate grace is the share of
+bars that grace would publish late. (Massive's minute bars are also REBROADCAST for up to 15 minutes when a late
+trade changes them: those ride as REPLACE whatever the grace, and are not counted there.)
 
 LATE AND CORRECTED BARS. An AM bar for a minute whose frame is already out rides in the NEXT
 frame: as a LATE block if that (symbol, minute) was never published, or a REPLACE block if it
@@ -143,6 +153,10 @@ def head_key(day: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/head.json"
 
 
+#: `am_first_lag_ms` buckets (ms after the minute's end; the last bucket is everything later)
+FIRST_LAG_EDGES_MS = (250, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 10000, 60000)
+
+
 class Publisher:
     """All state for one process. Pure apart from the injected `put`/`get` (R2) and `live`
     (is a vendor socket live) callables, so the tests drive it with a fake clock."""
@@ -190,6 +204,8 @@ class Publisher:
                       "future": 0, "unmapped": 0, "upload_ok": 0, "upload_errors": 0,
                       "uploads_dropped": 0, "today_rolls": 0, "resumed_frames": 0,
                       "last_frame_bytes": 0, "last_encode_ms": 0.0, "last_frame_at_ms": None}
+        # FIRST AM bar of each (symbol, minute), by its arrival after the minute's end (see the header)
+        self.first_lag = [0] * (len(FIRST_LAG_EDGES_MS) + 1)
 
     # ── ingest (the reader's loop; must stay O(1)) ────────────────────────────────
 
@@ -211,6 +227,7 @@ class Publisher:
         if pub is not None:
             old = pub.get(s)
             if old is None:
+                self._note_first(minute)
                 self.late.setdefault(minute, {})[s] = row
                 self.stats["late"] += 1
             elif old != row:
@@ -227,7 +244,18 @@ class Publisher:
         if minute > self._now() // 60000 + 2:
             self.stats["future"] += 1
             return
-        self.pending.setdefault(minute, {})[s] = row       # a repeated minute replaces itself
+        rows = self.pending.setdefault(minute, {})
+        if s not in rows:
+            self._note_first(minute)
+        rows[s] = row                                      # a repeated minute replaces itself
+
+    def _note_first(self, minute: int) -> None:
+        """Count a (symbol, minute)'s first AM bar by how late it arrived (O(1): ~10 edges)."""
+        lag = self._now() - (minute + 1) * 60000
+        i = 0
+        while i < len(FIRST_LAG_EDGES_MS) and lag > FIRST_LAG_EDGES_MS[i]:
+            i += 1
+        self.first_lag[i] += 1
 
     def note_connected(self, now_ms: Optional[int] = None) -> None:
         """bar_stream: a socket connected while none was live (a GAP). AM bars emitted before
@@ -328,6 +356,13 @@ class Publisher:
         return None
 
     # ── the clock ────────────────────────────────────────────────────────────────
+
+    def next_wait_s(self, now_ms: Optional[int] = None) -> float:
+        """How long the loop sleeps before its next tick: until the next frame is due (a minute's end + the grace),
+        never more than a second (the beat also retries uploads and loads a new day), never less than 20 ms."""
+        now = int(now_ms if now_ms is not None else self._now())
+        due = ((now - self.grace_ms) // 60000 + 1) * 60000 + self.grace_ms
+        return min(1.0, max(0.02, (due - now) / 1000 + 0.005))
 
     def tick(self, now_ms: Optional[int] = None) -> list:
         """Build every frame that is due. Returns the frames built, as dicts for the tests and
@@ -448,7 +483,7 @@ class Publisher:
             head = {"day": fr["day"], "seq": fr["seq"], "hhmm": mf.hhmm_of_seq(fr["seq"]),
                     "today_seq": None if self.today_seq == mf.NO_SEQ else self.today_seq,
                     "epoch": self.epoch, "at_ms": self._now(), "complete": fr["complete"],
-                    "rolled": rolled}
+                    "rolled": rolled, "grace_ms": self.grace_ms}
             self.uploads.append((head_key(fr["day"], self.prefix),
                                  json.dumps(head, separators=(",", ":")).encode(), "application/json"))
             self.stats["last_frame_at_ms"] = self._now()
@@ -487,7 +522,10 @@ class Publisher:
                 "pending_minutes": len(self.pending), "uploads_queued": len(self.uploads),
                 "with_av": self.with_av, "with_daily": self.daily is not None,
                 "daily_feed": getattr(self.daily, "counts", None),
-                "grace_s": self.grace_ms / 1000, **self.stats}
+                "grace_s": self.grace_ms / 1000,
+                "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
+                                            self.first_lag)),
+                **self.stats}
 
 
 # ── the process's one publisher + its loop task ───────────────────────────────────
@@ -764,7 +802,7 @@ def note_connected() -> None:
 
 async def _run(p: Publisher) -> None:
     while True:
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(p.next_wait_s())
         try:
             day = p.day_needed()
             if day is not None:
