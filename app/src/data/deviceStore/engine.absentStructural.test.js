@@ -201,18 +201,23 @@ describe('the build vouches, the engine keeps it apart (review fixes)', () => {
     const site = siteOf()
     const clock = { t: IN_SESSION }
     const events = []
-    const eng = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn, onEvent: (e) => events.push(e) })
+    const eng = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn })
     await eng.ingestAll(site.manifest)
     expect(eng.absentFor('5').reasons.no_provider_data, 'CONTROL: held').toEqual(['IDXNAME'])
-    const reload = async () => { const e = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn }); await e.open(); return e.absentFor('5') }
-    expect((await reload()).reasons.no_provider_data, 'NON-VACUITY: a reload restores it from disk, vouch included').toEqual(['IDXNAME'])
-    events.length = 0
+    eng.close()
+    const again = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn, onEvent: (e) => events.push(e) })
+    await again.open()
+    expect(again.absentFor('5').reasons.no_provider_data, 'NON-VACUITY: a reload restores it from disk, vouch included').toEqual(['IDXNAME'])
     const withdrawn = { ...site.manifest, absent: LIST({ reasons: { delisted: ['DEADCO'], no_provider_data: [] }, allSession: { delisted: ['DEADCO'] } }) }
-    await eng.ingestAll(withdrawn)
+    await again.ingestAll(withdrawn)
     const after = { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'] },
       untilBy: { delisted: END_BOUND }, allSession: { delisted: ['DEADCO'] } }
-    expect(eng.absentFor('5')).toEqual(after)
+    expect(again.absentFor('5')).toEqual(after)
     expect(events.filter((e) => e.type === 'absent').length, 'the page is told (it re-reads at once)').toBe(1)
-    expect(await reload(), 'on disk too').toEqual(after)
+    again.close()
+    const third = createDeviceEngine({ now: () => clock.t, io: memoryIO(disk), fetchFn: site.fetchFn })
+    await third.open()
+    expect(third.absentFor('5'), 'on disk too').toEqual(after)
+    third.close()
   })
 })

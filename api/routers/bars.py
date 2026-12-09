@@ -737,12 +737,10 @@ def no_provider_data_intraday_symbols(candidates, exclude=(), *, seed: str = "",
     `min_clean` answered "none" at every timeframe (faults, no providers): no verdict, nothing listed."""
     import hashlib
     from api.services.ticker_search_index import reference_symbol
-    # ONE spelling on both sides (reference_symbol: upper case, the hyphen form), and a candidate any spelling of which
-    # is excluded is excluded
-    ex = {x for s in exclude if s for x in _spellings(s) | {reference_symbol(s)}}
+    # ONE spelling on both sides before comparing (reference_symbol: upper case, no market prefix, the hyphen form)
+    ex = {reference_symbol(s) for s in exclude if s}
     verdict = verdict or _bars_fetch.cold_fetch_finds_none
-    listed = sorted({reference_symbol(s) for s in candidates if s} - {""})
-    listed = [s for s in listed if not (_spellings(s) & ex)]
+    listed = sorted({reference_symbol(s) for s in candidates if s} - {""} - ex)
     listed = [s for s in listed if _intraday_branch(s) == "provider" and _store_holds_any(s) is False]
     if not listed:
         return []
