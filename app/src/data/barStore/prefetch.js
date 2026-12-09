@@ -1334,7 +1334,10 @@ export function createPrefetch(o = {}) {
   async function _deviceWon(key, showExtended, join, stillShort, req, signal) {
     _markShort(key, showExtended)
     await _joined(join())
-    if (stillShort()) return _outcome(await req, { aborted: !!signal?.aborted })
+    // ⛔ (review of #4402, F1) ...and that answer is judged EXACTLY as the answer path judges it (_wholeUntilClosed: one full
+    // re-ask of an answer lacking a closed bar, the roll hold, UPDATING while it still lacks it): reported 'current' as it
+    // came, a roll's closed bar would land as a second paint
+    if (stillShort()) return _outcome(await _wholeUntilClosed(key, await req, { signal, showExtended }), { aborted: !!signal?.aborted })
     return _paintedOutcome(key)
   }
 
@@ -1897,6 +1900,11 @@ export function createPrefetch(o = {}) {
     // (no chart is about to show it yet; Enter's own prepare takes both)
     const reg = S().registry
     try { reg?.acquire?.(key, typedAhead ? {} : { display: true }) } catch { /* no registry: nothing to pin */ }
+    // ⛔ (review of #4402) AHEAD OF ENTER IT IS A WARM, AT THE TYPED WARM'S RANKS: the network's `urgent` (warmTypedSymbol's
+    // own), never `visible` (the rank of a chart on screen and of Enter's own prepare: a member's shown charts are never
+    // queued behind text still being typed), and the device's background lane through the hydrate (the typed text's
+    // device lane, typedLocal, already reads the top name urgently). Enter's prepare is unchanged.
+    const rank = typedAhead ? 'urgent' : 'visible'
     try {
       // ⭐⭐ ONE PAINT, THE WHOLE DAILY CHART (2026-11-19, owner: "about 200 bars instantly and then
       // the rest shortly after, definitely in 2 phases. I want that all to load perfectly and
@@ -1909,17 +1917,17 @@ export function createPrefetch(o = {}) {
       // its history due for certain, so it leaves before the read; a saved copy that turns out deep
       // (its history joined on an earlier visit) is not due, and takes the old path.
       const t0 = now()
-      if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: 'visible', want: true, wantSignal: signal })
-      const hyd = _hydrate(key, URGENT)
-      _deviceNow(key)
+      if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: rank, want: true, wantSignal: signal })
+      const hyd = _hydrate(key, typedAhead ? undefined : URGENT)
+      if (!typedAhead) _deviceNow(key)
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
       if (!S().deepPending?.(key)) {
         const s = await ensure(key, { until: DAILY_PREPARED, priority: 'urgent', signal, _s0: s0 ?? null, cover })
         return _outcome(s, { aborted: !!signal?.aborted, date: true })
       }
-      S().deepPrime?.(key, { priority: 'visible', want: true, wantSignal: signal })   // (joins the one above, if it left)
+      S().deepPrime?.(key, { priority: rank, want: true, wantSignal: signal })   // (joins the one above, if it left)
       const depth = fullBarsFor(normTf(tf) ?? fetchTf(String(tf))) || 0
-      const s = await ensure(key, { until: DAILY_PREPARED, depth, priority: 'visible', signal, local: false, _s0: s0 ?? S().peek(key) ?? {}, cover })
+      const s = await ensure(key, { until: DAILY_PREPARED, depth, priority: rank, signal, local: false, _s0: s0 ?? S().peek(key) ?? {}, cover })
       if (!signal?.aborted && s?.restSeen && !s.error) await S().deepJoined?.(key, Math.max(0, DEEP_JOIN_WAIT_MS - (now() - t0)))
       return _outcome(S().peek(key) ?? s, { aborted: !!signal?.aborted, date: true })
     } catch (e) {

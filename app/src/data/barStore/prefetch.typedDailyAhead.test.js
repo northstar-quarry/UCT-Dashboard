@@ -9,6 +9,7 @@
 //   A3 LATEST-ONLY: a new name aborts the older name's prepare, and its requests
 //   A4 text no authority calls a ticker asks nothing
 //   A5 it is not Enter: the typed warm of the same key is still aborted by the next text (never `kept`)
+//   A6 (review of #4402) it runs at the typed warm's rank, never `visible` (a shown chart's and Enter's): CONTROL Enter's does
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -119,5 +120,21 @@ describe('the D/W/M prepare, ahead of Enter', () => {
     w.pf.warmTypedSymbol('CRBG', 'D', { cover: COVER })        // the next text
     await runFor(w, 200)
     expect(warmOut, 'the older typed warm was aborted (false), not kept').toBe(false)
+  }, 20_000)
+
+  it("A6 the prepare ahead of Enter asks at the typed warm's rank, never visible; Enter's own prepare still does", async () => {
+    const w = await boot()
+    const prime = vi.spyOn(w.store, 'deepPrime')
+    w.pf.prepareTypedDaily('EVMN', 'D', { cover: COVER })
+    await runFor(w, 300)
+    const ranks = prime.mock.calls.map((a) => a[1]?.priority)
+    expect(ranks.length, 'NON-VACUITY: the deep history was asked').toBeGreaterThan(0)
+    expect(ranks.every((r) => r === 'urgent'), ranks.join(',')).toBe(true)
+    prime.mockClear()
+    const ac = new AbortController()
+    w.pf.prepareDailyForDisplay('CRBG', 'D', { cover: COVER, signal: ac.signal }).catch(() => {})   // Enter
+    await runFor(w, 300)
+    ac.abort()
+    expect(prime.mock.calls.map((a) => a[1]?.priority), 'CONTROL: Enter asks at visible').toContain('visible')
   }, 20_000)
 })
