@@ -6,6 +6,7 @@ import { withInsertDoor } from '../../../lib/notebookUsage'
 import { WIDGET_KINDS } from '../../../lib/notebookWidgets'
 import { dedicatedSnapshotKind, loadTrades, tradeLabel } from '../../../lib/notebookWidgetsFetch'
 import { recordUse, shelfSnapshotKind } from '../../../lib/builtInWidgets'
+// The / menu's insert arrives through the door (`door.snapshot`). Never import the / menu in this file.
 import { BuilderDoor } from './builderDoor'
 import useMediaQuery from '../../../../../hooks/useMediaQuery'
 import { useIsPhone } from '../../../../../hooks/useBreakpoint'
