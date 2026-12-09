@@ -1943,13 +1943,14 @@ def test_the_absent_record_is_off_with_its_switch(monkeypatch):
     assert intraday.load_absent() is None
 
 
-def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_keeps_the_published_list(r2, monkeypatch):
+def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_publishes_no_list(r2, monkeypatch):
+    # (2026-12-09) never the list the session published: it may rest on a withdrawn rule (the 400-day 15m proof)
     kw = dict(tfs=["D"], symbols=SYMS + ["GONE"], read=_read(_daily(MON, SYMS)), min_symbols=1)
     b1 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 1, 37), absent=lambda a, s: ["GONE"], **kw)
     want = {"asof": "2026-11-20", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE"]}
     assert b1["absent"] == want
     b2 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 7), **kw)            # no ledger to read
-    assert b2["absent"] == want and json.loads(r2.get("ffseed/latest.json"))["absent"] == want
+    assert "absent" not in b2 and "absent" not in json.loads(r2.get("ffseed/latest.json"))
     b3 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 37), absent=lambda a, s: [], **kw)
     assert b3["absent"] == dict(want, symbols=[])                                 # an answer wins over the held list
     ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 47), absent=lambda a, s: ["GONE"], **kw)

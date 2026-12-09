@@ -375,8 +375,8 @@ import pytest as _pytest
 
 def _fake_reference(monkeypatch, stocks, etfs=()):
     from api.services import massive
-    monkeypatch.setattr(massive, "list_reference_tickers",
-                        lambda active=True, market="stocks": [{"ticker": t} for t in (stocks if market == "stocks" else etfs)])
+    monkeypatch.setattr(massive, "list_reference_tickers_complete",
+                        lambda market, active=True: [{"ticker": t} for t in (stocks if market == "stocks" else etfs)])
 
 
 @_pytest.mark.parametrize("vendor, spellings", [
@@ -413,3 +413,42 @@ def test_the_v1_snapshot_is_still_the_feed_down_fallback(tmp_path, monkeypatch):
         json.dump(_fake_syms(2000, "V1"), f)
     monkeypatch.setattr(barspack, "_reference_universe_syms", lambda: set())   # feed down, no v2 file yet
     assert "V10" in barspack._universe()                                     # never the 13k -> 3.8k shrink
+
+
+def test_the_universe_reads_the_whole_listing_or_none(tmp_path, monkeypatch):
+    # (2026-12-09) the best-effort listing keeps a list CUT at a failed page (and caches it 24 h); the universe reads
+    # the whole listing (`list_reference_tickers_complete`) and a market that cannot be read whole is no listing at all
+    from api.services import massive
+    monkeypatch.setattr(massive, "list_reference_tickers",
+                        lambda **k: (_ for _ in ()).throw(AssertionError("the best-effort listing was read")))
+    monkeypatch.setattr(massive, "list_reference_tickers_complete",
+                        lambda market, active=True: None if market == "etf" else [{"ticker": "AAPL"}])
+    assert barspack._reference_universe_syms() == set()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE_V1, "w") as f:
+        json.dump(_fake_syms(2000, "V1"), f)
+    assert "V10" in barspack._universe()                                     # the last snapshot, as when the feed is down
+    assert not os.path.exists(barspack._universe_snapshot_path())            # and nothing saved
+
+
+@_pytest.mark.parametrize("v2_first", [False, True])
+def test_a_reference_list_much_smaller_than_the_last_snapshot_is_refused(tmp_path, monkeypatch, v2_first):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    last = tmp_path / (barspack._UNIVERSE_SNAPSHOT_FILE if v2_first else barspack._UNIVERSE_SNAPSHOT_FILE_V1)
+    with open(last, "w") as f:
+        json.dump(_fake_syms(20000, "S"), f)
+    if v2_first:                                                             # a v2 snapshot past its TTL
+        old = _time.time() - (barspack._UNIVERSE_SNAPSHOT_TTL_DAYS + 1) * 86400
+        os.utime(last, (old, old))
+    before = os.path.getmtime(last)
+    _fake_reference(monkeypatch, _fake_syms(10000, "S"))                     # a listing that lost half its names
+    uni = barspack._universe()
+    assert "S19999" in uni and "S0" in uni                                   # the last snapshot, whole
+    assert os.path.getmtime(last) == before and len(json.load(open(last))) == 20000
+    if not v2_first:
+        assert not os.path.exists(barspack._universe_snapshot_path())        # no v2 file from a cut list
+    # a list at the floor's share or more is taken (the marked names the v2 rule drops are ~3%)
+    _fake_reference(monkeypatch, _fake_syms(19500, "S"))
+    uni = barspack._universe()
+    assert "S19499" in uni and "S19999" not in uni
+    assert len(json.load(open(barspack._universe_snapshot_path()))) >= 19500
