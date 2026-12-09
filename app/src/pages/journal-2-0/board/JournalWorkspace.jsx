@@ -12,7 +12,7 @@ import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { BUILD_HREF, SAVED_GROUP, SAVED_TYPE } from './parts'
 import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
-import { loadWidgetList } from '../lib/builtWidgets'
+import { loadWidgetList, newIdempotencyKey, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import useJournalBoards from './useJournalBoards'
@@ -109,6 +109,65 @@ function JournalSettings({ settings, api, onClose, opener }) {
   )
 }
 
+// Ask in your own words. The server turns the question into ONE widget and answers its name and the
+// sentence describing it; nothing is saved or placed until "Add to this board". Every refusal is the
+// server's own sentence (Compass off, today's limit, a question that is no widget).
+export const ASK_FAILED = 'The question could not be answered right now. Try again in a moment.'
+export const ASK_SAVE_FAILED = 'The widget could not be saved. Try again in a moment.'
+function AskBar({ board, api, full, onAdded }) {
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [answer, setAnswer] = useState(null)        // { plan, name, summary, key }
+  const [said, setSaid] = useState('')
+  const ask = async (e) => {
+    e.preventDefault()
+    const question = q.trim()
+    if (!question || busy) return
+    setBusy(true); setAnswer(null); setSaid('Working on it')
+    const got = await postJson('/ask', { question })
+    setBusy(false)
+    if (!got.ok || !got.data.plan) { setSaid(got.message || ASK_FAILED); return }
+    setSaid('')
+    setAnswer({ plan: got.data.plan, name: String(got.data.name || 'My widget'), key: newIdempotencyKey(),
+      summary: typeof got.data.payload?.summary === 'string' ? got.data.payload.summary : '' })
+  }
+  const add = async () => {
+    if (!answer || busy) return
+    if (full) { setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`); return }
+    setBusy(true)
+    const got = await postJson('', { name: answer.name, plan: answer.plan }, { idempotencyKey: answer.key })
+    setBusy(false)
+    if (!got.ok || typeof got.data.id !== 'string') { setSaid(got.message || ASK_SAVE_FAILED); return }
+    const title = answer.name.slice(0, 60)
+    if (api.addWidget(SAVED_TYPE, { title, opts: { defId: got.data.id } })) {
+      setAnswer(null); setQ(''); setSaid(''); onAdded(`${title} added to ${board.name}.`)
+    } else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
+  }
+  return (
+    <div data-testid="ask-bar">
+      <p className={s.group}>Ask in your own words</p>
+      <form className={s.ask} onSubmit={ask}>
+        <input className={s.input} type="text" value={q} maxLength={300} placeholder="Win rate by setup this year"
+          aria-label="Ask in your own words" onChange={e => setQ(e.target.value)} />
+        <button type="submit" className={s.btn} disabled={busy || !q.trim()}>Ask</button>
+      </form>
+      <p className={s.said} role="status" aria-live="polite">{said}</p>
+      {answer && (
+        <div className={s.card} data-testid="ask-answer">
+          <div className={s.row} style={{ cursor: 'default' }}>
+            <span className={s.rowText}><span className={s.rowName}>{answer.name}</span>
+              <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} The numbers are worked out from your own trades.</span></span>
+          </div>
+          <div className={s.askFoot}>
+            <button type="button" className={s.quiet} onClick={() => setAnswer(null)}>Not this</button>
+            <button type="button" className={s.btn} disabled={busy} onClick={add}>Add to this board</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function WidgetPicker({ board, api, onClose, opener }) {
   const [q, setQ] = useState('')
   const [said, setSaid] = useState('')
@@ -140,6 +199,7 @@ function WidgetPicker({ board, api, onClose, opener }) {
       <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget or a stat" aria-label="Find a widget or a stat"
         onChange={e => setQ(e.target.value)} />
       <p className={s.said} role="status" aria-live="polite">{said}</p>
+      {!words.length && <AskBar board={board} api={api} full={full} onAdded={setSaid} />}
       {!found.length && !mineFound.length && <p className={s.wNote}>No widget matches that.</p>}
       {GROUPS.map((g) => {
         const rows = found.filter(w => w.group === g)
