@@ -533,6 +533,10 @@ _N = r"[1-9]\d{0,2}"
 TREND_LABELS = ("Uptrend line", "Downtrend line", "Support line", "Resistance line", "Rising channel", "Falling channel")
 PATTERN_NAMES = ("Flat base", "Cup", "Cup w/ handle", "Double bottom", "Flag", "High tight flag", "PEG flag", "Base")
 SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivot")   # v7: the old EP word is gone
+# r19 B7 (v6/concepts.py): the traders' named setups and the IBD / Market School stock signals (owner 12/09)
+CONCEPT_LABELS = ("8 EMA pullback", "21 EMA pullback", "50-day pullback", "Launch pad", "Bear launch pad",
+                  "50-day reclaim", "200-day reclaim", "Higher low d1", "Higher low d2", "Go signal", "Volume dry-up",
+                  "Stage 1 base", "Power trend", "Power trend ends", "Shakeout +3", "DR buyback", "Stalling")
 # One binding (tests/test_no_shadowed_definitions.py): the v6 words, then the v7 library (owner 12/07: "much much better
 # and more", every label <= 18 characters), v8's inside day (a candle read on the now bar; also a pattern setup label,
 # C5 dedupes), and the fix round's setup-bar reads (with the trigger price).
@@ -566,7 +570,7 @@ LABEL_RES = {
     "pattern": re.compile(r"^(?:(?:Flat base|Cup|Cup w/ handle|Double bottom|High tight flag|Base) %sw"
                           r"|(?:Flag|PEG flag) %s[dw]"
                           r"|Pivot %s"
-                          r"|%s)$" % (_N, _N, _P, _alt(SETUP_LABELS))),
+                          r"|%s)$" % (_N, _N, _P, _alt(SETUP_LABELS + CONCEPT_LABELS))),
     "candle": re.compile(r"^(?:%s)$" % _alt(CANDLE_LABELS)),
     "cycle": re.compile(r"^(?:%s)$" % _alt(CYCLE_LABELS)),
     "gap": re.compile(r"^(?:(?:%s) %s|Gaps %s \+ %s)$" % (_alt(GAP_WORDS), _MD, _MD, _MD)),
