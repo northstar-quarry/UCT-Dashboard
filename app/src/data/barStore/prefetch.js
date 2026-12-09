@@ -1205,7 +1205,7 @@ export function createPrefetch(o = {}) {
 
   /** SYNCHRONOUS: how many rows (closed + the developing one) the store holds for the chart `sym` / `tf`
    *  would show, with no legacy array built. 0 for nothing held, and, with `answered`, 0 until the server
-   *  has answered the key in this life (network.answered: never a saved copy alone). Never hydrates: the
+   *  has answered the key in this life (never a saved copy alone: `_answeredHere`). Never hydrates: the
    *  handoff asks it after its own peek, which already did. `viewWindow` ({to}): the window an INTRADAY chart reads at a
    *  past date (a replay cutoff, the date box's anchor: chart/useBarSnapshotBars chartKeyFor), so the rows counted are
    *  the ones that chart draws, never the plain key's newest rows (owner, 2026-11-27: charts at any date). */
@@ -1214,8 +1214,25 @@ export function createPrefetch(o = {}) {
     const s = key ? S().peek(key) : null
     if (!s) return 0
     // ...and never a `filling` answer (review of #2947, M1): a window the server is still fetching is not its rows yet
-    if (answered && !(s.restSeen && S().network?.answered?.(key) && !S().network?.filling?.(key))) return 0
+    if (answered && !(_answeredHere(s, key) && !S().network?.filling?.(key))) return 0
     return _viewRows(s, key, extOf(showExtended), upTo)
+  }
+  /**
+   * ⛔ (2026-12-09, the paired A/B of #4348 after every session had closed: no warm gain, A 177/195, B 178/196) DOES `s` HOLD
+   * THE SERVER'S ANSWER OF THIS PAGE? D/W/M: the key's network record answered (network.answered), the only proof there
+   * that the copy is not an earlier day's (the daily hold reads no currentness: peekDisplayable passes every D/W/M key).
+   * INTRADAY: the entry's own server answer (`restSeen`, set only by a server answer reduced on this page: a saved,
+   * lake or device copy never carries it). The network record is COLLECTED once its one-shot ask settles and no chart
+   * holds the key (network `_gc`), so a thin name the member had viewed or the list had warmed read "never answered" on
+   * every later click: its whole series (MWHS: 14 rows at 5m, 200 at 1h; TVIVU 20-22) is short of COVER_ROWS, the
+   * switch's "nothing more is coming" rule (useSymbolHandoff paintsWholeNow) failed, and each click went through the
+   * prepare (`gate=route:prepare out=current`, 35-50 ms) to paint the very rows it held. Its currentness is
+   * peekDisplayable's, asked first on every intraday route (status, _behindClock, _closedSettled), never this.
+   */
+  function _answeredHere(s, key) {
+    if (!s?.restSeen) return false
+    if (S().network?.answered?.(key)) return true
+    return isIntradayTf(parseKey(key)?.tf)
   }
   /**
    * ⭐ (2026-11-26, review of #2871) THE ROWS THE VIEW DRAWS. A regular-hours view of an intraday key both sessions share
