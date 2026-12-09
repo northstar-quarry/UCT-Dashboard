@@ -1275,7 +1275,13 @@ def default_view_bars(payload: dict) -> int:
     return max(1, min(n, want)) if n else DEFAULT_VIEW_BARS
 
 
-def _yields(m: dict, visible: set) -> bool:
+def _yields(m: dict, visible) -> bool:
+    """m yields to a visible mark. `visible` a set of ids, or (r15 H7) {id: sens}: then only to a mark at the same or a
+    lower level than m, so raising a level never hides a mark a lower level shows (a base box hid at level 2 when the
+    channel it yields to entered there; a catalyst marker when its gap entered at level 4)."""
+    if isinstance(visible, dict):
+        mine = K.sens_of(m)
+        return any(t != m["id"] and t in visible and visible[t] <= mine for t in m.get("yields_to") or [])
     return any(t != m["id"] and t in visible for t in m.get("yields_to") or [])
 
 
@@ -1308,18 +1314,18 @@ def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: st
             if area == "gap" and not any("sens" in m for m in every):
                 ms = gap_view_marks(ms, on_set)       # an older payload (no sens): the C13 view rule
             chosen += cap_area(area, ms, level_cap(full_budget, area, lv[area], phone))
-    ids = {m["id"] for m in chosen}
+    ids = {m["id"]: K.sens_of(m) for m in chosen}
     whole = [m for m in chosen if m["area"] == "pattern" and m["type"] == "marker" and _yields(m, ids)]
     chosen = [m for m in chosen if m not in whole]
     bars = payload.get("bars") or []
     close = bars[-1]["c"] if bars else None
     gcap = global_cap_at(full_budget, lv, phone)
     chosen = global_cap(chosen, gcap, close)
-    ids = {m["id"] for m in chosen}
+    ids = {m["id"]: K.sens_of(m) for m in chosen}
     for m in whole:
         if not _yields(m, ids) and len(chosen) < gcap:
             chosen.append(m)
-            ids.add(m["id"])
+            ids[m["id"]] = K.sens_of(m)
     order = {a: i for i, a in enumerate(C.AREAS)}
     chosen.sort(key=lambda m: order[m["area"]])
     out = []

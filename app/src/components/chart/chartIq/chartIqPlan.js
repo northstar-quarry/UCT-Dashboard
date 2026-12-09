@@ -467,7 +467,13 @@ export function globalCap(marks, cap, close) {
   return marks.filter((m) => !drop.has(m.id))
 }
 
+// r15 H7: `visible` a Set of ids, or a Map id -> sens; with a Map a mark yields only to a mark at its own or a lower
+// level, so raising a level never hides what a lower level shows (compose._yields agrees)
 function yieldsTo(m, visible) {
+  if (visible instanceof Map) {
+    const mine = sensOf(m)
+    return (m.yields_to || []).some((id) => id !== m.id && visible.has(id) && visible.get(id) <= mine)
+  }
   return (m.yields_to || []).some((id) => id !== m.id && visible.has(id))
 }
 
@@ -532,15 +538,15 @@ export function selectMarks(payload, areas = defaultAreas(), { weekly = false, p
     chosen.push(...capArea(area, ms, levelCap(full, area, lv, phone)))
   }
   // C3 first pass: a catalyst marker whose gap band is drawn is hidden whole, so it does not take a slot under the global cap
-  let ids = new Set(chosen.map((m) => m.id))
+  let ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   const whole = chosen.filter((m) => isWhole(m) && yieldsTo(m, ids))
   chosen = chosen.filter((m) => !whole.includes(m))
   const cap = globalCapAt(full, areas, phone)
   chosen = globalCap(chosen, cap, lastClose(payload))
-  ids = new Set(chosen.map((m) => m.id))
+  ids = new Map(chosen.map((m) => [m.id, sensOf(m)]))
   // a winner the global cap dropped hands its hidden catalyst marker back (room permitting)
   for (const m of whole) {
-    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.add(m.id) }
+    if (!yieldsTo(m, ids) && chosen.length < cap) { chosen.push(m); ids.set(m.id, sensOf(m)) }
   }
   const order = new Map(AREA_IDS.map((a, i) => [a, i]))
   chosen.sort((a, b) => order.get(a.area) - order.get(b.area))

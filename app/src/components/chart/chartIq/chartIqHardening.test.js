@@ -33,3 +33,19 @@ describe('r15 gap words', () => {
     expect(displayLabel({ label: 'EP', role: 'bull', detail: { tag_text: 'ER Gapper' } })).toBe('ER Gapper')
   })
 })
+
+describe('r15 H7: a higher level never hides a mark', () => {
+  it('a yield resolves only against a mark at the same or a lower level (compose._yields agrees)', async () => {
+    const { selectMarks } = await import('./chartIqPlan')
+    const line = { id: 'trend:a', area: 'trend', type: 'line', role: 'resistance', label: 'Resistance line', priority: 50,
+      yields_to: [], pts: [{ d: '2025-03-13', p: 103 }, { d: '2025-05-01', p: 102 }], detail: {} }
+    const box = { id: 'pattern:base:b', area: 'pattern', type: 'box', role: 'bull', label: 'Flat base 7w', priority: 95,
+      yields_to: ['trend:a'], pts: [{ d: '2025-03-27', p: 102 }, { d: '2025-06-01', p: 102 }], detail: { current: true }, sens: 1 }
+    const pay = (lineSens) => ({ areas: { sr: [], trend: [{ ...line, sens: lineSens }], pattern: [box], candle: [], cycle: [], gap: [] },
+      bars: [{ t: '2025-06-02', o: 100, h: 101, l: 99, c: 100 }] })
+    const on = (lv) => ({ sr: lv, trend: lv, pattern: lv, gap: lv, candle: 0, cycle: 0 })
+    const hidden = (p, lv) => selectMarks(p, on(lv)).find((x) => x.m.id === box.id)
+    expect(hidden(pay(2), 2).textHidden || hidden(pay(2), 2).geomHidden).toBe(false)
+    expect(hidden(pay(1), 2).textHidden || hidden(pay(1), 2).geomHidden).toBe(true)
+  })
+})

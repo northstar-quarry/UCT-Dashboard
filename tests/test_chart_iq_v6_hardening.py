@@ -11,7 +11,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   H13 a room smaller than the tight-stop risk is said (room.warn, room_note)
   R1/R2 (r16) a trend line is never lost to a duplicate id; a kept line re-proves its touches and is not drawn 40%+
       from the close
-  H7  a level 4-5 pool line price closed through is drawn as broken
+  H7  a level 4-5 pool line price closed through is drawn as broken; raising a level never hides a mark (yields_to
+      resolves only against marks at the yielder's level or lower)
   H9  (+ r16 R3) the window's biggest gap event always shows at the default level (gap key, catalyst kept, or a
       dated Gap up / Gap down marker)
   N2  (r16) in a downtrend a bull pattern is never "in the buy zone", and one forming far under its pivot is level 4
@@ -655,3 +656,25 @@ def test_n8_a_trend_line_on_a_pattern_rails_anchor_goes_and_another_stays():
     log = []
     compose.c17_line_on_pattern_rail(areas, C.build(bars), log)
     assert [m["id"] for m in areas["trend"]] == [agree["id"], other["id"]] and log
+
+
+# ------------------------------------------------------------------------------------------------------------ H7 nesting
+
+def test_h7_raising_a_level_never_hides_what_a_lower_level_shows():
+    bars = flat()
+    box = shape_mark(bars, 60, 110, 102.0, 95.0, name="Flat base")
+    line = _line(bars, 50, 100, 103.0, 102.0)
+    box = dict(box, sens=1, yields_to=[line["id"]])
+    late = dict(line, sens=2)
+    pay = {"budget": C.BUDGET, "bars": bars, "areas": {"sr": [], "trend": [late], "pattern": [box], "candle": [],
+                                                       "cycle": [], "gap": []}}
+
+    def shown(level):
+        return {m["id"] for m, th, gh in compose.select_view(pay, on={a: level for a in C.AREAS}) if not gh}
+    for lv in range(1, 5):
+        assert shown(lv) <= shown(lv + 1)
+    assert box["id"] in shown(2)                       # the line entered at 2: the box does not hide
+    early = dict(line, sens=1)
+    pay["areas"]["trend"] = [early]
+    got = {m["id"]: (th, gh) for m, th, gh in compose.select_view(pay, on={a: 1 for a in C.AREAS})}
+    assert got[box["id"]] != (False, False)            # same level: the yield still applies
