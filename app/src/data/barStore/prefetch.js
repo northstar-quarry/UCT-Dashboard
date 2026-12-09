@@ -140,9 +140,6 @@ const VIEW_WINDOW_WARM_MAX = 3
 const COOLDOWN_MAX_KEYS = 400
 /** The lane of the member's own ask (see `_hydrate`). */
 const URGENT = Object.freeze({ urgent: true })
-/** (2026-12-09) How long the member's own hydrate of a saved copy behind the clock waits for the device read that may
- *  join it (prefetch `_hydrate`). The device answers in a few ms; a slower read never holds the switch's request back. */
-export const SAVED_DEVICE_WAIT_MS = 40
 /** ⚡ (2026-12-02) Nothing waits on this hydrate (persist.hydrate `warm`): its IndexedDB reads are held until input is
  *  quiet. Passed ONLY by a warm no display waits on: the list's background warm (`_warmOne` at 'background'),
  *  the list's warm from the edge (never the shown symbol's `own`), the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
@@ -151,6 +148,8 @@ const WARM = Object.freeze({ warm: true })
  *  than the one held (persist.refreshDevice `newer`), so the client's recently-read cache (20 s) cannot answer it with the
  *  very copy just refused. Only where the rule says 'stale'; every other read keeps the cache. */
 const URGENT_NEWER = Object.freeze({ urgent: true, newer: true })
+/** (2026-12-09) the switch's own read of a saved copy it found behind the clock (prefetch `_savedDeviceJoin`) */
+const URGENT_BEHIND = Object.freeze({ urgent: true, behind: true })
 
 /** TERM-033: what a FAILED device-cache hydrate resolves to (`_hydrate`). "Nothing was hydrated",
  *  never an answer: the caller takes its verdict on the store as it stands, so the key is asked of
@@ -248,6 +247,7 @@ export function deepNeighborsEnabled() {
 }
 const LOCAL_PAINTS = Symbol('local copy paints')
 const LAKE_PAINTS = Symbol('lake copy painted')
+const DEVICE_JOINED = Symbol('device copy joined the saved one')
 /** How long after Enter a lake copy may be committed ALONE (the server has not answered): a normal
  *  answer (~70-300 ms) lands first and the chart paints it with the lake's depth already joined. */
 export const LAKE_ALONE_MS = 450
@@ -527,6 +527,30 @@ export function createPrefetch(o = {}) {
   function _deviceNow(key) {
     try { S().persist?.refreshDevice?.(key, URGENT) } catch { /* a device copy is optional */ }
   }
+  /**
+   * ⭐ (2026-12-09, the whole-feed ledger's "local copy held" bucket: `pre=held:idb`, the device's copy good, the switch
+   * waiting ~90 ms for the server) A SAVED COPY BEHIND THE CLOCK IS RACED BY THE DEVICE'S COPY. The switch's own look at
+   * a key holding a saved copy (no server answer this life) that is behind by the handoff's own measure (`_behindClock`,
+   * the session grid: off hours a copy complete through the close is NOT behind and nothing is read) asks the device
+   * for it, vouching it is behind (persist.refreshDevice `behind`). A fresh, newer device copy on one price basis joins it
+   * (persist _joinRefused, the reducer); the joined entry wins only when it then paints by the switch's rules (a device
+   * copy, `_localPaints`, no longer behind). It RACES the server's answer, never holds it: whichever passes first is what
+   * the switch commits, once. Never resolves when the copy does not join or does not paint. null when not asked.
+   */
+  function _savedDeviceJoin(key, tf, showExtended) {
+    const s = S().peek(key)
+    if (!s || s.restSeen || s.source === 'device' || !isIntradayTf(normTf(tf) ?? fetchTf(String(tf)))) return null
+    if (!_behindClock(key, s, showExtended)) return null
+    let read
+    try { read = S().persist?.refreshDevice?.(key, URGENT_BEHIND) } catch { return null }
+    if (!read) return null
+    const never = new Promise(() => {})
+    return Promise.resolve(read).then((moved) => {
+      const h = S().peek(key)
+      if (!moved || !_deviceHeld(h) || !_localPaints(h, fetchTf(String(tf)), showExtended) || _behindClock(key, h, showExtended)) return never
+      return DEVICE_JOINED
+    }).catch(() => never)
+  }
 
   /** A synchronous look at a key whose entry already exists starts no read: a warm read of it held for input quiet
    *  (persist.hydrate `warm`) goes now. */
@@ -543,20 +567,7 @@ export function createPrefetch(o = {}) {
     const s = st.peek(key)
     // a held DEVICE copy (no server answer) is brought forward to the device's newest first
     if (_deviceHeld(s)) return Promise.resolve(st.persist.refreshDevice?.(key, lane)).catch(() => false).then(() => st.peek(key))
-    // ⭐ (2026-12-09, the whole-feed ledger's "local copy held" bucket: `pre=held:idb`, the device's copy good, the switch
-    // waiting ~90 ms for the server) A SAVED COPY BEHIND THE CLOCK, FOR THE MEMBER'S OWN ASK, IS READ WITH THE DEVICE'S COPY:
-    // the hydrate settles once the device read has (persist.savedBehind / _joinRefused: a fresh, newer copy on one price
-    // basis joins it; anything else leaves the saved copy exactly as it was), so the switch judges ONE entry, joined or
-    // not, and paints it once. A warm, a copy that is current, one a chart shows, a lake or pack copy: as before.
-    // ⛔ BOUNDED (SAVED_DEVICE_WAIT_MS): a device read slower than that never holds the switch's own request back; it
-    // still joins when it lands (before the answer: the prepare reports on the answer, one paint either way).
-    const _withDevice = () => (lane?.urgent === true && st.persist.savedBehind?.(key) === true
-      ? Promise.race([
-        Promise.resolve(st.persist.refreshDevice?.(key, lane)).catch(() => false),
-        new Promise((resolve) => setTimer(resolve, SAVED_DEVICE_WAIT_MS)),
-      ]).then(() => st.peek(key))
-      : st.peek(key))
-    if (s && (s.depth || s.restSeen || s.developing)) return !s.restSeen && lane?.urgent === true && st.persist.savedBehind?.(key) === true ? _withDevice() : Promise.resolve(s)
+    if (s && (s.depth || s.restSeen || s.developing)) return Promise.resolve(s)
     // Pinned while it reads, so a herd hydrating more keys than the LRU holds cannot evict
     // the entry between its cache read and the verdict taken on it.
     // (2026-12-02) a WARM read held for input quiet is pinned only once it is released (`onRead`): a pin through the
@@ -568,7 +579,7 @@ export function createPrefetch(o = {}) {
     // TERM-033: a FAILED device-cache read hydrates nothing (NOTHING_HYDRATED). It is never read as
     // an answer: the verdict below is taken on what the store holds, so the warm asks the server.
     return st.persist.hydrate(key, warm ? { ...lane, onRead: pin } : lane).catch(nothingHydrated)
-      .then(_withDevice)
+      .then(() => st.peek(key))
       .finally(() => { if (pinned) st.registry.release(key) })
   }
 
@@ -1379,6 +1390,9 @@ export function createPrefetch(o = {}) {
       const t0 = now()
       const hyd = _hydrate(key, URGENT)
       _deviceNow(key)
+      // a saved copy behind the clock: the device's copy races the answer (_savedDeviceJoin; null when not asked)
+      const devJoin = date ? null : _savedDeviceJoin(key, tf, showExtended)
+      const devWon = devJoin ?? new Promise(() => {})
       // The lake's whole depth loads from here, in parallel with the server (after the saved-copy
       // read: a saved copy is never overtaken). See _lakeAlone / _joined.
       // ⭐⭐ (2026-12-04, production: a click on a 5m + 60m board made ~80-95 /api/hist requests, most for symbols the
@@ -1420,8 +1434,8 @@ export function createPrefetch(o = {}) {
           if (!_behindClock(key, h, showExtended)) return LOCAL_PAINTS
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })
-        let won = await Promise.race([req, localFirst, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
-        if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _joined(join()); return _paintedOutcome(key) }
+        let won = await Promise.race([req, localFirst, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended), devWon])
+        if (won === LOCAL_PAINTS || won === DEVICE_JOINED) { _markShort(key, showExtended); await _joined(join()); return _paintedOutcome(key) }
         if (won === LAKE_PAINTS) return 'lake'
         if (!date) won = await _wholeUntilClosed(key, won, { signal, showExtended })
         return _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join)
@@ -1469,8 +1483,9 @@ export function createPrefetch(o = {}) {
       // for the same URL joins it.
       const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
-      let s = await Promise.race([req, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
+      let s = await Promise.race([req, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended), devWon])
       if (s === LAKE_PAINTS) return 'lake'
+      if (s === DEVICE_JOINED) { _markShort(key, showExtended); await _joined(join()); return _paintedOutcome(key) }
       if (!date) s = await _wholeUntilClosed(key, s, { signal, showExtended })
       return _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join)
     } catch (e) {
