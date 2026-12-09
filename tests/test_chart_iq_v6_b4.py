@@ -113,11 +113,13 @@ def test_the_rs_facts_are_the_authority_s_own_reading(monkeypatch):
     """One RS source: the chip moves when relative_strength.last_rs_high moves (never a second definition here)."""
     from api.services import relative_strength as RS
     b, s = _divergence()
-    monkeypatch.setattr(RS, "last_rs_high", lambda cols, times: {"index": len(times) - 2, "time": times[-2],
-                                                                  "beforePrice": True, "redDay": None, "barsAgo": 1})
+    monkeypatch.setattr(RS, "last_rs_high", lambda cols, times: {"index": len(times) - 1, "time": times[-1],
+                                                                  "beforePrice": True, "redDay": None, "barsAgo": 0})
     ctx = CX.build(b, "FIX", spy_bars=s)
-    assert ctx["rs_line"]["last_high"] == {"d": b[-2]["t"], "before_price": True, "ago": 1}
+    assert ctx["rs_line"]["last_high"] == {"d": b[-1]["t"], "before_price": True, "ago": 0}
     assert ctx["rs_line"]["divergence"] is None                        # the RS line made a high since: no divergence
+    it = next(i for i in ctx["items"] if i["key"] == "rs_line")
+    assert it["text"] == "RS line new high before price" and it["dot"]
     import inspect
     src = inspect.getsource(CX)
     assert "252" not in src and "DEFAULT_LOOKBACK" in src              # the authority's lookback, none of its own
