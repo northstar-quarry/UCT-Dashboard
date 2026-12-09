@@ -279,7 +279,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
             **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
             # R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
-            **({"rail_repair": True} if turn.rail_repair_enabled() and user.get("role") == "admin" else {})}
+            **({"rail_repair": True} if turn.rail_repair_enabled() and user.get("role") == "admin" else {}),
+            # GAP 2 REVERT EXCEPTION (UCT_AGENT_REVERT_EXCEPTION_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"revert_exception": True} if turn.revert_exception_enabled() and user.get("role") == "admin" else {})}
 
 
 def _study_config(user: dict) -> dict:

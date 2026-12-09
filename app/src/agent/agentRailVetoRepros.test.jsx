@@ -16,6 +16,7 @@ import { mountCase, faithful, refusals, resolveOps } from './qa/capabilityRegres
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { screenModelOps } from './capabilities/indicatorAuthoring'
 import { spatialConstraints } from './spatialCheck'
+import { previousTurnApplied, revertOps, forStateRail } from './railStructure'
 
 pinClock()
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -35,20 +36,21 @@ const WL_ADD = (syms) => ({ action: 'watchlist.add', target: '$watchlists[0]', a
 const WL_REMOVE = (syms) => ({ action: 'watchlist.remove', target: '$watchlists[0]', args: { symbols: syms } })
 
 /** the R1 flag as the server serves it to an admin (rail_repair: true); the harness's own config otherwise */
-function railRepairOn() {
+function configOn(extra) {
   const f0 = globalThis.fetch
   globalThis.fetch = async (url, init) => {
     const r = await f0(url, init)
     if (!String(url).endsWith('/api/agent/config')) return r
     const j = await r.clone().json()
-    return new Response(JSON.stringify({ ...j, rail_repair: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response(JSON.stringify({ ...j, ...extra }), { status: 200, headers: { 'content-type': 'application/json' } })
   }
   _resetAgentConfig()
 }
+const railRepairOn = () => configOn({ rail_repair: true })
 /** v1: each turn [words, ops (the scripted model's plan), extra plans (later answers: a challenge's second call)] */
-async function playV1(board, turns, { railRepair = false } = {}) {
+async function playV1(board, turns, { railRepair = false, revert = false } = {}) {
   const m = mountCase(board, {})
-  if (railRepair) { railRepairOn(); await loadAgentConfig() }
+  if (railRepair || revert) { configOn({ ...(railRepair ? { rail_repair: true } : {}), ...(revert ? { revert_exception: true } : {}) }); await loadAgentConfig() }
   for (const [words, ops, extra = []] of turns) {
     if (ops) m.p.st.envelopes.push(faithful(m.p, { ops }))
     for (const e of extra) m.p.st.envelopes.push(faithful(m.p, { ops: e }))
@@ -191,16 +193,6 @@ describe('A3 / P1 (v1): R1 "challenge, don\'t veto" (UCT_AGENT_RAIL_REPAIR_ENABL
   }, 60000)
 })
 
-// ── KNOWN GAPS (reported, not fixed here; each fails in its recorded way, so a fix turns it red) ──
-describe('KNOWN GAPS', () => {
-  it('P1 "I meant QQQ, not SPY" (set QQQ, re-set SPY): with the flag ON the word rails let it through, but the EXCLUSION gate (a safety rail: "not SPY" placed) leaves SPY out and cards the rest', async () => {
-    const m = await playV1('FOUR', [['make the SPY chart weekly', null], ['I meant QQQ, not SPY', [TF('c2', 'W'), TF('c1', 'D')], [[TF('c2', 'W'), TF('c1', 'D')]]]], { railRepair: true })
-    expect(turnsOf(m).filter(c => c[2]?.repair).length).toBe(1)
-    expect(last('I meant QQQ, not SPY')).toMatch(/I left part of this out/)
-    expect(tfOf(m, 'c1')).toBe('W')
-  }, 60000)
-})
-
 // ── GAP 1 (AUDIT ruling 12-09): the position reader read "<scope word> but ONLY …" as an exclusion ("these charts but only make
 // the left one weekly" → the LEFT chart ruled out). spatialCheck.exceptForm no longer turns a "but" followed by "only" into
 // "except"; every real exclusion ("except / but not / all … but the left one") still rules the left chart OUT ──
@@ -221,4 +213,67 @@ describe('GAP 1: "<scope> but only …" is a restriction of one clause, never an
     const m = await playV1('TWO', [[w, ops, [ops]]], { railRepair: true })
     expect(rsiOn(m, 'c1') && rsiOn(m, 'c2') && tfOf(m, 'c1') === 'W' && tfOf(m, 'c2') === null, last(w)).toBe(true)
   }, 60000)
+})
+
+// ── GAP 2 (AUDIT ruling 12-09, T3): the exclusion gate's NARROW revert exception (UCT_AGENT_REVERT_EXCEPTION_ENABLED, admin, OFF).
+// ONE op on an excluded chart passes only if (a) the IMMEDIATELY previous turn's RECEIPT shows the agent changed it, (b) the op
+// restores that receipt's before-value, (c) nothing else touches that chart, (d) that change was not itself a revert ──
+const SPY_W = ['make the SPY chart weekly', null]                                  // the instant path's change: a receipt, no model call
+const MEANT = 'I meant QQQ, not SPY'
+const MEANT_OPS = [TF('c2', 'W'), TF('c1', 'D')]
+const both = { railRepair: true, revert: true }
+describe('GAP 2: "I meant QQQ, not SPY" (set QQQ, re-set SPY)', () => {
+  it('flags ON: QQQ weekly, SPY back to daily; nothing left out, the revert not in the dropped list', async () => {
+    const m = await playV1('FOUR', [SPY_W, [MEANT, MEANT_OPS, [MEANT_OPS]]], both)
+    expect([tfOf(m, 'c1'), tfOf(m, 'c2')], last(MEANT)).toEqual(['D', 'W'])
+    expect(last(MEANT)).not.toMatch(/I left part of this out/)
+  }, 60000)
+  it('revert flag OFF (R1 on): the exclusion gate leaves SPY out and cards the rest, as before', async () => {
+    const m = await playV1('FOUR', [SPY_W, [MEANT, MEANT_OPS, [MEANT_OPS]]], { railRepair: true })
+    expect(last(MEANT)).toMatch(/I left part of this out/)
+    expect(tfOf(m, 'c1')).toBe('W')
+  }, 60000)
+  it('(d) ping-pong: reverting a change that was itself a revert stays blocked', async () => {
+    const back = 'no, I meant SPY after all, not QQQ'
+    const backOps = [TF('c2', 'D'), TF('c1', 'W')]
+    const m = await playV1('FOUR', [SPY_W, [MEANT, MEANT_OPS, [MEANT_OPS]], [back, backOps, [backOps]]], both)
+    expect(last(back)).toMatch(/I left part of this out/)
+    expect(tfOf(m, 'c2')).toBe('W')
+  }, 60000)
+})
+
+// GAP 2 conditions, each pinned on the ONE shared predicate (unit: the word rails before the gate would hide a panel row)
+describe('GAP 2 unit: previousTurnApplied + revertOps, condition by condition', () => {
+  const SPY = { ref: 'c1', kind: 'chart', before: { tf: 'D', symbol: 'SPY' }, after: { tf: 'W', symbol: 'SPY' } }
+  const mem = (lastId, cur, undoIds = ['u1']) => ({ lastTurn: () => ({ id: lastId, undoIds }), currentTurn: () => cur })
+  const stack = [{ id: 'u1', items: [SPY] }]
+  const OPS = () => [TF('c2', 'W'), TF('c1', 'D')]
+  it('positive: the exact inverse of the previous turn’s receipted change on that chart', () => {
+    const ops = OPS()
+    expect([...revertOps(ops, previousTurnApplied(mem(4, 5), stack))]).toEqual([ops[1]])
+  })
+  it('(a) only the IMMEDIATELY previous turn: a change two turns back gives nothing', () => {
+    expect(previousTurnApplied(mem(3, 5), stack)).toBe(null)
+    expect(revertOps(OPS(), previousTurnApplied(mem(3, 5), stack)).size).toBe(0)
+  })
+  it('(a) only a RECEIPTED change: the member’s own SPY (the receipt holds another chart) gives nothing', () => {
+    const other = [{ id: 'u1', items: [{ ref: 'c3', kind: 'chart', before: { tf: 'D' }, after: { tf: 'W' } }] }]
+    expect(revertOps(OPS(), previousTurnApplied(mem(4, 5), other)).size).toBe(0)
+    expect(revertOps(OPS(), previousTurnApplied(mem(4, 5), [])).size).toBe(0)
+  })
+  it('(b) only the exact before-value: SPY to monthly is not a revert', () => {
+    expect(revertOps([TF('c2', 'W'), TF('c1', 'M')], previousTurnApplied(mem(4, 5), stack)).size).toBe(0)
+  })
+  it('(c) nothing else on that chart: an RSI on SPY beside the re-set disqualifies it', () => {
+    expect(revertOps([...OPS(), RSI('c1')], previousTurnApplied(mem(4, 5), stack)).size).toBe(0)
+  })
+  it('(d) no ping-pong: a previous turn that was itself a revert gives nothing', () => {
+    expect(revertOps(OPS(), previousTurnApplied(mem(4, 5), stack, null, new Set([4]))).size).toBe(0)
+  })
+  it('P3 shares the predicate: only symbols the receipt shows ADDED (not ones the list already had) are the conversation’s', () => {
+    const wl = { ref: 'w1', kind: 'watchlist', before: { symbols: ['NVDA', 'TSLA'] }, after: { symbols: ['NVDA', 'TSLA', 'AMD'] } }
+    const prev = previousTurnApplied(mem(4, 5), [{ id: 'u1', items: [wl] }])
+    const plan = { ok: true, plans: [{ ref: 'w1', kind: 'watchlist', patch: { remove: [{ sym: 'AMD' }, { sym: 'TSLA' }] } }] }
+    expect(forStateRail(plan, prev).plans[0].patch.remove).toEqual([{ sym: 'TSLA' }])
+  })
 })

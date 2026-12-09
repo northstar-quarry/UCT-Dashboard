@@ -46,7 +46,7 @@ import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
 import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
-import { listedTickers, forStateRail, countCovered } from './railStructure'
+import { listedTickers, forStateRail, countCovered, previousTurnApplied, revertOps } from './railStructure'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
@@ -100,7 +100,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, serverRailRepair, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -939,6 +939,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // browser: not an exactly-once guarantee.
   const interruptedRef = useRef(null)       // { sig, lines, at } from a mark found at load
   const undoRef = useRef([])                // newest last
+  const revertTurnsRef = useRef(new Set())  // GAP 2: the member turns whose change was itself a revert (no ping-pong)
   const lastActionsRef = useRef([])         // actions of the last plan (routing keeps follow-ups' groups)
   const carryRef = useRef(null)             // (2026-12-07) carry-over tools: what the LAST turn planned or ran (carryover.js)
   if (!carryRef.current) carryRef.current = createCarryover()
@@ -1075,7 +1076,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       let listSnaps = null
       try { listSnaps = getTargetKind('watchlist')?.list?.(host) || null } catch { listSnaps = null }
       const scope = { watchlists: listSnaps ? listSnaps.length : null, lists: listSnaps ? listSnaps.map(l => ({ ref: l.ref, name: l.name, symbols: (l.symbols || []).map(x => String(x).toUpperCase()) })) : null }
-      const d = stateRailDecision(forStateRail(plan, memoryRef.current?.lastTurn?.(epochOf(host))), { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope, createdNow: createdSince(host, requestObjectsRef.current) })
+      const d = stateRailDecision(forStateRail(plan, previousTurnApplied(memoryRef.current, undoRef.current, epochOf(host))), { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope, createdNow: createdSince(host, requestObjectsRef.current) })
       // (D19) an irreversible save-over: its approval CARD is the confirmation (the plan runs as a proposal)
       if (d?.card) railCardRef.current = true
       else if (d?.text) { r = d.text; railAskRef.current = d.ask ? { ...d.ask, plan } : null }
@@ -1881,7 +1882,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // (AUDIT, #988 GO) an APPROVED card is re-checked too (idempotent: its card was built behind this gate) — should it ever
     // carry an excluded chart, nothing of it runs; the follow-ups a change makes (runFollowUps) pass the same check
     {
-      const g = withoutExcludedCharts(opsIn, gateWords, { host, getTargetKind, getCapability, subject: chartSubjectOf(memoryRef.current, host) })
+      // ⛔ GAP 2 (AUDIT ruling 12-09, T3; UCT_AGENT_REVERT_EXCEPTION_ENABLED: admin-only, default OFF): ONE op that exactly reverts the
+      // agent's change of the IMMEDIATELY previous turn on an excluded chart ("I meant QQQ, not SPY" re-setting SPY) passes this gate —
+      // read from that turn's RECEIPT, never the words (railStructure.revertOps: a/b/c/d). It is never in the dropped list.
+      const reverts = serverRevertException()
+        ? revertOps(opsIn, previousTurnApplied(memoryRef.current, undoRef.current, epochOf(host), revertTurnsRef.current)) : new Set()
+      const g0 = withoutExcludedCharts((opsIn || []).filter(o => !reverts.has(o)), gateWords, { host, getTargetKind, getCapability, subject: chartSubjectOf(memoryRef.current, host) })
+      const g = reverts.size ? { ...g0, ops: [...g0.ops, ...(opsIn || []).filter(o => reverts.has(o))], nothingLeft: false } : g0
+      if (reverts.size) { mark('revert', 'previous-turn'); revertTurnsRef.current.add(memoryRef.current?.currentTurn?.()) }
       if (g.dropped && path === 'approved') {
         const text = boundRefusal('it includes a chart your request excludes')
         push({ role: 'refusal', text })

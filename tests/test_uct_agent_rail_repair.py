@@ -66,3 +66,26 @@ def test_flag_off_a_default_path_repair_is_ignored_exactly_as_before(monkeypatch
     out = run(c, reroute=True, repair={"errors": ["UCT could not match a position the request states."], "plan": [GOOD]})
     assert "UCT could not match a position" not in _sent(c)
     assert out["usage"].get("repaired") is None
+
+
+# ── GAP 2 (AUDIT ruling 12-09, T3): the exclusion gate's revert exception — its OWN flag, admin-only, absent while off ──
+def test_revert_exception_flag_is_off_unless_set_to_1(monkeypatch):
+    monkeypatch.delenv(turn.REVERT_EXCEPTION_ENV, raising=False)
+    assert turn.revert_exception_enabled() is False
+    for v in ("0", "true", "yes", "", "on"):
+        monkeypatch.setenv(turn.REVERT_EXCEPTION_ENV, v)
+        assert turn.revert_exception_enabled() is False
+    monkeypatch.setenv(turn.REVERT_EXCEPTION_ENV, "1")
+    assert turn.revert_exception_enabled() is True
+
+
+def test_config_serves_revert_exception_to_admins_only_independent_of_rail_repair(monkeypatch):
+    from api.routers import uct_agent as router
+    monkeypatch.delenv(turn.REVERT_EXCEPTION_ENV, raising=False)
+    monkeypatch.setenv(turn.RAIL_REPAIR_ENV, "1")
+    assert "revert_exception" not in router.agent_config(user={"id": 1, "role": "admin"})
+    monkeypatch.setenv(turn.REVERT_EXCEPTION_ENV, "1")
+    monkeypatch.delenv(turn.RAIL_REPAIR_ENV, raising=False)
+    cfg = router.agent_config(user={"id": 1, "role": "admin"})
+    assert cfg["revert_exception"] is True and "rail_repair" not in cfg
+    assert "revert_exception" not in router.agent_config(user={"id": 2, "role": "member"})

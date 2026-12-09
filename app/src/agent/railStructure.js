@@ -25,31 +25,75 @@ export function listedTickers(plan, words) {
 }
 
 /**
- * P3 (class: undoing the conversation's own previous addition destroys nothing the member had). The plan as the STATE rail
- * should judge it: a watchlist removal of symbols the conversation's PREVIOUS turn itself added to that same list (memory's
- * committed ops) is not counted as removing member state ("add AMD to Momentum" … "drop it from there again"). Everything
- * else in the plan — other symbols, other lists, deletes, renames — is judged exactly as before. Returns the plan unchanged
- * when nothing applies.
+ * ONE shared predicate (P3 + GAP 2, AUDIT ruling 12-09): what the conversation's IMMEDIATELY previous member turn APPLIED, read
+ * from its RECEIPTS: the undo entries its commits wrote, each item's before / after snapshot. Never from wording. Only that
+ * turn: it must be the message right before this one (an older change, or one the member made, has no receipt here).
+ * `revertTurns`: the turns whose change was itself a revert (GAP 2's no-ping-pong rule).
+ * → { turn, items: [{ ref, kind, before, after }], wasRevert } | null
  */
-export function forStateRail(plan, lastTurn) {
+export function previousTurnApplied(memory, undoStack, epoch = null, revertTurns = null) {
+  let t = null, cur = null
+  try { t = memory?.lastTurn?.(epoch) || null; cur = memory?.currentTurn?.() } catch { return null }
+  if (!t || typeof cur !== 'number' || t.id !== cur - 1) return null
+  const ids = new Set(t.undoIds || [])
+  const items = (undoStack || []).filter(e => e && ids.has(e.id))
+    .flatMap(e => (e.items || []).map(it => ({ ref: it.ref, kind: it.kind, before: it.before || null, after: it.after || null })))
+  return items.length ? { turn: t.id, items, wasRevert: !!revertTurns?.has?.(t.id) } : null
+}
+
+const syms = (snap) => (snap?.symbols || (snap?.items || []).map(i => i?.sym) || []).filter(Boolean).map(x => String(x).toUpperCase())
+
+/**
+ * P3 (class: undoing the conversation's own previous addition destroys nothing the member had). The plan as the STATE rail
+ * should judge it: a watchlist removal of symbols the PREVIOUS turn's receipt shows it ADDED to that same list (in its after,
+ * not its before) is not counted as removing member state ("add AMD to Momentum" … "drop it from there again"). A symbol that
+ * was already there (the add skipped it) is the member's and stays protected. Everything else is judged exactly as before.
+ */
+export function forStateRail(plan, prev) {
   const added = new Map()
-  for (const o of lastTurn?.ops || []) {
-    if (o?.action !== 'watchlist.add' || !Array.isArray(o.args?.symbols) || typeof o.target !== 'string') continue
-    const set = added.get(o.target) || new Set()
-    for (const s of o.args.symbols) if (typeof s === 'string' && s.trim()) set.add(s.trim().toUpperCase())
-    added.set(o.target, set)
+  for (const it of prev?.items || []) {
+    if (it.kind !== 'watchlist') continue
+    const had = new Set(syms(it.before))
+    added.set(String(it.ref), new Set(syms(it.after).filter(x => !had.has(x))))
   }
   if (!added.size || !Array.isArray(plan?.plans)) return plan
   let touched = false
   const plans = plan.plans.map(p => {
     const mine = p?.kind === 'watchlist' && Array.isArray(p.patch?.remove) ? added.get(String(p.ref)) : null
-    if (!mine) return p
+    if (!mine || !mine.size) return p
     const remove = p.patch.remove.filter(x => !mine.has(String(x?.sym || '').toUpperCase()))
     if (remove.length === p.patch.remove.length) return p
     touched = true
     return { ...p, patch: { ...p.patch, remove } }
   })
   return touched ? { ...plan, plans } : plan
+}
+
+// GAP 2: the changes a revert may undo, and the chart snapshot field each one sets
+const INVERSE_FIELD = { 'chart.setTimeframe': ['timeframe', 'tf'], 'chart.setSymbol': ['symbol', 'symbol'] }
+
+/**
+ * GAP 2 (AUDIT ruling 12-09; T3, the exclusion gate is a SAFETY rail): the ops of this plan that are an exact REVERT of the
+ * previous turn's change on a chart the words now exclude ("I meant QQQ, not SPY" re-setting SPY). An op qualifies only if ALL
+ * hold: (a) the previous turn's RECEIPT shows the agent changed that target (previousTurnApplied, the same predicate P3 uses);
+ * (b) the op restores the receipt's BEFORE value of the field it sets, and that field did change; (c) no other op of the plan
+ * touches that target; (d) the previous turn's change was not itself a revert. → Set of the qualifying ops (by identity).
+ */
+export function revertOps(ops, prev) {
+  const out = new Set()
+  if (!prev || prev.wasRevert) return out                                                        // (a) none / (d) ping-pong
+  const list = (ops || []).filter(Boolean)
+  for (const o of list) {
+    const f = INVERSE_FIELD[o.action]
+    if (!f || typeof o.target !== 'string') continue
+    const it = prev.items.find(x => x.kind === 'chart' && String(x.ref) === o.target)               // (a) the receipt's target
+    if (!it?.before || !it?.after) continue
+    const was = it.before[f[1]], now = it.after[f[1]]
+    if (was == null || was === now || String(o.args?.[f[0]]) !== String(was)) continue             // (b) the exact inverse
+    if (list.some(x => x !== o && String(x.target || '').replace(/^(?:ind|ixe):/, '') === o.target)) continue   // (c) nothing else on it
+    out.add(o)
+  }
+  return out
 }
 
 /**

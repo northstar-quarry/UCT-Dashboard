@@ -136,6 +136,9 @@ PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
 #: R1 rail challenge (pl-notes LANGUAGE-RULES-R1R3-DESIGN-1208): a browser rail that would ask about the model's plan sends it back
 #: ONCE with the rail's finding (the reroute call). Default OFF; served to admins only (routers/uct_agent.agent_config).
 RAIL_REPAIR_ENV = "UCT_AGENT_RAIL_REPAIR_ENABLED"
+#: GAP 2 (AUDIT ruling 12-09, T3): the browser's exclusion gate lets ONE exact revert of the previous turn's change through.
+#: Default OFF; served to admins only (routers/uct_agent.agent_config).
+REVERT_EXCEPTION_ENV = "UCT_AGENT_REVERT_EXCEPTION_ENABLED"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -266,6 +269,11 @@ def plan_repair_enabled() -> bool:
 def rail_repair_enabled() -> bool:
     """R1 rail challenge: the browser's rail finding is accepted as a repair on the default path only while this flag is "1"."""
     return os.environ.get(RAIL_REPAIR_ENV, "").strip() == "1"
+
+
+def revert_exception_enabled() -> bool:
+    """GAP 2: the exclusion gate's revert exception is served (admins only) only while this flag is exactly "1"."""
+    return os.environ.get(REVERT_EXCEPTION_ENV, "").strip() == "1"
 
 
 def nl1_enabled() -> bool:
