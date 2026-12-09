@@ -187,6 +187,8 @@ FT_DEPTH, FT_FLAT = (0.08, 0.35), 0.15   # ... after an 8-35% pullback (r15 H11:
 FT_CLEAN = 0.25                  # ... a clean flat top to 25% (the selection's clean flag, unchanged by H11)
 FT_SUPPLY = 250                  # ... and that top is the high of the year before it (no overhead supply)
 FT_NEAR = 0.10                   # ... and price within 10% of the top now
+RAIL_START_GUARD = False         # r16 N7: OFF. Measured on the gate: it lost 1.7 truth patterns (the team draws some of
+                                 # these late-floor triangles); the classic finder keeps its own first-third rule
 RAIL_START_SHARE = 1.0 / 3       # r16 N7: a triangle's two rails start within the first third of its span (a floor
                                  # starting three months after the top line was two drawings, not one triangle)
 TL_LOOK = (12, 120)              # the major high is 12-120 sessions back
@@ -1546,7 +1548,7 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                 d = (lambda L_, p_, s_: (lambda k: p_ + s_ * (k - L_)))(La, la, sl)
                 k0 = min(A, La)
                 span = end - k0
-                if abs(A - La) > RAIL_START_SHARE * span:
+                if RAIL_START_GUARD and abs(A - La) > RAIL_START_SHARE * span:
                     continue                              # r16 N7: both rails start in the first third of the span
                 w0, w1 = u(k0) - d(k0), u(end) - d(end)
                 if w0 <= 0 or w1 < TL_APEX * w0 or w1 > TL_CONV * w0:

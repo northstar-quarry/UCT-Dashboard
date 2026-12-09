@@ -24,8 +24,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N8  (r16) a trend line from a drawn pattern rail's anchor with a different slope goes (C17); one that agrees stays
   H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id) and yesterday's level lost only on ranking stays while no hard rule kills it
   H8  a two-rail pattern keeps yesterday's name while today's rails still read it within the flat-threshold band
-  N7  (r16) a triangle's two rails start within the first third of its span; a flag's lower rail is drawn from the
-      flag-high bar
+  N7  (r16) a flag's lower rail is drawn from the flag-high bar (the edge-triangle first-third rule is measured off)
   N11 (r16) a day-high call with a structural call within 0.25 ATR over it gives way to the structural one
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
@@ -762,7 +761,7 @@ def test_h8_a_near_flat_top_keeps_yesterdays_ascending_name_and_a_clear_slope_do
 # ------------------------------------------------------------------------------------------------------------ N7
 
 def test_n7_rail_start_share_and_a_flag_rail_drawn_from_its_high():
-    assert PA.RAIL_START_SHARE == 1.0 / 3
+    assert PA.RAIL_START_SHARE == 1.0 / 3 and PA.RAIL_START_GUARD is False     # measured off: it cost gate truth
     from tests.test_chart_iq_v6_pattern import _bars, _long, _run
     bars = _bars(_long((50, 100), (75, 20), (71, 6)))                    # a pole, then a short flag at the edge
     S, ctx, res = _run(bars)
