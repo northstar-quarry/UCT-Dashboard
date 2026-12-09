@@ -12295,6 +12295,9 @@ export class Resolver {
     // ⭐ `array.size` survives a write that cannot change the size — `set` only.
     const unmodelled = (vec.writers || [])
       .filter((w) => !(member === 'size' && w.member === 'set'))
+      // ⭐ CENSUS-ARRAYS — a top-level push on a non-`var` array is modelled per bar
+      // (`perBarPushOf`): the binding a read holds already has exactly the pushes above it.
+      .filter((w) => !(vec.perBarStmts && vec.perBarStmts.has(w.stmt)))
     if (unmodelled.length) {
       const w = unmodelled[0]
       throw new PineRefusal('pine:collection',
@@ -12311,6 +12314,12 @@ export class Resolver {
 
     // ⭐⭐ a3 — APPLY EVERY PENDING UNROLL BEFORE ANY SLOT IS READ.
     if (vec.pending && vec.pending.length) this.applyUnrolls(vec)
+    // ⭐ CENSUS-ARRAYS — this bar's own top-level pushes, in statement order, after the
+    // creation's slots (`perBarPushOf`). Each is a binding in the env its push stood in.
+    if (vec.tail && vec.tail.length && !vec.tailApplied) {
+      for (const p of vec.tail) vec.slots.push(exprBinding(p.node, p.env, p.at))
+      vec.tailApplied = true
+    }
 
     // ⚰⚰ AND RE-READ THE SIZE, BECAUSE `push` GROWS THE VECTOR.
     // `size` above is the CREATION size; an unrolled `array.push` appends, so
@@ -21704,6 +21713,33 @@ function pendingUnrollFrom(stmt, env) {
     at: locate(hdr[0]), line: locate(hdr[0]) && locate(hdr[0]).line, env: new Map(env) }
 }
 
+/** ⭐ CENSUS-ARRAYS — `array.push(X, e)` / `X.push(e)` as a WHOLE top-level statement, where
+ *  `X` is a non-`var` vector (made again each bar) with no window and no pending unroll →
+ *  `{name, node, tok}`; anything else null (and keeps every refusal it had). */
+function perBarPushOf(toks, env) {
+  if (!toks || toks.length < 4 || toks[0].kind !== 'ident') return null
+  let name = null
+  let argStart = 2
+  const head = String(toks[0].value)
+  if (head === 'array.push') {
+    if (!isPunct(toks[1], '(') || !toks[2] || toks[2].kind !== 'ident' || !isPunct(toks[3], ',')) return null
+    name = String(toks[2].value)
+    argStart = 4
+  } else {
+    const m = splitMethodName(head)
+    if (!m || m.method !== 'push' || !isPunct(toks[1], '(')) return null
+    name = m.recv
+  }
+  if (matchBracket(toks, 1) !== toks.length - 1) return null
+  const vec = env.get(name)
+  if (!vec || vec.kind !== 'vector' || vec.persists || vec.window || (vec.pending && vec.pending.length)) return null
+  const argToks = toks.slice(argStart, toks.length - 1)
+  if (!argToks.length || findTop(argToks, (t) => isPunct(t, ',')) >= 0) return null
+  let node = null
+  try { node = parseWholeExpression(argToks) } catch { return null }
+  return { name, node, tok: toks[0] }
+}
+
 function vectorFromRhs(rhs, nameTok, isVar, env, notes, markOpaque) {
   if (!rhs || !rhs.length || !nameTok) return null
   const head = rhs[0]
@@ -26347,6 +26383,76 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return null
   }
 
+  /** ⭐⭐ CENSUS-ARRAYS (2026-12-08) — AN ARRAY WHOSE CONTENTS ARE SETTLED EACH BAR: a plan-time
+   *  vector (no window) whose size the resolver folds — `array.from(…)`, or a non-`var` array
+   *  rebuilt each bar by top-level pushes (`perBarPushOf`) — read here where the loop stands.
+   *  Each slot is a per-bar tree; the counter picks one per pass. `{r, n, recv}` or null.
+   *  ⛔ Its size must fold, and be 1 … `VEC.MAX_PER_BAR_SLOTS`: a larger one is refused by name
+   *  (`loopBoundsWhy` / the slot's own refusal, `lastCanonRefusal`), never cut short. */
+  const perBarVectorOf = (recvName, node) => {
+    const b = scopeEnv && typeof scopeEnv.get === 'function' ? scopeEnv.get(recvName) : null
+    if (!b || b.kind !== 'vector' || b.window) return null
+    const r = makeResolver(scopeEnv)
+    const recv = { type: 'name', name: recvName, tok: node.tok }
+    let n = null
+    try {
+      const sz = r.resolve({ type: 'call', name: 'array.size', args: [{ value: recv }], tok: node.tok })
+      n = sz && sz.type === 'num' ? sz.value : null
+    } catch (err) {
+      lastCanonRefusal = err
+      return null
+    }
+    if (!Number.isInteger(n) || n < 1) return null
+    if (n > VEC.MAX_PER_BAR_SLOTS) {
+      lastCanonRefusal = new PineRefusal('pine:collection',
+        `${REFUSALS['pine:collection']} — \`${recvName}\` holds ${n} slots and a loop reads at most`
+        + ` ${VEC.MAX_PER_BAR_SLOTS} of an array by its counter`, locate(node.tok))
+      return null
+    }
+    return { r, n, recv, vec: b }
+  }
+  const pbGetCall = (pb, j) => ({ type: 'call', name: 'array.get',
+    args: [{ value: pb.recv }, { value: { type: 'number', value: j, tok: pb.recv.tok } }], tok: pb.recv.tok })
+  /** ⭐ CENSUS-ARRAYS — `array.get(a, i)` / `a.get(i)` → `{recvName, idxNode}` or null. */
+  const counterGetParts = (node) => {
+    if (!node || node.type !== 'call' || !Array.isArray(node.args)) return null
+    if (node.name === 'array.get') {
+      const [a0, a1] = node.args
+      if (node.args.length !== 2 || !a0 || !a1 || a0.name || a1.name || !a0.value || a0.value.type !== 'name') return null
+      return { recvName: a0.value.name, idxNode: a1.value }
+    }
+    const mf = splitMethodName(String(node.name || ''))
+    if (!mf || mf.method !== 'get' || node.args.length !== 1 || node.args[0].name) return null
+    return { recvName: mf.recv, idxNode: node.args[0].value }
+  }
+  /** ⭐ CENSUS-ARRAYS — the TEXT of a per-bar array's element picked by the counter: slot j's
+   *  text when the pass's index is j (`{t:'if'}` over the slots, each slot's own text reader,
+   *  `textNodeOf` in the scope its push stood in). ⛔ An index outside the slots is where Pine
+   *  stops the script: the last arm is the numeric pick (`wget`), whose out-of-range read is the
+   *  runtime's `array.get` error, never a blank cell. A slot the text reader cannot read → null. */
+  const loopVectorTextOf = (node) => {
+    if (!hostPasses) return null
+    const parts = counterGetParts(node)
+    if (!parts || !parts.recvName || !mentionsLoop(parts.idxNode)) return null
+    const k = loopArgRef(parts.idxNode)
+    if (!k) return null
+    const pb = perBarVectorOf(parts.recvName, node)
+    if (!pb) return null
+    // settle the slots (the size read above folded them and applied this bar's pushes)
+    const slots = pb.vec.slots
+    if (!Array.isArray(slots) || slots.length !== pb.n) return null
+    let out = { t: 'val', v: { v: 'wget', order: 'unshift', args: [k, { v: 'const', value: pb.n }, { v: 'const', value: 0 }] } }
+    for (let j = pb.n - 1; j >= 0; j -= 1) {
+      const b = slots[j]
+      if (!b || b.kind !== 'expr' || !b.node) return null
+      const t = textNodeOf(b.node, b.env)
+      if (!t) return null
+      // the pass's index MINUS j is zero (false) exactly on slot j's pass: a value a table
+      // cell's text may read (a `cmp` is object state, legal only in a guard or a bound).
+      out = { t: 'if', cond: { v: 'op', op: '-', args: [k, { v: 'const', value: j }] }, then: out, else: t }
+    }
+    return out
+  }
   /** ⭐⭐ C32 — `w.get(i)` / `array.get(w, i)` of a bounded WINDOW (`arrayWindows.js`)
    *  whose index is the LOOP COUNTER, on the host lane → `{v:'wget'}`.
    *
@@ -26380,7 +26486,23 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     const r = makeResolver(scopeEnv)
     const vec = r.windowVectorOf(recvName)
     const w = vec && vec.window
-    if (!w) return null
+    if (!w) {
+      // ⭐ CENSUS-ARRAYS — an array of per-bar slots (`perBarVectorOf`): Pine index k IS slot k.
+      const pb = perBarVectorOf(recvName, node)
+      if (!pb) return null
+      try {
+        const slots = []
+        for (let j = 0; j < pb.n; j += 1) {
+          const t = internTree(pb.r.resolve(pbGetCall(pb, j)))
+          if (!t) return null
+          slots.push(t)
+        }
+        return { v: 'wget', order: 'unshift', args: [k, { v: 'const', value: pb.n }, ...slots] }
+      } catch (err) {
+        lastCanonRefusal = err
+        return null
+      }
+    }
     const recv = { type: 'name', name: recvName, tok: node.tok }
     try {
       const size = w.fixed ? { v: 'const', value: w.cap } : internTree(r.resolveWindowRead(w, 'size', [recv], node))
@@ -26455,6 +26577,10 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const saved = scopeEnv
       scopeEnv = opened.env
       try { return loopTextOf(opened.node, depth + 1) } finally { scopeEnv = saved }
+    }
+    if (node.type === 'call') {
+      const vt = loopVectorTextOf(node)
+      if (vt) return vt
     }
     if (node.type === 'binary' && node.op === '+') {
       const a = loopTextOf(node.left, depth + 1)
@@ -30839,6 +30965,8 @@ function translatePineResult(source, opts = {}) {
   // ⛔⛔ H14 — every array write, taken BEFORE the walk and attached to each vector
   // as it is created. See `arrayWritesByName` for the three shapes it closes.
   const arrayWrites = arrayWritesByName(stmts)
+  /** ⭐ CENSUS-ARRAYS — the top-level per-bar pushes the walk modelled (`perBarPushOf`). */
+  const perBarWriteStmts = new Set()
   /** A new vector carries every write the program makes to its name. */
   const withWriters = (vec, name) => {
     vec.writers = (arrayWrites.get(name) || []).slice()
@@ -31070,6 +31198,41 @@ function translatePineResult(source, opts = {}) {
 
     const word = first.value
 
+    // ⭐⭐ CENSUS-ARRAYS (2026-12-08) — A NON-`var` ARRAY IS MADE AGAIN ON EVERY BAR, so its
+    // contents on a bar are that bar's own pushes, in statement order. A top-level
+    // `array.push(X, e)` / `X.push(e)` on such a vector (`values = array.new_string(0)` then
+    // `array.push(values, …)` ×9, then a `for i = 0 to array.size(values) - 1` filling a table)
+    // REBINDS `X` to a new vector carrying one more per-bar slot (`perBarPushOf`). The old
+    // binding is untouched, so a read ABOVE the push (a snapshot, `envLog`) still sees the
+    // shorter array, as Pine does. ⛔ Only an unconditional top-level push on a non-`var`
+    // vector with no window, no pending unroll; a `var` array's push is STATE (C11b's
+    // window or its refusal), and a push inside a block keeps its refusal. ⛔ At most
+    // `VEC.MAX_PER_BAR_SLOTS` per-bar slots: past it the array is refused by name.
+    {
+      const pb = perBarPushOf(toks, env)
+      if (pb) {
+        perBarWriteStmts.add(stmt)
+        const prior = env.get(pb.name)
+        const tail = (prior.tail || []).concat([{ node: pb.node, env: new Map(env), at: locate(pb.tok) }])
+        if (tail.length > VEC.MAX_PER_BAR_SLOTS) {
+          forceOpaque(pb.name, 'pine:collection', locate(pb.tok),
+            VEC.perBarCapMessage(pb.name, tail.length))
+          continue
+        }
+        // every binding of this array, the earlier ones included, knows which writes are
+        // modelled per bar: a read above a later push is exact (it never sees that push).
+        prior.perBarStmts = perBarWriteStmts
+        env.set(pb.name, {
+          ...prior,
+          slots: prior.slots.slice(),
+          tail,
+          writers: (prior.writers || []).filter((w) => w.stmt !== stmt),
+        })
+        recordTop(stmt, pb.name)
+        continue
+      }
+    }
+
     // ── declarations ──────────────────────────────────────────────────────
     if ((word === 'indicator' || word === 'study') && isPunct(toks[1], '(')) {
       declaration = word
@@ -31284,7 +31447,9 @@ function translatePineResult(source, opts = {}) {
         let attached = 0
         for (const name of pending.targets) {
           const prior = env.get(name)
-          if (prior && prior.kind === 'vector') {
+          // ⛔ CENSUS-ARRAYS — a vector already holding per-bar pushes is not unrolled into:
+          // the unroll would apply BEFORE those pushes (`resolveVectorRead`), out of order.
+          if (prior && prior.kind === 'vector' && !(prior.tail && prior.tail.length)) {
             prior.pending = (prior.pending || []).concat([pending])
             attached += 1
           }
@@ -31300,6 +31465,11 @@ function translatePineResult(source, opts = {}) {
           continue
         }
       }
+      // ⭐ CENSUS-ARRAYS — A TOP-LEVEL `for` BODY'S OWN LOCALS ARE BOUND FOR ITS DRAWINGS, as the
+      // same loop's are inside an `if` (`harvestBlockLocals`, the one reader): `v = array.get(vals,
+      // i)` / `table.cell(tb, 1, i, v)` read `v` as undefined `pine:undefined` at the top level only.
+      // The harvest binds records and nothing else (its own `consumed`): every refusal stays.
+      if (word === 'for') harvestBlockLocals([stmt], env, true, false)
       notes.push(noteOf('pine:block', REFUSALS['pine:block'], first))
       // 🔴🔴 SILENT_WRONG_RESULT GUARD — a top-level `for`/`while`/switch this
       // walker cannot fold is exactly the case the closing pass (below) exists
@@ -32032,6 +32202,8 @@ function translatePineResult(source, opts = {}) {
   // `reassigned` pass above; this only demotes a name whose slots the resolver
   // would otherwise treat as plan-time constants.
   for (const stmt of stmts || []) {
+    // ⭐ CENSUS-ARRAYS — a per-bar push the walk modelled (the vector it rebinds carries it).
+    if (perBarWriteStmts.has(stmt)) continue
     for (const name of mutatorTargets(stmt.header || [])) {
       const bound = env.get(name)
       if (!bound || bound.kind !== 'vector') continue
