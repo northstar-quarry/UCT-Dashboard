@@ -24982,7 +24982,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       // as Pine's does. Anything else still refuses.
       if (stateOk && readsState(node.test)) {
         let liveTest = null
-        try { liveTest = liftTextCond(node.test) } catch { liveTest = null }
+        try { liveTest = liftTextCond(node.test) } catch (err) { if (!(err && err.guard && err.guard !== 'pine:timeout')) throw err; liveTest = null }
         const thenS = liveTest ? colorNodeOf(node.yes, scope, depth + 1) : null
         const otherS = thenS ? colorNodeOf(node.no, scope, depth + 1) : null
         return thenS && otherS ? { c: 'if', cond: liveTest, then: thenS, else: otherS } : null
@@ -29385,7 +29385,10 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       lastCanonRefusal = null
       const counters = PLAN_COUNTERS.map((k) => diagnostics[k])
       let value = null
-      try { value = node ? stateScalarValue(node) : null } catch { value = null }
+      try { value = node ? stateScalarValue(node) : null } catch (err) {
+        if (!(err && err.guard && err.guard !== 'pine:timeout')) throw err
+        value = null
+      }
       PLAN_COUNTERS.forEach((k, i) => { if (counters[i] === undefined) delete diagnostics[k]; else diagnostics[k] = counters[i] })
       const stateGuardS = (op.guards || []).some((gd) => {
         try { return readsState(parseWholeExpression(gd.toks)) } catch { return true }
@@ -29441,18 +29444,51 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       }
     }
     scanW(collected.ops)
+    // ⛔ ASKED ONLY OF A NAME SOME DRAWING STEP READS (its arguments, its guards): a name no
+    // drawing reads needs no scalar, and asking the columnar lane about it would spend Resolver
+    // steps on every script with a `var` (the corpus budget, `pineProbeReplay.test.js`).
+    const readByOps = new Set()
+    const walkNames = (n, depth = 0) => {
+      if (!n || typeof n !== 'object' || depth > 64) return
+      if (Array.isArray(n)) { for (const x of n) walkNames(x, depth + 1); return }
+      if (n.type === 'name' && typeof n.name === 'string') readByOps.add(n.name)
+      for (const [k, v] of Object.entries(n)) if (k !== 'tok' && k !== 'endTok' && v && typeof v === 'object') walkNames(v, depth + 1)
+    }
+    const scanR = (list) => {
+      for (const o of list || []) {
+        if (o.k === 'loop') { scanR(o.body); continue }
+        if (o.k === 'getnum') continue
+        walkNames(o.args)
+        for (const g of o.guards || []) for (const tk of g.toks || []) if (tk && tk.kind === 'ident') readByOps.add(String(tk.value))
+      }
+    }
+    if (stateDecls.size) scanR(collected.ops)
+    let stateProbe = null
     for (const [name, d] of stateDecls) {
-      if (d.refused || numId.has(name) || !firstWrite.has(name) || !hostPasses) continue
+      if (d.refused || numId.has(name) || !firstWrite.has(name) || !hostPasses || objectOpts.hostLane !== true) continue
+      if (!readByOps.has(name)) continue
       const w = firstWrite.get(name)
       scopeEnv = scopeFor(w.locals, w)
       loopIds = []
-      lastCanonRefusal = null
-      const counters = PLAN_COUNTERS.map((k) => diagnostics[k])
+      // an inlined helper's renamed `var` the walk already condemned (`pine:state`): no probe
+      const bound = scopeEnv && typeof scopeEnv.get === 'function' ? scopeEnv.get(name) : null
+      if (bound && bound.kind === 'opaque' && bound.guard === 'pine:state') {
+        const id = `n${nums.length}`
+        numId.set(name, id)
+        nums.push({ id, init: d.init, state: true })
+        continue
+      }
+      if (!d.top) continue
+      // ⛔ ONE Resolver over the top-level env answers every top-level candidate (a Resolver per
+      // name read the window clock once each — `pine.e94.test.js` — and spent corpus steps), and it
+      // interns no tree into the program. A TIMEOUT is never swallowed: the script refuses by name.
       let tree = null
-      try { tree = resolveTree({ type: 'name', name, tok: w.at }) } catch (err) { tree = null; lastCanonRefusal = lastCanonRefusal || err }
-      PLAN_COUNTERS.forEach((k, i) => { if (counters[i] === undefined) delete diagnostics[k]; else diagnostics[k] = counters[i] })
-      const why = lastCanonRefusal
-      lastCanonRefusal = null
+      let why = null
+      if (!stateProbe) stateProbe = makeResolver(env)
+      try { tree = stateProbe.resolve({ type: 'name', name, tok: w.at }) } catch (err) {
+        if (!(err && err.guard && err.guard !== 'pine:timeout')) throw err
+        why = err
+      }
       if (tree || !why || why.guard !== 'pine:state') continue
       const id = `n${nums.length}`
       numId.set(name, id)
@@ -33044,6 +33080,8 @@ function translatePineResult(source, opts = {}) {
       inputValues: opts.inputValues && typeof opts.inputValues === 'object' ? opts.inputValues : null,
       windowAmbiguity: objectWindowAmbiguity,
       runtimeCheck,
+      // ⭐ (2026-12-08) — state scalars are the CHART's: a screen has no listing to run them from.
+      hostLane: isHostLane(opts),
       runtimeExclude,
       runtimeKinds,
     })
