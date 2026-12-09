@@ -13,7 +13,7 @@ import pytest
 
 from api.services.journal_two import analytics
 from tests.test_widget_sources import (  # noqa: F401 -- `conn` is a fixture used by name
-    UID, add_trade, add_user, conn, raw_plan,
+    UID, add_account, add_trade, add_user, conn, raw_plan,
 )
 from tests.test_widget_sources import run as engine
 
@@ -124,3 +124,55 @@ def test_the_replay_is_blank_for_both_under_thirty_trades(conn):
     card = metrics_registry.compute_metrics(UID, ["monte_carlo"], conn=conn)["metrics"]["monte_carlo"]
     assert card["maxDrawdown"] is None and card["minTrades"] == 30
     assert _total(conn, "sim_loss_chance", "sim_drawdown", "sim_drawdown_bad") == [None, None, None]
+
+
+def test_the_accounts_comparison_agrees_and_is_net_of_fees(conn):
+    from api.services.journal_two import accounts
+
+    aid = add_account(conn, UID, "Main", size=10_000)
+    for i, (day, pnl, fees, side, setup, *marked) in enumerate(BOOK):
+        add_trade(conn, UID, day=day, pnl=pnl, fees=fees, side=side, setup=setup, symbol=f"S{i}",
+                  result=marked[0] if marked else None, account=aid,
+                  exit_iso=f"{day}T{15 + i % 4}:00:00Z", commit=False)
+    # one more day that dips 300 and comes back to -10: a dip inside a day is not a drawdown
+    add_trade(conn, UID, day="2026-10-12", pnl=-300, symbol="DIP", account=aid, exit_iso="2026-10-12T15:00:00Z")
+    add_trade(conn, UID, day="2026-10-12", pnl=290, symbol="DIP", account=aid, exit_iso="2026-10-12T16:00:00Z")
+    conn.commit()
+    row = accounts._account_metrics(UID, aid, 10_000.0, conn)
+    net, rate, exp = _total(conn, "net_pnl", "win_rate", "expectancy")
+    avg_win, avg_loss, pf = _total(conn, "avg_win", "avg_loss", "profit_factor")
+    assert net == pytest.approx(464.0)
+    assert row["totalPnl"] == pytest.approx(net) and row["currentBalance"] == pytest.approx(10_464.0)
+    assert row["winRate"] == pytest.approx(rate) and row["expectancy"] == pytest.approx(exp)
+    assert row["avgWin"] == pytest.approx(avg_win)
+    assert abs(row["avgLoss"]) == pytest.approx(avg_loss)          # this page writes a loss with its sign
+    assert row["profitFactor"] == pytest.approx(pf)
+    # day by day: 10-06 is one day of -258 (two losses), the deepest fall from the high after 10-05
+    assert row["maxDrawdown"] == pytest.approx(_total(conn, "max_drawdown")[0]) == pytest.approx(-258.0)
+
+
+def test_goal_progress_counts_net_results(conn, monkeypatch):
+    from datetime import datetime as real_datetime
+
+    from api.services.journal_two import accounts
+    from api.services.journal_two.calendar import ET
+
+    class Clock(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 10, 9, 17, 0, tzinfo=ET)
+
+    monkeypatch.setattr(accounts, "datetime", Clock)
+    aid = add_account(conn, UID, "Main", size=10_000)
+    for i, (day, pnl, fees, side, setup, *marked) in enumerate(BOOK):
+        add_trade(conn, UID, day=day, pnl=pnl, fees=fees, side=side, setup=setup, symbol=f"S{i}",
+                  result=marked[0] if marked else None, account=aid,
+                  exit_iso=f"{day}T{15 + i % 4}:00:00Z", commit=False)
+    conn.commit()
+    got = accounts.goal_progress(UID, aid, conn=conn)
+    # Friday 10-09: +4 today; the week from Monday 10-05: 396 - 104 - 154 + 296 - 54 + 4 = 384; October: 474
+    assert {k: v["pnl"] for k, v in got["periods"].items()} == {
+        "daily": 4.0, "weekly": 384.0, "monthly": 474.0, "yearly": 474.0}
+    month = _total(conn, "net_pnl", range={"from": "2026-10-01", "to": "2026-10-09"})[0]
+    week = _total(conn, "net_pnl", range={"from": "2026-10-05", "to": "2026-10-09"})[0]
+    assert (week, month) == (pytest.approx(384.0), pytest.approx(474.0))
