@@ -1026,11 +1026,28 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             bar of the as-of day, and were turned down before any other clause because the OTHER timeframe's answer
             was empty (`other-timeframe-unanswered`); every one of that night's 398 empty answers with nothing stored
             was the clean statement (`absent` 398). The timeframe being proven still needs its own rows holding the
-            seam day (`quiet` below), and every other record still counts."""
+            seam day (`quiet` below), and every other record still counts.
+            ⛔ (review of #4345) A clean "nothing" whose range reaches back to a day ANOTHER timeframe's answer has bars
+            on contradicts that answer: the vendor disagrees with itself there, so it is no evidence about the as-of
+            day either. It counts only when its range STARTS AFTER the day of every other answer's last bar, and only
+            for a symbol whose stored DAILY can be read (the daily is the record a quiet proof leans on when an
+            intraday answer says nothing; without it, nothing is proven)."""
             if state.get(tf) == "current":
                 return True
-            rows = answers[tf][0] if tf in answers else None
-            return bool(rows) or isinstance(rows, CleanEmpty)
+            if tf not in answers:
+                return False
+            rows, frm_tf = answers[tf][0], answers[tf][1]
+            if rows:
+                return True
+            if not isinstance(rows, CleanEmpty):
+                return False
+            for t, a in answers.items():
+                if t != tf and a[0] and frm_tf <= _et_day(max(int(b["t"]) for b in a[0])):
+                    return False
+            try:
+                return daily_ymd(sym) is not None
+            except Exception:  # noqa: BLE001 - a daily that cannot be read: no record
+                return False
 
         # a QUIET session (module doc): nothing anywhere shows a trade on the as-of day, and every provider
         # timeframe has an answer of this pass or an earlier proof behind it (`answered`)

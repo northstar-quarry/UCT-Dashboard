@@ -1027,15 +1027,47 @@ def served_delisted_enabled() -> bool:
     return os.environ.get("FFSEED_UNPACK_DELISTED", "1").strip() != "0"
 
 
+#: The intraday timeframes whose stored rows an intraday pack carries (the trading-again check of `_served_delisted`).
+_INTRADAY_STORED_TFS = ("1", "5", "15", "30", "60")
+
+
+def _stored_intraday_trade_after_record(sym: str) -> bool:
+    """(review of #4345) Does THIS store hold an intraday bar WITH A TRADE (v > 0) of `sym` on an ET day after its
+    delisted record's last day (`delisted_registry.resolve`: `last_date`, else `delisted_date`)? Those are the rows the
+    pack itself would carry: a symbol trading again (a reused ticker) whose daily this store does not ingest still shows
+    it here. True on ANY doubt (no record, a date that does not parse, a store that cannot be read): the symbol then
+    stays packed, as before. One indexed seek per timeframe."""
+    try:
+        from api.services import bars_sqlite
+        from api.services import delisted_registry as _dr
+        rec = _dr.resolve(sym)
+        last = str((rec or {}).get("last_date") or (rec or {}).get("delisted_date") or "")
+        d = date.fromisoformat(last[:10])
+        nxt = d + timedelta(days=1)
+        after = int(datetime(nxt.year, nxt.month, nxt.day, tzinfo=ET).timestamp())
+        c = bars_sqlite._conn()
+        return any(c.execute("SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND v>0 LIMIT 1",
+                             (sym.upper(), tf, after)).fetchone() is not None for tf in _INTRADAY_STORED_TFS)
+    except Exception:  # noqa: BLE001 - any doubt: it trades (stays packed)
+        return True
+
+
 def _served_delisted(served: Optional[Callable[[List[str]], Optional[Iterable[str]]]],
-                     universe: List[str]) -> set:
+                     universe: List[str],
+                     trades_after: Optional[Callable[[str], bool]] = None) -> set:
     """(2026-12-09) The symbols of this build's universe that the SERVER answers "delisted" at every intraday
     timeframe (`routers/bars.delisted_intraday_among`: the registry resolves it and every door hands it to the delisted
     branch, the trading-again check included). No intraday pack of the build holds one of them: a device must never
     draw bars where the server answers "delisted" (a quiet or thin proof, or a registry record for a reused symbol,
     would otherwise put its stored rows in a pack). The device then says what the server says: the symbol is named
     under `absent.reasons.delisted` (`_absent_reasons`, `dead`). Empty on any error, or with
-    `FFSEED_UNPACK_DELISTED=0` (the packs are then built as before)."""
+    `FFSEED_UNPACK_DELISTED=0` (the packs are then built as before).
+    ⛔ (review of #4345) THE SERVER'S RULE READS ITS OWN STORE. Its trading-again check reads the daily bars of the store
+    that serves (web), this build reads the worker's: a reused ticker trading again (AGII, MAPS, NLST, SBDS) whose daily
+    the worker does not hold would be unpacked here and named delisted while the server serves it live. So a symbol is
+    left out only when the server's rule says delisted (that daily check, on this store) AND this store holds no
+    intraday trade after the record's last day (`trades_after`, default `_stored_intraday_trade_after_record`); any
+    doubt keeps it packed."""
     if not served_delisted_enabled():
         return set()
     try:
@@ -1043,7 +1075,15 @@ def _served_delisted(served: Optional[Callable[[List[str]], Optional[Iterable[st
             from api.routers import bars as _bars_router
             served = _bars_router.delisted_intraday_among
         got = served(sorted({str(s).upper() for s in universe if s}))
-        return {str(s).upper() for s in (got or ()) if s}
+        trades_after = trades_after or _stored_intraday_trade_after_record
+        out = set()
+        for s in {str(s).upper() for s in (got or ()) if s}:
+            try:
+                if not trades_after(s):
+                    out.add(s)
+            except Exception:  # noqa: BLE001 - any doubt: stays packed
+                continue
+        return out
     except Exception:  # noqa: BLE001
         log.exception("[ffseed] the served-delisted read failed (the intraday packs are built without it)")
         return set()
@@ -1090,7 +1130,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           on_ext: Optional[Callable[[str, bytes, dict], None]] = None,
           absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None,
           delisted: Optional[Callable[[set], Optional[List[str]]]] = None,
-          served_delisted: Optional[Callable[[List[str]], Optional[Iterable[str]]]] = None) -> dict:
+          served_delisted: Optional[Callable[[List[str]], Optional[Iterable[str]]]] = None,
+          trades_after: Optional[Callable[[str], bool]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1122,7 +1163,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     refused: Dict[str, dict] = {}
     packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
     # SERVED DELISTED (2026-12-09, `_served_delisted`): never in an intraday pack (1m / 5m / 15m / 30m / 60m)
-    dead = _served_delisted(served_delisted, list(symbols) + list(ext_syms))
+    dead = _served_delisted(served_delisted, list(symbols) + list(ext_syms), trades_after)
     if dead:
         log.info("[ffseed] %d universe symbol(s) the server answers delisted: in no intraday pack (%s)", len(dead),
                  ", ".join(sorted(dead)[:20]))

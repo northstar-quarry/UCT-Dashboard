@@ -1580,41 +1580,51 @@ def test_the_other_timeframes_clean_nothing_is_a_record_and_a_plain_empty_or_a_t
     tail's day and no bar of the as-of day, proves its quiet (or thin) session, as it would beside an answer with rows.
     A plain empty list (no statement) is still no record (review of #3950), the empty timeframe itself is never proven,
     and every other record of the day still counts. Measured: the 2026-12-08 pass turned down 231 symbols' 5m and 70
-    symbols' 15m for this one clause (`other-timeframe-unanswered`)."""
-    names = ("C15", "C5", "S15", "C15MIN1", "C15THIN", "C15BUSY")
+    symbols' 15m for this one clause (`other-timeframe-unanswered`).
+    (review of #4345) The clean nothing counts only when its range starts AFTER the other answer's last bar day (C15X:
+    the vendor's 5m holds Thursday, its 15m says nothing from Thursday on: it contradicts itself, no evidence) and only
+    with a stored daily (NODAILY)."""
+    fam = ("C15", "C15X", "NODAILY", "S15", "C15MIN1", "C15THIN", "C15BUSY")
+    names = fam + ("C5",)
     st, calls = FakeStore(), []
-    for sym in names:
-        _held_through(st, sym, THU)
+    for sym in fam:                                  # the vendor's 5m ends Wednesday; junk keeps the 15m tail Thursday
+        _held_through(st, sym, WED, tfs=("5",))
+        _held_through(st, sym, THU, tfs=("15", "30", "60"))
+    _held_through(st, "C5", WED, tfs=("15", "30", "60"))      # C5: the other way round
+    _held_through(st, "C5", THU, tfs=("5",))
     st.put("C15MIN1", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3, v=50))   # stored minutes that traded
     st.put("C15THIN", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3, v=0))    # minutes of under a share
     fetch = provider(calls, quiet=set(names))
-    clean = {("C15", "15"), ("C5", "5"), ("C15MIN1", "15"), ("C15THIN", "15"), ("C15BUSY", "15")}
+    clean = {(s, "15") for s in fam if s != "S15"} | {("C5", "5")}
+    cut = {(s, "5") for s in fam if s != "C15X"} | {("C5", "15")}     # those answers end on Wednesday
 
     def answer(sym, tf, frm, to):
         rows = fetch(sym, tf, frm, to)
         if (sym, tf) in clean:
             return intraday.CleanEmpty()             # the provider's clean "I hold nothing" for that range
-        return [] if (sym, tf) == ("S15", "15") else rows   # S15: no rows, and no statement
-    daily = {"C15THIN": 20261120, "C15BUSY": 20261120}       # their dailies hold Friday: 40 / 5,000 shares
+        if (sym, tf) == ("S15", "15"):
+            return []                                # no rows, and no statement
+        return [b for b in rows if b["t"] < et(THU, 0, 0)] if (sym, tf) in cut else rows
+    daily = {"C15THIN": 20261120, "C15BUSY": 20261120, "NODAILY": None}   # Friday dailies: 40 / 5,000 shares
     shares = {"C15THIN": 40.0, "C15BUSY": 5000.0}
-    kw = dict(daily_ymd=lambda sym: daily.get(sym, 20261119), day_shares=lambda sym, d: shares.get(sym))
+    kw = dict(daily_ymd=lambda sym: daily.get(sym, 20261118), day_shares=lambda sym, d: shares.get(sym))
     stats = intraday.complete_session(FRI, list(names), **st.kw(answer, **kw))
     proven = intraday.known_complete(FRI, rev=st.rev)
-    # C15 / C15THIN: the 5m answer holds Thursday and no Friday bar; the 15m's clean nothing is a record: 5m proven
-    # (quiet / thin), and the 15m, which has no rows of its own, is not, nor are the 30m / 60m derived from it
+    # C15 / C15THIN: the 5m answer holds Wednesday (the tail's day) and nothing later; the 15m's clean nothing from
+    # Thursday on is a record: 5m proven (quiet / thin); the 15m, with no rows of its own, is not, nor its 30m / 60m
     for sym in ("C15", "C15THIN"):
         assert proven(sym, "5") and not any(proven(sym, tf) for tf in ("15", "30", "60")), sym
-        assert st.last_ts(sym, "5") == et(THU, 19, 55)               # nothing of Friday was invented
+        assert st.last_ts(sym, "5") == et(WED, 19, 55)               # nothing later was invented
     # C5: the other way round; the derived series follow their proven 15m
     assert not proven("C5", "5") and all(proven("C5", tf) for tf in ("15", "30", "60"))
-    # S15: a plain empty list is no record; C15MIN1: the stored minutes traded on Friday; C15BUSY: the daily shows a
-    # real Friday: nothing proven
-    assert not any(proven(s, tf) for s in ("S15", "C15MIN1", "C15BUSY") for tf in ffseed.GATED_TFS)
+    # C15X: a clean nothing over a day the other answer has bars on; NODAILY: no stored daily; S15: a plain empty list;
+    # C15MIN1: the stored minutes traded on Friday; C15BUSY: the daily shows a real Friday: nothing proven
+    assert not any(proven(s, tf) for s in ("C15X", "NODAILY", "S15", "C15MIN1", "C15BUSY") for tf in ffseed.GATED_TFS)
     assert (stats["tfs"]["5"]["quiet"], stats["tfs"]["5"]["thin"], stats["tfs"]["15"]["quiet"]) == (2, 1, 1)
     assert stats["tfs"]["30"]["quiet"] == 1 and stats["tfs"]["60"]["quiet"] == 1
-    assert stats["empty_why"]["5"] == {"other-timeframe-unanswered": 1, "daily-not-thin": 2, "no-rows": 1}
-    assert stats["empty_samples"]["5"]["other-timeframe-unanswered"] == ["S15"]
-    assert stats["empty_why"]["15"] == {"no-rows": 5}
+    assert stats["empty_why"]["5"] == {"other-timeframe-unanswered": 3, "daily-not-thin": 2, "no-rows": 1}
+    assert stats["empty_samples"]["5"]["other-timeframe-unanswered"] == ["C15X", "NODAILY", "S15"]
+    assert stats["empty_why"]["15"] == {"no-rows": 7}
 
 
 def test_empty_tails_name_the_stored_tail_the_answer_does_not_hold_and_decide_nothing(monkeypatch):
