@@ -353,15 +353,37 @@ def test_S1_a_late_AM_for_a_stated_minute_is_counted_and_voids_the_stamp():
 # ── review of #4354, round 2: B1 the vendor must CARRY the name ─────────────────
 
 def test_B1_carry_a_name_served_from_a_non_vendor_source_is_never_stamped():
-    from api.services import bars_fetch
-    for s in ("VIX", "IXIC", "^GSPC", "BRK-B", "BTCUSD"):
-        assert bars_fetch.routed_to_non_vendor(s), s
-    assert not bars_fetch.routed_to_non_vendor("ZZQ") and not bars_fetch.routed_to_non_vendor("ZZAW")
+    from api.routers import bars as bars_router
+    for s in ("VIX", "IXIC", "^GSPC", "BTCUSD"):
+        assert bars_router.serve_family(s)[0] != bars_router.PROVIDER, s
+    assert bars_router.serve_family("ZZQ") == (bars_router.PROVIDER, "ZZQ")
+    assert bars_router.serve_family("ZZAW") == (bars_router.PROVIDER, "ZZAW")
+    # the vendor-boundary remaps never touch a spelling the stamp accepts (plain letters)
+    from api.services.massive import to_polygon_symbol
+    from api.services.vendor_symbols import app_symbol
+    from api.services import ingest_core
+    for s in ("ZZQ", "ZZAW", "BRK-B", "BRK.B", "ABC.U"):
+        assert not ingest_core.spelling_proven(s) or (to_polygon_symbol(s) == s and app_symbol(s) == s), s
     rig = Rig()
     e = bli._epoch_ms
     for s in ("VIX", "IXIC"):
         rig.rt._wm_am_seen = (e, {s})                    # even an AM routed under it, even in grouped-daily
         assert not rig.rt._wm_vendor_carries(s, e, rig.now[0]), s
+
+
+
+def test_B1_carry_a_family_added_to_the_route_table_is_refused_with_no_other_edit(monkeypatch):
+    """Moving the source: a NEW serve family in routers/bars.py's table (nothing in ingest names it) and the stamp
+    refuses the name at once. The control first: the same name, no family, is stamped."""
+    from api.routers import bars as bars_router
+    rig = Rig()
+    e, now = bli._epoch_ms, rig.now[0]
+    assert rig.rt._wm_vendor_carries("ZZQ", e, now)
+    monkeypatch.setattr(bars_router, "_LOCAL_FAMILIES",
+                        list(bars_router._LOCAL_FAMILIES) + [("some_future_source", lambda t: t == "ZZQ")])
+    rig = Rig()
+    assert not rig.rt._wm_vendor_carries("ZZQ", e, now), "a name the route serves from another source was stamped"
+    assert rig.rt._wm_vendor_carries("ZZAW", e, now)
 
 
 def test_B1_carry_a_quiet_vendor_name_in_grouped_daily_is_stamped_with_no_AM():

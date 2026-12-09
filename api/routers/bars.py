@@ -630,17 +630,101 @@ def _is_pine_seed(ticker: str) -> bool:
         return False
 
 
+# ── ⭐⭐ THE SERVE FAMILIES OF /api/bars/{ticker} (2026-12-09, review of #4354) ─────────────────────────────────────────
+# ONE table of which source answers a name, in the route's own order, and the route DISPATCHES ON IT (`get_bars`,
+# `_local_serve` -> `_serve_bars_impl`). Every other reader asks `serve_family` instead of restating it: the device seed's
+# lists (`_intraday_branch`) and stream-ingest's no-trade watermark (`ingest_runtime._wm_vendor_carries`: a stamp only for
+# a name whose family is PROVIDER, the vendor's own path). A new family added here is refused by the watermark with no
+# other edit (tests/test_bars_serve_family.py moves the source to prove it).
+#   _FAMILIES_BEFORE_PAIR_ALIAS  get_bars' refusals by name, read before `_pair_alias` renames CRYPTO:BTCUSD
+#   _ROUTE_FAMILIES              the rest of get_bars' own branches, before the tier proxy
+#   _LOCAL_FAMILIES              `_serve_bars_impl`'s locally served families, then the routed cash indexes, then the
+#                                provider path's own non-vendor sources (bars_fetch: the yfinance-only indexes, the
+#                                yfinance overrides). Anything else: PROVIDER.
+PROVIDER = "provider"
+
+
+def _fam_unserved(t) -> bool:
+    return _unserved_read_refusal(t) is not None
+
+
+def _fam_member(t) -> bool:
+    from api.services import member_series as _member_series
+    return _member_series.is_member_ticker(t)
+
+
+def _fam_breadth_published(t) -> bool:
+    from api.services import breadth_published as _bpub
+    return _bpub.serves(t)
+
+
+def _fam_crypto_pair(t) -> bool:
+    from api import crypto_bars as _cb
+    return _cb.is_pair(t)
+
+
+def _fam_breadth(t) -> bool:
+    from api.services import breadth_symbols as _breadth_syms
+    return bool(_breadth_syms.is_breadth_symbol(t))
+
+
+def _fam_delisted(t) -> bool:
+    # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record, the ONE rule)
+    return _bars_fetch.delisted_serve_record(t) is not None
+
+
+_FAMILIES_BEFORE_PAIR_ALIAS = [("econ", lambda t: is_econ_symbol(t)), ("unserved", _fam_unserved)]
+_ROUTE_FAMILIES = [
+    ("theme_index", lambda t: is_theme_index_symbol(t)),
+    ("fred", lambda t: is_fred_symbol(t)),
+    ("universe", lambda t: is_universe_symbol(t)),
+    ("screener", lambda t: is_screener_symbol(t)),
+    ("member", _fam_member),
+    ("breadth_published", _fam_breadth_published),   # the route serves it here only for a `pit=1` read
+    ("crypto", _fam_crypto_pair),                    # ...and here only for a caller the switch admits
+]
+_LOCAL_FAMILIES = [
+    ("breadth", _fam_breadth),
+    ("market_indicator", lambda t: _is_market_indicator(t)),
+    ("pine_seed", lambda t: _is_pine_seed(t)),
+    ("delisted", _fam_delisted),
+    ("index", lambda t: is_index(t)),
+    ("yf_only", lambda t: _bars_fetch._is_yf_only_symbol(str(t).upper())),
+    ("yf_override", lambda t: str(t).upper() in _bars_fetch._YF_TICKERS),
+]
+
+
+def _first_family(table, t):
+    for name, pred in table:
+        if pred(t):
+            return name
+    return None
+
+
+def serve_family(ticker: str, *, local: bool = True) -> tuple:
+    """`(family, served_as)`: which source `/api/bars/{ticker}` answers `ticker` from, and the name it serves it as
+    (after `index_alias` and `_pair_alias`). `local=False` stops after the route's own branches (`get_bars`, which
+    hands everything else to the tier or `serve_bars`): ("local", t). Else PROVIDER for the vendor's own path."""
+    t = index_alias(ticker)
+    fam = _first_family(_FAMILIES_BEFORE_PAIR_ALIAS, t)
+    if fam is not None:
+        return fam, t
+    t = _pair_alias(t)
+    fam = _first_family(_ROUTE_FAMILIES, t)
+    if fam is not None:
+        return fam, t
+    if not local:
+        return "local", t
+    return (_first_family(_LOCAL_FAMILIES, t) or PROVIDER), t
+
+
 def _local_serve(ticker: str):
     """`(is_breadth, is_market_indicator, is_pine_seed, delisted_record)`: which locally-served family
-    `_serve_bars_impl` answers `ticker` from, in its order (breadth, then market indicator, then Pine seed,
-    then a registered dead entity). ONE copy of that order: the serve branch reads it, and so does
-    `delisted_intraday_symbols` (what the device seed lists as delisted)."""
-    from api.services import breadth_symbols as _breadth_syms
-    b = _breadth_syms.is_breadth_symbol(ticker)
-    m = (not b) and _is_market_indicator(ticker)
-    s = (not b) and (not m) and _is_pine_seed(ticker)
-    # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record, the ONE rule)
-    return b, m, s, (None if (b or m or s) else _bars_fetch.delisted_serve_record(ticker))
+    `_serve_bars_impl` answers `ticker` from, in its order: `_LOCAL_FAMILIES` (breadth, then market indicator, then
+    Pine seed, then a registered dead entity). The serve branch reads it, and so does `delisted_intraday_symbols`."""
+    fam = _first_family(_LOCAL_FAMILIES[:4], ticker)
+    return (fam == "breadth", fam == "market_indicator", fam == "pine_seed",
+            _bars_fetch.delisted_serve_record(ticker) if fam == "delisted" else None)
 
 
 def _intraday_branch(ticker: str):
@@ -652,23 +736,11 @@ def _intraday_branch(ticker: str):
     them. ONE copy of that order for the device seed's lists (`delisted_intraday_symbols`,
     `no_provider_data_intraday_symbols`). ⛔ Any doubt (a door that throws): None, nothing is listed."""
     try:
-        if index_alias(ticker) != ticker or _pair_alias(ticker) != ticker:
+        fam, t = serve_family(ticker)                 # the route's own table, never a copy of its order
+        if t != ticker:
             return None
-        if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_theme_index_symbol(ticker):
-            return None
-        if _unserved_read_refusal(ticker) is not None or is_universe_symbol(ticker) or is_screener_symbol(ticker):
-            return None
-        from api import crypto_bars as _cb
-        from api.services import breadth_published as _bpub
-        from api.services import member_series as _member_series
-        if _member_series.is_member_ticker(ticker) or _cb.is_pair(ticker) or _bpub.serves(ticker):
-            return None
-        b, m, s, rec = _local_serve(ticker)
-        if b or m or s:
-            return None
-        if rec is not None:
-            return "delisted"
-        return None if is_index(ticker) else "provider"
+        # the provider path also answers the yfinance-only indexes and overrides (bars_fetch, inside `_get_bars_inner`)
+        return {"delisted": "delisted", PROVIDER: "provider", "yf_only": "provider", "yf_override": "provider"}.get(fam)
     except Exception:  # noqa: BLE001 - fail closed
         return None
 
@@ -1034,22 +1106,22 @@ async def get_bars(
     tf = _ctf
     # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
     # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
-    ticker = index_alias(ticker)
-    if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
+    # ⭐⭐ (2026-12-09) THE FAMILY, from the ONE table (`serve_family`, `_ROUTE_FAMILIES`): `index_alias` first, the
+    # refusals by name, `_pair_alias` (CRYPTO:BTCUSD is the BTCUSD chart's own bars), then this route's own branches.
+    _fam, ticker = serve_family(ticker, local=False)
+    if _fam == "econ":                  # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
-    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider
-    if _unserved is not None:
-        return _unserved
-    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (get)
-    if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
+    if _fam == "unserved":              # (2026-12-01, lane D1) by name, before proxy or provider
+        return _unserved_read_refusal(ticker)
+    if _fam == "theme_index":           # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
-    if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
+    if _fam == "fred":                  # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
         _resp, _ms = await _bars_thread(False, _fred_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
-    if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
+    if _fam == "universe":              # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
         _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
-    if is_screener_symbol(ticker):      # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
+    if _fam == "screener":              # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
         _resp, _ms = await _bars_thread(False, _screener_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
@@ -1064,21 +1136,18 @@ async def get_bars(
     # ⭐ H1 (2026-11-29) -- a member's OWN data series (`MY:<NAME>`, `api/services/member_series.py`): served by
     # this pod for the member the gate resolved, never the tier (it has no member identity), never cached by a
     # browser or the edge. Another member's name answers the same empty series as a name nobody holds.
-    from api.services import member_series as _member_series
-    if _member_series.is_member_ticker(ticker):
+    if _fam == "member":
         _uid = _access.get("id") if isinstance(_access, dict) else None
         _resp, _ms = await _bars_thread(False, _member_series_response, _uid, ticker, tf, bars)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     # ⭐⭐ (2026-11-29, Unit 2 point in time) -- a FORMULA's read of one of UCT's 45 breadth / regime / sentiment series
     # (`secondaryBars.js` asks `pit=1`): the collector's own record, each session's value from that session, never the
     # chart's reconstructed or model-rebuilt history (`api/services/breadth_published.py`). Breadth is this pod's.
-    if isinstance(pit, int) and pit == 1:
-        from api.services import breadth_published as _bpub
-        if _bpub.serves(ticker):
-            _resp, _ms = await _bars_thread(False, _breadth_published_response, ticker, tf, bars)
-            return _stamp_bars_wait(_resp, _gate_ms + _ms)
+    if isinstance(pit, int) and pit == 1 and _fam == "breadth_published":
+        _resp, _ms = await _bars_thread(False, _breadth_published_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, _gate_ms + _ms)
     from api.routers import crypto as _crypto
-    if _crypto.serves(ticker, _access):
+    if _fam == "crypto" and _crypto.serves(ticker, _access):
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
