@@ -228,6 +228,8 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
                       "fail": float(cancel) if _num(cancel) else None,
                       "fail_why": "the candle read is cancelled on a close under it" if _num(cancel) else None,
                       "mark_id": cm["id"]})
+    # r15 H6: a candidate whose own fail price the close is already under has failed: it is not a live call
+    cands = [c for c in cands if not (_num(c.get("fail")) and close < c["fail"])]
     if not cands:
         return None
     best = min(enumerate(cands), key=lambda ic: (ic[1]["price"], ic[0]))[1]
@@ -366,7 +368,7 @@ def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[st
     ph = cn.get("phase")
     line = str(cn.get("line") or "").strip()
     if ph in BLOCK_PHASES or any(w in line for w in BLOCK_WORDS):
-        return ("%s: %s" % (ph, line) if (ph and line) else (ph or line))[:150]
+        return "%s: %s" % (ph, line) if (ph and line) else (ph or line)
     if atr > 0 and len(bars) >= 10:
         e10 = C.ema([b["c"] for b in bars], 10)[-1]
         st = (close - e10) / atr

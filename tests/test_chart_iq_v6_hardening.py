@@ -281,7 +281,11 @@ def test_h6_a_close_already_under_the_fails_below_price_is_no_trigger():
     bars = flat(last={"c": 99.5, "h": 100.5, "l": 98.5})
     su = setup_mark(bars, len(bars) - 2, "Inside day", 101.0, 99.8)        # its invalid price is over the close
     pl = PL.build(pl_payload(bars, pattern=[su]))
-    assert pl["status"] == "no trigger" and "setup failed" in pl["note"] and K.validate_plan(pl) == []
+    assert pl["status"] == "no trigger" and K.validate_plan(pl) == []     # the failed call is not a candidate
+    lvl = K.mark("sr", "level", "resistance", C.sr_label("resistance", 101.5), anchors=(101.5, "trigger"), price=101.5,
+                 d0=bars[-2]["t"], detail={"trigger": "prior-day high"})
+    other = PL.build(pl_payload(bars, pattern=[su], sr=[lvl]))
+    assert other["trigger"]["source"] == "trigger level"                  # another valid call stands
     ok = setup_mark(bars, len(bars) - 2, "Inside day", 101.0, 99.0)
     assert PL.build(pl_payload(bars, pattern=[ok]))["status"] == "trigger"
 
