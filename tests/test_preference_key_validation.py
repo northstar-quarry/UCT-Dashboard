@@ -252,6 +252,9 @@ def test_every_key_the_client_writes_is_still_accepted(client):
         shaped = {"joystick_hub": "{}", "indicator_templates": "[]", "journal_page_layout": '{"version": 1}',
                   "notebook_starter_pack": '{"v": 1, "state": "dismissed", "at": "2026-10-17T00:00:00.000Z"}',
                   "notebook_tips": '{"v": 1, "seen": []}'}
+        # The Journal workspace's boards (shape railed by test_journal_boards_preference.py).
+        boards = '{"v": 1, "boardId": "b-1", "boards": [{"id": "b-1", "name": "Board", "widgets": []}], "settings": {}}'
+        shaped.update({"journal_boards": boards, "journal_boards_tablet": boards})
         value = shaped.get(key) or (sorted(closed)[0] if closed else "x")
         resp = client.post("/api/auth/preferences", json={"key": key, "value": value})
         if resp.status_code != 200:

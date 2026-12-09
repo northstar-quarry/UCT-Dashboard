@@ -105,6 +105,10 @@ export const HORIZONTAL = Object.freeze(['level', 'band', 'pivot'])
 export const DEFAULT_VIEW_BARS = 126  // ~6 months shown at first; the whole loaded history stays pannable / zoomable
 export const VIEW_MAX_BARS = 200      // the frame widens to hold the current pattern, never past this
 export const VIEW_PAD_BARS = 8        // sessions shown before the current pattern's first bar
+export const SHORT_VIEW_BARS = 70     // compose.SHORT_VIEW_BARS (r13 fix 11): a current flag / wedge of at most
+export const SHORT_PATTERN_BARS = 20  // SHORT_PATTERN_BARS sessions is framed at about 60-80 sessions
+const SHORT_NAMES = ['Flag', 'PEG flag', 'High tight flag', 'Pennant', 'Falling wedge', 'Bull flag']
+export const BAND_FILL_ATR = 2.0      // r13 fix 11: at most ONE filled band within this x ATR of the close (the rest as lines)
 export const PROJ_MAX_BARS = 10       // a trend projection runs at most this far past the last bar (and stops at the pane;
                                       // v11: was 15, the judge's defect 2: projections flew off the chart)
 // C5 label priority: pattern name > setup/catalyst (PEG, ER Gapper, HVE) > gap > trend > cycle > candle
@@ -160,7 +164,10 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap'])   // no trendline, candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend'])   // no candle or cycle ink in Focus
+export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
+export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
+export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
 export const FOCUS_DUP_ATR = 0.5        // compose.FOCUS_DUP_ATR (= LEVEL_DUP_ATR)
 export const FOCUS_GAP_ATR = 2.0        // compose.FOCUS_GAP_ATR
 export const FOCUS_GAPS_MAX = 2         // compose.FOCUS_GAPS_MAX
@@ -304,8 +311,10 @@ function horizontalSpan(m) {
 
 /** The Focus view (compose.focus_marks; the two must agree): the current base + its pivot, the plan's trigger, its
  * structural stop level, the nearest R then the nearest S (one within FOCUS_DUP_ATR of a drawn horizontal is that
- * horizontal), at most FOCUS_MAX items, plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas switched off stay
- * off; trendlines, candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
+ * horizontal), at most FOCUS_MAX items; then (r13) the top-priority trendline and a second support (the base floor /
+ * breakout shelf: under the close, more than FOCUS_SUPPORT2_ATR from every drawn horizontal, within FOCUS_SUPPORT2_DEPTH of
+ * the close, a structural one first, else the nearest); plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas
+ * switched off stay off; candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
 export function focusMarks(payload, areas = defaultAreas()) {
   const A = (payload && payload.areas) || {}
   const bars = Array.isArray(payload && payload.bars) ? payload.bars : []
@@ -354,6 +363,20 @@ export function focusMarks(payload, areas = defaultAreas()) {
     }
   }
   const marks = items.slice(0, FOCUS_MAX).flat()
+  if (on.has('trend') && FOCUS_TREND_MAX) {
+    const best = list('trend').reduce((a, b) => (a == null || (b.priority || 0) > (a.priority || 0) ? b : a), null)
+    if (best) marks.push(best)
+  }
+  if (on.has('sr')) {
+    const drawn = marks.filter((m) => HORIZONTAL.includes(m.type) && edgePrice(m) != null).map(edgePrice)
+    const have = new Set(marks.map((m) => m.id))
+    const cand = list('sr').filter((m) => m.role === 'support' && !have.has(m.id) && edgePrice(m) != null
+      && edgePrice(m) < close && (close - edgePrice(m)) / close <= FOCUS_SUPPORT2_DEPTH
+      && drawn.every((q) => Math.abs(edgePrice(m) - q) > FOCUS_SUPPORT2_ATR * atr))
+    const struct2 = cand.filter((m) => m.detail && m.detail.structural)
+    const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
+    if (pick) marks.push(pick)
+  }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     const gaps = list('gap').filter((m) => !(m.detail && m.detail.sliver) && fx(m.lo) != null && fx(m.hi) != null && gd(m) <= FOCUS_GAP_ATR * atr)
@@ -465,12 +488,14 @@ export function defaultViewBars(payload) {
   if (!n) return DEFAULT_VIEW_BARS
   const idx = new Map(bars.map((b, i) => [b.t, i]))
   let want = DEFAULT_VIEW_BARS
-  const pats = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
-  for (const m of pats) {
-    const d = (m && m.detail) || {}
-    if (['box', 'bowl', 'w'].includes(m && m.type) && d.current !== false && idx.has(d.start)) {
-      want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(d.start) + VIEW_PAD_BARS))
-    }
+  const all = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
+  const pats = all.filter((m) => m && sensOf(m) <= SENS_DEFAULT && ['box', 'bowl', 'w'].includes(m.type)
+    && !(m.detail && m.detail.current === false) && idx.has(m.detail && m.detail.start))
+  for (const m of pats) want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(m.detail.start) + VIEW_PAD_BARS))
+  if (pats.length === 1) {
+    const m = pats[0]
+    const named = SHORT_NAMES.includes(m.detail.name) || SHORT_NAMES.some((w) => String(m.label || '').startsWith(w))
+    if (named && n - idx.get(m.detail.start) <= SHORT_PATTERN_BARS) want = SHORT_VIEW_BARS
   }
   return Math.max(1, Math.min(n, want))
 }
@@ -713,6 +738,24 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       }
     }
   }
+  // r13 fix 11: at most ONE translucent band within BAND_FILL_ATR of the close (S/R zone, gap, the pivot's buy zone): the
+  // buy zone first, else the nearest band; the others keep their edges and lose their fill (drawn as lines)
+  const closeNow = lastClose(payload)
+  const atrNow = wilderAtr(Array.isArray(payload.bars) ? payload.bars : [])
+  if (closeNow != null && atrNow > 0) {
+    const gapTo = (lo, hi) => (lo <= closeNow && closeNow <= hi ? 0 : Math.min(Math.abs(closeNow - lo), Math.abs(closeNow - hi)))
+    const near = []
+    for (const b of out.bands) if (b.fill > 0 && !b.geomHidden && gapTo(b.lo, b.hi) <= BAND_FILL_ATR * atrNow) near.push({ o: b, d: gapTo(b.lo, b.hi), buy: false })
+    for (const l of out.lines) {
+      if (l.kind === 'pivot' && l.buyZone && l.fill > 0 && gapTo(l.buyZone[0], l.buyZone[1]) <= BAND_FILL_ATR * atrNow) {
+        near.push({ o: l, d: gapTo(l.buyZone[0], l.buyZone[1]), buy: true })
+      }
+    }
+    if (near.length > 1) {
+      near.sort((a, b) => (b.buy - a.buy) || (a.d - b.d))
+      for (const x of near.slice(1)) x.o.fill = 0
+    }
+  }
   out.labels = planLabels(sel, barIndex, barTimes.length, { phone })
     .map((l) => {
       const m = sel.find((x) => x.m.id === l.id).m
@@ -822,7 +865,8 @@ export function nowChip(payload) {
     }
     if (fx(an.dryup) != null && an.dryup < 0.7) parts.push('volume drying up')
   }
-  const cyc = payload.cycle_now && payload.cycle_now.phase
+  // r13 fix 9: the cycle as a state ("Wedge pop 3/20 → EMA crossback, day 4"); the phase word for an older payload
+  const cyc = payload.cycle_now && (payload.cycle_now.state || payload.cycle_now.phase)
   if (cyc) parts.push(`Kell: ${cyc}`)
   const can = payload.candle_now && payload.candle_now.text
   if (can) {

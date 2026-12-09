@@ -12,7 +12,8 @@ ONE MEMBER (what a signed-in desktop browser on /charts does in a live session; 
                                      folds: data/barStore/liveFeed.js streamTf) + up to 2 rows ahead as `ahead=`
                                      (lib/barsStreamManager.js AHEAD_MAX_PAIRS, prefetch NEIGHBOR_LIVE_ROWS), rebuilt 400 ms
                                      after a switch (REBUILD_DEBOUNCE_MS)
-                 /api/stream/quotes  only with --quotes-push (client flag default OFF: lib/quotePushGate.js)
+                 /api/stream/quotes  the pushed list prices: ON by default for every member since 2026-12-08
+                                     (lib/quotePushGate.js `_defaultOn`); `--no-quotes-push` models a refused push
   polls          /api/live-prices    every 2 s on a desktop in a live session (hooks/livePriceStore.js _intervalMs; 4 s on
                                      a phone, 30 s with the market closed, 15 s while the quote push is healthy)
                  /api/bars tail      every 30 s for the shown intraday series, `since=` its last bar
@@ -70,7 +71,21 @@ from urllib.parse import urlsplit
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # Production, refused even when `--allow-host` names it. A name equal to or under any of these.
-NEVER_HOSTS = ("uctintelligence.com", "railway.app", "up.railway.app", "railway.internal")
+NEVER_HOSTS = ("uctintelligence.com", "railway.internal")
+# Railway's public service domains. Production's live here (web-production-05cb6, bars-api-production-1052,
+# stream-edge-production, web-front-production-...), and a STAGING environment's will too. A name under these is
+# refused like production UNLESS `--allow-host` names it exactly AND its first label names a staging environment and
+# no production one (`is_staging_label`): Railway builds a service domain from `<service>-<environment>`, so the
+# staging copies the plan asks for are `web-staging...`, `bars-api-staging...`. A domain that says neither (a custom
+# service domain) is refused: the harness cannot tell it from production.
+RAILWAY_PUBLIC = ("railway.app",)
+STAGING_WORD = "staging"
+
+
+def is_staging_label(host: str) -> bool:
+    """True iff the host's FIRST label says `staging` and says neither `production` nor the word `prod`."""
+    label = host.split(".", 1)[0]
+    return STAGING_WORD in label and "production" not in label and "prod" not in re.split(r"[^a-z0-9]+", label)
 
 
 class TargetRefused(ValueError):
@@ -85,7 +100,8 @@ def check_target(url: str, allow_hosts=()) -> str:
     """Return `url` when it may be loaded, else raise TargetRefused.
 
     Allowed: this machine (localhost, 127.0.0.1, [::1]) and any host named in `allow_hosts`. Refused always:
-    production (NEVER_HOSTS and every name under them), URLs with credentials in them, any scheme but http(s)."""
+    production (NEVER_HOSTS and every name under them), every Railway public domain that is not a named STAGING host
+    (RAILWAY_PUBLIC, `is_staging_label`), URLs with credentials in them, any scheme but http(s)."""
     try:
         parts = urlsplit(str(url))
         host = _norm_host(parts.hostname or "")
@@ -104,6 +120,12 @@ def check_target(url: str, allow_hosts=()) -> str:
     if host in LOCAL_HOSTS:
         return url
     allowed = {_norm_host(h) for h in (allow_hosts or ()) if _norm_host(h)}
+    for rw in RAILWAY_PUBLIC:
+        if host == rw or host.endswith("." + rw):
+            if host in allowed and is_staging_label(host):
+                return url
+            raise TargetRefused(f"refused: {host} is a Railway domain ({rw}) and not a named STAGING host; production "
+                                f"lives there and this harness never loads it")
     if host in allowed:
         return url
     raise TargetRefused(f"refused: {host} is not this machine; name it with --allow-host to load it")
@@ -112,12 +134,29 @@ def check_target(url: str, allow_hosts=()) -> str:
 _PROD_DATA_ROOTS = ("C:/data", "/data")
 
 
-def check_data_dir(path) -> Path:
+def staging_environment() -> str | None:
+    """The Railway environment this process runs in when it is a STAGING one (RAILWAY_ENVIRONMENT_NAME, set by
+    Railway in every container), else None: unset (this PC), production, or a name that does not say staging."""
+    name = (os.environ.get("RAILWAY_ENVIRONMENT_NAME") or "").strip().lower()
+    return name if name and is_staging_label(name) else None
+
+
+def check_data_dir(path, staging: bool = False) -> Path:
     """Return the resolved path unless it is (or is under) a production data root (C:/data, /data). The local data
     roots: `C:/data` is the PRODUCTION data on the production PC; `/data` is the Railway volume (and resolves to
-    `<current drive>:/data` on Windows, so it is checked as written AND as resolved)."""
+    `<current drive>:/data` on Windows, so it is checked as written AND as resolved).
+
+    `staging` (`seed --staging`, run INSIDE a staging container): `/data` is that environment's own volume, so it is
+    allowed when, and only when, Railway says this container is a staging environment (`staging_environment`).
+    `C:/data` never is."""
     p = Path(path).resolve()
-    for root in _PROD_DATA_ROOTS:
+    roots = _PROD_DATA_ROOTS
+    if staging:
+        if staging_environment() is None:
+            raise TargetRefused("refused: --staging outside a Railway STAGING environment "
+                                "(RAILWAY_ENVIRONMENT_NAME must name one)")
+        roots = tuple(r for r in roots if r != "/data")
+    for root in roots:
         try:
             r = Path(root).resolve()
         except OSError:
@@ -135,7 +174,7 @@ INTRADAY_TAIL_POLL_S = 30.0
 DAILY_POLL_S = 300.0
 EDGE_REFRESH_S = 600.0
 STREAM_REBUILD_S = 0.4
-FIRST_PAINT_BARS = {"D": 1000, "5": 1152, "15": 1152, "60": 1138}
+FIRST_PAINT_BARS = {"D": 1000, "1": 1000, "5": 1152, "15": 1152, "60": 1138}   # 1m: max(1000, ceil(390 / RTH share))
 DEEP_D_BARS = 12500
 HISTORY_URL_REV = "4"
 TF_MIX = (("D", 0.40), ("5", 0.25), ("60", 0.20), ("15", 0.15))
@@ -306,11 +345,38 @@ class Targets:
         return self.web
 
 
-async def get(client, tg: Targets, token: str, path: str, stats: Stats, parse=False):
+EDGE_COOKIE = "uct_chart_edge"          # api/chart_edge_token.py COOKIE_NAME
+_EDGE_SET_RE = re.compile(EDGE_COOKIE + r"=([^;]*)")
+
+
+def cookie_header(token) -> str:
+    """The member's Cookie header. `token` is the session token, or the member's {"session", "edge"} credentials: the
+    signed edge cookie /api/auth/me hands a member (api/routers/auth.py) rides along once known, as it does in the
+    browser. stream-edge admits a stream on it alone (api/stream_edge_main.py `edge_access`), so a run whose
+    --stream-target is a stream-edge service needs it; a single local backend reads the session and ignores it."""
+    if isinstance(token, dict):
+        edge = token.get("edge")
+        return f"uct_session={token['session']}" + (f"; {EDGE_COOKIE}={edge}" if edge else "")
+    return f"uct_session={token}"
+
+
+def take_edge_cookie(token, set_cookies) -> None:
+    """Keep the newest edge cookie a response set (an empty value = revoked: forget it)."""
+    if not isinstance(token, dict):
+        return
+    for sc in set_cookies or ():
+        m = _EDGE_SET_RE.search(sc or "")
+        if m:
+            token["edge"] = m.group(1).strip().strip('"') or None   # Starlette deletes with `=""`
+
+
+async def get(client, tg: Targets, token, path: str, stats: Stats, parse=False):
     t0 = time.monotonic()
     try:
-        r = await client.get(tg.base_for(path) + path, headers={"Cookie": f"uct_session={token}"})
+        r = await client.get(tg.base_for(path) + path, headers={"Cookie": cookie_header(token)})
         body = r.content
+        if path.startswith("/api/auth/me"):
+            take_edge_cookie(token, r.headers.get_list("set-cookie"))
         m = _SRV.search(r.headers.get("server-timing", ""))
         status = r.status_code
         if status == 503 and path.startswith("/api/live-prices") and b"Pricing service unavailable" in body:
@@ -335,7 +401,7 @@ async def hold_stream(client, tg: Targets, token: str, kind: str, path: str, sta
     held = False
     try:
         async with client.stream("GET", tg.base_for(path) + path,
-                                 headers={"Cookie": f"uct_session={token}", "Accept": "text/event-stream"}) as r:
+                                 headers={"Cookie": cookie_header(token), "Accept": "text/event-stream"}) as r:
             if r.status_code != 200:
                 stats.stream(kind)["refused"][r.status_code] = stats.stream(kind)["refused"].get(r.status_code, 0) + 1
                 await r.aread()
@@ -383,13 +449,53 @@ async def hold_stream(client, tg: Targets, token: str, kind: str, path: str, sta
             stats.open_now[kind] -= 1
 
 
-def pick_tf(rnd: random.Random) -> str:
+# ── THE FIELD'S SWITCH MIX (`--field-mix`) ────────────────────────────────────────────────────────────────────────
+# Members' own pages count every chart switch by trigger x timeframe class x in-session (app/src/lib/switchSpeed.js,
+# sent by lib/perfBeacon.js; served by GET /api/admin/perf/field-switches, api/services/perf_beacon.py
+# `field_switch_speed`, SWITCH_TRIGGER x SWITCH_TF). An admin saves that answer as JSON (tools/field_switch_speed.py
+# reads the same file); `--field-mix <file>` replaces the model's TF_MIX and typed share with the field's IN-SESSION
+# (rth) shares. The field's tf classes are coarser than the model: `intraday-other` keeps TF_MIX's own 5/15/60 split.
+FIELD_TF = {"daily-plus": ("D",), "intraday-1m": ("1",), "intraday-other": ("5", "15", "60")}
+
+
+def field_mix(data: dict) -> dict:
+    """{tf_mix: ((tf, share), ...), typed: share, switches: n} from a saved field-switches answer's in-session cells.
+    Raises ValueError when the file is not that answer or holds no in-session switch."""
+    cells = data.get("cells") if isinstance(data, dict) else None
+    if not isinstance(cells, list):
+        raise ValueError("not a saved GET /api/admin/perf/field-switches answer (no `cells`)")
+    by_tf: dict = {}
+    by_trigger: dict = {}
+    for c in cells:
+        if not isinstance(c, dict) or not c.get("rth"):
+            continue
+        n = sum(int(x) for x in (c.get("n") or []) if isinstance(x, (int, float)))
+        if n <= 0 or c.get("tf") not in FIELD_TF:
+            continue
+        by_tf[c["tf"]] = by_tf.get(c["tf"], 0) + n
+        by_trigger[c.get("trigger")] = by_trigger.get(c.get("trigger"), 0) + n
+    total = sum(by_tf.values())
+    if total <= 0:
+        raise ValueError("no in-session switch in the field answer")
+    model = dict(TF_MIX)
+    mix = []
+    for cls, tfs in FIELD_TF.items():
+        share = by_tf.get(cls, 0) / total
+        inner = sum(model.get(tf, 0) for tf in tfs) or 1.0
+        for tf in tfs:
+            w = share * (model.get(tf, 0) / inner if len(tfs) > 1 else 1.0)
+            if w > 0:
+                mix.append((tf, round(w, 4)))
+    return {"tf_mix": tuple(mix), "typed": round(by_trigger.get("typed", 0) / total, 4), "switches": total}
+
+
+def pick_tf(rnd: random.Random, tf_mix=TF_MIX) -> str:
     x, acc = rnd.random(), 0.0
-    for tf, w in TF_MIX:
+    for tf, w in tf_mix:
         acc += w
         if x < acc:
             return tf
-    return TF_MIX[-1][0]
+    return tf_mix[-1][0]
 
 
 async def _every(quit_all: asyncio.Event, first_s: float, period_s, fn):
@@ -408,6 +514,7 @@ async def _every(quit_all: asyncio.Event, first_s: float, period_s, fn):
 
 async def member(i, client, tg: Targets, token, syms, stats, quit_all, a):
     rnd = random.Random(i)
+    token = {"session": token, "edge": None}     # the edge cookie joins it at the first /api/auth/me (cookie_header)
     await asyncio.sleep(rnd.uniform(0, 1.0))
     lst = rnd.sample(syms, min(LIST_TICKERS, len(syms)))
     st = {"row": rnd.randrange(len(lst)), "sym": None, "tf": None, "last_t": None}
@@ -419,17 +526,27 @@ async def member(i, client, tg: Targets, token, syms, stats, quit_all, a):
         streams.append((ev, asyncio.create_task(hold_stream(client, tg, token, kind, path, stats, ev))))
         return ev
 
+    tf_mix = getattr(a, "tf_mix", None) or TF_MIX
+    typed_share = getattr(a, "typed_share", 0.0) or 0.0
+
     async def switch():
-        st["row"] = row = (st["row"] + 1) % len(lst)
-        sym, tf = lst[row], pick_tf(rnd)
+        # A TYPED switch names a symbol from anywhere (not the list's next row): no row ahead, so no neighbour
+        # prefetch and only its own side reads. A list switch moves to the next row, as before.
+        typed = typed_share > 0 and rnd.random() < typed_share
+        if typed:
+            row, sym = st["row"], rnd.choice(syms)
+        else:
+            st["row"] = row = (st["row"] + 1) % len(lst)
+            sym = lst[row]
+        tf = pick_tf(rnd, tf_mix)
         reads = [get(client, tg, token, bars_url(sym, tf, FIRST_PAINT_BARS[tf]), stats, parse=True)]
         if tf == "D":
             reads.append(get(client, tg, token, f"/api/bars-history/{sym}?tf=D&bars={DEEP_D_BARS}&r={HISTORY_URL_REV}", stats))
         reads += [get(client, tg, token, t.format(s=sym), stats) for t, _ in META_READS]
-        for k in range(max(1, a.side_rows)):
-            s_k = lst[(row + k) % len(lst)]
+        for k in range(1 if typed else max(1, a.side_rows)):
+            s_k = sym if k == 0 else lst[(row + k) % len(lst)]
             reads += [get(client, tg, token, t.format(s=s_k), stats) for t, _ in SIDE_READS]
-        for k in range(1, a.neighbors + 1):
+        for k in range(1, 0 if typed else a.neighbors + 1):
             reads.append(get(client, tg, token, bars_url(lst[(row + k) % len(lst)], tf, FIRST_PAINT_BARS[tf]), stats))
         body = (await asyncio.gather(*reads))[0]
         bars = body.get("bars") if isinstance(body, dict) else None
@@ -438,6 +555,9 @@ async def member(i, client, tg: Targets, token, syms, stats, quit_all, a):
         if st.get("bars_stop") is not None:
             st["bars_stop"].set()
         pair_tf = "1" if tf == "D" else tf
+        if typed:
+            st["bars_stop"] = open_stream("stream/bars", f"/api/stream/bars?bars={sym}:{pair_tf}&v=2")
+            return
         ahead = ",".join(f"{lst[(row + k) % len(lst)]}:{pair_tf}" for k in range(1, AHEAD_ROWS + 1))
         st["bars_stop"] = open_stream("stream/bars", f"/api/stream/bars?bars={sym}:{pair_tf}&ahead={ahead}&v=2")
 
@@ -557,6 +677,13 @@ async def run(a):
     syms = [s.strip().upper() for s in Path(a.symbols).read_text(encoding="utf-8").replace("\n", ",").split(",") if s.strip()]
     if len(syms) < 4:
         raise SystemExit("need at least 4 symbols")
+    mix = None
+    if getattr(a, "field_mix", None):
+        try:
+            mix = field_mix(json.loads(Path(a.field_mix).read_text(encoding="utf-8-sig")))
+        except ValueError as e:
+            raise SystemExit(f"{a.field_mix}: {e}") from None
+        a.tf_mix, a.typed_share = mix["tf_mix"], mix["typed"]
     deadline = time.monotonic() + a.max_minutes * 60
     jar = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))   # never store a cookie: members share one client
     limits = httpx.Limits(max_connections=None, max_keepalive_connections=None, keepalive_expiry=30)
@@ -567,6 +694,8 @@ async def run(a):
     sampler = asyncio.create_task(sample_loop(ProcSampler(a.server_pid), samples, stop_sampler))
     meta = {"target": web, "bars_target": tg.bars, "stream_target": tg.stream, "steps": steps, "switch_s": a.switch_s,
             "poll_s": a.poll_s, "neighbors": a.neighbors, "side_rows": a.side_rows, "quotes_push": a.quotes_push, "symbols": len(syms),
+            "tf_mix": list(getattr(a, "tf_mix", None) or TF_MIX), "typed_share": getattr(a, "typed_share", 0.0),
+            "field_mix": ({"file": str(a.field_mix), "switches": mix["switches"]} if mix else None),
             "started": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     stop_reason = None
     async with httpx.AsyncClient(limits=limits, timeout=timeout, cookies=jar, http2=False,
@@ -615,7 +744,7 @@ LOAD_EMAIL = "load-{:04d}@load.invalid"
 
 
 def seed(a):
-    db = check_data_dir(a.auth_db)
+    db = check_data_dir(a.auth_db, staging=getattr(a, "staging", False))
     if not db.exists():
         raise SystemExit(f"{db} does not exist: start the isolated backend once so it creates its auth.db")
     c = sqlite3.connect(str(db), timeout=30)
@@ -733,7 +862,7 @@ def serve_local(a):
 
 # ── CLI ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def main(argv=None):
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="ramp simulated members against a target")
@@ -752,7 +881,11 @@ def main(argv=None):
     r.add_argument("--poll-s", type=float, default=LIVE_PRICES_POLL_S)
     r.add_argument("--neighbors", type=int, default=1)
     r.add_argument("--side-rows", type=int, default=2, help="rows whose delisted/chart/research side reads a switch makes")
-    r.add_argument("--quotes-push", action="store_true")
+    r.add_argument("--quotes-push", action=argparse.BooleanOptionalAction, default=True,
+                   help="hold the pushed list prices (/api/stream/quotes) and poll live-prices every 15 s, as every "
+                        "member's client does since 2026-12-08; --no-quotes-push = the 2 s poll of a refused push")
+    r.add_argument("--field-mix", help="a saved GET /api/admin/perf/field-switches answer (JSON): the members' "
+                                       "in-session timeframe and typed shares replace the model's")
     r.add_argument("--timeout-s", type=float, default=30)
     r.add_argument("--stop-fail-pct", type=float, default=25)
     r.add_argument("--max-minutes", type=float, default=10, help="the ramp's budget (after the warm pass)")
@@ -761,6 +894,8 @@ def main(argv=None):
     r.add_argument("--out", required=True)
     s = sub.add_parser("seed", help="create load members + sessions in an ISOLATED auth.db")
     s.add_argument("--auth-db", required=True)
+    s.add_argument("--staging", action="store_true",
+                   help="run INSIDE a Railway staging container: its /data volume is allowed (never production's)")
     s.add_argument("--members", type=int, default=500)
     s.add_argument("--out", required=True)
     v = sub.add_parser("serve-local", help="start the backend on an isolated data dir with a scrubbed environment")
@@ -771,7 +906,11 @@ def main(argv=None):
     v.add_argument("--env", action="append", help="KEY=VALUE added to the backend's environment")
     v.add_argument("--pid-file")
     v.add_argument("--log")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
     try:
         if a.cmd == "run":
             asyncio.run(run(a))

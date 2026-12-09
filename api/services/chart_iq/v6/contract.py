@@ -254,6 +254,11 @@ def validate(payload) -> list:
             p.append("cycle_now %r" % (cn,))
         else:
             p += ["cycle_now: %s" % s for s in C.check(cn.get("phase")) + C.check(cn.get("line"))]
+            if cn.get("state") is not None:
+                if not isinstance(cn["state"], str):
+                    p.append("cycle_now.state %r" % (cn["state"],))
+                else:
+                    p += ["cycle_now.state: %s" % s for s in C.check(cn["state"])]
     kn = payload.get("candle_now")
     if kn is not None:
         if not (isinstance(kn, dict) and isinstance(kn.get("text"), str)):

@@ -251,6 +251,50 @@ def _avg_day_pnl(rows):
     return _mv(_div(sum(p for _d, p in d), len(d)), len(d))
 
 
+def _day_spread(rows):
+    """Sample standard deviation (n - 1) of the net P&L of days with trades. None under two days."""
+    d = [p for _d, p in _daily(rows)]
+    if _poisoned(rows, ("net",)) or len(d) < 2:
+        return _mv(None, len(d))
+    mean = sum(d) / len(d)
+    return _mv(math.sqrt(sum((p - mean) ** 2 for p in d) / (len(d) - 1)), len(d))
+
+
+def _day_sharpe(rows):
+    """Average day P&L divided by the day spread. Per trading day: not annualised, and no
+    risk-free rate, because the journal has no capital base to turn dollars into a return."""
+    d = [p for _d, p in _daily(rows)]
+    sd = _day_spread(rows).value
+    if not sd or sd < 1e-9:
+        return _mv(None, len(d))
+    return _mv((sum(d) / len(d)) / sd, len(d))
+
+
+def _day_sortino(rows):
+    """Average day P&L divided by the downside deviation: the root of the average squared loss
+    over ALL days with trades (a green day counts as zero). None with no red day."""
+    d = [p for _d, p in _daily(rows)]
+    if _poisoned(rows, ("net",)) or len(d) < 2:
+        return _mv(None, len(d))
+    down = math.sqrt(sum(min(p, 0.0) ** 2 for p in d) / len(d))
+    if down < 1e-9:
+        return _mv(None, len(d))
+    return _mv((sum(d) / len(d)) / down, len(d))
+
+
+def _risk_variation(rows):
+    """How much the money at risk varies from trade to trade: its sample standard deviation
+    as a share of its average. None under two trades with a stop."""
+    vs = [float(r["risk_dollars"]) for r in rows if _has(r, "risk_dollars")]
+    if len(vs) < 2:
+        return _mv(None, len(rows), len(vs))
+    mean = sum(vs) / len(vs)
+    if abs(mean) < 1e-9:
+        return _mv(None, len(rows), len(vs))
+    sd = math.sqrt(sum((x - mean) ** 2 for x in vs) / (len(vs) - 1))
+    return _mv(sd / abs(mean), len(rows), len(vs))
+
+
 def _r_values(rows) -> list[float]:
     return [float(r["r"]) for r in rows if _has(r, "r")]
 
@@ -337,6 +381,67 @@ def _worst_trade(rows):
 def _avg_hold_days(rows):
     hv = [float(r["hold_days"]) for r in rows if _has(r, "hold_days")]
     return _mv(_div(sum(hv), len(hv)), len(rows), len(hv))
+
+
+def _avg_of(field):
+    """The plain average of one numeric field over the rows that carry it."""
+    def fn(rows):
+        vs = [float(r[field]) for r in rows if _has(r, field)]
+        return _mv(_div(sum(vs), len(vs)), len(rows), len(vs))
+    return fn
+
+
+def _r_spread(rows):
+    """Sample standard deviation of R (n - 1). None under two trades with an R."""
+    rs = _r_values(rows)
+    if len(rs) < 2:
+        return _mv(None, len(rows), len(rs))
+    mean = sum(rs) / len(rs)
+    return _mv(math.sqrt(sum((x - mean) ** 2 for x in rs) / (len(rs) - 1)), len(rows), len(rs))
+
+
+def _sqn(rows):
+    """System quality number: mean R / standard deviation of R x sqrt(trades with an R).
+    None under two such trades or when every R is the same."""
+    rs = _r_values(rows)
+    sd = _r_spread(rows).value
+    if len(rs) < 2 or not sd or sd < 1e-9:
+        return _mv(None, len(rows), len(rs))
+    return _mv((sum(rs) / len(rs)) / sd * math.sqrt(len(rs)), len(rows), len(rs))
+
+
+def _breakeven_win_rate(rows):
+    """The win rate at which this payoff ratio breaks even: 1 / (1 + payoff)."""
+    p = _payoff(rows)
+    return _mv(None if p.value is None else 1.0 / (1.0 + p.value), p.n)
+
+
+def _kelly(rows):
+    """Kelly fraction: W - (1 - W) / payoff, W over decisive trades. Negative means no edge."""
+    p = _payoff(rows)
+    w, lo = _wins(rows), _losses(rows)
+    if p.value is None or p.value <= 0:
+        return _mv(None, p.n)
+    wr = len(w) / (len(w) + len(lo))
+    return _mv(wr - (1.0 - wr) / p.value, p.n)
+
+
+def _recovery_factor(rows):
+    """Net P&L divided by the max drawdown. None when there was no drawdown."""
+    if _poisoned(rows, ("net",)):
+        return _mv(None, len(rows))
+    dd = _drawdown_walk(rows)[0]
+    if not rows or abs(dd) < 1e-9:
+        return _mv(None, len(rows))
+    return _mv(sum(_f(r.get("net")) for r in rows) / abs(dd), len(rows))
+
+
+def _top_win_share(rows):
+    """The single best winner as a share of everything the winners made."""
+    if _poisoned(rows, ("net",)):
+        return _mv(None, len(rows))
+    w = [p for p in _wins(rows) if p > 0]
+    return _mv(_div(max(w), sum(w)) if w else None, len(rows))
 
 
 def _runs(rows) -> list[tuple[str, int]]:
@@ -453,10 +558,60 @@ MEASURES: dict[str, Measure] = {m.key: m for m in [
     _m("current_streak", "Current streak", "winloss",
        "Wins (+) or losses (-) in a row up to your latest trade.",
        "trades", "extreme", _current_streak),
+    # The Journal workspace (2026-12-08): excursions, plan adherence, risk and edge quality.
+    _m("avg_mfe_r", "Average best point (R)", "risk",
+       "How far the average trade ran in your favour, in R. Trades with no price path are left out.",
+       "trades", "average", _avg_of("mfe_r"), needs=("mfe_r",)),
+    _m("avg_mae_r", "Average worst point (R)", "risk",
+       "How far the average trade went against you, in R. Trades with no price path are left out.",
+       "trades", "average", _avg_of("mae_r"), needs=("mae_r",)),
+    _m("avg_exit_efficiency", "Exit efficiency", "process",
+       "Share of a trade's best point you kept at the exit, on average.",
+       "trades", "average", _avg_of("exit_efficiency"), needs=("exit_efficiency",)),
+    _m("avg_adherence", "Rules followed %", "process",
+       "Average share of your rules followed. Trades with no rules checked are left out.",
+       "trades", "average", _avg_of("adherence_pct"), needs=("adherence_pct",)),
+    _m("avg_risk", "Average risk", "risk",
+       "Average money at risk to the original stop. Trades with no stop are left out.",
+       "trades", "average", _avg_of("risk_dollars"), needs=("risk_dollars",)),
+    _m("avg_return_pct", "Average return %", "results",
+       "Average percent made or lost per trade.",
+       "trades", "average", _avg_of("pct_return"), needs=("pct_return",)),
+    _m("r_spread", "R spread", "risk",
+       "How much your results vary from trade to trade, in R (standard deviation).",
+       "trades", "average", _r_spread, needs=("r",)),
+    _m("sqn", "System quality (SQN)", "results",
+       "Average R divided by how much R varies, times the square root of the trade count.",
+       "trades", "average", _sqn, needs=("r",)),
+    _m("breakeven_win_rate", "Breakeven win rate", "winloss",
+       "The win rate at which your payoff ratio breaks even.",
+       "decisive", "rate", _breakeven_win_rate),
+    _m("kelly", "Kelly size", "risk",
+       "The share of capital the Kelly formula gives your win rate and payoff. Below zero means no edge.",
+       "decisive", "rate", _kelly),
+    _m("recovery_factor", "Recovery factor", "risk",
+       "Net P&L divided by your max drawdown.",
+       "trades", "extreme", _recovery_factor),
+    _m("top_win_share", "Profit from the best trade", "results",
+       "The single best winner as a share of everything your winners made.",
+       "trades", "extreme", _top_win_share),
     _m("avg_day_pnl", "Average day P&L", "time",
        "Average net P&L of a day with trades.",
        "days", "average", _avg_day_pnl, sources=_DAYS_SOURCE),
     _m("green_day_pct", "Green day %", "time",
        "Share of days with trades that ended green.",
        "days", "rate", _profitable_days_pct, sources=_DAYS_SOURCE),
+    _m("day_spread", "Day-to-day swing", "risk",
+       "How much the net P&L of your trading days varies (standard deviation).",
+       "days", "extreme", _day_spread),
+    _m("day_sharpe", "Sharpe ratio (per day)", "risk",
+       "Average day P&L divided by the day-to-day swing. Per trading day, not annualised.",
+       "days", "average", _day_sharpe),
+    _m("day_sortino", "Sortino ratio (per day)", "risk",
+       "Average day P&L divided by the swing of red days only. Per trading day, not annualised.",
+       "days", "average", _day_sortino),
+    _m("risk_variation", "Risk variation", "risk",
+       "How much your money at risk varies from trade to trade, as a share of its average. "
+       "Trades with no stop are left out.",
+       "trades", "average", _risk_variation, needs=("risk_dollars",)),
 ]}
