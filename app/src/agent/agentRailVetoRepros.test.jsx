@@ -15,6 +15,7 @@ import { pinClock } from './qa/capabilityRegression/testing/clock'
 import { mountCase, faithful, refusals, resolveOps } from './qa/capabilityRegression/testing/harness'
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { screenModelOps } from './capabilities/indicatorAuthoring'
+import { spatialConstraints } from './spatialCheck'
 
 pinClock()
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -192,17 +193,32 @@ describe('A3 / P1 (v1): R1 "challenge, don\'t veto" (UCT_AGENT_RAIL_REPAIR_ENABL
 
 // ── KNOWN GAPS (reported, not fixed here; each fails in its recorded way, so a fix turns it red) ──
 describe('KNOWN GAPS', () => {
-  it('A3 "both of these … but only the left one": the position reader PLACES the constraint wrongly (it rules out the left chart itself), so it is a placed violation, never challenged — still asked with the flag ON', async () => {
-    const w = 'put an RSI on both of these charts but only make the left one weekly'
-    const ops = [RSI('c1'), RSI('c2'), TF('c1', 'W')]
-    const m = await playV1('TWO', [[w, ops, [ops]]], { railRepair: true })
-    expect(turnsOf(m).filter(c => c[2]?.repair).length).toBe(0)
-    expect(m.p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => c[2]?.outcomeData?.kind)).toContain('clarify-spatial')
-  }, 60000)
   it('P1 "I meant QQQ, not SPY" (set QQQ, re-set SPY): with the flag ON the word rails let it through, but the EXCLUSION gate (a safety rail: "not SPY" placed) leaves SPY out and cards the rest', async () => {
     const m = await playV1('FOUR', [['make the SPY chart weekly', null], ['I meant QQQ, not SPY', [TF('c2', 'W'), TF('c1', 'D')], [[TF('c2', 'W'), TF('c1', 'D')]]]], { railRepair: true })
     expect(turnsOf(m).filter(c => c[2]?.repair).length).toBe(1)
     expect(last('I meant QQQ, not SPY')).toMatch(/I left part of this out/)
     expect(tfOf(m, 'c1')).toBe('W')
+  }, 60000)
+})
+
+// ── GAP 1 (AUDIT ruling 12-09): the position reader read "<scope word> but ONLY …" as an exclusion ("these charts but only make
+// the left one weekly" → the LEFT chart ruled out). spatialCheck.exceptForm no longer turns a "but" followed by "only" into
+// "except"; every real exclusion ("except / but not / all … but the left one") still rules the left chart OUT ──
+describe('GAP 1: "<scope> but only …" is a restriction of one clause, never an exclusion', () => {
+  const two = [{ ref: 'c1', symbol: 'NVDA', label: 'Chart (NVDA)', cell: { x: 0, y: 0, w: 12, h: 20 } }, { ref: 'c2', symbol: 'AMD', label: 'Chart (AMD)', cell: { x: 12, y: 0, w: 12, h: 20 } }]
+  const excluded = (t) => [...spatialConstraints(t, two, null, {}).excluded]
+  it('the construction excludes nothing', () => {
+    expect(excluded('put an RSI on both of these charts but only make the left one weekly')).toEqual([])
+    expect(excluded('add an RSI to these charts but only switch the left one to weekly')).toEqual([])
+  })
+  it('PINNED: the real exclusions still rule the left chart OUT', () => {
+    for (const t of ['make every chart weekly except the left one', 'make both charts weekly but not the left one',
+      'put an RSI on all charts but the left one', 'make these charts weekly but not the left one']) expect(excluded(t), t).toEqual(['c1'])
+  })
+  it('panel (v1, flag ON): the RSI on both, the left one weekly — the plan runs (challenged at most once, never refused)', async () => {
+    const w = 'put an RSI on both of these charts but only make the left one weekly'
+    const ops = [RSI('c1'), RSI('c2'), TF('c1', 'W')]
+    const m = await playV1('TWO', [[w, ops, [ops]]], { railRepair: true })
+    expect(rsiOn(m, 'c1') && rsiOn(m, 'c2') && tfOf(m, 'c1') === 'W' && tfOf(m, 'c2') === null, last(w)).toBe(true)
   }, 60000)
 })
