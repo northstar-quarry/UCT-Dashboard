@@ -487,8 +487,10 @@ export function presentedPlot(plot, instance, ctx) {
   const ownPrecision = plotPrecisionOverride(instance, plot)
   // ⭐ visual step 12 — ONE output's value format (price / volume K-M-B / percent): axis, crosshair, chip
   const ownFormat = plotValueFormatOverride(instance, plot)
+  // ⭐ visual step 15 — the neon Look's glow (drawn under the line, never a value)
+  const ownGlow = plotGlowByMember(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
-    && ownColor === null && ownPrecision === null && ownFormat === null) return plot
+    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
@@ -496,6 +498,7 @@ export function presentedPlot(plot, instance, ctx) {
     next.precision = ownPrecision
     next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
   }
+  if (ownGlow) next.glow = true
   if (ownFormat !== null) {
     next.valueFormat = ownFormat
     const lg = { ...(next.legend && typeof next.legend === 'object' ? next.legend : {}) }
@@ -672,6 +675,12 @@ export const PLOT_VALUE_FORMAT_CHOICES = Object.freeze(['price', 'volume', 'perc
 export function plotValueFormatOverride(instance, plot) {
   const e = entryFor(instance, plot)
   return e && PLOT_VALUE_FORMAT_CHOICES.includes(e.valueFormat) ? e.valueFormat : null
+}
+
+/** Does ONE output glow (`presentation.plots[key].glow`, written by the neon Look only)? */
+export function plotGlowByMember(instance, plot) {
+  const e = entryFor(instance, plot)
+  return !!(e && e.glow === true)
 }
 
 /** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still

@@ -1464,7 +1464,7 @@ export function setInstancePlotLineStyle(cs, instanceId, plotKey, lineStyle, reg
  * (`plotLineWidthEditable`).
  */
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
-  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText'].includes(field)) return cs
+  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)
 }
 
@@ -1473,6 +1473,8 @@ const PLOT_ENTRY_RULES = {
   lineWidth: { ok: (v) => LINE_WIDTH_CHOICES.includes(v), editable: (def, plot) => plotLineWidthEditable(def, plot) },
   precision: { ok: (v) => PLOT_PRECISION_CHOICES.includes(v), editable: () => true },
   valueFormat: { ok: (v) => PLOT_VALUE_FORMAT_CHOICES.includes(v), editable: () => true },
+  // the neon Look's glow: only `true` is stored, on a line-like output
+  glow: { ok: (v) => v === true, editable: () => true },
   // only `true` is stored: shown is the absent key
   hidden: { ok: (v) => v === true, editable: () => true },
   color: { ok: (v) => isPlotColor(v), editable: (def, plot) => plotColorEditable(def, plot) },
