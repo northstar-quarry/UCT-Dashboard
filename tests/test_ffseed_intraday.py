@@ -1744,12 +1744,14 @@ def test_the_depth_request_defaults():
     for tf in ("5", "15"):
         os.environ.pop(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", None)
     try:
-        assert intraday.depth_days("5") == 365 and intraday.depth_days("15") == 400
+        assert intraday.depth_days("5") == 365 and intraday.depth_days("15") == 3200
         # 5m reaches exactly what the serve path reaches for a 5m chart; never further (nothing older is ever served)
         import inspect
         from api.services import bars_fetch
         assert "5: 365" in inspect.getsource(bars_fetch)
-        assert intraday.depth_days("15") == intraday.reach_days()
+        # (2026-12-09) 15m reaches what the serve path reads for every chart it feeds (15m, 30m, 60m), derived
+        assert intraday.depth_days("15") == max(intraday.serve_reach_days(t) for t in ("15", "30", "60"))
+        assert intraday.depth_budget_s() == 900 and intraday.DEPTH_SHARE == 0.25
         assert intraday.depth_days("30") == 0 and intraday.depth_days("60") == 0
         assert intraday.depth_rows("60") == ffseed.depth_for("60") * 5 // 2
     finally:
@@ -1957,3 +1959,105 @@ def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_keeps_the_pub
     # another session's list is never carried over
     b6 = ffseed.build_and_publish(asof=MON, now=_utc(TUE, 1, 31), **kw)
     assert "absent" not in b6
+
+
+# --------------------------------------------------------------------------------------------
+# (2026-12-09) the 15m depth request reaches the serve path's 30m / 60m reach, under a nightly time budget
+# --------------------------------------------------------------------------------------------
+
+def test_a_short_15m_series_is_asked_back_as_far_as_the_serve_path_reads_its_60m_and_is_then_named_whole(monkeypatch):
+    # 42 typed 60m charts of the 2026-12-08 runs held a short copy the pack could not name whole: their 15m was asked
+    # back 400 days, and a 60m copy is named whole (REACH) only from a request that began 3,200 days back
+    for tf in ("5", "15"):
+        monkeypatch.delenv(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", raising=False)
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("THIN", tf, rows)
+
+    def young(sym, tf, frm, to):                    # a symbol that only traded on the as-of day: one day of rows
+        calls.append((sym, tf, frm, to))
+        return day_bars(to, int(tf))
+    stats = intraday.complete_session(FRI, ["THIN"], **st.kw(young, depth=None))
+    assert sorted(calls) == [("THIN", "15", FRI - timedelta(days=3200), FRI), ("THIN", "5", FRI - timedelta(days=365), FRI)]
+    assert stats["tfs"]["15"]["deepened"] == 1 and stats["tfs"]["15"]["depth_deferred"] == 0
+    whole = intraday.whole_series(FRI, first_daily=lambda s: None, daily_count=lambda s: 0)
+    assert all(whole("THIN", tf) for tf in ("5", "15", "30", "60"))
+    # the 400-day request of before proves 5m and 15m-as-asked, never 30m / 60m
+    intraday.save_depth({"5": {"THIN": (FRI - timedelta(days=365)).isoformat()},
+                         "15": {"THIN": (FRI - timedelta(days=400)).isoformat()}})
+    whole = intraday.whole_series(FRI, first_daily=lambda s: None, daily_count=lambda s: 0)
+    assert whole("THIN", "5") and not any(whole("THIN", tf) for tf in ("15", "30", "60"))
+
+
+def _thin_symbols(st, names):
+    for sym in names:
+        for tf, rows in forming(FRI, 10, 16).items():
+            st.put(sym, tf, rows)
+
+
+def test_the_depth_requests_stop_at_the_nights_budget_and_the_rest_are_asked_another_night(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")       # every series short
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_BUDGET_S", "25")
+    st, calls, t = FakeStore(), [], [0.0]
+    _thin_symbols(st, ("AAA", "BBB", "CCC"))
+    inner = provider(calls)
+
+    def slow(sym, tf, frm, to):
+        t[0] += 10.0                                 # every provider call takes 10 s
+        return inner(sym, tf, frm, to)
+    stats = intraday.complete_session(FRI, ["AAA", "BBB", "CCC"], **st.kw(slow, depth=DEEP, clock=lambda: t[0]))
+    # 0 s, 10 s, 20 s spent: three depth requests start; from 30 s on, none (the budget is 25 s)
+    assert [(c[0], c[1], c[2] < FRI) for c in calls] == [("AAA", "5", True), ("AAA", "15", True), ("BBB", "5", True),
+                                                          ("BBB", "15", False), ("CCC", "5", False), ("CCC", "15", False)]
+    assert stats["tfs"]["5"]["deepened"] == 2 and stats["tfs"]["15"]["deepened"] == 1
+    assert stats["tfs"]["5"]["depth_deferred"] == 1 and stats["tfs"]["15"]["depth_deferred"] == 2
+    assert sum(stats["tfs"][tf]["not_reached"] for tf in ffseed.GATED_TFS) == 0     # the session's own work all done
+    # a deferred series is not recorded as asked: the next night asks it
+    assert intraday.load_depth() == {"5": {"AAA": _span("5").isoformat(), "BBB": _span("5").isoformat()},
+                                     "15": {"AAA": _span("15").isoformat()}}
+    calls.clear()
+    for sym in ("AAA", "BBB", "CCC"):                # a write voids the proof: the next night's fetch
+        st.put(sym, "5", [bar(et(FRI, 19, 55))])
+        st.put(sym, "15", [bar(et(FRI, 19, 45))])
+    intraday.complete_session(FRI, ["AAA", "BBB", "CCC"], **st.kw(slow, depth=DEEP, clock=lambda: t[0]))
+    assert [(c[0], c[1]) for c in calls if c[2] < FRI] == [("BBB", "15"), ("CCC", "5"), ("CCC", "15")]
+
+
+def test_the_depth_requests_never_take_more_than_their_share_of_the_passs_window(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")
+    st, calls, t = FakeStore(), [], [0.0]
+    _thin_symbols(st, ("AAA", "BBB", "CCC"))
+    inner = provider(calls)
+
+    def slow(sym, tf, frm, to):
+        t[0] += 1.0
+        return inner(sym, tf, frm, to)
+    # an 8 s window: a quarter of it (2 s) for depth requests, whatever the budget says (900 s)
+    stats = intraday.complete_session(FRI, ["AAA", "BBB", "CCC"],
+                                      **st.kw(slow, depth=DEEP, deadline=8.0, clock=lambda: t[0]))
+    assert [(c[0], c[1]) for c in calls if c[2] < FRI] == [("AAA", "5"), ("AAA", "15")]
+    assert len(calls) == 6 and sum(stats["tfs"][tf]["not_reached"] for tf in ffseed.GATED_TFS) == 0
+    # and a budget of 0: no depth request at all
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_BUDGET_S", "0")
+    calls.clear()
+    st2 = FakeStore()
+    _thin_symbols(st2, ("DDD",))
+    stats = intraday.complete_session(FRI, ["DDD"], **st2.kw(slow, depth=DEEP, clock=lambda: t[0]))
+    assert [c[2] for c in calls] == [FRI, FRI] and "DDD" not in intraday.load_depth().get("5", {})
+    assert stats["tfs"]["5"]["depth_deferred"] == 1 and stats["tfs"]["15"]["depth_deferred"] == 1
+
+
+def test_an_absent_entry_asked_over_a_narrower_window_is_asked_again_over_the_whole_one():
+    # the 15m entries of the 400-day window: never extended under the 3,200-day one (they prove nothing a claim may
+    # rest on), the whole window is asked again and the entry starts over from its answer
+    inside = [(_span("15") + timedelta(days=10)).isoformat(), THU.isoformat()]
+    intraday.save_depth({tf: {"NONE": _span(tf, THU).isoformat()} for tf in DEEP})     # the depth request made once
+    intraday.save_absent({"5": {"NONE": [_span("5").isoformat(), THU.isoformat()]}, "15": {"NONE": inside}})
+    st, calls = FakeStore(), []
+    _night(st, FRI, provider(calls, empty={"NONE"}), depth=DEEP)
+    assert sorted(calls) == [("NONE", "15", _span("15"), FRI), ("NONE", "5", FRI, FRI)]   # 5m: extended as before
+    assert intraday.load_absent() == {"5": {"NONE": [_span("5").isoformat(), FRI.isoformat()]},
+                                      "15": {"NONE": [_span("15").isoformat(), FRI.isoformat()]}}
+    assert intraday.proved_absent(FRI, ["NONE"], last_ts=st.last_ts, days=DEEP) == ["NONE"]
