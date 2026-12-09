@@ -164,7 +164,8 @@ EF_MIN = 2                       # ... with 2+ sessions under it (traders post a
 EF_POLE, EF_POLE_ATR, EF_POLE_BARS = 0.15, 3.5, 25   # a pole: +15% and 3.5 ATR into the high within 5 weeks
 EF_DEPTH, EF_RETRACE = 0.25, 0.70                    # the flag gives back <= 25% of price and <= 70% of the pole
 EF_FLOOR_BACK, EF_WICK, EF_TOUCH = 3, 0.15, 0.25   # the floor: may start on the pole's last 3 lows; wick; a touch
-EF_FLOOR_SHORT = 4               # ... only a flag under 4 sessions old reaches back (r17 S4: was 5) (it has too few lows of its own;
+EF_FLOOR_SHORT = 4               # ... only a flag under 4 sessions old reaches back (r17 S4: was 5; a 4-session flag's
+                                 #     floor through its own lows reads the library's pennants) (it has too few lows of its own;
                                  #     U 7/2025's 7-day wedge does not start on the gap day's low)
 EF_RISE = 0.02                   # a pennant's floor rises 1%+ (a flat floor under falling highs is a flag)
 EF_WEDGE, EF_WEDGE_MIN = 0.55, 5 # both rails falling and the width shrinking under 55%: a falling wedge (5+ sessions)
@@ -575,13 +576,10 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
 NR_FLAT = 0.03          # a rail that moves under 3% of the mid price across the pattern is flat ...
 NR_FLAT_ATR = 0.5       # ... a short flag's rail: under 0.5 ATR
 NR_CONV = 0.80          # the rails converge when the width at the end is under 80% of the width at the start
-NR_PENNANT_BAR = 0.04   # r17 S4: a short flag's rails make a pennant when the top falls and the floor rises at least
-                        # 0.04 ATR per session each (the library's pennants: 4-6 sessions, floor +0.077 ATR/bar p50;
-                        # the 0.5-ATR total "flat" called them all "Flag"); never more than the 0.5-ATR flat band
 
 
 def name_from_rails(ru: float, rd: float, w0: float, w1: float, flat: float = NR_FLAT, short: bool = False,
-                    htf: bool = False, pflat: Optional[float] = None) -> Optional[str]:
+                    htf: bool = False) -> Optional[str]:
     """The trader's name for two rails. ru / rd: the top / bottom rail's move across the pattern as a share of the mid
     price; w0 / w1: the width at the start / end; flat: the share under which a rail is flat. short = the flag family
     after a pole: High tight flag (htf: the pole qualifies; checked first), falling highs over rising lows a Pennant,
@@ -592,8 +590,7 @@ def name_from_rails(ru: float, rd: float, w0: float, w1: float, flat: float = NR
     if short:
         if htf:
             return "High tight flag"
-        pf = flat if pflat is None else min(flat, pflat)          # r17 S4: the pennant's per-session slope test
-        if ru < -pf and rd > pf:
+        if ru < -flat and rd > flat:
             return "Pennant"
         if ru < -flat and rd < -flat and conv:
             return "Falling wedge"
@@ -625,9 +622,7 @@ def _short_name(S, k0: int, end: int, htf: bool = False) -> str:
     d = lambda k: dn[1] + dn[2] * (k - dn[0])        # noqa: E731
     mid = max(1e-9, (u(end) + d(end)) / 2)
     flat = NR_FLAT_ATR * S.atr[end] / mid
-    pflat = NR_PENNANT_BAR * (end - k0) * S.atr[end] / mid
     return name_from_rails((u(end) - u(k0)) / mid, (d(end) - d(k0)) / mid, u(k0) - d(k0), u(end) - d(end), flat,
-                           pflat=pflat,
                            short=True)
 
 
@@ -1455,7 +1450,6 @@ def _edge_flag(cx: _Ctx) -> Optional[Pattern]:
     mid = max(1e-9, (u(end) + d(end)) / 2)
     htf = H / PL - 1 >= HTF_POLE and 1 - low / H <= HTF_DEPTH
     name = name_from_rails((u(end) - u(hk)) / mid, (d(end) - d(hk)) / mid, w0, w1, NR_FLAT_ATR * S.atr[end] / mid,
-                           pflat=NR_PENNANT_BAR * (end - hk) * S.atr[end] / mid,
                            short=True, htf=htf)
     lk = min(range(hk, end + 1), key=lambda j: S.l[j])
     p = Pattern(name=name, k0=hk, k1=end, top=H, pivot=u(end), pivot_k=hk, low=low, low_k=lk, long=False)
