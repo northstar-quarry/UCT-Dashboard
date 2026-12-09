@@ -1026,8 +1026,12 @@ HAND_PROM_AGE = 10          # bars: an older origin's line goes through the most
 HAND_TOUCH_ATR = 0.35       # x ATR: a 1-bar swing within this of the line touches it
 HAND_TOUCH_SEP = 3          # bars: touches closer than this are one
 HAND_SUPPORT_TOUCHES = 3
-HAND_SUPPORT_MAX_AGE = 40   # bars: a rising line is the current leg's (a triangle floor, a flag's rail), not a year's
-HAND_SUPPORT_NEAR_ATR = 1.5
+HAND_SUPPORT_TOUCHES_PAIRED = 2  # r13 fix 4: a 2-touch floor will do under a drawn resistance rail (triangle / flag floor)
+HAND_SUPPORT_PAIR_BARS = 5  # ... that runs over at least this many of the floor's bars
+HAND_SUPPORT_MAX_AGE = 80   # bars: a rising line is the current leg's (a triangle floor, a flag's rail), not a year's
+                            # (r13 fix 4: was 40; support truth lines were found 4/21)
+HAND_SUPPORT_NEAR_ATR = 3.0  # r13 fix 4: was 1.5
+HAND_SUPPORT_BROKEN_KEEP = HAND_SWING_BROKEN_KEEP   # r13 fix 4: a 3-touch floor price broke down from stays this long
 HAND_BO_LOOK = 150          # bars back for the swing high a breakout took out
 HAND_BO_TOUCHES = 3         # (r13: 2 touches added 0.17 marks/chart and no truth line on train; kept at 3)
 HAND_BO_SPAN = 15           # bars from the high to the break
@@ -1200,6 +1204,31 @@ def _hand_breakout(V: _View, side):
         L.breakout = True
         best = (left, L)
     return best[1] if best else None
+
+
+def _hand_paired(V: _View, L: Line, chosen: list) -> bool:
+    """A drawn resistance rail runs over HAND_SUPPORT_PAIR_BARS+ of the support line L's bars (r13 fix 4: the two
+    rails of a triangle / wedge / flag)."""
+    e = L.broke if L.broke is not None else V.last
+    for _, y, _ in chosen:
+        if y.side != "resistance":
+            continue
+        ye = y.broke if y.broke is not None else V.last
+        if min(e, ye) - max(L.a, y.a) >= HAND_SUPPORT_PAIR_BARS:
+            return True
+    return False
+
+
+def _hand_support_ok(V: _View, L: Line, chosen: list) -> bool:
+    """A rising (support) hand line is drawn while it is the current leg's floor: HAND_SUPPORT_TOUCHES touches (2 under
+    a drawn resistance rail), at most HAND_SUPPORT_MAX_AGE bars old, within HAND_SUPPORT_NEAR_ATR of price, not a crash
+    V; a floor price broke down from stays HAND_SUPPORT_BROKEN_KEEP bars when it had HAND_SUPPORT_TOUCHES touches."""
+    need = HAND_SUPPORT_TOUCHES_PAIRED if _hand_paired(V, L, chosen) else HAND_SUPPORT_TOUCHES
+    if len(L.touches) < need or V.last - L.a > HAND_SUPPORT_MAX_AGE or _hand_crash_floor(V, L):
+        return False
+    if L.broke is not None:
+        return len(L.touches) >= HAND_SUPPORT_TOUCHES and V.last - L.broke <= HAND_SUPPORT_BROKEN_KEEP
+    return _dist_now(V, L)[0] <= HAND_SUPPORT_NEAR_ATR
 
 
 def _hand_just_broke(V: _View, L: Line) -> bool:
@@ -1381,9 +1410,7 @@ def _hand(V: _View, prev_ids: set):
             if (L.broke is None and L.tier == "swing" and _dist_now(V, L)[0] > HAND_MAX_DIST_ATR
                     and not _hand_just_broke(V, L)):
                 continue
-            if side == "support" and not L.flat and (
-                    len(L.touches) < HAND_SUPPORT_TOUCHES or L.broke is not None or V.last - L.a > HAND_SUPPORT_MAX_AGE
-                    or _dist_now(V, L)[0] > HAND_SUPPORT_NEAR_ATR or _hand_crash_floor(V, L)):
+            if side == "support" and not L.flat and not _hand_support_ok(V, L, chosen):
                 continue                   # a rising line only while price is on it (the triangle floor, the flag's rail)
             dup = [i for i, (_, y, _) in enumerate(chosen) if _hand_dup(V, L, y)]
             if dup:
