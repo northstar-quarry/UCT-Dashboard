@@ -27,7 +27,7 @@
 //                                         feed NOW (FEED_AT_OPEN below)
 //                                         `openedAt` / `sentAt` (wall ms): the page's navigation start and when it sent
 //                                         the ask (diagnostics only: liveTiming)
-//   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps, urgentPauseMs} | null}  diagnostics
+//   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps, urgentAtYield} | null}  diagnostics
 //                                         (2026-12-08): when the feed was asked and started, the consumer's timed
 //                                         catch-ups (lib/minuteFrames/consumer.js), the overlay's `through` now, and how
 //                                         long the replay waited for urgent reads (FEED_AT_OPEN below)
@@ -152,21 +152,23 @@ export const FEED_QUIET_MAX_MS = 90_000
  * member who opens the page and starts clicking holds it off for as long as they click (up to FEED_QUIET_MAX_MS). So a page's
  * ask made at OPEN (`atOpen`) starts the feed at once when the seed held already serves (engine.serves): the catch-up runs
  * while the member's first charts paint, instead of after them.
- * ⭐ THE MEMBER'S OWN READ STILL GOES FIRST. The replay already gives the thread back every slice (consumer.js loadToday: a
- * 0 ms timer, a new task, so a waiting read message runs). Now its yield also WAITS while an URGENT read is being served
- * (the page marks its urgent lane, client.js), at most URGENT_YIELD_MAX_MS per slice: such a read awaits its timeframe's open
- * and its pack reads, and a replay slice taken in between would delay its answer. Background reads (list warms, pack
- * hydrates) are not waited for: the replay interleaves with them task by task and queues behind none of them.
+ * ⭐ THE MEMBER'S OWN READ STILL GOES FIRST, task by task: the replay gives the thread back every slice (consumer.js
+ * loadToday: a 0 ms timer, a new task), so a read whose message or pack-open answer is waiting runs within one slice.
+ * ⛔ (2026-12-09, the RTH A/B of #4313) THE REPLAY NEVER WAITS ON A READ THAT IS WAITING ON I/O. Its yield used to also
+ * hold off while any URGENT read was in flight, up to 250 ms per slice: a read in flight is almost always waiting on its
+ * timeframe's or ext pack's open (I/O, not this thread), so mid-session every member click held the today.bin replay (~1 s
+ * of work, ~125 slices of 8 ms) a quarter-second per slice, the overlay stayed behind the clock for seconds, and the
+ * device copies were refused (the mechanism read from the code for the A/B's B side: 28 `held:rest/missing` warm records
+ * against A's 2, warm 20/76 against 100/100; to be re-measured).
+ * `urgentAtYield` (diagnostics) counts the slices that yielded with an urgent read in flight.
  * Unchanged: a first seed, a seed that does not serve, a hidden page and a re-sync wait as before (_startFeedWhenQuiet).
  */
-export const URGENT_YIELD_MAX_MS = 250
 
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
   now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, successorMs = SUCCESSOR_RECHECK_MS, jitterMs = 0, random = Math.random,
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
-  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), urgentYieldMaxMs = URGENT_YIELD_MAX_MS,
-  yieldClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null) } = {}) {
   let engine = null
   let ready = null
@@ -188,16 +190,13 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
    *  its engine opened: serve awaits `ready`); askAtOpen: that ask was the page-open one; startedAt / startedBy: the feed's
    *  start ('page-open': FEED_AT_OPEN | 'quiet': _startFeedWhenQuiet). */
   const gate = { openedAt: null, sentAt: null, askedAt: null, askAtOpen: null, startedAt: null, startedBy: null }
-  let urgentBusy = 0         // URGENT reads being served now (FEED_AT_OPEN): the replay's yield waits for them
-  let urgentPauseMs = 0      // ...and how long it waited (diagnostics)
+  let urgentBusy = 0         // URGENT reads in flight now (diagnostics only: never waited for, see the header)
+  let urgentAtYield = 0      // replay slices that yielded with one in flight (diagnostics)
 
-  /** The replay's yield (consumer.js `yieldTo`): a new task, then no slice while an urgent read is served (bounded). */
+  /** The replay's yield (consumer.js `yieldTo`): a new task, nothing more (the header: never a wait on a read's I/O). */
   async function _yieldBehindUrgent() {
+    if (urgentBusy > 0) urgentAtYield++
     await new Promise((resolve) => setTimeout(resolve, 0))
-    if (!(urgentBusy > 0)) return
-    const t0 = yieldClock()
-    while (urgentBusy > 0 && yieldClock() - t0 < urgentYieldMaxMs) await new Promise((resolve) => setTimeout(resolve, 1))
-    urgentPauseMs += yieldClock() - t0
   }
   /** Start the feed (every start goes through here, so the gate's timing names what started it). */
   function _feedStart(by) {
@@ -450,7 +449,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
       if (req.urgent !== true) return _serveRead(req)
-      urgentBusy++                                        // the feed's replay waits (FEED_AT_OPEN)
+      urgentBusy++                                        // (diagnostics: urgentAtYield)
       try { return await _serveRead(req) } finally { urgentBusy-- }
     }
     await ready
@@ -479,7 +478,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     try { consumer = feed?.status()?.consumer ?? null } catch { consumer = null }
     return {
       now: now(), through, day: st?.day ?? null, running: !!feed?.running(), gate: { ...gate },
-      catchUps: consumer?.catchUps ?? [], urgentPauseMs: Math.round(urgentPauseMs),
+      catchUps: consumer?.catchUps ?? [], urgentAtYield,
     }
   }
 

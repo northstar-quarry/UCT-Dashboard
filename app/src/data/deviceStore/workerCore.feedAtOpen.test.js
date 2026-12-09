@@ -17,7 +17,7 @@ const MANIFEST = `${BASE}latest.json`
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)) }
 const B1 = '20261128T0131Z'
 
-function rig({ urgentYieldMaxMs } = {}) {
+function rig() {
   const rows = synthBars(300, { step: 900, seed: 3, t0: Date.UTC(2026, 10, 27, 21, 0) / 1000 - 900 - 299 * 900 })
   const pack = seedPackOf({ AAA: rows }, { tf: '15', build: B1, asof: '2026-11-27' })
   const manifest = { v: 1, kind: 'ffseed', build: B1, tfs: { '15': { url: `${B1}/15.ffs`, bytes: pack.length, sha256: sha(pack) } } }
@@ -43,7 +43,6 @@ function rig({ urgentYieldMaxMs } = {}) {
     tabId: 'A', makeIO: async () => memoryIO(new Map()), fetchFn, post: (m) => posted.push(m), now: () => clock.t,
     engineOpts: { now: () => clock.t }, liveOpts: { load }, jitterMs: 0,
     quietClock: () => quiet.t, quietWait: (ms) => new Promise((resolve) => { quiet.waits.push({ ms, resolve }) }),
-    ...(urgentYieldMaxMs != null ? { urgentYieldMaxMs } : {}),
   })
   let n = 0
   const ask = async (msg) => { const id = `A${++n}`; await core.onMessage({ ...msg, id }); return posted.find((m) => m.id === id)?.res }
@@ -87,46 +86,30 @@ describe('the page-open feed', () => {
     h.core.close(); s.core.close()
   })
 
-  it('O3 the replay never takes the thread while an URGENT read is served (bounded); a background read is not waited for', async () => {
-    const r = rig({ urgentYieldMaxMs: 60 })
+  it('O3 the replay never WAITS on a read that is waiting on I/O: an urgent read stuck in its pack open holds no slice', async () => {
+    // (2026-12-09, the RTH A/B) the yield used to hold off up to 250 ms per slice while any urgent read was in flight; a
+    // read in flight is waiting on its timeframe's open (I/O), so every click stalled the today.bin replay
+    const r = rig()
     await r.seeded()
     await r.ask({ op: 'live', visible: true, atOpen: true })
     await settle()
     const yieldTo = r.consumers[0]?.opts?.yieldTo
     expect(typeof yieldTo).toBe('function')
-    // a read in flight across tasks (its timeframe's open, held here)
     let release
     const eng = r.core.engine()
     const openTf = eng.openTf
     eng.openTf = () => new Promise((resolve) => { release = resolve })
-    const done = (p) => { const s = { v: false }; p.then(() => { s.v = true }); return s }
-
-    // background: the yield returns at once
-    r.post({ op: 'read', sym: 'AAA', tf: '15' })
+    r.post({ op: 'read', sym: 'AAA', tf: '15', urgent: true })     // stuck in its open for the whole replay
     await settle(2)
-    const bg = done(yieldTo())
-    await settle(5)
-    expect(bg.v).toBe(true)
+    expect(typeof release, 'NON-VACUITY: the urgent read is in flight').toBe('function')
+    const N = 40                                                   // a mid-session replay is ~125 slices
+    const t0 = Date.now()
+    for (let i = 0; i < N; i++) await yieldTo()
+    const ms = Date.now() - t0
+    expect(ms, `${N} slices with an urgent read in flight`).toBeLessThan(N * 3 + 100)
+    expect((await r.ask({ op: 'liveTiming' }))?.urgentAtYield, 'NON-VACUITY: every slice saw it in flight').toBeGreaterThanOrEqual(N)
     release()
     await settle()
-
-    // urgent: the yield waits for it...
-    r.post({ op: 'read', sym: 'AAA', tf: '15', urgent: true })
-    await settle(2)
-    const ur = done(yieldTo())
-    await new Promise((resolve) => setTimeout(resolve, 25))
-    expect(ur.v).toBe(false)
-    release()                                                          // ...and resumes once it is answered
-    await new Promise((resolve) => setTimeout(resolve, 15))
-    expect(ur.v).toBe(true)
-
-    // ...at most urgentYieldMaxMs per slice
-    r.post({ op: 'read', sym: 'AAA', tf: '15', urgent: true })
-    await settle(2)
-    const t0 = Date.now()
-    await yieldTo()
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(50)
-    release()
     eng.openTf = openTf
     r.core.close()
   })
