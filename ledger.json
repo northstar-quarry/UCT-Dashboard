@@ -45327,6 +45327,56 @@
     "HLIT",
     "VTRS"
    ]
+  },
+  {
+   "id": "cloud/48205240982-1/COV-def-dd-arrows",
+   "at": "2026-12-09T01:29:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VREX",
+    "FMAO",
+    "GSK",
+    "ASC",
+    "PW",
+    "TTEK",
+    "PWP",
+    "SNWV",
+    "FNWD",
+    "VIP",
+    "AENT",
+    "AISP",
+    "PRVA"
+   ],
+   "reused": [
+    "VREX",
+    "FMAO",
+    "GSK",
+    "ASC",
+    "PW",
+    "TTEK",
+    "PWP",
+    "SNWV",
+    "FNWD",
+    "VIP",
+    "AENT",
+    "AISP",
+    "PRVA"
+   ]
+  },
+  {
+   "id": "cloud/48205240982-1/COV-def-tabs",
+   "at": "2026-12-09T01:29:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCB",
+    "BRX",
+    "RKDA"
+   ],
+   "reused": [
+    "CCB",
+    "BRX",
+    "RKDA"
+   ]
   }
  ]
 }
