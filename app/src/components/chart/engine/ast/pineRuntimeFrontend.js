@@ -11422,6 +11422,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/mintick', [lowerExpr(v0, scope), str(tick)])
             }
+            // ⭐⭐ CENSUS-RT-TEXT — `format.volume`: the host lane's one volume formatter (`text.js`,
+            // `str.tostring/volume`), which prints only the renderings captures pin and stops the run by
+            // name elsewhere. ⛔ Only Pine's own `format.volume` (a script binding of the name keeps the refusal).
+            if (!atObjectDoor && f && f.type === 'name' && f.name === 'format.volume'
+                && scope.lookup('format.volume') === null && !env.has('format.volume')) {
+              return textCall('str.tostring/volume', [lowerExpr(v0, scope)])
+            }
             // ⭐ TC — a LITERAL pattern with text around it or grouping commas (`"#.# △"`,
             // `"#,###.##"`) is read by the same one formatter (`formatNumber` →
             // `formatPatternedNumber`, the host lane's F3 reading; CBC-FMT F9 grouping by three):
