@@ -1519,6 +1519,80 @@
               "value": "Over 3R"
             }
           ]
+        },
+        {
+          "filter": true,
+          "key": "prior_result",
+          "label": "The trade before",
+          "ops": [
+            "in",
+            "not_in"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "enum",
+          "values": [
+            {
+              "label": "After a win",
+              "value": "After a win"
+            },
+            {
+              "label": "After a loss",
+              "value": "After a loss"
+            },
+            {
+              "label": "After a breakeven",
+              "value": "After a breakeven"
+            }
+          ]
+        },
+        {
+          "filter": true,
+          "key": "day_order",
+          "label": "First or later trade of the day",
+          "ops": [
+            "in",
+            "not_in"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "enum",
+          "values": [
+            {
+              "label": "First trade of the day",
+              "value": "First trade of the day"
+            },
+            {
+              "label": "Later trades",
+              "value": "Later trades"
+            }
+          ]
+        },
+        {
+          "filter": true,
+          "key": "day_load",
+          "label": "Trades that day",
+          "ops": [
+            "in",
+            "not_in"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "enum",
+          "values": [
+            {
+              "label": "1 trade that day",
+              "value": "1 trade that day"
+            },
+            {
+              "label": "2 to 3 trades",
+              "value": "2 to 3 trades"
+            },
+            {
+              "label": "4 or more trades",
+              "value": "4 or more trades"
+            }
+          ]
         }
       ],
       "key": "closed_trades",

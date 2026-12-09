@@ -3303,6 +3303,164 @@
      "type": "bar"
     }
    }
+  },
+  {
+   "id": "after-result",
+   "name": "After a win and after a loss",
+   "group": "Psychology",
+   "blurb": "How your next trade goes after a winner, a loser or a breakeven.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "prior_result"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "after-result-net",
+   "name": "Net after a win and after a loss",
+   "group": "Psychology",
+   "blurb": "What the trade after a winner makes against the trade after a loser.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "prior_result"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "first-vs-later",
+   "name": "First trade against later ones",
+   "group": "Psychology",
+   "blurb": "Whether your first trade of the day is your best.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_order"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-load",
+   "name": "More trades, better days",
+   "group": "Psychology",
+   "blurb": "How trades do on quiet days against busy ones.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_load"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-load-net",
+   "name": "Net by how busy the day was",
+   "group": "Psychology",
+   "blurb": "Where the money comes from: one-trade days or many-trade days.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_load"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
   }
  ]
 }
