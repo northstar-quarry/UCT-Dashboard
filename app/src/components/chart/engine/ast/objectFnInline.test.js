@@ -224,15 +224,28 @@ describe('⭐⭐ a body\'s own locals', () => {
     expect(creates(t).length).toBe(1)
   })
 
-  it('⛔ a MUTABLE local read OUTSIDE that block refuses — it is never its initialiser', () => {
-    // `lvl` is `na` on the first bar and the PREVIOUS bar's high after that
-    // (`var` persists). Binding the initialiser would place every label at
-    // `na` and call the program clean; the honest answer is a refusal.
+  // ⭐ (2026-12-08, census `pine:state`) — on the CHART lane a helper's `var` number is a state
+  // scalar the object runtime holds per call site: read above its `:=`, it is the PREVIOUS bar's
+  // value (never the initialiser), exactly Pine's. `pine.updatePropsShapes.test.js` replays it.
+  it('⭐ a MUTABLE `var` local read above its write is the previous bar value (a state scalar), never its initialiser', () => {
     const t = host(src(
       'f() =>',
       '    var float lvl = na',
       '    label.new(bar_index, lvl, "x")',
       '    lvl := high',
+      'f()',
+    ))
+    const c = creates(t)
+    expect(c.length).toBe(1)
+    expect(c[0].props.y.v).toBe('num')
+    expect((t.objects.nums || []).find((n) => n.id === c[0].props.y.id).state).toBe(true)
+  })
+  it('⛔ CONTROL — a `var` local whose write this reader cannot carry still refuses', () => {
+    const t = host(src(
+      'f() =>',
+      '    var float lvl = na',
+      '    label.new(bar_index, lvl, "x")',
+      '    lvl := lvl[1] + high',
       'f()',
     ))
     expect(creates(t)).toEqual([])

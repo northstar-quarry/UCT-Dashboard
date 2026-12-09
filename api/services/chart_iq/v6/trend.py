@@ -1017,8 +1017,10 @@ HAND_BROKEN_KEEP = 60       # bars a broken primary line stays drawn (dashed): t
 HAND_SWING_LEFT = 20        # bars the swing high must dominate on its left
 HAND_SWING_MIN_AGE = 2      # bars since the swing high
 HAND_SWING_MAX_AGE = 80
-HAND_SWING_BROKEN_KEEP = 15
-HAND_MAX_DIST_ATR = 6.0     # an unbroken swing line further than this from price says nothing now
+HAND_SWING_BROKEN_KEEP = 40  # r13 fix 3 (was 15): the team keeps the line price broke out of / down from (18/21 broken
+                             # truth lines were missed at 15)
+HAND_MAX_DIST_ATR = 6.0     # an unbroken swing line further than this from price says nothing now ...
+HAND_JUST_BROKE_BARS = 3    # ... unless a close went through it within this many bars (r13 fix 3: the breakout day)
 HAND_PROM_AGE = 10          # bars: an older origin's line goes through the most prominent lower high, a younger one is
                             # the tangent
 HAND_TOUCH_ATR = 0.35       # x ATR: a 1-bar swing within this of the line touches it
@@ -1027,9 +1029,9 @@ HAND_SUPPORT_TOUCHES = 3
 HAND_SUPPORT_MAX_AGE = 40   # bars: a rising line is the current leg's (a triangle floor, a flag's rail), not a year's
 HAND_SUPPORT_NEAR_ATR = 1.5
 HAND_BO_LOOK = 150          # bars back for the swing high a breakout took out
-HAND_BO_TOUCHES = 3
+HAND_BO_TOUCHES = 3         # (r13: 2 touches added 0.17 marks/chart and no truth line on train; kept at 3)
 HAND_BO_SPAN = 15           # bars from the high to the break
-HAND_BO_KEEP = 10           # bars a breakout line stays drawn
+HAND_BO_KEEP = 30           # bars a breakout line stays drawn (r13 fix 3: was 10)
 HAND_FLAG_MAX_AGE = 30      # bars: a swing line this young over a pullback may get its lower rail (flag / falling wedge)
 HAND_FLAG_CONVERGE = 1.15   # the lower rail may fall at most this much faster than the top rail
 HAND_FLAG_MIN_W = 0.8       # x ATR: the flag's width at its start
@@ -1200,6 +1202,16 @@ def _hand_breakout(V: _View, side):
     return best[1] if best else None
 
 
+def _hand_just_broke(V: _View, L: Line) -> bool:
+    """A close went through L (by more than BODY_TOL) within the last HAND_JUST_BROKE_BARS bars: the line price is
+    breaking out of (down from) today, whatever its distance (r13 fix 3)."""
+    s = 1.0 if L.side == "resistance" else -1.0
+    for k in range(max(L.b + 1, V.last - HAND_JUST_BROKE_BARS + 1), V.last + 1):
+        if s * (V.c[k] - L.at(k)) / V.atr[k] > BODY_TOL:
+            return True
+    return False
+
+
 def _hand_off(x: Line, y: Line) -> bool:
     """The swing line starts where the primary line's last touch is (the hand-off): two lines, both drawn."""
     return x.side == y.side and x.a != y.a and (any(abs(x.a - q) <= 2 for q in y.touches)
@@ -1366,7 +1378,8 @@ def _hand(V: _View, prev_ids: set):
             keep = HAND_BROKEN_KEEP if L.tier == "primary" else HAND_BO_KEEP if L.breakout else HAND_SWING_BROKEN_KEEP
             if L.broke is not None and V.last - L.broke > keep:
                 continue
-            if L.broke is None and L.tier == "swing" and _dist_now(V, L)[0] > HAND_MAX_DIST_ATR:
+            if (L.broke is None and L.tier == "swing" and _dist_now(V, L)[0] > HAND_MAX_DIST_ATR
+                    and not _hand_just_broke(V, L)):
                 continue
             if side == "support" and not L.flat and (
                     len(L.touches) < HAND_SUPPORT_TOUCHES or L.broke is not None or V.last - L.a > HAND_SUPPORT_MAX_AGE
@@ -1400,7 +1413,9 @@ def _hand_flag(V: _View, L: Line):
         return None
     lo = V.l
     k = V.last
-    b0 = int(L.a - 1 + np.argmin(lo[L.a - 1:L.a + 3])) if L.a >= 1 else L.a
+    # r13 fix 4: the rail starts at the flag high's own bar or just after, never the bar before (a gap-up high day's
+    # lower rail starts at the gap-day low, not the pre-gap low: MEDP, U)
+    b0 = int(L.a + np.argmin(lo[L.a:L.a + 3]))
     if k - b0 < 3:
         return None
     js = np.arange(b0 + 3, k + 1)
@@ -1480,8 +1495,69 @@ def find(S, ctx, prev=None) -> dict:
             marks.append(_flag_mark(V, x, rails[1], pr))
         else:
             marks.append(_channel_mark(V, x, pr) if kind == "channel" else _line_mark(V, x, pr))
-    return {"marks": geometry_filter(marks, [b["t"] for b in S.bars], S.h, S.l, S.c, V.A),
-            "note": None, "card": None, "now": None}
+    kept = geometry_filter(marks, [b["t"] for b in S.bars], S.h, S.l, S.c, V.A)
+    out = {"marks": kept, "note": None, "card": None, "now": None}
+    if SENS_EXTRAS:
+        try:
+            out["extra"] = sens_extras(S, ctx, kept)
+        except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
+            out["extra"] = []
+    return out
+
+
+# v6.13 sensitivity (owner 12/08): the lines a member sees at levels 4-5 of the trend control. The candidate pool (every
+# swing-pair line no close cuts between its anchors, pool_pick: the lab's pool the hand rules draw 1-2 lines from)
+# through the SAME line_geometry proof every drawn line passes; a line the hand rules already draw is dropped by
+# compose (C14a, same side and price at the right edge). 3+ touches: level 4; a 2-touch line proved by its span: 5.
+SENS_EXTRAS = True
+SENS_POOL_CAP = 12             # pool lines considered (pool_pick's own order: the named categories first)
+SENS_TOUCHES_4 = 3             # touches for a level-4 line
+SENS_PRIORITY = {4: 40, 5: 30}  # under every drawn line's priority (PRIORITY ends at 48)
+SENS_DUP_ATR = 1.0             # an extra this near a drawn line today (same side) is that line (compose DUP_LINE_ATR)
+
+
+def sens_extras(S, ctx, drawn: list) -> list:
+    """The level 4-5 trend lines: pool_pick() lines that pass line_geometry, not at a drawn line's price today."""
+    k = S.n - 1
+    A = S.atr[k] or 1e-9
+    dates = [b["t"] for b in S.bars]
+    ref = S.t(k)
+    near_drawn = []
+    for m in drawn:
+        d = m.get("detail") or {}
+        for key in ("now", "upper_now", "lower_now"):
+            if isinstance(d.get(key), (int, float)):
+                near_drawn.append(float(d[key]))
+    out, seen = [], set()
+    for x in pool_pick(S, k, SENS_POOL_CAP):
+        side = x["side"]
+        flat = abs(x["slope"]) < POOL_FLAT * A
+        if flat:
+            label = "Support line" if side == "support" else "Resistance line"
+        elif side == "support":
+            label = "Uptrend line" if x["slope"] > 0 else "Support line"
+        else:
+            label = "Downtrend line" if x["slope"] < 0 else "Resistance line"
+        if any(abs(x["now"] - q) <= SENS_DUP_ATR * A for q in near_drawn):
+            continue
+        a_d, b_d = S.t(x["a"]), S.t(x["b"])
+        word = "lows" if side == "support" else "highs"
+        lvl = 4 if x["touch"] >= SENS_TOUCHES_4 else 5
+        text = "Line through the %s and %s %s: %d touches. Now near %s; a close %s it breaks it." % (
+            C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], C.px(x["now"]), "under" if side == "support" else "over")
+        m = K.mark(AREA, "line", side, label, anchors=(a_d, b_d, side), priority=SENS_PRIORITY[lvl], status="active",
+                   hover_title=label, hover_text=text, pts=[(a_d, x["pa"]), (b_d, x["pb"])], d1=None, dash=False,
+                   ext_to=None,
+                   detail={"scale": "linear", "side": side, "trend": ("up" if x["slope"] > 0 else "down"),
+                           "tier": "pool", "touches": x["touch"], "now": C.rp(x["now"]),
+                           "slope": round(x["slope"], 6), "broken": None, "extend_bars": EXTEND_BARS})
+        if m["id"] in seen or not line_geometry(m, dates, S.h, S.l, S.c, A)["ok"]:
+            continue
+        m["sens"] = lvl
+        seen.add(m["id"])
+        near_drawn.append(float(x["now"]))
+        out.append(m)
+    return out
 
 
 # ------------------------------------------------------------------------------------------- v11 line geometry

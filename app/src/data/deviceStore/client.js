@@ -111,7 +111,8 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
-import { absentProofUntil } from './sessions'
+import { serverSkewMs, serverNow } from '../../lib/serverClock'
+import { absentClaimUntil } from './sessions'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -195,6 +196,8 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  skew = serverSkewMs,
+  serverClock = serverNow,
 } = {}) {
   let worker = null
   let dead = false
@@ -230,6 +233,26 @@ export function createDeviceClient({
   let absent = new Map()
   let absentAsking = false
   let absentAgain = false
+  /** (2026-12-08) The reason lists can be long (`no_provider_data`: the index names, about ten thousand) and are mostly
+   *  the same list in every timeframe and in every answer (a pack generation asks again): a symbol -> reason map is built
+   *  once per distinct set of lists and reused for an identical one (a compare, not a rebuild; measured ~5 ms a build of
+   *  four timeframes on the page's thread). Held: the maps of the answer held now. */
+  let whyBuilt = []
+  const _sameLists = (x, y) => x.length === y.length && x.every(([r, l], i) => r === y[i][0] && l.length === y[i][1].length
+    && l.every((s, k) => s === y[i][1][k]))
+  function _whyOf(lists, longs, built, used) {
+    const same = (b) => _sameLists(b.lists, lists) && _sameLists(b.longs, longs)
+    let hit = used.find(same) || built.find(same)
+    if (!hit) {
+      const why = new Map()
+      for (const [r, l] of lists) for (const s of l) if (typeof s === 'string' && s) why.set(s, r)
+      const long = new Set()
+      for (const [r, l] of longs) for (const s of l) if (typeof s === 'string' && s && why.get(s) === r) long.add(s)
+      hit = { lists, longs, why, long }
+    }
+    if (!used.includes(hit)) used.push(hit)
+    return hit
+  }
   function _refreshAbsent() {
     if (dead) return
     if (absentAsking) { absentAgain = true; return }
@@ -238,25 +261,39 @@ export function createDeviceClient({
       absentAsking = false
       if (dead) return
       const next = new Map()
+      const used = []
       const tfs = res && typeof res === 'object' ? res.tfs : null
       if (tfs && typeof tfs === 'object') {
         for (const tf of Object.keys(tfs)) {
           const a = tfs[tf]
-          // (2026-12-08) held to the proof's own end too (sessions.absentProofUntil of its `asof`: the next session's
-          // open), whatever `until` the leader named: a leader tab on older code named the next session's END, and a
-          // symbol that trades that session would paint "no data" before its candles. No `asof`: no claim.
-          const until = a && Number.isFinite(a.until) ? Math.min(a.until, absentProofUntil(a.asof) ?? -Infinity) : NaN
+          // (2026-12-08) held to the proof's own end too (sessions.absentClaimUntil of its `asof`: the plain list, the next
+          // session's open), whatever `until` the leader named: a leader tab on older code named the next session's END,
+          // and a symbol that trades that session would paint "no data" before its candles. No `asof`: no claim.
+          const until = a && Number.isFinite(a.until) ? Math.min(a.until, absentClaimUntil(a.asof, '') ?? -Infinity) : NaN
           if (!Number.isFinite(until) || !Array.isArray(a.symbols)) continue
           // (2026-12-08) `reasons` {reason: symbols}: the server's own no-data reason for those (engine.absentFor); a
-          // symbol is one claim, named once (the engine drops one named twice)
-          const why = new Map()
+          // symbol is one claim, named once (the engine drops one named twice). Each reason to its own end: the leader's
+          // `untilBy` (a leader on older code names none: the plain list's end, as that code meant), never past
+          // absentClaimUntil of that reason (only a STRUCTURAL one outlives the next session's open)
+          // Only a symbol the leader names under `allSession` holds past the plain end (a leader on older code names none)
+          const untilOf = new Map()
+          const lists = []
+          const longs = []
           if (a.reasons && typeof a.reasons === 'object') {
-            for (const r of Object.keys(a.reasons)) if (Array.isArray(a.reasons[r])) for (const s of a.reasons[r]) if (typeof s === 'string' && s) why.set(s, r)
+            for (const r of Object.keys(a.reasons)) {
+              if (!Array.isArray(a.reasons[r])) continue
+              const named = a.untilBy && typeof a.untilBy === 'object' && Number.isFinite(a.untilBy[r]) ? a.untilBy[r] : until
+              untilOf.set(r, Math.min(named, absentClaimUntil(a.asof, r) ?? -Infinity))
+              lists.push([r, a.reasons[r]])
+              if (a.allSession && typeof a.allSession === 'object' && Array.isArray(a.allSession[r])) longs.push([r, a.allSession[r]])
+            }
           }
-          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set([...a.symbols, ...why.keys()]), why })
+          const built = lists.length ? _whyOf(lists, longs, whyBuilt, used) : { why: new Map(), long: new Set() }
+          if (a.symbols.length || built.why.size) next.set(String(tf), { until, set: new Set(a.symbols), why: built.why, long: built.long, untilOf })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
+      whyBuilt = used
       if (absentAgain) { absentAgain = false; _refreshAbsent() }
     })
   }
@@ -346,7 +383,12 @@ export function createDeviceClient({
           resolve(null)
         }, timeoutMs)
       }
-      try { w.postMessage({ ...msg, id }) } catch { pending.delete(id); done(null) }
+      // ⭐ (2026-12-08) THE SERVER'S CLOCK RIDES EVERY ASK (lib/serverClock.serverSkewMs: the server's time minus this
+      // member's clock, learned from this page's answers): the worker has no samples of its own, and its minute feed and
+      // ET day read the server's time with it (workerCore). Not known yet: nothing is sent and the worker keeps its own.
+      let k = null
+      try { k = skew() } catch { k = null }
+      try { w.postMessage({ ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }) } catch { pending.delete(id); done(null) }
     })
   }
 
@@ -404,7 +446,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      _call({ op: 'read', sym, tf, ...NO_EXT }, readTimeoutMs).then((res) => {
+      // (the urgent lane says so: only the member's own read pauses the leader's pack download, workerCore)
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -570,7 +613,13 @@ export function createDeviceClient({
     isAbsent(sym, tf) {
       if (dead || !sym) return false
       const a = absent.get(String(tf))
-      return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
+      // (`until` and each reason's end are the leader's, on the server's clock: workerCore `clock`; review of #4330)
+      const S = String(sym).toUpperCase()
+      if (!a) return false
+      // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
+      const r = a.why.get(S)
+      if (r) return serverClock() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
+      return a.set.has(S) && serverClock() < a.until
     },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
@@ -616,6 +665,7 @@ export function createDeviceClient({
       cache.clear()
       cacheBytes = 0
       absent = new Map()
+      whyBuilt = []
       try { worker?.terminate() } catch { /* gone */ }
       worker = null
     },
@@ -624,8 +674,12 @@ export function createDeviceClient({
 }
 
 let _default = null
-/** The page's one client. */
+/** The page's one client. ⭐ (2026-12-08) `window.__uctDeviceSpace()` in DevTools: why a pack is not on this computer
+ *  (workerCore `info`.space: the packs and bytes held, the free-space verdict, Data Saver, each missing file's reason). */
 export function getDeviceClient() {
-  if (!_default) _default = createDeviceClient()
+  if (!_default) {
+    _default = createDeviceClient()
+    try { if (typeof window !== 'undefined') window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null) } catch { /* locked-down host */ }
+  }
   return _default
 }

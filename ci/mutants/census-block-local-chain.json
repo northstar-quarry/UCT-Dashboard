@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A block-local name an `if` chain reassigns is recorded at every statement of the chain (census sole blocker `pine:reassign`). Each rule, broken once, must turn the synthetic-fixture rail red.",
+ "mutants": [
+  {
+   "id": "BLC-1",
+   "mutant": "the chain records nothing (the pre-fix state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (beforeChain) {\n        for (const [name, b] of env) {",
+   "to": "      if (false && beforeChain) {\n        for (const [name, b] of env) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectBlockLocalChain.test.js",
+   "expectRed": "text: `if / else if` over a local"
+  },
+  {
+   "id": "BLC-2",
+   "mutant": "only the chain's first statement (`if`) is recorded, not its `else if` / `else` arms",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "          for (let k = i; k < folded.next; k += 1) record(stmts[k], name)",
+   "to": "          for (let k = i; k < i + 1; k += 1) record(stmts[k], name)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectBlockLocalChain.test.js",
+   "expectRed": "text built from the chain"
+  }
+ ]
+}

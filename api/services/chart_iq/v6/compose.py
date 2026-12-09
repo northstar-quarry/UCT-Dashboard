@@ -100,6 +100,9 @@ KEY_GAPS_MAX = 3             # C13: never more key gaps than gap.KEY_MAX
 DEFAULT_VIEW_BARS = 126      # view: ~6 months in the default frame (traders post 3-6 months; the judge's defect 5)
 VIEW_MAX_BARS = 200          # view: the frame widens to hold the current pattern, never past this
 VIEW_PAD_BARS = 8            # view: sessions shown before the current pattern's first bar
+SHORT_VIEW_BARS = 70         # r13 fix 11: a current flag / wedge of at most SHORT_PATTERN_BARS sessions is framed at about
+SHORT_PATTERN_BARS = 20      # 60-80 sessions (it sat squeezed in the last 8% of a 126-bar frame)
+SHORT_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Falling wedge", "Bull flag")
 PROJ_MAX_BARS = 10           # view: a trend projection's reach past the last bar (and never off the price pane; v11:
                              # was 15, the judge's defect 2 "projections fly off the chart")
 DUP_LINE_ATR = 1.0           # C14a/b (v11): two same-side lines (a line and a level) this close at the right edge are one
@@ -114,7 +117,10 @@ STALE_PIVOT_PCT = 0.08       # ... and this share of its price is not drawn as a
 GENERIC_BOX_BARS = 100       # C15b (v11): an unnamed range box longer than this (sessions) ...
 GENERIC_BOX_DEPTH = 30.0     # ... or deeper than this (%) is not drawn
 FOCUS_MAX = 4                # Focus (roadmap item 1): at most 4 items (the base + its pivot are one item) ...
-FOCUS_AREAS = ("sr", "pattern", "gap")   # ... from these areas only: no trendline, candle or cycle ink in Focus
+FOCUS_AREAS = ("sr", "pattern", "gap", "trend")   # ... from these areas only: no candle or cycle ink in Focus
+FOCUS_TREND_MAX = 1          # r13 fix 1: Focus also draws the top-priority trendline (the traders' second most drawn object)
+FOCUS_SUPPORT2_ATR = 1.5     # r13 fix 2: plus a second support (base floor / breakout shelf) this far from every drawn
+FOCUS_SUPPORT2_DEPTH = 0.40  # horizontal and within this share of the close, a structural one first, else the nearest
 FOCUS_DUP_ATR = LEVEL_DUP_ATR  # ... a nearest S/R this close to a drawn horizontal is that horizontal
 FOCUS_GAP_ATR = 2.0          # ... plus the unfilled gaps within 2 ATR of the close ...
 FOCUS_GAPS_MAX = 2           # ... at most this many, nearest first
@@ -148,10 +154,11 @@ def area_module(area: str):
 def _normalise(res) -> dict:
     """find() may return the AreaResult dict or a bare list of marks."""
     if res is None:
-        return {"marks": [], "note": None, "card": None, "now": None}
+        return {"marks": [], "note": None, "card": None, "now": None, "extra": []}
     if isinstance(res, list):
-        return {"marks": res, "note": None, "card": None, "now": None}
-    return {"marks": list(res.get("marks") or []), "note": res.get("note"), "card": res.get("card"), "now": res.get("now")}
+        return {"marks": res, "note": None, "card": None, "now": None, "extra": []}
+    return {"marks": list(res.get("marks") or []), "note": res.get("note"), "card": res.get("card"), "now": res.get("now"),
+            "extra": list(res.get("extra") or [])}
 
 
 def run_area(area: str, S, ctx, y=None, debug: Optional[dict] = None) -> dict:
@@ -772,6 +779,242 @@ def cross_area(areas: dict, S, ctx, log: list) -> None:
     _gap_label_owner(areas, log)
 
 
+# ------------------------------------------------------------------------------------------------ sensitivity (v6.13)
+# Owner 12/08: every area has a level, Off and 1-5 (default 3). Every mark carries `sens`, the lowest level it shows at.
+# Levels 1-3 rank the marks the engine already draws (3 = the pre-v6.13 read, unchanged: nothing is trimmed at 3);
+# levels 4-5 are the weaker candidates an area returns under "extra" (a relaxed cap or threshold, never a made-up
+# mark), run through the same cross-area rules as everything else. BUDGET["sens"] holds the per-area count ladders.
+
+SENS_LADDER = C.BUDGET["sens"]
+
+
+def _sens_for_rank(r: int, lad: list) -> int:
+    """The level at which the r-th strongest unit of an area shows (0-based), by the area's ladder."""
+    for lv in range(1, C.SENS_LEVELS + 1):
+        if r < lad[lv - 1]:
+            return lv
+    return C.SENS_LEVELS
+
+
+def stamp_base_sens(area: str, marks: list, close: Optional[float]) -> None:
+    """`sens` 1-3 on the marks the area draws at the default level: ranked by priority (the area's own strength
+    order), the current pattern's shape and pivot one unit at level 1, the key gaps 1-2 and every other gap 4-5 (the
+    ALL view drew the key gaps only; the full Deepvue set is the top levels)."""
+    if not marks:
+        return
+    lad = SENS_LADDER[area]
+    if area == "gap" and any("key" in (m.get("detail") or {}) for m in marks):
+        def gd(m):
+            return _gap_dist(m, close) if close is not None and m.get("lo") is not None else 0.0
+        keys = sorted((m for m in marks if (m.get("detail") or {}).get("key")), key=gd)
+        for i, m in enumerate(keys):
+            m["sens"] = min(C.SENS_DEFAULT, _sens_for_rank(i, lad))
+        rest = sorted((m for m in marks if not (m.get("detail") or {}).get("key")),
+                      key=lambda m: (bool((m.get("detail") or {}).get("sliver")), gd(m)))
+        room = max(1, lad[3] - len(keys))
+        for i, m in enumerate(rest):
+            m["sens"] = 4 if i < room else 5
+        return
+    units = []
+    taken = set()
+    if area == "pattern":
+        shape = _shape({"pattern": marks})
+        if shape is not None and (shape.get("detail") or {}).get("current", True):
+            pv = _pivot({"pattern": marks})
+            unit = [shape] + ([pv] if pv is not None else [])
+            units.append(unit)
+            taken = {id(m) for m in unit}
+    order = sorted((i for i, m in enumerate(marks) if id(m) not in taken), key=lambda i: (-marks[i]["priority"], i))
+    units += [[marks[i]] for i in order]
+    for r, unit in enumerate(units):
+        lv = min(C.SENS_DEFAULT, _sens_for_rank(r, lad))
+        for m in unit:
+            m["sens"] = lv
+
+
+def stamp_extra_sens(area: str, n_base: int, extras: list) -> list:
+    """`sens` 4-5 on an area's extra candidates (the area's own hint first, then priority), within the ladder: level 4
+    shows at most BUDGET["sens"][area][3] marks in all (at least one more than level 3), level 5 at most [4] (at least
+    two more). Over that an extra is not shipped. Returns the kept extras, best first."""
+    lad = SENS_LADDER[area]
+    order = sorted(range(len(extras)), key=lambda i: (extras[i].get("sens") or 4, -extras[i]["priority"], i))
+    out, n = [], n_base
+    for j, i in enumerate(order):
+        m = extras[i]
+        want = 5 if (m.get("sens") or 4) >= 5 else 4
+        if want == 4 and (n + 1 <= lad[3] or j == 0):
+            m["sens"] = 4
+        elif n + 1 <= max(lad[4], n_base + 2):
+            m["sens"] = 5
+        else:
+            continue
+        n += 1
+        out.append(m)
+    return out
+
+
+def merge_extras(capped: dict, base: dict, extras_raw: dict, S, ctx, dates: set, debug: Optional[dict]) -> dict:
+    """The extras that survive the cross-area rules beside the drawn marks: {area: [mark]} (sens not yet stamped; the
+    area's hint is kept in `sens`). The pass runs over copies of the per-area capped marks plus the extras at priority
+    0, so an extra never wins a rule against a drawn mark (C14 keeps the higher priority); the drawn marks themselves
+    come from the default pass and are not touched here."""
+    seen = {m["id"] for a in C.AREAS for m in capped[a]} | {m["id"] for a in C.AREAS for m in base[a]}
+    ex = {}
+    for a in C.AREAS:
+        ex[a] = []
+        for m in extras_raw.get(a) or []:
+            if m["id"] in seen:
+                continue
+            seen.add(m["id"])
+            ex[a].append(m)
+    if not any(ex.values()):
+        return {a: [] for a in C.AREAS}
+    pri = {m["id"]: (m["priority"], m.get("sens")) for a in C.AREAS for m in ex[a]}
+    trial = {a: [dict(m) for m in capped[a]] + [dict(m, priority=0) for m in ex[a]] for a in C.AREAS}
+    try:
+        cross_area(trial, S, ctx, [])
+    except Exception as e:  # noqa: BLE001  the default read still ships without its extras
+        logger.exception("chart_iq v6: extras pass failed for %s %s", ctx.ticker, ctx.asof)
+        if debug is not None:
+            debug.setdefault("errors", []).append("extras: %s: %s" % (type(e).__name__, e))
+        return {a: [] for a in C.AREAS}
+    out = {}
+    for a in C.AREAS:
+        kept = []
+        for m in trial[a]:
+            if m["id"] not in pri:
+                continue
+            p, hint = pri[m["id"]]
+            m = dict(m, priority=p)
+            m["sens"] = hint if hint in (4, 5) else 4
+            if K.validate_mark(m, ctx.asof, dates):
+                continue
+            kept.append(m)
+        out[a] = kept
+    return out
+
+
+# r13 fix 5 (history labels, ~7.4 per chart that no trader draws): at the default level a candle, cycle or pattern
+# event marker shows only when it is from the last DECLUTTER_SESSIONS sessions and not older than the current base; the others
+# move to levels 4-5 (never deleted: they are what the top levels are for). Exhaustion ext. and Inside day keep their
+# area's own rules (the two families the ledger slice found well above their control); the plan's trigger mark stays.
+DECLUTTER = True                # the switch (tests of the older composer rules isolate their own rule with it)
+DECLUTTER_SESSIONS = 3
+DECLUTTER_KEEP = ("Exhaustion ext.", "Inside day")
+DECLUTTER_SENS4_SESSIONS = 20   # a demoted marker this recent shows at level 4, an older one at 5
+DECLUTTER_CATALYST_SESSIONS = 40  # the latest catalyst (PEG / ER Gapper / ER gap down / HVE) this recent stays: the move's
+                                  # cause, not history (one marker at most)
+
+
+def _event_marker(m: dict) -> bool:
+    return m["area"] in ("candle", "cycle") or (m["area"] == "pattern" and m.get("type") == "marker")
+
+
+def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
+    """Split the stale event markers out of `areas` (in place) -> {area: [mark with sens 4|5]} (fix 5 above)."""
+    if not DECLUTTER:
+        return {a: [] for a in C.AREAS}
+    idx = {d: i for i, d in enumerate(dates)}
+    k = len(dates) - 1
+    shape = _shape({"pattern": [m for m in areas.get("pattern") or [] if (m.get("detail") or {}).get("current", True)
+                                and m.get("type") in SHAPES]})
+    start = (shape.get("detail") or {}).get("start") if shape is not None else None
+    keep = {((plan or {}).get("trigger") or {}).get("mark_id")}
+    cats = [m for a in ("candle", "pattern") for m in areas.get(a) or [] if _event_marker(m) and m.get("label") in CATALYSTS
+            and m.get("d0") in idx and k - idx[m["d0"]] <= DECLUTTER_CATALYST_SESSIONS]
+    if cats:
+        keep.add(max(cats, key=lambda m: (m["d0"], m["priority"]))["id"])
+    out = {a: [] for a in C.AREAS}
+    for a in ("candle", "cycle", "pattern"):
+        kept = []
+        for m in areas.get(a) or []:
+            d0 = m.get("d0")
+            if (not _event_marker(m) or m.get("label") in DECLUTTER_KEEP or m["id"] in keep or d0 not in idx
+                    or (k - idx[d0] <= DECLUTTER_SESSIONS and not (isinstance(start, str) and d0 < start))):
+                kept.append(m)
+                continue
+            out[a].append(dict(m, sens=4 if k - idx[d0] <= DECLUTTER_SENS4_SESSIONS else 5))
+        areas[a] = kept
+    return out
+
+
+def apply_sens(areas: dict, extras: dict, close: Optional[float], demoted: Optional[dict] = None) -> dict:
+    """The payload's areas: the default marks stamped 1-3 (gaps up to 5), then each area's extras stamped 4-5 behind
+    them (the markers declutter() moved off the default level first, with their 4 / 5 hint; the ladder's level-5 ceiling
+    still holds); yields_to pointing at a mark the payload does not ship is dropped."""
+    out = {}
+    for a in C.AREAS:
+        base = [dict(m) for m in areas[a]]
+        stamp_base_sens(a, base, close)
+        # the demoted markers rank ahead of the area's own extras (they were drawn before), inside the same ladder
+        pool = [dict(m) for m in (demoted or {}).get(a) or []] + [dict(m) for m in extras.get(a) or []]
+        out[a] = base + stamp_extra_sens(a, len(base), pool)
+    _prune_yields(out)
+    return out
+
+
+def levels_of(on) -> dict:
+    """{area: level 0-5} from the switches: a dict of levels (True = the default level, False / 0 = off) or, as before
+    v6.13, a list of the areas switched on (each at the default level)."""
+    if isinstance(on, dict):
+        out = {}
+        for a in C.AREAS:
+            v = on.get(a)
+            if v is True:
+                v = C.SENS_DEFAULT
+            out[a] = max(0, min(C.SENS_LEVELS, v)) if isinstance(v, int) and not isinstance(v, bool) else 0
+        return out
+    on = set(on or ())
+    return {a: (C.SENS_DEFAULT if a in on else 0) for a in C.AREAS}
+
+
+GAP_SOLO_BOOST = 2     # C13 kept: the Gaps view ALONE reads two levels higher (at the default 3 it draws the full set)
+
+
+def view_level(area: str, level: int, on) -> int:
+    """The level an area's marks are filtered at in one view: its own, except the gaps when they are the only area on
+    (C13: the Gaps view alone drew the full Deepvue set; at the default level it still does, and level 1 is the keys)."""
+    if area == "gap" and set(on) == {"gap"}:
+        return min(C.SENS_LEVELS, level + GAP_SOLO_BOOST)
+    return level
+
+
+def level_cap(budget: dict, area: str, level: int, phone: bool = False) -> int:
+    """An area's per-view cap at a level: the budget up to the default level; above it the ladder (desktop), or the
+    phone budget plus half the ladder's growth (phone, never past the desktop number). The client's levelCap."""
+    dev = budget["phone" if phone else "desktop"]
+    cap = dev[area]
+    if level <= C.SENS_DEFAULT:
+        return cap
+    lad = (budget.get("sens") or C.BUDGET["sens"])[area]
+    desk = max(budget["desktop"][area], lad[level - 1])
+    if not phone:
+        return desk
+    return min(desk, cap + (lad[level - 1] - lad[C.SENS_DEFAULT - 1] + 1) // 2)
+
+
+def global_cap_at(budget: dict, levels: dict, phone: bool = False) -> int:
+    """The global cap of a view: the budget's, plus what each area above the default level adds to its own cap."""
+    g = budget["phone" if phone else "desktop"]["global"]
+    for a, lv in levels.items():
+        if lv > C.SENS_DEFAULT:
+            g += level_cap(budget, a, lv, phone) - level_cap(budget, a, C.SENS_DEFAULT, phone)
+    return g
+
+
+def default_areas(areas: dict) -> dict:
+    """{area: marks} as the default level reads them for the plan-side consumers (Focus, the state row): every area cut
+    to at_default, except the gaps, whose own rules (C13's key flag, Focus's 2 ATR reach) already pick among all of
+    them, as before v6.13."""
+    return {a: (list(ms or []) if a == "gap" else at_default(ms)) for a, ms in (areas or {}).items()}
+
+
+def at_default(marks: list) -> list:
+    """The marks shown at the default level (sens <= 3; a mark without `sens` counts as 3): what the plan card, the
+    Focus view and the state row read."""
+    return [m for m in marks or [] if isinstance(m, dict) and K.sens_of(m) <= C.SENS_DEFAULT]
+
+
 # ------------------------------------------------------------------------------------------------------- read line
 
 def _sr_words(m: dict, close: float) -> str:
@@ -884,10 +1127,16 @@ def default_view_bars(payload: dict) -> int:
     n = len(bars)
     want = DEFAULT_VIEW_BARS
     idx = {b["t"]: i for i, b in enumerate(bars)}
-    for m in (payload.get("areas") or {}).get("pattern") or []:
+    pats = [m for m in at_default((payload.get("areas") or {}).get("pattern") or [])
+            if m.get("type") in SHAPES and (m.get("detail") or {}).get("current", True)
+            and (m.get("detail") or {}).get("start") in idx]
+    for m in pats:
         d = m.get("detail") or {}
-        if m.get("type") in SHAPES and d.get("current", True) and d.get("start") in idx:
-            want = max(want, min(VIEW_MAX_BARS, n - idx[d["start"]] + VIEW_PAD_BARS))
+        want = max(want, min(VIEW_MAX_BARS, n - idx[d["start"]] + VIEW_PAD_BARS))
+    if len(pats) == 1:
+        d = pats[0].get("detail") or {}
+        if (d.get("name") in SHORT_NAMES or str(pats[0].get("label") or "").startswith(SHORT_NAMES))                 and n - idx[d["start"]] <= SHORT_PATTERN_BARS:
+            want = SHORT_VIEW_BARS               # r13 fix 11: a short flag / wedge fills the frame's right third
     return max(1, min(n, want)) if n else DEFAULT_VIEW_BARS
 
 
@@ -896,7 +1145,8 @@ def _yields(m: dict, visible: set) -> bool:
 
 
 def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: str = "full") -> list:
-    """What one view draws: the areas switched on, each cut to its budget, a catalyst marker that yields to a drawn gap hidden
+    """What one view draws: the areas switched on (v6.13: `on` may be {area: level 0-5}; a mark shows when its area's
+    level >= its `sens`), each cut to its budget (level_cap), a catalyst marker that yields to a drawn gap hidden
     whole, the global cap, then yields_to resolved. Returns [(mark, text_hidden, geom_hidden)] in area order.
     view="focus": focus_marks() instead of the budget (the same yields_to resolution after it).
     The reference for the client's selectMarks (chartIqPlan.js)."""
@@ -911,23 +1161,28 @@ def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: st
             geom = y and (m["area"] == "gap" or (m["area"] == "pattern" and m["type"] in SHAPES))
             out.append((m, y and not geom, geom))
         return out
-    budget = payload["budget"]["phone" if phone else "desktop"]
+    full_budget = payload["budget"]
+    budget = full_budget["phone" if phone else "desktop"]
+    lv = levels_of(on)
+    on_set = {a for a in C.AREAS if lv[a]}
     chosen = []
     for area in C.AREAS:
-        if area in on:
-            ms = list(payload["areas"][area])
-            if area == "gap":
-                ms = gap_view_marks(ms, on)
-            chosen += cap_area(area, ms, budget[area])
+        if lv[area]:
+            every = list(payload["areas"][area])
+            ms = [m for m in every if K.sens_of(m) <= view_level(area, lv[area], on_set)]
+            if area == "gap" and not any("sens" in m for m in every):
+                ms = gap_view_marks(ms, on_set)       # an older payload (no sens): the C13 view rule
+            chosen += cap_area(area, ms, level_cap(full_budget, area, lv[area], phone))
     ids = {m["id"] for m in chosen}
     whole = [m for m in chosen if m["area"] == "pattern" and m["type"] == "marker" and _yields(m, ids)]
     chosen = [m for m in chosen if m not in whole]
     bars = payload.get("bars") or []
     close = bars[-1]["c"] if bars else None
-    chosen = global_cap(chosen, budget["global"], close)
+    gcap = global_cap_at(full_budget, lv, phone)
+    chosen = global_cap(chosen, gcap, close)
     ids = {m["id"] for m in chosen}
     for m in whole:
-        if not _yields(m, ids) and len(chosen) < budget["global"]:
+        if not _yields(m, ids) and len(chosen) < gcap:
             chosen.append(m)
             ids.add(m["id"])
     order = {a: i for i, a in enumerate(C.AREAS)}
@@ -1001,11 +1256,14 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
       3. the structural stop level: the plan's structure stop mark, else the nearest support sr.tag_structural named;
       4. the nearest resistance, 5. the nearest support (by near edge; when the nearest one is already drawn, or within
          FOCUS_DUP_ATR of a drawn horizontal, it IS that horizontal and the slot is filled: no farther level comes in).
-    Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no slivers).
-    Candles, cycle and trendlines get no ink here: candle_now / cycle_now go to the now chip. The reference for the
+    Plus (r13), outside the FOCUS_MAX items: 6. the top-priority trendline (FOCUS_TREND_MAX); 7. a second support, the
+    base floor / breakout shelf under the drawn ones: a support under the close, more than FOCUS_SUPPORT2_ATR from
+    every drawn horizontal and within FOCUS_SUPPORT2_DEPTH of the close, a structural one (detail.structural) first,
+    else the nearest. Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no
+    slivers). Candles and cycle get no ink here: candle_now / cycle_now go to the now chip. The reference for the
     client's focusMarks (chartIqPlan.js); the two must agree."""
-    A = payload.get("areas") or {}
-    on = set(on) & set(FOCUS_AREAS)
+    A = default_areas(payload.get("areas"))         # v6.13: the default level's marks (all the gaps, as before)
+    on = {a for a, v in levels_of(on).items() if v} & set(FOCUS_AREAS)
     bars = payload.get("bars") or []
     if not bars:
         return []
@@ -1052,6 +1310,24 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
             if near is not None and near["id"] not in used and not dup(near):
                 add(near)                    # the nearest one already drawn, or at a drawn price, fills the slot
     marks = [m for it in items[:FOCUS_MAX] for m in it]
+    if "trend" in on:
+        tr = A.get("trend") or []
+        best = None
+        for m in tr:                                   # the first of the highest priority (the client's reduce)
+            if best is None or (m.get("priority") or 0) > (best.get("priority") or 0):
+                best = m
+        if best is not None and FOCUS_TREND_MAX:
+            marks.append(best)
+    if "sr" in on:
+        drawn = [near_price(m) for m in marks if m["type"] in ("level", "band", "pivot") and near_price(m) is not None]
+        have = {m["id"] for m in marks}
+        cand = [m for m in A.get("sr") or [] if m["role"] == "support" and m["id"] not in have
+                and near_price(m) is not None and near_price(m) < close
+                and (close - near_price(m)) / close <= FOCUS_SUPPORT2_DEPTH
+                and all(abs(near_price(m) - q) > FOCUS_SUPPORT2_ATR * atr for q in drawn)]
+        if cand:
+            struct2 = [m for m in cand if (m.get("detail") or {}).get("structural")]
+            marks.append(max(struct2 or cand, key=near_price))
     if "gap" in on:
         gaps = [m for m in A.get("gap") or [] if not (m.get("detail") or {}).get("sliver")
                 and m.get("lo") is not None and _gap_dist(m, close) <= FOCUS_GAP_ATR * atr]
@@ -1120,8 +1396,14 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
 
     results = {a: run_area(a, S, ctx, y, dbg) for a in C.AREAS}
     areas = {a: _valid(a, [plain(m) for m in results[a]["marks"]], ctx.asof, dates, dbg) for a in C.AREAS}
+    for a in C.AREAS:                         # an area's own marks never arrive pre-stamped; compose owns `sens`
+        for m in areas[a]:
+            m.pop("sens", None)
     _dedupe(areas, dbg)
     areas = {a: _cap(a, areas[a], dbg) for a in C.AREAS}
+    capped = areas
+    extras_raw = {a: _valid(a, [plain(m) for m in results[a].get("extra") or []], ctx.asof, dates, dbg)
+                  for a in C.AREAS}
     log: list = []
     try:
         trial = {a: [dict(m) for m in areas[a]] for a in C.AREAS}
@@ -1159,9 +1441,12 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     }
     if asof and asof != ctx.asof:
         payload["requested"] = asof
-    pl = build_plan(payload, dbg)
+    pl = build_plan(payload, dbg)            # the plan reads the default level's marks only
     if pl is not None:
         payload["plan"] = pl
+    extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)
+    demoted = declutter(areas, [b["t"] for b in raw], pl)
+    payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
     if probs:
