@@ -3495,7 +3495,7 @@ export default function ChartSettingsIndicators({
     })
     // ⭐ visual step 10 — A WHOLE LOOK IN ONE PICK (the plain-words presets), written through the
     // one authority over each property (`instanceStylePreset.js`); one write, one Undo step.
-    if (presetOutputsOf(def).length) {
+    if (presetOutputsOf(def).length && presetOutputsOf(def).every((p) => plotOpacityEditable(def, p))) {
       rows.unshift(
         <div className={styles.insField} data-field="__lookPreset__" data-measure="medium" key="look-preset">
           <span className={styles.insFieldLabel}>Look</span>
