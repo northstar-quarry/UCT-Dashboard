@@ -880,6 +880,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["rth_whole"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
+    # (2026-12-09) WHERE THE TIME GOES, per step (`stats["secs"]`, logged with the pack): the store reads with the serve
+    # formatter (`read`), the pack encoder (`encode`), the trailer and compression (`finish`). The build took 1h45m to
+    # 3h42m for the same work on four nights (12-06..12-09), published 00:53 ET on 12-09: these say which step grew.
+    t_read = t_enc = 0.0
     for sym in symbols:
         if gate is not None:
             try:
@@ -891,6 +895,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         whole = False
         every_row = False
+        _r0 = time.perf_counter()
         try:
             if wm:
                 bars, whole, derived = wm_full_window(sym, tf, n, asof_ymd, read=read, wm_read=wm_read,
@@ -909,6 +914,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             log.exception("[ffseed] read failed %s tf=%s", sym, tf)
             stats["error"] += 1
             continue
+        finally:
+            t_read += time.perf_counter() - _r0
         # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
         bars, clipped = clip_pre_epoch(bars, tf)
         if clipped:
@@ -946,12 +953,15 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             if not ok_1m:
                 stats["incomplete"] += 1
                 continue
+        _e0 = time.perf_counter()
         try:
             facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
             log.warning("[ffseed] %s tf=%s not encodable: %s", sym, tf, exc)
             stats["inexact"] += 1
             continue
+        finally:
+            t_enc += time.perf_counter() - _e0
         stats["bars"] += facts["bars"]
         if packed is not None:
             packed.add(str(sym).upper())             # (2026-12-06) `build`: the `absent` list never names one of these
@@ -979,7 +989,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     stats["last_bucket"] = last_bucket
     traded = stats["symbols"] - stats["quiet"]
     stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
-    return pb.finish(), stats
+    _f0 = time.perf_counter()
+    data = pb.finish()
+    stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}
+    return data, stats
 
 
 def completeness_of(tf: str, stats: dict) -> Optional[dict]:
@@ -1350,8 +1363,8 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 else:
                     packs[tf] = data
                 manifest["tfs"][tf] = entry            # named only once it is built AND handed over
-                log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs (left out as underived: %d %s)", tf,
-                         wst["symbols"], wst["bars"], len(data), time.time() - t0, wst["underived"],
+                log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s (left out as underived: %d %s)", tf,
+                         wst["symbols"], wst["bars"], len(data), time.time() - t0, wst.get("secs"), wst["underived"],
                          wst["underived_why"])
             except Exception as e:  # noqa: BLE001
                 log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
@@ -1382,21 +1395,26 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                         "devices keep the build they hold for it", tf, why)
             continue
         entry = manifest["tfs"][tf] = manifest_entry(tf, bid, data, stats)
-        log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs", tf, stats["symbols"],
-                 stats["bars"], len(data), time.time() - t0)
+        log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s", tf, stats["symbols"],
+                 stats["bars"], len(data), time.time() - t0, stats.get("secs"))
+        t1 = time.time()
         if on_pack:
             on_pack(tf, data, entry)
         else:
             packs[tf] = data
+        if on_pack:
+            log.info("[ffseed] tf=%s handed over (upload, delta) in %.1fs", tf, time.time() - t1)
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
+            t2 = time.time()
             xdata, xstats, xadd = pool.get(f"{EXT_DIR}/{tf}")
             if xadd:
                 packed |= xadd
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
-                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))
+                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s", tf, xstats["symbols"],
+                         xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"))
                 if on_ext:
                     on_ext(tf, xdata, xe)
                 else:
@@ -2023,7 +2041,27 @@ def retry_gated(asof: date, now: Optional[datetime] = None) -> Optional[dict]:
     return m
 
 
+# (2026-12-09) A NIGHTLY BUILD IS RUNNING: the history pre-warm (api/services/history_prewarm.py) waits while this is
+# set. Both run in the worker process: the pre-warm's sweep serves ~3,600 x 3 full-depth D / W / M answers through the
+# same Python serve formatter the build reads with (12-09: ~9,800 of them during the 02:11-05:53Z build, the slowest of
+# four nights). The edge's history is only warmed later, never lost.
+_building = threading.Event()
+
+
+def building() -> bool:
+    """Is a nightly seed build (its passes, packs or publish) running in this process?"""
+    return _building.is_set()
+
+
 def nightly(asof: date, *, forced: bool = False) -> dict:
+    _building.set()
+    try:
+        return _nightly(asof, forced=forced)
+    finally:
+        _building.clear()
+
+
+def _nightly(asof: date, *, forced: bool = False) -> dict:
     """One session's build: the long-tail 1m pass, the intraday completion pass (5m / 15m fetched,
     30m / 60m derived: `ffseed_intraday`), the build and publish, the marker, then the 1m retention.
     Neither pass nor the retention can stop a publish: what the intraday pass did not prove complete is

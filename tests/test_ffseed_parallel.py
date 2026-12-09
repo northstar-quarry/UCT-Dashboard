@@ -304,7 +304,7 @@ def test_the_pool_is_used_on_the_nightly_path_only(monkeypatch):
 
 def test_the_nightly_and_the_gated_retry_build_inside_the_nightly_context():
     import inspect
-    src = inspect.getsource(ffseed.nightly) + inspect.getsource(ffseed.retry_gated)
+    src = inspect.getsource(ffseed._nightly) + inspect.getsource(ffseed.retry_gated)   # `nightly` wraps `_nightly`
     assert src.count("with ffseed_parallel.nightly_packs():\n        m = build_and_publish(asof=asof)") == 2
 
 
@@ -408,6 +408,24 @@ def test_the_audit_always_rebuilds_the_split_named_symbols(store, monkeypatch):
     out = _build(4, splits=named)
     assert _digest(out) == serial
     assert "D" in par.LAST["audit"] and "SPLT" in par.LAST["audit"]["D"]
+
+
+@needs_posix
+def test_the_parallel_path_logs_each_childs_read_encode_and_finish(store, caplog):
+    """(#4377 x #4379) A child's `build_tf` step seconds come back with its pack: the parent's line for every pack
+    (main and ext) carries them, and the child's own line too."""
+    import logging
+    import re
+    with caplog.at_level(logging.INFO, logger="api.services.ffseed"):
+        _build(4)
+    assert sorted(par.LAST["in_child"]) == sorted(KEYS)
+    msgs = [r.getMessage() for r in caplog.records]
+    step = r"\{'read': [0-9.]+, 'encode': [0-9.]+, 'finish': [0-9.]+\}"
+    for tf in ("5", "15", "D"):
+        assert any(re.search(rf"\[ffseed\] tf={tf} \d+ symbols .* in [0-9.]+s {step}", m) for m in msgs), tf
+        assert any(re.search(rf"\[ffseed\] tf={tf} ext \d+ symbols .* in [0-9.]+s {step}", m) for m in msgs), tf
+    for key in KEYS:
+        assert any(re.search(rf"pack {re.escape(key)} built by child \d+ in [0-9.]+s {step}", m) for m in msgs), key
 
 
 def _bounded(fn, secs=120):

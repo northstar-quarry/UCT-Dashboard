@@ -478,8 +478,10 @@ class PackPool:
             return None
         LAST["pids"].add(res["pid"])
         LAST["rss_mb"][key] = res["rss_mb"]
-        log.info("[ffseed] pack %s built by child %s in %.1fs, peak RSS %.0f MB", key, res["pid"], res["secs"],
-                 res["rss_mb"])
+        # the child's own steps (build_tf `stats["secs"]`: read / encode / finish) come back in its stats, so the
+        # pack's log line below and this one say where a child's time went, as the serial build's do
+        log.info("[ffseed] pack %s built by child %s in %.1fs %s, peak RSS %.0f MB", key, res["pid"], res["secs"],
+                 (res.get("stats") or {}).get("secs"), res["rss_mb"])
         try:
             why = _audit(self._specs[key], res["data"], _env_int("FFSEED_PARALLEL_AUDIT", 12), key, self._must)
         except Exception as e:  # noqa: BLE001 - an audit that cannot run is a failed audit
