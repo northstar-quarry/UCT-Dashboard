@@ -660,31 +660,22 @@ def test_p3_the_first_unproven_symbol_stops_the_repair(monkeypatch):
     assert v.served < 200, v.served                       # not 3,001 reads for a repair already lost
 
 
-def test_p4_a_symbol_the_snapshot_proves_quiet_since_the_hole_began_is_not_read():
-    lo = (M0 + 6) * 60000
-    ns = lambda ms: ms * 1_000_000                       # noqa: E731
-    snap = {"status": "OK", "tickers": [
-        {"ticker": "QUIET", "lastTrade": {"t": ns(lo) - 1}, "min": {"t": lo - 60000}},
-        {"ticker": "BUSY", "lastTrade": {"t": ns(lo)}},                       # a print at the hole's start
-        {"ticker": "NOLT"},                                                   # no last trade: proves nothing
-        {"ticker": "FLOAT", "lastTrade": {"t": float(ns(lo) - 1)}},           # not the vendor's integer ns
-        {"ticker": "MINSAYS", "lastTrade": {"t": ns(lo) - 1}, "min": {"t": lo}},   # its newest bar is in the hole
-        {"ticker": "BCpC", "lastTrade": {"t": 1}},                            # no app symbol: never read anyway
-    ]}
-    assert mfp.snapshot_quiet(snap, lo) == {"QUIET"}
-    vendor = Vendor({"BUSY": [], "NOLT": [], "FLOAT": [], "MINSAYS": [], "QUIET": []})
-    vendor.get = (lambda orig: (lambda p, q: {**snap, "count": len(snap["tickers"])} if p == mfp.SNAPSHOT_PATH
-                                else orig(p, q)))(vendor.get)
-    res = mfp.build_repair(_job([S0 + 6, S0 + 7], ["QUIET", "FRAMEONLY"]), get=vendor.get, get_next=vendor.get_next,
-                           to_vendor=lambda s: s, workers=1, per_min=6e6, sleep=_no_sleep)
-    assert res["ok"] and res["quiet"] == 1
-    read = sorted(p.split("/")[4] for p in vendor.asked if p != mfp.SNAPSHOT_PATH)
-    assert read == ["BUSY", "FLOAT", "FRAMEONLY", "MINSAYS", "NOLT"]          # QUIET was proven, not skipped on silence
-
-
 def test_p5_the_pace_is_the_regular_sessions_inside_it():
     at = lambda hh, mm, day=DAY: fx._unix(day, hh, mm) * 1000                 # noqa: E731
     assert mfp.repair_rate(at(10, 0)) == mfp.REPAIR_PER_MIN_RTH == 600.0
     assert mfp.repair_rate(at(15, 59)) == 600.0
     assert mfp.repair_rate(at(8, 0)) == mfp.REPAIR_PER_MIN == 1800.0
     assert mfp.repair_rate(at(16, 0)) == 1800.0 and mfp.repair_rate(at(11, 0, "2026-11-21")) == 1800.0
+
+
+def test_p4_every_symbol_is_read_whatever_its_snapshot_says():
+    """No snapshot field is a proof that a ticker did not print in the hole (review of #4396): an old `lastTrade.t`
+    does not spare the read."""
+    lo = (M0 + 6) * 60000
+    snap = {"status": "OK", "count": 2, "tickers": [{"ticker": "OLD", "lastTrade": {"t": 1}, "min": {"t": 0}},
+                                                   {"ticker": "NEW", "lastTrade": {"t": lo * 1_000_000}}]}
+    vendor = Vendor({"OLD": [], "NEW": []})
+    vendor.get = (lambda orig: (lambda p, q: snap if p == mfp.SNAPSHOT_PATH else orig(p, q)))(vendor.get)
+    res = mfp.build_repair(_job([S0 + 6]), get=vendor.get, get_next=vendor.get_next, to_vendor=lambda s: s,
+                           workers=1, per_min=6e6, sleep=_no_sleep)
+    assert res["ok"] and sorted(p.split("/")[4] for p in vendor.asked if p != mfp.SNAPSHOT_PATH) == ["NEW", "OLD"]

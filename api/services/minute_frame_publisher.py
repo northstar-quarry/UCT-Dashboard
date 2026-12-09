@@ -58,9 +58,8 @@ sees the hole the same way.
 PROVEN (never published, or published INCOMPLETE; from today.bin at resume, from each frame built) is now held in
 `unproven`. Once the feed is whole again (the newest frame is complete) and the hole's newest minute is
 MINUTE_FRAMES_REPAIR_SETTLE_S old, a CHILD process (`_repair_child`: its own Massive budget, never the reader's GIL,
-PACED: REPAIR_PER_MIN_RTH) reads the vendor's 1m aggregates for every symbol that may have traded in the hole (the
-whole-market snapshot's tickers, less those whose snapshot `lastTrade.t` PROVES no print since the hole began, plus
-every symbol in today's frames) over the hole's span, the very URL and row format bars-api's 1m read uses
+PACED: REPAIR_PER_MIN_RTH) reads the vendor's 1m aggregates for EVERY symbol that traded today (the whole-market
+snapshot's tickers plus every symbol in today's frames; none is skipped) over the hole's span, the very URL and row format bars-api's 1m read uses
 (`bars_fetch._fetch_intraday_range`; `server_minute_row` is pinned equal to it by the tests). ⛔ STRICT: a symbol's
 answer counts only when every page says status OK, and an empty one only by the server's own `clean_empty` rule (one
 page, OK, a result count of zero); silence is never "no trade". One symbol unproven and NOTHING is published: the hole
@@ -709,7 +708,7 @@ class Publisher:
         self.stats["repaired"] = self.stats.get("repaired", 0) + 1
         self.stats["repaired_seqs"] = self.stats.get("repaired_seqs", 0) + len(job["seqs"])
         self.stats["repair_last"] = {"ok": True, "seqs": len(job["seqs"]), "took_s": took_s,
-                                     **{k: res.get(k) for k in ("symbols", "quiet", "requests", "rows", "fetch_s",
+                                     **{k: res.get(k) for k in ("symbols", "requests", "rows", "fetch_s",
                                                                 "per_min")}}
         _log.info("[minute-frames] repaired %s: %d seq(s) %s in %ss (%s)", _iso(job["day"]), len(job["seqs"]),
                   _ranges(job["seqs"])[:8], took_s, self.stats["repair_last"])
@@ -868,31 +867,6 @@ def snapshot_universe(snap) -> dict:
     return out
 
 
-def snapshot_quiet(snap: dict, since_ms: int) -> set:
-    """The app symbols the snapshot PROVES have not traded since `since_ms`: the ticker's `lastTrade.t` (epoch ns, the
-    vendor's most recent print of ANY kind, odd lots and extended hours included: breadth_live.py, flow_market_data.py;
-    live-verified shape: massive.py `_ticker_observed_at`) is before it, and its newest minute bar (`min.t`, ms) is
-    too. A ticker without a readable `lastTrade.t` proves nothing and is read. The snapshot must be read AFTER the
-    hole (the repair starts only once the hole settled), so a print in the hole would be at or before `lastTrade.t`."""
-    out = set()
-    lim_ns = int(since_ms) * 1_000_000
-    for t in snap.get("tickers") or ():
-        if not isinstance(t, dict):
-            continue
-        lt = t.get("lastTrade")
-        lt_ns = lt.get("t") if isinstance(lt, dict) else None
-        if type(lt_ns) is not int or lt_ns <= 0 or lt_ns >= lim_ns:
-            continue
-        mn = t.get("min")
-        if isinstance(mn, dict) and mn.get("t") is not None:
-            if not isinstance(mn.get("t"), (int, float)) or mn["t"] >= since_ms:
-                continue                            # the vendor's own minute bar says otherwise: read it
-        sym = _vendor_app_symbol(t.get("ticker"))
-        if sym:
-            out.add(sym)
-    return out
-
-
 class _Pacer:
     """One queue for every vendor read of a repair: evenly spaced at `per_min`, no burst (see REPAIR_PER_MIN_RTH)."""
 
@@ -1010,12 +984,13 @@ def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_W
     try:
         snap = _read_proven(lambda: pget(SNAPSHOT_PATH, None), "snapshot", sleep=sleep, shed_wait=shed_wait)
         universe = snapshot_universe(snap)
-        quiet = snapshot_quiet(snap, lo)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "why": f"snapshot: {e}"[:200], "requests": counts["requests"]}
     for s in job.get("symbols") or ():
-        universe.setdefault(s, to_vendor(s))         # in today's frames, not in the snapshot: never proven quiet
-    reads = sorted((sym, vt) for sym, vt in universe.items() if sym not in quiet)
+        universe.setdefault(s, to_vendor(s))         # in today's frames, not in the snapshot: read too
+    # ⛔ EVERY symbol is read (review of #4396): no snapshot field is a documented, fresh-checked proof that a ticker
+    # did not print in the hole, and a skip on a lagging snapshot would publish a frame missing a trade, as proven
+    reads = sorted(universe.items())
     stop = threading.Event()
 
     def one(item):
@@ -1048,7 +1023,7 @@ def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_W
                 stop.set()
                 unproven.append((sym, f"{type(e).__name__}: {e}"[:120]))
     fetch_s = round(clock() - t0, 1)
-    stats = {"requests": counts["requests"], "fetch_s": fetch_s, "symbols": len(universe), "quiet": len(quiet),
+    stats = {"requests": counts["requests"], "fetch_s": fetch_s, "symbols": len(universe),
              "per_min": per_min}
     if unproven:
         return {"ok": False, "why": f"unproven: {unproven[0][0]}: {unproven[0][1]}"[:200], **stats}

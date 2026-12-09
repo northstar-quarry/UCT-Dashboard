@@ -30,15 +30,6 @@
    "expectRed": "test_p3"
   },
   {
-   "id": "MFR-4",
-   "mutant": "a print at the hole's start no longer makes a symbol read",
-   "file": "api/services/minute_frame_publisher.py",
-   "from": "        if type(lt_ns) is not int or lt_ns <= 0 or lt_ns >= lim_ns:\n",
-   "to": "        if type(lt_ns) is not int or lt_ns <= 0:\n",
-   "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_p4",
-   "expectRed": "test_p4"
-  },
-  {
    "id": "MFR-5",
    "mutant": "a page that is not status OK still counts",
    "file": "api/services/minute_frame_publisher.py",
