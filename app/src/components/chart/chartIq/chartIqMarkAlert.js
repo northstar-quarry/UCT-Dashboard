@@ -60,9 +60,29 @@ export function markFacts(ref) {
     } else if (Array.isArray(m.dots) && m.dots.length) rows.push({ k: 'Tests', v: String(m.dots.length) })
   } else if (group === 'marker' && m.t) {
     rows.push({ k: 'Day', v: shortDay(m.t) })
+    if (!m.breakout) return rows
   } else if (group === 'ribbon' && m.t0) {
     rows.push({ k: 'Since', v: shortDay(m.t0) })
   }
+  if (group === 'line' && m.kind === 'pivot' && m.pivotState && STATE_WORDS[m.pivotState.state]) {
+    const ps = m.pivotState
+    rows.push({ k: 'State', v: `${STATE_WORDS[ps.state]}${ps.since ? ` since ${shortDay(ps.since)}` : ''}` })
+  }
+  return rows.concat(breakoutRows(m.breakout).filter((r) => !(group === 'marker' && r.k === 'Breakout day')))
+}
+
+const STATE_WORDS = { active: 'active', extended: 'extended', failed: 'failed', 'broke out': 'broke out (downtrend)', forming: 'forming' }
+
+/** r19 B1 item 1: the breakout day's facts as card rows (facts only: volume against the 50-day, where it closed, the gap,
+ *  the RS line). An absent fact is left out, never shown as a dash. */
+export function breakoutRows(b) {
+  if (!b || typeof b !== 'object' || typeof b.d !== 'string') return []
+  const rows = [{ k: 'Breakout day', v: shortDay(b.d) }]
+  if (fin(b.vol_x)) rows.push({ k: 'Volume', v: `${b.vol_x.toFixed(1)}x the 50-day average` })
+  if (fin(b.close_pos)) rows.push({ k: 'Close', v: `${Math.round(b.close_pos)}% of the day's range` })
+  if (b.gapped_over === true && fin(b.gap_pct)) rows.push({ k: 'Gap', v: `opened over the pivot (${b.gap_pct > 0 ? '+' : ''}${b.gap_pct.toFixed(1)}%)` })
+  if (b.rs_new_high === true) rows.push({ k: 'RS line', v: 'at a new high that day' })
+  else if (b.rs_new_high === false) rows.push({ k: 'RS line', v: 'not at a new high that day' })
   return rows
 }
 

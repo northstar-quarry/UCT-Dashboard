@@ -600,3 +600,47 @@ def test_a_daily_loss_lockout_is_counted_on_the_trading_day(db_conn):
     data = assembler.assemble_week(
         user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
     assert data["week"]["discipline_events"]["daily_loss_lockouts"] == 1
+
+
+# ── one definition (2026-12-09): New York weeks, and the one R ────────────────
+
+def test_a_week_is_monday_to_friday_by_new_york_days(db_conn):
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    put = lambda sym, iso: _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"], exit_iso=iso, symbol=sym)
+    put("FRI_LATE", "2026-05-09T00:30:00+00:00")     # Friday 8:30 PM New York: this week
+    put("SAT", "2026-05-09T05:00:00+00:00")          # Saturday 1 AM New York: not this week
+    put("SUN_EVE", "2026-05-04T01:00:00+00:00")      # Sunday 9 PM New York: not this week
+    put("MON", "2026-05-04T14:00:00+00:00")
+    put("PRIOR_FRI_LATE", "2026-05-02T00:30:00+00:00")   # the Friday before, 8:30 PM New York
+    data = assembler.assemble_week(user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    assert sorted(t["symbol"] for t in data["week"]["trades"]) == ["FRI_LATE", "MON"]
+    assert data["week"]["range"] == "2026-05-04 to 2026-05-08"
+    # last week's comparison is its own New York week: one trade there
+    start, end = assembler._et_bounds("2026-04-27", 5)
+    prior = assembler._trades_in_range(db_conn, "u_coach", acc["id"], start, end)
+    assert [t["symbol"] for t in prior] == ["PRIOR_FRI_LATE"]
+
+
+def test_the_bounds_stay_at_new_york_midnight_across_a_clock_change():
+    from api.services.journal_two import coach_data_assembler as assembler
+    start, end = assembler._et_bounds("2026-11-01", 2)     # clocks go back on Nov 1, 2026
+    assert start.isoformat() == "2026-11-01T04:00:00+00:00"
+    assert end.isoformat() == "2026-11-03T05:00:00+00:00"
+
+
+def test_a_trade_with_no_stop_r_reads_its_true_r_and_a_stop_r_always_wins(db_conn):
+    from api.services.journal_two import coach_data_assembler as assembler
+    acc = _seed_account(db_conn)
+    for sym, r in (("STOP", 2.0), ("NOSTOP", None), ("NEITHER", None)):
+        _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"], exit_iso="2026-05-05T15:00:00+00:00",
+                      symbol=sym, r_multiple=r)
+    ids = {r["symbol"]: r["id"] for r in db_conn.execute("SELECT id, symbol FROM j2_trades")}
+    for sym, true_r in (("STOP", 9.0), ("NOSTOP", 1.0)):
+        db_conn.execute("INSERT INTO j2_trade_excursions (user_id, trade_ref, symbol, computed_at, true_r)"
+                        " VALUES (?,?,?,?,?)", ("u_coach", f"id:{ids[sym]}", sym, "2026-05-06T00:00:00Z", true_r))
+    db_conn.commit()
+    data = assembler.assemble_week(user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
+    got = {t["symbol"]: (t["r_multiple"], t["r_source"]) for t in data["week"]["trades"]}
+    assert got == {"STOP": (2.0, "stop"), "NOSTOP": (1.0, "true_r"), "NEITHER": (None, None)}
+    assert data["week"]["aggregates"]["avg_r"] == pytest.approx(1.5)

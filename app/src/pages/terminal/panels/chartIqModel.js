@@ -9,6 +9,7 @@
 //   - the Focus marks (focusMarks: the current base + its pivot, the plan's trigger and structure stop, the nearest
 //     resistance and support, the near unfilled gaps), each in the engine's hover words
 //   - the context strip (ChartIqContextStrip.contextItems: RS, RS line, group rank, earnings, ADR, stretch, $Vol)
+//   - the fact row (ChartIqFactsRow.factItems: trend template, 30-week stage, tightness, short history; r19 B1)
 //   - the plan card (planRows: "The chart's levels" at the member's own risk %, kept on this device)
 //
 // Gates, read per call on the server: CHART_IQ_ENABLED (unset: 404 for everyone) and CHART_IQ_MEMBERS_ENABLED
@@ -22,6 +23,7 @@
 // ⛔ A mark the engine gave no price is listed by its words, never drawn at 0.
 import { chartIqKey } from '../../../hooks/useChartIq'
 import { contextItems } from '../../../components/chart/chartIq/ChartIqContextStrip'
+import { factItems } from '../../../components/chart/chartIq/ChartIqFactsRow'
 import {
   defaultAreas, displayLabel, focusMarks, loadRisk, nearPrice, nowChip, planRows, readLine, scrubEP,
 } from '../../../components/chart/chartIq/chartIqPlan'
@@ -99,6 +101,7 @@ export function ciqRead(body, { riskPct } = {}) {
     trend: str(body.trend_state?.label),
     now: nowChip(body) || null,
     context: contextItems(body).map((i, k) => ({ key: i.key || String(k), text: i.text })),
+    facts: factItems(body).map((i, k) => ({ key: i.key || String(k), text: i.text })),
     focus: ciqFocus(body),
     plan: ciqPlan(body, riskPct),
     version: str(body.version),

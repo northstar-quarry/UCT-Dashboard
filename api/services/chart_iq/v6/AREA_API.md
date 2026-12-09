@@ -226,3 +226,30 @@ false-name rate up over 5 points). Each rule has a switch in pattern.py and was 
 - Flat base name guard reads the reported depth (from the higher of the left high and the pivot) (`FLAT_GUARD_PIVOT`).
 - Measured and OFF: the bear-flag pole guard over the 200-day (`BF_UP_POLE` 0; at 3 it cut library bear flags 45.6 ->
   37.8%).
+
+## r19 B1 (v6.18, facts on the chart)
+
+Facts, never a score: each is a check that passed or did not, a date, or a percentile of the chart's own history. One
+module, `v6/facts.py`, pure; the held RS reads reach it through `ctx.opts` (the pipeline computes them).
+- Breakout day (`facts.breakout`, item 1): on the current bull base's pivot (`detail.breakout`, the hover) and on the
+  Breakout setup marker: volume against the 50 sessions before it, where it closed in its range, whether it opened over
+  the pivot, and whether the RS line made a new 52-week high that day (`ctx.opts["rs"]["nh"]`: the dates
+  `relative_strength.compute_phase1_columns` marks rsNH; absent = not said). `detail.pivot_state` = active / extended /
+  failed / broke out (downtrend) with the day it began; the pivot's hover title carries the date when not active.
+- Fact row (`payload.facts`, contract OPTIONAL key, item 3/6/10): the 8 trend-template checks (`template`, ok True /
+  False / None; RS 70+ from `ctx.opts["rs_rating"]`, the nightly rating `context.read_rs_rating`; never a "k/8"), the
+  stage on the 30-week average of ISO-week closes with the week its run began (`stage`; 2 = over a rising 30-week, 4 =
+  under a falling one, 1 / 3 the flat stretch after a 4 / a 2; a one-week interruption does not restart it), and the
+  tightness: the last 5 sessions' range as a percentile of the past year's 5-session ranges (`tight`; a window holding a
+  gap day is left out of the reference, and a gap in the current window reads only the sessions after it, 3+, else none).
+  `facts.items` [{key, text}] is what the client lays out; the contract runs every text through `C.check`.
+- Short history (item 10): under 252 bars with no data break, `facts.history` says so, the 52-week / 200-day checks are
+  None and the stage needs 34 weeks. 192 short-history charts (every bars.db name under a year + 5 IPOs cut at 25-260
+  bars) build with no area error and a non-empty read.
+- 3 weeks tight is a plan trigger candidate (`plan.TWT_ADDON`): a move over the tight weeks' high joins the earliest
+  valid call rule as a setup (fail price: the tight weeks' low).
+- Ants (12+ up closes of the last 15, `facts.ants`) is a now-chip word only. Upside reversal, Outside day and Oops
+  reversal reach the now chip through `candle_now` (the candle area's own detectors). Slingshot, Exhaustion gap and the
+  gap-type words stay OFF.
+- The RS line in the context strip is `relative_strength.compute_phase1_columns` (rsNH / rsNHbeforePx); the v4 copy
+  (0.999 tolerance, 63-bar lookback) is gone. `context.adr_pct` reads `common.adr_pct_at`.

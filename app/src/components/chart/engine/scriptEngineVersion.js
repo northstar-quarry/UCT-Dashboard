@@ -305,6 +305,12 @@
  *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
  *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
  *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
+/** NUMBER PENDING = (pinecov; census-wave2-fn-array) A USER FUNCTION THAT BUILDS AN ARRAY AND RETURNS IT IS READ BY THE
+ *  CALLER (`f(x) =>` / `a = array.new_float(0)` / `array.push(a, x)` / `a`, then `r = f(close)` read by a loop): the
+ *  body's fold makes `a` a vector (the block-local reading), and a top-level `r = f(args)` is a fresh copy of it with
+ *  each parameter bound to its argument as written at the call. Positional arguments, one per parameter; any other
+ *  write in the body keeps its refusal. Labels and cells that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectFnArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; pinecov/guarded-var-self-history) A GUARDED `var` REASSIGNMENT READING ITS OWN `x[1]`
  *  IS THE RECURRENCE'S PREVIOUS BAR: `if b` / `hi := high > hi[1] ? high : hi[1]` after an earlier `if a` / `hi := high`
  *  read `hi[1]` as the whole accumulator offset, re-entered its own build to `pine:timeout`, and dropped every drawing
@@ -325,6 +331,13 @@
  *  ops, `{v:'pick'}` for `?:`/`nz`), one per call site of an inlined helper; a name the columnar lane reads keeps its
  *  reading. Unreadable shapes still drop, counted. Re-keys translation caches. Rail:
  *  ast/pine.updatePropsShapes.test.js (object-runtime replays on synthetic bars). */
+/** NUMBER PENDING = (pinecov; census-wave2-block-arrays) A NON-`var` ARRAY MADE AND PUSHED INSIDE A BLOCK IS READ IN THAT
+ *  BLOCK (`if barstate.islast` / `v = array.new_string(0)` or `v = array.from(…)` / `array.push(v, …)` / `for i = 0 to
+ *  array.size(v) - 1` / `table.cell(tb, 0, i, array.get(v, i))`): the object lane's block harvest binds the declaration
+ *  as a vector and each sibling push rebinds it with one more slot, in statement order; the object reader takes a push
+ *  as a new binding of the name. Only where every later mention is a read or a sibling push; a nested push, any other
+ *  write, a history-keeping call under a varying guard keep their refusal. Re-keys translation caches. Rail:
+ *  __tests__/objectBlockArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; census-wave2-var-isfirst) A `var` ARRAY FILLED ONCE ON THE FIRST BAR IS READ ON EVERY BAR
  *  BELOW THE FILL (`var a = array.new_string(0)` / `if barstate.isfirst` / `array.push(a, "x")` / `array.push(a, len)` /
  *  `for i = 0 to array.size(a) - 1` / `table.cell(tb, 0, i, array.get(a, i))`): a body of only pushes of bar-invariant

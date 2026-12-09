@@ -21827,6 +21827,81 @@ function firstBarPushesOf(stmt, env, invariant) {
   return out
 }
 
+/** ⭐⭐ CENSUS-WAVE2 — may a BLOCK-LOCAL non-`var` array declared at `list[i]` be read as a vector
+ *  rebuilt each time the block runs? Only when every later mention of `name` in the block is a
+ *  read (`array.get(name, …)` / `array.size(name)` / `name.get(…)` / `name.size()`), or is a whole
+ *  sibling statement `array.push(name, e)` / `name.push(e)` the fold models in order
+ *  (`perBarPushOf`). ⛔ Anything else (a push in a nested block or loop, a `set`, a `clear`, a
+ *  reassignment, the array handed to a function that might write it) → false: the declaration
+ *  keeps the reading it had, and the shape keeps its refusal. */
+function blockVectorReadsOnly(list, i, name, returns = false) {
+  const READS = new Set(['array.get', 'array.size'])
+  const isPush = (st) => {
+    const h = st.header || []
+    if ((st.sub && st.sub.length) || !h.length || h[0].kind !== 'ident') return false
+    if (h[0].value === 'array.push') return isPunct(h[1], '(') && h[2] && h[2].kind === 'ident' && h[2].value === name
+    return h[0].value === `${name}.push`
+  }
+  for (let k = i + 1; k < list.length; k += 1) {
+    const st = list[k]
+    if (isPush(st)) continue
+    // ⭐ a function body's LAST statement, the bare name: the body returns the array (`fnReturnedVector`)
+    if (returns && k === list.length - 1 && !(st.sub && st.sub.length) && (st.header || []).length === 1
+        && st.header[0].kind === 'ident' && st.header[0].value === name) continue
+    const toks = stmtTokens([st])
+    for (let j = 0; j < toks.length; j += 1) {
+      const t = toks[j]
+      if (!t || t.kind !== 'ident') continue
+      const v = String(t.value)
+      if (v === name) {
+        const ok = isPunct(toks[j - 1], '(') && toks[j - 2] && toks[j - 2].kind === 'ident'
+          && READS.has(String(toks[j - 2].value)) && (isPunct(toks[j + 1], ',') || isPunct(toks[j + 1], ')'))
+        if (!ok) return false
+      } else if (v.startsWith(`${name}.`)) {
+        const m = v.slice(name.length + 1)
+        if (m !== 'get' && m !== 'size') return false
+      }
+    }
+  }
+  return true
+}
+
+/** ⭐⭐ CENSUS-WAVE2 — `r = f(args)` AT THE TOP LEVEL, where the script's function `f` builds an array in its
+ *  own body and returns it by name (`a = array.new_float(0)` / `array.push(a, …)` / `a`): the body's fold made
+ *  `a` a vector (`fnArrays`, the block-local reading), and the call is THAT vector with each parameter bound to
+ *  its argument as written at the call (a fresh copy per call, nothing shared). → a vector, or null (the shape
+ *  keeps the reading it had). ⛔ Positional arguments only, exactly one per parameter; a body value that is not
+ *  a bare name of such a vector, a window, or a pending unroll: null. */
+function fnReturnedVector(rhs, env) {
+  if (!rhs || rhs.length < 3 || rhs[0].kind !== 'ident' || !isPunct(rhs[1], '(') || matchBracket(rhs, 1) !== rhs.length - 1) return null
+  const fn = env.get(String(rhs[0].value))
+  if (!fn || fn.kind !== 'fn' || !Array.isArray(fn.params) || !fn.value || fn.value.kind !== 'expr') return null
+  const ret = fn.value.node
+  if (!ret || ret.type !== 'name' || !fn.value.env) return null
+  const v = fn.value.env.get(ret.name)
+  if (!v || v.kind !== 'vector' || !v.blockVector || v.window || (v.pending && v.pending.length)) return null
+  let call = null
+  try { call = parseWholeExpression(rhs) } catch { return null }
+  if (!call || call.type !== 'call' || (call.args || []).some((a) => a.name) || (call.args || []).length !== fn.params.length) return null
+  const callerEnv = new Map(env)
+  const bind = (e) => {
+    const m = new Map(e)
+    fn.params.forEach((p, k) => {
+      const b = m.get(p)
+      if (b && b.kind === 'param') m.set(p, { kind: 'expr', node: call.args[k].value, env: callerEnv })
+    })
+    return m
+  }
+  return {
+    ...v,
+    env: bind(v.env),
+    slots: [],
+    sizeFolded: false,
+    tailApplied: false,
+    tail: (v.tail || []).map((t) => ({ ...t, env: bind(t.env) })),
+  }
+}
+
 function vectorFromRhs(rhs, nameTok, isVar, env, notes, markOpaque) {
   if (!rhs || !rhs.length || !nameTok) return null
   const head = rhs[0]
@@ -22181,6 +22256,28 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     // ⭐ C11c — a block `var` bound at the top level (`hoistBlockVars`) is not a
     // second, block-local variable: its declaration is passed over here.
     if (ctx && ctx.hoisted && ctx.hoisted.has(st)) { i += 1; continue }
+    // ⭐⭐ CENSUS-WAVE2 — A PUSH ONTO A BLOCK-LOCAL ARRAY THE FOLD MADE A VECTOR (below) rebinds it
+    // with one more slot, in statement order, as the top-level walk does (`perBarPushOf`). ⛔ The
+    // object lane's harvest only (`ctx.loopStepOver`); a value whose call keeps its own history
+    // under a guard that does not run every bar (`condCallMark`) is not modelled: the vector is
+    // then refused by name where it is read.
+    if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !(st.sub && st.sub.length)) {
+      const pb = perBarPushOf(toks, env, false)
+      const prior = pb && env.get(pb.name)
+      if (prior && prior.blockVector) {
+        if (condCallMark(ctx, pb.argToks, pb.name) || (prior.tail || []).length + 1 > VEC.MAX_PER_BAR_SLOTS) {
+          env.set(pb.name, { kind: 'opaque', guard: 'pine:collection', isFunction: false, at: locate(pb.tok),
+            message: `${REFUSALS['pine:collection']} — \`${pb.name}\` is pushed a value this engine cannot read where`
+              + ` the block runs, or more than ${VEC.MAX_PER_BAR_SLOTS} times` })
+        } else {
+          env.set(pb.name, { ...prior, slots: prior.slots.slice(),
+            tail: (prior.tail || []).concat([{ node: pb.node, env: new Map(env), at: locate(pb.tok) }]) })
+        }
+        record(st, pb.name)
+        i += 1
+        continue
+      }
+    }
     if (first.kind === 'ident' && STATE_KEYWORDS.has(first.value)) {
       // ⭐ `var x = seed` BINDS A RECURRENCE, IT NO LONGER REFUSES. The seed is
       // whatever follows the `=`; the update starts as the value's own past, so
@@ -22625,6 +22722,21 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       // then carries a second binding — the right-hand side as it reads on that
       // one run (`oneExecutionTokens`) — and the object lane reads it instead.
       const mark = condCallMark(ctx, rhs, nameTok.value)
+      // ⭐⭐ CENSUS-WAVE2 — A NON-`var` ARRAY DECLARED IN A BLOCK is made again each time the block
+      // runs: `v = array.new_string(0)` / `v = array.from(close, open)` then pushes and reads in
+      // the same block (`blockVectorReadsOnly`). The object lane's harvest binds it as the vector
+      // the top level would (`vectorFromRhs`); its pushes rebind it above. ⛔ Harvest only, no
+      // history-keeping call under a varying guard (`mark`), and nothing else may write it.
+      if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !mark && first.value !== 'var'
+          && blockVectorReadsOnly(stmts, i, nameTok.value, !!(ctx.fnArrays && declarationIsValue))) {
+        const vec = vectorFromRhs(rhs, nameTok, false, env, [], () => {})
+        if (vec) {
+          env.set(nameTok.value, { ...vec, writers: [], blockVector: true })
+          record(st, nameTok.value)
+          i += 1
+          continue
+        }
+      }
       const declEnv = new Map(env)
       env.set(nameTok.value, markSelfDeclaration(exprBinding(
         stampInputName(parseWholeExpression(rhs), nameTok.value),
@@ -31733,7 +31845,7 @@ function translatePineResult(source, opts = {}) {
         const beforeFn = new Map(fnEnv)
         const bodyTrace = {}
         let value = arrow === toks.length - 1
-          ? foldStatements(stmt.sub, { ...ctx, condAware: guardVariesIn(nameTok.value, params) }, fnEnv, bodyTrace, { declarationIsValue: true })
+          ? foldStatements(stmt.sub, { ...ctx, condAware: guardVariesIn(nameTok.value, params), fnArrays: true }, fnEnv, bodyTrace, { declarationIsValue: true })
           : exprBinding(parseWholeExpression(toks.slice(arrow + 1)), fnEnv, locate(toks[arrow]))
         // ⭐ A BODY WHOSE LAST STATEMENT IS A DECLARATION RETURNS WHAT IT DECLARES
         // — see `trailingDeclarationName`. The binding read here is the one the
@@ -32029,7 +32141,7 @@ function translatePineResult(source, opts = {}) {
       // over the same tokens, which is the rule this engine keeps paying for.
       // ⭐⭐ WAVE 2 (a) — a non-`var` `name = array.new…(n)` becomes a vector.
       {
-        const vec = vectorFromRhs(rhs, nameTok, false, env, notes, markOpaque)
+        const vec = vectorFromRhs(rhs, nameTok, false, env, notes, markOpaque) || fnReturnedVector(rhs, env)
         if (vec) {
           env.set(nameTok.value, withWriters(vec, nameTok.value))
           recordTop(stmt, nameTok.value)
