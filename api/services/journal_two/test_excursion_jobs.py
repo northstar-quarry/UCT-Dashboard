@@ -415,3 +415,19 @@ def test_the_loop_runs_a_bounded_pass_in_the_window_only_and_outlives_a_bad_pass
     excursion_jobs._catchup_loop(sleep=slept.append, now_et=lambda: datetime(2026, 12, 9, 10, 0, tzinfo=ny), passes=1)
     assert len(calls) == 2
     assert excursion_jobs.start_catchup_in_jobs() is False
+
+
+def test_the_nightly_run_fills_missing_regimes_and_survives_a_failed_fill(monkeypatch):
+    from api.services.journal_two import regime_backfill
+    order = []
+    monkeypatch.setattr(excursion_jobs, "run_backfill", lambda **k: order.append(("excursions", k)))
+    monkeypatch.setattr(regime_backfill, "backfill_regime", lambda **k: order.append(("regime", k)) or {"updated": 0})
+    excursion_jobs._nightly()
+    assert order == [("excursions", {}), ("regime", {"limit": excursion_jobs.REGIME_FILL_LIMIT})]
+
+    def boom(**k):
+        raise RuntimeError("breadth store down")
+
+    monkeypatch.setattr(regime_backfill, "backfill_regime", boom)
+    excursion_jobs._nightly()                                   # does not raise
+    assert [o[0] for o in order] == ["excursions", "regime", "excursions"]

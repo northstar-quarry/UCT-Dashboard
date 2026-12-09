@@ -87,6 +87,8 @@ CATCHUP_DAYS = 5
 CATCHUP_RETRY_AFTER_S = 2 * 3600
 CATCHUP_LIMIT = 300
 CATCHUP_EVERY_MIN = 20
+#: how many trades with no regime the nightly fill reads in one run
+REGIME_FILL_LIMIT = 20000
 
 
 def run_backfill(*, user_id: str | None = None, force: bool = False,
@@ -345,8 +347,16 @@ def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit, since_days=N
 # ── scheduler ─────────────────────────────────────────────────────────────────
 
 def _nightly() -> None:
-    """Cron target — full-universe backfill (all users, skip already-computed)."""
+    """Cron target — full-universe backfill (all users, skip already-computed), then the
+    regime fill: a trade imported before its day's breadth snapshot existed has no regime, and
+    until 2026-12-09 only an admin button filled it. Best-effort, bounded, idempotent."""
     run_backfill()
+    try:
+        from api.services.journal_two import regime_backfill
+        out = regime_backfill.backfill_regime(limit=REGIME_FILL_LIMIT)
+        logger.info("[j2-excursion] regime fill: %s", out)
+    except Exception:  # noqa: BLE001 -- never fails the nightly run
+        logger.exception("[j2-excursion] regime fill failed")
 
 
 def _catchup() -> None:
