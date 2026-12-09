@@ -748,6 +748,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
       return false
     },
+    /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
+     *  what the leader compares with the build it expects (successor.js). */
+    heldAsof() {
+      let m = null
+      for (const [slot, L] of live) if (!isExtSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
+      return m
+    },
     /**
      * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
      * The usual morning: the copy is of the build before last night's (the member was away when it was published), so

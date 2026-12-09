@@ -21716,7 +21716,7 @@ function pendingUnrollFrom(stmt, env) {
 /** ⭐ CENSUS-ARRAYS — `array.push(X, e)` / `X.push(e)` as a WHOLE top-level statement, where
  *  `X` is a non-`var` vector (made again each bar) with no window and no pending unroll →
  *  `{name, node, tok}`; anything else null (and keeps every refusal it had). */
-function perBarPushOf(toks, env) {
+function perBarPushOf(toks, env, persistent = false) {
   if (!toks || toks.length < 4 || toks[0].kind !== 'ident') return null
   let name = null
   let argStart = 2
@@ -21732,12 +21732,39 @@ function perBarPushOf(toks, env) {
   }
   if (matchBracket(toks, 1) !== toks.length - 1) return null
   const vec = env.get(name)
-  if (!vec || vec.kind !== 'vector' || vec.persists || vec.window || (vec.pending && vec.pending.length)) return null
+  if (!vec || vec.kind !== 'vector' || Boolean(vec.persists) !== persistent || vec.window
+    || (vec.pending && vec.pending.length)) return null
   const argToks = toks.slice(argStart, toks.length - 1)
   if (!argToks.length || findTop(argToks, (t) => isPunct(t, ',')) >= 0) return null
   let node = null
   try { node = parseWholeExpression(argToks) } catch { return null }
-  return { name, node, tok: toks[0] }
+  return { name, node, tok: toks[0], argToks }
+}
+
+/** ⭐⭐ CENSUS-WAVE2 — `if barstate.isfirst` whose body is ONLY pushes onto top-level `var`
+ *  arrays (no window, no pending unroll), each pushing a value fixed for the whole run
+ *  (`bar-invariant`: a literal, an input, a name built only from those). Pine runs the body once,
+ *  on the first bar, before any statement below it; the `var` array keeps those slots on every
+ *  later bar. So below this statement the array holds exactly these pushes, on every bar.
+ *  → `[{name, node, tok}]` in statement order, or null (and the shape keeps every refusal it had).
+ *  ⛔ Any other statement in the body, a value that varies by bar: null. An `else` arm needs no
+ *  check here: it is its own statement, and a write in it stays an unmodelled writer (refused). */
+function firstBarPushesOf(stmt, env, invariant) {
+  const h = stmt.header || []
+  if (h.length < 2 || h[0].kind !== 'ident' || h[0].value !== 'if') return null
+  let c = h.slice(1)
+  while (c.length >= 3 && isPunct(c[0], '(') && matchBracket(c, 0) === c.length - 1) c = c.slice(1, -1)
+  if (c.length !== 1 || c[0].kind !== 'ident' || c[0].value !== 'barstate.isfirst') return null
+  const sub = stmt.sub || []
+  if (!sub.length) return null
+  const out = []
+  for (const st of sub) {
+    if ((st.sub && st.sub.length) || !st.header) return null
+    const pb = perBarPushOf(st.header, env, true)
+    if (!pb || !invariant(pb.argToks)) return null
+    out.push(pb)
+  }
+  return out
 }
 
 function vectorFromRhs(rhs, nameTok, isVar, env, notes, markOpaque) {
@@ -31208,6 +31235,31 @@ function translatePineResult(source, opts = {}) {
     // vector with no window, no pending unroll; a `var` array's push is STATE (C11b's
     // window or its refusal), and a push inside a block keeps its refusal. ⛔ At most
     // `VEC.MAX_PER_BAR_SLOTS` per-bar slots: past it the array is refused by name.
+    // ⭐⭐ CENSUS-WAVE2 — A `var` ARRAY FILLED ONCE ON THE FIRST BAR (`firstBarPushesOf`): below
+    // this statement it holds these slots on every bar, so the statement REBINDS each array with
+    // them. ⛔ The binding ABOVE keeps this write as unmodelled (a read above the fill sees an
+    // empty array on the first bar only, which no plan-time vector can say): it still refuses.
+    {
+      const fb = firstBarPushesOf(stmt, env,
+        (at) => Boolean(invariantNamesOf()) && guardIsBarInvariant(at, invariantNamesOf()))
+      const fits = fb && fb.every((p) => (env.get(p.name).tail || []).length
+        + fb.filter((q) => q.name === p.name).length <= VEC.MAX_PER_BAR_SLOTS)
+      if (fits) {
+        perBarWriteStmts.add(stmt)
+        const scope = new Map(env)
+        for (const p of fb) {
+          const prior = env.get(p.name)
+          env.set(p.name, {
+            ...prior,
+            slots: prior.slots.slice(),
+            tail: (prior.tail || []).concat([{ node: p.node, env: scope, at: locate(p.tok) }]),
+            writers: (prior.writers || []).filter((w) => w.stmt !== stmt),
+          })
+        }
+        for (const n of new Set(fb.map((p) => p.name))) recordTop(stmt, n)
+        continue
+      }
+    }
     {
       const pb = perBarPushOf(toks, env)
       if (pb) {

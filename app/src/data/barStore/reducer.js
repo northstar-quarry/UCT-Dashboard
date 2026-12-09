@@ -53,7 +53,7 @@ import {
 } from '../../lib/liveBarMerge'
 import { seriesIsSigned } from './seriesDomain'
 import {
-  ACTION, DEV_SRC, isDateTf, parseKey, dateLabelToUnix,
+  ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
 import { clampToExtendedSession } from './extendedSession'
@@ -78,8 +78,13 @@ export function initialState(key, ctx = {}) {
   const s = {
     key, sym: p.sym, tf: p.tf,
     bars: EMPTY_BARS, developing: null,
-    completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
+    completeThrough: null, verifiedThrough: null, verifiedAt: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
+    // ⭐ (2026-12-09) THE OLDEST ROW OF THE NAME'S WHOLE SERIES (unix s), or null: the server's newest full intraday answer
+    // STATED it (`series_from`: every row an ask that deep can bring starts there). The series is whole while the
+    // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
+    // it; persist saves it with the copy (decodeEntry restores it)
+    wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
@@ -543,7 +548,7 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional']
+const META_FIELDS = ['verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -1197,6 +1202,13 @@ function applyRest(state, action, ctx, kind) {
     // (review of #3448) the oldest row a SERVER answer carried: never lowered by a lake or device copy
     serverFrom: rows.length ? Math.min(state.serverFrom ?? Infinity, rows[0].t) : state.serverFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through)),
+    // (2026-12-08, review of #4348 F3) WHEN THE ANSWER THAT SET `verifiedThrough` LANDED (ms, the store's clock): the after-close
+    // lag guard (prefetch `_closeProofLanded`) times THAT answer, never a later one that set nothing (a delta refused above
+    // returns before this line). Stamped when the answer RAISES the proof (or brings the first landing a held proof has):
+    // one restating it keeps the earlier landing, the conservative one, and a re-applied answer stays a no-op (S10).
+    verifiedAt: numOrNull(p.verified_through) != null
+      && (state.verifiedThrough == null || state.verifiedAt == null || numOrNull(p.verified_through) > state.verifiedThrough)
+      ? (ctx?.nowMs ?? Date.now()) : state.verifiedAt,
     seriesRev: inSeries != null ? Math.max(inSeries, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: inHist != null ? Math.max(inHist, state.historyRev ?? -Infinity) : state.historyRev,
     // the epoch the copy's history_rev is in (the bar contract's `history_epoch`); an answer naming none: unknown
@@ -1211,6 +1223,14 @@ function applyRest(state, action, ctx, kind) {
     tailStatus: (p.tail_status != null && (inSeries == null || state.seriesRev == null || inSeries >= state.seriesRev))
       ? p.tail_status : state.tailStatus,
     source: 'rest', restSeen: true, needsFull: false, error: null,
+    // ⭐ (2026-12-09, second review of #4378) THE WHOLE SERIES IS THE SERVER'S STATEMENT, NEVER A ROW COUNT: a FULL intraday
+    // answer's `series_from` (api/routers/bars.py `_stamp_series_from`: the oldest row the server holds or would fetch,
+    // stamped only where a full fetch that deep is recorded). A count lied both ways: every ETH 60m answer is read from a
+    // capped 15m slice (short of its ask, ~300 of 600 hours), and the store serves what it holds while it backfills. A
+    // full answer without the stamp clears it (an older server, a backfill: not proven, as on master); a delta keeps it.
+    wholeFrom: kind === 'full'
+      ? (isIntradayTf(state.tf) && p.filling !== true && finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : null)
+      : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent
     ...(backoff ? { historyRev: state.historyRev, historyEpoch: state.historyEpoch,
@@ -1540,7 +1560,12 @@ function _applyLocal(state, action, ctx, source) {
     restFrom: C != null ? (state.restFrom ?? (bars[0]?.t ?? null)) : state.restFrom,
     // (review of #3448) a restored copy's own marker (persist meta `serverFrom`; a lake / device copy names none: unchanged)
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
+    // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
+    // judged the series yet; a lake, device or older copy names none: unchanged
+    wholeFrom: !state.restSeen && finite(numOrNull(p.whole_from)) ? numOrNull(p.whole_from) : state.wholeFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
+    // (review of #4348 F3) a local copy's proof has no landing time here: one that raises the held proof leaves none
+    verifiedAt: numOrNull(p.verified_through ?? p.verifiedThrough) > (state.verifiedThrough ?? -Infinity) ? null : state.verifiedAt,
     seriesRev: rev != null ? Math.max(rev, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: hist ?? state.historyRev,
     // ⭐ (review of #3438, E2) the epoch the copy's history_rev was in, persisted with it (an optional meta field: a copy

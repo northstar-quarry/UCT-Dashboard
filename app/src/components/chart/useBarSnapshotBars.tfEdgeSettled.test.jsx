@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
+import { intradayBarCurrentness, CURRENTNESS } from '../../utils/marketSession'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
 
 const S = vi.hoisted(() => ({ store: null }))
@@ -50,7 +51,7 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
-function world(vt1, { local = false, noK1 = false } = {}) {
+function world(vt1, { local = false, noK1 = false, landedAt = null } = {}) {
   const request = vi.fn((url) => new Promise((resolve) => {
     const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
     setTimeout(() => resolve(friday(tf, tf === 1 ? 387 : 385, CLOSE13)), 3_000)   // the answer, 3 s after it is asked
@@ -68,10 +69,20 @@ function world(vt1, { local = false, noK1 = false } = {}) {
     const a = friday(1, 387, vt1)
     store.registry.dispatch(K1, { type: 'mem-hit', key: K1, gen: 0, payload: { bars: a.bars, verified_through: a.verified_through } })
   } else {
+    // (review of #4348, F3) the store records when the answer that set the proof LANDED (reducer `verifiedAt`): `landedAt`
+    // dispatches it then (default: now, Saturday morning)
+    if (landedAt != null) vi.setSystemTime(landedAt * 1000)
     store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: friday(1, 387, vt1) })   // 1m: last print 15:57
+    // (...and its status read again on Saturday morning, as the registry's tick does)
+    if (landedAt != null) { vi.setSystemTime(utc(14, 15, 0)); store.registry.tick() }
   }
-  // (the fixture is the A/B's: the store itself does not call this tail current, so only the proof can release it)
-  if (!noK1) expect(['updating', 'provisional']).toContain(store.peek(K1).status)
+  // (the fixture is the A/B's: the tail itself (15:57) is short of the close, so only the proof can release it: the same
+  // tail without the proof is not current. (2026-12-09, #4378 item 2) The store's own status now reads the same proof as
+  // the switch (a proven status, `current` included, landed after the close's lag window), so it may call it current too.)
+  if (!noK1) {
+    expect(intradayBarCurrentness({ tf: '1', tailT: OPEN(13) + 387 * 60, nowMs: Date.now(), serverStatus: 'current', pending: true }))
+      .toBe(CURRENTNESS.UPDATING)
+  }
   return { store, request }
 }
 
@@ -154,8 +165,10 @@ describe('a timeframe press onto a closed session\'s edge', () => {
       S.store?.dispose()
     }
   })
-  it('E5 the AFTER-CLOSE LAG: a proof stamped 1 s past the close neither releases the hold nor paints a saved copy whole', async () => {
-    world(CLOSE13 + 1)
+  it('E5 the AFTER-CLOSE LAG: an answer that landed 1 s past the close (its proof stamped then) neither releases the hold nor paints a saved copy whole', async () => {
+    world(CLOSE13 + 1, { landedAt: CLOSE13 + 1 })
+    // (2026-12-09) the store's own status applies the same lag guard (marketSession TAIL_LAG_WINDOW_MS): not current either
+    expect(['updating', 'provisional']).toContain(S.store.peek(K1).status)
     const a = await press()
     expect(a.at().hold).toBe(true)
     S.store?.dispose()

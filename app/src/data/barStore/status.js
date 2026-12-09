@@ -65,6 +65,7 @@ export function deriveStatus(s, ctx = {}) {
     session: ctx.session === 'eth' ? 'extended' : 'rth',
     verifiedThrough: s.verifiedThrough,
     serverStatus: s.tailStatus,
+    verifiedAt: s.verifiedAt,   // (2026-12-09) the after-close lag guard (marketSession TAIL_LAG_WINDOW_MS)
     pending: true,
   })
   const settled = c === CURRENTNESS.CURRENT || c === CURRENTNESS.NO_EXPECTATION

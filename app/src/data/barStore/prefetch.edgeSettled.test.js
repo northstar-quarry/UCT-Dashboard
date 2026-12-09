@@ -87,15 +87,21 @@ describe('a closed session: released only on the server proof that reaches its c
     expect(closedSessionCloseUnix(et('2026-11-30', 5, 0, 41), false)).toBe(et('2026-11-27', 13, 0))
     expect(w.settled()).toBe('closed')
   })
-  it('C1c the AFTER-CLOSE LAG: a proof stamped at the close (or 1 s past it) with no answer record does not settle', () => {
-    for (const vt of [et('2026-11-27', 13, 0), et('2026-11-27', 13, 0, 1), et('2026-11-27', 13, 0, 7)]) {
+  // (review of #4348, F3) every server answer the store applies now records when it landed (reducer `verifiedAt`, C1d), so
+  // the copy with NO landing record is a saved one: reloaded through persist (encodeMeta -> decodeEntry -> idb-hit)
+  it('C1c the AFTER-CLOSE LAG: a saved copy whose proof is stamped at the close (or 1 s past it) does not settle', () => {
+    const reloaded = (vt) => {
+      const s = world({ nowSec: SAT }).seed({ bars: HALF, verifiedThrough: vt })
       const w = world({ nowSec: SAT })
-      w.seed({ bars: HALF, verifiedThrough: vt })
-      expect(w.settled(), `proof at ${vt}`).toBe(null)
+      w.store.registry.dispatch(w.key, { type: 'idb-hit', key: w.key, payload: decodeEntry(w.key, { bars: HALF, meta: encodeMeta(s) }) })
+      expect(w.store.peek(w.key).verifiedThrough, 'NON-VACUITY: the proof came back').toBe(vt)
+      expect(w.store.peek(w.key).verifiedAt, '...with no landing record').toBe(null)
+      return w
     }
-    const ok = world({ nowSec: SAT })
-    ok.seed({ bars: HALF, verifiedThrough: et('2026-11-27', 13, 0, 8) })
-    expect(ok.settled()).toBe('closed')
+    for (const vt of [et('2026-11-27', 13, 0), et('2026-11-27', 13, 0, 1), et('2026-11-27', 13, 0, 7)]) {
+      expect(reloaded(vt).settled(), `proof at ${vt}`).toBe(null)
+    }
+    expect(reloaded(et('2026-11-27', 13, 0, 8)).settled()).toBe('closed')
   })
   it('C1d ...with this facade\'s answer record, its LANDING decides: one that landed 1 s after the close never settles, one that landed later does', async () => {
     const close = et('2026-11-27', 13, 0)

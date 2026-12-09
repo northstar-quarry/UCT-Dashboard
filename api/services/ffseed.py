@@ -274,8 +274,9 @@ def next_session(asof: date) -> date:
 # split factor the store missed from FMP's split list (`bars_sanitize._fetch_meta` -> `_meta_cached`).
 # So a split is the only corporate action that rebases a served series, and the two lists that decide
 # one are the ones read here:
-#   1. Massive `/v3/reference/splits` for the next session's execution date
-#      (`reference_corp_actions.fetch_confirmed_splits_strict`): one paginated read for the whole
+#   1. Massive `/v3/reference/splits` for the execution dates that first price on the next session
+#      (`_split_window`: the day after `asof` through that session, so a split the vendor dates on a weekend
+#      or holiday is not missed) (`reference_corp_actions.fetch_confirmed_splits_strict`): one paginated read for the whole
 #      market. Announced splits carry their future execution date, so it can answer at build time. It is
 #      the PROOF source: only a complete answer (every page, no error) produces the field; any failure
 #      OMITS it, so "no list" never reads as "no split".
@@ -329,8 +330,22 @@ def _split_read(from_iso: str, to_iso: str, total: Optional[float] = None) -> Li
     return box["rows"]
 
 
+def _split_window(session_iso: str) -> Tuple[str, str]:
+    """The execution dates whose split first prices on `session_iso`: (the trading day before it, it], i.e. from the
+    calendar day after the previous session through the session itself. A row the vendor dates on a weekend or a
+    holiday (an effective date that is not a trading day) still rebases the series from that session's first print,
+    so an exact-date match would miss it (the device would keep a pre-split copy)."""
+    d = date.fromisoformat(session_iso) - timedelta(days=1)
+    for _ in range(30):
+        if is_trading_day(d):
+            break
+        d -= timedelta(days=1)
+    return (d + timedelta(days=1)).isoformat(), session_iso
+
+
 def _massive_split_rows(session_iso: str) -> List[dict]:
-    return _split_read(session_iso, session_iso)
+    """Massive's confirmed splits whose execution date falls in `_split_window(session_iso)`."""
+    return _split_read(*_split_window(session_iso))
 
 
 def _fmp_cached_splits(sym: str) -> List[Tuple[str, float]]:
@@ -361,8 +376,9 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
     for sym in symbols:
         by_vendor.setdefault(to_polygon_symbol(sym), []).append(sym)
     named: Dict[str, Optional[float]] = {}
+    lo, hi = _split_window(session)          # a weekend- or holiday-dated row prices on `session` too
     for r in rows:
-        if str(r.get("execution_date") or "")[:10] != session:
+        if not lo <= str(r.get("execution_date") or "")[:10] <= hi:
             continue
         for sym in by_vendor.get(str(r.get("ticker") or "").upper(), []):
             named[sym] = split_ratio(r.get("split_from"), r.get("split_to"))
@@ -371,7 +387,7 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
             if sym in named:
                 continue
             try:
-                hits = [ratio for d, ratio in fmp_cached(sym) if str(d)[:10] == session]
+                hits = [ratio for d, ratio in fmp_cached(sym) if lo <= str(d)[:10] <= hi]
             except Exception:  # noqa: BLE001 - the supplement can only add names
                 hits = []
             if hits:
@@ -864,6 +880,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["rth_whole"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
+    # (2026-12-09) WHERE THE TIME GOES, per step (`stats["secs"]`, logged with the pack): the store reads with the serve
+    # formatter (`read`), the pack encoder (`encode`), the trailer and compression (`finish`). The build took 1h45m to
+    # 3h42m for the same work on four nights (12-06..12-09), published 00:53 ET on 12-09: these say which step grew.
+    t_read = t_enc = 0.0
     for sym in symbols:
         if gate is not None:
             try:
@@ -875,6 +895,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         whole = False
         every_row = False
+        _r0 = time.perf_counter()
         try:
             if wm:
                 bars, whole, derived = wm_full_window(sym, tf, n, asof_ymd, read=read, wm_read=wm_read,
@@ -893,6 +914,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             log.exception("[ffseed] read failed %s tf=%s", sym, tf)
             stats["error"] += 1
             continue
+        finally:
+            t_read += time.perf_counter() - _r0
         # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
         bars, clipped = clip_pre_epoch(bars, tf)
         if clipped:
@@ -930,12 +953,15 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             if not ok_1m:
                 stats["incomplete"] += 1
                 continue
+        _e0 = time.perf_counter()
         try:
             facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
             log.warning("[ffseed] %s tf=%s not encodable: %s", sym, tf, exc)
             stats["inexact"] += 1
             continue
+        finally:
+            t_enc += time.perf_counter() - _e0
         stats["bars"] += facts["bars"]
         if packed is not None:
             packed.add(str(sym).upper())             # (2026-12-06) `build`: the `absent` list never names one of these
@@ -963,7 +989,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     stats["last_bucket"] = last_bucket
     traded = stats["symbols"] - stats["quiet"]
     stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
-    return pb.finish(), stats
+    _f0 = time.perf_counter()
+    data = pb.finish()
+    stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}
+    return data, stats
 
 
 def completeness_of(tf: str, stats: dict) -> Optional[dict]:
@@ -1217,7 +1246,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           served_delisted: Optional[Callable[[List[str]], Optional[Iterable[str]]]] = None,
           trades_after: Optional[Callable[[str], bool]] = None,
           no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
-          reference: Optional[Callable[[], Optional[dict]]] = None) -> dict:
+          reference: Optional[Callable[[], Optional[dict]]] = None,
+          workers: Optional[int] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1225,7 +1255,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     floor) is never published. For D and 1m that raises SeedBuildError, so a broken store never
     replaces a good build. A gated timeframe (5m / 15m / 30m / 60m) is refused ALONE: it is not handed
     to `on_pack`, the manifest does not name it under `tfs` and says why under `refused`, and the other
-    timeframes build on. Raises when nothing at all is fit to publish."""
+    timeframes build on. Raises when nothing at all is fit to publish.
+
+    `workers` > 1 builds the packs in that many clean child processes (`ffseed_parallel`); None sizes the pool on the nightly
+    path only (`ffseed_parallel.nightly_packs`) and builds serially everywhere else. Either way the packs are consumed
+    here in the order below, so the manifest, the refusals and every hand-over are the serial build's."""
     symbols = list(symbols) if symbols is not None else universe()
     ext_syms = list(ext_symbols) if ext_symbols is not None else ext_universe(symbols)
     asof = asof or last_closed_session(now.astimezone(ET) if now else None)
@@ -1277,6 +1311,38 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         log.warning("[ffseed] tf=%s REFUSED, not published (%s; left out as underived: %s)", tf, why,
                     st.get("underived_why") or {})
 
+    # THE PACKS (2026-12-09, `ffseed_parallel`): every pack this build may make, main and ext per timeframe, with the
+    # very arguments the serial loop passed (its closures as picklable stand-ins: `Const`, `OneMin`). An ext pack is built ahead of knowing whether its main pack is fit: it is
+    # used (and its symbols join the `absent` claim) only where the serial build would have built it.
+    from api.services import ffseed_parallel as par
+    specs: Dict[str, tuple] = {}
+    for tf in tfs:
+        if tf in WM_TFS:
+            specs[tf] = ((tf, symbols, asof, bid), {"comp": comp, "read": read, "complete": complete,
+                                                    "wm_recent": par.Const(wm_list)}, False)
+            continue
+        kw_tf = {"comp": comp, "read": read, "complete": complete,
+                 "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None}
+        claim = tf in GATED_TFS                # the `absent` claim covers these timeframes and no other
+        specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
+        if ext_syms:
+            specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid), dict(kw_tf), claim)
+    # the audit always rebuilds every symbol a split list of this build names (ffseed_parallel.audit_sample)
+    named = set((sp or {}).get("symbols") or {}) | set(wm_list or ())
+    pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
+    try:
+        _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
+                    on_ext, refuse_wm)
+    finally:
+        pool.finish()
+    _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
+                dead)
+    return {"manifest": manifest, "packs": packs}
+
+
+def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
+                refuse_wm) -> None:
+    """`build`'s pack loop, in the serial build's order (see `build`)."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -1285,8 +1351,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
             # unwritten and no marker, so every tick re-ran the passes and re-uploaded every pack until W succeeded.
             wst: Optional[dict] = None
             try:
-                data, wst = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
-                                     wm_recent=lambda _asof: wm_list)
+                data, wst, _ = pool.get(tf)
                 floor = floor_for(tf) if min_symbols is None else min_symbols
                 why = unfit(tf, wst, floor)
                 if why is not None:
@@ -1298,16 +1363,16 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                 else:
                     packs[tf] = data
                 manifest["tfs"][tf] = entry            # named only once it is built AND handed over
-                log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs (left out as underived: %d %s)", tf,
-                         wst["symbols"], wst["bars"], len(data), time.time() - t0, wst["underived"],
+                log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s (left out as underived: %d %s)", tf,
+                         wst["symbols"], wst["bars"], len(data), time.time() - t0, wst.get("secs"), wst["underived"],
                          wst["underived_why"])
             except Exception as e:  # noqa: BLE001
                 log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
                 refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
             continue
-        in_claim = packed if tf in GATED_TFS else None     # the `absent` claim covers these timeframes and no other
-        data, stats = build_tf(tf, live(symbols, tf), asof, bid, comp=comp, read=read, complete=complete,
-                                complete_1m=one_min if tf == "1" else None, packed=in_claim)
+        data, stats, add = pool.get(tf)
+        if add:
+            packed |= add
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -1330,24 +1395,35 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                         "devices keep the build they hold for it", tf, why)
             continue
         entry = manifest["tfs"][tf] = manifest_entry(tf, bid, data, stats)
-        log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs", tf, stats["symbols"],
-                 stats["bars"], len(data), time.time() - t0)
+        log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s", tf, stats["symbols"],
+                 stats["bars"], len(data), time.time() - t0, stats.get("secs"))
+        t1 = time.time()
         if on_pack:
             on_pack(tf, data, entry)
         else:
             packs[tf] = data
+        if on_pack:
+            log.info("[ffseed] tf=%s handed over (upload, delta) in %.1fs", tf, time.time() - t1)
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
-            xdata, xstats = build_tf(tf, live(ext_syms, tf), asof, bid, comp=comp, read=read, complete=complete,
-                                      complete_1m=one_min if tf == "1" else None, packed=in_claim)
+            t2 = time.time()
+            xdata, xstats, xadd = pool.get(f"{EXT_DIR}/{tf}")
+            if xadd:
+                packed |= xadd
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
-                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))
+                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s", tf, xstats["symbols"],
+                         xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"))
                 if on_ext:
                     on_ext(tf, xdata, xe)
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
+
+
+def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
+                dead) -> None:
+    """`build` after its packs: the `absent` list, the universe counts, the refusals."""
     # ABSENT (2026-12-06): the symbols of this build's universe PROVEN to have no intraday bars
     # (`ffseed_intraday.proved_absent`), so a device can say "no data" for one at once instead of waiting on the
     # network. After every pack: a symbol a main or ext pack of this build holds AT ONE OF THE CLAIM'S TIMEFRAMES
@@ -1378,7 +1454,6 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if not manifest["tfs"]:
         raise SeedBuildError("no timeframe is fit to publish: "
                              + "; ".join(f"tf {tf}: {r['reason']}" for tf, r in refused.items()))
-    return {"manifest": manifest, "packs": packs}
 
 
 # --------------------------------------------------------------------------------------------
@@ -1563,9 +1638,9 @@ def attach_delta(tf: str, data: bytes, entry: dict, base_m: Optional[dict], asof
 
 
 def build_and_publish(**kw) -> dict:
-    """The nightly path: each pack is uploaded as soon as it is built and then dropped, so the
-    worker never holds more than one pack in memory; next to it, when it can be PROVEN, the delta
-    from the build devices hold (see the block above for a rebuild of a published session); the
+    """The nightly path: each pack is uploaded as soon as its turn comes and then dropped (built in parallel here,
+    `ffseed_parallel`, a finished pack waits in memory for its turn: ~0.6 GB at most); next to it, when it can be
+    PROVEN, the delta from the build devices hold (see the block above for a rebuild of a published session); the
     manifest goes up last."""
     from api.services import data_sync
     if not data_sync.credentials_ok():
@@ -1605,20 +1680,15 @@ def build_and_publish(**kw) -> dict:
             return held
         return sp
 
-    # (2026-12-06) The same for the `absent` list: a rebuild whose proof ledger cannot be read keeps the list the
-    # SAME session published (never another session's, and never with the feature off).
-    held_absent = published.get("absent") if rebuild else None
+    # (2026-12-09) The `absent` list is NOT carried over like the split list: a rebuild whose proof ledger cannot be read
+    # publishes no list. The one the session published may rest on a rule since withdrawn (until 2026-12-09 a 15m
+    # entry over 400 days, while the serve path reads 60m back 3,200: SJW), and an absent claim must be proved by
+    # THIS build or not made (2026-12-06 to 12-08 it kept the published list).
     read_absent = kw.pop("absent", None)
 
     def absent(a: date, syms: List[str]) -> Optional[List[str]]:
         from api.services import ffseed_intraday
-        gone = (read_absent or ffseed_intraday.proved_absent)(a, syms)
-        if (gone is None and ffseed_intraday.absent_enabled() and isinstance(held_absent, dict)
-                and isinstance(held_absent.get("symbols"), list)):
-            log.warning("[ffseed] as-of %s: the absent ledger could not be read; keeping the list %s published",
-                        a, published.get("build"))
-            return [str(s) for s in held_absent["symbols"]]
-        return gone
+        return (read_absent or ffseed_intraday.proved_absent)(a, syms)
 
     def on_pack(tf, data, entry):
         _upload_pack(entry, data)
@@ -1961,7 +2031,9 @@ def retry_gated(asof: date, now: Optional[datetime] = None) -> Optional[dict]:
         log.warning("[ffseed] gated retry %d of %d for %s proved nothing new for %s: not rebuilding (the refusal "
                     "stands)", n, limit, asof, ",".join(refused) or "the refused timeframes")
         return None
-    m = build_and_publish(asof=asof)
+    from api.services import ffseed_parallel
+    with ffseed_parallel.nightly_packs():
+        m = build_and_publish(asof=asof)
     note_refused(asof, m)
     log.warning("[ffseed] gated retry %d of %d for %s proved %d more series: published %s with %s%s", n, limit,
                 asof, new, m["build"], ",".join(m["tfs"]),
@@ -1969,7 +2041,27 @@ def retry_gated(asof: date, now: Optional[datetime] = None) -> Optional[dict]:
     return m
 
 
+# (2026-12-09) A NIGHTLY BUILD IS RUNNING: the history pre-warm (api/services/history_prewarm.py) waits while this is
+# set. Both run in the worker process: the pre-warm's sweep serves ~3,600 x 3 full-depth D / W / M answers through the
+# same Python serve formatter the build reads with (12-09: ~9,800 of them during the 02:11-05:53Z build, the slowest of
+# four nights). The edge's history is only warmed later, never lost.
+_building = threading.Event()
+
+
+def building() -> bool:
+    """Is a nightly seed build (its passes, packs or publish) running in this process?"""
+    return _building.is_set()
+
+
 def nightly(asof: date, *, forced: bool = False) -> dict:
+    _building.set()
+    try:
+        return _nightly(asof, forced=forced)
+    finally:
+        _building.clear()
+
+
+def _nightly(asof: date, *, forced: bool = False) -> dict:
     """One session's build: the long-tail 1m pass, the intraday completion pass (5m / 15m fetched,
     30m / 60m derived: `ffseed_intraday`), the build and publish, the marker, then the 1m retention.
     Neither pass nor the retention can stop a publish: what the intraday pass did not prove complete is
@@ -1994,7 +2086,9 @@ def nightly(asof: date, *, forced: bool = False) -> dict:
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
-    m = build_and_publish(asof=asof)
+    from api.services import ffseed_parallel
+    with ffseed_parallel.nightly_packs():
+        m = build_and_publish(asof=asof)
     _write_marker(max(_read_marker(), int(asof.strftime("%Y%m%d"))))
     log.info("[ffseed] published %s as-of %s: %s", m["build"], m["asof"],
              {tf: (e["symbols"], e["bytes"]) for tf, e in m["tfs"].items()})

@@ -501,7 +501,7 @@ CANDLE_LABELS = (
     "Red day", "Undercut")
 CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
                 "Bear crossback")
-GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island",
+GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island", "Runaway gap",
              "PEG", "ER Gapper", "ER gap down", "HVE")   # v7 (owner 12/07): never "EP"; r15 H10: "ER gap down"
 
 
@@ -526,10 +526,12 @@ LABEL_RES = {
 # is banned by check() (owner 12/07: "Dont use the word EP"), so no label, hover, note or read line can carry it.
 PATTERN_NAMES_V7 = ("Saucer", "Ascending base", "Base on base", "IPO base", "Consolidation", "Asc. triangle",
                     "Desc. triangle", "Sym. triangle", "Falling wedge", "Rising wedge", "H&S top", "Inverse H&S")
-PATTERN_FLAGS_V7 = ("Pennant",)
+PATTERN_FLAGS_V7 = ("Pennant", "Bear flag")      # r17 S1: the bear flag
 SETUP_LABELS_V7 = ("Pullback 10 EMA", "Pullback 21 EMA", "PEG", "ER Gapper", "HVE",
                    "ER gap down", "Pullback 50-day",    # v7 fix round: an earnings gap DOWN is not an "ER Gapper"
-                   "Gap up", "Gap down")                # r15 H9: the window's biggest event when no other mark holds it
+                   "Gap up", "Gap down",                # r15 H9: the window's biggest event when no other mark holds it
+                   "Failed breakout",                   # r17 S7: the first close 3%+ back under a pivot after a breakout
+                   "Slingshot", "3 weeks tight", "Exhaustion gap")     # r17 S9: the traders' words
 _PATTERN_V6_RX = LABEL_RES["pattern"]
 _PATTERN_V7_RX = re.compile(r"^(?:(?:%s) %sw|(?:%s) %s[dw]|VCP [1-9]T %sw|%s)$"
                             % (_alt(PATTERN_NAMES_V7), _N, _alt(PATTERN_FLAGS_V7), _N, _N, _alt(SETUP_LABELS_V7)))
