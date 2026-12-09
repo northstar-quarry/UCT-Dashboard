@@ -438,7 +438,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      _call({ op: 'read', sym, tf, ...NO_EXT }, readTimeoutMs).then((res) => {
+      // (the urgent lane says so: only the member's own read pauses the leader's pack download, workerCore)
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -664,8 +665,12 @@ export function createDeviceClient({
 }
 
 let _default = null
-/** The page's one client. */
+/** The page's one client. ⭐ (2026-12-08) `window.__uctDeviceSpace()` in DevTools: why a pack is not on this computer
+ *  (workerCore `info`.space: the packs and bytes held, the free-space verdict, Data Saver, each missing file's reason). */
 export function getDeviceClient() {
-  if (!_default) _default = createDeviceClient()
+  if (!_default) {
+    _default = createDeviceClient()
+    try { if (typeof window !== 'undefined') window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null) } catch { /* locked-down host */ }
+  }
   return _default
 }
