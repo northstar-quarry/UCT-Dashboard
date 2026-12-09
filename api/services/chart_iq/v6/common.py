@@ -463,7 +463,16 @@ BUDGET = {
     # v7 (owner 12/07, 3.5/10 "more lines, more patterns, more candles"): caps raised; gap 50 = Deepvue's Gap Limit.
     "desktop": {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "global": 90},
     "phone": {"sr": 4, "trend": 2, "pattern": 2, "candle": 3, "cycle": 4, "gap": 8, "global": 20},
+    # v6.13 sensitivity (owner 12/08: "5 different levels ... to show more stuff or less stuff for each of the
+    # features"): how many marks an area shows at levels 1..5 (cumulative). Every mark carries `sens` = the lowest level
+    # it shows at; 3 is the default and equals the pre-v6.13 read (the engine never trims at 3); 4-5 add the weaker
+    # candidates the areas used to drop. Pattern counts the current shape + its pivot as one; gap: the key gaps by level
+    # 3, the full Deepvue set by 5. The client caps an area at level 4-5 by these numbers (compose.level_cap).
+    "sens": {"sr": [2, 4, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
+             "cycle": [2, 4, 6, 9, 14], "gap": [1, 3, 3, 12, 50]},
 }
+SENS_LEVELS = 5               # the control: Off, 1..5
+SENS_DEFAULT = 3              # every area starts here; a mark without `sens` (an older payload) counts as this
 
 # C11, dark theme, v7 (VISUAL.md; owner 12/07: Deepvue/TradingView dark, crisp, quiet). The ONE style table: the client's
 # app/src/components/chart/chartIq/chartIqStyle.json must equal it (tests/test_chart_iq_v6_style.py compares the two), and the
