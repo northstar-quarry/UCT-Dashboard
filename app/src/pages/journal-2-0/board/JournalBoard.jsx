@@ -19,7 +19,7 @@ export const UNKNOWN_SENTENCE = 'This widget needs a newer version of the app. R
 export const EMPTY_BOARD = 'This board is empty.'
 export const OWN_FILTERS = 'Uses its own filters'
 
-function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
+function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, drill = true }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
   const own = RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
@@ -47,7 +47,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
         {def?.part
           ? <PartWidget part={def.part} />
           : def
-          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && w.opts?.drill !== false} />
+          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>
     </section>
@@ -55,7 +55,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone }) {
 }
 
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
-export default function JournalBoard({ board, cards, view, edit, api, onSettings, phone = false, failure = null }) {
+export default function JournalBoard({ board, cards, view, edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true }) {
   const widgets = board.widgets
   const [said, setSaid] = useState('')
   const [nonce, setNonce] = useState(0)
@@ -70,7 +70,7 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
     dragging.current = false
     if (!api.acceptLayout(next)) setNonce(n => n + 1)
   }
-  const frame = w => <WidgetFrame w={w} card={cards[w.id] || (failure ? { message: failure } : undefined)} view={view} edit={edit} api={api} onSettings={onSettings} onSaid={setSaid} phone={phone} />
+  const frame = w => <WidgetFrame w={w} card={cards[w.id] || (failure ? { message: failure } : undefined)} view={view} edit={edit} api={api} onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} />
   if (!widgets.length) {
     return <div className={s.empty} data-testid="journal-board"><p>{EMPTY_BOARD}</p><p className={s.wSmall}>Add a widget, or start from a preset.</p></div>
   }
@@ -84,7 +84,7 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
   return (
     <div className={s.board} data-edit={edit ? '' : undefined} data-testid="journal-board">
       {edit && <div className="sr-only" role="status" aria-live="polite" data-testid="board-said">{said}</div>}
-      <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={ROW_H} margin={[GAP, GAP]} containerPadding={[0, 0]}
+      <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={ROW_H} margin={[gap, gap]} containerPadding={[0, 0]}
         isDraggable={edit} isResizable={edit} compactType="vertical" useCSSTransforms={!edit}
         draggableHandle={`.${s.wBar}`} draggableCancel="button" resizeHandles={['se', 'sw']}
         onDragStart={() => { dragging.current = true }} onDragStop={onStop} onResizeStop={onStop}>

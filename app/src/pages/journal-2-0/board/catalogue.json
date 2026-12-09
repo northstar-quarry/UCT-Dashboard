@@ -426,6 +426,36 @@
     "view": {
      "type": "bar"
     }
+   },
+   "look": "columns"
+  },
+  {
+   "id": "day-heat",
+   "name": "Calendar heat map",
+   "group": "Performance",
+   "blurb": "Every day as a square: the stronger the colour, the bigger the day.",
+   "w": 6,
+   "h": 5,
+   "minW": 4,
+   "minH": 4,
+   "look": "months",
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day"
+    },
+    "view": {
+     "type": "bar"
+    }
    }
   },
   {
@@ -454,7 +484,8 @@
     "view": {
      "type": "bar"
     }
-   }
+   },
+   "look": "columns"
   },
   {
    "id": "monthly-table",
@@ -1855,7 +1886,8 @@
     "view": {
      "type": "bar"
     }
-   }
+   },
+   "look": "columns"
   },
   {
    "id": "setup-payoff",
@@ -2746,7 +2778,8 @@
     "view": {
      "type": "bar"
     }
-   }
+   },
+   "look": "columns"
   },
   {
    "id": "options-curve",
@@ -2832,6 +2865,768 @@
     },
     "view": {
      "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "excursions",
+   "name": "Best and worst point",
+   "group": "Risk",
+   "blurb": "How far the average trade ran for you and against you, in R.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_mfe_r"
+     },
+     {
+      "key": "avg_mae_r"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "exit-efficiency",
+   "name": "Exit efficiency",
+   "group": "Edge",
+   "blurb": "How much of a trade's best point you keep at the exit.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_exit_efficiency"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "exit-setup",
+   "name": "Exit quality by setup",
+   "group": "Edge",
+   "blurb": "Best point, worst point and what you kept, for each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_mfe_r"
+     },
+     {
+      "key": "avg_mae_r"
+     },
+     {
+      "key": "avg_exit_efficiency"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "exit-hold",
+   "name": "Exit efficiency by hold time",
+   "group": "Edge",
+   "blurb": "Whether you give back more on quick trades or long ones.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_exit_efficiency"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "hold_bucket"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "plan-followed",
+   "name": "Rules followed",
+   "group": "Psychology",
+   "blurb": "Average share of your rules you followed on a trade.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_adherence"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "plan-followed-setup",
+   "name": "Rules followed by setup",
+   "group": "Psychology",
+   "blurb": "Which setups you trade by the book.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_adherence"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "plan-followed-month",
+   "name": "Rules followed by month",
+   "group": "Psychology",
+   "blurb": "Whether your discipline is getting better.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_adherence"
+     }
+    ],
+    "range": {
+     "token": "last_12m"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "line"
+    }
+   }
+  },
+  {
+   "id": "risk-per-trade",
+   "name": "Risk per trade",
+   "group": "Risk",
+   "blurb": "Average money at risk to the stop, and how much results vary in R.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_risk"
+     },
+     {
+      "key": "r_spread"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "risk-setup",
+   "name": "Risk by setup",
+   "group": "Risk",
+   "blurb": "How much you put at risk on each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_risk"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "sqn",
+   "name": "System quality",
+   "group": "Edge",
+   "blurb": "Average R against how much R varies: higher means a steadier edge.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sqn"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "sqn-setup",
+   "name": "System quality by setup",
+   "group": "Edge",
+   "blurb": "Which setups have the steadiest edge.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "sqn"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "kelly",
+   "name": "Kelly size",
+   "group": "Risk",
+   "blurb": "What the Kelly formula makes of your win rate and payoff.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "kelly"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "win-rate-needed",
+   "name": "Win rate you need",
+   "group": "Edge",
+   "blurb": "Your win rate against the one your payoff needs to break even.",
+   "w": 6,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "breakeven_win_rate"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "recovery-factor",
+   "name": "Recovery factor",
+   "group": "Risk",
+   "blurb": "Net result divided by the deepest drawdown.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "recovery_factor"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "profit-concentration",
+   "name": "Profit concentration",
+   "group": "Edge",
+   "blurb": "How much of your winnings came from the single best trade.",
+   "w": 4,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "top_win_share"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "return-setup",
+   "name": "Average return by setup",
+   "group": "Edge",
+   "blurb": "Average percent made per trade on each setup.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "avg_return_pct"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "after-result",
+   "name": "After a win and after a loss",
+   "group": "Psychology",
+   "blurb": "How your next trade goes after a winner, a loser or a breakeven.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "prior_result"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "after-result-net",
+   "name": "Net after a win and after a loss",
+   "group": "Psychology",
+   "blurb": "What the trade after a winner makes against the trade after a loser.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "prior_result"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "first-vs-later",
+   "name": "First trade against later ones",
+   "group": "Psychology",
+   "blurb": "Whether your first trade of the day is your best.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_order"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-load",
+   "name": "Quiet days against busy days",
+   "group": "Psychology",
+   "blurb": "How trades do on quiet days against busy ones.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "win_rate"
+     },
+     {
+      "key": "expectancy"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_load"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "day-load-net",
+   "name": "Net by how busy the day was",
+   "group": "Psychology",
+   "blurb": "Where the money comes from: one-trade days or many-trade days.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "net_pnl"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "day_load"
+    },
+    "view": {
+     "type": "bar"
+    }
+   }
+  },
+  {
+   "id": "sharpe",
+   "name": "Sharpe ratio",
+   "group": "Risk",
+   "blurb": "Average day against how much your days swing.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sharpe"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "sortino",
+   "name": "Sortino ratio",
+   "group": "Risk",
+   "blurb": "Average day against the swing of your red days only.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sortino"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "day-swing",
+   "name": "Day-to-day swing",
+   "group": "Risk",
+   "blurb": "How much one trading day differs from the next.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_spread"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "risk-variation",
+   "name": "Risk consistency",
+   "group": "Risk",
+   "blurb": "How evenly you size risk from trade to trade. Lower is steadier.",
+   "w": 3,
+   "h": 3,
+   "minW": 2,
+   "minH": 2,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "risk_variation"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "view": {
+     "type": "number"
+    }
+   }
+  },
+  {
+   "id": "steadiness-month",
+   "name": "Steadiness by month",
+   "group": "Risk",
+   "blurb": "Sharpe, Sortino and day swing for each month.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "day_sharpe"
+     },
+     {
+      "key": "day_sortino"
+     },
+     {
+      "key": "day_spread"
+     }
+    ],
+    "range": {
+     "token": "ytd"
+    },
+    "split": {
+     "by": "month"
+    },
+    "view": {
+     "type": "table"
+    }
+   }
+  },
+  {
+   "id": "risk-variation-setup",
+   "name": "Risk consistency by setup",
+   "group": "Risk",
+   "blurb": "Which setups you size evenly and which you do not.",
+   "w": 6,
+   "h": 6,
+   "minW": 4,
+   "minH": 4,
+   "plan": {
+    "v": 1,
+    "source": "closed_trades",
+    "measures": [
+     {
+      "key": "trades"
+     },
+     {
+      "key": "avg_risk"
+     },
+     {
+      "key": "risk_variation"
+     }
+    ],
+    "range": {
+     "token": "last_90d"
+    },
+    "split": {
+     "by": "setup"
+    },
+    "view": {
+     "type": "table"
     }
    }
   }
