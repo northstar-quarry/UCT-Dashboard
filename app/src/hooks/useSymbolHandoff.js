@@ -42,6 +42,7 @@ import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { inRegularSession } from '../data/deviceStore/fresh'
+import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
@@ -81,7 +82,8 @@ if (DIAG) exposeDeviceDiag()
 // press-to-frame times into fixed buckets, for every member, and is read by no decision here.
 observeGroupSwitches(switchObserver)
 onChartPaint(chartPainted)
-setSwitchEnv({ store: DEVICE, rth: inRegularSession })
+// (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()) })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -122,7 +124,7 @@ function seriesDisplayable(bars, tf) {
   if (!INTRADAY.has(String(tf))) return true
   const lastT = bars[bars.length - 1]?.t
   if (typeof lastT !== 'number') return false
-  return isCurrentEnoughForPaint(lastT, tf)
+  return isCurrentEnoughForPaint(lastT, tf, { nowMs: serverNow() })   // (the server's clock: review of #4330)
 }
 
 /** SYNCHRONOUS readiness — the fast path. A neighbour the warmer already
@@ -287,7 +289,15 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
     // `gate` (2026-11-23): the key handler's decision for this chart: null = it could show it in the key task;
     // 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
     // earlier chart of the group failed first, so this one was not asked
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate })
+    // (2026-12-08) an 'error' names the prepare's reason, 'error:<reason>' (prefetch.prepareErrorWhy): the record said only
+    // 'error' for 22 production switches whose every bars read answered 200 (the request was aborted under the prepare)
+    let out = outcome
+    if (outcome === 'error') {
+      let why = null
+      try { why = storePrefetch.prepareErrorWhy?.(sym, vtf, intraday ? sess : {}) ?? null } catch { why = null }
+      out = `error:${why ?? 'unknown'}`
+    }
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome: out, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate })
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
     else deviceWhy(sym, vtf).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })

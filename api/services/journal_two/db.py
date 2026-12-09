@@ -2657,6 +2657,11 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             msg = str(e).lower()
             if "duplicate column" not in msg and "already exists" not in msg:
                 raise
+    # The journal's change signal: the per-member counter and the triggers that bump it.
+    # After the ALTERs on purpose -- `j2_trade_excursions` is created by them. The DDL
+    # lives with the module that reads it (data_version.py).
+    from api.services.journal_two.data_version import ensure_data_version_schema
+    ensure_data_version_schema(conn)
     conn.commit()
 
     try:

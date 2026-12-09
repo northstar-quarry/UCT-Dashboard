@@ -1,11 +1,17 @@
-"""Chart IQ v6 trendlines and channels (v6/trend.py, BUILD-PLAN U3, specs/trend.md with its veteran review).
+"""Chart IQ trendlines and channels (v6/trend.py): the v8 hand-drawn set (HAND = True, the default) and the v7 rules
+(HAND = False, lab/chart_iq_rebuild/v7/specs/trend.md).
 
 SYNTHETIC bars only (the repo is public): every fixture is built here from a straight line plus a zig-zag whose troughs
 (or peaks) sit exactly on the line, so the right answer is known by construction. Every rule is pinned from both sides:
 the shape that must be found (with its anchor date and price) and the near-miss that must not be, so a module that
 answers "nothing" (or "always") to everything cannot pass.
+
+Tests whose name contains "v8" run the default (hand) path; every other test pins the v7 rules (HAND = False) through the
+autouse fixture below, so both paths stay proved.
 """
 import datetime as dt
+
+import pytest
 
 from api.services.chart_iq.v6 import common as C
 from api.services.chart_iq.v6 import compose
@@ -13,6 +19,13 @@ from api.services.chart_iq.v6 import contract as K
 from api.services.chart_iq.v6 import trend as T
 
 AMPS = (3.0, 5.6, 3.8, 4.6, 2.6, 6.6, 3.3, 5.0)       # peak heights over the line: uneven, so the peaks make no 2nd rail
+
+
+@pytest.fixture(autouse=True)
+def _rules_under_test(request, monkeypatch):
+    """v7 tests run the v7 rules; v8 tests run the default."""
+    if "v8" not in request.node.name:
+        monkeypatch.setattr(T, "HAND", False)
 
 
 # ------------------------------------------------------------------------------------------------------------ fixtures
@@ -86,8 +99,16 @@ def run(bars, prev=None):
     dates = {b["t"] for b in bars}
     for m in marks:                                   # every mark this file builds is a valid contract mark
         assert K.validate_mark(m, ctx.asof, dates) == [], K.validate_mark(m, ctx.asof, dates)
-    assert K.area_cap("trend", marks) == []
+    assert len(marks) <= T.MAX_MARKS
+    assert sum(1 for m in marks if m["type"] == "channel") <= T.MAX_CHANNELS
+    assert len({m["id"] for m in marks}) == len(marks)
+    assert [m["priority"] for m in marks] == sorted((m["priority"] for m in marks), reverse=True)
     return S, ctx, marks
+
+
+def pick(V, cands, chans, prev_ids=frozenset()):
+    """The objects _select draws, best first (lines and channels)."""
+    return [x for _, x, _ in T._select(V, cands, chans, set(prev_ids))]
 
 
 def line_at(marks, date, side):
@@ -184,20 +205,23 @@ def test_a_flat_line_is_a_level_for_sr_not_a_trendline():
     S, ctx, marks = run(wave(slope=0.3)[0])
     assert marks and marks[0]["label"] == "Uptrend line"           # control: the same shape sloped
     S, ctx, marks = run(wave(slope=0.005)[0])                      # rising, but under 1.5 x ATR over its whole span
-    assert marks == []
+    assert not [m for m in marks if m["role"] == "support"]
 
 
 def test_a_counter_trend_line_across_a_rally_to_a_new_high_is_refused():
     falling = dict(slope=-0.06, base=150.0, troughs=[20, 45, 70, 95], n=110, start=10.0, gap=0.6)
     S, ctx, marks = run(wave(amps=(2.0, 3.4, 2.4, 1.8), **falling)[0])
-    assert [m["label"] for m in marks] == ["Support line"]         # control: falling support under falling highs
+    assert [m["label"] for m in marks][0] == "Support line"        # control: falling support under falling highs
+    # (v7: the lower highs 58 -> 83 that broke at 105 may be drawn second, as the pullback line that broke out)
+    assert all(m["label"] == "Downtrend line" and m["status"] == "broken" for m in marks[1:])
     S, ctx, marks = run(wave(amps=(2.0, 3.4, 7.5, 1.8), **falling)[0])    # a rally to a new high between two lows
     assert not [m for m in marks if m["role"] == "support"]
 
 
 def test_a_deeper_probe_replacing_a_confirmed_touch_keeps_the_span():
-    # SMCI 2026-11-20: a probe 3 bars after the confirmed 11/17 touch replaced it (closer to the line), so the touches
-    # read 10/20, 11/05 and a LIVE 11/20, the span fell to 12 bars and the line and its channel vanished for 2 sessions
+    # SMCI 2026-11-20: a probe 3 bars after the confirmed 11/17 touch replaced it (closer to the line), so the span fell
+    # to 12 bars and the line and its channel vanished for 2 sessions. v7: a bar in the last LOCAL bars is not a
+    # confirmed swing, so it never replaces a confirmed touch; only today's bar may stand in as the live test.
     def line(k):
         return 100.0 + 0.3 * k
 
@@ -210,12 +234,10 @@ def test_a_deeper_probe_replacing_a_confirmed_touch_keeps_the_span():
         return V, T._build(V, "support", 20, 30)
 
     V, L = build(0.2)                                               # 0.2 over the line: a touch, the probe is closer
-    assert L.touches == [20, 30, 53] and L.live and V.last - 53 < T.LOCAL
+    assert L.touches == [20, 30, 50] and not L.live and V.last - 53 < T.LOCAL
     assert L.span_end == 50 and L.span_end - L.a >= T.MIN_SPAN
     V, L = build(1.5)                                               # control: no confirmed touch at 50
-    assert L.touches == [20, 30, 53] and L.live and L.span_end == 30 and L.span_end - L.a < T.MIN_SPAN
-    V, L = build(0.0)                                               # control: a tie keeps the confirmed touch
-    assert L.touches == [20, 30, 50] and not L.live and L.span_end == 50
+    assert L.touches == [20, 30] and L.span_end == 30 and L.span_end - L.a < T.MIN_SPAN
 
 
 def test_a_line_steeper_than_the_slope_cap_is_a_spike_not_a_trend(monkeypatch):
@@ -273,29 +295,67 @@ def test_one_hard_close_through_breaks_the_line_at_once():
     assert m["status"] == "broken" and m["ext_to"] == S.t(151)
 
 
-def test_a_close_back_across_by_half_an_atr_after_the_break_spends_the_line():
-    bars, line, troughs = _broken_fixture([0.5, -0.35, -0.35, -0.3, -0.3])
-    assert line_at(run(bars)[2], bars[20]["t"], "support")         # control: broken and drawn
-    k = len(bars)
-    bars, line, troughs = _broken_fixture([0.5, -0.35, -0.35, -0.3, +1.0, -0.3])   # a shakeout: reclaimed, then lost
+def _swing_fixture(after):
+    """A SWING uptrend line (3 touches at 20 / 30 / 40: span 20 < PRIMARY_SPAN), then `after` closes from the line."""
+    bars, line, troughs = wave(n=50, troughs=(20, 30, 40), amps=(3.0, 4.4, 3.6))
+    return extend(bars, [line(50 + i) + d for i, d in enumerate(after)]), line, troughs
+
+
+def test_the_wave_line_is_primary_and_a_short_one_is_swing():
+    S, ctx, marks = run(wave()[0])
+    assert marks[0]["detail"]["tier"] == "primary" and marks[0]["hover"]["text"].startswith("Primary uptrend line")
+    S, ctx, marks = run(_swing_fixture([1.0, 1.2])[0])
+    m = line_at(marks, S.t(20), "support")[0]
+    assert m["detail"]["tier"] == "swing" and m["detail"]["touches"] == [S.t(k) for k in (20, 30, 40)]
+
+
+def test_a_swing_line_won_back_within_ten_bars_is_reclaimed_and_upside_down_it_is_a_failed_breakout():
+    # v7 (judge 12/07, CBRS 12/2 -> 12/4): an undercut won back, or a breakout that fell back under the line, is the
+    # news on the chart, for a swing line as much as for a primary one (v6 called it "spent" and drew nothing)
+    bars, line, troughs = _swing_fixture([0.5, -0.35, -0.35, -0.3, -0.3])
     S, ctx, marks = run(bars)
-    assert S.n == k + 1
+    assert line_at(marks, S.t(20), "support")[0]["status"] == "broken"      # control: broken and drawn
+    bars, line, troughs = _swing_fixture([0.5, -0.35, -0.35, -0.3, +1.0, +0.6])   # a shakeout: won back
+    S, ctx, marks = run(bars)
+    m = line_at(marks, S.t(20), "support")[0]
+    assert m["status"] == "active" and m["hover"]["title"] == "Uptrend line · reclaimed"
+    assert m["detail"]["tier"] == "swing" and m["detail"]["reclaimed"] == [S.t(51), S.t(54)]
+    S, ctx, marks = run(mirror(bars))                                        # the same, upside down
+    m = line_at(marks, S.t(20), "resistance")[0]
+    assert m["status"] == "active" and m["hover"]["title"] == "Downtrend line · breakout failed"
+    assert "back under it" in m["hover"]["text"]
+
+
+def test_a_primary_line_won_back_within_ten_bars_is_reclaimed_later_it_is_dead():
+    bars, line, troughs = _broken_fixture([0.5, -0.35, -0.35, -0.3, +1.0, +0.6])     # lost 151, back on 154
+    S, ctx, marks = run(bars)
+    m = line_at(marks, S.t(20), "support")[0]
+    assert m["status"] == "active" and m["dash"] is False and m["hover"]["title"] == "Uptrend line · reclaimed"
+    assert m["detail"]["reclaimed"] == [S.t(151), S.t(154)] and "Lost it" in m["hover"]["text"]
+    late = [0.5, -0.35, -0.35] + [-0.4] * T.RECLAIM_BARS + [+1.0, +0.6]               # won back after RECLAIM_BARS
+    S, ctx, marks = run(_broken_fixture(late)[0])
     assert not line_at(marks, S.t(20), "support")
 
 
-def test_a_broken_line_is_kept_ten_bars_then_dropped():
-    keep = [0.5, -0.4, -0.4] + [-0.5] * (T.BROKEN_KEEP - 1)        # the break bar is 151; last bar 151 + 10
+def test_a_broken_swing_line_is_kept_ten_bars_a_primary_line_thirty():
+    keep = [0.5, -0.4, -0.4] + [-0.5] * (T.BROKEN_KEEP - 1)        # the break bar is 51; last bar 51 + 10
+    S, ctx, marks = run(_swing_fixture(keep)[0])
+    assert line_at(marks, S.t(20), "support")[0]["status"] == "broken" and S.n - 1 - 51 == T.BROKEN_KEEP
+    S, ctx, marks = run(_swing_fixture(keep + [-0.5])[0])
+    assert not [m for m in line_at(marks, S.t(20), "support") if m["status"] == "broken"]
+    keep = [0.5, -0.4, -0.4] + [-0.5] * (T.PRIMARY_KEEP - 1)       # primary: the break bar is 151
     S, ctx, marks = run(_broken_fixture(keep)[0])
-    assert line_at(marks, S.t(20), "support") and S.n - 1 - 151 == T.BROKEN_KEEP
+    m = line_at(marks, S.t(20), "support")[0]
+    assert m["status"] == "broken" and m["detail"]["tier"] == "primary" and S.n - 1 - 151 == T.PRIMARY_KEEP
     S, ctx, marks = run(_broken_fixture(keep + [-0.5])[0])
     assert not line_at(marks, S.t(20), "support")
 
 
 # ------------------------------------------------------------------------------------------------ selection + caps
 
-def _view(bars):
+def _view(bars, window=C.WINDOW):
     S = C.build(bars)
-    return T._View(S, C.make_ctx(S, "TEST"))
+    return T._View(S, C.make_ctx(S, "TEST", window=window))
 
 
 def test_fan_lines_through_one_swing_are_one_mark():
@@ -305,43 +365,57 @@ def test_fan_lines_through_one_swing_are_one_mark():
     apart = T.Line("resistance", 60, 120, 150.0, -0.45, touches=[60, 90, 120], score=11.0)
     assert T._same(V, a, fan) and T._same(V, fan, a)
     assert not T._same(V, a, apart)
-    channel, chosen = T._select(V, [a, fan], [], set())
-    assert channel is None and chosen == [a]
+    assert pick(V, [a, fan], []) == [a]
 
 
-def test_budget_is_two_lines_or_one_channel():
+def test_a_channel_and_lines_are_drawn_together_and_the_channel_absorbs_its_rail():
     V = _view(wave()[0])
     up = T.Line("support", 20, 140, 100.0, 0.30, touches=[20, 80, 140], score=14.0)
     down = T.Line("resistance", 30, 130, 200.0, -0.20, touches=[30, 80, 130], score=13.0)
-    up2 = T.Line("support", 27, 133, 60.0, 0.10, touches=[27, 90, 133], score=12.0)   # far under the first, no cross
-    channel, chosen = T._select(V, [up, down, up2], [], set())
-    assert channel is None and chosen == [up, down]
+    assert pick(V, [up, down], []) == [up, down]
     ch = T.Channel(up, 8.0, [50, 110], score=15.0)
-    channel, chosen = T._select(V, [up, down, up2], [ch], set())
-    assert channel is ch and chosen == []
-    # a channel that is not built on the line already drawn does not replace it: 2 lines OR 1 channel
-    ch2 = T.Channel(up2, 6.0, [50, 110], score=13.5)
-    channel, chosen = T._select(V, [up, down], [ch2], set())
-    assert channel is None and chosen == [up, down]
+    got = pick(V, [up, down], [ch])
+    assert got == [ch, down]                                       # v7: a channel no longer takes the whole budget
+    assert up not in got                                           # ... but it is the upgrade of the line it is built on
+
+
+def test_crossing_is_judged_only_between_same_slope_lines_and_never_at_a_shared_swing():
+    V = _view(wave()[0])
+    A = V.A
+    up = T.Line("support", 20, 140, 100.0, 0.30, touches=[20, 80, 140])
+    steeper = T.Line("support", 20, 60, 95.0, 0.36, touches=[20, 60, 100])        # starts under, ends over: crosses
+    assert T._crosses(V, up, steeper)
+    flag_rail = T.Line("support", 120, 140, 140.0, -0.40, touches=[120, 130, 140])  # falling rail across a rising line
+    assert not T._crosses(V, up, flag_rail)
+    fan = T.Line("support", 20, 70, 100.0, 0.30 + 0.2 * A / 100, touches=[20, 70])  # fans out of the shared swing 20
+    assert not T._crosses(V, up, fan)
 
 
 def test_a_second_mark_is_never_a_live_counter_trend_line():
     V = _view(wave()[0])
     up = T.Line("support", 20, 140, 100.0, 0.30, touches=[20, 80, 140], score=14.0)
     rising_res = T.Line("resistance", 30, 130, 131.8, 0.15, touches=[30, 80, 130], score=13.0)   # near, gentle
-    assert T._select(V, [rising_res], [], set())[1] == [rising_res]   # control: alone it is drawn
-    channel, chosen = T._select(V, [up, rising_res], [], set())
-    assert chosen == [up]
+    assert pick(V, [rising_res], []) == [rising_res]               # control: alone it is drawn
+    assert pick(V, [up, rising_res], []) == [up]
     down = T.Line("resistance", 30, 130, 200.0, -0.20, touches=[30, 80, 130], score=13.0)
-    assert T._select(V, [up, down], [], set())[1] == [up, down]    # control: a downtrend line may be second
+    assert pick(V, [up, down], []) == [up, down]                   # control: a downtrend line may be second
+
+
+def test_a_weak_extra_mark_is_not_padding():
+    V = _view(wave()[0])
+    up = T.Line("support", 20, 140, 100.0, 0.30, touches=[20, 80, 140], score=14.0)
+    down = T.Line("resistance", 30, 130, 200.0, -0.20, touches=[30, 80, 130], score=14.0 * T.MIN_REL_RANK + 0.1)
+    assert pick(V, [up, down], []) == [up, down]                   # control: just over the floor
+    down.score = 14.0 * T.MIN_REL_RANK - 0.1
+    assert pick(V, [up, down], []) == [up]
 
 
 def test_yesterdays_mark_wins_a_score_tie():
     V = _view(wave()[0])
     up = T.Line("support", 20, 140, 100.0, 0.30, touches=[20, 80, 140], score=12.0)
     other = T.Line("support", 27, 133, 130.0, 0.10, touches=[27, 90, 133], score=12.5)   # in reach of price
-    assert T._select(V, [other, up], [], set())[1][0] is other
-    assert T._select(V, [other, up], [], {T.line_id(V, up)})[1][0] is up
+    assert pick(V, [other, up], [])[0] is other
+    assert pick(V, [other, up], [], {T.line_id(V, up)})[0] is up
 
 
 def _line_through(V, side, slope, now, touches=(20, 80, 140)):
@@ -350,17 +424,27 @@ def _line_through(V, side, slope, now, touches=(20, 80, 140)):
     return T.Line(side, a, b, now - slope * (V.last - a), slope, touches=list(touches), score=12.0)
 
 
-def test_a_line_far_from_price_in_percent_is_not_drawn_even_if_drawn_yesterday():
-    # MSTR 2026-12-04: a 5-touch downtrend line 106% above a crashed price (8 ATR: inside the strong-line ATR cap)
+def test_a_weak_line_far_from_price_in_percent_is_not_drawn_but_a_strong_trend_line_is_drawn_to_today():
     V = _view(wave()[0])
     c = V.c[V.last]
-    near = _line_through(V, "resistance", -0.2, c * (1 + T.MAX_DIST_PCT - 0.05), touches=(20, 50, 80, 110, 140))
-    far = _line_through(V, "resistance", -0.2, c * (1 + T.MAX_DIST_PCT + 0.05), touches=(20, 50, 80, 110, 140))
-    assert T._select(V, [near], [], set())[1] == [near]            # control: within the cap it is drawn
-    assert T._select(V, [far], [], set())[1] == []
-    assert T._select(V, [far], [], {T.line_id(V, far)})[1] == []   # yesterday's mark does not skip it
+    # a 3-touch swing downtrend line: the percent cap holds, even for yesterday's mark
+    near = _line_through(V, "resistance", -0.2, c * (1 + T.MAX_DIST_PCT - 0.05))
+    far = _line_through(V, "resistance", -0.2, c * (1 + T.MAX_DIST_PCT + 0.05))
+    assert pick(V, [near], []) == [near]            # control: within the cap it is drawn
+    assert pick(V, [far], []) == []
+    assert pick(V, [far], [], {T.line_id(V, far)}) == []   # yesterday's mark does not skip it
     far.broke = V.last - 2                                          # a fresh break is drawn wherever price went
-    assert T._select(V, [far], [], set())[1] == [far]
+    assert pick(V, [far], []) == [far]
+    # v7 (judge 12/07, MSTR / CRWV waterfalls): a 5-touch downtrend line 106% over a crashed price is THE line a pro
+    # draws: it is drawn over its touches and to today, never projected past it
+    strong = _line_through(V, "resistance", -0.2, c * (1 + T.MAX_DIST_PCT + 0.05), touches=(20, 50, 80, 110, 140))
+    assert T._strong(strong) and pick(V, [strong], []) == [strong]
+    m = T._line_mark(V, strong, 78)
+    assert m["detail"]["far"] is True and m["detail"]["extend_bars"] == 0 and m["status"] == "active"
+    assert "below it" in m["hover"]["text"] and K.validate_mark(m, V.t(V.last), {b["t"] for b in V.S.bars}) == []
+    close_by = _line_through(V, "resistance", -0.2, c + V.A)       # control: a line 1 ATR over price projects
+    m = T._line_mark(V, close_by, 78)
+    assert m["detail"]["far"] is False and m["detail"]["extend_bars"] == T.EXTEND_BARS
 
 
 def test_a_weak_counter_trend_line_price_has_left_is_not_drawn_alone():
@@ -368,20 +452,24 @@ def test_a_weak_counter_trend_line_price_has_left_is_not_drawn_alone():
     V = _view(wave()[0])
     c, A = V.c[V.last], V.A
     slope = -0.1 * A                                                # gentle: under COUNTER_SLOPE_ATR
-    # (far = WEAK_DIST_ATR + 1.5 ATR today: the closes rise ~0.2 a bar into the last bar, and the rule reads the last
-    #  DIST_LOOKBACK closes, so + 0.5 would still be in reach two sessions ago)
+    # (far = WEAK_DIST_ATR + 0.9 ATR today: the closes rise ~0.2 a bar into the last bar, and the rule reads the last
+    #  DIST_LOOKBACK closes, so + 0.5 would still be in reach two sessions ago. v7 added FAR_ATR (4.0): any
+    #  counter-trend line farther than that is dropped whatever its touches, so the weak rule is tested UNDER FAR_ATR)
     near = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR - 0.5) * A)
-    far = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 1.5) * A)
+    far = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 0.9) * A)
+    assert T.WEAK_DIST_ATR < T._dist_now(V, far)[0] < T.FAR_ATR      # the weak rule, not FAR_ATR, is what drops it
     assert not far.defines_trend and far.side == "support"
-    assert T._select(V, [near], [], set())[1] == [near]            # control: near price it is drawn
-    assert T._select(V, [far], [], set())[1] == []
-    assert T._select(V, [far], [], {T.line_id(V, far)})[1] == []
-    strong = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 1.5) * A, touches=(20, 60, 100, 140))
-    assert T._select(V, [strong], [], set())[1] == [strong]        # control: a 4-touch line keeps the ATR cap
+    assert pick(V, [near], []) == [near]            # control: near price it is drawn
+    assert pick(V, [far], []) == []
+    assert pick(V, [far], [], {T.line_id(V, far)}) == []
+    strong = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 0.9) * A, touches=(20, 60, 100, 140))
+    assert pick(V, [strong], []) == [strong]        # control: a 4-touch line at the same distance is not weak
+    beyond = _line_through(V, "support", slope, c - (T.FAR_ATR + 0.5) * A, touches=(20, 60, 100, 140))
+    assert pick(V, [beyond], []) == []              # v7 FAR_ATR: past 4 ATR a counter-trend line says nothing
     up = _line_through(V, "support", -slope, c - (T.WEAK_DIST_ATR + 1.5) * A)
-    assert up.defines_trend and T._select(V, [up], [], set())[1] == [up]   # control: an uptrend line is not weak
+    assert up.defines_trend and pick(V, [up], []) == [up]   # control: an uptrend line is not weak
     ch = T.Channel(far, (T.WEAK_DIST_ATR + 2.0) * A, [50, 110], score=13.0)
-    assert T._select(V, [far], [ch], set())[0] is ch               # it may still be a channel's rail
+    assert pick(V, [far], [ch]) == [ch]               # it may still be a channel's rail
 
 
 def test_a_counter_trend_line_through_crash_lows_is_not_a_line():
@@ -390,14 +478,112 @@ def test_a_counter_trend_line_through_crash_lows_is_not_a_line():
     c, A = V.c[V.last], V.A
     gentle = _line_through(V, "support", -(T.COUNTER_SLOPE_ATR - 0.05) * A, c - A)
     steep = _line_through(V, "support", -(T.COUNTER_SLOPE_ATR + 0.05) * A, c - A)
-    assert T._select(V, [gentle], [], set())[1] == [gentle]        # control
-    assert T._select(V, [steep], [], set())[1] == []
+    assert pick(V, [gentle], []) == [gentle]        # control
+    assert pick(V, [steep], []) == []
     down = _line_through(V, "resistance", -(T.COUNTER_SLOPE_ATR + 0.05) * A, c + A)
-    assert down.defines_trend and T._select(V, [down], [], set())[1] == [down]   # a steep downtrend line is fine
+    assert down.defines_trend and pick(V, [down], []) == [down]   # a steep downtrend line is fine
     rising_res = _line_through(V, "resistance", (T.COUNTER_SLOPE_ATR + 0.05) * A, c + A)
-    assert T._select(V, [rising_res], [], set())[1] == []          # the mirror: a rising resistance line
+    assert pick(V, [rising_res], []) == []          # the mirror: a rising resistance line
     ch = T.Channel(steep, 3.0 * A, [50, 110], score=13.0)
-    assert T._select(V, [steep], [ch], set())[0] is ch             # the channel's own rules judge its rails
+    assert pick(V, [steep], [ch]) == [ch]             # the channel's own rules judge its rails
+
+
+# ---------------------------------------------------------------------------------------------- v7: the leg line
+
+def _leg(lower_highs=((122, 123.5),), peak90=None):
+    """An uptrend on the line 100 + 0.15k (troughs every 20 bars), a leg high at 110 (the highest of every bar before
+    it), a pullback across `lower_highs` (bar, high), a trough on the uptrend line at 132, then a breakout."""
+    def line(k):
+        return 100.0 + 0.15 * k
+    pts = [(0, line(0) + 5)]
+    for tk in (20, 40, 60, 80, 100):
+        pts += [(tk, line(tk) + 1.0), (tk + 10, line(tk + 10) + 5.0)]
+    pts[-1] = (110, line(110) + 10.0 - 0.3)                    # the leg high (high = close + 0.3 wick)
+    if peak90 is not None:
+        pts = [p if p[0] != 90 else (90, peak90) for p in pts]
+    pts += [(116, line(116) + 4.5)] + [(k, h - 0.3) for k, h in lower_highs]
+    pts += [(127, 120.6), (132, line(132) + 1.0), (135, 124.5), (138, 125.0)]
+    bars = bars_from(sorted(pts), 139)
+    for tk in (20, 40, 60, 80, 100, 132):
+        bars[tk]["l"] = line(tk)
+    return bars
+
+
+def test_the_pullback_line_from_the_leg_high_needs_only_two_touches():
+    S, ctx, marks = run(_leg())
+    up = line_at(marks, S.t(20), "support")
+    down = line_at(marks, S.t(110), "resistance")
+    assert up and up[0]["detail"]["tier"] == "primary" and up[0]["status"] == "active"
+    assert down and down[0]["label"] == "Downtrend line" and down[0]["status"] == "broken"
+    assert down[0]["detail"]["tier"] == "swing" and len(down[0]["detail"]["touches"]) == 2
+    assert down[0]["hover"]["title"] == "Downtrend line · broke out" and "2 touches" in down[0]["hover"]["text"]
+    assert [m["id"] for m in marks] == [up[0]["id"], down[0]["id"]]          # primary first
+
+
+def test_a_two_touch_line_from_a_high_that_is_not_the_legs_extreme_is_refused():
+    S, ctx, marks = run(_leg(peak90=128.0))                     # an earlier high over the 110 high
+    assert not line_at(marks, S.t(110), "resistance")
+    assert line_at(marks, S.t(20), "support")                   # control: the uptrend line is still there
+
+
+def test_the_leg_rule_needs_the_leg_high_to_dominate_thirty_bars(monkeypatch):
+    bars = _leg()
+    V = _view(bars)
+    left, right = V.strength("resistance", 110)
+    assert left >= T.TWO_TOUCH_LEFT and right >= T.TWO_TOUCH_RIGHT and T._leg_origin(V, "resistance", 110)
+    monkeypatch.setattr(T, "TWO_TOUCH_LEFT", left + 1)
+    S, ctx, marks = run(bars)
+    assert not line_at(marks, S.t(110), "resistance")
+
+
+# ------------------------------------------------------------------------------------- v7: pierces, history, channels
+
+def test_wicks_through_the_line_are_pierces_and_too_many_reject_it():
+    bars, line, troughs = wave()
+    V = _view(bars)
+    L = T._build(V, "support", 20, 40)
+    assert L.pierces == 0 and T._accept(V, L, set())             # control
+    for k in (30, 50, 70, 90):                                   # wicks 3 under the line, bodies held
+        bars[k]["l"] = line(k) - 3.0
+    V = _view(bars)
+    assert 3.0 / V.A > T.DEEP_PROBE
+    L = T._build(V, "support", 20, 40)
+    assert L.pierces == 4 and L.pierces > T.MAX_PIERCE_SHARE * len(L.touches)
+    assert not T._accept(V, L, set())
+
+
+def test_an_anchor_before_the_visible_window_must_be_a_major_swing(monkeypatch):
+    bars, line, troughs = wave(n=200)
+    S = C.build(bars)
+    ctx = C.make_ctx(S, "TEST", window=100)                      # the first trough (bar 20) is off screen
+    assert ctx.w0 > 20
+    V = T._View(S, ctx)
+    assert V.sig("support", 20) < T.MAJOR
+    assert all(S.idx()[m["pts"][0]["d"]] >= ctx.w0 for m in T.find(S, ctx)["marks"])
+    monkeypatch.setattr(T, "MAJOR", V.sig("support", 20))      # the same trough, now major: the line reaches back
+    marks = T.find(S, ctx)["marks"]
+    m = [x for x in marks if x["id"] == C.mark_id("trend", S.t(20), "support")]
+    assert m and m[0]["detail"]["tier"] == "primary" and m[0]["detail"]["touches"][0] == S.t(20)
+
+
+def test_a_long_channel_that_barely_slopes_for_its_width_is_a_range(monkeypatch):
+    bars, _, _ = wave(amps=(4.0,))
+    S, ctx, marks = run(bars)
+    assert marks[0]["id"] == "trend:%s:support:channel" % S.t(20)   # control: 140 bars, drifts 42 over a 4.3 width
+    monkeypatch.setattr(T, "CHANNEL_DRIFT_MIN", 42.0 / 4.3 + 1)
+    S, ctx, marks = run(bars)
+    assert "trend:%s:support:channel" % S.t(20) not in [m["id"] for m in marks]
+
+
+def test_a_rail_poked_through_for_a_day_and_closed_back_inside_is_still_the_rail():
+    bars, line, troughs = wave(amps=(4.0,))
+    k0 = len(bars)
+    up = [line(k0 + i) + 4.0 + d for i, d in enumerate([1.5, 1.5])]          # two closes over the upper rail
+    S, ctx, marks = run(extend([dict(b) for b in bars], up))
+    assert marks[0]["status"] == "broken" and marks[0]["hover"]["title"] == "Rising channel · broke out"
+    back = up + [line(k0 + 2) + 2.0, line(k0 + 3) + 2.2]                       # then back inside by 2
+    S, ctx, marks = run(extend([dict(b) for b in bars], back))
+    assert marks[0]["type"] == "channel" and marks[0]["status"] == "active"
 
 
 # ------------------------------------------------------------------------------------------- persistence (prev hook)
@@ -414,7 +600,7 @@ def test_prev_keeps_a_far_line_past_the_distance_cap_but_never_past_a_hard_rule(
     kept = line_at(run(bars, prev=[{"id": lid}])[2], S.t(20), "support")
     assert kept and kept[0]["status"] == "active"
     # a hard rule still wins over yesterday: a close through the line breaks it, and an old break is dropped
-    broken, _, _ = _broken_fixture([0.5, -0.4, -0.4] + [-0.5] * T.BROKEN_KEEP)
+    broken, _, _ = _broken_fixture([0.5, -0.4, -0.4] + [-0.5] * T.PRIMARY_KEEP)
     S, ctx, _ = run(broken)
     assert not line_at(run(broken, prev=[{"id": C.mark_id("trend", S.t(20), "support")}])[2], S.t(20), "support")
 
@@ -454,6 +640,77 @@ def test_a_fresh_low_is_not_an_anchor_until_it_is_confirmed():
     assert all(s.k <= S.n - 1 - T.FRACTAL for s in C.fractal(S, T.FRACTAL, "L"))
 
 
+# ------------------------------------------------------------------------------------ v7 fix round (judge 12/07)
+
+def test_a_broken_primary_line_price_comes_back_to_is_kept_past_thirty_bars_as_a_retest():
+    # NKE 10/15 -> 12/4: the primary downtrend line broke, price ran 3 ATR past it and came back to test it
+    after = [0.5, -0.4, -0.4] + [-3.0] * 10 + [-1.0] * T.PRIMARY_KEEP        # break bar 151, last bar 151 + 42
+    S, ctx, marks = run(_broken_fixture(after)[0])
+    m = line_at(marks, S.t(20), "support")[0]
+    assert S.n - 1 - 151 > T.PRIMARY_KEEP and m["status"] == "broken" and m["detail"]["retest"] is True
+    assert m["hover"]["title"] == "Uptrend line · broke down, retest" and "the retest" in m["hover"]["text"]
+    # control: price never left the line (0.5 under it the whole time): no retest, dropped after PRIMARY_KEEP
+    S, ctx, marks = run(_broken_fixture([0.5, -0.4, -0.4] + [-0.5] * (T.PRIMARY_KEEP + 5))[0])
+    assert not [m for m in line_at(marks, S.t(20), "support") if m["status"] == "broken"]
+
+
+def test_a_hand_off_fan_and_a_held_versus_broken_pair_are_two_lines():
+    V = _view(wave()[0])
+    A = V.A
+    top = T.Line("resistance", 20, 60, 200.0, -0.30, touches=[20, 60, 100], score=12.0)
+    steep = T.Line("resistance", 100, 120, top.at(100), -0.30 * (T.FAN_SLOPE_RATIO + 0.2), touches=[100, 120, 135],
+                   score=11.0)                                     # starts where `top` ends, steeper: the hand-off
+    assert abs(top.at(V.last) - steep.at(V.last)) > 2 * A
+    assert not T._same(V, top, steep) and not T._crosses(V, top, steep)
+    assert pick(V, [top, steep], []) == [top, steep]
+    gentle = T.Line("resistance", 100, 120, top.at(100), -0.30 * (T.FAN_SLOPE_RATIO - 0.3), touches=[100, 120, 135],
+                    score=11.0)                                    # control: barely steeper, the same line
+    assert T._same(V, top, gentle)
+    # one held and one broke out of shared touches: two different facts (AAPL 11/19)
+    up = T.Line("support", 20, 140, 100.0, 0.30, touches=[20, 80, 140], score=14.0)
+    steep_up = T.Line("support", 20, 80, 100.0, 0.30 * 1.2, touches=[20, 80, 110], score=13.0, broke=V.last - 3)
+    assert not T._same(V, up, steep_up)
+    steep_up.broke = None
+    assert T._same(V, up, steep_up)                                 # control: both live, ratio under the fan ratio
+
+
+def test_a_channel_rail_needs_three_closes_outside_to_break_and_a_poke_back_inside_says_so():
+    # TSLA 12/1-12/4: three closes over the upper rail, then back inside; v7: active "back inside", not a flip
+    bars, line, troughs = wave(amps=(4.0,))
+    k0 = len(bars)
+    S, ctx, marks = run(extend([dict(b) for b in bars], [line(k0 + i) + 4.8 for i in range(2)]))
+    assert marks[0]["type"] == "channel" and marks[0]["status"] == "active"           # 2 small closes over: a test
+    assert marks[0]["hover"]["title"] == "Rising channel · testing upper rail"
+    assert marks[0]["detail"]["state"] == "testing upper"
+    S, ctx, marks = run(extend([dict(b) for b in bars], [line(k0 + i) + 4.8 for i in range(3)]))
+    assert marks[0]["status"] == "broken" and marks[0]["hover"]["title"] == "Rising channel · broke out"
+    back = [line(k0 + i) + 4.8 for i in range(3)] + [line(k0 + 3) + 2.5, line(k0 + 4) + 2.5]
+    S, ctx, marks = run(extend([dict(b) for b in bars], back))
+    assert marks[0]["status"] == "active" and marks[0]["hover"]["title"] == "Rising channel · back inside"
+    assert "back inside" in marks[0]["hover"]["text"] and marks[0]["detail"]["state"] == "back inside"
+
+
+def test_a_long_quiet_stretch_needs_price_away_from_the_line():
+    # the 7-touch line lost and won back late is dead; a flatter line redrawn under the undercut (20 -> 151) would
+    # need a 71-bar quiet stretch in which price kept coming back near it: refused (GAP_CLEAR_ATR)
+    late = [0.5, -0.35, -0.35] + [-0.4] * T.RECLAIM_BARS + [+1.0, +0.6]
+    bars = _broken_fixture(late)[0]
+    V = _view(bars)
+    L = T._build(V, "support", 20, 151)
+    assert L is not None and L.touches[-2:] == [80, 151] and not T._gap_clear(V, L, 80, 151)
+    assert not T._accept(V, L, set())
+    assert T._gap_clear(V, T.Line("support", 20, 151, L.pa - 3 * V.A, L.slope), 80, 151)    # control: well clear
+
+
+def test_marks_carry_the_tier_and_never_project_past_extend_bars():
+    S, ctx, marks = run(wave()[0])
+    assert marks[0]["detail"]["extend_bars"] == T.EXTEND_BARS and T.EXTEND_BARS <= 15
+    bars, line, troughs = _broken_fixture([0.5, -0.35, -0.35, -0.6, -0.6, -0.6])
+    S, ctx, marks = run(bars)
+    m = line_at(marks, S.t(20), "support")[0]
+    assert m["detail"]["extend_bars"] == 0 and m["detail"]["tier"] == "primary" and m["dash"] is True
+
+
 # -------------------------------------------------------------------------------------------------------- composer
 
 def test_the_composer_draws_the_trend_area(monkeypatch):
@@ -461,7 +718,8 @@ def test_the_composer_draws_the_trend_area(monkeypatch):
     bars, line, troughs = wave()
     pay = compose.analyze("TEST", bars=bars, debug=True)
     assert pay["validated"] is True and K.validate(pay) == []
-    assert [m["label"] for m in pay["areas"]["trend"]] == ["Uptrend line"]
+    assert [m["label"] for m in pay["areas"]["trend"] if m["sens"] <= 3] == ["Uptrend line"]   # the default level
+    assert all(m["sens"] in (4, 5) for m in pay["areas"]["trend"][1:])                       # v6.13 extras behind it
     assert not pay["debug"].get("errors") and not pay["debug"].get("dropped")
 
 
@@ -475,3 +733,201 @@ def test_labels_are_the_closed_vocabulary():
     assert T.line_label(T.Line("resistance", 0, 10, 1.0, 0.1)) == "Resistance line"
     assert T.channel_label(T.Channel(up, 1.0, [])) == "Rising channel"
     assert T.channel_label(T.Channel(T.Line("resistance", 0, 10, 1.0, -0.1), -1.0, [])) == "Falling channel"
+
+
+# ------------------------------------------------------------------------------------------- v8: the hand-drawn set
+
+def _bump(bars, ks, dh=0.2):
+    """Lift the high of each peak bar so the peak is one bar (the next bar opens at the peak close: an equal high)."""
+    for k in ks:
+        bars[k]["h"] += dh
+    return bars
+
+
+def _staircase(tail=((160, 126), (175, 131))):
+    """A rise to the major high at bar 60 (150.5), then lower highs at 100 (144.5) and 140 (138.5) exactly on the line
+    150.5 - 0.15 * (k - 60): the major line of the move, and the latest swing high at 140."""
+    pts = [(0, 100), (60, 150), (80, 130), (100, 144), (120, 128), (140, 138)] + list(tail)
+    return _bump(bars_from(pts), (60, 100, 140))
+
+
+def test_v8_the_primary_line_runs_from_the_major_high_through_the_lower_highs_and_its_continuation_is_not_redrawn():
+    """v8 fix round (judge 12/07, SKE): a swing line out of the primary's last touch at nearly the primary's slope is
+    the primary extended, so one line is drawn, not two stacked ones."""
+    S, ctx, marks = run(_staircase())
+    assert [(m["id"], m["detail"]["tier"]) for m in marks] == [("trend:%s:resistance" % S.t(60), "primary")]
+    prim = marks[0]
+    assert (prim["label"], prim["status"], prim["dash"]) == ("Downtrend line", "active", False)
+    assert prim["pts"] == [{"d": S.t(60), "p": 150.5}, {"d": S.t(140), "p": 138.5}]
+    assert prim["detail"]["touches"] == [S.t(60), S.t(100), S.t(140)]
+    assert "a close over it breaks it" in prim["hover"]["text"]
+    # control: with the continuation rule off, the same swing line is there to be dropped
+    S2 = C.build(_staircase())
+    V = T._View(S2, C.make_ctx(S2, "TEST"))
+    sw = T._hand_line(V, "resistance", 140)
+    prim_line = T._hand_line(V, "resistance", 60)
+    assert sw is not None and T._hand_off(sw, prim_line) and T._hand_dup(V, sw, prim_line)
+
+
+def test_v8_a_flat_range_top_is_a_resistance_line():
+    """v8 fix round (TSLA 470, BE 303): the team draws a range top with the trendline tool; three tests over 40 bars."""
+    S, ctx, marks = run(bars_from([(0, 100), (60, 150), (70, 140), (80, 150), (90, 141), (100, 150), (110, 142),
+                                   (116, 147)]))
+    flat = [m for m in marks if m["label"] == "Resistance line"]
+    assert len(flat) == 1 and flat[0]["status"] == "active"
+    assert flat[0]["detail"]["touches"] == [S.t(60), S.t(80), S.t(100)]
+    assert flat[0]["pts"] == [{"d": S.t(60), "p": 150.3}, {"d": S.t(100), "p": 150.3}]
+    assert not [m for m in marks if m["label"] == "Downtrend line"]   # no ruler cut through the equal highs
+
+
+def test_v8_a_swing_high_that_does_not_dominate_its_left_is_not_a_swing_origin(monkeypatch):
+    monkeypatch.setattr(T, "HAND_SWING_LEFT", 50)                      # bar 140 dominates only 40 bars on its left
+    S, ctx, marks = run(_staircase())
+    assert [(m["id"], m["detail"]["tier"]) for m in marks] == [("trend:%s:resistance" % S.t(60), "primary")]
+
+
+def test_v8_no_rising_primary_line_from_a_major_low():
+    S, ctx, marks = run(mirror(_staircase()))
+    assert not [m for m in marks if m["role"] == "support"]           # the team draws rising lines only on the leg
+
+
+def test_v8_a_broken_primary_line_is_kept_dashed_to_the_break_then_dropped(monkeypatch):
+    bars = _staircase(tail=((155, 126), (165, 137.8), (175, 136)))   # closes over the line from 8/19, under 138.5
+    S, ctx, marks = run(bars)
+    prim = [m for m in marks if m["id"] == "trend:%s:resistance" % S.t(60)]
+    assert prim and (prim[0]["status"], prim[0]["dash"], prim[0]["ext_to"]) == ("broken", True, S.t(163))
+    assert prim[0]["detail"]["extend_bars"] == 0
+    monkeypatch.setattr(T, "HAND_BROKEN_KEEP", 5)                      # 12 bars since the break
+    S, ctx, marks = run(bars)
+    assert not [m for m in marks if m["id"] == "trend:%s:resistance" % S.t(60)]
+
+
+def _rising_leg(end):
+    """A low at bar 30 (99.7) and higher lows at 45 and 60 on the line 99.7 + 0.3 * (k - 30); the last close `end`."""
+    b = bars_from([(0, 130), (30, 100), (38, 112), (45, 104.5), (52, 116), (60, 109.0), (66, end)])
+    for k, v in ((30, 99.7), (45, 104.2), (60, 108.7)):
+        b[k]["l"] = v
+    return b
+
+
+def test_v8_a_rising_line_is_drawn_only_while_price_is_on_it():
+    S, ctx, marks = run(_rising_leg(111.5))                           # one ATR over the line
+    up = [m for m in marks if m["role"] == "support"]
+    assert [(m["id"], m["label"], m["detail"]["tier"]) for m in up] == [
+        ("trend:%s:support" % S.t(30), "Uptrend line", "swing")]
+    assert up[0]["pts"][0] == {"d": S.t(30), "p": 99.7} and S.t(60) in up[0]["detail"]["touches"]
+    S, ctx, marks = run(_rising_leg(124.0))                           # price has run away from it
+    assert not [m for m in marks if m["role"] == "support"]
+
+
+def _breakout(extra=()):
+    """Lower highs on 150.5 - 0.15 * (k - 60) at 60, 80 and 100; price breaks the line on 6/17 (bar 118) and takes out
+    the 60 high at bar 126."""
+    pts = [(0, 100), (60, 150), (70, 138), (80, 147), (90, 136), (100, 144), (110, 134), (126, 151.5), (127, 151)]
+    return _bump(bars_from(pts + list(extra)), (60, 80, 100))
+
+
+def test_v8_the_line_price_just_broke_out_of_is_drawn_dashed_until_it_is_old():
+    S, ctx, marks = run(_breakout())
+    bo = [m for m in marks if m["id"] == "trend:%s:resistance" % S.t(60)]
+    assert bo and (bo[0]["status"], bo[0]["dash"], bo[0]["ext_to"]) == ("broken", True, S.t(118))
+    assert bo[0]["detail"]["touches"] == [S.t(60), S.t(80), S.t(100)]
+    assert "broke out" in bo[0]["hover"]["title"]
+    S, ctx, marks = run(_breakout(extra=((152, 149),)))                # 34 bars after the break (r13 keep: 30)
+    assert not [m for m in marks if m["id"] == "trend:%s:resistance" % S.t(60)]
+
+
+def _flag():
+    """A rise to 150 at bar 60, then a falling flag: highs on one line, lows (from bar 62) on a parallel, three each."""
+    return bars_from([(0, 100), (60, 150), (62, 145), (66, 148), (70, 142), (74, 145), (78, 139), (82, 142),
+                      (84, 140.5)])
+
+
+def test_v8_a_young_falling_swing_line_with_lows_on_a_lower_rail_is_a_flag(monkeypatch):
+    S, ctx, marks = run(_flag())
+    fl = [m for m in marks if m["type"] == "channel"]
+    assert [(m["id"], m["label"], m["status"]) for m in fl] == [
+        ("trend:%s:resistance:channel" % S.t(60), "Falling channel", "active")]
+    assert fl[0]["pts"][0] == {"d": S.t(60), "p": 150.3} and fl[0]["pts2"][0] == {"d": S.t(62), "p": 144.7}
+    assert len(fl[0]["detail"]["touches"]["opposite"]) >= 3
+    monkeypatch.setattr(T, "HAND_FLAG_TOUCHES_2", 4)                   # a rail under only three lows is not enough
+    S, ctx, marks = run(_flag())
+    assert [(m["id"], m["type"]) for m in marks] == [("trend:%s:resistance" % S.t(60), "line")]
+
+
+def test_v8_five_years_of_history_still_draw_the_same_line_fast():
+    import time
+    pts = [(0, 90), (500, 110), (1000, 100), (1060, 150), (1080, 130), (1100, 144), (1120, 128), (1140, 138),
+           (1160, 126), (1175, 131)]
+    bars = _bump(bars_from(pts), (1060, 1100, 1140))                   # the staircase after 1000 quiet bars
+    t0 = time.time()
+    S, ctx, marks = run(bars)
+    assert time.time() - t0 < 0.3
+    assert [(m["id"], m["detail"]["tier"]) for m in marks] == [("trend:%s:resistance" % S.t(1060), "primary")]
+    assert marks[0]["pts"] == [{"d": S.t(1060), "p": 150.5}, {"d": S.t(1140), "p": 138.5}]
+
+
+# ------------------------------------------------------------------------------------------- v11 line geometry (defect 2)
+
+def _geo_bars(n=60, base=100.0):
+    """A flat tape with a 1-point range (ATR ~1): dates d0..d{n-1}, highs base+0.5, lows base-0.5, closes base."""
+    dates = ["2025-01-%02d" % (i + 1) if i < 31 else "2025-02-%02d" % (i - 30) for i in range(n)]
+    h = [base + 0.5] * n
+    l = [base - 0.5] * n
+    c = [base] * n
+    return dates, h, l, c
+
+
+def _geo_line(dates, i0, p0, i1, p1, role):
+    return {"area": "trend", "type": "line", "role": role, "label": "x",
+            "pts": [{"d": dates[i0], "p": p0}, {"d": dates[i1], "p": p1}], "detail": {}}
+
+
+def test_a_rising_line_on_the_last_two_bars_is_not_drawn_but_a_proved_one_is():
+    """Judge 12/08: "uptrend lines anchored on the last 2-3 bars". Two lows, the second one yesterday: unproved. The same
+    line with three touches over 20 bars is proved."""
+    dates, h, l, c = _geo_bars()
+    k = len(dates) - 1
+    for i, p in ((k - 8, 96.0), (k - 1, 97.4)):
+        l[i] = p
+    m = _geo_line(dates, k - 8, 96.0, k - 1, 97.4, "support")
+    g = T.line_geometry(m, dates, h, l, c, 1.0)
+    assert g["ok"] is False and g["touches"] == 2
+    dates, h, l, c = _geo_bars()
+    for i, p in ((k - 20, 94.0), (k - 12, 95.6), (k - 4, 97.2)):
+        l[i] = p
+    m = _geo_line(dates, k - 20, 94.0, k - 4, 97.2, "support")
+    g = T.line_geometry(m, dates, h, l, c, 1.0)
+    assert g["ok"] is True and g["touches"] >= 3
+
+
+def test_the_short_falling_trigger_line_off_the_latest_swing_high_is_drawn_an_old_short_one_is_not():
+    """The trigger exception (defect 4): a 2-touch falling line from the latest swing high (8 bars back) that price is
+    pressing is drawn; the same 2-touch, 6-bar line from a high 40 bars back is not."""
+    dates, h, l, c = _geo_bars()
+    k = len(dates) - 1
+    h[k - 8], h[k - 3] = 104.0, 102.5
+    c[k] = 100.4                                                       # 1.2 under the line today: pressing it
+    m = _geo_line(dates, k - 8, 104.0, k - 3, 102.5, "resistance")
+    g = T.line_geometry(m, dates, h, l, c, 1.0)
+    assert g["ok"] is True and g["trigger"] is True
+    dates, h, l, c = _geo_bars()
+    h[k - 40], h[k - 34] = 104.0, 103.0
+    c[k] = 95.0
+    m = _geo_line(dates, k - 40, 104.0, k - 34, 103.0, "resistance")
+    assert T.line_geometry(m, dates, h, l, c, 1.0)["ok"] is True          # 40 bars to today: the span proves it
+    m = _geo_line(dates, k - 40, 104.0, k - 34, 103.0, "resistance")
+    cut = k - 26                                                       # today = 14 bars after the high: 2 touches, unproved
+    assert T.line_geometry(m, dates[:cut + 1], h[:cut + 1], l[:cut + 1], c[:cut + 1], 1.0)["ok"] is False
+
+
+def test_geometry_filter_keeps_what_it_cannot_judge_and_logs_what_it_drops():
+    dates, h, l, c = _geo_bars()
+    k = len(dates) - 1
+    l[k - 6], l[k - 1] = 96.0, 97.0
+    bad = _geo_line(dates, k - 6, 96.0, k - 1, 97.0, "support")
+    off = {"area": "trend", "type": "line", "role": "support", "label": "y",
+           "pts": [{"d": "2019-01-01", "p": 1.0}, {"d": "2019-02-01", "p": 2.0}], "detail": {}}
+    log = []
+    assert T.geometry_filter([bad, off], dates, h, l, c, 1.0, log) == [off]
+    assert log and "dropped" in log[0]

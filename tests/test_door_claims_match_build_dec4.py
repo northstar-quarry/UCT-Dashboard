@@ -192,7 +192,8 @@ def test_THE_FACT_F023_an_offset_inside_tf_counts_from_the_last_closed_period():
 # ── 6. a days-since read counts up and resets (F024) ──────────────────────────
 
 def test_THE_RULE_F024_the_catalogue_index_says_where_a_days_since_read_resets():
-    assert data_catalogue.days_since_reads() == ["EV-FRD-D0"]
+    # (2026-12-08 h2h H12) and the LATEST report's own read, which starts at its first value
+    assert data_catalogue.days_since_reads() == ["EV-FRD-D0", "EV-FRL-D0"]
     text = data_catalogue.index_text()
     assert data_catalogue.days_since_rule() in text
     assert "x < x[1]" in text and "x != x[1] is true on every bar" in text
@@ -205,6 +206,7 @@ def test_CONTROL_F024_the_reads_are_the_catalogues_own_never_a_list(monkeypatch)
     from api.services import pine_data_catalog as cat
     fams = copy.deepcopy(cat.families())
     fams["financial"]["fields"]["UCT_EARNINGS_DAYS_SINCE"].pop("derive")
+    fams["financial"]["fields"]["UCT_LATEST_EARNINGS_DAYS_SINCE"].pop("derive")
     monkeypatch.setattr(cat, "families", lambda: fams)
     assert data_catalogue.days_since_reads() == [] and data_catalogue.days_since_rule() == ""
 

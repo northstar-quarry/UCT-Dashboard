@@ -347,6 +347,9 @@ export const OBJECT_VALUE_OPS = Object.freeze(['+', '-', '*', '/'])
  *  ⭐ C43 — `trunc`: a float handed to an `int` bar coordinate, and `int(x)` —
  *  Pine drops the fraction (measured non-negative, `vw-int-array-avg`). */
 export const OBJECT_VALUE_UNARY = Object.freeze(['-', 'round', 'trunc'])
+/** ⭐ (2026-12-08, census `pine:state`) — `math.max` / `math.min`, binary, written by a STATE
+ *  SCALAR's `setnum` (`pine.js::stateScalarValue`); an `na` operand is `na`, as Pine's. */
+export const OBJECT_STATE_OPS = Object.freeze(['max', 'min'])
 /** ⭐ C43 — the BAR coordinates: the only properties whose value may be a getter
  *  in arithmetic (`pine.js::stateArith`). A price, a text, a colour may not. */
 export const BAR_COORD_PROPS = Object.freeze(['x', 'x1', 'x2', 'left', 'right'])
@@ -469,7 +472,7 @@ export const AUTO_MAX_BARS_BACK = 400
  * The converter (`pine.js`, `staleReads`/`statePass`) decides where it is exact.
  */
 /** The value-reference kinds whose `args` are value references too. */
-const NESTED_KINDS = new Set(['op', 'bool', 'cmp', 'cross', 'at', 'wget'])
+const NESTED_KINDS = new Set(['op', 'bool', 'cmp', 'cross', 'at', 'wget', 'pick'])
 
 const ID_RE = /^[a-z][a-z0-9_]*$/
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -615,6 +618,9 @@ export function isPassCondition(v) {
     if (x.v === 'op') return Array.isArray(x.args) && x.args.length >= 1 && x.args.length <= 2
       && (OBJECT_VALUE_OPS.includes(x.op) || OBJECT_VALUE_UNARY.includes(x.op))
       && x.args.every((a) => leaf(a, depth + 1))
+    // ⭐ (2026-12-08) — a window element the counter picks (`array.get(ys, i)`), per pass.
+    if (x.v === 'wget') return (x.order === 'push' || x.order === 'unshift') && Array.isArray(x.args)
+      && x.args.length >= 3 && x.args.every((a) => leaf(a, depth + 1))
     return false
   }
   const node = (x, depth) => {
@@ -631,7 +637,7 @@ export function isPassCondition(v) {
   return node(v, 0) && containsGet(v)
 }
 
-function assertColorNode(v, where, depth = 0) {
+function assertColorNode(v, where, depth = 0, live = null) {
   if (depth > 16) throw new Error(`${where}: colour expression nested deeper than 16`)
   if (!isObj(v)) throw new Error(`${where}: expected a colour node`)
   switch (v.c) {
@@ -643,9 +649,11 @@ function assertColorNode(v, where, depth = 0) {
     case 'if':
       // ⭐ C37 — a pass condition (`isPassCondition`) is the one live shape a
       // colour's test may take; anything else is a plain value reference.
-      if (!isPassCondition(v.cond)) assertValueRef(v.cond, `${where}.cond`)
-      assertColorNode(v.then, `${where}.then`, depth + 1)
-      assertColorNode(v.else, `${where}.else`, depth + 1)
+      // ⭐ (2026-12-08) — in a drawing's own colour slot (`live`), the test may read
+      // object state (`t > b` over getters), as a text's `if` may (C14).
+      if (!isPassCondition(v.cond)) assertValueRef(v.cond, `${where}.cond`, live)
+      assertColorNode(v.then, `${where}.then`, depth + 1, live)
+      assertColorNode(v.else, `${where}.else`, depth + 1, live)
       return
     // ⭐⭐ C20 — a colour the RUNTIME lane computed (a packed integer, served only
     // opaque), and `color.new(c, t)` with its transparency set per bar.
@@ -875,6 +883,18 @@ function assertLiveRef(v, where, live) {
     }
     if (v.back !== undefined && live.inLoop) throw new Error(`${where}: a getter's history in a loop body`)
     const t = v.target
+    // ⭐ (2026-12-08) — a getter on a collection's element (`bs.get(0).get_top()`): the
+    // element as the runtime resolves a setter's (`{r:'coll', index}`), read where the op runs.
+    if (isObj(t) && t.r === 'coll' && v.back === undefined) {
+      const c = live.colls.get(t.id)
+      if (!c) throw new Error(`${where}: collection ${JSON.stringify(t.id)} is not declared`)
+      assertValueRef(t.index, `${where}.target.index`, live)
+      const cprops = Object.values(GETTER_PROPS[c.family] || {})
+      if (!cprops.includes(v.prop)) {
+        throw new Error(`${where}: a ${c.family} has no readable numeric property ${JSON.stringify(v.prop)} — [${cprops}]`)
+      }
+      return
+    }
     // ⭐ C48 — `back` on the TARGET: the handle the register held that many bars
     // ago (`line.get_y1(c[1])`, capture `vw-getter-history` H10), outside loops.
     if (!isObj(t) || t.r !== 'reg'
@@ -934,7 +954,7 @@ function assertValueRef(v, where, live = null) {
       assertTextNode(v.node, `${where}.node`)
       return
     case 'color':
-      assertColorNode(v.node, `${where}.node`)
+      assertColorNode(v.node, `${where}.node`, 0, live)
       return
     case 'graph':
       if (!Number.isInteger(v.node) || v.node < 0) {
@@ -974,7 +994,8 @@ function assertValueRef(v, where, live = null) {
     // below belongs in a tree, evaluated by whichever lane owns the values.
     case 'op': {
       const unary = Array.isArray(v.args) && v.args.length === 1
-      if (!(unary ? OBJECT_VALUE_UNARY.includes(v.op) || OBJECT_VALUE_OPS.includes(v.op) : OBJECT_VALUE_OPS.includes(v.op))) {
+      if (!(unary ? OBJECT_VALUE_UNARY.includes(v.op) || OBJECT_VALUE_OPS.includes(v.op)
+        : OBJECT_VALUE_OPS.includes(v.op) || OBJECT_STATE_OPS.includes(v.op))) {
         throw new Error(`${where}: unknown value operator ${JSON.stringify(v.op)} `
           + `— this grammar offsets an address, it is not an expression language`)
       }
@@ -984,6 +1005,11 @@ function assertValueRef(v, where, live = null) {
       v.args.forEach((a, i) => assertValueRef(a, `${where}.args[${i}]`, live))
       return
     }
+    // ⭐ (2026-12-08) — a state scalar's per-bar choice: test, then, else.
+    case 'pick':
+      if (!Array.isArray(v.args) || v.args.length !== 3) throw new Error(`${where}: a choice takes a test and two values`)
+      v.args.forEach((a, i) => assertValueRef(a, `${where}.args[${i}]`, live))
+      return
     case 'param':
       if (typeof v.id !== 'string' || !v.id) throw new Error(`${where}: a param reference needs an id`)
       return
@@ -1176,6 +1202,8 @@ export function assertObjectProgram(program) {
   const nums = new Set((program.nums || []).map((n) => n.id))
   /** ⭐ C25 — scalars carried in a loop (`{id, init, loop: true}`). */
   const loopNums = new Set((program.nums || []).filter((n) => n && n.loop === true).map((n) => n.id))
+  /** ⭐ (2026-12-08) — state scalars (`pine.js`, census `pine:state`): written by any value. */
+  const stateNums = new Set((program.nums || []).filter((n) => n && n.state === true).map((n) => n.id))
   if (program.runtime !== undefined) assertRuntimeProgram(program.runtime)
 
   const ops = program.ops
@@ -1378,6 +1406,10 @@ export function assertObjectProgram(program) {
       if (loopNums.has(op.num)) {
         if (!live.inLoop) throw new Error(`${where}: a loop scalar written outside a loop body`)
         assertValueRef(op.value, `${where}.value`, { ...live, loopNumsOnly: true })
+      } else if (stateNums.has(op.num)) {
+        // ⭐ (2026-12-08) — a state scalar: outside loops, any value this grammar carries.
+        if (!opLive || live.inLoop) throw new Error(`${where}: a state scalar written in a loop body`)
+        assertValueRef(op.value, `${where}.value`, opLive)
       } else {
         // ⭐ e96 — a bare getter, or arithmetic over getters and numbers (`isGetterArith`).
         const arith = isGetterArith(op.value)
@@ -1458,7 +1490,7 @@ function assertProps(op, where, family, regs, colls, siteFamily, live = null) {
     if (live && v.v === 'text') assertTextNode(v.node, where, 0, live)
     else {
       assertValueRef(v, `${where}.props.${k}`, live && (v.v === 'get' || v.v === 'num'
-        || (BAR_COORD_PROPS.includes(k) && opReadsState(v))) ? live : null)
+        || opReadsState(v) || v.v === 'color') ? live : null)
     }
   }
 }

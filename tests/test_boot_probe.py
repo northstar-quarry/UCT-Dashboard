@@ -167,6 +167,31 @@ def test_the_sampler_logs_the_threadpool_and_threads_inside_the_boot_window(capl
     assert "importing=" in line and "yf q=" in line, line
 
 
+def test_the_sampler_publishes_fine_lag_samples_and_the_ticks_worst(caplog, monkeypatch):
+    """2026-12-08: boot_pace.wait_quiet reads LAG_SAMPLES. A stall that one 5 s sleep's wake-up would miss shows."""
+    monkeypatch.setattr(boot_probe, "LAG_SAMPLE_S", 0.05)
+
+    async def _main():
+        task = asyncio.get_running_loop().create_task(boot_probe.run_sampler(tick=0.5, boot_window=1e9))
+        await asyncio.sleep(0.2)
+        time.sleep(0.3)                                  # hold the loop 300 ms, as a blocking call would
+        await asyncio.sleep(1.4)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    with caplog.at_level(logging.INFO, logger="boot_probe"):
+        asyncio.run(_main())
+    lags = [lag for _, lag in boot_probe.LAG_SAMPLES]
+    assert len(lags) >= 10 and max(lags) >= 0.2, lags
+    assert sorted(lags)[len(lags) // 2] < 0.1, lags       # control: the rest of the samples are quiet
+    lines = [m for m in caplog.messages if m.startswith("[boot-probe]")]
+    worst = [int(m.split("loop-lag-worst=")[1].split("ms")[0]) for m in lines if "loop-lag-worst=" in m]
+    assert worst and max(worst) >= 200, lines
+    assert "quiet-starts=" in lines[0], lines[0]
+
+
 def test_control_the_sampler_is_silent_after_the_boot_window(caplog):
     with caplog.at_level(logging.INFO, logger="boot_probe"):
         _run_sampler(boot_window=0.0)

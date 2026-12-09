@@ -11,6 +11,7 @@
  * (canvas + text/accent colors) is a per-widget ⚙ blob persisted globally like the
  * News widget's, applied as CSS variables.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -54,7 +55,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
     () => mergeProfileWidgetSettings(opts?.settings ?? profileDefaultsForTheme(placedTheme)),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(
@@ -171,7 +172,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
 
       {/* Header: logo + ticker + company name + gear.
           `headerShow` (⚙) chooses ticker / company / both. */}
-      <div className={styles.bar}>
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.symWrap}>
           {sym && <CompanyLogo sym={sym} size={18} name={company} round />}
           {settings.headerShow !== 'company' && <span className={styles.sym}>{sym || '—'}</span>}
@@ -185,6 +186,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Stock Profile settings"
+          aria-label="Stock Profile settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
       </div>
 

@@ -31,6 +31,8 @@
  *
  * The shape/derivation half lives in ./marketContextModel.js.
  */
+import BasicLookSettings from '../density/BasicLookSettings'
+import { basicLookStyle } from '../density/basicLookStyle'
 import { useCallback, useMemo, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { fetchSnapshot } from './widgetSnapshotFetcher'
@@ -60,6 +62,8 @@ const BREADTH_URL = MARKET_CONTEXT_URL
 const BOARD_DOOR = 'To see your notes by the regime they were written in, open your notes as a Board and group by "Regime when written".'
 
 export default function MarketContextWidget({
+  // Look settings (Widget settings window, 2026-12-07): this widget's own opts.settings, on /charts only.
+  opts = null, onOptsChange = null,
   // Frozen-embed mode (journal host): `frozen` carries {readings, wireDate,
   // updated, fields, uncaptured} — the captured market state verbatim (Notebook
   // P2a: `fields` names the stamp's preset; `uncaptured` marks a stamp a note
@@ -107,8 +111,9 @@ export default function MarketContextWidget({
   useWidgetDoor(() => ({ capture: () => (journalDoor && !readOnly && readings ? { kind: 'marketcontext', capture: buildCapture(), label: 'Market context' } : null) }))
 
   return (
-    <div className={styles.root}>
-      <div className={styles.bar}>
+    <div className={styles.root} style={frozen ? undefined : basicLookStyle(opts?.settings) || undefined}>
+      {!frozen && <BasicLookSettings widgetType="marketcontext" title="Market context settings" opts={opts} onOptsChange={onOptsChange} />}
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Market Context</span>
         <span className={styles.spacer} />
         {journalDoor && !readOnly && readings && (
@@ -169,7 +174,7 @@ export default function MarketContextWidget({
             const d = r.delta ? readings[r.delta] : null
             const dirCls = finite(d) == null || d === 0 ? '' : (d > 0 ? styles.pos : styles.neg)
             return (
-              <div key={r.key} className={styles.row}>
+              <div key={r.key} className={styles.row} data-chrome-row="">
                 <span className={styles.rowLabel}>{r.label}</span>
                 {!missing && finite(d) != null && d !== 0 && (
                   <span className={`${styles.rowDelta} ${dirCls}`}>{d > 0 ? `+${d}` : String(d)}</span>
@@ -184,7 +189,7 @@ export default function MarketContextWidget({
           {SOURCED_ROWS.filter((r) => preset.sourced.includes(r.key) && readings[r.key] !== undefined).map((r) => {
             const s = sourcedText(r.key, readings[r.key])
             return (
-              <div key={r.key} className={styles.row}>
+              <div key={r.key} className={styles.row} data-chrome-row="">
                 <span className={styles.rowLabel}>{r.label}</span>
                 <span className={styles.sourced}>
                   <span className={`${styles.rowValue} ${s.missing ? styles.dash : ''}`}>{s.text}</span>
@@ -201,7 +206,7 @@ export default function MarketContextWidget({
       )}
 
       {!uncaptured && (
-        <div className={styles.footer}>
+        <div className={styles.footer} data-chrome="footer">
           <span className={styles.footerUpdated}>
             {wireDate ? `Wire ${wireDate}` : 'Wire —'}{updated ? ` · updated ${updated}` : ''}
           </span>

@@ -5,6 +5,7 @@
 // Layout mirrors them exactly: the panel pops out beside the widget on the side
 // FACING the middle of the layout, and each color is a SWATCH that opens the
 // shared ColorPanel (the same palette/HSV/opacity picker the charts use).
+import { useDockedPanel } from '../density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../../components/chart/ColorPanel'
@@ -34,6 +35,7 @@ const BG_MODES = [
 
 export default function FundamentalsSettingsPanel({ settings: s, onChange, onReset, onClose, gearEl, hostEl, themeVars = null, widgetType = 'fundamentals' }) {
   const panelRef = useRef(null)
+  const { docked, resetLabel, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)               // settings-menu position (beside the widget)
   const [activeTarget, setActiveTarget] = useState(null)  // { target, label } — which color is being edited
   const [colorPos, setColorPos] = useState(null)     // ColorPanel position (beside the menu)
@@ -106,26 +108,26 @@ export default function FundamentalsSettingsPanel({ settings: s, onChange, onRes
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={styles.panel}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>Fundamentals settings</span>
+          {!docked && <span className={styles.title}>Fundamentals settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore fundamentals settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            <button className={styles.uReset} onClick={onReset} title="Restore fundamentals settings to defaults">{resetLabel}</button>
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
         <div className={styles.body}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection widgetType={widgetType} currentSettings={s} onSettings={(next) => onChange(next)} themeVars={themeVars} buttonClass={styles.uBtn} buttonLabel="UCT themes" />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
           {/* Canvas */}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -142,13 +144,12 @@ export default function FundamentalsSettingsPanel({ settings: s, onChange, onRes
           )}
 
           {/* Text colors */}
-          <div className={styles.sectionLabel}>Text colors</div>
-          <Row label="Text" hint="values + labels">{swatch('textColor', 'Text')}</Row>
+          <Row label="Text color" hint="values + labels">{swatch('textColor', 'Text')}</Row>
 
           {/* % change */}
-          <div className={styles.sectionLabel}>% change</div>
+          <div className={styles.sectionLabel}>Colors</div>
           {/* up / down pair in one row (owner 11-15) */}
-          <Row label="Up / down">{swatch('upColor', 'Up')}{swatch('downColor', 'Down')}</Row>
+          <Row label="% change" hint="up / down">{swatch('upColor', 'Up')}{swatch('downColor', 'Down')}</Row>
         </div>
       </div>
 
@@ -163,5 +164,5 @@ export default function FundamentalsSettingsPanel({ settings: s, onChange, onRes
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

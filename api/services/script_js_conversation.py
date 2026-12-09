@@ -21,7 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
-from api.services import cookbook
+from api.services import code_paste, cookbook
 from api.services import door_self_verify
 from api.services import output_budget
 from api.services import script_reply
@@ -729,7 +729,8 @@ def drawn_line(source: Any) -> str:
     """The door's one sentence of what a program draws, from its declared pane, outputs and drawing calls."""
     outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
     kinds = {"marker": "markers", "histogram": "a histogram", "fill": "a fill", "background": "a background shade",
-             "hline": "a level", "candles": "candles", "line": "a line", "area": "an area"}
+             "hline": "a level", "candles": "candles", "line": "a line", "area": "an area",
+             "barcolor": "candle colours"}
     parts = []
     for o in outputs[:6]:
         label = (o["label"] or o["key"]).strip()
@@ -1055,6 +1056,35 @@ def _js_shadowed_param(name: str, code: str) -> bool:
                           r"|(?<![\w$.])" + n + r"\s*=>", code))
 
 
+#: a financial read of the chart's own symbol (no `@SYMBOL`): `pineFinancial.js::FINANCIAL_TICKER`
+_OWN_FINANCIAL_ID = re.compile(r"^EV-F[A-Z]{2}-(?:[QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$")
+FUND_FINANCIAL_WHY = ("{sym} is a fund: UCT holds no company filings for it, so {ids} (read as a company figure of the "
+                      "chart's own symbol) gives no value on this chart and the indicator would stop when it runs")
+
+
+def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
+    program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
+    a legal read, the chart ran it and stopped with `other-symbol:financial-none` (the fund has no filings), and the
+    member was told nothing. On a chart whose symbol is a fund (`ticker_search_index.is_fund`), any own-symbol financial
+    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). Never raises."""
+    try:
+        sym = (str(chart.get("sym") or chart.get("symbol") or "").strip().upper()
+               if isinstance(chart, Mapping) else "")
+        if not sym or not isinstance(source, str):
+            return None
+        ids = [d for d in declared_data(source) if _OWN_FINANCIAL_ID.match(str(d).strip().upper())]
+        if not ids:
+            return None
+        from api.services import ticker_search_index
+        if not ticker_search_index.is_fund(sym):
+            return None
+        return (FUND_FINANCIAL_WHY.format(sym=sym, ids=", ".join(ids[:5]))
+                + ". Read an economic series by its own data id instead, or say in the reply that it cannot be read here.")
+    except Exception:                              # noqa: BLE001
+        return None
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -1098,6 +1128,13 @@ def js_simulation_facts(message: Any) -> str:
 
 def _request_text(message: str, chart: Any) -> str:
     on = dconv.chart_symbol_line(chart)          # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for
+    # ⭐⭐ (2026-12-08 h2h H07) a pasted Pine script asked as a native indicator: CONVERTED, the script carried as DATA
+    # (`code_paste.PINE_CONVERT_TASK`), every substitution listed in the reply. Pasted Pine reaches this lane only to be
+    # converted (`definition_conversation._with_script_lane`).
+    if code_paste.kind_of(message) == code_paste.PINE:
+        return (f"<uct_import_source>{dc.escape_json(code_paste.pine_of(message))}</uct_import_source>{on} "
+                f"{code_paste.PINE_CONVERT_TASK} Write the indicator with the {TOOL_NAME} tool."
+                + cookbook.facts(message, "js"))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
@@ -1484,6 +1521,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
+            if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
+                problem = fund_financial_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")

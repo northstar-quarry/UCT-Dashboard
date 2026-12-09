@@ -4,6 +4,7 @@
 // Layout mirrors the Chart Settings modal: the settings menu pops out to the LEFT of
 // the watchlist, and each color is a SWATCH that opens the shared ColorPanel (the exact
 // same palette/HSV/opacity picker the charts use) to the RIGHT of the menu.
+import { useDockedPanel } from '../charts/density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../components/chart/ColorPanel'
@@ -42,6 +43,7 @@ export default function WatchlistSettingsPanel({
   templates = [], onApplyTemplate, onSaveTemplate, onDeleteTemplate, widgetType = 'watchlist',
 }) {
   const panelRef = useRef(null)
+  const { docked, resetLabel, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)               // settings-menu position (left of the watchlist)
   const [activeTarget, setActiveTarget] = useState(null)  // { target, label } — which color is being edited
   const [colorPos, setColorPos] = useState(null)     // ColorPanel position (right of the menu)
@@ -135,15 +137,16 @@ export default function WatchlistSettingsPanel({
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={styles.panel}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>Watchlist settings</span>
+          {!docked && <span className={styles.title}>Watchlist settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore watchlist settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            <button className={styles.uReset} onClick={onReset} title="Restore watchlist settings to defaults">{resetLabel}</button>
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
@@ -212,13 +215,12 @@ export default function WatchlistSettingsPanel({
         </div>
 
         <div className={styles.body} onClick={rowToggleClick(styles.row)}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection widgetType={widgetType} currentSettings={s} onSettings={(next) => onChange(next)} themeVars={themeVars} buttonClass={styles.uBtn} buttonLabel="UCT themes" />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
           {/* Canvas */}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -235,7 +237,6 @@ export default function WatchlistSettingsPanel({
           )}
 
           {/* Text */}
-          <div className={styles.sectionLabel}>Text</div>
           <Row label="Text size" hint="whole watchlist">
             <ChoiceMenu ariaLabel="Watchlist text size" title="Watchlist text size" value={Number(s.fontSize)}
               options={WATCHLIST_FONT_SIZES.map(px => ({ value: px, label: String(px) }))}
@@ -244,18 +245,16 @@ export default function WatchlistSettingsPanel({
 
           {/* Text color — one color for all row text (symbol, price, volume + any
               other columns) EXCEPT the up/down % change, which has its own colors below. */}
-          <div className={styles.sectionLabel}>Text color</div>
-          <Row label="Text" hint="all columns except % change">{swatch('textColor', 'Text color')}</Row>
+          <Row label="Text color" hint="all columns except % change">{swatch('textColor', 'Text color')}</Row>
           {/* Up / down pairs are ONE row, first swatch up, second down (owner 11-15, like Chart Settings) */}
+          <div className={styles.sectionLabel}>Colors</div>
           <Row label="% change">{swatch('upColor', 'Up')}{swatch('downColor', 'Down')}</Row>
 
           {/* Gridlines */}
-          <div className={styles.sectionLabel}>Gridlines</div>
-          <Row label="Line color" hint="all column + row lines">{swatch('gridColor', 'Gridlines')}</Row>
+          <Row label="Gridlines" hint="all column + row lines">{swatch('gridColor', 'Gridlines')}</Row>
 
           {/* Tick flash */}
-          <div className={styles.sectionLabel}>Tick flash</div>
-          <Row label="Background tint" hint="pulse on each update">
+          <Row label="Tick flash" hint="pulse on each update">
             {s.tintEnabled && <>{swatch('tintUp', 'Up tint')}{swatch('tintDown', 'Down tint')}</>}
             <Switch checked={s.tintEnabled} onClick={() => set({ tintEnabled: !s.tintEnabled })} title="Toggle tick tint"
               className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
@@ -284,5 +283,5 @@ export default function WatchlistSettingsPanel({
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

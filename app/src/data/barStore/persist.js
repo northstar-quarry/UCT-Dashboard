@@ -333,7 +333,7 @@ const _defaultIdle = (fn) => {
  * @param {number} [o.quietMs]  @param {number} [o.holdMaxMs]  the quiet gate's two bounds (inputQuiet.js)
  */
 export function createPersist({
-  registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(),
+  registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
   onDeviceKill = null, onScreen = null, answerPending = null,
   lastInput = _lastPressOrInput, quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
@@ -669,7 +669,11 @@ export function createPersist({
     let absent = false
     try { absent = DEV.absent?.(p.sym, p.cacheTf) === true } catch { absent = false }
     if (!absent) return false
-    registry.dispatch(key, { type: ACTION.DEVICE_ABSENT, key, gen })
+    // (2026-12-08) the server's own reason when the list names one (`delisted`: the chart's delisted sentence, not the
+    // provider one); none, or any doubt: the plain claim
+    let reason = null
+    try { const r = DEV.absentReason?.(p.sym, p.cacheTf); reason = typeof r === 'string' && r ? r : null } catch { reason = null }
+    registry.dispatch(key, { type: ACTION.DEVICE_ABSENT, key, gen, ...(reason ? { reason } : {}) })
     return registry.peek(key) !== s
   }
   /** A saved copy just landed on a key the device copy held: when it JOINED it (the entry is now 'idb' / 'mem'),
@@ -709,7 +713,7 @@ export function createPersist({
   function _changed(key, s) {
     const w = watched.get(key)
     if (!w || !s.restSeen || !s.bars.length || s.baseRev === w.written) return
-    w.changedAt = now()
+    w.changedAt = stamp()
     if (w.writing) { w.again = true; return }
     if (w.timer != null) clearTimer(w.timer)
     w.timer = setTimer(() => { w.timer = null; idle(() => { _write(key) }) }, debounceMs)
@@ -764,7 +768,7 @@ export function createPersist({
     w.writing = true
     const rev = s.baseRev
     try {
-      await _put(key, s, w.changedAt ?? now(), putOpts)
+      await _put(key, s, w.changedAt ?? stamp(), putOpts)
       w.written = rev
     } catch { /* best-effort: the caches are derived data */ }
     w.writing = false
@@ -952,7 +956,7 @@ export function createPersist({
       const p = parseKey(key)
       const s = registry.peek(key)
       if (!p || p.window || watched.has(key) || !s || !s.restSeen || !s.bars.length) return Promise.resolve(false)
-      return _put(key, s, startedAt ?? now()).then(() => true, () => false)
+      return _put(key, s, startedAt ?? stamp()).then(() => true, () => false)
     },
     /**
      * ⭐ (2026-11-23, live-session CPU profile) `writeOnce`, AFTER THE DEBOUNCE AND AT IDLE, like a watched key's write: what
@@ -972,7 +976,7 @@ export function createPersist({
       if (!p || p.window || watched.has(key) || !s || !s.restSeen || !s.bars.length) return false
       const prev = soon.get(key)
       if (prev) { soon.delete(key); if (prev.timer != null) clearTimer(prev.timer) }
-      const e = { s, startedAt: startedAt ?? now(), timer: null }
+      const e = { s, startedAt: startedAt ?? stamp(), timer: null }
       soon.set(key, e)                                              // (newest last: the oldest is first out)
       while (soon.size > WRITE_SOON_MAX) _writeSoonNow(soon.keys().next().value)
       e.timer = setTimer(() => { e.timer = null; idle(() => { if (soon.get(key) === e) _writeSoonNow(key) }) }, debounceMs)
