@@ -106,9 +106,13 @@ describe('isCurrentEnoughForPaint — the FIRST VISIBLE FRAME gate', () => {
     expect(isCurrentEnoughForPaint(f - 1, '5', { nowMs: now, toleranceBars: 1 })).toBe(true)
   })
 
-  test('⭐ market shut → eligible. Nothing newer exists, so blocking on a fetch is pure latency', () => {
+  // ⛔ (2026-12-08, the second review of #4348) "market shut -> eligible" painted ANY tail of the last session on a weekend
+  // (a copy read at 10:00 Friday, on Saturday, without 10:05-16:00). With no session running the frontier is the last close
+  // (barsBehindFrontier): a tail holding its last bucket is eligible with no fetch; one short of it never fills in.
+  test('⭐ market shut → a tail at the last close is eligible (nothing newer exists); one short of it is not', () => {
     const sat = new Date('2026-09-19T12:00:00-04:00').getTime()
-    expect(isCurrentEnoughForPaint(bar('10:00'), '5', { nowMs: sat })).toBe(true)
+    expect(isCurrentEnoughForPaint(bar('15:55'), '5', { nowMs: sat })).toBe(true)
+    expect(isCurrentEnoughForPaint(bar('10:00'), '5', { nowMs: sat })).toBe(false)
   })
 
   test('every intraday timeframe agrees on the MU case — the rule is not per-tf tuned', () => {

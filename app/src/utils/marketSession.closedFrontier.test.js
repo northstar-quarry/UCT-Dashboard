@@ -5,7 +5,7 @@
 // reads, the cache-paint contract and the paint-eligibility rule, against the real NYSE calendar.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  expectedLatestCompletedBar, expectedFormingBar, expectedBarsBehind, intradayBarCurrentness, isCurrentnessSettled,
+  barsBehindFrontier, expectedBarsBehind, intradayBarCurrentness, isCurrentnessSettled,
   isCacheCurrentForView, isCurrentEnoughForPaint, CURRENTNESS, closedSessionCloseUnix,
 } from './marketSession'
 
@@ -23,21 +23,23 @@ afterEach(() => { vi.useRealTimers() })
 
 const cur = (o) => intradayBarCurrentness({ tf: '5', pending: true, ...o })
 
-describe('the frontier while no session runs is the last bucket before the view\'s last close', () => {
-  it('weekend, overnight, pre-open, holiday, half day, extended; the first bucket of a running session is still null', () => {
-    expect(expectedLatestCompletedBar('5', SAT)).toBe(FRI_1555)
-    expect(expectedLatestCompletedBar('5', et('2026-12-08', 2, 0) * 1000)).toBe(et('2026-12-07', 15, 55))
-    expect(expectedLatestCompletedBar('5', et('2026-12-08', 9, 0) * 1000)).toBe(et('2026-12-07', 15, 55))
-    expect(expectedLatestCompletedBar('5', et('2026-11-26', 12, 0) * 1000)).toBe(et('2026-11-25', 15, 55))
-    expect(expectedLatestCompletedBar('5', et('2026-11-28', 12, 0) * 1000)).toBe(et('2026-11-27', 12, 55))
-    expect(expectedLatestCompletedBar('5', SAT, { session: 'extended' })).toBe(et('2026-12-04', 19, 55))
-    expect(expectedLatestCompletedBar('5', et('2026-12-08', 2, 0) * 1000, { session: 'extended' })).toBe(et('2026-12-07', 19, 55))
-    expect(expectedLatestCompletedBar('60', SAT)).toBe(et('2026-12-04', 15, 30))
-    expect(expectedLatestCompletedBar('5', et('2026-12-08', 9, 32) * 1000)).toBe(null)
-    // ...and nothing forms while no session runs
-    expect(expectedFormingBar('5', SAT)).toBe(null)
-    expect(expectedFormingBar('5', et('2026-12-08', 9, 0) * 1000)).toBe(null)
-    expect(expectedFormingBar('5', et('2026-12-08', 9, 0) * 1000, { session: 'extended' })).toBe(et('2026-12-08', 9, 0))
+describe('with no session running, a copy is counted at the last bucket before the last close of the view', () => {
+  it('weekend, overnight, pre-open, holiday, half day, extended, 60m; the primitive itself keeps its "no expectation"', () => {
+    const at = (t, nowSec, session = 'rth', tf = '5') => barsBehindFrontier(t, tf, nowSec * 1000, { session })
+    expect(at(FRI_1555, SAT / 1000)).toBe(0)
+    expect(at(FRI_1350, SAT / 1000)).toBe(25)
+    expect(at(et('2026-12-07', 15, 55), et('2026-12-08', 2, 0))).toBe(0)
+    expect(at(et('2026-12-07', 15, 50), et('2026-12-08', 9, 0))).toBe(1)
+    expect(at(et('2026-11-25', 15, 55), et('2026-11-26', 12, 0))).toBe(0)
+    expect(at(et('2026-11-27', 12, 55), et('2026-11-28', 12, 0))).toBe(0)
+    expect(at(et('2026-11-27', 12, 50), et('2026-11-28', 12, 0))).toBe(1)
+    expect(at(FRI_1555, SAT / 1000, 'extended')).toBe(48)
+    expect(at(et('2026-12-04', 19, 55), SAT / 1000, 'extended')).toBe(0)
+    expect(at(et('2026-12-04', 15, 30), SAT / 1000, 'rth', '60')).toBe(0)
+    // (inside a running session's first bucket: still no expectation; in the session: the clock's own count)
+    expect(at(et('2026-12-07', 15, 55), et('2026-12-08', 9, 32))).toBe(null)
+    expect(at(et('2026-12-08', 10, 50), et('2026-12-08', 11, 0, 30))).toBe(expectedBarsBehind(et('2026-12-08', 10, 50), '5', et('2026-12-08', 11, 0, 30) * 1000))
+    expect(expectedBarsBehind(FRI_1350, '5', SAT)).toBe(null)
     expect(closedSessionCloseUnix(SAT / 1000, false)).toBe(et('2026-12-04', 16, 0))
   })
 })
@@ -46,7 +48,6 @@ describe('the ONE currentness rule (the store status reads it): the Friday 14:00
   it('a 13:50 tail verified through 14:00: not settled; the same copy a regular-hours view or an extended one', () => {
     expect(cur({ tailT: FRI_1350, nowMs: SAT, verifiedThrough: et('2026-12-04', 14, 0), serverStatus: 'verified' })).toBe(CURRENTNESS.UPDATING)
     expect(cur({ tailT: FRI_1350, nowMs: SAT, session: 'extended', verifiedThrough: et('2026-12-04', 14, 0), serverStatus: 'verified' })).toBe(CURRENTNESS.UPDATING)
-    expect(expectedBarsBehind(FRI_1350, '5', SAT)).toBeGreaterThan(0)
   })
   it('overnight, a holiday, the half day: the same', () => {
     expect(cur({ tailT: et('2026-12-07', 13, 50), nowMs: et('2026-12-08', 2, 0) * 1000, verifiedThrough: et('2026-12-07', 14, 0), serverStatus: 'verified' })).toBe(CURRENTNESS.UPDATING)
