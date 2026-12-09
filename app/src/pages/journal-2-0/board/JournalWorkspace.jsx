@@ -11,7 +11,7 @@ import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { BUILD_HREF, SAVED_GROUP, SAVED_TYPE } from './parts'
-import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
+import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
 import { loadWidgetList } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
@@ -74,6 +74,7 @@ function ListFilter({ list, chosen, onToggle, onClose, opener }) {
 }
 
 const optionsOf = list => list.map(([value, label]) => ({ value, label }))
+const BOARD_FOR = Object.freeze([['any', 'Any time'], ...SESSION_NAMES])
 function Choice({ name, hint, value, options, onChange }) {
   return (
     <div className={s.row} data-choice={name}>
@@ -98,7 +99,7 @@ function JournalSettings({ settings, api, onClose, opener }) {
       </div>
       <p className={s.group}>Boards</p>
       <div className={s.card}>
-        <Choice name="Open the Journal on" value={look.openOn} options={OPEN_ON} onChange={v => set('openOn', v)} />
+        <Choice name="Open the Journal on" hint="For the time of day, set which board is for which part of the day under Boards." value={look.openOn} options={OPEN_ON} onChange={v => set('openOn', v)} />
       </div>
       <p className={s.group}>Widgets</p>
       <div className={s.card}>
@@ -247,6 +248,8 @@ function BoardsPanel({ boards, api, onClose, opener }) {
           <input className={s.input} style={{ width: '100%' }} value={name} maxLength={MAX_NAME} aria-label="Board name"
             onChange={e => setName(e.target.value)} onBlur={() => api.renameBoard(board.id, name)} onKeyDown={(e) => { if (e.key === 'Enter') api.renameBoard(board.id, name) }} />
         </div>
+        <Choice name="This board is for" hint="One board for each part of the trading day. The Journal can open on it." value={board.session || 'any'} options={BOARD_FOR}
+          onChange={v => api.setBoardSession(board.id, v === 'any' ? null : v)} />
         <button type="button" className={s.row} disabled={at <= 0} onClick={() => api.moveBoard(board.id, at - 1)}><span className={s.rowName}>Move left</span></button>
         <button type="button" className={s.row} disabled={at >= boards.boards.length - 1} onClick={() => api.moveBoard(board.id, at + 1)}><span className={s.rowName}>Move right</span></button>
         <button type="button" className={s.row} disabled={full} onClick={() => api.duplicateBoard(board.id)}><span className={s.rowName}>Duplicate</span></button>

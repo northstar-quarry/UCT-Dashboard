@@ -254,3 +254,49 @@ describe('the grid', () => {
     expect(m.heightOf([W(1, 'stat', 0, 0, 3, 2), W(2, 'stat', 0, 2, 3, 3)])).toBe(5 * m.ROW_H + 4 * m.GAP)
   })
 })
+
+describe('a board for a part of the trading day', () => {
+  const two = () => m.addBoard(m.addBoard(fresh(), 'Morning', 'a'), 'Evening', 'b')
+  const ids = s => Object.fromEntries(s.boards.map(b => [b.name, b.session || null]))
+  it('is set on one board, and giving the same part to another takes it from the first', () => {
+    let s = two()
+    const [, morning, evening] = s.boards
+    s = m.setBoardSession(s, morning.id, 'premarket')
+    expect(ids(s)).toEqual({ Overview: null, Morning: 'premarket', Evening: null })
+    expect(m.sessionBoard(s, 'premarket').name).toBe('Morning')
+    s = m.setBoardSession(s, evening.id, 'premarket')
+    expect(ids(s)).toEqual({ Overview: null, Morning: null, Evening: 'premarket' })
+    s = m.setBoardSession(s, morning.id, 'postclose')
+    expect(ids(s)).toEqual({ Overview: null, Morning: 'postclose', Evening: 'premarket' })
+    expect(m.sessionBoard(s, 'market')).toBeNull()
+  })
+  it('is cleared with null, and anything that is not a part of the day changes nothing', () => {
+    let s = two()
+    const morning = s.boards[1]
+    s = m.setBoardSession(s, morning.id, 'market')
+    expect(m.setBoardSession(s, morning.id, 'lunch')).toBe(s)
+    expect(m.setBoardSession(s, morning.id, 'market')).toBe(s)
+    expect(m.setBoardSession(s, 'b-nope', 'market')).toBe(s)
+    const cleared = m.setBoardSession(s, morning.id, null)
+    expect('session' in cleared.boards[1]).toBe(false)
+    expect(m.sessionBoard(cleared, 'market')).toBeNull()
+  })
+  it('is stored, read back, and held by only the first board when two were stored with it', () => {
+    let s = two()
+    s = m.setBoardSession(s, s.boards[2].id, 'postclose')
+    expect(m.sanitize(m.serialize(s, CTX), CTX)).toEqual(s)
+    const raw = { boardId: 'b-1', boards: [{ id: 'b-1', name: 'A', session: 'market', widgets: [] }, { id: 'b-2', name: 'B', session: 'market', widgets: [] }, { id: 'b-3', name: 'C', session: 'brunch', widgets: [] }] }
+    expect(m.sanitize(raw, CTX).boards.map(b => b.session || null)).toEqual(['market', null, null])
+    // a board that is for no part of the day is stored exactly as it was before there were any
+    expect(JSON.parse(m.serialize(fresh(), CTX)).boards.every(b => !('session' in b))).toBe(true)
+  })
+  it('comes with a preset made for that part of the day, unless a board already holds it', () => {
+    const preset = { id: 'pre', name: 'Before the open', session: 'premarket', widgets: [{ type: 'stat', x: 0, y: 0, w: 3, h: 2 }] }
+    let s = m.addPresetBoard(fresh(), preset, 'a', TYPES)
+    expect(m.sessionBoard(s, 'premarket').name).toBe('Before the open')
+    s = m.addPresetBoard(s, preset, 'b', TYPES)
+    expect(s.boards.map(b => b.session || null)).toEqual([null, 'premarket', null])
+    expect(m.duplicateBoard(s, s.boards[1].id, 'c').boards.at(-1).session).toBeUndefined()
+  })
+})
+

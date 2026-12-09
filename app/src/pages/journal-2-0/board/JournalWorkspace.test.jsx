@@ -15,6 +15,8 @@ vi.mock('react-grid-layout', () => {
   return { default: Grid, WidthProvider: C => C }
 })
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
+const session = vi.hoisted(() => ({ now: 'postclose' }))
+vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
 vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
 
 import JournalWorkspace from './JournalWorkspace'
@@ -305,6 +307,35 @@ describe('the Journal workspace', () => {
     prefs.value = { [BOARDS_PREF]: boardsOf({ openOn: 'first' }) }
     draw()
     expect(screen.getByRole('tab', { name: 'One' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('opens on the board for the time of day when the member asked for that and set one', async () => {
+    const boardsOf = (settings, session) => JSON.stringify({ v: 1, boardId: 'b-1', settings, boards: [
+      { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Two', ...(session ? { session } : {}), widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
+    session.now = 'market'
+    for (const [settings, held, opens] of [
+      [{ openOn: 'session' }, 'market', 'Two'],          // the board for now
+      [{ openOn: 'session' }, 'premarket', 'One'],       // a board for another part of the day: where they were
+      [{ openOn: 'session' }, null, 'One'],              // no board set for it
+      [{}, 'market', 'One'],                             // not asked for
+    ]) {
+      prefs.value = { [BOARDS_PREF]: boardsOf(settings, held) }
+      const { unmount } = draw()
+      expect(screen.getByRole('tab', { name: opens }).getAttribute('aria-selected'), JSON.stringify([settings, held])).toBe('true')
+      unmount()
+    }
+  })
+
+  it('sets which part of the day a board is for, from the boards menu', async () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Boards' }))
+    const menu = screen.getByTestId('boards-panel')
+    fireEvent.click(within(menu).getByRole('button', { name: /^This board is for/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'After the close' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards
+    expect(saved.map(b => b.session || null)).toEqual(['postclose', ...saved.slice(1).map(() => null)])
   })
 
   it('says a widget from a newer version needs a reload, and keeps it', async () => {

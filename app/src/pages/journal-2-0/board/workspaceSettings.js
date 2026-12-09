@@ -5,7 +5,9 @@
 export const SPACING = Object.freeze([['roomy', 'Roomy'], ['compact', 'Compact']])
 export const STYLES = Object.freeze([['cards', 'Cards'], ['outlined', 'Outlined']])
 export const PALETTES = Object.freeze([['classic', 'Green and red'], ['blue', 'Blue and orange']])
-export const OPEN_ON = Object.freeze([['last', 'The board I was on'], ['first', 'My first board']])
+export const OPEN_ON = Object.freeze([['last', 'The board I was on'], ['first', 'My first board'], ['session', 'The board for the time of day']])
+// What a board can be for (boardModel.SESSIONS), as the member reads it.
+export const SESSION_NAMES = Object.freeze([['premarket', 'Before the open'], ['market', 'During the session'], ['postclose', 'After the close']])
 // key in the bag -> [allowed values, default]
 const CHOICES = Object.freeze({
   spacing: [SPACING.map(o => o[0]), 'roomy'],
