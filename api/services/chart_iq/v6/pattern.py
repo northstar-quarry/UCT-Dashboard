@@ -269,6 +269,11 @@ SLING_UNDER = 3                  # Slingshot: a close over the 4-EMA of the high
                                  # (21 EMA over a rising 50-day, close over the 50-day), in the last SETUP_LOOK sessions
 TWT_WEEKS, TWT_SPREAD = 3, 0.015 # 3 weeks tight: 3 weekly closes within 1.5% ...
 TWT_ADV, TWT_ADV_BARS = 0.20, 60 # ... after a 20%+ advance off the 12-week low, in an uptrend
+# r17 S9 gate (structures train, L3): Slingshot 0 -> 75.0% but its confusable false names 0 -> 9.2% (pullback / EMA
+# crossback examples read Slingshot); Exhaustion gap 0 -> 45.2%, confusable false names 0 -> 10.0%. Both measured and
+# OFF until the owner rules on the overlap (the detectors stay, tested); 3 weeks tight (0 -> 70.2%, no false name) is on
+SLINGSHOT_ON = False
+EXHAUSTION_ON = False
 CONSOL_DROP = 14                 # a past Consolidation ranks under a past PEG
 HIST_STEP = 8                    # each older historical base ranks 8 lower
 EVENT_RECENT = 40
@@ -2523,10 +2528,10 @@ def read(S, ctx) -> dict:
         before = [p for p in pats if p.long and p.bk is not None and p.bk <= cur.k0 and p is not cur]
         prior = before[-1] if before else None
     failed_bo = _failed_breakout(S, [cur, second] + pats + extra + inner)
-    sling = None if downtrend else _slingshot(S, ema21)
+    sling = None if (downtrend or not SLINGSHOT_ON) else _slingshot(S, ema21)
     twt = None if downtrend else _three_weeks_tight(S)
     from . import gap as G
-    exh = G.exhaustion_gaps(S)
+    exh = G.exhaustion_gaps(S) if EXHAUSTION_ON else []
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
             "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far,
             "failed_bo": failed_bo, "slingshot": sling, "twt": twt, "exhaustion": exh[-1] if exh else None}

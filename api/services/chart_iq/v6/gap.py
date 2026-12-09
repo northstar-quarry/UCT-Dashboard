@@ -144,6 +144,10 @@ GT_RUN_BARS, GT_RUN = 20, (0.15, 0.35)
 GT_EXT_ATR = 3.0
 GT_EXH_RUN, GT_EXH_FILL, GT_EXH_RECENT = 0.30, 5, 20
 GAP_TYPE_WORDS = ("Breakaway gap", "Runaway gap", "Island")
+# r17 S9 gate (structures train, L3): breakaway 0 -> 53.8% (confusable false names 0 -> 14.4%), runaway 0 -> 28.9%
+# (near-miss false names 0 -> 6.2%), island 2.4 -> 81.0% (near-miss 0 -> 16.1%, confusable 0 -> 9.5%). Measured and
+# OFF until the owner rules on those false names; gap_type() stays (tested)
+GAP_TYPES_ON = False
 
 EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
 ER_DOWN = "ER gap down"      # r15 H10: an earnings gap DOWN is never an "ER Gapper" (in this school a gapper gaps up)
@@ -525,7 +529,7 @@ def _hover(S: C.Series, ctx: C.Ctx, g: Gap, state: str) -> tuple:
     """Title: '<PEG|ER Gapper|HVE|Gap up|Gap down> M/D · lo–hi'. Text, most useful first, whole sentences within 160."""
     d = S.t(g.k)
     when = C.md(d, ref=ctx.asof)
-    gt = gap_type(S, g.k, g.up)
+    gt = gap_type(S, g.k, g.up) if GAP_TYPES_ON else None
     word = word_of(g.event, g.up) or gt or "Gap %s" % ("up" if g.up else "down")
     title = ("%s %s · %s–%s" % (word, when, C.px(g.lo), C.px(g.hi)))[:K.HOVER_TITLE_MAX]
     bits = []
@@ -636,7 +640,7 @@ def sliver(g: Gap, ctx: C.Ctx) -> bool:
 def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
     d = S.t(g.k)
     state = state_of(g, ctx.k)
-    gt = gap_type(S, g.k, g.up)                       # r17 S9: the type word when no catalyst word names it
+    gt = gap_type(S, g.k, g.up) if GAP_TYPES_ON else None     # r17 S9: the type word (off: see GAP_TYPES_ON)
     word = word_of(g.event, g.up) or gt or "Gap"
     title, text = _hover(S, ctx, g, state)
     h = g.hi - g.lo

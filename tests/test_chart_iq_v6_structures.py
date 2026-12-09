@@ -21,7 +21,9 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
   S9  new words: Slingshot (a close over the 4-EMA of the highs after 3+ closes under it, uptrend only), 3 weeks tight
       (3 weekly closes within 1.5% after a 20%+ advance; loose weeks are not), gap types on the band (Breakaway gap
       out of a tight range, held; a filled one is not) and a dated Exhaustion gap marker (a gap after a run filled
-      within 5 sessions; one that held is not); every word passes the label rules (<= 18 characters, no %, x, dates)
+      within 5 sessions; one that held is not); every word passes the label rules (<= 18 characters, no %, x, dates).
+      S9 gate: Slingshot, Exhaustion gap and the gap-type words are measured and switched OFF (false names), 3 weeks
+      tight is on
   R   (rotation re-check) the round's word marks take only the default level's free room (3 pattern units, the shape
       and its pivot one), else level 4; on a pinned tape Slingshot and 3 weeks tight are dropped like every setup
 """
@@ -429,10 +431,14 @@ def _gap_bars(pre, jump, after, vol=1.8e6):
     return out
 
 
-def test_s9_a_breakaway_gap_is_named_on_its_band_and_a_filled_one_is_not():
+def test_s9_a_breakaway_gap_is_named_on_its_band_and_a_filled_one_is_not(monkeypatch):
     pre = _path((100, 150), (100, 60), start=50)
     S, ctx = _series(_gap_bars(pre, 1.06, [1.01, 1.02, 1.03]))
     assert G.gap_type(S, len(pre), True) == "Breakaway gap"
+    assert G.GAP_TYPES_ON is False                                    # S9 gate: measured, off pending the owner
+    m = next(m for m in G.find(S, ctx)["marks"] if m["d0"] == S.t(len(pre)))
+    assert m["detail"]["gap_type"] is None
+    monkeypatch.setattr(G, "GAP_TYPES_ON", True)
     m = next(m for m in G.find(S, ctx)["marks"] if m["d0"] == S.t(len(pre)))
     assert m["label"].startswith("Breakaway gap") and m["detail"]["gap_type"] == "Breakaway gap"
     assert C.label_ok("gap", m["label"]) == [] and K.validate_mark(m, ctx.asof, {b["t"] for b in S.bars}) == []
@@ -440,10 +446,12 @@ def test_s9_a_breakaway_gap_is_named_on_its_band_and_a_filled_one_is_not():
     assert G.gap_type(S, len(pre), True) is None
 
 
-def test_s9_an_exhaustion_gap_fills_fast_after_a_run():
+def test_s9_an_exhaustion_gap_fills_fast_after_a_run(monkeypatch):
     pre = _path((70, 150), (100, 20), start=50)
     S, ctx = _series(_gap_bars(pre, 1.06, [0.97, 0.94, 0.92]))
     assert G.exhaustion_gaps(S) and G.exhaustion_gaps(S)[-1][0] == len(pre)
+    assert P.EXHAUSTION_ON is False and not [m for m in P.find(S, ctx)["marks"] if m["label"] == "Exhaustion gap"]
+    monkeypatch.setattr(P, "EXHAUSTION_ON", True)
     res = P.find(S, ctx)
     m = next(m for m in res["marks"] if m["label"] == "Exhaustion gap")
     assert m["role"] == "bear" and m["d0"] == S.t(len(pre))
@@ -474,6 +482,7 @@ def _busy_stub(S, with_setup):
 
 def test_r_word_marks_take_only_free_room(monkeypatch):
     S, ctx = _series(_bars(_path((100, 150), (90, 30), start=50)))
+    monkeypatch.setattr(P, "SLINGSHOT_ON", True)
     monkeypatch.setattr(P, "read", _busy_stub(S, True))
     res = P.find(S, ctx)
     labs = [m["label"] for m in res["marks"]]
@@ -483,6 +492,7 @@ def test_r_word_marks_take_only_free_room(monkeypatch):
 
 def test_r_word_marks_show_when_there_is_room(monkeypatch):
     S, ctx = _series(_bars(_path((100, 150), (90, 30), start=50)))
+    monkeypatch.setattr(P, "SLINGSHOT_ON", True)
     monkeypatch.setattr(P, "read", _busy_stub(S, False))
     labs = [m["label"] for m in P.find(S, ctx)["marks"]]
     assert "Failed breakout" in labs and "Slingshot" in labs
