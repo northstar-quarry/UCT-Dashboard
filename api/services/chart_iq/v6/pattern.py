@@ -3451,14 +3451,6 @@ def find(S, ctx, prev=None) -> dict:
         extra.append(m)
     if L5_ON:
         extra += _level5(S, ctx, r, seen)
-    try:                                        # r19 B7: the named concepts (their own sens levels)
-        from . import concepts as CX
-        for m in CX.find(S, ctx):
-            if m["id"] not in seen:
-                seen.add(m["id"])
-                extra.append(m)
-    except Exception:  # noqa: BLE001  a concept is optional; the read still ships
-        pass
     if r.get("down_far") is not None:
         # r16 N2: a bull pattern forming far under its pivot in a downtrend ships at level 4 only
         for m in (_shape_mark(S, ctx, r["down_far"], True), _pivot_mark(S, ctx, r["down_far"], None)):

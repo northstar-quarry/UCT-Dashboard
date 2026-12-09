@@ -31,7 +31,7 @@ from typing import Optional
 from . import common as C
 from . import contract as K
 
-AREA = "pattern"
+AREA = "concepts"                 # r19 B7: its own switch, "Setups & signals"
 CONCEPTS_ON = True
 OFF: set = set()                  # concept names switched off (the owner narrows; the engine draws first)
 LIVE, RECENT = 3, 20
@@ -49,6 +49,12 @@ PT_LOW_DAYS, PT_CROSS_DAYS = 10, 5
 SO3_PCT, SO3_WITHIN, SO3_LOOK = 0.07, 15, 40
 SO3_UNDER, SO3_BOX = 0.05, 0.35       # a shallow undercut of a base's low (the range within 35%)
 DR_BACK = 3
+
+# the name each concept's own on/off switch carries in the panel (detail.kind_label; the client lists the kinds a chart has)
+KIND_LABELS = {"ma_pullback": "MA pullback", "launch_pad": "Launch pad", "reclaim": "MA reclaim",
+               "higher_low": "Higher low d1/d2", "go_signal": "Go signal", "dry_up": "Volume dry-up",
+               "stage1": "Stage 1 base", "power_trend": "Power trend", "shakeout3": "Shakeout +3",
+               "dr_buyback": "DR buyback", "stalling": "Stalling"}
 
 
 def _e(S, n):
@@ -234,14 +240,15 @@ def _marker(S, ctx, j, label, role, text, lvl, kind):
                status="active" if lvl == 3 else "confirmed",
                hover_title=("%s %s" % (label, C.md(d0, ctx.asof)))[:K.HOVER_TITLE_MAX],
                hover_text=text[:K.HOVER_TEXT_MAX], d0=d0, at="low" if role == "bull" else "high",
-               detail={"kind": kind, "concept": True})
+               detail={"kind": kind, "kind_label": KIND_LABELS.get(kind, kind), "concept": True})
     m["sens"] = lvl
     return m
 
 
-def find(S, ctx) -> list:
+def find(S, ctx, prev=None) -> dict:
+    """-> {"marks": the level-3 marks (live), "extra": the level-4/5 marks with their `sens` hint}."""
     if not CONCEPTS_ON:
-        return []
+        return {"marks": [], "extra": []}
     k = S.n - 1
     w0 = ctx.w0
     out = {}
@@ -260,8 +267,8 @@ def find(S, ctx) -> list:
         lp = launch_pad(S, j)
         if lp and not (j > w0 and launch_pad(S, j - 1) == lp):
             add("launch_pad", j, "Launch pad" if lp == "bull" else "Bear launch pad", lp,
-                "Price sitting on the 8/21 EMAs and the 50-day, all within %.1f ATR, in a %d-day range."
-                % (LP_SPREAD, LP_BARS))
+                "Price sitting on the 8 / 21 EMAs and the 50-day, bunched within about a day's average range, "
+                "in a tight %d-day range." % LP_BARS)
         rc = reclaim(S, j)
         if rc:
             add("reclaim", j, "%s reclaim" % rc, "bull",
@@ -309,7 +316,12 @@ def find(S, ctx) -> list:
         add("stage1", k, "Stage 1 base", "bull",
             "A %d-week range after a %.0f%%+ decline; the 200-day is flattening and price is over it."
             % (S1_LEN // 5, 100 * S1_DECLINE))
-    res = []
+    marks, extra = [], []
     for kind, ms in out.items():
-        res += ms[-MAX_PER_CONCEPT:]
-    return res
+        for m in ms[-MAX_PER_CONCEPT:]:
+            if m["sens"] <= 3:
+                m.pop("sens")
+                marks.append(m)
+            else:
+                extra.append(m)
+    return {"marks": marks, "extra": extra}

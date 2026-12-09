@@ -56,7 +56,7 @@ WINDOW = 252          # the visible window: one trading year (owner 12/07: "go b
 N_BARS = 1260         # what the loader reads: five years, so S/R and bases can reach multi-year history
 MIN_BARS = 30         # global floor (BUILD-PLAN 1.2): under it the payload is empty with a notice
 FLOORS = {"sr": 30, "trend": 40, "candle": 21, "cycle": 60, "pattern": 10, "gap": 11,     # BUILD-PLAN section 4
-          "ref": 30}                    # r19 B3: the reference lines (v6/ref.py)
+          "ref": 30, "concepts": 60}                    # r19 B3: the reference lines (v6/ref.py)
 SHORT_HISTORY_NOTICE = "◆ Chart IQ needs ~6 weeks of daily history"
 
 
@@ -521,7 +521,8 @@ def check(s, label: bool = False, allow_date: bool = False) -> list:
 # --------------------------------------------------------------------------------------------------------------- vocab
 
 AREAS = ("sr", "trend", "pattern", "candle", "cycle", "gap",     # composer order; also the payload's `areas` keys
-         "ref")                  # r19 B3 (v6.20): AVWAP + weekly levels, built after the cross-area pass (v6/ref.py)
+         "ref",                  # r19 B3 (v6.20): AVWAP + weekly levels, built after the cross-area pass (v6/ref.py)
+         "concepts")             # r19 B7 (v6.22): the traders' named setups + IBD / Market School signals (v6/concepts.py)
 DEFAULT_AREAS = ("sr", "trend", "pattern", "gap")                # on by default; candle and cycle off (section 3)
 LABEL_MAX = 18                # C10
 GAP_LABEL_MAX = 19            # see AREA_API.md: "Breakaway gap 11/24" / "Breakdown gap 12/31" are 19 in the plan's own list
@@ -570,7 +571,8 @@ LABEL_RES = {
     "pattern": re.compile(r"^(?:(?:Flat base|Cup|Cup w/ handle|Double bottom|High tight flag|Base) %sw"
                           r"|(?:Flag|PEG flag) %s[dw]"
                           r"|Pivot %s"
-                          r"|%s)$" % (_N, _N, _P, _alt(SETUP_LABELS + CONCEPT_LABELS))),
+                          r"|%s)$" % (_N, _N, _P, _alt(SETUP_LABELS))),
+    "concepts": re.compile(r"^(?:%s)$" % _alt(CONCEPT_LABELS)),
     "candle": re.compile(r"^(?:%s)$" % _alt(CANDLE_LABELS)),
     "cycle": re.compile(r"^(?:%s)$" % _alt(CYCLE_LABELS)),
     "gap": re.compile(r"^(?:(?:%s) %s|Gaps %s \+ %s)$" % (_alt(GAP_WORDS), _MD, _MD, _MD)),
@@ -668,8 +670,8 @@ def gaps_label(d1: str, d2: str) -> str:
 
 BUDGET = {
     # v7 (owner 12/07, 3.5/10 "more lines, more patterns, more candles"): caps raised; gap 50 = Deepvue's Gap Limit.
-    "desktop": {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "ref": 3, "global": 90},
-    "phone": {"sr": 4, "trend": 2, "pattern": 2, "candle": 3, "cycle": 4, "gap": 8, "ref": 1, "global": 20},
+    "desktop": {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "ref": 3, "concepts": 8, "global": 90},
+    "phone": {"sr": 4, "trend": 2, "pattern": 2, "candle": 3, "cycle": 4, "gap": 8, "ref": 1, "concepts": 2, "global": 20},
     # v6.13 sensitivity (owner 12/08: "5 different levels ... to show more stuff or less stuff for each of the
     # features"): how many marks an area shows at levels 1..5 (cumulative). Every mark carries `sens` = the lowest level
     # it shows at; 3 is the default and equals the pre-v6.13 read (the engine never trims at 3); 4-5 add the weaker
@@ -677,7 +679,10 @@ BUDGET = {
     # 3, the full Deepvue set by 5. The client caps an area at level 4-5 by these numbers (compose.level_cap).
     # r15 H13: level 2 is its own step under level 3 (S/R 2 -> 3; it was 4, so L2 == L3 on most charts) and the
     # gap ladder climbs 3 -> 6 -> 50 (the level-4 jump was 3 -> 12 key and hairline gaps at once)
-    "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
+    # r19 B6 (owner 12/09 "even the highest sensitivity misses a lot"): pattern level 5 = every shape a detector found
+    # (pattern.L5_MAX more); B7: the concepts' own ladder (live ones by level 3, the window's history by 5)
+    "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 16],
+             "concepts": [1, 3, 8, 20, 40], "candle": [1, 3, 5, 8, 14],
              "cycle": [2, 4, 6, 9, 14], "gap": [1, 2, 3, 6, 50],
              # r19 B3: level 1 the event AVWAP, 2 the anchored AVWAP, 3 one weekly level, 4 the other weekly level
              "ref": [1, 2, 3, 4, 4]},
@@ -772,6 +777,7 @@ STYLE = {'theme': {'bg': '#0f1217',
          'weekly_dash': [8, 4],
          'weekly_w': 1.2,
          'weekly_alpha': 0.8},
+ 'concepts': {'bull': '#e3b341', 'bear': '#ff7b72', 'neutral': '#8b949e', 'glyph_px': 7},
  'tag': {'w_px': 118, 'h_px': 17, 'min_sep_px': 18, 'text_dark': '#0f1217', 'text_light': '#ffffff'},
  'z': {'grid': 0,
        'gap': 1,
@@ -785,6 +791,7 @@ STYLE = {'theme': {'bg': '#0f1217',
        'pattern': 6,
        'pivot': 7,
        'ref': 6,
+       'concepts': 8,
        'ribbon': 7,
        'marker': 8,
        'label': 9,

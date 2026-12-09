@@ -26,7 +26,7 @@ afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
 
 describe('the six areas', () => {
   it('are the owner\'s six areas, all six at the default level 3 (owner 12/08: all on; v6.13: a level per area)', () => {
-    expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps', 'AVWAP & weekly levels'])
+    expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps', 'AVWAP & weekly levels', 'Setups & signals'])
     expect(defaultAreas()).toEqual({ sr: 3, trend: 3, pattern: 3, candle: 3, cycle: 3, gap: 3, ref: 3 })
   })
   it('persist: a saved choice is the next load\'s start; a bad stored value falls back to the defaults', () => {

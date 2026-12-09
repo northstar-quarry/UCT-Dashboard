@@ -372,3 +372,20 @@ Owner additions 12/09 (each gated):
 - (c) Focus (`compose.focus_marks` / client `focusMarks`): the ref area joins `FOCUS_AREAS`; the AVWAP behind an "AVWAP
   reclaim" trigger is the trigger item; else the one reference line (AVWAP's today value, a weekly level's price) nearest
   the close within `FOCUS_REF_ATR` (1 ATR) is drawn, outside the `FOCUS_MAX` items.
+
+## r19 B6 + B7 (v6.22, level 5 sees everything; the named setups and signals)
+Owner grade 12/09 6.1/10: "even the highest sensitivity misses a lot of stuff and doesn't include a lot of really important
+concepts". Measured: level 5 added marks, not recall, because `pattern.read` kept one current shape + a runner-up and threw
+every other detected shape away at every level.
+- B6 (`pattern._level5`, `L5_ON` / `L5_MAX` 10): every shape a detector found (`read()["pool"]`: segments, extra, inner,
+  classic, flag, cup w/ handle, edge lines, flat top, double bottom, bear flag, H&S, rising wedge, inverse H&S) that no level
+  drew ships at sens 5, newest first, deduped against drawn shapes by name + half the span. Slingshot and exhaustion gap
+  (off at levels 1-4) show at 5. `BUDGET["sens"]["pattern"]` level 5: 6 -> 16. Levels 1-4 never change.
+- B7, the `concepts` area (`v6/concepts.py`, switch "Setups & signals", `FLOORS` 60): dated markers, `sens` by age
+  (3: the last `LIVE` 3 sessions, 4: within `RECENT` 20, 5: the window), at most `MAX_PER_CONCEPT` (3) of each kind.
+  `find` returns the level-3 marks bare (compose stamps `sens`) and the rest as extras with their hint.
+  Kinds (detail.kind / kind_label): ma_pullback, launch_pad (+ bear pad), reclaim (50- / 200-day), higher_low (d1 / d2),
+  go_signal, dry_up, stage1, power_trend (Webster; owner 12/09 reversed the 2026-04-17 "not shown"), shakeout3,
+  dr_buyback, stalling (level 4+). `OFF` / `CONCEPTS_ON` are the engine switches; the client's `layers.off` (saved with
+  the levels under `uct.chartIq.sens`) hides a kind per member, one tick box per kind the chart has.
+- Every hover passes the contract's banned words (a launch pad that said "ATR" was dropped whole before v6.22).
