@@ -1049,6 +1049,11 @@ def _build_breadth_series(sym: str, metric: str,
         else:
             o, c = (prev if prev is not None else v), v   # close-to-close body
             h, l = max(o, c), min(o, c)
+        if not observed and metric in RESETS_DAILY:
+            day = _intraday_day(universe, d, metric)      # a speck otherwise (`_close_only_bodies`)
+            if day is not None:
+                o, h, l = day[0], max(day[1], day[0], c), min(day[2], day[0], c)
+                observed = True
         bar = {"t": d, "o": round(o, 4), "h": round(h, 4),
                "l": round(l, 4), "c": round(c, 4), "v": 0}
         if observed:
@@ -1144,6 +1149,29 @@ def _minute_day(universe: str, session_date: str, metric: str, base: Optional[fl
         got = bmb.session_ohlc(universe, session_date, [metric]).get(metric)
         return tuple(got[:4]) if got else None
     except Exception:                                # noqa: BLE001 - no record is an answer
+        return None
+
+
+def _intraday_day(universe: str, session_date: str, metric: str) -> Optional[tuple]:
+    """(o, h, l, c) of a SEALED session with no observed candle, from the intraday record: the live minute store when it
+    holds the whole session, else the published intraday history (a path that rolled up to the authoritative close).
+    None when neither does: the day stays as it was.
+
+    ⭐ (2026-12-09, owner: "any of those daily days without any data ... fixed") A resetting count's day with no
+    observed open/high/low drew as a speck (its close alone, `_close_only_bodies`): ~110 such days across NYSE / Nasdaq
+    / US / UCT, UCT's last two sessions among them, whose minutes the live store held all along. The candle is the
+    record's own roll-up; the caller keeps the sealed close and widens the range to include it, as the live day does."""
+    try:
+        from api.services import breadth_minute_bars as bmb
+        got = bmb.whole_session_ohlc(universe, session_date, metric)
+        if got is not None:
+            return got
+    except Exception:                                # noqa: BLE001 - no record is an answer
+        pass
+    try:
+        from api.services import breadth_minute_history as bmh
+        return bmh.session_ohlc(universe, session_date, metric)
+    except Exception:                                # noqa: BLE001
         return None
 
 

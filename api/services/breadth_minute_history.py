@@ -341,3 +341,15 @@ def days_back(end_iso: str, sessions: int) -> str:
     """A calendar start that holds at least `sessions` sessions before `end_iso` (weekends + a holiday margin)."""
     d = date.fromisoformat(end_iso) - timedelta(days=int(sessions * 7 / 5) + 4)
     return d.isoformat()
+
+
+def session_ohlc(universe: str, session_date: str, metric: str) -> Optional[tuple]:
+    """(o, h, l, c) of one published session — its minute path rolled up, closing at the authoritative close — or
+    None when the history does not hold it or its path did not roll up ('ok')."""
+    for rec in _read_sessions(universe, session_date, session_date):
+        if rec.get("date") != session_date:
+            continue
+        c = session_candles(rec, metric)
+        if c:
+            return (c[0][1][0], max(b[1] for _t, b in c), min(b[2] for _t, b in c), c[-1][1][3])
+    return None

@@ -433,3 +433,34 @@ def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[st
 
 def health() -> dict:
     return dict(_health, db=_db_path(), series_cached=len(_series), **_series_stats)
+
+
+# ── a whole recorded session as one daily candle (2026-12-09, owner: "fix the flat daily days") ────────────────
+
+#: A recorded session counts as WHOLE when it holds this many of its regular minutes and reaches both ends (the tip can
+#: miss a tick, never a stretch). A partial session is never offered as a day's candle: its range would be a guess.
+WHOLE_SESSION_SLACK = 5
+
+
+def whole_session_ohlc(universe: str, session_date: str, metric: str) -> Optional[tuple]:
+    """(o, h, l, c) of one session from its recorded minutes, or None unless the record covers the whole session
+    (the calendar's close, half-days included: `breadth_session.calendar_close_minute`)."""
+    from api.services import breadth_session as _bs
+    close_min = _bs.calendar_close_minute(session_date)
+    if close_min is None:
+        return None
+    rows = _parse(_rows(universe, session_date=session_date), metric)
+    if not rows:
+        return None
+    first = datetime.fromtimestamp(rows[0][0], _ET)
+    last = datetime.fromtimestamp(rows[-1][0], _ET)
+    open_min = OPEN_MIN
+    want = close_min - open_min
+    if (first.hour * 60 + first.minute > open_min + WHOLE_SESSION_SLACK
+            or last.hour * 60 + last.minute < close_min - 1 - WHOLE_SESSION_SLACK
+            or len(rows) < want - WHOLE_SESSION_SLACK):
+        return None
+    o = rows[0][2][0]
+    h = max(r[2][1] for r in rows)
+    l = min(r[2][2] for r in rows)
+    return (o, h, l, rows[-1][2][3])
