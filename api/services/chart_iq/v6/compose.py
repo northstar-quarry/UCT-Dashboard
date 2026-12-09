@@ -1521,6 +1521,11 @@ def build_plan(payload: dict, debug: Optional[dict] = None) -> Optional[dict]:
 
 # ---------------------------------------------------------------------------------------------------------- payload
 
+def _facts_sep() -> str:
+    from . import facts as _facts
+    return _facts.SEP
+
+
 def _empty(ticker: str, bars: list, notice: Optional[str]) -> dict:
     last = bars[-1]["t"] if bars else None
     w = bars[-C.WINDOW:]
@@ -1632,6 +1637,34 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     demoted = declutter(areas, [b["t"] for b in raw], pl, keep=ev_keep)
     demoted["pattern"] = ev_bumped + demoted.get("pattern", [])
     payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
+    try:                                    # r19 B2: the health marks (dated holding facts) into the cycle area
+        from . import health as _health
+        hb = _health.build(S, ctx, payload["areas"])
+        good = [m for m in hb["marks"] if not K.validate_mark(m, ctx.asof, dates)]
+        moved = hb.get("moved") or {}
+        cyc = []
+        for m in payload["areas"]["cycle"]:
+            if m["id"] in moved:
+                if moved[m["id"]] is None:
+                    continue                # level-5 history pushed off by a health mark
+                m = dict(m, sens=moved[m["id"]])
+            cyc.append(m)
+        payload["areas"]["cycle"] = cyc + good
+        if moved:
+            _prune_yields(payload["areas"])
+        f = payload.get("facts")
+        if isinstance(f, dict):
+            f["health"] = hb["events"]
+            if hb["item"]:
+                items = [i for i in f.get("items") or [] if i.get("key") != "health"]
+                at = next((i for i, x in enumerate(items) if x.get("key") == "tight"), len(items))
+                items.insert(at, {"key": "health", "text": hb["item"]})
+                f["items"] = items
+                f["line"] = _facts_sep().join(i["text"] for i in items)
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: health failed for %s %s", ticker, ctx.asof)
+        if dbg is not None:
+            dbg.setdefault("errors", []).append("health: %s: %s" % (type(e).__name__, e))
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
     if probs:

@@ -157,6 +157,11 @@ export const KEY = [
   "Pivot and Breakout cards: the breakout day's volume against its 50-day average, where it closed in the day's range, whether it opened over the pivot, whether the RS line made a new high that day, and the pivot's state (active, extended, failed) with the day it began.",
   'Fact row under the read: the 8 trend-template checks as ticks (✓ passes, ✗ misses, – no data yet: a 200-day needs 200 sessions, RS 70+ needs the nightly RS rating), the stage on the 30-week average with the week it began, and how tight the last 5 sessions are: their range as a percentile of the past year (0 = the tightest; a window holding a gap day is left out).',
   'Under a year of bars the fact row says "Short history" and the 52-week and 200-day checks are not judged; the first base can be an IPO base. Ants (12+ up days of the last 15) is said in the now chip.',
+  // r19 B2 (v6.19): holding the stock, dated facts in the Cycle switch (red hollow diamond over the bar)
+  'Red hollow diamond: a dated fact about holding the stock. 50-day break: the first close under the 50-day after 20+ sessions over it, on the heaviest down-day volume of that run. 10-week break: a finished week closing under the 10-week line after 6+ weeks over it.',
+  'Climax run: the largest up day of the advance, on a new high after 25%+ in 15 sessions (its opening gap is said in the card). Largest down day: the biggest one-day drop since the latest breakout on the chart.',
+  "Far over 200-day: the first close 70%+ over the 200-day in the current run, with its peak. Late-stage base: the 3rd base or later of the advance; the count restarts when a base undercuts the prior base's low or after a 15%+ market drop.",
+  'Level 3 shows at most one of these (the strongest recent one, also said in the fact row); levels 4-5 show the rest. Pivot card "Life": forming, actionable (within 5% under the pivot), triggered, working, extended, failed or expired, each with its date. S/R cards: how many times a level was tested and when it was last touched.',
 ]
 
 const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
