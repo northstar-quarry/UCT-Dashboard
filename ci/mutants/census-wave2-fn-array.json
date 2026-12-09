@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A user function that builds an array in its body and returns it by name is read by the caller as that array, parameters bound to the call's arguments (census loop:bounds / pine:collection). Each rule, broken once, must turn the synthetic-fixture rail red.",
+ "mutants": [
+  {
+   "id": "FNA-1",
+   "mutant": "a call is never read as the array its function returns (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " || fnReturnedVector(rhs, env)",
+   "to": " || null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFnArray.test.js -t \"numbers\"",
+   "expectRed": "numbers"
+  },
+  {
+   "id": "FNA-2",
+   "mutant": "a parameter is not bound to the call's argument",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (b && b.kind === 'param') m.set(p,",
+   "to": "      if (false && b && b.kind === 'param') m.set(p,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFnArray.test.js -t \"numbers\"",
+   "expectRed": "numbers"
+  },
+  {
+   "id": "FNA-3",
+   "mutant": "a call with the wrong argument count is read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " || (call.args || []).length !== fn.params.length) return null",
+   "to": ") return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFnArray.test.js -t \"named argument\"",
+   "expectRed": "named argument"
+  },
+  {
+   "id": "FNA-4",
+   "mutant": "the body's trailing name is not taken as its return (the array is not made a vector)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "blockVectorReadsOnly(stmts, i, nameTok.value, !!(ctx.fnArrays && declarationIsValue))",
+   "to": "blockVectorReadsOnly(stmts, i, nameTok.value, false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFnArray.test.js -t \"numbers\"",
+   "expectRed": "numbers"
+  }
+ ]
+}

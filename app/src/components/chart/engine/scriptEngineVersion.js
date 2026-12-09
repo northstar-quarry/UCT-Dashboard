@@ -305,6 +305,12 @@
  *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
  *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
  *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
+/** NUMBER PENDING = (pinecov; census-wave2-fn-array) A USER FUNCTION THAT BUILDS AN ARRAY AND RETURNS IT IS READ BY THE
+ *  CALLER (`f(x) =>` / `a = array.new_float(0)` / `array.push(a, x)` / `a`, then `r = f(close)` read by a loop): the
+ *  body's fold makes `a` a vector (the block-local reading), and a top-level `r = f(args)` is a fresh copy of it with
+ *  each parameter bound to its argument as written at the call. Positional arguments, one per parameter; any other
+ *  write in the body keeps its refusal. Labels and cells that dropped now draw; re-keys translation caches. Rail:
+ *  __tests__/objectFnArray.test.js (object-runtime replays, synthetic bars). */
 /** NUMBER PENDING = (pinecov; pinecov/guarded-var-self-history) A GUARDED `var` REASSIGNMENT READING ITS OWN `x[1]`
  *  IS THE RECURRENCE'S PREVIOUS BAR: `if b` / `hi := high > hi[1] ? high : hi[1]` after an earlier `if a` / `hi := high`
  *  read `hi[1]` as the whole accumulator offset, re-entered its own build to `pine:timeout`, and dropped every drawing
