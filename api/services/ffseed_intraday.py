@@ -90,8 +90,9 @@ A symbol whose daily shows real volume and whose intraday shows none stays out, 
 repair, not a thin day). Counted `thin` (and `quiet`: the write and the proof are the quiet session's).
 `ffseed.build_tf` packs such a timeframe though its last bar is an earlier day's (`thin_day`).
 
-DEPTH (2026-12-05, `_DEPTH_DAYS`). A provider series this store holds too few rows of to fill a pack is asked for
-ONCE from further back (5m: 120 days, 15m: 230; the derived series are re-derived over the whole range), whether or
+DEPTH (2026-12-05, `depth_days`). A provider series this store holds too few rows of to fill a pack is asked for
+ONCE from further back (5m: 365 days, 15m: 3,200, what the serve path reads; the derived series are re-derived over
+the whole range; each night's depth requests held to `depth_budget_s`), whether or
 not the session was already proven; the day asked is recorded in <DATA_DIR>/ffseed_intraday_depth.json so a symbol
 that simply trades little is not asked again. With nothing stored, such an answer that holds earlier sessions and no
 bar of the as-of day proves a quiet session as a stored tail's does. Off: `FFSEED_INTRADAY_DEPTH_DAYS_<tf>=0`.
@@ -475,17 +476,44 @@ def reach_days() -> int:
 #: 8,289 long-tail 5m symbols were still packed short (one: 376 regular-session rows on the device, where the chart
 #: needs ~600 and `/api/bars` reaches a year back for it), and a symbol whose last trade was older than the window
 #: proved nothing and got no pack at all (1,463 at 5m). Typed on a device, each waited 100-380 ms on the network.
-#: Now 5m reaches what the serve path itself reaches (`bars_fetch` max_lookback 5: 365 days) and 15m the fill pass's
-#: own reach (`reach_days`, 400). A larger window is asked again once per symbol (`wants_depth`), the range read is
-#: paginated, and only a series held short of a pack's depth is asked at all.
+#: Now 5m reaches what the serve path itself reaches (`bars_fetch` max_lookback 5: 365 days). A larger window is asked
+#: again once per symbol (`wants_depth`), the range read is paginated, and only a series held short of a pack's depth
+#: is asked at all.
+#: 15m: WHAT THE SERVE PATH READS FOR EVERY CHART IT FEEDS (2026-12-09). It was the fill pass's own reach (400 days),
+#: but the 15m request also feeds 30m and 60m, which the serve path reads back 3,200 days (`bars_fetch` max_lookback).
+#: A 60m copy can be named whole (`whole_series` REACH) only from a request that began that far back, so no 400-day
+#: one ever could: on the 2026-12-08 runs 42 typed 60m charts held a short copy the pack could not name whole and
+#: waited on the network. Now the default is the serve path's own reach of every timeframe the request feeds (5m: 365,
+#: 15m: 3,200), derived, never restated. Each night's depth requests are held to a time budget (`depth_budget_s`).
 _DEPTH_FILE = "ffseed_intraday_depth.json"
-_DEPTH_DAYS = {"5": 365, "15": 400}
+_DEPTH_TFS = ("5", "15")
 
 
 def depth_days(tf: str) -> int:
     """How far back (calendar days) a provider timeframe's short series is asked for; 0: never (the derived timeframes
-    have no request of their own). `FFSEED_INTRADAY_DEPTH_DAYS_<tf>`, 0 turns it off."""
-    return max(0, _int_env(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", _DEPTH_DAYS.get(str(tf), 0)))
+    have no request of their own). Default: the furthest back the serve path reads any timeframe this one feeds
+    (`serve_reach_days`). `FFSEED_INTRADAY_DEPTH_DAYS_<tf>`, 0 turns it off."""
+    tf = str(tf)
+    default = 0
+    if tf in _DEPTH_TFS:
+        _, derived, base = tf_roles()
+        default = max(serve_reach_days(t) for t in (tf,) + (tuple(derived) if tf == base else ()))
+    return max(0, _int_env(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", default))
+
+
+#: The share of a pass's own window (its deadline, or what is left of the quiet gap) its depth requests may take.
+DEPTH_SHARE = 0.25
+
+
+def depth_budget_s() -> int:
+    """(2026-12-09) The wall-clock seconds one pass's depth requests may take, summed over its workers and divided by
+    their number (`FFSEED_INTRADAY_DEPTH_BUDGET_S`, default 900; 0: no depth request). A pass also never gives them more
+    than `DEPTH_SHARE` of its own window. Measured on the worker: the 2026-12-08 pass took 1,852 s for its 26,826
+    requests with 25 depth requests, the 2026-12-07 one 2,043 s with 762 (400-day ones): ~0.26 s of wall per depth
+    request. Past the budget a series is not asked deeper TONIGHT (counted `depth_deferred`, not recorded as asked), so
+    the next night asks it: the long tail is worked through in a few nights and the pass ends far inside its deadline
+    (5,400 s)."""
+    return max(0, _int_env("FFSEED_INTRADAY_DEPTH_BUDGET_S", 900))
 
 
 def depth_rows(tf: str) -> int:
@@ -743,7 +771,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis", "deepened", "absent", "thin")
+                "basis", "deepened", "absent", "thin", "depth_deferred")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -766,6 +794,18 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                  for tf in base_tfs}
     asked = load_depth() if any(deep_days.values()) else {}
     asked_new = [0]
+    # the depth budget: seconds the depth requests took, summed over the workers (see `depth_budget_s`)
+    pool = max(1, int(n_workers or workers()))
+    deep_budget = min(float(depth_budget_s()), max(0.0, stop_at - t0) * DEPTH_SHARE)
+    deep_spent = [0.0]
+
+    def depth_room(tf: str) -> bool:
+        """May one more depth request start now? Counted `depth_deferred` when not."""
+        with lock:
+            ok = deep_spent[0] / pool < deep_budget
+            if not ok:
+                stats["tfs"][tf]["depth_deferred"] += 1
+        return ok
 
     def wants_depth(sym: str, tf: str) -> Optional[date]:
         """The day a depth request for (sym, tf) starts, or None: off, already asked that far back, or every series
@@ -880,8 +920,14 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         # DEPTH: a series short of a pack's depth is asked from further back, once. `seam` stays the day the answer
         # joins the stored tail at (the quiet rule reads it)
         seam = frm
+        room: list = []
+
+        def may_deepen() -> bool:                    # asked of the budget once per request (one count when not)
+            if not room:
+                room.append(depth_room(tf))
+            return room[0]
         deep = wants_depth(sym, tf)
-        if deep is not None and deep < frm:
+        if deep is not None and deep < frm and may_deepen():
             frm = deep
         else:
             deep = None
@@ -895,14 +941,27 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         held = None
         if absent_on and lt is None:
             held = absent_of(sym, tf)
+            if (held is not None and deep_days.get(tf, 0) > 0
+                    and held[0] > asof - timedelta(days=deep_days[tf])):
+                # (2026-12-09) an entry that began INSIDE tonight's window (asked over a narrower one: 15m was 400
+                # days) is not extended: it proves nothing a claim may rest on (`proved_absent`), so the whole window
+                # is asked again and the entry starts over from that answer
+                held = None
             if held is not None:
                 frm = min(frm, held[1] + timedelta(days=1))
-            elif deep_days.get(tf, 0) > 0 and asof - timedelta(days=deep_days[tf]) < frm:
+            elif (deep_days.get(tf, 0) > 0 and asof - timedelta(days=deep_days[tf]) < frm
+                  and may_deepen()):
                 frm = deep = asof - timedelta(days=deep_days[tf])
         checked = time.time()
         with lock:
             stats["requests"] += 1
-        rows = fetch(sym, tf, frm, asof)                 # raises on a failed read: nothing below is then recorded
+        began = clock()
+        try:
+            rows = fetch(sym, tf, frm, asof)             # raises on a failed read: nothing below is then recorded
+        finally:
+            if deep is not None:
+                with lock:
+                    deep_spent[0] += max(0.0, clock() - began)
         if absent_on:
             # no rows, and not the provider's clean "I hold nothing" (`CleanEmpty`): it says nothing either way
             if rows or lt is not None or isinstance(rows, CleanEmpty):
