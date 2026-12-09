@@ -324,8 +324,9 @@ export function focusMarks(payload, areas = defaultAreas()) {
   const plan = (payload && payload.plan) || null
   const atr = (plan && fx(plan.atr) > 0 ? plan.atr : wilderAtr(bars)) || 1e-9
   // v6.13 (compose.default_areas): Focus reads the default level's marks; the gaps keep their own 2 ATR rule over all
+  // r15 H8: a level held over from yesterday (detail.held) is Full-view continuity, not a Focus pick (compose agrees)
   const list = (a) => (Array.isArray(A[a]) ? A[a] : []).filter((m) => m && typeof m === 'object' && m.id
-    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT))
+    && (a === 'gap' || sensOf(m) <= SENS_DEFAULT) && !(a === 'sr' && m.detail && m.detail.held))
   const pool = new Map()
   for (const a of AREA_IDS) if (on.has(a)) for (const m of list(a)) pool.set(m.id, m)
   const items = [], used = new Set(), prices = []

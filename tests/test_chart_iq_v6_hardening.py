@@ -22,8 +22,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N9  (r16) a failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only
   N6  (r16) one current shape per span: a second name over the same sessions ships at level 4
   N8  (r16) a trend line from a drawn pattern rail's anchor with a different slope goes (C17); one that agrees stays
-  H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id and
-      price) and yesterday's level lost only on ranking stays while no hard rule kills it
+  H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id) and yesterday's level lost only on ranking stays while no hard rule kills it
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -698,7 +697,7 @@ def test_h8_a_level_that_moved_a_little_keeps_yesterdays_id_and_price():
     t = [_lvl("support", 96.40, bars[30]["t"]), _lvl("resistance", 104.0, bars[40]["t"])]
     out = SR.hold_identity(t, y, S, k)
     sup = next(m for m in out if m["role"] == "support")
-    assert sup["id"] == y[0]["id"] and sup["price"] == 96.0 and sup["label"] == y[0]["label"]
+    assert sup["id"] == y[0]["id"] and sup["price"] == 96.4
     far = [_lvl("support", 90.0, bars[30]["t"])]                          # 6% away: a different level
     out = SR.hold_identity(far, y, S, k)
     assert far[0]["id"] in [m["id"] for m in out]

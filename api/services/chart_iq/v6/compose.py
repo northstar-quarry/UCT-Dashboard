@@ -1404,6 +1404,8 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
     slivers). Candles and cycle get no ink here: candle_now / cycle_now go to the now chip. The reference for the
     client's focusMarks (chartIqPlan.js); the two must agree."""
     A = default_areas(payload.get("areas"))         # v6.13: the default level's marks (all the gaps, as before)
+    # r15 H8: a level held over from yesterday (sr.hold_identity, detail.held) is Full-view continuity, not a Focus pick
+    A["sr"] = [m for m in A.get("sr") or [] if not (m.get("detail") or {}).get("held")]
     on = {a for a, v in levels_of(on).items() if v} & set(FOCUS_AREAS)
     bars = payload.get("bars") or []
     if not bars:

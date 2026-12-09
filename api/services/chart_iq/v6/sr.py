@@ -1483,7 +1483,8 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
 # r15 H8 (stress audit: S/R day-over-day survival 59.6%, 29 levels re-issued under a new id within 2%, on-off-on
 # flicker): one-step identity and keep rules over yesterday's drawn levels (`prev`, the composer's yesterday run on the
 # same bars minus one: still a pure function of the bars). (1) A level today within HOLD_TOL of yesterday's level of
-# the same role takes yesterday's id, price and label (the same level, not a new one). (2) Yesterday's level that today
+# the same role takes yesterday's id (the same level, not a new one; its price is today's measurement: moving it to
+# yesterday's price cost Focus truth). (2) Yesterday's level that today
 # lost only on ranking is kept while no hard rule kills it: the close has not crossed it by HOLD_CROSS_ATR, it is within
 # HOLD_MAX_DIST of the close, and its side has room (MAX_PER_SIDE).
 HOLD_IDS = True
@@ -1526,18 +1527,7 @@ def hold_identity(marks: list, prev: list, S: C.Series, k: int) -> list:
             continue
         o = best[1]
         claimed.add(o["id"])
-        keep = dict(m)
-        keep["hover"] = dict(m.get("hover") or {}, title=(o.get("hover") or {}).get("title") or (m.get("hover") or {}).get("title"))
-        for f in ("id", "label", "price", "lo", "hi", "type"):
-            keep.pop(f, None)
-            if o.get(f) is not None:
-                keep[f] = o[f]
-        if keep.get("type") == "level":
-            keep.pop("lo", None)
-            keep.pop("hi", None)
-        else:
-            keep.pop("price", None)
-        out.append(keep)
+        out.append(dict(m, id=o["id"]))       # the same level: yesterday's id, today's measured price
     # (2) yesterday's levels lost only on ranking
     for o in olds:
         if o["id"] in claimed or any(x["id"] == o["id"] for x in out):
