@@ -323,7 +323,7 @@ def test_interleave_refuses_a_live_plan_whose_gate_fails_before_any_sub_run(tmp_
 
 # ── end to end (stub; vitest faked): the guard fires on THIS item → FAILED + product finding, not PARTIAL; the
 # manifest records the per-turn cap, the cap-hits and the exposure; the report prints them ──────────────────────────
-def test_e2e_a_guard_stop_is_failed_a_product_finding_and_the_run_is_not_partial(tmp_path, monkeypatch):
+def _e2e(tmp_path, monkeypatch, k=1, guard=True):
     import os
     monkeypatch.setattr(os, "environ", dict(os.environ))
     from api.services.uct_agent import turn
@@ -352,12 +352,15 @@ def test_e2e_a_guard_stop_is_failed_a_product_finding_and_the_run_is_not_partial
         if isinstance(args, (list, tuple)) and "vitest" in args:
             m = seen["model"]
             m.item = "x1"
-            m.item_rec()["guard_stop"] = 1                                      # the runner guard fired on this sample
-            m.stopped = ab.RUNNER_GUARD_PREFIX + " $1.50 (spent $1.49 + worst $0.02) [stub]"
             ws = ab._ws()
-            rec = {"id": "x1", "status": "NOT_RUN", "stopped": "budget", "why": ["budget"], "start": ws, "turns": [
+            if guard:
+                m.item_rec()["guard_stop"] = 1                                  # the runner guard fired on this sample
+                m.stopped = ab.RUNNER_GUARD_PREFIX + " $1.50 (spent $1.49 + worst $0.02) [stub]"
+                rec = {"id": "x1", "status": "NOT_RUN", "stopped": "budget", "why": ["budget"], "start": ws, "turns": [
                 {"before": ws, "after": ws, "changed": False, "changed_areas": [], "planned_actions": [], "planned_ops": [],
                  "outcomes": [{"kind": "answered", "actions": []}], "reply_text": "ok", "shown": "ok", "model_calls": 1, "path": "model"}]}
+            else:
+                rec = {"id": "x1", "status": "run", "start": ws, "turns": []}
             with open(k["env"]["BENCH_RAW"], "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
             return types.SimpleNamespace(returncode=0)
@@ -368,14 +371,38 @@ def test_e2e_a_guard_stop_is_failed_a_product_finding_and_the_run_is_not_partial
     monkeypatch.setattr(ab, "cmd_run", lambda a: got.setdefault("a", a) and 0)
     out = tmp_path / "pub"
     ab.main(["run", "--set", "s.json", "--set-sha256", "f" * 64, "--mode", "stub", "--out", str(out), "--arm", "v1",
-             "--product-turn-usd", "0.25", "--max-usd", "1.5", "--assume-committed", "0", "--budget-usd", "9"])
+             "--product-turn-usd", "0.25", "--max-usd", "1.5", "--assume-committed", "0", "--budget-usd", "9", "--k", str(k)])
     monkeypatch.setattr(ab, "cmd_run", real)
     assert ab.cmd_run(got["a"]) == 0
-    man = json.load(open(out / "manifest.json", encoding="utf-8"))
-    res = json.load(open(out / "results.json", encoding="utf-8"))
+    return json.load(open(out / "manifest.json", encoding="utf-8")), json.load(open(out / "results.json", encoding="utf-8")), out
+
+
+def test_e2e_a_guard_stop_is_failed_a_product_finding_and_the_run_is_not_partial(tmp_path, monkeypatch):
+    man, res, out = _e2e(tmp_path, monkeypatch)
     assert res[0]["status"] == "FAIL" and res[0]["product_finding"] is True and set(res[0]["dims"].values()) == {"fail"}
     assert man["cap_hits"]["guard_findings"] == ["x1"] and man["partial"] is False
     assert man["product_turn_usd"] == {"stated": 0.25, "read": 0.25, "code_default": 0.25}
     assert man["exposure"] == {"turns": 2, "product_turn_usd": 0.25, "usd": 0.5, "budget_usd": 9.0, "exceeds_budget": False}
     rep = (out / "report.md").read_text(encoding="utf-8")
     assert "runner-guard FAILED items 1: x1" in rep and "exposure: 2 turns x $0.25" in rep and "PARTIAL" not in rep
+
+
+def test_e2e_the_exposure_counts_every_turn_k_times(tmp_path, monkeypatch):
+    man, _res, _out = _e2e(tmp_path, monkeypatch, k=2, guard=False)
+    assert man["exposure"]["turns"] == 4 and man["exposure"]["usd"] == 1.0 and man["partial"] is False
+    assert man["cap_hits"]["guard_findings"] == []
+
+
+def test_run_exposure_counts_turns_times_k():
+    items = [{"turns": [{}, {}]}, {"turns": [{}]}]
+    assert ab.run_exposure(items, 2, 0.25, 9.0)["turns"] == 6 and ab.run_exposure(items, 1, 0.25)["usd"] == 0.75
+
+
+def test_merge_never_keeps_a_sample_past_the_balanced_count():
+    # k = 3: this arm ran all 3 samples of i1, but another arm only 2 -> the merge keeps samples 1..2 only (x/2)
+    items = [{"id": "i1", "family": "f", "turns": [{}]}]
+    man = {"spent_usd": 0.0, "arm": {"k": 1}, "partial": False}
+    sub = [(1, "i1", man, [_sub_row("i1", "PASS", 1)]), (2, "i1", man, [_sub_row("i1", "PASS", 3)]),
+           (3, "i1", man, [_sub_row("i1", "FAIL", 3)])]
+    _m, rs = ab.merge_arm(sub, items, {"i1": 2}, 3, True)
+    assert rs[0]["score"] == "2/2" and rs[0]["status"] == "PASS" and len(rs[0]["samples"]) == 2 and rs[0]["balanced_samples"] == "2/3"

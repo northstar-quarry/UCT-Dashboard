@@ -3433,6 +3433,11 @@ def cap_policy_lines(manifest: dict) -> list:
     return out + ([""] if out else [])
 
 
+def run_exposure(items: list, k: int, turn_usd, budget_usd=None) -> dict:
+    """The exposure of ONE run: every turn of every item, k times, at the arm's per-turn cap."""
+    return exposure(sum(len(it["turns"]) for it in items) * int(k), turn_usd, budget_usd)
+
+
 def guard_status(s: dict) -> dict:
     """batch 8n follow-up (kind (ii)): the runner's per-sample guard stopped this sample: FAILED for its config (every
     dimension fail; what was observed kept in dims_observed) and a PRODUCT FINDING. Never excluded from pairing."""
@@ -4088,7 +4093,7 @@ def cmd_run(a) -> int:
                                      "code_default": caps_read.get("turn_usd_code_default")},
                 "cap_hits": cap_hit_summary(results),
                 "partial": bool(model.stopped) and not str(model.stopped).startswith(RUNNER_GUARD_PREFIX),
-                "exposure": exposure(sum(len(it["turns"]) for it in items) * a.k, caps_read.get("turn_usd"), getattr(a, "budget_usd", None)),
+                "exposure": run_exposure(items, a.k, caps_read.get("turn_usd"), getattr(a, "budget_usd", None)),
                 # batch 8l: the item selection (None = every item) and the k-sample budget (run cap = k x per-sample cap)
                 "ids_selected": ids, "max_usd_per_sample": getattr(a, "max_usd_per_sample", a.max_usd), "run_cap_usd": a.max_usd,
                 # the ids the panel actually ran (a record in every sample), in set order
