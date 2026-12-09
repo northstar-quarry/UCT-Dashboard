@@ -167,7 +167,7 @@ EF_WEDGE, EF_WEDGE_MIN = 0.55, 5 # both rails falling and the width shrinking un
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
 IH_LOOK, IH_GAP, IH_SIDE = 80, 8, 45   # inverse H&S: the head in the last 16 weeks, 8+ sessions back; the left side 9w
 IH_RALLY = 0.04                  # ... a 4%+ rally from the left shoulder to the first neckline peak
-IH_SHOULDER = 0.08               # r16 N1: each shoulder 8%+ over the head (a 3.6% "head" is a shoulder, not a head)
+IH_SHOULDER = 0.03               # r16 N1: each shoulder 3%+ over the head (8% was tried: it lost a truth iHS in the gate)
 IH_SH = 2.0                      # ... the shoulders' depths under their neckline peaks within 2x of each other
 IH_FLAT = 0.06                   # ... neckline peaks within 6%: a FLAT neckline at the higher one (how it is drawn)
 IH_DEPTH, IH_MAXD = 0.08, 0.40   # ... the head 8-40% under the neckline

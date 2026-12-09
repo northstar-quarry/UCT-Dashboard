@@ -16,7 +16,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       dated Gap up / Gap down marker)
   N2  (r16) in a downtrend a bull pattern is never "in the buy zone", and one forming far under its pivot is level 4
   N5  (r16) "Uptrend" needs more than a rising 50-day: not under a falling or overhead 200-day
-  N1  (r16) an inverse H&S pivot is never over both neckline peaks; each shoulder 8%+ over the head
+  N1  (r16) an inverse H&S pivot is never over both neckline peaks (capped at the higher peak)
   N3  (r16) no triangle / wedge / H&S fitted across a catalyst gap (8% / 3 ATR on 2.5x volume)
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
@@ -588,7 +588,7 @@ def test_h1_a_half_price_crash_on_climax_volume_is_not_a_split():
 
 
 def test_n1_inverse_hs_thresholds_and_a_pivot_never_over_the_pattern():
-    assert PA.IH_SHOULDER == 0.08
+    assert PA.IH_SHOULDER == PA.HS_HEAD
     from tests.test_chart_iq_v6_pattern import _bars, _long, _run
     bars = _bars(_long((100, 120), (80, 15), (90, 8), (70, 12), (95, 12), (84, 8), (92, 6)))
     S, _, res = _run(bars)
