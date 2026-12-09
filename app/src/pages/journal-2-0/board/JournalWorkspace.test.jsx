@@ -32,7 +32,8 @@ import JournalWorkspace from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
 import { PRESETS } from './presets'
 
-const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {} })
+const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {}, ...explain })
+let explain = {}
 let posts
 let myWidgets
 let asks
@@ -43,6 +44,7 @@ const ASKED_PLAN = { v: 1, source: 'closed_trades', measures: [{ key: 'win_rate'
 function fakeServer() {
   posts = []
   asks = []
+  explain = {}
   creates = []
   askAnswer = () => json({ plan: ASKED_PLAN, name: 'Win rate by setup, year to date', payload: { summary: 'Win rate for closed trades by setup, year to date. 42 trades.' } })
   myWidgets = [{ id: 'def-7', name: 'Friday fades' }, { id: 'def-8', name: 'Old one', archived: true }]
@@ -60,6 +62,7 @@ function fakeServer() {
       return json({ id: 'def-asked', name: body.name })
     }
     if (u.endsWith('/api/j2/widget-definitions')) return myWidgets ? new Response(JSON.stringify({ widgets: myWidgets }), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 500 })
+    if (u.endsWith('/widget-definitions/vocabulary')) return json({ measures: [{ key: 'net_pnl', label: 'Net P&L', meaning: 'What you kept after fees.' }] })
     if (u.includes('/vocabulary')) return new Response(JSON.stringify({ field: 'setup', values: ['Flag', 'VCP'] }), { status: 200, headers: { 'content-type': 'application/json' } })
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
   })
@@ -374,6 +377,40 @@ describe('the Journal workspace', () => {
       fireEvent.click(await screen.findByTestId('build-your-own'))
       expect(await screen.findByText('The builder could not be opened. Try again in a moment.')).toBeTruthy()
     } finally { builder.fail = false }
+  })
+
+  it('a widget\'s settings explain it in the server\'s own words: its sentence, what each figure means, range and rows', async () => {
+    explain = { summary: 'Net P&L for closed trades in the last 90 days. 3 trades.', rangeLabel: 'Last 90 days', scopeLabel: 'All my accounts', count: 3, sample: false, asOf: '2026-12-09T15:00:00Z', notice: 'Two trades have no fees recorded.' }
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
+    const box = await screen.findByTestId('what-this-shows')
+    expect(box.textContent).toContain('Net P&L for closed trades in the last 90 days. 3 trades.')
+    expect(await within(box).findByText('What you kept after fees.')).toBeTruthy()
+    expect(box.textContent).toContain('RangeLast 90 days')
+    expect(box.textContent).toContain('AccountsAll my accounts')
+    expect(box.textContent).toContain('Read3 rows')
+    expect(box.textContent).toMatch(/As ofDec 9/)
+    expect(box.textContent).toContain('Two trades have no fees recorded.')
+    expect(box.textContent).not.toContain('example numbers')
+  })
+
+  it('says when a widget is showing example numbers, and explains nothing for a widget with no answer', async () => {
+    explain = { summary: 'Net P&L.', sample: true, count: 1 }
+    const { unmount } = draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
+    const box = await screen.findByTestId('what-this-shows')
+    expect(box.textContent).toContain('These are example numbers.')
+    expect(box.textContent).toMatch(/Read1 row(?!s)/)
+    expect(box.textContent).not.toContain('Range')
+    unmount()
+    globalThis.fetch = vi.fn(async () => json({ detail: { code: 'failed', message: 'x' } }, 500))
+    draw()
+    const btn = await screen.findAllByRole('button', { name: /^Settings for / })
+    fireEvent.click(btn[0])
+    await screen.findByTestId('widget-settings')
+    expect(screen.queryByTestId('what-this-shows')).toBeNull()
   })
 
   it('says so when the member has built nothing, or when their widgets cannot be read', async () => {

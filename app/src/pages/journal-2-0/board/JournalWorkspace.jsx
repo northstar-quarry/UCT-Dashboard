@@ -14,7 +14,7 @@ import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
-import { loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
+import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import useJournalBoards from './useJournalBoards'
@@ -297,7 +297,51 @@ function WidgetPicker({ board, api, onClose, opener, onBuild }) {
   )
 }
 
-function WidgetSettings({ widget, api, onClose, opener }) {
+// "What this shows": the widget explained from what the server answered with it. Every line is the
+// engine's own (its sentence, its range, how many rows it read, what each figure means); nothing here
+// is written by a model, so it cannot say anything the widget's numbers do not.
+function asOfText(iso) {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+function WhatThisShows({ card }) {
+  const p = card?.payload
+  const [meanings, setMeanings] = useState(null)
+  useEffect(() => {
+    let live = true
+    loadCatalog().then((c) => {
+      if (live) setMeanings(new Map((Array.isArray(c?.measures) ? c.measures : []).map(m => [m.key, m.meaning])))
+    }, () => {})
+    return () => { live = false }
+  }, [])
+  if (!p) return null
+  const counted = (Array.isArray(p.measures) ? p.measures : []).filter(m => m && typeof m.label === 'string')
+  const facts = [
+    ['Range', p.rangeLabel], ['Accounts', p.scopeLabel],
+    ['Read', Number.isInteger(p.count) ? `${p.count.toLocaleString()} ${p.count === 1 ? 'row' : 'rows'}` : ''],
+    ['As of', typeof p.asOf === 'string' ? asOfText(p.asOf) : ''],
+  ].filter(([, v]) => typeof v === 'string' && v)
+  return (
+    <div data-testid="what-this-shows">
+      <p className={s.group}>What this shows</p>
+      <div className={s.card}>
+        {typeof p.summary === 'string' && p.summary && <p className={s.wNote} style={{ padding: '10px 12px', color: '#ededed' }}>{p.summary}</p>}
+        {counted.map((m, i) => (
+          <div key={`${m.key}-${i}`} className={s.field}>
+            <span className={s.fieldText}>{m.label}<span className={s.rowHint}>{meanings?.get(m.key) || 'Your own field.'}</span></span>
+          </div>
+        ))}
+        {facts.map(([k, v]) => (
+          <div key={k} className={s.field}><span className={s.fieldText}>{k}</span><span className={s.rowCount}>{v}</span></div>
+        ))}
+        {p.sample === true && <p className={s.wNote} style={{ padding: '8px 12px' }}>These are example numbers. Yours replace them once you have enough closed trades.</p>}
+        {typeof p.notice === 'string' && p.notice && <p className={s.wNote} style={{ padding: '8px 12px' }}>{p.notice}</p>}
+      </div>
+    </div>
+  )
+}
+
+function WidgetSettings({ widget, card, api, onClose, opener }) {
   const def = widgetDef(widget.type)
   const [title, setTitle] = useState(widget.title || '')
   const name = widgetTitle(widget)
@@ -314,6 +358,7 @@ function WidgetSettings({ widget, api, onClose, opener }) {
         </span>
       </>}>
       <p className={s.wSmall} style={{ padding: '0 4px' }}>{def.blurb}</p>
+      <WhatThisShows card={card} />
       <p className={s.group}>Name</p>
       <div className={s.card}>
         <div className={s.field}>
@@ -467,7 +512,7 @@ export default function JournalWorkspace() {
       {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} />}
       {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} onBuild={build} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
-      {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} api={api} onClose={close} opener={open.opener} />}
+      {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener} />}
       {openList && <ListFilter list={openList} chosen={Array.isArray(boards.settings[openList.key]) ? boards.settings[openList.key] : []}
         onToggle={v => api.setSetting(openList.key, toggled(boards.settings[openList.key], v))} onClose={close} opener={open.opener} />}
     </div>
