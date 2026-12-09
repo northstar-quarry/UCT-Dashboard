@@ -485,14 +485,26 @@ export function presentedPlot(plot, instance, ctx) {
   const ownColor = plotColorOverride(instance, plot)
   // ⭐ visual step 11 — ONE output's own decimals: the axis / crosshair (`precision`) and its chip
   const ownPrecision = plotPrecisionOverride(instance, plot)
+  // ⭐ visual step 12 — ONE output's value format (price / volume K-M-B / percent): axis, crosshair, chip
+  const ownFormat = plotValueFormatOverride(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
-    && ownColor === null && ownPrecision === null) return plot
+    && ownColor === null && ownPrecision === null && ownFormat === null) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
   if (ownPrecision !== null) {
     next.precision = ownPrecision
     next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
+  }
+  if (ownFormat !== null) {
+    next.valueFormat = ownFormat
+    const lg = { ...(next.legend && typeof next.legend === 'object' ? next.legend : {}) }
+    delete lg.compact
+    delete lg.percent
+    if (ownFormat === 'volume') lg.compact = true
+    if (ownFormat === 'percent') lg.percent = true
+    // an output with no chip keeps none (`legend` absent means "no chip")
+    if (next.legend && typeof next.legend === 'object') next.legend = lg
   }
   // ⭐ A SIDE-BY-SIDE PARTICIPANT TAGS ITS OWN LATEST VALUE ON THE AXIS (owner,
   // 2026-09-30). In a COT pane the guests would otherwise defer to the host and the
@@ -643,6 +655,16 @@ const entryFor = (instance, plot) => {
 export function plotPrecisionOverride(instance, plot) {
   const e = entryFor(instance, plot)
   return e && PLOT_PRECISION_CHOICES.includes(e.precision) ? e.precision : null
+}
+
+/** The value formats a member may choose for one output: as a price (decimals), as a volume
+ *  (K / M / B) or as a percent (`12.30%`). */
+export const PLOT_VALUE_FORMAT_CHOICES = Object.freeze(['price', 'volume', 'percent'])
+
+/** The value format a member stored for ONE output, or `null` (as the definition draws it). */
+export function plotValueFormatOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  return e && PLOT_VALUE_FORMAT_CHOICES.includes(e.valueFormat) ? e.valueFormat : null
 }
 
 /** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still

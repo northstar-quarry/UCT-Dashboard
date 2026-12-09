@@ -461,7 +461,7 @@ export const PLOT_ROLES = Object.freeze(['primary', 'secondary', 'context', 'sig
  *  value is withheld, on every surface that reads `chipValueText`. The slim RS
  *  line is the case: its ratio (`0.4378`) means nothing to a member, while the
  *  rating beside it does. Unlike `hide`, the chip is still emitted. */
-export const LEGEND_FIELDS = Object.freeze(['label', 'decimals', 'hide', 'compact', 'showValue'])
+export const LEGEND_FIELDS = Object.freeze(['label', 'decimals', 'hide', 'compact', 'showValue', 'percent'])
 
 /**
  * Line styles an AUTHOR may declare on a plot.
