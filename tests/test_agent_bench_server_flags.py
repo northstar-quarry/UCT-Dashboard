@@ -1,6 +1,7 @@
 """Runner batch 8e (AUDIT-2 spec, 12-07): server flags from a CLOSED allowlist.
 
-- `--server-flag NAME=1` accepts only UCT_AGENT_PLAN_REPAIR / UCT_AGENT_ASKED_FOR with the value 1; anything else is refused.
+- `--server-flag NAME=VALUE` accepts only the 8n allowlist (SERVER_FLAG_VALUES); the 8e flags UCT_AGENT_PLAN_REPAIR /
+  UCT_AGENT_ASKED_FOR are POP-ONLY since 8n (refused, always popped, recorded "off"); anything else is refused.
 - Every allowlisted flag is ALWAYS popped before the arm is set, and set only when given: a flag inherited from the
   parent's environment is never seen by the child when it was not given; a given flag is.
 - The flags are recorded (manifest `server_flags_set`, the report header); per-turn telemetry is codes only.
@@ -76,6 +77,54 @@ def test_a_given_flag_is_seen_by_the_child_and_the_other_stays_off():
     got = ab.apply_server_flags(env, ["UCT_AGENT_V2_ASK_ENABLED=1"])
     assert got == {**{k: ("unset" if k in ab.SERVER_SELECTORS else "off") for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY}, "UCT_AGENT_V2_ASK_ENABLED": "1"}
     assert _child_sees(env) == ["None", "None"] and env["UCT_AGENT_V2_ASK_ENABLED"] == "1"
+
+
+# ── batch 8n (AUDIT-2 re-pin): the four pop-only flags and the NEW allowlist, one pin per name ─────────────────────
+POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
+
+
+def _child_env(env, names):
+    code = "import os, json; print(json.dumps({k: os.environ.get(k) for k in %r}))" % (list(names),)
+    import json as _json
+    return _json.loads(subprocess.run([sys.executable, "-I", "-c", code], env=env, capture_output=True, text=True, check=True).stdout)
+
+
+def test_the_pop_only_list_is_exactly_the_four():
+    assert ab.SERVER_FLAG_POP_ONLY == POP_ONLY
+
+
+@pytest.mark.parametrize("name", POP_ONLY)
+def test_a_pop_only_flag_is_refused_by_the_parser_and_by_apply(name):            # (a) one pin per flag
+    with pytest.raises(argparse.ArgumentTypeError):
+        ab.server_flag(f"{name}=1")
+    with pytest.raises(ab.Refused):
+        ab.apply_server_flags({}, [f"{name}=1"])
+    with pytest.raises(SystemExit) as e:
+        ab.main(["run", "--set", "x.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", "unused", "--server-flag", f"{name}=1"])
+    assert e.value.code == 2
+
+
+@pytest.mark.parametrize("name", POP_ONLY)
+def test_an_inherited_pop_only_flag_is_popped_recorded_off_and_unseen(name):     # (b)
+    env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "PATH", "TEMP", "TMP")}
+    env[name] = "1"
+    got = ab.apply_server_flags(env, [])
+    assert got[name] == "off" and name not in env
+    assert _child_env(env, [name]) == {name: None}
+
+
+@pytest.mark.parametrize("pair", [f"{k}={v}" for k, vs in ab.SERVER_FLAG_VALUES.items() for v in vs])
+def test_a_given_allowlisted_flag_is_seen_by_the_child_and_every_other_stays_off(pair):   # (c) over the NEW allowlist
+    name, value = pair.split("=")
+    given = [pair] + (["UCT_AGENT_V2_TARGET_CHECK_ENABLED=1"] if name == "UCT_AGENT_V2_TARGET_CHECK_INSIST" else [])
+    env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "PATH", "TEMP", "TMP")}
+    for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY:
+        env[k] = "inherited"
+    got = ab.apply_server_flags(env, given)
+    set_now = dict(g.split("=") for g in given)
+    seen = _child_env(env, ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY)
+    assert seen == {k: set_now.get(k) for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY}
+    assert got == {k: set_now.get(k, "unset" if k in ab.SERVER_SELECTORS else "off") for k in ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY}
 
 
 class _Probe(Exception):

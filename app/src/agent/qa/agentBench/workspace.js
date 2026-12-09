@@ -109,3 +109,35 @@ export function targetChartOf(host, refMap, target) {
   try { snap = (kind.list(host) || []).find(x => x?.ref === e.ref) || null } catch { return null }
   return chartRefOf(kind, snap) || null
 }
+
+// ── batch 8n: the bench's /api/agent/config stand-in, as PURE functions (the panel overlay calls them; pinned behaviourally
+// in configForward.test.jsx). `env` is the vitest child's environment; `s` is the bench server's OWN GET /api/agent/config.
+/** Does this arm's config need anything from the bench server (else the harness stand-in is returned as it is)? */
+export function configForwardWanted(env) {
+  return env.BENCH_PLANNER === 'v2' || env.BENCH_DATA === '1' || env.UCT_AGENT_TARGET_ROLES_ENABLED === '1' || env.BENCH_FLAGS_SET === '1'
+}
+
+/** The keys the panel receives on top of the harness stand-in, each exactly as the bench server serves it (absent = off). */
+export function forwardedConfig(env, s) {
+  let out = {}
+  s = s || {}
+  // the fixture data store's switches
+  if (env.BENCH_DATA === '1') out = { data: s.data, scan: s.scan, data_kinds: s.data_kinds, ...(s.study != null ? { study: s.study } : {}) }
+  // follow-on (v2 target check): a v2 arm's switch
+  if (env.BENCH_PLANNER === 'v2' && (s.v2_target_check === 'card' || s.v2_target_check === 'apply')) out = { ...out, v2_target_check: s.v2_target_check }
+  // follow-on (target vs reference): both arms
+  if (env.UCT_AGENT_TARGET_ROLES_ENABLED === '1' && s.target_roles === true) out = { ...out, target_roles: true }
+  // batch 8n (EVAL9): every other allowlisted flag's browser-side key. Before 8n only the keys above were forwarded, so
+  // v2_fastpath (UCT_AGENT_V2_FASTPATH=yield) never reached the panel. routing_v2 only when the run set UCT_AGENT_ROUTING_V2
+  if (env.BENCH_FLAGS_SET === '1') {
+    if (s.v2_fastpath === 'yield') out = { ...out, v2_fastpath: 'yield' }
+    for (const k of ['proprietary_mention', 'routing_59', 'routing_57', 'shortcut_targets']) if (s[k] === true) out = { ...out, [k]: true }
+    if (env.UCT_AGENT_ROUTING_V2 === '0' || env.UCT_AGENT_ROUTING_V2 === '1') out = { ...out, routing_v2: s.routing_v2 === true }
+  }
+  return out
+}
+
+/** The config the panel receives: the harness stand-in `cfg`, the forwarded keys, and a v2 arm's planner. */
+export function benchConfig(env, cfg, s) {
+  return { ...cfg, ...forwardedConfig(env, s), ...(env.BENCH_PLANNER === 'v2' ? { planner: 'v2' } : {}) }
+}

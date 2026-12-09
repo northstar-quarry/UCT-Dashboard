@@ -101,8 +101,11 @@ def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arm
     import pathlib
     assert "UCT_AGENT_TARGET_ROLES_ENABLED" in ab.SERVER_FLAG_ALLOW
     src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
-    assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1' || env.BENCH_FLAGS_SET === '1')) {" in src   # batch 8n
-    assert "if (s.target_roles === true) srvCfg = { ...srvCfg, target_roles: true }" in src
+    # batch 8n (AUDIT-2): the source-string pin is replaced by a BEHAVIOURAL pin, configForward.test.jsx (TARGET_ROLES=1 ->
+    # the panel receives target_roles=true in BOTH arms; unset -> absent). Here: the overlay routes the config through it.
+    assert "if (u === '/api/agent/config' && configForwardWanted(env)) {" in src and "benchConfig(env, cfg, s)" in src
+    beh = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/configForward.test.jsx").read_text(encoding="utf-8")
+    assert "TARGET_ROLES=1: the panel receives target_roles=true in the %s arm" in beh
 
 
 

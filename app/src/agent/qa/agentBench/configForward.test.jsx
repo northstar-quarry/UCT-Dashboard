@@ -1,0 +1,54 @@
+// batch 8n (AUDIT-2 re-pin): what the PANEL receives from the bench's /api/agent/config stand-in (benchConfig), behaviourally.
+// Each allowlisted flag's browser-side key reaches the panel exactly as the bench server serves it, in the arms it applies to,
+// and is ABSENT while the flag is unset.
+import { it, expect } from 'vitest'
+import { configForwardWanted, forwardedConfig, benchConfig } from './workspace'
+
+const HARNESS = { stream: false, planner: 'v1', routing_v2: true }
+const SERVED_ROLES = { planner: 'v1', routing_v2: true, target_roles: true }
+
+it.each(['v1', 'v2'])('TARGET_ROLES=1: the panel receives target_roles=true in the %s arm', (arm) => {
+  const env = { BENCH_PLANNER: arm, UCT_AGENT_TARGET_ROLES_ENABLED: '1', BENCH_FLAGS_SET: '1' }
+  expect(configForwardWanted(env)).toBe(true)
+  const got = benchConfig(env, HARNESS, SERVED_ROLES)
+  expect(got.target_roles).toBe(true)
+  expect(got.planner).toBe(arm === 'v2' ? 'v2' : 'v1')
+})
+
+it.each(['v1', 'v2'])('TARGET_ROLES unset: target_roles is absent in the %s arm (even if a server served it)', (arm) => {
+  const env = { BENCH_PLANNER: arm }
+  expect('target_roles' in benchConfig(env, HARNESS, SERVED_ROLES)).toBe(false)
+  expect('target_roles' in benchConfig(env, HARNESS, { planner: arm })).toBe(false)
+})
+
+it('a v1 arm with no flag and no data store gets the harness stand-in unchanged', () => {
+  expect(configForwardWanted({ BENCH_PLANNER: 'v1' })).toBe(false)
+  expect(forwardedConfig({ BENCH_PLANNER: 'v1' }, { v2_fastpath: 'yield', routing_59: true, target_roles: true })).toEqual({})
+})
+
+it('V2_FASTPATH=yield: the panel receives v2_fastpath=yield; unset or not served: absent', () => {
+  const on = { BENCH_PLANNER: 'v2', BENCH_FLAGS_SET: '1' }
+  expect(benchConfig(on, HARNESS, { planner: 'v2', v2_fastpath: 'yield' }).v2_fastpath).toBe('yield')
+  expect('v2_fastpath' in benchConfig(on, HARNESS, { planner: 'v2' })).toBe(false)
+  expect('v2_fastpath' in benchConfig({ BENCH_PLANNER: 'v2' }, HARNESS, { planner: 'v2', v2_fastpath: 'yield' })).toBe(false)
+})
+
+it.each(['proprietary_mention', 'routing_59', 'routing_57', 'shortcut_targets'])('%s is forwarded only when served true', (k) => {
+  const env = { BENCH_PLANNER: 'v1', BENCH_FLAGS_SET: '1' }
+  expect(forwardedConfig(env, { [k]: true })[k]).toBe(true)
+  expect(k in forwardedConfig(env, {})).toBe(false)
+  expect(k in forwardedConfig(env, { [k]: false })).toBe(false)
+})
+
+it('routing_v2 is forwarded only when the run set UCT_AGENT_ROUTING_V2', () => {
+  const served = { routing_v2: false }
+  expect('routing_v2' in forwardedConfig({ BENCH_FLAGS_SET: '1' }, served)).toBe(false)
+  expect(forwardedConfig({ BENCH_FLAGS_SET: '1', UCT_AGENT_ROUTING_V2: '0' }, served).routing_v2).toBe(false)
+  expect(forwardedConfig({ BENCH_FLAGS_SET: '1', UCT_AGENT_ROUTING_V2: '1' }, { routing_v2: true }).routing_v2).toBe(true)
+})
+
+it('v2_target_check reaches only a v2 arm; the data switches only with the data store', () => {
+  expect(forwardedConfig({ BENCH_PLANNER: 'v2' }, { v2_target_check: 'card' }).v2_target_check).toBe('card')
+  expect('v2_target_check' in forwardedConfig({ BENCH_PLANNER: 'v1', BENCH_FLAGS_SET: '1' }, { v2_target_check: 'card' })).toBe(false)
+  expect(forwardedConfig({ BENCH_DATA: '1' }, { data: true, scan: true, data_kinds: ['k'] })).toEqual({ data: true, scan: true, data_kinds: ['k'] })
+})

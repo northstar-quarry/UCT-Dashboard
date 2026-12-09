@@ -435,6 +435,4 @@ def test_bench_flags_set_is_on_for_any_flag_but_the_planner():
 
 def test_the_overlay_forwards_every_browser_side_key():
     src = open(os.path.join(ab.REPO, "app", *ab.TEST_REL.split("/")), encoding="utf-8").read()
-    assert "env.BENCH_FLAGS_SET === '1'" in src and "s.v2_fastpath === 'yield'" in src
-    for k in ("proprietary_mention", "routing_59", "routing_57", "shortcut_targets"):
-        assert f"'{k}'" in src
+    assert "configForwardWanted(env)" in src and "benchConfig(env, cfg, s)" in src   # behaviour: configForward.test.jsx
