@@ -157,3 +157,45 @@ def test_the_sweep_asks_before_each_request(monkeypatch):
     waits = [i for i, c in enumerate(calls) if isinstance(c, dict)]
     assert waits == [0, 2, 4, 6, 8, 10]
     assert all(0 < c["max_wait"] <= history_prewarm._SEED_WAIT_MAX for c in calls if isinstance(c, dict))
+
+
+def _sweep(monkeypatch, waits, boundaries):
+    """Run one sweep over AAA, BBB with the given wait results (seconds) and boundary answers; returns the D URLs."""
+    calls = []
+    monkeypatch.setattr(history_prewarm, "_universe", lambda: ["AAA", "BBB"])
+    monkeypatch.setattr(history_prewarm, "_TFS", ("D",))
+    reads = iter(boundaries)
+    monkeypatch.setattr(history_prewarm, "_market_last_sealed", lambda cli, tf: next(reads))
+    w = iter(waits)
+    monkeypatch.setattr(history_prewarm, "_wait_for_seed_build", lambda **kw: next(w))
+    monkeypatch.setattr(history_prewarm, "_PACE", 0.0)
+    monkeypatch.setattr(history_prewarm, "_svc_headers", lambda: {})
+
+    class _R:
+        status_code = 200
+        headers = {}
+
+    class _Cli:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, headers=None):
+            calls.append(url)
+            return _R()
+    monkeypatch.setattr(history_prewarm, "_client", lambda: _Cli())
+    history_prewarm.prewarm_pass()
+    return [u.split("&d=")[1].split("&")[0] for u in calls]
+
+
+def test_a_sweep_that_waited_out_a_build_past_midnight_warms_the_new_day(monkeypatch):
+    """(review of #4377) The sweep read d=11-17 before midnight, waited for the build, and the boundary moved: every
+    URL after the wait carries the new day."""
+    assert _sweep(monkeypatch, [3600.0, 0.0], ["2026-11-17", "2026-11-18"]) == ["2026-11-18", "2026-11-18"]
+
+
+def test_without_a_wait_the_boundary_is_read_once(monkeypatch):
+    # the control: no wait, no re-read (a second read would raise StopIteration from the one-answer iterator)
+    assert _sweep(monkeypatch, [0.0, 0.0], ["2026-11-17"]) == ["2026-11-17", "2026-11-17"]

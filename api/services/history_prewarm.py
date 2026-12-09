@@ -179,7 +179,13 @@ def prewarm_pass() -> dict:
                 _log.warning("[history_prewarm] no sealed boundary for tf=%s — skipping", tf)
                 continue
             for sym in syms:
-                _wait_for_seed_build(max_wait=max(0.0, seed_deadline - time.monotonic()))
+                if _wait_for_seed_build(max_wait=max(0.0, seed_deadline - time.monotonic())) > 0:
+                    # (review of #4377) the build may have run past midnight ET: the boundary is read AGAIN after any
+                    # wait, so the sweep warms the URLs browsers ask for now, never the previous day's
+                    moved = _market_last_sealed(cli, tf)
+                    if moved and moved != d:
+                        _log.info("[history_prewarm] tf=%s: the boundary moved during the wait (%s -> %s)", tf, d, moved)
+                        d = moved
                 url = f"{_BASE}/api/bars-history/{sym}?tf={tf}&bars={_FULL[tf]}&d={d}&r={URL_REV}"
                 try:
                     r = cli.get(url, headers=_svc_headers())
