@@ -762,6 +762,31 @@ def c15_pattern_hygiene(areas: dict, S, ctx, log: list) -> None:
     areas["pattern"] = [m for m in areas["pattern"] if m["id"] not in drop]
 
 
+RAIL_SAME_PCT = 0.005           # C17: a trend line's first anchor this close to a pattern rail's (same bar) is that rail
+
+
+def c17_line_on_pattern_rail(areas: dict, log: list) -> None:
+    """C17 (r16 N8): a trend line drawn from the same anchor (same bar, price within 0.5%) as a rail of a pattern the
+    chart draws is that rail drawn twice; when the slopes disagree the read says breakout and the chart says still
+    under the line. The pattern rail stays, the trend line goes."""
+    anchors = []
+    for m in areas.get("pattern") or []:
+        for ln in (m.get("detail") or {}).get("lines") or []:
+            if isinstance(ln, list) and ln and isinstance(ln[0], dict) and isinstance(ln[0].get("p"), (int, float)):
+                anchors.append((ln[0].get("d"), float(ln[0]["p"])))
+    if not anchors:
+        return
+    keep = []
+    for m in areas.get("trend") or []:
+        pts = m.get("pts") or []
+        q = pts[0] if pts else None
+        if q is not None and any(q.get("d") == d and abs(float(q["p"]) / p - 1) <= RAIL_SAME_PCT for d, p in anchors if p):
+            log.append("C17 trend %s is a pattern rail" % m["id"])
+            continue
+        keep.append(m)
+    areas["trend"] = keep
+
+
 def cross_area(areas: dict, S, ctx, log: list) -> None:
     """C1-C5 in order, then yields_to pointing at a mark that is not in the payload is dropped."""
     for a in C.AREAS:
@@ -770,6 +795,7 @@ def cross_area(areas: dict, S, ctx, log: list) -> None:
     c1_pivot_absorbs_sr(areas, ctx, log)
     c14_hygiene(areas, S, ctx, log)
     c15_pattern_hygiene(areas, S, ctx, log)
+    c17_line_on_pattern_rail(areas, log)
     c2_pattern_vs_trend(areas, ctx, log)
     c3_gap_owns_gap_day(areas, log)
     c4_gap_under_sr(areas, log)

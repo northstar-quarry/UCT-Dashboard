@@ -19,6 +19,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N1  (r16) an inverse H&S pivot is never over both neckline peaks (capped at the higher peak)
   N3  (r16) no triangle / wedge / H&S fitted across a catalyst gap (8% / 3 ATR on 2.5x volume)
   N9  (r16) a failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only
+  N6  (r16) one current shape per span: a second name over the same sessions ships at level 4
+  N8  (r16) a trend line from the same anchor as a drawn pattern rail is that rail: the trend line goes (C17)
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -625,3 +627,26 @@ def test_n9_level_one_is_the_current_patterns_only():
     marks = [dict(cur, priority=95), dict(past)]
     compose.stamp_base_sens("pattern", marks, 100.0)
     assert marks[0]["sens"] == 1 and marks[1]["sens"] >= 2
+
+
+# ------------------------------------------------------------------------------------------------------------ N6 / N8
+
+def test_n6_two_shapes_over_one_span_are_one_base():
+    a = PA.Pattern(name="Double bottom", k0=100, k1=130, top=1, pivot=1, pivot_k=110, low=1, low_k=105)
+    b = PA.Pattern(name="Falling wedge", k0=105, k1=135, top=1, pivot=1, pivot_k=110, low=1, low_k=105)
+    c = PA.Pattern(name="Flat base", k0=10, k1=60, top=1, pivot=1, pivot_k=20, low=1, low_k=30)
+    assert PA.same_span(a, b) and PA.same_span(b, a)
+    assert not PA.same_span(a, c)
+
+
+def test_n8_a_trend_line_on_a_pattern_rails_anchor_goes_and_another_stays():
+    bars = flat()
+    rail = [{"d": bars[50]["t"], "p": 110.0}, {"d": bars[100]["t"], "p": 104.0}]
+    pat = dict(shape_mark(bars, 50, 110, 104.0, 95.0, name="Falling wedge"))
+    pat["detail"] = dict(pat["detail"], lines=[rail])
+    same = _line(bars, 50, 90, 110.2, 106.0)                      # same bar, 0.2% off: the rail twice
+    other = _line(bars, 20, 90, 110.0, 106.0)
+    areas = {"pattern": [pat], "trend": [same, other]}
+    log = []
+    compose.c17_line_on_pattern_rail(areas, log)
+    assert [m["id"] for m in areas["trend"]] == [other["id"]] and log

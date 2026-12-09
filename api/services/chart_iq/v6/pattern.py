@@ -2461,6 +2461,16 @@ def _setup_mark(S, ctx, x: dict) -> dict:
                           "light_volume": bool(x.get("light"))})
 
 
+SAME_SPAN = 0.5                  # r16 N6: two shapes sharing half of the shorter one's sessions are one base
+
+
+def same_span(a: Pattern, b: Pattern) -> bool:
+    """r16 N6: do two patterns name the same sessions (overlap over SAME_SPAN of the shorter)?"""
+    lo, hi = max(a.k0, b.k0), min(a.k1, b.k1)
+    short = min(a.k1 - a.k0, b.k1 - b.k0) + 1
+    return hi >= lo and (hi - lo + 1) >= SAME_SPAN * short
+
+
 def find(S, ctx, prev=None) -> dict:
     """Area entry point (AREA_API.md). Marks ranked: current shape > pivot > setup > a recent PEG / ER Gapper >
     historical bases (newest first) > HVE > older catalysts. The composer caps the area."""
@@ -2471,16 +2481,18 @@ def find(S, ctx, prev=None) -> dict:
         marks.append(_shape_mark(S, ctx, cur, True))
         if cur.role == "bull":
             marks.append(_pivot_mark(S, ctx, cur, None))
+    late = []                                   # r16 N6: one current shape per span; a second name ships at level 4
     if r.get("second") is not None:
         m2 = _shape_mark(S, ctx, r["second"], True)
         m2["priority"] = PRIORITY["second"]
-        marks.append(m2)
+        (late if cur is not None and same_span(cur, r["second"]) else marks).append(m2)
     if r["setup"] is not None:
         marks.append(_setup_mark(S, ctx, r["setup"]))
     ev = [_event_mark(S, ctx, e) for e in r["events"]]
     marks += [m for m in ev if m["priority"] == PRIORITY["event_recent"]]
     for i, p in enumerate(r["hist"]):
-        marks.append(_shape_mark(S, ctx, p, False, i))
+        mh = _shape_mark(S, ctx, p, False, i)
+        (late if cur is not None and same_span(cur, p) else marks).append(mh)
     marks += sorted([m for m in ev if m["priority"] != PRIORITY["event_recent"]], key=lambda m: -m["priority"])
     seen, out = set(), []
     for m in marks:
@@ -2489,6 +2501,10 @@ def find(S, ctx, prev=None) -> dict:
         seen.add(m["id"])
         out.append(m)
     extra = []
+    for m in late:
+        if m["id"] not in seen:
+            seen.add(m["id"])
+            extra.append(dict(m, priority=min(m["priority"], SENS_PRIORITY), sens=4))
     for i, (p, lvl) in enumerate(r.get("hist_extra") or []):
         try:
             m = _shape_mark(S, ctx, p, False, len(r["hist"]) + i)
