@@ -147,7 +147,9 @@ describe('buildMarks / buildPlan', () => {
   it('the default view: S/R + pivot in the tag column, the base box, the trendline, the gap band; markers only from candles and cycle, no EMAs', () => {
     const m = buildMarks(FIX, TIMES, defaultAreas())
     expect(m.markers.length).toBeGreaterThan(0)                         // owner 12/08: candles and cycle are on by default
-    expect(buildMarks(FIX, TIMES, { ...defaultAreas(), candle: false, cycle: false }).markers).toEqual([])
+    const quiet = buildMarks(FIX, TIMES, { ...defaultAreas(), candle: false, cycle: false })
+    expect(quiet.markers).toEqual([])
+    expect(quiet.series).toEqual([])                                     // the cycle's EMAs come with the cycle switch
     expect(m.tags.map((t) => t.text)).toEqual(['S 104.00', 'R 112.00–113.50', 'S 98.00', 'R 125.00', 'Pivot 110.00'])
     expect(m.tags.find((t) => t.text.startsWith('R 112')).price).toBe(112)   // a zone is tagged at its near edge
     expect(m.shapes.map((s) => s.kind)).toEqual(['box'])
@@ -158,7 +160,6 @@ describe('buildMarks / buildPlan', () => {
     expect(FIX.areas.sr.find((x) => x.id === zone.id).d_fill).toBe(TIMES[40])
     expect(zone).toMatchObject({ t0: TIMES[10], halfBar: false, lo: 112, hi: 113.5 })
     expect(zone.t0).not.toBe(TIMES[40])
-    expect(m.series).toEqual([])
     expect(m.read).toBe(FIX.read_line)
   })
   it('colours come from chartIqStyle.json (C11)', () => {
