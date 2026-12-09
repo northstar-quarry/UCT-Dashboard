@@ -22,6 +22,7 @@ null). Plan: docs/superpowers/plans/2026-08-21-custom-metrics-dashboard.md
 from __future__ import annotations
 
 import ast
+import functools
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
@@ -482,6 +483,40 @@ _MC_HORIZON = 100
 _MC_MIN_TRADES = 30
 
 
+@functools.lru_cache(maxsize=32)
+def _replay(pnls: tuple) -> tuple:
+    import random as _random
+    rng = _random.Random(42)
+    n = len(pnls)
+    out = []
+    for _p in range(_MC_PATHS):
+        run = peak = 0.0
+        max_dd = 0.0
+        for _t in range(_MC_HORIZON):
+            run += pnls[rng.randrange(n)]
+            peak = max(peak, run)
+            max_dd = min(max_dd, run - peak)
+        out.append((run, max_dd))
+    return tuple(out)
+
+
+def replay_paths(pnls) -> tuple | None:
+    """THE replay of a book's own per-trade net results: `_MC_PATHS` paths of `_MC_HORIZON` trades,
+    each drawn with replacement, as `(where the path ended, its deepest drop from a running high)`
+    (the drop is zero or negative). None under `_MC_MIN_TRADES` trades. One definition: the Monte
+    Carlo card here and the widget measures (`journal_two.measures`, "The next 100 trades") both
+    read it. The results are sorted first and the seed is fixed, so the same trades give the same
+    paths whatever order they were read in."""
+    if len(pnls) < _MC_MIN_TRADES:
+        return None
+    return _replay(tuple(sorted(float(x) for x in pnls)))
+
+
+def replay_at(sorted_xs, q: float) -> float:
+    """The value `q` of the way up an ascending list (the one percentile rule the replay uses)."""
+    return sorted_xs[min(len(sorted_xs) - 1, int(q * len(sorted_xs)))]
+
+
 def _monte_carlo(ctx: Ctx) -> dict[str, Any]:
     """Bootstrap simulation: resample the book's own per-trade net P&L with
     replacement to project the next _MC_HORIZON trades over _MC_PATHS paths.
@@ -489,7 +524,6 @@ def _monte_carlo(ctx: Ctx) -> dict[str, Any]:
     distribution, so the card never flickers. Gated n>=30 trades: a thin
     sample resampled is still a thin sample, and pretending otherwise is
     exactly the fabrication this registry forbids."""
-    import random as _random
     pnls = [_net(r) for r in ctx.rows]
     n = len(pnls)
     base = {"trades": n, "minTrades": _MC_MIN_TRADES, "horizon": _MC_HORIZON,
@@ -498,17 +532,10 @@ def _monte_carlo(ctx: Ctx) -> dict[str, Any]:
     if n < _MC_MIN_TRADES:
         return base
     start = ctx.starting_balance if ctx.starting_balance > 0 else None
-    rng = _random.Random(42)
     terminals: list[float] = []
     dds: list[float] = []
     down10 = down20 = 0
-    for _p in range(_MC_PATHS):
-        run = peak = 0.0
-        max_dd = 0.0
-        for _t in range(_MC_HORIZON):
-            run += pnls[rng.randrange(n)]
-            peak = max(peak, run)
-            max_dd = min(max_dd, run - peak)
+    for run, max_dd in replay_paths(pnls):
         terminals.append(run)
         dds.append(max_dd)
         if start:
@@ -520,7 +547,7 @@ def _monte_carlo(ctx: Ctx) -> dict[str, Any]:
     dds.sort()
 
     def _pct(sorted_xs, q):
-        return round(sorted_xs[min(len(sorted_xs) - 1, int(q * len(sorted_xs)))], 2)
+        return round(replay_at(sorted_xs, q), 2)
 
     base.update({
         "terminal": {"p5": _pct(terminals, 0.05), "p50": _pct(terminals, 0.50),

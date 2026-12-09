@@ -131,14 +131,14 @@ def sv(key, rows):
 
 
 def test_a_replay_of_trades_that_only_win_never_draws_down_and_never_loses():
-    rows = _book([10.0] * 20)
+    rows = _book([10.0] * 30)
     assert sv("sim_loss_chance", rows) == 0.0
     assert sv("sim_drawdown", rows) == 0.0 and sv("sim_drawdown_bad", rows) == 0.0
 
 
 def test_a_replay_of_trades_that_only_lose_falls_the_whole_way():
     # 100 trades of -10 each: every run ends at -1,000, and that fall is its drawdown
-    rows = _book([-10.0] * 20)
+    rows = _book([-10.0] * 30)
     assert sv("sim_loss_chance", rows) == 1.0
     assert sv("sim_drawdown", rows) == pytest.approx(-1000.0)
     assert sv("sim_drawdown_bad", rows) == pytest.approx(-1000.0)
@@ -147,7 +147,7 @@ def test_a_replay_of_trades_that_only_lose_falls_the_whole_way():
 def test_a_replay_of_a_coin_flip_book_sits_where_a_coin_flip_does():
     # +10 or -10 at even odds over 100 trades: a loss a little under half the time (an exact tie,
     # about 8 runs in 100, is not a loss), and the typical drop is some ten trades' worth.
-    rows = _book([10.0, -10.0] * 10)
+    rows = _book([10.0, -10.0] * 15)
     assert 0.38 <= sv("sim_loss_chance", rows) <= 0.54
     typical, bad = sv("sim_drawdown", rows), sv("sim_drawdown_bad", rows)
     assert -180.0 <= typical <= -80.0
@@ -155,10 +155,10 @@ def test_a_replay_of_a_coin_flip_book_sits_where_a_coin_flip_does():
     assert typical % 10 == 0 and bad % 10 == 0          # a drop is a whole number of trades
 
 
-def test_a_replay_gives_the_same_answer_for_the_same_trades_and_needs_twenty():
-    rows = _book([30.0, -10.0, -10.0, 15.0] * 6)
+def test_a_replay_gives_the_same_answer_for_the_same_trades_and_needs_thirty():
+    rows = _book([30.0, -10.0, -10.0, 15.0] * 8)
     assert [sv(k, rows) for k in ("sim_loss_chance", "sim_drawdown", "sim_drawdown_bad")] == \
            [sv(k, list(reversed(rows))) for k in ("sim_loss_chance", "sim_drawdown", "sim_drawdown_bad")]
     for key in ("sim_loss_chance", "sim_drawdown", "sim_drawdown_bad"):
-        assert sv(key, _book([10.0, -10.0] * 9 + [10.0])) is None        # 19 trades
+        assert sv(key, _book([10.0, -10.0] * 14 + [10.0])) is None       # 29 trades
         assert payload.MEASURE_FMT[key] in ("pct", "money")

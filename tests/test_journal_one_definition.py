@@ -92,3 +92,35 @@ def test_the_streaks_agree(book):
     longest_win, longest_loss = _total(book, "max_win_streak", "max_loss_streak")
     assert max(r["length"] for r in runs if r["type"] == "win") == longest_win == 1
     assert max(r["length"] for r in runs if r["type"] == "loss") == longest_loss == 2
+
+
+def test_the_replay_of_the_next_100_trades_is_one_definition(conn):
+    from api.services.journal_two import metrics_registry
+
+    # 32 trades over 16 days: a +120 and a -70 a day, fees of 1 each, so net +119 and -71
+    for i in range(32):
+        add_trade(conn, UID, day=f"2026-09-{1 + i // 2:02d}", pnl=120 if i % 2 == 0 else -70, fees=1.0,
+                  symbol=f"R{i}", exit_iso=f"2026-09-{1 + i // 2:02d}T{15 + i % 2}:00:00Z", commit=False)
+    conn.commit()
+    card = metrics_registry.compute_metrics(UID, ["monte_carlo"], conn=conn)["metrics"]["monte_carlo"]
+    chance, typical, bad = _total(conn, "sim_loss_chance", "sim_drawdown", "sim_drawdown_bad")
+    assert card["trades"] == 32 and card["maxDrawdown"] is not None
+    assert card["maxDrawdown"]["p50"] == pytest.approx(typical, abs=0.006)        # shown to the cent
+    assert card["maxDrawdown"]["p95"] == pytest.approx(bad, abs=0.006)
+    assert bad < typical < 0 and typical % 1 == 0          # a drop is whole trades: 119s and 71s
+    # +119 or -71 at even odds: 100 trades lose only when wins number 37 or fewer, which is rare
+    assert 0.0 <= chance < 0.02
+    paths = metrics_registry.replay_paths([119.0, -71.0] * 16)
+    assert chance == sum(1 for end, _drop in paths if end < 0) / len(paths)
+    assert len(paths) == card["paths"] == 1000 and card["horizon"] == 100
+
+
+def test_the_replay_is_blank_for_both_under_thirty_trades(conn):
+    from api.services.journal_two import metrics_registry
+
+    for i in range(29):
+        add_trade(conn, UID, day=f"2026-09-{1 + i:02d}", pnl=50 if i % 2 else -40, commit=False)
+    conn.commit()
+    card = metrics_registry.compute_metrics(UID, ["monte_carlo"], conn=conn)["metrics"]["monte_carlo"]
+    assert card["maxDrawdown"] is None and card["minTrades"] == 30
+    assert _total(conn, "sim_loss_chance", "sim_drawdown", "sim_drawdown_bad") == [None, None, None]
