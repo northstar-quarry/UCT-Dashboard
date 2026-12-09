@@ -763,25 +763,39 @@ def c15_pattern_hygiene(areas: dict, S, ctx, log: list) -> None:
 
 
 RAIL_SAME_PCT = 0.005           # C17: a trend line's first anchor this close to a pattern rail's (same bar) is that rail
+RAIL_SLOPE_TOL = 0.25           # ... and it is a CONFLICT when the two slopes differ by more than 25% of the rail's
 
 
-def c17_line_on_pattern_rail(areas: dict, log: list) -> None:
+def _slope(pts, idx) -> Optional[float]:
+    if len(pts or []) < 2 or pts[0].get("d") not in idx or pts[-1].get("d") not in idx:
+        return None
+    i0, i1 = idx[pts[0]["d"]], idx[pts[-1]["d"]]
+    return (float(pts[-1]["p"]) - float(pts[0]["p"])) / (i1 - i0) if i1 != i0 else None
+
+
+def c17_line_on_pattern_rail(areas: dict, S, log: list) -> None:
     """C17 (r16 N8): a trend line drawn from the same anchor (same bar, price within 0.5%) as a rail of a pattern the
-    chart draws is that rail drawn twice; when the slopes disagree the read says breakout and the chart says still
-    under the line. The pattern rail stays, the trend line goes."""
-    anchors = []
+    chart draws, with a DIFFERENT slope, says the opposite of the pattern (the read says breakout, the line says still
+    under it): the trend line goes and the pattern rail stays. A trend line that agrees with the rail stays (C2 lets
+    the team's flag lines and the pattern share the drawing; dropping those lost the gate's trend truth)."""
+    idx = S.idx()
+    rails = []
     for m in areas.get("pattern") or []:
         for ln in (m.get("detail") or {}).get("lines") or []:
-            if isinstance(ln, list) and ln and isinstance(ln[0], dict) and isinstance(ln[0].get("p"), (int, float)):
-                anchors.append((ln[0].get("d"), float(ln[0]["p"])))
-    if not anchors:
+            if isinstance(ln, list) and len(ln) >= 2 and isinstance(ln[0], dict) and isinstance(ln[0].get("p"), (int, float)):
+                rails.append((ln[0].get("d"), float(ln[0]["p"]), _slope(ln, idx)))
+    if not rails:
         return
     keep = []
     for m in areas.get("trend") or []:
         pts = m.get("pts") or []
         q = pts[0] if pts else None
-        if q is not None and any(q.get("d") == d and abs(float(q["p"]) / p - 1) <= RAIL_SAME_PCT for d, p in anchors if p):
-            log.append("C17 trend %s is a pattern rail" % m["id"])
+        sl = _slope(pts, idx)
+        clash = q is not None and sl is not None and any(
+            q.get("d") == d and p and abs(float(q["p"]) / p - 1) <= RAIL_SAME_PCT and rs is not None
+            and abs(sl - rs) > RAIL_SLOPE_TOL * max(abs(rs), 1e-9) for d, p, rs in rails)
+        if clash:
+            log.append("C17 trend %s disagrees with a pattern rail from its anchor" % m["id"])
             continue
         keep.append(m)
     areas["trend"] = keep
@@ -795,7 +809,7 @@ def cross_area(areas: dict, S, ctx, log: list) -> None:
     c1_pivot_absorbs_sr(areas, ctx, log)
     c14_hygiene(areas, S, ctx, log)
     c15_pattern_hygiene(areas, S, ctx, log)
-    c17_line_on_pattern_rail(areas, log)
+    c17_line_on_pattern_rail(areas, S, log)
     c2_pattern_vs_trend(areas, ctx, log)
     c3_gap_owns_gap_day(areas, log)
     c4_gap_under_sr(areas, log)

@@ -53,7 +53,7 @@ def latest_day():
 SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50)   # a split or a reverse split (1:R / R:1)
 SPLIT_TOL = 0.03              # the close ratio within 3% of 1/R (or R) ...
 SPLIT_OPEN_TOL = 0.06         # ... and the open ratio within 6% of it (the whole session is on the new basis) ...
-SPLIT_VOL = 0.4               # ... and the volume moves the other way: x R (at least 0.4 R) after a split, under 2.5 / R
+SPLIT_VOL = 0.6               # ... and the volume moves the other way: x R (at least 0.6 R) after a split, under 2.5 / R
 SPLIT_VOL_REV = 2.5           #     after a reverse split; no volume (zeros) = not judged by the split rule
 SPLIT_VOL_BARS = 10           # sessions averaged on each side for that volume test
 SPLIT_VOL_MAX = 1.6           # ... and no more than 1.6 R (the day itself too): a -50% crash on 18x volume is no split

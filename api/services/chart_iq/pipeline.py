@@ -198,7 +198,8 @@ def sanitized(ticker, bars):
     if not bars:
         return bars
     try:
-        from api.services import bars_sanitize as BS
+        import importlib
+        BS = importlib.import_module("api.services.bars_sanitize")
     except Exception:  # noqa: BLE001  not installed here: the raw read stands
         return bars
     try:

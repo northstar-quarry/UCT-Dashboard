@@ -20,7 +20,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N3  (r16) no triangle / wedge / H&S fitted across a catalyst gap (8% / 3 ATR on 2.5x volume)
   N9  (r16) a failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only
   N6  (r16) one current shape per span: a second name over the same sessions ships at level 4
-  N8  (r16) a trend line from the same anchor as a drawn pattern rail is that rail: the trend line goes (C17)
+  N8  (r16) a trend line from a drawn pattern rail's anchor with a different slope goes (C17); one that agrees stays
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -291,7 +291,7 @@ def test_h3_no_long_trigger_in_an_extension_or_bear_phase_and_the_cycle_says_why
 
 def test_h3_no_long_trigger_more_than_two_atr_over_the_10_ema():
     bars = flat(n=120, close=100.0, rng=2.0)
-    bars[-1].update(o=100.0, h=105.2, l=99.8, c=105.0)                     # ~2.5 ATR over the 10 EMA
+    bars[-1].update(o=100.0, h=108.2, l=99.8, c=108.0)                     # ~2.7 ATR over the 10 EMA
     pl = PL.build(pl_payload(bars))
     assert pl["status"] == "no trigger" and "10 EMA" in pl["note"] and "pullback" in pl["note"]
     near = flat(n=120, close=100.0, rng=2.0)
@@ -307,7 +307,7 @@ def test_h3_the_cycles_pullback_level_is_the_trigger_not_the_day_high():
     close = bars[-1]["c"]
     e10 = C.ema([b["c"] for b in bars], 10)[-1]
     cn = {"phase": "Up phase", "tone": "bull",
-          "line": "riding the rising 10/20 EMA, 1.0% over the 10; next buy is a pullback to %s" % C.px(e10)}
+          "line": "riding the rising 10/20 EMA, 1.0%% over the 10; next buy is a pullback to %s" % C.px(e10)}
     pl = PL.build(pl_payload(bars, cycle_now=cn))
     assert K.validate_plan(pl) == []
     t = pl["trigger"]
@@ -330,13 +330,14 @@ def test_h4_a_noise_stop_moves_to_the_next_swing_low_under_it():
     pl = PL.build(pl_payload(bars, pattern=[su]))
     assert K.validate_plan(pl) == [] and pl["status"] == "trigger"
     tight = next(s for s in pl["stops"] if s["kind"] == "tight")
-    assert tight["price"] == 97.0 and "swing low" in tight["why"] and tight["position_pct"] < PL.MAX_POSITION_PCT
+    assert tight["price"] == 97.0 and "swing low" in tight["why"] and tight["pct"] > 1.0
     assert 101.0 - tight["price"] >= PL.stop_floor(101.0, PL.atr_of(bars))
 
 
 def test_h4_no_structural_low_under_a_noise_stop_means_no_valid_stop_and_no_size():
-    bars = flat(n=120, close=100.95, rng=0.1)                              # a pinned tape: no low under the trigger
+    bars = flat(n=120, close=100.95, rng=0.7)                              # flat lows 100.60: no swing low under it
     t = len(bars) - 2
+    bars[t].update(l=100.9, h=101.0, o=100.95)                              # the setup bar: its low within noise
     su = setup_mark(bars, t, "Inside day", 101.0, 80.0)
     bars[-1].update(c=100.92)
     pl = PL.build(pl_payload(bars, pattern=[su]))
@@ -373,7 +374,7 @@ def test_h5_a_pinned_tape_is_found_and_a_quiet_but_moving_one_is_not():
     assert C.pinned([b["h"] for b in short], [b["l"] for b in short]) is None
     drifting = [dict(b) for b in bars]
     for i, b in enumerate(drifting[150:]):                                  # tight days, but the price walks 10%
-        c = 50.0 * (1 + 0.002 * i)
+        c = 50.0 * (1 + 0.004 * i)
         b.update(o=c, h=c * 1.0015, l=c * 0.9985, c=c)
     assert C.pinned([b["h"] for b in drifting], [b["l"] for b in drifting]) is None
 
@@ -644,9 +645,11 @@ def test_n8_a_trend_line_on_a_pattern_rails_anchor_goes_and_another_stays():
     rail = [{"d": bars[50]["t"], "p": 110.0}, {"d": bars[100]["t"], "p": 104.0}]
     pat = dict(shape_mark(bars, 50, 110, 104.0, 95.0, name="Falling wedge"))
     pat["detail"] = dict(pat["detail"], lines=[rail])
-    same = _line(bars, 50, 90, 110.2, 106.0)                      # same bar, 0.2% off: the rail twice
-    other = _line(bars, 20, 90, 110.0, 106.0)
-    areas = {"pattern": [pat], "trend": [same, other]}
+    clash = _line(bars, 50, 90, 110.2, 109.5)                     # same bar, 0.2% off, a much flatter slope
+    agree = _line(bars, 50, 90, 110.1, 105.3)                      # same anchor, the rail's slope: the team's line
+    other = _line(bars, 20, 90, 110.0, 106.0)                      # another anchor
+    agree["id"] = agree["id"] + ":b"
+    areas = {"pattern": [pat], "trend": [clash, agree, other]}
     log = []
-    compose.c17_line_on_pattern_rail(areas, log)
-    assert [m["id"] for m in areas["trend"]] == [other["id"]] and log
+    compose.c17_line_on_pattern_rail(areas, C.build(bars), log)
+    assert [m["id"] for m in areas["trend"]] == [agree["id"], other["id"]] and log

@@ -2008,7 +2008,7 @@ def name_guard(p: Pattern) -> None:
     """r15 H11: a name that no longer fits the geometry as drawn. The namers check their own thresholds on the bars they
     saw; a base that later grew (an extended flat base, a shelf top) can end deeper than its name allows: a "Flat base"
     17% deep is an unnamed Consolidation."""
-    if p.name == "Flat base" and p.depth > FLAT_DEPTH + 1e-9:
+    if p.name == "Flat base" and p.top > 0 and 1 - p.low / p.top > FLAT_DEPTH + 1e-9:
         p.name, p.clean = "Consolidation", False
 
 
