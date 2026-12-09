@@ -325,6 +325,14 @@ def test_s7_a_close_3pct_under_the_pivot_soon_after_the_breakout_is_a_failed_bre
     assert K.validate_mark(m, ctx.asof, {b["t"] for b in S.bars}) == []
 
 
+def test_s7_a_failure_price_closed_back_over_is_level_4():
+    S, _, p = _bo([(96, 6), (95.5, 3), (102, 3)])                  # failed, then reclaimed the pivot
+    f = P._failed_breakout(S, [p])
+    assert f is not None and f["reclaimed"]
+    S, _, p = _bo([(96, 6), (95.5, 3)])
+    assert P._failed_breakout(S, [p])["reclaimed"] is False
+
+
 def test_s7_a_shallow_dip_or_a_late_one_is_no_failed_breakout():
     S, _, p = _bo([(98.2, 6), (98.5, 3)])                         # 2% under: a squat, not a failure
     assert P._failed_breakout(S, [p]) is None

@@ -2202,7 +2202,10 @@ def _failed_breakout(S, pats: list) -> Optional[dict]:
         if fk is None or fk < n - FB_RECENT:
             continue
         if best is None or fk > best["k"]:
-            best = {"k": fk, "bk": p.bk, "pivot": p.pivot, "name": p.name}
+            # r17 S7 gate: a failure price has since closed back over the pivot is history (level 4): a fresh breakout
+            # after it read "Failed breakout" on 7 of 80 drawn breakouts
+            best = {"k": fk, "bk": p.bk, "pivot": p.pivot, "name": p.name,
+                    "reclaimed": any(S.c[j] > p.pivot for j in range(fk + 1, n))}
     return best
 
 
@@ -2795,8 +2798,12 @@ def find(S, ctx, prev=None) -> dict:
          else marks).append(m2)
     if r["setup"] is not None:
         marks.append(_setup_mark(S, ctx, r["setup"]))
+    failed_late = None
     if r.get("failed_bo") is not None:
-        marks.append(_failed_mark(S, ctx, r["failed_bo"]))
+        if r["failed_bo"].get("reclaimed"):
+            failed_late = _failed_mark(S, ctx, r["failed_bo"])
+        else:
+            marks.append(_failed_mark(S, ctx, r["failed_bo"]))
     ev = [_event_mark(S, ctx, e) for e in r["events"]]
     marks += [m for m in ev if m["priority"] == PRIORITY["event_recent"]]
     for i, p in enumerate(r["hist"]):
@@ -2810,6 +2817,9 @@ def find(S, ctx, prev=None) -> dict:
         seen.add(m["id"])
         out.append(m)
     extra = []
+    if failed_late is not None and failed_late["id"] not in seen:
+        seen.add(failed_late["id"])
+        extra.append(dict(failed_late, priority=min(failed_late["priority"], SENS_PRIORITY), sens=4))
     for m in late:
         if m["id"] not in seen:
             seen.add(m["id"])
