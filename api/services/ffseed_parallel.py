@@ -121,7 +121,8 @@ def mem_anon_mb(root: str = _CGROUP) -> Optional[float]:
 
 #: A child's own footprint before its pack: a fresh interpreter with the bars modules imported and the metadata
 #: snapshot loaded. MEASURED: the largest peak RSS of a child on the test store (tests/test_ffseed_parallel.py
-#: `test_parallel_packs_are_byte_identical_to_the_serial_build` reports it), rounded up.
+#: `test_parallel_packs_are_byte_identical_to_the_serial_build` reports it): 253 MB (CI, 2026-12-09), with 2x headroom.
+#: A production pack's own working set is `FFSEED_PARALLEL_CHILD_WORK_MB` on top; each child logs its real peak.
 CHILD_BASE_MB = 512
 
 

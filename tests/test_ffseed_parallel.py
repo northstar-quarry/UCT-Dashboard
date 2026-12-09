@@ -243,7 +243,8 @@ def test_a_child_that_fails_is_replaced_by_the_serial_build(store, monkeypatch):
     serial = _digest(_build(1, read=_faulty_read))
     out = _faulted(monkeypatch, "raise:15")
     assert _digest(out) == serial
-    assert par.LAST["failed"]["15"] == "exit 1" and "15" in par.LAST["in_parent"]
+    # the first 15m child to fail (ext/15 starts first: the longest pack) halts the pool; 15m is built here
+    assert "exit 1" in par.LAST["failed"].values() and "15" in par.LAST["in_parent"]
 
 
 @needs_posix
