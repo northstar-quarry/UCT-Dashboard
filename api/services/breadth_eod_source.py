@@ -223,6 +223,8 @@ def _collector_universe_before(date_iso: str) -> tuple:
                     if m.get("_pit_universe_from") != "collector":
                         continue
                     items = m.get("pit_universe_list") or []
+                elif m.get("_pit_collapse_guard"):
+                    continue    # a collapsed push (guarded at push time) is no session's population
                 else:
                     items = m.get("universe_list") or []
                 tickers = sorted({str(i.get("t")).upper() for i in items
@@ -618,6 +620,53 @@ def membership_collapse(date_iso: str, items: list) -> Optional[dict]:
     if p >= _DEFECT_MIN_UNIVERSE and n < (1 - COLLAPSE_GUARD) * p:
         return {"collector": n, "prior": p}
     return None
+
+
+def guard_push_membership(date_iso: str, metrics: dict, existing: Optional[dict],
+                          force: bool = False) -> dict:
+    """The push route's membership rule: a session's membership is decided ONCE, when its
+    first push lands, and a collapsed list never becomes it.
+
+    ⛔ (2026-12-09) `build_server_row`'s collapse guard runs at the evening server write,
+    HOURS after the V2 producer's PIT gate has accepted the pushed list. 2026-12-07: the
+    partner PC pushed 2,310 names (prior 2,613), the producer accepted them, the 8 PM server
+    write swapped in its own list, the gate saw a "source row mutation" and stopped in
+    REVIEW_REQUIRED, and the session left the provisional window and was WITHHELD on the
+    Monitor. So the rule runs HERE, before anything can accept the list:
+
+      * an existing row's membership stands — a re-push never rewrites it (`force` does);
+      * a first push whose list is a collapse pins the previous session's membership
+        (`prior_session_collapse_guard`, the fallback the server write already uses).
+
+    Returns the dict to store; never raises (a guard never rejects a push)."""
+    from api.services import breadth_monitor as bm
+    try:
+        if metrics.get("pit_universe_list"):
+            return metrics                      # already pinned (the server-mode merge in `on_push`)
+        held = bm.pit_membership(existing) if existing else []
+        if held and not force:
+            out = dict(metrics)
+            out["pit_universe_list"] = held
+            out["_pit_universe_from"] = existing.get("_pit_universe_from") or "collector"
+            if existing.get("_pit_collapse_guard"):
+                out["_pit_collapse_guard"] = existing["_pit_collapse_guard"]
+            return out
+        items = metrics.get("universe_list") or []
+        guard = membership_collapse(date_iso, items) if items else None
+        if guard is None:
+            return metrics
+        prior, _frm = _collector_universe_before(date_iso)
+        if not prior:
+            return metrics
+        out = dict(metrics)
+        out["pit_universe_list"] = [{"t": t} for t in prior]
+        out["_pit_universe_from"] = "prior_session_collapse_guard"
+        out["_pit_collapse_guard"] = guard
+        _alert_collapse(date_iso, guard, "prior session collapse guard (at push)")
+        return out
+    except Exception as e:                        # noqa: BLE001
+        print(f"[breadth-eod] push membership guard failed: {type(e).__name__}: {e}")
+        return metrics
 
 
 def _alert_collapse(date_iso: str, guard: dict, used: str) -> None:

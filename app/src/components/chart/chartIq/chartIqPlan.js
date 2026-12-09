@@ -168,7 +168,13 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend'])   // no candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend', 'ref'])   // no candle or cycle ink in Focus
+export const FOCUS_REF_ATR = 1.0        // compose.FOCUS_REF_ATR (r19 B4): the one reference line nearest the close, within 1 ATR
+/** compose._ref_price: an AVWAP's value on the last session (detail.now), a weekly level's price. */
+export function refPrice(m) {
+  if (m && m.detail && m.detail.kind === 'avwap') return fx(m.detail.now)
+  return m ? fx(m.price) : null
+}
 export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
 export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
 export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
@@ -402,6 +408,18 @@ export function focusMarks(payload, areas = defaultAreas()) {
     const struct2 = cand.filter((m) => m.detail && m.detail.structural)
     const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
     if (pick) marks.push(pick)
+  }
+  if (on.has('ref') && !marks.some((m) => m.area === 'ref')) {
+    // r19 B4 (compose.focus_marks): the AVWAP behind an "AVWAP reclaim" trigger is already the trigger item; else the one
+    // reference line nearest the close, within FOCUS_REF_ATR
+    let best = null, bd = Infinity
+    for (const m of list('ref')) {
+      const p = refPrice(m)
+      if (p == null) continue
+      const d = Math.abs(p - close)
+      if (d < bd) { best = m; bd = d }
+    }
+    if (best && bd <= FOCUS_REF_ATR * atr) marks.push(best)
   }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
