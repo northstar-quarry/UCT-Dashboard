@@ -105,6 +105,10 @@ export const HORIZONTAL = Object.freeze(['level', 'band', 'pivot'])
 export const DEFAULT_VIEW_BARS = 126  // ~6 months shown at first; the whole loaded history stays pannable / zoomable
 export const VIEW_MAX_BARS = 200      // the frame widens to hold the current pattern, never past this
 export const VIEW_PAD_BARS = 8        // sessions shown before the current pattern's first bar
+export const SHORT_VIEW_BARS = 70     // compose.SHORT_VIEW_BARS (r13 fix 11): a current flag / wedge of at most
+export const SHORT_PATTERN_BARS = 20  // SHORT_PATTERN_BARS sessions is framed at about 60-80 sessions
+const SHORT_NAMES = ['Flag', 'PEG flag', 'High tight flag', 'Pennant', 'Falling wedge', 'Bull flag']
+export const BAND_FILL_ATR = 2.0      // r13 fix 11: at most ONE filled band within this x ATR of the close (the rest as lines)
 export const PROJ_MAX_BARS = 10       // a trend projection runs at most this far past the last bar (and stops at the pane;
                                       // v11: was 15, the judge's defect 2: projections flew off the chart)
 // C5 label priority: pattern name > setup/catalyst (PEG, ER Gapper, HVE) > gap > trend > cycle > candle
@@ -484,12 +488,14 @@ export function defaultViewBars(payload) {
   if (!n) return DEFAULT_VIEW_BARS
   const idx = new Map(bars.map((b, i) => [b.t, i]))
   let want = DEFAULT_VIEW_BARS
-  const pats = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
-  for (const m of pats) {
-    const d = (m && m.detail) || {}
-    if (['box', 'bowl', 'w'].includes(m && m.type) && d.current !== false && idx.has(d.start)) {
-      want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(d.start) + VIEW_PAD_BARS))
-    }
+  const all = (payload.areas && Array.isArray(payload.areas.pattern)) ? payload.areas.pattern : []
+  const pats = all.filter((m) => m && sensOf(m) <= SENS_DEFAULT && ['box', 'bowl', 'w'].includes(m.type)
+    && !(m.detail && m.detail.current === false) && idx.has(m.detail && m.detail.start))
+  for (const m of pats) want = Math.max(want, Math.min(VIEW_MAX_BARS, n - idx.get(m.detail.start) + VIEW_PAD_BARS))
+  if (pats.length === 1) {
+    const m = pats[0]
+    const named = SHORT_NAMES.includes(m.detail.name) || SHORT_NAMES.some((w) => String(m.label || '').startsWith(w))
+    if (named && n - idx.get(m.detail.start) <= SHORT_PATTERN_BARS) want = SHORT_VIEW_BARS
   }
   return Math.max(1, Math.min(n, want))
 }
@@ -730,6 +736,24 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
         out.tags.push({ id: m.id, price: p, text: phone ? px(p) : label, full: label, color: st.color, role: m.role, hover,
           filled: m.type === 'pivot' })
       }
+    }
+  }
+  // r13 fix 11: at most ONE translucent band within BAND_FILL_ATR of the close (S/R zone, gap, the pivot's buy zone): the
+  // buy zone first, else the nearest band; the others keep their edges and lose their fill (drawn as lines)
+  const closeNow = lastClose(payload)
+  const atrNow = wilderAtr(Array.isArray(payload.bars) ? payload.bars : [])
+  if (closeNow != null && atrNow > 0) {
+    const gapTo = (lo, hi) => (lo <= closeNow && closeNow <= hi ? 0 : Math.min(Math.abs(closeNow - lo), Math.abs(closeNow - hi)))
+    const near = []
+    for (const b of out.bands) if (b.fill > 0 && !b.geomHidden && gapTo(b.lo, b.hi) <= BAND_FILL_ATR * atrNow) near.push({ o: b, d: gapTo(b.lo, b.hi), buy: false })
+    for (const l of out.lines) {
+      if (l.kind === 'pivot' && l.buyZone && l.fill > 0 && gapTo(l.buyZone[0], l.buyZone[1]) <= BAND_FILL_ATR * atrNow) {
+        near.push({ o: l, d: gapTo(l.buyZone[0], l.buyZone[1]), buy: true })
+      }
+    }
+    if (near.length > 1) {
+      near.sort((a, b) => (b.buy - a.buy) || (a.d - b.d))
+      for (const x of near.slice(1)) x.o.fill = 0
     }
   }
   out.labels = planLabels(sel, barIndex, barTimes.length, { phone })

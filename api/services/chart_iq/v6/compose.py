@@ -100,6 +100,9 @@ KEY_GAPS_MAX = 3             # C13: never more key gaps than gap.KEY_MAX
 DEFAULT_VIEW_BARS = 126      # view: ~6 months in the default frame (traders post 3-6 months; the judge's defect 5)
 VIEW_MAX_BARS = 200          # view: the frame widens to hold the current pattern, never past this
 VIEW_PAD_BARS = 8            # view: sessions shown before the current pattern's first bar
+SHORT_VIEW_BARS = 70         # r13 fix 11: a current flag / wedge of at most SHORT_PATTERN_BARS sessions is framed at about
+SHORT_PATTERN_BARS = 20      # 60-80 sessions (it sat squeezed in the last 8% of a 126-bar frame)
+SHORT_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Falling wedge", "Bull flag")
 PROJ_MAX_BARS = 10           # view: a trend projection's reach past the last bar (and never off the price pane; v11:
                              # was 15, the judge's defect 2 "projections fly off the chart")
 DUP_LINE_ATR = 1.0           # C14a/b (v11): two same-side lines (a line and a level) this close at the right edge are one
@@ -1121,10 +1124,16 @@ def default_view_bars(payload: dict) -> int:
     n = len(bars)
     want = DEFAULT_VIEW_BARS
     idx = {b["t"]: i for i, b in enumerate(bars)}
-    for m in (payload.get("areas") or {}).get("pattern") or []:
+    pats = [m for m in at_default((payload.get("areas") or {}).get("pattern") or [])
+            if m.get("type") in SHAPES and (m.get("detail") or {}).get("current", True)
+            and (m.get("detail") or {}).get("start") in idx]
+    for m in pats:
         d = m.get("detail") or {}
-        if m.get("type") in SHAPES and d.get("current", True) and d.get("start") in idx:
-            want = max(want, min(VIEW_MAX_BARS, n - idx[d["start"]] + VIEW_PAD_BARS))
+        want = max(want, min(VIEW_MAX_BARS, n - idx[d["start"]] + VIEW_PAD_BARS))
+    if len(pats) == 1:
+        d = pats[0].get("detail") or {}
+        if (d.get("name") in SHORT_NAMES or str(pats[0].get("label") or "").startswith(SHORT_NAMES))                 and n - idx[d["start"]] <= SHORT_PATTERN_BARS:
+            want = SHORT_VIEW_BARS               # r13 fix 11: a short flag / wedge fills the frame's right third
     return max(1, min(n, want)) if n else DEFAULT_VIEW_BARS
 
 

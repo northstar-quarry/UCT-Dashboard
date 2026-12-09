@@ -189,6 +189,7 @@ LINES_ONLY = True           # fix round 12/07: a zone of touches is drawn as one
 ZONE_KEEP_ATR = 0.6         # ... unless it is this narrow (a tight shelf reads as one thick line)
 ZONE_KEEP_PCT = 0.02        # ... and this narrow in percent (GLW's 162-170 on a 9% ATR is a scatter, not a shelf)
 LINE_AT = "price"           # ... at the edge facing price ('near') or the medoid / extreme ('price')
+RAY_FRAME = 126             # r13 fix 11: compose.DEFAULT_VIEW_BARS (sr cannot import compose)
 RAY_STUB = 3                # a line whose history starts before the window starts this many bars before its
                             # first in-window test (TradingView rays start at the pivot, not the chart's left edge)
 
@@ -1331,8 +1332,8 @@ def _ray_start(x: Level, S: C.Series, k: int, start: int) -> int:
     TradingView ray). One whose history is older starts RAY_STUB bars before its first test inside the window, else
     before the first window bar that traded at it: no full-width line through a year of unrelated price action (the
     years-old tests stay in detail.tests and the hover)."""
-    w0 = max(start, k - C.WINDOW + 1)
-    ks = sorted(t.k for t in x.tests)
+    w0 = max(start, k - RAY_FRAME + 1)      # r13 fix 11: the default FRAME, not the 252-bar window (a level whose first
+    ks = sorted(t.k for t in x.tests)       # counted test is older ran full width from the frame's left edge)
     if ks[0] >= w0:
         return ks[0]
     inside = [j for j in ks if j >= w0]
