@@ -182,6 +182,9 @@ _HOT_UNIVERSE: list[str] = [
 _UNIVERSE_SNAPSHOT_FILE = ".barspack_universe.v2.json"
 _UNIVERSE_SNAPSHOT_FILE_V1 = ".barspack_universe.json"
 _UNIVERSE_SNAPSHOT_TTL_DAYS = _int_env("BARSPACK_UNIVERSE_TTL_DAYS", 7)
+#: (2026-12-09) A fresh reference list under this share of the last snapshot is refused (`_universe`). The marked names
+#: the v2 rule drops are ~390 of ~13k (3%).
+UNIVERSE_SHRINK_FLOOR = 0.9
 
 
 def _universe_snapshot_path() -> str:
@@ -224,13 +227,18 @@ def _reference_universe_syms() -> set:
     list + theme holdings rather than shrinking the pack (the size floor still
     guards against publishing a gutted pack). A reference ticker with no bars in
     the worker's db is dropped later (empty sanitize → skipped), so this only ever
-    ADDS coverage."""
+    ADDS coverage.
+    ⛔ (2026-12-09) WHOLE OR NOTHING: `massive.list_reference_tickers_complete` (never cached, None on any failed
+    page). The best-effort `list_reference_tickers` keeps a list CUT at a failed page and caches it for 24 h, and a
+    cut list saved as the snapshot would drop thousands of names for the snapshot's whole TTL."""
     out: set = set()
     try:
         from api.services import massive
         for mkt in ("stocks", "etf"):
-            refs = massive.list_reference_tickers(active=True, market=mkt)
-            for d in (refs or []):
+            refs = massive.list_reference_tickers_complete(mkt, active=True)
+            if refs is None:
+                return set()
+            for d in refs:
                 t = d.get("ticker")
                 # (2026-12-09) a lowercase-marked vendor ticker (a preferred `WRBpF`, a right `OTAIr`) is a security the
                 # app does not serve (vendor_symbols.py): upper-cased, `WRBPF` entered the universe, the nightly pass
@@ -270,10 +278,23 @@ def _universe() -> list[str]:
     if snap is not None:
         return sorted(set(snap) | floor)
 
+    # The last snapshot of any age: the v2 file, else (no v2 file yet: deploy night) the v1 one, marked names and all
+    stale = _load_universe_snapshot(10 ** 6)  # any age
+    if stale is None:
+        stale = _load_universe_snapshot(10 ** 6, os.path.join(os.environ.get("DATA_DIR", "/data"), _UNIVERSE_SNAPSHOT_FILE_V1))
+
     # Snapshot missing/stale → resolve the live active reference feed + persist it.
     ref = _reference_universe_syms()
     if ref:
         resolved = sorted(floor | ref)
+        # ⛔ (2026-12-09) A LIST MUCH SMALLER THAN THE LAST ONE IS REFUSED: kept, it would be the snapshot for its whole
+        # TTL and every name it lost would leave the packs for a week. The last snapshot is kept (not rewritten), so the
+        # next build asks the feed again.
+        if stale is not None and len(resolved) < UNIVERSE_SHRINK_FLOOR * len(set(stale) | floor):
+            log.warning("[barspack] the reference feed answered %d symbols, under %.0f%% of the last snapshot's %d: "
+                        "refused, the last snapshot kept", len(resolved), UNIVERSE_SHRINK_FLOOR * 100,
+                        len(set(stale) | floor))
+            return sorted(set(stale) | floor)
         _save_universe_snapshot(resolved)
         return resolved
 
@@ -281,9 +302,6 @@ def _universe() -> list[str]:
     # floor-only list — a transient feed outage must not shrink the pack 13k→3.8k
     # (which then regrows, costing every browser TWO full re-ingests). Only when
     # there is no snapshot at all do we ship the floor.
-    stale = _load_universe_snapshot(10 ** 6)  # any age
-    if stale is None:   # (no v2 file yet: the v1 one, marked names and all, still beats a 13k -> 3.8k shrink)
-        stale = _load_universe_snapshot(10 ** 6, os.path.join(os.environ.get("DATA_DIR", "/data"), _UNIVERSE_SNAPSHOT_FILE_V1))
     if stale is not None:
         return sorted(set(stale) | floor)
     return sorted(floor)

@@ -1524,20 +1524,15 @@ def build_and_publish(**kw) -> dict:
             return held
         return sp
 
-    # (2026-12-06) The same for the `absent` list: a rebuild whose proof ledger cannot be read keeps the list the
-    # SAME session published (never another session's, and never with the feature off).
-    held_absent = published.get("absent") if rebuild else None
+    # (2026-12-09) The `absent` list is NOT carried over like the split list: a rebuild whose proof ledger cannot be read
+    # publishes no list. The one the session published may rest on a rule since withdrawn (until 2026-12-09 a 15m
+    # entry over 400 days, while the serve path reads 60m back 3,200: SJW), and an absent claim must be proved by
+    # THIS build or not made (2026-12-06 to 12-08 it kept the published list).
     read_absent = kw.pop("absent", None)
 
     def absent(a: date, syms: List[str]) -> Optional[List[str]]:
         from api.services import ffseed_intraday
-        gone = (read_absent or ffseed_intraday.proved_absent)(a, syms)
-        if (gone is None and ffseed_intraday.absent_enabled() and isinstance(held_absent, dict)
-                and isinstance(held_absent.get("symbols"), list)):
-            log.warning("[ffseed] as-of %s: the absent ledger could not be read; keeping the list %s published",
-                        a, published.get("build"))
-            return [str(s) for s in held_absent["symbols"]]
-        return gone
+        return (read_absent or ffseed_intraday.proved_absent)(a, syms)
 
     def on_pack(tf, data, entry):
         _upload_pack(entry, data)
