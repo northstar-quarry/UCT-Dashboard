@@ -404,7 +404,8 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      _call({ op: 'read', sym, tf, ...NO_EXT }, readTimeoutMs).then((res) => {
+      // (the urgent lane says so: only the member's own read pauses the leader's pack download, workerCore)
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()

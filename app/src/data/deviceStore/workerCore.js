@@ -14,6 +14,8 @@
 //                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
+//   `urgent: true` on a read: the page's URGENT lane (the member's own ask, client.js TWO LANES); only such a read
+//                                         pauses a pack download (DOWNLOAD_QUIET_MS)
 //   `ext: false` on a read / readMany / why / ingest: this page's browser switched the EXT packs off (client.js
 //                                         EXT_PACKS_KEY): the read looks only in the main pack, the ingest asks for none
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
@@ -166,6 +168,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** ...and does the held seed still pass the split guard today (engine.serves, M2)? */
   const _seedServes = () => !!engine && engine.serves() === true
   let lastReadAt = -Infinity   // the last chart read asked (quietClock): the page is switching
+  let lastUrgentAt = -Infinity // ...of those, the member's OWN (the page's urgent lane): only these pause a download
   let quietStart = null        // the one wait for a quiet page in flight
   let quietResync = false      // ...and it owes a forced replay into a new seed (a feed already running)
   /** Start the feed (or, `resync`, replay today into a new seed) once the page is quiet (FEED_QUIET_MS): every place a
@@ -330,6 +333,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
+      // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
+      if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
       await made
       if (!engine) return null
       try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
@@ -372,7 +377,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         engine = createDeviceEngine({
           io, fetchFn,
           // a pack download pauses while a chart read was asked within downloadQuietMs (engine.js; 0: never)
-          busy: downloadQuietMs > 0 ? () => quietClock() - lastReadAt < downloadQuietMs : null,
+          busy: downloadQuietMs > 0 ? () => quietClock() - lastUrgentAt < downloadQuietMs : null,
           ...engineOpts,
           onEvent: (ev) => { xt.broadcast(ev); post({ type: 'event', event: ev }) },
         })
@@ -396,7 +401,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}) })
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createWorkerCore, DOWNLOAD_QUIET_MS } from './workerCore'
 import { memoryIO } from './io'
+import { createDeviceClient } from './client'
 import { seedPackOf, synthBars } from './testing/fixtures'
 
 const sha = (b) => createHash('sha256').update(b).digest('hex')
@@ -147,12 +148,37 @@ describe('the leader leaves the member\'s computer healthy', () => {
       downloadQuietMs: DOWNLOAD_QUIET_MS, quietClock: () => quiet.t,
       engineOpts: { pauseWait: async (ms) => { paused.push(ms); quiet.t += ms } },
     })
-    await A.ask({ op: 'read', sym: 'AAA', tf: '5' })   // the member's chart, at quiet.t = 0
+    await A.ask({ op: 'read', sym: 'AAA', tf: '5', urgent: true })   // the member's chart (the urgent lane), at quiet.t = 0
     await A.ingest()
     expect(edge.packs()).toEqual(['5', '15', 'ext/5', 'ext/15'])
     // paused 1.5 s in 100 ms steps, then never again (no read since)
     expect(paused).toHaveLength(15)
     expect(paused.every((ms) => ms === 100)).toBe(true)
+  })
+
+  it('(d) a BACKGROUND read (a list warm, not the member own ask) never pauses the download (review of #4332)', async () => {
+    const quiet = { t: 0 }
+    const paused = []
+    const A = tab(new Map(), edgeOf(site()), {
+      downloadQuietMs: DOWNLOAD_QUIET_MS, quietClock: () => quiet.t,
+      engineOpts: { pauseWait: async (ms) => { paused.push(ms); quiet.t += ms } },
+    })
+    await A.ask({ op: 'read', sym: 'AAA', tf: '5' })
+    await A.ask({ op: 'readMany', syms: ['AAA'], tf: '5' })
+    await A.ingest()
+    expect(paused).toEqual([])
+  })
+
+  it('(d) the page says which lane: an urgent read carries `urgent: true`, a background read does not', async () => {
+    const w = { onmessage: null, onerror: null, posted: [], terminate: () => {} }
+    w.postMessage = (m) => { w.posted.push(m) }
+    const c = createDeviceClient({ makeWorker: () => w, afterPaint: () => {} })
+    c.getBars('BG', 'D')
+    c.getBars('FG', 'D', { urgent: true })
+    const reads = w.posted.filter((m) => m.op === 'read')
+    expect(reads.find((m) => m.sym === 'FG')).toMatchObject({ urgent: true })
+    expect(reads.find((m) => m.sym === 'BG').urgent).toBeUndefined()
+    c.dispose?.()
   })
 
   it('(d) CONTROL: a core made without downloadQuietMs (the tests\' fakes) never pauses', async () => {
