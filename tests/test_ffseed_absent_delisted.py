@@ -217,3 +217,39 @@ def test_a_symbol_that_traded_in_the_store_within_the_recent_window_is_never_lis
     # ...and through the build: none of the four is named, whatever the universe holds
     m = _build(ext_symbols=["EXTA"], delisted=bars.delisted_intraday_symbols)
     assert m["absent"]["reasons"] == {"delisted": ["BK", "ROKU"]}
+
+
+# ---- review-4345 probe: the pack exclusion keeps every symbol the trading-again rule serves live -------------------
+
+def test_review_4345_pack_exclusion_keeps_the_trading_again_names_packed(store, monkeypatch):
+    """REAL store, REAL `delisted_intraday_among`: AGII / MAPS / NLST / SBDS (bare dead records, daily trades in the
+    recent window) stay in the 60m pack and are never named; BK (no trade since 30 days) and ROKU (a ghost row) are
+    unpacked and named."""
+    from datetime import timedelta
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    ago = lambda n: (today - timedelta(days=n)).isoformat()                         # noqa: E731
+    row = lambda iso, v: {"t": iso, "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0, "v": v}  # noqa: E731
+    recs = {"AGII": "2018-05-07", "NLST": "2018-09-27", "MAPS": "2026-04-27", "SBDS": "2026-04-06",
+            "BK": "2026-05-21", "ROKU": ago(40)}
+    again = ["AGII", "MAPS", "NLST", "SBDS"]
+    for sym in again:
+        store.put_bars(sym, "D", [row(recs[sym], 1000), row(ago(4), 358064), row(ago(1), 143)], date_tf=True)
+    store.put_bars("BK", "D", [row("2026-05-21", 5000), row(ago(30), 7000)], date_tf=True)
+    store.put_bars("ROKU", "D", [row(ago(40), 9000), row(ago(2), 0)], date_tf=True)
+    monkeypatch.setattr(delisted_registry, "resolvable", lambda: sorted(recs))
+    monkeypatch.setattr(delisted_registry, "resolve", lambda s: (
+        {"ticker": s.upper(), "provider_symbol": s.upper(), "delisted_date": recs[s.upper()], "last_date": recs[s.upper()]}
+        if (s or "").upper() in recs else None))
+    syms = sorted(recs) + ["AAA"]
+    assert bars.delisted_intraday_among([s.lower() for s in syms]) == ["BK", "ROKU"]
+    days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= ASOF]
+    table = {}
+    for s in syms:
+        table[(s, "D")] = [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
+        table[(s, "60")] = [b for d in days[-160:] for b in _sixty_session_grid_day(d)]
+    out = ffseed.build(tfs=["60", "D"], symbols=syms, asof=ASOF, read=_fake_read(table), now=NOW, min_symbols=1,
+                       complete=_ALL, absent=lambda asof, s: [], delisted=bars.delisted_intraday_symbols)
+    packs = {tf: sorted(fmt.read_trailer(b)["symbols"]) for tf, b in out["packs"].items()}
+    assert packs["60"] == sorted(again + ["AAA"]), packs["60"]
+    assert packs["D"] == sorted(syms)
+    assert out["manifest"]["absent"]["reasons"] == {"delisted": ["BK", "ROKU"]}
