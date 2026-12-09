@@ -363,6 +363,16 @@ export function focusMarks(payload, areas = defaultAreas()) {
     const best = list('trend').reduce((a, b) => (a == null || (b.priority || 0) > (a.priority || 0) ? b : a), null)
     if (best) marks.push(best)
   }
+  if (on.has('sr')) {
+    const drawn = marks.filter((m) => HORIZONTAL.includes(m.type) && edgePrice(m) != null).map(edgePrice)
+    const have = new Set(marks.map((m) => m.id))
+    const cand = list('sr').filter((m) => m.role === 'support' && !have.has(m.id) && edgePrice(m) != null
+      && edgePrice(m) < close && (close - edgePrice(m)) / close <= FOCUS_SUPPORT2_DEPTH
+      && drawn.every((q) => Math.abs(edgePrice(m) - q) > FOCUS_SUPPORT2_ATR * atr))
+    const struct2 = cand.filter((m) => m.detail && m.detail.structural)
+    const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
+    if (pick) marks.push(pick)
+  }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
     const gaps = list('gap').filter((m) => !(m.detail && m.detail.sliver) && fx(m.lo) != null && fx(m.hi) != null && gd(m) <= FOCUS_GAP_ATR * atr)

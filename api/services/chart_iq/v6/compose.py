@@ -1262,6 +1262,16 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
                 best = m
         if best is not None and FOCUS_TREND_MAX:
             marks.append(best)
+    if "sr" in on:
+        drawn = [near_price(m) for m in marks if m["type"] in ("level", "band", "pivot") and near_price(m) is not None]
+        have = {m["id"] for m in marks}
+        cand = [m for m in A.get("sr") or [] if m["role"] == "support" and m["id"] not in have
+                and near_price(m) is not None and near_price(m) < close
+                and (close - near_price(m)) / close <= FOCUS_SUPPORT2_DEPTH
+                and all(abs(near_price(m) - q) > FOCUS_SUPPORT2_ATR * atr for q in drawn)]
+        if cand:
+            struct2 = [m for m in cand if (m.get("detail") or {}).get("structural")]
+            marks.append(max(struct2 or cand, key=near_price))
     if "gap" in on:
         gaps = [m for m in A.get("gap") or [] if not (m.get("detail") or {}).get("sliver")
                 and m.get("lo") is not None and _gap_dist(m, close) <= FOCUS_GAP_ATR * atr]
