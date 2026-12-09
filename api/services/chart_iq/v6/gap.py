@@ -126,6 +126,12 @@ SPIKE_RANGE = 1.4
 # data guard: a one-bar island out and back, both jumps > 15%, on below-average volume, is a bad print
 SUSPECT_MOVE, SUSPECT_VM = 0.15, 1.0
 
+# r17 S8: an INFERRED report session prints its word when the quarterly rhythm is proved by the bars: 2+ earlier
+# reaction sessions (big volume, the local volume high, a real move), each about one quarter (63 +-6 sessions) before
+# the next (structure library: PEG / ER Gapper gaps were found 78-81% of the time but named 23-31%: the stale calendar
+# left most report gaps "inferred", never printed). The hover says the date is inferred.
+RHYTHM_SESSIONS, RHYTHM_TOL, RHYTHM_EARLIER = 63, 6, 2
+
 EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
 ER_DOWN = "ER gap down"      # r15 H10: an earnings gap DOWN is never an "ER Gapper" (in this school a gapper gaps up)
 
@@ -330,6 +336,34 @@ def anchored(S: C.Series, conf: set, ords: list, k: int) -> bool:
     return False
 
 
+def spike_sessions(S: C.Series) -> list:
+    """r17 S8: the reaction sessions (same rule as _spikes) as session indices."""
+    tr = C.true_range(S)
+    out = []
+    for j in range(1, S.n):
+        lo, hi = max(0, j - SPIKE_LOCAL), min(S.n, j + SPIKE_LOCAL + 1)
+        if S.v[j] < max(S.v[lo:hi]) or volume_mult(S, j) < SPIKE_VM:
+            continue
+        a = C.atr_prior(S, j)
+        opened = abs(S.o[j] / S.c[j - 1] - 1) * 100 if S.c[j - 1] else 0.0
+        if opened >= SPIKE_MOVE_PCT or (a and tr[j] >= SPIKE_RANGE * a):
+            out.append(j)
+    return out
+
+
+def quarterly_rhythm(spikes: list, k: int) -> bool:
+    """r17 S8: RHYTHM_EARLIER+ earlier reaction sessions in a quarterly chain before session k (each RHYTHM_SESSIONS
+    +-RHYTHM_TOL sessions before the next)."""
+    have, cur = 0, k
+    while have < RHYTHM_EARLIER:
+        prev = [j for j in spikes if abs(cur - j - RHYTHM_SESSIONS) <= RHYTHM_TOL]
+        if not prev:
+            return False
+        cur = min(prev, key=lambda j: abs(cur - j - RHYTHM_SESSIONS))
+        have += 1
+    return True
+
+
 def inferred_sessions(S: C.Series, ords: list) -> set:
     """Earnings reaction sessions inferred from the bars alone (no confirmed dates): a big-volume opening gap
     (>= 3% away, >= 2x volume) that sits on the report calendar (rhythm), the biggest volume of such sessions within
@@ -358,6 +392,7 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
     conf = confirmed_sessions(S, earnings)
     ords = [_date(b["t"]).toordinal() for b in S.bars]
     inferred = None
+    spikes = None
     # HVE = THE highest-volume session in the bars we hold up to the as-of bar (owner 12/07): one per chart, and a
     # later, bigger session takes the word away (CRWV 10/14 stops being HVE once a November session beats it).
     hve_k = max(range(S.n), key=lambda j: (S.v[j], -j)) if S.n else -1     # ties: the first to print it
@@ -377,13 +412,19 @@ def classify(S: C.Series, gaps: list, earnings=None) -> None:
                     inferred = inferred_sessions(S, ords)
                 if k in inferred:
                     er = "inferred"
+        printed = er == "confirmed"
+        if big and not covered(earnings, ords[k]) and real_er_gap(S, k):
+            if spikes is None:
+                spikes = spike_sessions(S)
+            if quarterly_rhythm(spikes, k):
+                er, printed = "inferred", True          # r17 S8: the rhythm is proved: print the word, say inferred
         if er:
             g.er_source = er
             rng = S.h[k] - S.l[k]
             pos = (S.c[k] - S.l[k]) / rng if rng > 0 else 1.0
             strong = pos >= PEG_CLOSE_POS and S.c[k] >= S.c[k - 1]
             kind = "peg" if (g.up and g.open_pct >= PEG_OPEN_PCT and g.vm >= PEG_VM and strong) else "er"
-            if er == "confirmed":
+            if printed:
                 g.event = kind
             else:
                 g.er_guess = kind            # never printed: a guessed report date is not a fact
@@ -420,7 +461,9 @@ def _hover(S: C.Series, ctx: C.Ctx, g: Gap, state: str) -> tuple:
     bits = []
     facts = "opened %+.1f%% on %.1fx volume" % (g.open_pct, g.vm)
     big = abs(g.open_pct) >= BIG_OPEN_PCT and g.vm >= BIG_VM
-    if g.event == "peg":
+    if g.event in ("peg", "er") and g.er_source == "inferred":
+        bits.append("Earnings date inferred from its quarterly rhythm: %s." % facts)       # r17 S8
+    elif g.event == "peg":
         bits.append("Power earnings gap: %s, strong close." % facts)
     elif g.event == "er":
         bits.append("Earnings gap %s: %s." % ("up" if g.up else "down", facts))

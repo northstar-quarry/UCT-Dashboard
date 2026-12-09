@@ -16,6 +16,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       score), and a pattern setup marker never takes a candle's label (both are drawn)
   S7  a failed breakout: the first close 3%+ back under the pivot within 15 sessions of the breakout is a dated
       "Failed breakout" marker (role bear); a 2% dip, or a 3% one 20 sessions later, is not
+  S8  an inferred report gap prints PEG / ER Gapper (never "EP") when 2+ earlier reactions sit ~63 sessions apart in a
+      chain before it (hover: "inferred"); one earlier reaction, or reactions off the quarterly spacing, print nothing
 """
 from __future__ import annotations
 
@@ -338,3 +340,40 @@ def test_s7_a_shallow_dip_or_a_late_one_is_no_failed_breakout():
     assert P._failed_breakout(S, [p]) is None
     S, _, p = _bo([(104, 17), (96, 3)])                           # back under 3%, but 20 sessions after the breakout
     assert P._failed_breakout(S, [p]) is None
+
+
+# ---- S8 PEG / ER Gapper from the quarterly rhythm --------------------------------------------------------------------
+from api.services.chart_iq.v6 import gap as G  # noqa: E402
+
+
+def _quarterly(gaps, n=260):
+    ds, out, c = _dates(n), [], 50.0
+    for i in range(n):
+        o = c * 1.07 if i in gaps else c
+        c2 = o * (1.004 if i in gaps else 1 + 0.002 * math.sin(i * 1.3))
+        out.append({"t": ds[i], "o": o, "c": c2, "h": max(o, c2) * 1.005, "l": min(o, c2) * 0.995,
+                    "v": 5e6 if i in gaps else 1e6})
+        c = c2
+    return out
+
+
+def _events_of(bars):
+    S, ctx = _series(bars)
+    return S, ctx, [m for m in G.find(S, ctx)["marks"] if (m.get("detail") or {}).get("event")]
+
+
+def test_s8_a_gap_with_two_earlier_quarterly_reactions_prints_its_word():
+    S, ctx, ev = _events_of(_quarterly({100, 163, 226}))
+    assert len(ev) == 1 and ev[0]["detail"]["event"] in ("PEG", "ER Gapper")
+    assert ev[0]["d0"] == S.t(226) and ev[0]["detail"]["er_source"] == "inferred"
+    assert "inferred" in ev[0]["hover"]["text"] and C.check(ev[0]["hover"]["text"]) == []
+    pm = [m for m in P.find(S, ctx)["marks"] if m["label"] in ("PEG", "ER Gapper") and m["d0"] == S.t(226)]
+    assert pm, "the pattern area's catalyst marker reads the same rule"
+
+
+def test_s8_one_earlier_reaction_or_an_off_rhythm_chain_prints_nothing():
+    _, _, ev = _events_of(_quarterly({163, 226}))
+    assert not [m for m in ev if m["detail"]["event"] in ("PEG", "ER Gapper")]
+    _, _, ev = _events_of(_quarterly({60, 163, 226}))
+    assert not [m for m in ev if m["detail"]["event"] in ("PEG", "ER Gapper")]
+    assert G.quarterly_rhythm([100, 163], 226) and not G.quarterly_rhythm([163], 226)

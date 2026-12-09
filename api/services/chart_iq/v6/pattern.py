@@ -1997,17 +1997,25 @@ def _events(S, ctx) -> list:
     if hve_k is not None and (hve_k < G.HVE_MIN_HISTORY or G.volume_mult(S, hve_k) < HVE_VM or hve_k in sus):
         hve_k = None                # a 3-week-old listing's "highest ever", or a flat volume series: not an event
     out = []
+    spikes = None
     for k in range(1, n):
         if S.c[k - 1] <= 0 or k in sus:
             continue
         gap = S.o[k] / S.c[k - 1] - 1
         vm = G.volume_mult(S, k)
         er = cal.get(k)
+        if er is None and 100 * abs(gap) >= G.ER_OPEN_PCT and vm >= G.ER_VM and G.real_er_gap(S, k) and                 not G.covered((getattr(ctx, "opts", None) or {}).get("earnings"), G._date(S.t(k)).toordinal()):
+            if spikes is None:
+                spikes = [j for j in G.spike_sessions(S) if j not in sus]
+            if G.quarterly_rhythm(spikes, k):
+                er = "rhythm"           # r17 S8: the gap area's quarterly-rhythm rule (2 earlier reactions ~63 apart)
         if er == "confirmed" and not G.real_er_gap(S, k):
             er = None               # r16 N4: the word only on a real gap (the gap area's one rule)
         if er == "inferred" and not (100 * abs(gap) >= G.ER_OPEN_PCT and vm >= EV_VOL):
             er = None               # an inferred report is drawn only when it GAPPED on big volume
-        if er == "inferred" and not _quarter_partner(S, cal, k):
+        if er == "rhythm":
+            er = "inferred"
+        elif er == "inferred" and not _quarter_partner(S, cal, k):
             er = None               # ... and sits one fiscal quarter from another report session (v8 U 9/3/2024: a lone
                                     # +9% gap 6 months after the last inferred report is not an earnings date)
         if er is None and k != hve_k:
