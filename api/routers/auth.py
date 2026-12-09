@@ -3070,6 +3070,11 @@ _PREFERENCE_KEYS = {
     # P4a (2026-10-17): a member's Today / trade page panel layout, written by Customize layout.
     # Named schema: the SHAPE is checked (`_validate_page_layout`), never the panel ids (R-P4-7).
     "journal_page_layout": "journal_page_layout",
+    # Journal workspace (2026-12-08): a member's boards (which widgets, where, with what settings),
+    # written by journal-2-0/board/useJournalBoards.js; a tablet keeps its own. Named schema: the
+    # SHAPE and the sizes are checked (`_validate_journal_boards`), never the widget types.
+    "journal_boards": "journal_boards",
+    "journal_boards_tablet": "journal_boards",
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,
@@ -3464,6 +3469,19 @@ def _validate_page_layout(raw) -> None:
         check_list(blob["trade"])
 
 
+# ── journal_boards (Journal workspace) ────────────────────────────────────────────
+# The rule and its ceilings live in `api/services/journal_two/board_prefs.py`; this is the door.
+def _validate_journal_boards(raw) -> None:
+    """Raise HTTPException(400), with the one sentence, unless `raw` is a boards state the client
+    could have saved (`board_prefs.check`)."""
+    from api.services.journal_two import board_prefs
+
+    try:
+        board_prefs.check(raw)
+    except board_prefs.BoardsRefused:
+        raise HTTPException(status_code=400, detail=board_prefs.REFUSAL)
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -3579,6 +3597,8 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_indicator_templates(value)
     elif schema == "journal_page_layout":
         _validate_page_layout(value)
+    elif schema == "journal_boards":
+        _validate_journal_boards(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":
