@@ -221,6 +221,13 @@
  *  `M` / `B`), and stops the run BY NAME (`format:volume-uncaptured`) where that formatter withholds; it no longer refuses
  *  `runtime:call-text-state`. `format.percent` and `%` patterns keep the refusal (rounding not pinned). Re-keys translation
  *  caches. Rail: runtime/__tests__/rtFormatVolume.test.js. */
+/** NUMBER PENDING = (pinecov; census-rt-for-retest) A PINE 6 `for` WHOSE BODY MOVES ITS `to` BOUND RE-READS IT BEFORE EVERY
+ *  PASS (User Manual v6, Loops: "dynamically evaluates the `to_num` value at the start of every iteration"; "the direction
+ *  does not change across iterations"): the runtime lane lowers it with `retest` (STMT.FOR re-evaluates `to` before each test,
+ *  the direction fixed at entry) instead of refusing `runtime:loop`. Still refused: a `by` step, a possible `slice` view, a
+ *  loop in a function body, a bound calling the script's own function, the object door. v5 keeps read-once. Scripts that
+ *  declined now run; re-keys translation caches. Rails: runtime/__tests__/p3WsaForBoundAndStatements.test.js,
+ *  p3WsaReviewFixes.test.js, loops.test.js, w6Matrix.test.js, w6Map.test.js (values by the manual's rule, by hand). */
 /** NUMBER PENDING = (pinecov; census-rt-array-named) THE RUNTIME LANE TAKES A NAMED ARGUMENT ON AN ARRAY WRITE AT ITS
  *  DECLARED POSITION (the Pine reference's `array.push(id, value)`, `array.unshift(id, value)`, `array.set(id, index,
  *  value)`, `array.insert(id, index, value)`), as engine 84 (A2) did for `array.new*` / `color.*`: the call IS the
@@ -379,6 +386,11 @@
  *  LITERAL WITH NO FORMAT IS THAT LITERAL in a drawing's text (it went to the numeric reader and dropped
  *  `pine:text-value`). Labels that dropped now draw; re-keys translation caches. Rail:
  *  __tests__/objectTostringOfText.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (census-fn2; census-fn2-sar) `timestamp(zone, …)` AND `<field>(t, zone)` IN ANY IANA ZONE
+ *  (`"Europe/Sofia"`, `"Asia/Tokyo"`), read from the IANA database the JS engine ships (`clockFns.js::ianaParts`);
+ *  it was refused `runtime:clock-zone` unless New York or a fixed UTC offset. An abbreviation or an unknown name
+ *  stays refused; the fall-back / spring-forward rules are New York's. Rail:
+ *  runtime/__tests__/runtimeClockCalls.test.js (offsets written out by hand). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

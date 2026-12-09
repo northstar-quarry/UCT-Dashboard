@@ -120,15 +120,16 @@ describe('H2 — the v6 `for` guard: every way a pass can move the loop', () => 
   it('⛔ CONTROL — (a) a step the body never writes is served', () => {
     expect(run(`${v6}int st = 3\nint c = 0\nfor i = 0 to 9 by st\n    c += 1\nplot(c)\n`)).toEqual(Array(N).fill(4))
   })
-  it('⛔⛔ (b) a user METHOD on the bound\'s array pushes into it', () => {
+  it('⭐⭐ (b) a user METHOD on the bound\'s array pushes into it — re-read: the walk grows (CENSUS-RT-LOOP)', () => {
+    // [1, 2]: passes 0 and 1 push (size 4), passes 2 and 3 run against the grown bound: 4
     const src = `${v6}method grow(array<float> arr) =>\n    array.push(arr, 9.0)\n    0\na = array.from(1.0, 2.0)\nfloat s = 0.0\n`
       + 'for i = 0 to array.size(a) - 1\n    s += 1\n    if array.size(a) < 4\n        a.grow()\nplot(s)\n'
-    expect(refusalOf(src).guard).toBe('runtime:loop')
+    expect(run(src)).toEqual(Array(N).fill(4))
   })
-  it('⛔⛔ (b) a user METHOD sets the element an element bound reads', () => {
+  it('⭐⭐ (b) a user METHOD sets the element an element bound reads — re-read: 6 passes (CENSUS-RT-LOOP)', () => {
     const src = `${v6}method bump(array<float> arr) =>\n    array.set(arr, 0, 5.0)\n    0\na = array.from(3.0)\nfloat s = 0.0\n`
       + 'for i = 0 to array.get(a, 0)\n    s += 1\n    a.bump()\nplot(s)\n'
-    expect(refusalOf(src).guard).toBe('runtime:loop')
+    expect(run(src)).toEqual(Array(N).fill(6))
   })
   it('⛔⛔ (c) a function in the bound reads a global the body reassigns', () => {
     const src = `${v6}var int lim = 3\nlimit() => lim\nint c = 0\nfor i = 0 to limit()\n    c += 1\n    lim := 1\nplot(c)\n`

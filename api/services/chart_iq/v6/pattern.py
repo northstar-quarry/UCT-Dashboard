@@ -2198,7 +2198,19 @@ def _edge_flat_top(cx: _Ctx) -> Optional[Pattern]:
 
 # ---- catalysts ------------------------------------------------------------------------------------------------------
 def _suspects(S) -> set:
-    """Sessions whose opening gap is implausible for the stock (a split not adjusted, a bad print): never a catalyst."""
+    """Sessions whose opening gap is implausible for the stock (a split not adjusted, a bad print): never a catalyst.
+    Memoised on the Series (r19 B3: the reference lines read it too; a Series is one chart's immutable bars)."""
+    memo = getattr(S, "_ciq_suspects", None)
+    if memo is None:
+        memo = _suspects_raw(S)
+        try:
+            S._ciq_suspects = memo
+        except AttributeError:      # a frozen Series: no memo, same answer
+            pass
+    return memo
+
+
+def _suspects_raw(S) -> set:
     out = set()
     for j in range(1, S.n):
         if S.c[j - 1] <= 0:
@@ -2269,6 +2281,21 @@ def _quarter_partner(S, cal: dict, k: int) -> bool:
 
 
 def _events(S, ctx) -> list:
+    """_events_raw memoised on the Series for one earnings list (r19 B3: the reference lines anchor on the same
+    catalysts the pattern area names; one reading, never two)."""
+    key = id((getattr(ctx, "opts", None) or {}).get("earnings"))
+    memo = getattr(S, "_ciq_events", None)
+    if memo is not None and memo[0] == key:
+        return memo[1]
+    out = _events_raw(S, ctx)
+    try:
+        S._ciq_events = (key, out)
+    except AttributeError:
+        pass
+    return out
+
+
+def _events_raw(S, ctx) -> list:
     """Catalyst sessions: [{k, gap, vm, kind: PEG|ER Gapper|ER gap down|HVE, earnings: confirmed|inferred|None, hve,
     upper, held}]. PEG = an earnings gap up 4%+ on 2x+ volume closing in the upper half and up on the day (the gap
     area's PEG rule); ER Gapper = any other earnings gap UP; ER gap down = an earnings gap down; HVE = the highest

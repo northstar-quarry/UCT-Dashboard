@@ -200,7 +200,7 @@ export default function ScannerWidget({ color, opts, onOptsChange }) {
     pane = meta ? (
       <HistoryScanResults scanKey={scanKey} scanName={live?.name || opts?.scanName} spec={spec} date={asOf} metaByKey={metaByKey} color={color}
         settingsOverride={settingsOverride} onSettingsPersist={persistSettings} onExit={exitScan}
-        titleBefore={railToggle} titleAfter={titleAfter} onCount={setCount} onToday={() => setAsOf(null)} />
+        titleBefore={railToggle} titleAfter={titleAfter} onCount={setCount} onToday={() => setAsOf(null)} onDate={setAsOf} earliest={asOfInfo?.earliest || null} />
     ) : <div className={styles.empty}>Loading the scan…</div>
   } else if (!isPreset && spec) {
     pane = meta ? (
