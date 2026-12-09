@@ -195,6 +195,12 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.inFlight ? c.inFlight() : 0 } catch { return 0 }
     },
+    /** Diagnostics (2026-12-09): what the worker still owes the page and in which order (client.pendingOps), null before
+     *  the client loaded or from a client without the read. */
+    pendingOps(max) {
+      const c = current()
+      try { return typeof c?.pendingOps === 'function' ? c.pendingOps(max) : null } catch { return null }
+    },
     /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
     packOf(sym, tf) {
       const c = current()
