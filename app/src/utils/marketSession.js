@@ -243,8 +243,8 @@ export function isDailyTodayCloseProvisionalForPaint(isoTail, savedAtMs = null, 
  * Returns 0 when the tail is at/after the frontier (nothing missing), and never
  * more than `cap`.
  */
-export function dailySessionsMissingForPaint(isoTail, cap = 8) {
-  return dailyMissingSessionsForPaint(isoTail, cap).length
+export function dailySessionsMissingForPaint(isoTail, cap, nowMs) {
+  return dailyMissingSessionsForPaint(isoTail, cap, nowMs).length
 }
 
 /**
@@ -260,9 +260,15 @@ export function dailySessionsMissingForPaint(isoTail, cap = 8) {
  * Bounded by `cap` for the same reason as the count: a years-old tail must cost a
  * bounded walk and must never be able to manufacture a large phantom right edge.
  */
-export function dailyMissingSessionsForPaint(isoTail, cap = 8) {
+// ⛔ (2026-12-08, review of #4330) THE CLOCK IS THE CALLER'S, NAMED: the server's (lib/serverClock.serverNow) on the bar
+// store and device paths. It read the member's clock here while the same verdict's age rules read the one passed in: a
+// PC 48 s slow at 09:30:20 ET was still before the open by this walk, so yesterday's tail was "nothing missing" and a
+// D copy ending yesterday painted as current. No default: a caller that forgets it throws (every caller is in a test).
+export function dailyMissingSessionsForPaint(isoTail, cap, nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) throw new TypeError('dailyMissingSessionsForPaint: nowMs (the server time) is required')
+  if (!(cap >= 1)) throw new TypeError('dailyMissingSessionsForPaint: cap is required')
   if (typeof isoTail !== 'string' || isoTail.length < 10) return []
-  const frontier = expectedDailyTailForPaintET()
+  const frontier = expectedDailyTailForPaintET(nowMs)
   const tail = isoTail.slice(0, 10)
   if (tail >= frontier) return []
   const out = []
@@ -649,10 +655,10 @@ export function expectedFormingBar(tf, nowMs = Date.now(), { session = 'rth' } =
   return _bucketStartUnix(nowSec, tfMin)
 }
 
-export function classifyIntradayTail(lastTUnixSec, tf) {
+export function classifyIntradayTail(lastTUnixSec, tf, nowArg = undefined) {
   if (typeof lastTUnixSec !== 'number' || !Number.isFinite(lastTUnixSec)) return 'gapped'
   const tailDate = _etDateOfUnix(lastTUnixSec)
-  const expected = expectedLatestDailySessionET()   // last CLOSED trading session
+  const expected = expectedLatestDailySessionET(Number.isFinite(nowArg) ? nowArg : undefined)   // last CLOSED trading session
   if (tailDate < expected) return 'gapped'          // missing a whole closed session
   if (tailDate > expected) {                        // inside today's still-open session
     // ⛔⛔ BUCKETS, NOT WALL-CLOCK SECONDS (2026-11-10). The old `max(3*tf, 180s)` age
@@ -663,7 +669,8 @@ export function classifyIntradayTail(lastTUnixSec, tf) {
     // RTH frontier first; before the first RTH bucket closes (pre-market, or 09:30-09:35
     // on 5m) there is no RTH expectation, so the EXTENDED frontier judges a same-day
     // pre-market tail instead of waving it through.
-    const nowMs = Date.now()
+    // (the caller's clock when it names one: the bar store's paths name the server's, lib/serverClock; review of #4330)
+    const nowMs = Number.isFinite(nowArg) ? nowArg : Date.now()
     let behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session: 'rth' })
     if (behind == null) behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session: 'extended' })
     return (behind == null || behind <= 1) ? 'fresh' : 'behind'
@@ -799,14 +806,17 @@ export function isIntradayTailStale(lastTUnixSec, tf) {
 // A set missing ONE session can be final at first paint (that session is TODAY, which a
 // seed supplies); one missing two or more guarantees a right-edge insertion later.
 export const DAILY_PAINT_MAX_GAP = 1
-export function dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed = false, breadth = false } = {}, nowMs = Date.now()) {
+// ⛔ (review of #4330) `nowMs` is REQUIRED (the server's time): one clock for every rule of the verdict. None: 'no-clock'
+// (not 'ok': the server's answer is waited for).
+export function dailyCachePaintVerdict(tailISO, savedAtMs, { hasSeed = false, breadth = false } = {}, nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return 'no-clock'
   if (typeof tailISO !== 'string' || tailISO.length < 10) return 'ok'
   if (breadth) {
-    const g = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1).length
+    const g = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1, nowMs).length
     return g > Math.max(1, DAILY_PAINT_MAX_GAP) ? 'too-far-behind' : 'ok'
   }
   if (isDailyTodayCloseProvisionalForPaint(tailISO, savedAtMs, nowMs)) return 'provisional-close'
-  const gap = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1).length
+  const gap = dailyMissingSessionsForPaint(tailISO, DAILY_PAINT_MAX_GAP + 1, nowMs).length
   if (gap > DAILY_PAINT_MAX_GAP) return 'too-far-behind'
   if (gap > 0) return hasSeed ? 'ok' : 'no-local-today'
   if (isDailyTodayBarStaleForPaint(tailISO, savedAtMs, nowMs)) return hasSeed ? 'ok' : 'today-stale'
