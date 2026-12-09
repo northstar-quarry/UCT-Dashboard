@@ -300,6 +300,9 @@ def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None, tickers
         if m in bc.PICKS:                        # (owner 2026-12-09) a name per day: "the top theme"
             names = bc.pick(rule, fr, lv, ctx, have, tickers=tickers)
             return [x if o_ else None for x, o_ in zip(names, of)]
+        if m == "groups":                        # (owner 2026-12-09, step 4) breadth of groups, per day
+            got = bc.group_breadth(rule, fr, lv, ctx, have)
+            return [x if o_ else None for x, o_ in zip(got, of)]
         if m in bc.STATS:
             sel = have & bc._mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
             vals = np.broadcast_to(bc._term(rule["of"], fr, lv, ctx), have.shape).astype(np.float64)
@@ -398,7 +401,7 @@ def drill_put(rule_key: str, date: str, body: dict) -> bool:
 def listable(rule: dict) -> bool:
     """A rule whose value counts stocks meeting a condition (count, %, net, ratio): its day has a list. A median /
     mean of a field has no "stocks that meet it"."""
-    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS + bc.PICKS
+    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS + bc.PICKS + ("groups",)
 
 
 def day_items(rule: dict, fr, lv, names: list, vocab: Optional[dict] = None, limit: int = 2000) -> dict:
