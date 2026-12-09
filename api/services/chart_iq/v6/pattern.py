@@ -43,6 +43,7 @@ from . import common as C
 from . import contract as K
 
 AREA = "pattern"
+USES_PREV = True                 # r15 H8: the composer passes yesterday's pattern marks (name hysteresis, hold_name)
 
 # ---- swings ---------------------------------------------------------------------------------------------------------
 SW_MIN, SW_ATR = 0.035, 1.5      # a swing is a reversal of >= 3.5% AND >= 1.5 ATR (percent of price): bases are % shapes
@@ -77,6 +78,8 @@ HANDLE_UPPER = 0.50              # ... and stays in the upper half of the cup
 SAUCER_MIN, SAUCER_DEPTH, SAUCER_FLAT = 50, 0.30, 0.30   # saucer: 10+ weeks, <= 30% deep, 30%+ of bars in its bottom third
 DB_MIN, DB_SEP = 23, 10          # double bottom: 5+ weeks (23 sessions; PLUG 2-3/2026), the lows 2+ weeks apart
 DB_OVER = 0.01                   # the second low undercuts the first or ends within 1% over it (IBD: undercut)
+DB_UNDERCUT = 0.05               # r15 H11: ... by at most 5% (a 10-17% undercut is a new low, not a W; the setup library
+                                 # has no name for a deeper one, so it is not a double bottom)
 DB_CLEAN = 0.60                  # ... and is a clean W: no rally back over 60% of the left side before the first low,
 DB_MID_LEG = 0.05                # ... and no swing inside the middle legs that gives back 95%+ of the leg (a higher-low
                                  #     retest inside a leg is still a W: XLE 4/17-5/20/2026)
@@ -88,14 +91,16 @@ DB_MID = 0.40                    # the middle peak rebuilds 40%+ of the depth
 DB_LOW_ZONE = 0.30               # each low of the W sits in the bottom 30% of the base
 DB_DEPTH = 0.12                  # a W is 12%+ deep; a shallower range with two dips is a flat base (with the middle-leg
                                  #     rule relaxed for XLE/AAPL 2026, depth is what keeps a flat base from reading as a W)
-HTF_POLE, HTF_POLE_BARS, HTF_DEPTH, HTF_MAX = 0.90, 40, 0.25, 30   # high tight flag: +90% in 8 weeks, then <= 25% over <= 6w
+HTF_POLE, HTF_POLE_BARS, HTF_DEPTH, HTF_MAX = 1.00, 40, 0.25, 30   # high tight flag: +100% in 8 weeks, then <= 25% over <= 6w
+# r15 H11: the pole is +100% (the setup library's textbook high tight flag: "flagpole up 100% or more over typically
+# 4-8 weeks"; three charts named one on a 48-58% pole at 90% under a looser window)
 FLAG_POLE, FLAG_POLE_BARS = 0.20, 25   # a flag (or pennant) needs a pole: +20% in 5 weeks into its high
 FLAG_MIN, FLAG_DEPTH = 5, 0.15   # ... is 1-5 weeks (5 to BASE_MIN-1 bars) and gives back <= 15%
 PEG_FLAG_NEAR, PEG_FLAG_DEPTH = 10, 0.25   # a flag starting within 10 sessions of a PEG: the gap is its pole
 PEG_HOLD = 10                    # ... while the gap-day low held for the next 10 sessions
 RANGE_DEPTH, RANGE_BREAK, RANGE_RECENT = 0.07, 0.01, 40   # a tight range (<= 7%) broken by a close 1% under its floor
                                                           # in the last 8 weeks: a bearish bracket (distribution)
-ASC_PULL = (0.07, 0.25)          # ascending base: 3 pullbacks of 7-25% ...
+ASC_PULL = (0.10, 0.20)          # ascending base: 3 pullbacks of 10-20% (IBD; r15 H11: 7% dips on a straight run were named one) ...
 ASC_SPAN = (35, 95)              # ... over 7-19 weeks, each high and each low higher than the one before
 ASC_GAP = 15                     # ... the next pullback starts within 3 weeks of the prior one's new high
 BOB_ADV, BOB_NEAR = 0.20, 40     # base on base: a breakout that never advanced 20% before the next base began ...
@@ -163,6 +168,7 @@ EF_WEDGE, EF_WEDGE_MIN = 0.55, 5 # both rails falling and the width shrinking un
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
 IH_LOOK, IH_GAP, IH_SIDE = 80, 8, 45   # inverse H&S: the head in the last 16 weeks, 8+ sessions back; the left side 9w
 IH_RALLY = 0.04                  # ... a 4%+ rally from the left shoulder to the first neckline peak
+IH_SHOULDER = 0.03               # r16 N1: each shoulder 3%+ over the head (8% was tried: it lost a truth iHS in the gate)
 IH_SH = 2.0                      # ... the shoulders' depths under their neckline peaks within 2x of each other
 IH_FLAT = 0.06                   # ... neckline peaks within 6%: a FLAT neckline at the higher one (how it is drawn)
 IH_DEPTH, IH_MAXD = 0.08, 0.40   # ... the head 8-40% under the neckline
@@ -177,9 +183,14 @@ IH_TRI_EARLY = 10                # a triangle starting 2+ weeks before an iHS's 
 IH_NEAR = 0.05                   # ... price not more than 5% over the neckline
 FT_LOOK, FT_MIN, FT_RECENT = 130, 20, 15   # flat top: the high 4-26 weeks back, retested in the last 3 weeks
 FT_TOL, FT_OVER = 0.025, 0.01    # ... the retest within 2.5% under it (or a 1% wick over it), never a close over it
-FT_DEPTH, FT_FLAT = (0.08, 0.35), 0.25   # ... after an 8-35% pullback (a flat base to 25%: the top is what is flat)
+FT_DEPTH, FT_FLAT = (0.08, 0.35), 0.15   # ... after an 8-35% pullback (r15 H11: named a flat base to 15%, else Consolidation)
+FT_CLEAN = 0.25                  # ... a clean flat top to 25% (the selection's clean flag, unchanged by H11)
 FT_SUPPLY = 250                  # ... and that top is the high of the year before it (no overhead supply)
 FT_NEAR = 0.10                   # ... and price within 10% of the top now
+RAIL_START_GUARD = False         # r16 N7: OFF. Measured on the gate: it lost 1.7 truth patterns (the team draws some of
+                                 # these late-floor triangles); the classic finder keeps its own first-third rule
+RAIL_START_SHARE = 1.0 / 3       # r16 N7: a triangle's two rails start within the first third of its span (a floor
+                                 # starting three months after the top line was two drawings, not one triangle)
 TL_LOOK = (12, 120)              # the major high is 12-120 sessions back
 TL_SEP = 6                       # each line's second pivot is 6+ sessions from its anchor
 TL_CONV = 0.80                   # the lines converge: today's width <= 80% of the width at the start
@@ -241,7 +252,8 @@ NOTE_DOWNTREND = "Downtrend: no long pattern"
 NOTE_STAGE4 = "Under the 200-day: no long base yet"
 NOTE_NONE = "No base a trader would act on right now"
 
-STATUS = {"forming": "forming", "buy zone": "confirmed", "extended": "confirmed", "retest": "active",
+DOWN_PIVOT_ATR = 1.0             # r16 N2: in a downtrend a forming bull pivot more than 1 ATR over the close is level 4
+STATUS = {"reclaimed": "confirmed", "broke out": "confirmed", "forming": "forming", "buy zone": "confirmed", "extended": "confirmed", "retest": "active",
           "worked": "confirmed", "failed": "broken", "open": "confirmed", "broke down": "confirmed"}
 LONG_NAMES = ("Cup w/ handle", "Cup", "Saucer", "Double bottom", "Flat base", "Ascending base", "Base on base",
               "IPO base", "Consolidation", "VCP", "High tight flag", "Base")
@@ -568,7 +580,7 @@ def _double_bottom(cx, k0, end, P0, L, inner) -> Optional[Pattern]:
     best = None
     for i, a in enumerate(lows):
         for b in lows[i + 1:]:
-            if b[0] - a[0] < DB_SEP or b[1] > a[1] * (1 + DB_OVER):
+            if b[0] - a[0] < DB_SEP or b[1] > a[1] * (1 + DB_OVER) or b[1] < a[1] * (1 - DB_UNDERCUT):
                 continue
             if min(a[1], b[1]) > L * 1.01:
                 continue
@@ -1372,7 +1384,7 @@ def _edge_flag(cx: _Ctx) -> Optional[Pattern]:
     p = Pattern(name=name, k0=hk, k1=end, top=H, pivot=u(end), pivot_k=hk, low=low, low_k=lk, long=False)
     if S.c[end] > u(end):
         p.bk, p.state = end, "buy zone"
-    fk = min(hk, dn[0])
+    fk = hk                     # r16 N7: the lower rail is DRAWN from the flag-high bar (its fit may use a pole low)
     p.lines = [[(hk, u(hk)), (end, u(end))], [(fk, d(fk)), (end, d(end))]]
     p.path = [(end, u(end)), (hk, u(hk)), (hk, d(hk)), (end, d(end))]
     p.pts = [(hk, u(hk)), (end, u(end))]
@@ -1505,6 +1517,8 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
     end = n - 1
     if n < TL_LOOK[1] + TL_LBACK + 5:
         return None
+    if flat_tape(S, TL_LOOK[1] + TL_LBACK):
+        return None                                   # r15 H14: a flat tape has no triangle (and made this 200x slower)
     a0 = n - 1 - TL_LOOK[1]
     mask_all = _outliers(S, a0 - TL_LBACK, end)
     best = None
@@ -1536,6 +1550,8 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                 d = (lambda L_, p_, s_: (lambda k: p_ + s_ * (k - L_)))(La, la, sl)
                 k0 = min(A, La)
                 span = end - k0
+                if RAIL_START_GUARD and abs(A - La) > RAIL_START_SHARE * span:
+                    continue                              # r16 N7: both rails start in the first third of the span
                 w0, w1 = u(k0) - d(k0), u(end) - d(end)
                 if w0 <= 0 or w1 < TL_APEX * w0 or w1 > TL_CONV * w0:
                     continue                              # parallel, or already at its apex
@@ -1639,8 +1655,8 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
             continue
         ls = min(range(lo_a, n1), key=lambda j: S.l[j])
         L1, N1 = S.l[ls], S.h[n1]
-        if L1 < hd * (1 + HS_HEAD) or N1 < L1 * (1 + IH_RALLY):
-            continue                                  # the head is 3%+ under both shoulders; a real rally between
+        if L1 < hd * (1 + IH_SHOULDER) or L2 < hd * (1 + IH_SHOULDER) or N1 < L1 * (1 + IH_RALLY):
+            continue                                  # the head is IH_SHOULDER under both shoulders; a real rally between
         neck = max(N1, N2) if abs(N1 / N2 - 1) <= IH_FLAT and N2 >= N1 * (1 - IH_FALL) else None
         top = min(N1, N2)
         if max(L1, L2) > hd + IH_LOW * (top - hd):
@@ -1675,7 +1691,10 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     f = (lambda x: 1.0 / x) if top_form else (lambda x: x)      # noqa: E731  back to prices
     pts = [(ls, f(L1)), (n1, f(N1)), (hk, f(hd)), (n2, f(N2)), (rs, f(L2))]
     ps = [q for _, q in pts]
-    p = Pattern(name="H&S top" if top_form else "Inverse H&S", k0=ls, k1=end, top=max(ps), pivot=f(nl(end)),
+    # r16 N1: the neckline pivot is never projected over both neckline peaks (a rising neckline read 10.8% over the
+    # year's high): capped at the higher peak
+    piv = min(nl(end), max(N1, N2))
+    p = Pattern(name="H&S top" if top_form else "Inverse H&S", k0=ls, k1=end, top=max(ps), pivot=f(piv),
                 pivot_k=n2, low=min(ps), low_k=min(pts, key=lambda q: q[1])[0], shape="w", long=False,
                 role="bear" if top_form else "bull")
     p.bk = bk
@@ -1683,7 +1702,7 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     p.pts = pts
     p.path = list(pts) + ([(end, cx.S.c[end])] if rs < end else [])
     p.lines = [[(n1, f(nl(n1))), (end, f(nl(end)))]]
-    p.facts.append("Neckline %s." % C.px(f(nl(end))))
+    p.facts.append("Neckline %s." % C.px(f(piv)))
     return p
 
 
@@ -1713,7 +1732,7 @@ def _edge_flat_top(cx: _Ctx) -> Optional[Pattern]:
         return None                                   # a lower high under overhead supply is no flat top
     piv = max(top, S.h[B])
     p = Pattern(name="Flat base" if depth <= FT_FLAT else "Consolidation", k0=A, k1=end, top=top, pivot=piv,
-                pivot_k=B if S.h[B] >= top else A, low=S.l[lk], low_k=lk, long=True, clean=depth <= FT_FLAT)
+                pivot_k=B if S.h[B] >= top else A, low=S.l[lk], low_k=lk, long=True, clean=depth <= FT_CLEAN)
     p.facts.append("Tops %s and %s." % (C.px(top), C.px(S.h[B])))
     _geom(cx, p)
     return p
@@ -1810,8 +1829,8 @@ def _events(S, ctx) -> list:
         gap = S.o[k] / S.c[k - 1] - 1
         vm = G.volume_mult(S, k)
         er = cal.get(k)
-        if er == "confirmed" and not (abs(gap) >= EV_PARTNER_GAP or vm >= EV_VOL):
-            er = None
+        if er == "confirmed" and not G.real_er_gap(S, k):
+            er = None               # r16 N4: the word only on a real gap (the gap area's one rule)
         if er == "inferred" and not (100 * abs(gap) >= G.ER_OPEN_PCT and vm >= EV_VOL):
             er = None               # an inferred report is drawn only when it GAPPED on big volume
         if er == "inferred" and not _quarter_partner(S, cal, k):
@@ -1965,6 +1984,62 @@ def _live_state(S, p: Pattern) -> None:
     p.state = "retest" if c < p.pivot else "buy zone" if c <= p.pivot * (1 + BUY_ZONE) else "extended"
 
 
+RECLAIM = 0.02                   # r15 H6: a bearish pattern whose breakdown level is reclaimed by 2%+ on a close failed
+
+
+def today_state(S, p: Pattern) -> None:
+    """r15 H2 / H6: the state of a pattern that broke out (or down), re-checked against TODAY's close, whatever namer
+    set it (the classic / edge namers set "buy zone" on the breakout bar and never looked again: a falling wedge read
+    "in the buy zone" 9% under its pivot, an H&S top "broke down" 6% over its neckline).
+      bull  a close under max(low, pivot - 8%) since the breakout -> failed (dated); else under the pivot -> retest;
+            pivot .. +5% -> buy zone; over -> extended. A base that already worked (+20%) keeps "worked".
+      bear  a close RECLAIM over the breakdown level since the breakdown -> failed (dated); over it -> retest; else
+            broke down."""
+    if p.bk is None or p.state in ("worked",):
+        return
+    n = S.n
+    c = S.c[n - 1]
+    if p.role == "bull":
+        fail = max(p.low, p.pivot * (1 - FAIL_CUT))
+        fk = next((j for j in range(p.bk, n) if S.c[j] < fail), None)
+        if fk is not None:
+            p.state, p.fail_k = "failed", fk
+            return
+        p.state = "retest" if c < p.pivot else "buy zone" if c <= p.pivot * (1 + BUY_ZONE) else "extended"
+        return
+    fk = next((j for j in range(p.bk, n) if S.c[j] > p.pivot * (1 + RECLAIM)), None)
+    if fk is not None:
+        p.state, p.fail_k = "failed", fk
+        return
+    p.state = "retest" if c > p.pivot else "broke down"
+
+
+def name_guard(p: Pattern) -> None:
+    """r15 H11: a name that no longer fits the geometry as drawn. The namers check their own thresholds on the bars they
+    saw; a base that later grew (an extended flat base, a shelf top) can end deeper than its name allows: a "Flat base"
+    17% deep is an unnamed Consolidation."""
+    if p.name == "Flat base" and p.top > 0 and 1 - p.low / p.top > FLAT_DEPTH + 1e-9:
+        p.name, p.clean = "Consolidation", False
+
+
+SPAN_GAP_PCT, SPAN_GAP_ATR, SPAN_GAP_VM = 0.08, 3.0, 2.5   # r16 N3: a catalyst gap a classic pattern may not span
+
+
+def gap_inside(S, a: int, b: int) -> Optional[int]:
+    """r16 N3: the first session in [a - 1, b] that opened at least max(8%, 3 prior ATR) away on 2.5x+ the 50-day volume
+    (a catalyst gap), else None. A triangle / wedge / H&S fitted across one reads a crash or a pop as a coil; one
+    anchored on the gap's own spike (its first bar the gap day or the day after) is the same fit."""
+    for j in range(max(1, a - 1), min(b, S.n - 1) + 1):
+        pc = S.c[j - 1]
+        if pc <= 0:
+            continue
+        mv = abs(S.o[j] - pc)
+        vm = C.vol_mult(S, j)
+        if mv >= max(SPAN_GAP_PCT * pc, SPAN_GAP_ATR * C.atr_prior(S, j)) and vm is not None and vm >= SPAN_GAP_VM:
+            return j
+    return None
+
+
 def read(S, ctx) -> dict:
     k = S.n - 1
     sw = swings(S)
@@ -2030,7 +2105,9 @@ def read(S, ctx) -> dict:
     if cands:
         # the latest event wins: a base forming on top of a breakout, or a breakout out of the right side of a range
         cur = max(cands, key=lambda p: (p.k0 if p.bk is None else p.bk, RANK[p.name]))
-    classic = _classic(cx, ctx, ctx.atr)
+    classic = [p for p in _classic(cx, ctx, ctx.atr) if gap_inside(S, p.k0, p.k1) is None]     # r16 N3
+    for p in classic:
+        today_state(S, p)
     if cur is None and classic:
         bulls = [p for p in classic if p.role == "bull" and not downtrend]
         bears = [p for p in classic if p.role == "bear"]
@@ -2039,7 +2116,7 @@ def read(S, ctx) -> dict:
             cur = max(pick, key=lambda p: RANK[p.name])
     elif cur is not None:
         # a head and shoulders top breaking down under a base that broke out is the more urgent read
-        tops = [p for p in classic if p.name == "H&S top" and p.bk is not None]
+        tops = [p for p in classic if p.name == "H&S top" and p.bk is not None and p.state == "broke down"]
         if tops and cur.state in ("retest",):
             cur = tops[0]
     # a flag at the right edge after a pole is THE pattern a trader draws now (it sits on top of any base it is part of)
@@ -2050,6 +2127,10 @@ def read(S, ctx) -> dict:
     flag = _edge_flag(cx)
     ihs = _edge_ihs(cx) or _edge_ihs(cx, top_form=True)
     lines = _edge_lines(cx)
+    if ihs is not None and gap_inside(S, ihs.k0, ihs.k1) is not None:
+        ihs = None                                    # r16 N3: no H&S across a catalyst gap
+    if lines is not None and gap_inside(S, lines.k0, lines.k1) is not None:
+        lines = None                                  # r16 N3: no triangle / wedge across a catalyst gap
     tri = ihs or _edge_flat_top(cx) or lines
     if ihs is not None and lines is not None and "triangle" in lines.name and lines.k0 <= ihs.k0 - IH_TRI_EARLY:
         tri = lines                                   # v8 CIFR 2/2026: a "head" that is one shakeout under a flat floor
@@ -2097,6 +2178,23 @@ def read(S, ctx) -> dict:
         if rb is not None:
             _geom(cx, rb)
             cur = rb
+    for f in (cur, second):
+        if f is not None:
+            today_state(S, f)               # r15 H2/H6: every namer's state agrees with today's close
+    for f in [cur, second] + pats + extra + inner:
+        if f is not None:
+            name_guard(f)                   # r15 H11: the name fits the drawn geometry
+    down_far = None
+    if downtrend:
+        # r16 N2: in a downtrend a bull pattern is never "in the buy zone" (a fact: it broke out), and one still
+        # forming with its pivot more than DOWN_PIVOT_ATR over the close is not the default read (level 4)
+        for f in (cur, second):
+            if f is not None and f.role == "bull" and f.bk is not None and f.state in ("buy zone", "extended", "retest"):
+                f.state = "broke out"
+        if cur is not None and cur.role == "bull" and cur.bk is None and S.c[k] < cur.pivot - DOWN_PIVOT_ATR * ctx.atr:
+            down_far, cur = cur, None
+            if second is not None and second.role == "bull" and second.bk is None:
+                second = None
     # the base history in view: every base (and PEG flag) that started in the visible window and broke out; named
     # shapes first, newest first (a Consolidation is drawn after the named ones)
     hist = [p for p in pats + extra if p is not cur and p.bk is not None and p.bk >= ctx.w0 + 5
@@ -2135,7 +2233,7 @@ def read(S, ctx) -> dict:
         before = [p for p in pats if p.long and p.bk is not None and p.bk <= cur.k0 and p is not cur]
         prior = before[-1] if before else None
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
-            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra}
+            "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -2157,13 +2255,14 @@ def _md(S, k: int, ctx) -> str:
 
 
 def buy_zone(p: Pattern) -> Optional[list]:
-    if p.role != "bull":
+    if p.role != "bull" or p.state in ("broke out", "failed"):     # r16 N2 / H6: no buy zone in a downtrend or failed
         return None
     return [C.rp(p.pivot), C.rp(p.pivot * (1 + BUY_ZONE))]
 
 
 STATE_WORDS = {"forming": "forming", "buy zone": "in the buy zone", "extended": "extended past the buy zone",
-               "retest": "back under the pivot after a breakout", "broke down": "broke down"}
+               "retest": "back under the pivot after a breakout", "broke down": "broke down",
+               "broke out": "broke out, in a downtrend (no buy zone)", "failed": "failed"}
 
 
 def _fit(text: str, extra: list, cap: int = K.HOVER_TEXT_MAX) -> str:
@@ -2210,6 +2309,8 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
     weeks = lab.rsplit(" ", 1)[-1] if p.name != "VCP" else lab[4:]
     stage = (" · %s base" % _ordinal(p.stage)) if _counted(p) else ""
     state = p.state if current else {"worked": "worked", "failed": "failed", "open": "broke out"}.get(p.state, p.state)
+    if not current and p.state == "failed" and p.role == "bull" and S.c[S.n - 1] > p.pivot:
+        state = "reclaimed"         # r16 N9: a failed base price has closed back over is not "failed" any more
     title = ("%s %s%s · %s" % (full, weeks, stage, state))
     if len(title) > K.HOVER_TITLE_MAX:
         title = ("%s%s · %s" % (lab, stage, state))[:K.HOVER_TITLE_MAX]
@@ -2232,11 +2333,15 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
         if p.state == "worked":
             extra.insert(0, "Broke out %s, ran +%.0f%%." % (_md(S, p.bk, ctx), 100 * p.peak_gain))
         elif p.state == "failed" and p.fail_k is not None:
-            extra.insert(0, "Broke out %s, failed %s." % (_md(S, p.bk, ctx), _md(S, p.fail_k, ctx)))
+            extra.insert(0, "Broke out %s, failed %s%s." % (_md(S, p.bk, ctx), _md(S, p.fail_k, ctx),
+                                                          ", reclaimed since" if state == "reclaimed" else ""))
         else:
             extra.insert(0, "Broke out %s." % _md(S, p.bk, ctx))
     elif p.bk is not None:
-        extra.insert(0, "Broke down %s." % _md(S, p.bk, ctx))
+        if p.state == "failed" and p.fail_k is not None:
+            extra.insert(0, "Broke down %s, reclaimed %s." % (_md(S, p.bk, ctx), _md(S, p.fail_k, ctx)))
+        else:
+            extra.insert(0, "Broke down %s." % _md(S, p.bk, ctx))
     elif current:
         extra.insert(0, "A close over %s confirms it." % C.px(p.pivot) if p.role == "bull" else
                      "A close under %s confirms it." % C.px(p.pivot))
@@ -2244,10 +2349,11 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
     geom = {"pts": [(d(k), v) for k, v in (p.bowl if p.shape == "bowl" and getattr(p, "bowl", None) else p.pts)]}
     if p.shape == "box":
         geom["pts2"] = [(d(k), v) for k, v in p.pts2]
-    detail = {"name": p.name, "full_name": full, "state": p.state, "current": current, "start": d(start),
+    detail = {"name": p.name, "full_name": full, "state": state if not current else p.state, "current": current, "start": d(start),
               "end": d(p.k1), "pivot": C.rp(p.pivot), "pivot_d": d(p.pivot_k), "low": C.rp(p.low), "low_d": d(p.low_k),
               "depth_pct": round(100 * p.depth, 1), "weeks": round((p.k1 - start + 1) / 5, 1),
               "breakout_d": d(p.bk) if p.bk is not None else None, "buy_zone": buy_zone(p) if current else None,
+              "fail_d": d(p.fail_k) if p.fail_k is not None else None,
               "base_count": p.stage if _counted(p) else None, "contractions": p.contractions or None,
               "clean": p.clean, "path": _path_json(S, _clip(p, ctx.w0) if not p.lines else p.path),
               "draw": ("bracket" if getattr(p, "rect", False) else "u" if p.shape == "bowl" else
@@ -2262,7 +2368,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
               "view_bars": (int(max(VIEW_MIN, min(VIEW_MAX, VIEW_MULT * (p.k1 - start + 1)))) if current else None)}
     if p.name in UNNAMED:
         geom["dash"] = True
-    status = STATUS.get(p.state, "active")
+    status = STATUS.get(state if not current else p.state, "active")
     pri = PRIORITY["shape"] if current else max(10, PRIORITY["hist"] - HIST_STEP * rank
                                                     - (CONSOL_DROP if p.name == "Consolidation" else 0))
     typ = p.shape
@@ -2365,26 +2471,95 @@ def _setup_mark(S, ctx, x: dict) -> dict:
                           "light_volume": bool(x.get("light"))})
 
 
+FLAT_TAPE = 0.005                # r15 H14: a window whose whole range is under 0.5% of the price is a flat tape
+
+
+def flat_tape(S, bars: int) -> bool:
+    """r15 H14: the last `bars` sessions trade inside FLAT_TAPE of the price (no structure to fit; every bar ties as a
+    pivot and the rail search went quadratic: 16.5 s on a flat series)."""
+    a = max(0, S.n - bars)
+    lo = min(S.l[a:])
+    return lo > 0 and max(S.h[a:]) / lo - 1 < FLAT_TAPE
+
+
+SAME_SPAN = 0.5                  # r16 N6: two shapes sharing half of the LONGER one's sessions are one base (a W inside
+                                 # a 15-week triangle is two structures the team draws together: the gate's truth)
+
+
+def same_span(a: Pattern, b: Pattern) -> bool:
+    """r16 N6: do two patterns name the same sessions (overlap over SAME_SPAN of the longer)?"""
+    lo, hi = max(a.k0, b.k0), min(a.k1, b.k1)
+    long_ = max(a.k1 - a.k0, b.k1 - b.k0) + 1
+    return hi >= lo and (hi - lo + 1) >= SAME_SPAN * long_
+
+
+RAIL_NAMES = ("Asc. triangle", "Desc. triangle", "Sym. triangle", "Falling wedge", "Rising wedge")
+NAME_HOLD = (0.6, 1.6)           # r15 H8: yesterday's two-rail name stands while today's rails still read it with the
+NAME_HOLD_START = 5              # flat threshold scaled within this band (and the pattern starts within 5 sessions)
+
+
+def hold_name(S, cur: Optional[Pattern], prev) -> None:
+    """r15 H8 (stress audit: the current pattern's name changed 16 times in 60 transitions, Asc -> Sym -> Asc triangle):
+    a two-rail pattern keeps yesterday's name unless the geometry changed clearly: today's rails, read with the flat
+    threshold anywhere in NAME_HOLD x NR_FLAT, still give yesterday's name, the role is the same and the pattern starts
+    within NAME_HOLD_START sessions of yesterday's. Pure over the bars and yesterday's marks."""
+    if cur is None or not prev or cur.name not in RAIL_NAMES or len(cur.lines or []) < 2:
+        return
+    pm = next((m for m in prev if m.get("type") in SHAPES_ and (m.get("detail") or {}).get("current")), None)
+    if pm is None:
+        return
+    pd = pm.get("detail") or {}
+    pn = pd.get("name")
+    if pn == cur.name or pn not in RAIL_NAMES or (pn in CLASSIC_BULL) != (cur.name in CLASSIC_BULL):
+        return
+    ix = S.idx()
+    start = min(q[0] for q in cur.path) if cur.path else cur.k0
+    if pd.get("start") not in ix or abs(ix[pd["start"]] - start) > NAME_HOLD_START:
+        return
+    (a0, pa0), (a1, pa1) = cur.lines[0][0], cur.lines[0][-1]
+    (b0, pb0), (b1, pb1) = cur.lines[1][0], cur.lines[1][-1]
+    if a1 == a0 or b1 == b0:
+        return
+    u = lambda k: pa0 + (pa1 - pa0) * (k - a0) / (a1 - a0)        # noqa: E731
+    d = lambda k: pb0 + (pb1 - pb0) * (k - b0) / (b1 - b0)        # noqa: E731
+    k0, end = cur.k0, S.n - 1
+    mid = max(1e-9, (u(end) + d(end)) / 2)
+    for f in NAME_HOLD:
+        if name_from_rails((u(end) - u(k0)) / mid, (d(end) - d(k0)) / mid, u(k0) - d(k0), u(end) - d(end),
+                           NR_FLAT * f) == pn:
+            cur.name = pn
+            return
+
+
+SHAPES_ = ("box", "bowl", "w")
+
+
 def find(S, ctx, prev=None) -> dict:
     """Area entry point (AREA_API.md). Marks ranked: current shape > pivot > setup > a recent PEG / ER Gapper >
     historical bases (newest first) > HVE > older catalysts. The composer caps the area."""
     r = read(S, ctx)
     cur = r["cur"]
+    try:
+        hold_name(S, cur, prev)
+    except Exception:  # noqa: BLE001  stability is a refinement; today's name still ships
+        pass
     marks = []
     if cur is not None:
         marks.append(_shape_mark(S, ctx, cur, True))
         if cur.role == "bull":
             marks.append(_pivot_mark(S, ctx, cur, None))
+    late = []                                   # r16 N6: one current shape per span; a second name ships at level 4
     if r.get("second") is not None:
         m2 = _shape_mark(S, ctx, r["second"], True)
         m2["priority"] = PRIORITY["second"]
-        marks.append(m2)
+        (late if cur is not None and same_span(cur, r["second"]) else marks).append(m2)
     if r["setup"] is not None:
         marks.append(_setup_mark(S, ctx, r["setup"]))
     ev = [_event_mark(S, ctx, e) for e in r["events"]]
     marks += [m for m in ev if m["priority"] == PRIORITY["event_recent"]]
     for i, p in enumerate(r["hist"]):
-        marks.append(_shape_mark(S, ctx, p, False, i))
+        mh = _shape_mark(S, ctx, p, False, i)
+        (late if cur is not None and same_span(cur, p) else marks).append(mh)
     marks += sorted([m for m in ev if m["priority"] != PRIORITY["event_recent"]], key=lambda m: -m["priority"])
     seen, out = set(), []
     for m in marks:
@@ -2393,6 +2568,10 @@ def find(S, ctx, prev=None) -> dict:
         seen.add(m["id"])
         out.append(m)
     extra = []
+    for m in late:
+        if m["id"] not in seen:
+            seen.add(m["id"])
+            extra.append(dict(m, priority=min(m["priority"], SENS_PRIORITY), sens=4))
     for i, (p, lvl) in enumerate(r.get("hist_extra") or []):
         try:
             m = _shape_mark(S, ctx, p, False, len(r["hist"]) + i)
@@ -2404,6 +2583,15 @@ def find(S, ctx, prev=None) -> dict:
         m["priority"] = max(10, min(m["priority"], SENS_PRIORITY) - 4 * i)
         m["sens"] = lvl
         extra.append(m)
+    if r.get("down_far") is not None:
+        # r16 N2: a bull pattern forming far under its pivot in a downtrend ships at level 4 only
+        for m in (_shape_mark(S, ctx, r["down_far"], True), _pivot_mark(S, ctx, r["down_far"], None)):
+            if m["id"] in seen:
+                continue
+            seen.add(m["id"])
+            m["priority"] = SENS_PRIORITY
+            m["sens"] = 4
+            extra.append(m)
     card = None
     if r["prior"] is not None and r["prior"].bk is not None:
         q = r["prior"]
