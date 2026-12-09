@@ -33,7 +33,7 @@
   padding: 6px 10px;
 }
 .factCategory {
-  font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px;
+  font-size: 10px; text-transform: none; letter-spacing: 0;
   color: var(--accent); background: rgba(220, 187, 94, 0.12);
   border-radius: var(--radius-sm); padding: 2px 6px; min-width: 80px; text-align: center;
 }
