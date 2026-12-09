@@ -632,7 +632,7 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 n[0] += len(rows)
                 if rows:
                     _call("/api/breadth-monitor/custom/internal/history",
-                          {"key": key, "state": "running", "rows": [[d, float(v)] for d, v in rows]})
+                          {"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
             got = history_cube(rule, cube, meta, on_chunk=push) if cube is not None else history(
                 rule, src, meta, on_chunk=push)
             _call("/api/breadth-monitor/custom/internal/history",
@@ -656,6 +656,11 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 pass
     _STATUS["current"] = None
     return finished
+
+
+def _wire(v):
+    """A value as posted: a number as a float, a name answer ("the top theme", owner 2026-12-09) as its text."""
+    return v if isinstance(v, str) else float(v)
 
 
 def loop() -> None:
