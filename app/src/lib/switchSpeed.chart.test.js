@@ -63,6 +63,26 @@ describe('a timeframe press', () => {
     expect(got.counters[C('superseded')]).toBe(1)
   })
 
+  it('a CUSTOM code is the code the chart paints under (StockChart resolvedTf, verbatim): its native base is not the answer', async () => {
+    const member = {}
+    const t0 = clicking(() => chartPress('tf', member, '240'))
+    chartPainted(member, 'AAA', 300, 'full', '60')         // the 60m base key's rows, a pass of the base: not 4h
+    expect(await frame(t0 + 5)).toBe(0)
+    chartPainted(member, 'AAA', 300, 'full', 240)          // the same code, whatever its type
+    expect(await frame(t0 + 25)).toBe(1)
+    expect(takeSwitchCounts().cells.map((c) => SWITCH_TRIGGER[c[2]])).toEqual(['tf'])
+  })
+
+  it('an EMPTY paint of the timeframe pressed is not its answer (bars > 0, the paint rule of every switch)', async () => {
+    const member = {}
+    const t0 = clicking(() => chartPress('tf', member, '15'))
+    chartPainted(member, 'AAA', 0, 'full', '15')
+    chartPainted(member, 'AAA', 0, 'flip', '15')
+    expect(await frame(t0 + 5)).toBe(0)
+    chartPainted(member, 'AAA', 1, 'full', '15')
+    expect(await frame(t0 + 9)).toBe(1)
+  })
+
   it('a chart with no identity is untracked; no input event in flight is unpressed; nothing waits', () => {
     clicking(() => chartPress('tf', null, '5'))
     chartPress('tf', {}, '5')

@@ -1256,9 +1256,11 @@ function ChartPane({
   // omits it is saying "this chart's timeframe is not the user's to change".
   // (2026-12-09) the press is timed to the chart's first paint of `code` (the switch-speed report's `tf` trigger); a press of
   // the timeframe already shown changes nothing and is not timed
-  // (a breadth, indicator-series or economic pane draws another series' timeframe: not timed)
+  // (review of #4441) timed only where the chart draws the code pressed, verbatim: StockChart records its paints under
+  // `effectiveTf`, which is `tf` itself, custom codes ('120', '240', '45') included. A breadth, indicator-series, economic
+  // or theme-index pane draws another series' timeframe (synthDailyOnly): not timed.
   const tfTimedRef = useRef(null)
-  tfTimedRef.current = (isBreadthLike || isEcon) ? null : tf
+  tfTimedRef.current = synthDailyOnly ? null : tf
   const handleTf = useCallback((code) => {
     if (onTfChange && tfTimedRef.current != null && String(code) !== String(tfTimedRef.current)) noteTfPress(paintMemberRef.current, code)
     onTfChange?.(code)
