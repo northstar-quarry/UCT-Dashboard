@@ -190,7 +190,7 @@ BF_RETRACE = 0.50                # ... retracing at most half of the drop ...
 BEAR_SECOND = ("Rising wedge", "H&S top")   # r17 S1 gate: the bearish classics this read adds (a descending triangle
                                             # added here raised its near-miss false names 20.6% -> 26.5%)
 BF_FLOOR = -0.02                 # ... on a rising or flat floor (lows regression >= -0.02 ATR per session) ...
-BF_UP_POLE = 0                   # r18 S5: over the 200-day the second half of the pole's drop takes 3+ sessions: a
+BF_UP_POLE = 3                   # r18 S5: over the 200-day the second half of the pole's drop takes 3+ sessions: a
                                  # one- or two-day drop at the end of a falling wedge in an uptrend is no bear flag pole
                                  # (CW 2/2025: a 2-day flush under a 6-week wedge, the 4-day bounce read "Bear flag")
                                  # ... and price under the 21 EMA or the 50-day (it is weak)
