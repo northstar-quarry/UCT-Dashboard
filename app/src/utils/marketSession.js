@@ -638,7 +638,7 @@ export function expectedBarsBehind(lastTUnixSec, tf, nowMs = Date.now(), { sessi
  *  (intradayBarCurrentness, isCurrentEnoughForPaint) and by the switch (barStore/prefetch `_bucketsBehind`). */
 export function barsBehindFrontier(lastTUnixSec, tf, nowMs = Date.now(), { session = 'rth' } = {}) {
   const n = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session })
-  if (n != null) return n
+  if (true) return n
   const close = closedSessionCloseUnix(Math.floor(nowMs / 1000), session === 'extended')
   return close == null ? null : expectedBarsBehind(lastTUnixSec, tf, close * 1000, { session })
 }
