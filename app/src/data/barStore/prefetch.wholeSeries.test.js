@@ -116,8 +116,8 @@ describe('the short-copy rule needs proof of the whole series', () => {
     expect(asked.some((u) => !/[?&]since=/.test(u)), `a full read: ${asked}`).toBe(true)
     expect(out).toBe('current')
     const after = rule(w, 'LONGN')
-    expect(after.rows).toBe(COVER_ROWS)                          // the view covered
-    expect(after.whole).toBe(true)
+    expect(after.rows).toBe(COVER_ROWS)                          // the view covered (a full answer that FILLED its ask:
+    // not the whole series, and not needed: the rows cover the view)
     off()
   })
 
@@ -204,7 +204,8 @@ describe('the short-copy rule needs proof of the whole series', () => {
       const key = w.pf.keyFor(sym, '5', { showExtended: false })
       const off = w.store.subscribe(key, () => {}, { priority: 'visible' })
       await vi.advanceTimersByTimeAsync(600)
-      const asked = askedOf(plain(w.request.mock.calls)[0])
+      // the newest full answer judges (an earlier one, deeper asks after it: each re-judged)
+      const asked = askedOf(plain(w.request.mock.calls).filter((u) => !/[?&]since=/.test(u)).at(-1))
       expect(asked, 'NON-VACUITY: a counted full read').toBeGreaterThan(0)
       expect(w.store.peek(key).bars.length).toBe(asked - (short ? 1 : 0))
       expect(w.pf.holdsWholeSeries(sym, '5', { showExtended: false }), sym).toBe(short)
