@@ -117,6 +117,9 @@ export function overSpan(over) {
   return Number(arg) || 0
 }
 
+/** The number format a metric reads in: a count of groups like a count, a % of groups like a %. */
+export const numberKind = m => (m?.measure === 'groups' ? (m?.rule?.as === 'pct' ? 'pct' : 'count') : m?.measure)
+
 /** The cell's text for any custom value: a name as it is, `show` words, else the measure's number format. */
 export function displayFor(measure, show, over) {
   if (isPick(measure)) return v => (typeof v === 'string' ? v : '')
@@ -170,7 +173,7 @@ export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {
 }
 
 /** A metric that counts stocks meeting a condition has a list per day; a median / mean of a field does not. */
-export const listable = m => !!m?.rule?.when && !['median', 'mean', 'top', 'bottom'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
+export const listable = m => !!m?.rule?.when && !['median', 'mean', 'top', 'bottom', 'groups'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
 
 /** True while any column's history is queued or being built. */
 export const historyFilling = d =>
@@ -193,7 +196,7 @@ export default function useMonitorCustomColumns(tip) {
     const columns = data?.columns ?? {}
     const cols = metrics.map(m => ({
       key: m.key, label: m.name, group: CUSTOM_COL_GROUP, custom: true, measure: m.measure, readback: m.readback,
-      better: m.better, fmt: displayFor(m.measure, m.rule?.show, m.rule?.over),
+      better: m.better, fmt: displayFor(numberKind(m), m.rule?.show, m.rule?.over),
       history: columns[m.key]?.history ?? { state: null }, over: m.rule?.over ?? null,
       expr: m.measure === 'formula' ? m.rule?.expr : null,
       ch: customCh(m.measure, m.rule),
