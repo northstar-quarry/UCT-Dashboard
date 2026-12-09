@@ -220,7 +220,27 @@ export class PineRefusal extends Error {
     this.suggest = suggest || null
     /** `[start, end)` source offsets a `suggest` replaces, or null. */
     this.span = span || null
+    /** ⭐ CENSUS-CAUSE — a short structured cause code (`request:tf-unservable`) and the
+     *  identifier it is about (`timeframe.in_seconds`), set by the site whose guard
+     *  DECIDED, never parsed back out of the message. Null where no site set one. */
+    this.cause = null
+    this.subject = null
   }
+
+  /** Stamp the cause code and subject identifier (see `causeSubject`); returns this. */
+  withCause(cause, subject) {
+    this.cause = cause || null
+    this.subject = causeSubject(subject)
+    return this
+  }
+}
+
+/** ⭐ CENSUS-CAUSE — a subject is an IDENTIFIER (`request.economic`, `lower-tf:session`,
+ *  `240`), never prose: anything else is dropped to null, so a census row can carry it. */
+export function causeSubject(v) {
+  if (v == null) return null
+  const t = String(v).trim()
+  return /^[A-Za-z0-9_][\w.:-]{0,79}$/.test(t) ? t : null
 }
 
 /** guard → the sentence it always refuses with.
@@ -1048,6 +1068,17 @@ function requestDataCallWhy(name, args) {
   if (name === 'request.quandl') return `it reads a Nasdaq Data Link (Quandl) dataset${asked}, not a symbol's bars, ${held}`
   if (name === 'request.currency_rate') return `it reads a currency conversion rate${asked}, not a symbol's bars, ${held}`
   return `it reads${asked} a data source this engine does not hold: ${held.replace(/^and /, '')}`
+}
+
+/** ⭐ CENSUS-CAUSE — a request argument as a cause SUBJECT: a name, a call's name, or a
+ *  literal string's value when it is an identifier (`causeSubject`); null otherwise. */
+function requestCauseSubject(node) {
+  if (!node) return null
+  if (node.type === 'name') return causeSubject(node.name)
+  if (node.type === 'call' && typeof node.name === 'string') return causeSubject(`${node.name}()`.slice(0, -2))
+  if (node.type === 'string') return causeSubject(node.value)
+  if (node.type === 'ternary') return 'ternary'
+  return null
 }
 
 /** ⭐ e97 U1 — how a request argument is QUOTED in a refusal: what the member wrote, a call shortened to its
@@ -10068,13 +10099,18 @@ export class Resolver {
           // listing (a foreign exchange, `BRK/B`): the one sentence both lanes say.
           const lower = this.lowerTfDeclineOf(bound.call)
           const spelled = lower ? null : this.otherSymbolSpellingDeclineOf(bound.call)
-          if (spelled) throw new PineRefusal('pine:request', spelled.message, bound.at || locate(tok))
+          if (spelled) {
+            throw new PineRefusal('pine:request', spelled.message, bound.at || locate(tok))
+              .withCause('request:symbol-unservable', spelled.code)
+          }
           // ⭐ e97 U1 — and every other decline names its argument, as the call's own refusal does.
           const declined = lower ? null : this.requestWordsQuietly(() => this.securityDeclineReason(bound.call), null)
           const why = lower ? lower.why : declined ? declined.why : null
           throw new PineRefusal('pine:request',
             `${REFUSALS['pine:request']} — \`${name}\`${why ? `: ${why}` : ''}`,
             bound.at || locate(tok))
+            .withCause(lower ? `request:${lower.code}` : (declined && declined.cause) || 'request:declined',
+              lower ? null : declined && declined.subject)
         }
         return out
       } finally { this.env = prevEnv }
@@ -14214,6 +14250,7 @@ export class Resolver {
         `\`${name}\` is a Pine built-in this engine holds no COLUMN for, though it `
         + `holds its siblings: ${BUILTIN_TIMEFRAME_RULED[name]}`,
         locate(node.tok))
+        .withCause('builtin:timeframe-ruled', name)
     }
     // ⭐⭐ C38 — A COLOUR'S COMPONENT IS A NUMBER, AND A NUMBER IS A COLUMN.
     // `color.r(c)` / `.g` / `.b` (0-255) and `color.t(c)` (0-100) are served for
@@ -14242,6 +14279,7 @@ export class Resolver {
           throw new PineRefusal(guard,
             decline.message || `${REFUSALS[guard]} — \`${name}\`: ${decline.why}`,
             locate(node.tok), decline.suggest)
+            .withCause(decline.cause || 'request:declined', decline.subject)
         }
       }
       // ⭐ C27 — the intrabar ARRAY form names its reason too (`lowerTf.js`).
@@ -14253,14 +14291,19 @@ export class Resolver {
           : (PINE_TF_SPELLING[String(raw).trim().toUpperCase()] || String(raw))
         const refusal = lowerTfRefusal({ code, base: this.basePeriod, array: true })
         throw new PineRefusal(guard, `${REFUSALS[guard]} — \`${name}\`: ${refusal.why}`, locate(node.tok))
+          .withCause(`request:${refusal.code}`, code)
       }
       // ⭐ e97 U1 — any other `request.*` call says what it reads, by its own arguments, never a bare name.
       const dataWhy = guard === 'pine:request' ? requestDataCallWhy(name, node.args || []) : null
+      // ⭐ CENSUS-CAUSE — a namespace this door holds no node for: `request:data-unservable` for a
+      // `request.*` data call, `<ns>:unheld` for every other namespace, the call's name the subject.
       throw new PineRefusal(guard, `${REFUSALS[guard]} — \`${name}\`${dataWhy ? `: ${dataWhy}` : ''}`, locate(node.tok))
+        .withCause(guard === 'pine:request' ? 'request:data-unservable' : `${ns}:unheld`, name)
     }
     if (ns && !VALUE_NAMESPACES.has(ns)) {
       throw new PineRefusal('pine:builtin',
         `${REFUSALS['pine:builtin']} — \`${name}\``, locate(node.tok))
+        .withCause('builtin:namespace-call', name)
     }
     // ⛔ ONLY A `f(x) =>` DEFINITION SHADOWS A TABLE NAME, AND A VALUE NEVER DOES.
     // `rsi = rsi(src, length)` is ordinary Pine — the variable and the function
@@ -14358,6 +14401,7 @@ export class Resolver {
         + `\`${this.requestPeriod}\` answers for that request's context, which no capture `
         + 'has measured, so it is not folded to this chart\'s own timeframe',
         tok ? locate(tok) : null)
+        .withCause('request:period-in-context', name)
     }
     return this.basePeriod
   }
@@ -15439,6 +15483,7 @@ export class Resolver {
       const IDENTITY = new Set(['na', 'currency.NONE', 'currency.USD', 'syminfo.currency'])
       if (!(spelled && IDENTITY.has(spelled))) {
         return {
+          cause: 'request:arg-currency',
           why: `\`currency = ${spelled || 'an expression'}\` asks TradingView to convert the series `
             + 'into another currency, and this engine serves prices unconverted, in US dollars — '
             + 'the plot would show dollar numbers under a converted name. Remove the argument to '
@@ -15449,6 +15494,7 @@ export class Resolver {
     const cbc = slot('calc_bars_count')
     if (cbc !== undefined && nameOf(cbc) !== 'na') {
       return {
+        cause: 'request:arg-calc-bars-count',
         why: '`calc_bars_count =` makes TradingView compute the requested series on its last bars '
           + 'only (nothing before them, and any average seeded where they start); this engine '
           + 'computes it on all of the history it holds, so the values would differ. Remove the '
@@ -15458,6 +15504,7 @@ export class Resolver {
     const gaps = slot('gaps')
     if (gaps !== undefined && this.requestGapsOf(gaps) !== 'off' && this.requestIsOtherPeriod(placed[1])) {
       return {
+        cause: 'request:arg-gaps-on',
         why: '`gaps = barmerge.gaps_on` makes TradingView answer `na` on every bar where no new '
           + 'higher-timeframe value arrived; this engine carries the last value forward, so a '
           + 'condition reading it would be true or false where TradingView’s is unknown. '
@@ -15511,13 +15558,13 @@ export class Resolver {
     const placed = positionaliseSecurityArgs(args)
     // ⭐ e97 U1 — even a call whose arguments cannot be placed says which, never a bare name.
     if (!placed) {
-      return { why: 'its arguments could not be matched to `symbol`, `timeframe` and `expression` (an argument '
+      return { cause: 'request:args-unplaced', why: 'its arguments could not be matched to `symbol`, `timeframe` and `expression` (an argument '
         + 'is named twice, named after something `request.security` does not take, or written positionally after a named one)' }
     }
     const positional = placed.slice(0, 3)
     const missing = REQUEST_SECURITY_ARGS.slice(0, 3).filter((_, i) => positional[i] === undefined)
     if (missing.length) {
-      return { why: `it is given no ${missing.map((m) => `\`${m}\``).join(' and no ')} argument, and a request needs all three of `
+      return { cause: 'request:args-missing', subject: missing[0], why: `it is given no ${missing.map((m) => `\`${m}\``).join(' and no ')} argument, and a request needs all three of `
         + '`symbol`, `timeframe` and `expression`' }
     }
     // ⭐ P0 0H — a value-changing argument this door cannot honour, named first.
@@ -15528,7 +15575,7 @@ export class Resolver {
     // turn into a listing (`XAUUSD`, `SPX`) never reaches here: it is a `sym` node, and the
     // bind refuses only the plots that read it (review M1).
     const spelled = this.otherSymbolSpellingDeclineOf(node)
-    if (spelled) return { why: spelled.why, message: spelled.message }
+    if (spelled) return { cause: 'request:symbol-unservable', subject: spelled.code, why: spelled.why, message: spelled.message }
 
     // 1. THE SESSION. `ticker.new(prefix, sym, session.extended)` asks for pre- and
     //    post-market prints; `sym` serves the regular session. The rewrite keeps
@@ -15548,6 +15595,8 @@ export class Resolver {
         const spelled = a.value && a.value.type === 'name' ? a.value.name : null
         if (spelled && spelled !== 'session.regular') {
           return {
+            cause: 'request:session',
+            subject: spelled,
             suggest: 'session.regular',
             why: `\`${spelled}\` asks for pre- and post-market prints and this engine `
               + 'serves the REGULAR session, so folding it would answer a real but '
@@ -15560,7 +15609,7 @@ export class Resolver {
 
     // 1b. ⭐ e97 U4 — THE ADJUSTMENT, by the argument and the basis our bars are (`requestAdjustmentDecline`).
     const adjusted = this.adjustedTickerCallIn(positional[0])
-    if (adjusted) return { why: this.requestAdjustmentDecline(adjusted).why }
+    if (adjusted) return { cause: 'request:adjustment', why: this.requestAdjustmentDecline(adjusted).why }
 
     // 2. THE TIMEFRAME. A spelling this table recognises but cannot resample from
     //    the bars it holds. `timeframe.period` is Pine's own name for "the chart's
@@ -15597,6 +15646,8 @@ export class Resolver {
       if (code === 'D' && (this.basePeriod === 'W' || this.basePeriod === 'M') && this.ownSymbolNameOf(positional[0]) !== null) {
         const period = this.basePeriod === 'W' ? 'week' : 'month'
         return {
+          cause: 'request:tf-daily-on-period',
+          subject: this.basePeriod,
           why: `on a ${period}ly chart a daily read of this chart’s own symbol is served for a bare \`close\` only `
             + `(a ${period}’s last daily close is its close: witnessed on NYSE:RDDT 1W and 1M, capture-queue rows `
             + 'Q-RS7 and Q-RS-M); this one reads another expression or looks ahead, which needs the symbol’s daily bars, '
@@ -15614,6 +15665,9 @@ export class Resolver {
         // sentence uses (`lesson_a_second_authority_over_one_value`).
         const names = servableTimeframesText()
         return {
+          // ⭐ CENSUS-CAUSE — the timeframe decided (a lower read names its own lower-tf code).
+          cause: lower ? `request:${lower.code}` : symbolWhy ? 'request:symbol-computed' : 'request:tf-unservable',
+          subject: symbolWhy ? requestCauseSubject(positional[0]) : String(raw),
           suggest: 'timeframe.period',
           // ⭐ e97 U1 — and when the symbol did not fold either, it is named too, first.
           why: `${symbolWhy ? `${symbolWhy}; and ` : ''}this engine resamples ${names} from the daily bars it holds, and `
@@ -15628,7 +15682,13 @@ export class Resolver {
     // and nothing after it (ai-supertrend-x-pivot's `input.timeframe('360')`, ot-mtf-trend-dashboard's
     // `ticker.heikinashi`, the reference's `ticker.modify(t1, session.extended)` at "2D"): a refusal that
     // names no argument leaves a member guessing which of three to change.
+    // ⭐ CENSUS-CAUSE — the argument that did not fold: the symbol when it was asked and refused, else the
+    // timeframe — a literal this door reads but does not serve (`2D`), or one it cannot read at all (computed).
+    const tfLiteral = symbolWhy ? null : this.requestWordsQuietly(() => this.timeframeLiteralOf(tfNode, 0, reach), null)
     return {
+      cause: symbolWhy ? 'request:symbol-computed' : tfLiteral !== null ? 'request:tf-unservable' : 'request:tf-computed',
+      subject: symbolWhy ? requestCauseSubject(positional[0])
+        : tfLiteral !== null ? causeSubject(String(tfLiteral)) : requestCauseSubject(positional[1]),
       why: this.requestWordsQuietly(() => this.requestUnfoldedArgsWhy(node, placed, positional, symbolWhy),
         (err) => `one of its symbol \`${requestArgSpelling(positional[0])}\` and timeframe \`${requestArgSpelling(positional[1])}\` `
           + `does not fold, and reading back which one stopped on: ${String((err && err.message) || err).slice(0, 160)}`),
@@ -28089,6 +28149,22 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     const e = `${op.k}@${op.line === undefined ? '?' : op.line}: ${guard}${subject ? ` ${subject}` : ''}`
     if (!diagnostics.guardRefusals.includes(e)) diagnostics.guardRefusals.push(e)
     noteWhy('guardRefusalWhy', `${e} :: ${msg}`)
+    noteDropCause(op.k, op, err)
+  }
+  /** ⭐ CENSUS-CAUSE — THE DROP, STRUCTURED: `{op, line, guard, cause, subject}`, identifiers only.
+   *  `cause` is the deciding site's code (`PineRefusal.withCause`) or, where none was set, the guard;
+   *  `subject` is the site's subject or the refusal's own token when that is an identifier
+   *  (`causeSubject`). Diagnostics only: nothing reads it to decide what is drawn. */
+  const noteDropCause = (opKey, op, r) => {
+    const list = diagnostics.dropCauses || (diagnostics.dropCauses = [])
+    if (list.length >= 60) return
+    const guard = (r && r.guard) || 'unrecorded'
+    const token = r ? (r.subject || r.token || (r.at && r.at.token)) : null
+    const entry = {
+      op: opKey, line: op && op.line !== undefined ? op.line : null, guard,
+      cause: (r && r.cause) || guard, subject: causeSubject(token),
+    }
+    if (!list.some((x) => x.op === entry.op && x.line === entry.line && x.cause === entry.cause && x.subject === entry.subject)) list.push(entry)
   }
   /** ⭐ O1 (step 67) — THE SENTENCE BEHIND A COUNT. `guardRefusals` names the
    *  guard and its subject; a `create:<family>` drop named nothing at all. Both
@@ -28128,6 +28204,9 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     if (drawn) return drawn
     return {
       guard: 'pine:text-value',
+      // ⭐ CENSUS-CAUSE — the shape decided here: its node kind, and a call's or name's identifier.
+      cause: `text-value:${(node && node.type) || 'none'}`,
+      subject: node && (node.type === 'call' || node.type === 'name') && typeof node.name === 'string' ? causeSubject(node.name) : null,
       message: `this text (\`${node ? spellNode(node) : '?'}\`) is a shape this chart's drawing reader does not compute yet`,
     }
   }
@@ -28143,6 +28222,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return r
   }
   const noteCreateDrop = (op, slot, r) => {
+    noteDropCause(`create:${op.family}`, op, r)
     noteWhy('createDropWhy', `create ${op.family}@${op.line === undefined ? '?' : op.line} ${slot}: `
       + (r ? `${r.guard || 'refused'} ${String(r.message || '').slice(0, 200)}` : 'no refusal recorded'))
   }
@@ -28416,6 +28496,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           // ⭐ DRAW-1 — never head-less: a term that threw no guard is `pine:object-condition`
           const e = `${op.k}@${op.line === undefined ? '?' : op.line}: ${(partial.why && partial.why.guard) || OBJECT_CONDITION_GUARD}`
           if (!diagnostics.guardPartial.includes(e)) diagnostics.guardPartial.push(e)
+          noteDropCause('partial', op, partial.why && partial.why.guard ? partial.why : { guard: OBJECT_CONDITION_GUARD })
           liveParts.push(latchOf(g.toks, partial.live))
           unknownGuard = true
           continue
@@ -29262,6 +29343,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           // ⛔ HONESTY-SWEEP item 1 (and r1 N1) — a cell whose size or alignment can be `na`, or is
           // computed by a helper called with a named argument, is withheld by name.
           noteWhy('cellTextWhy', `cell@${op.line === undefined ? '?' : op.line}: ${ENUM_DROPS[enumNaDrop].guard} ${ENUM_DROPS[enumNaDrop].sentence.slice(0, 200)}`)
+          noteDropCause('cell:text', op, { guard: ENUM_DROPS[enumNaDrop].guard, cause: `cell:enum-${enumNaDrop}`, subject: k })
           badCell = ENUM_DROPS[enumNaDrop].drop
           noteWithheld(op, 'table', enumNaDrop)
           break
@@ -29282,6 +29364,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
               : lastTextRefusal !== textRefusalBefore ? lastTextRefusal : null)
             noteWhy('cellTextWhy', `cell@${op.line === undefined ? '?' : op.line}: `
               + `${r.guard || 'refused'} ${String(r.message || '').slice(0, 200)}`)
+            noteDropCause('cell:text', op, r)
           }
           // ⛔⛔ THE TEXT *IS* THE CELL. A cell whose text this door cannot read
           // is dropped, never emitted blank: an empty cell in a dashboard reads
@@ -29292,6 +29375,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           // withholds the cell by name (`ENUM_DROPS.value`), never drawn at the default.
           withheldProp('cell', k, node)
           noteWhy('cellTextWhy', `cell@${op.line === undefined ? '?' : op.line}: ${ENUM_DROPS.value.guard} ${k}: ${ENUM_DROPS.value.sentence.slice(0, 200)}`)
+          noteDropCause('cell:prop', op, { guard: ENUM_DROPS.value.guard, cause: 'cell:prop-unreadable', subject: k })
           noteWithheld(op, 'table', 'value')
           badCell = ENUM_DROPS.value.drop
           break
@@ -31305,13 +31389,13 @@ function translatePineResult(source, opts = {}) {
       // disclosed as a chart-only note, never silently dropped.
       const declTf = declarationTimeframe(toks)
       if (declTf) {
-        hardRefusals.push(refusalValue('pine:request',
+        hardRefusals.push(Object.assign(refusalValue('pine:request',
           `${REFUSALS['pine:request']} — \`${word}(timeframe = ${declTf.text})\` computes the `
           + 'whole script on that timeframe’s bars, and this engine computes an imported '
           + 'script on the chart’s own bars, so every value would be a different number '
           + 'under the same name. Remove the argument to compute on the chart’s timeframe, '
           + 'or wrap the values you need in `request.security`.',
-          locate(declTf.tok)))
+          locate(declTf.tok)), { cause: 'request:declaration-tf', subject: causeSubject(word) }))
       }
       for (const argName of DECLARATION_PRESENTATION_ARGS) {
         const a = callNamedArgToks(toks, argName)
@@ -38295,6 +38379,9 @@ function fromError(err) {
     // ⭐ ONLY WHEN SET, so every refusal with no other lane keeps exactly the
     // shape the doors share (see `refusalValue`).
     if (err.route) value.route = err.route
+    // ⭐ CENSUS-CAUSE — only when the deciding site set one (the shared shape stays as it was).
+    if (err.cause) value.cause = err.cause
+    if (err.subject) value.subject = err.subject
     return value
   }
   return refusalValue('pine:statement',

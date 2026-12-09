@@ -273,8 +273,26 @@ def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, c
     assert "mySecretHelper" not in out and "held line" not in out and "ecosystem:" not in out
     raw = (tmp_path / "counts.json").read_text(encoding="utf-8")
     assert json.loads(raw) == {"schema": cf.CLEAR_COUNTS_SCHEMA, "lanes": {"prod": {"scripts": 4, "notClean": 4,
-        "soleDrop": {"loop:empty": 1, "update:props": 1, "other drop reasons": 1}}}}, raw
+        "soleDrop": {"loop:empty": 1, "update:props": 1, "other drop reasons": 1}, "causes": {}}}}, raw
     assert "mySecretHelper" not in raw and "held line" not in raw and "ecosystem:" not in raw, "counts only, unsealed"
+
+
+def test_row_causes_reads_refusals_probe_and_drops_and_counts_codes_only():
+    rows = [
+        {"steps": [{"refusals": [{"guard": "pine:request", "cause": "request:tf-unservable", "subject": "240"}],
+                    "rtProbe": {"guard": "runtime:block", "cause": "runtime:block", "subject": "mySecret"},
+                    "dropCauses": [{"op": "create:label", "guard": "pine:text-value", "cause": "text-value:call",
+                                    "subject": "mySecretFn"}]}]},
+        {"steps": [{"refusals": [{"guard": "pine:state"}]},                       # no cause: the guard stands in
+                   {"refusals": [{"guard": "pine:request", "cause": "request:tf-unservable"}],
+                    "dropCauses": [{"guard": "x", "cause": "fn:mysecrethelper"}]}]},   # not an engine family
+    ]
+    assert cf.row_causes(rows[0]) == {"request:tf-unservable", "runtime:block", "text-value:call"}
+    got = cf.cause_counts(rows)
+    assert got == {"request:tf-unservable": 2, "other": 1, "pine:state": 1, "runtime:block": 1,
+                   "text-value:call": 1}, got
+    assert list(got)[0] == "request:tf-unservable", "ranked by scripts"
+    assert "mySecret" not in json.dumps(got) and "mysecrethelper" not in json.dumps(got)
 
 
 def test_the_shard_bound_and_the_aggregate_fetch_rate():
