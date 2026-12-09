@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Pine plotarrow drawn on the host lane (visual step 22, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "PA-1",
+      "mutant": "a readable arrow is still withheld",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  return !!o && o.kind === 'plotarrow' && !ARROW_SPEC.get(o)\n",
+      "to": "  return !!o && o.kind === 'plotarrow'\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-2",
+      "mutant": "the value row draws as a line",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "|| !!(o && o.kind === 'plotarrow')\n    || !!(o && (o.offPane",
+      "to": "|| plotarrowWithheld(o)\n    || !!(o && (o.offPane",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-3",
+      "mutant": "up and down share one sign",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "['<', 'arrowDown', 'aboveBar', spec.colorDown]",
+      "to": "['>', 'arrowDown', 'aboveBar', spec.colorDown]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-4",
+      "mutant": "no colours are guessed as drawn",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  if (!up || !down) return null\n",
+      "to": "  if (!up && !down) return null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-5",
+      "mutant": "heights out of range are drawn",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "v.value >= 1 && v.value <= 400 ? v.value : null)",
+      "to": "v.value >= 1 ? v.value : null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-6",
+      "mutant": "min above max is drawn",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  if (min === null || max === null || min > max) return null\n",
+      "to": "  if (min === null || max === null) return null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-7",
+      "mutant": "an unread argument is ignored",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  if (args.some((a) => a && a.name && !ARROW_ARGS.has(a.name))) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-8",
+      "mutant": "the offset is dropped",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "        ...(shift !== null ? { displace: shift } : {}),\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-9",
+      "mutant": "a lone arrow is refused",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "!drawsCandles && !drawsArrows && !(",
+      "to": "!drawsCandles && !(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-10",
+      "mutant": "a v3 script's arrow is drawn",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "!Number.isInteger(ctx.version) || ctx.version < 4) return null",
+      "to": "!Number.isInteger(ctx.version)) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PA-11",
+      "mutant": "the arrows scale against the wrong column",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "    const of = rows[i].key\n",
+      "to": "    const of = 'out0'\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowDrawn.test.js src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
+      "expectRed": "failed"
+    }
+  ]
+}

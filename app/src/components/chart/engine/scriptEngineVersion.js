@@ -386,6 +386,17 @@
  *  it was refused `runtime:clock-zone` unless New York or a fixed UTC offset. An abbreviation or an unknown name
  *  stays refused; the fall-back / spring-forward rules are New York's. Rail:
  *  runtime/__tests__/runtimeClockCalls.test.js (offsets written out by hand). */
+/** NUMBER PENDING = (visual step 22; style3-pine-plotarrow) PINE'S `plotarrow` IS DRAWN ON THE HOST LANE where its call
+ *  is read whole (`memberPaneDefinition.js::arrowSpecOf`): a v4+ call whose `colorup` and `colordown` are both given by
+ *  name as a `color.<name>` constant or a `#RRGGBB` literal, `minheight` / `maxheight` whole numbers 1-400 (defaults 5
+ *  and 100, min <= max), `offset` absent or at / left of the bar. Drawn as the JS lane draws it (#4406): the value row
+ *  hidden (still a screener column), two derived marker rows (`(v) > 0 ? (v) : na` up below the bar in `colorup`,
+ *  `(v) < 0 ? (v) : na` down above it in `colordown`; 0 and na none), each arrow long in proportion to |v| against the
+ *  largest |v| between minheight and maxheight (`marker.arrow`). A script whose only drawing is such an arrow is
+ *  served, no longer refused `pine:plotarrow-not-drawn`. Every other call (no colours: TradingView's defaults are not
+ *  captured; `color.new(…)`; colours by position; a v1-v3 script; any other argument) stays withheld by that name;
+ *  the runtime lane still withholds every arrow by name. Output-changing for served scripts that name both colours;
+ *  re-keys translation caches. Rails builder/memberPane/plotarrowDrawn.test.js, plotarrowWithheld.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
