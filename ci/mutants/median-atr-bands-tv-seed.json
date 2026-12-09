@@ -1,0 +1,16 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 builtin5: the Median ATR bands' true range is TradingView's ta.tr(true) (high - low on the first bar), so its ATR seeds like ta.atr.",
+  "mutants": [
+    {
+      "id": "MB-1",
+      "mutant": "the upper band's true range is empty on the first bar again (version 1's text: close[1] without nz)",
+      "file": "api/data/named_indicators.json",
+      "from": "{multiplier} * rma(max(high - low, max(abs(high - nz(close[1], high)), abs(low - nz(close[1], low)))), {atr_length})\",\n     \"says\": \"the median plus",
+      "to": "{multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})\",\n     \"says\": \"the median plus",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/namedIndicators.test.js",
+      "expectRed": "median_atr_bands",
+      "note": "The formula TEXT is the authority the tree is derived from; this rail holds text and tree equal, and tests/test_median_atr_bands_tv_seed.py holds the tree to TradingView's ta.atr seed (a tree with the nz calls removed fails both of its tests, run by hand 2026-12-08)."
+    }
+  ]
+}

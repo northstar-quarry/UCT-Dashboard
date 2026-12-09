@@ -280,3 +280,4 @@ docs/pine/vendor-harness/capture-queue.json
 !/api/data/
 /api/data/*
 !/api/data/massive_trade_conditions.json
+tools/ui_space_audit_out/

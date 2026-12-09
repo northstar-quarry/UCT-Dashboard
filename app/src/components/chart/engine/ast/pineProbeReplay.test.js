@@ -178,7 +178,10 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // Resolver of its own (`pine.js::resolveHlineLevels`): +3 Resolvers, +11 steps in each lane; every output and
         // the object program byte-identical. Pre-e96: plain [918, 495422, '3c24ec306ce0a5a8'] / manifest [918, 495430,
         // '0026f4b004a7fe78'].
-        plain: [921, 495433, '7e1baffe7253eb79'], manifest: [921, 495441, '8d57525eb9f9798a'] },
+        // ⭐ (2026-12-08, census `pine:state`) +1 Resolver: the state-scalar probe asks the columnar
+        // lane, ONCE per script over the top-level env, whether a top-level `var` a drawing reads is
+        // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [921, 495433, '7e1baffe7253eb79'] / [921, 495441, '8d57525eb9f9798a'].
+        plain: [922, 496881, '36511826894c3312'], manifest: [922, 496889, '7d2d5c0dc6346dbc'] },
       // ⭐ C22 moved htf-liquidity (7fc4c8cc5 — its window reads now resolve
       // where they stand; drawing identical, no refusal moved). Re-pinned from
       // the C22 tree WITHOUT C24 (783ed6a50), which reads 5704 / 83d96de7…
@@ -227,7 +230,10 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
       // as before. Pre-phase-1: plain [36, 21250, '3c20665225e9541d'] / manifest
       // [36, 21256, '88d23acb3dae910a'].
       'adaptive-trend-following-suite-alpha-extract__d615e5a027': {
-        plain: [32, 95998, '93c5816875eff5c2'], manifest: [32, 96004, 'b7609f093d01161c'] },
+        // ⭐ (2026-12-08, census `pine:state`) +1 Resolver: the state-scalar probe asks the columnar
+        // lane, ONCE per script over the top-level env, whether a top-level `var` a drawing reads is
+        // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [32, 95998, '93c5816875eff5c2'] / [32, 96004, 'b7609f093d01161c'].
+        plain: [33, 98365, 'e6acab8013dd82cd'], manifest: [33, 98371, '31dd269186f0047c'] },
       // ⭐ C43 moved 72s-strategy: `label.set_x(pvtLabel, label.get_x(pvtLabel) +
       // ((time-time[1]) * 21))` — a getter in `+` arithmetic as a bar coordinate —
       // is read now (`pine.js::stateArith`), so one more Resolver is built for the

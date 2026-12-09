@@ -107,6 +107,26 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
     "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
                                     "missing hands off (the leader serves stale and schedules the rebuild)",
+    # ── ⭐ (2026-12-08) the other research GETs: HIT-ONLY off the answer the LEADER kept (api/services/research_answers.py:
+    #    its own answer, as encoded, until its cache entry expires, of this build), else hands off. Keyed by symbol and
+    #    query only: none reads the caller. Rail: tests/test_research_answers_follower.py ──
+    "/api/research/quote/{sym}": "HIT-ONLY: the leader's kept answer until its research_quote entry expires (60 s)",
+    "/api/research/news/{sym}": "HIT-ONLY: the leader's kept answer per (sym, limit) until its research_news entry expires",
+    "/api/research/company-news/{sym}": "HIT-ONLY: the leader's kept answer until its research_company_news entry "
+                                        "expires; an outage (503) is never kept",
+    "/api/research/financials/{sym}": "HIT-ONLY: the leader's kept answer until its research_fin entry expires; a fund "
+                                      "typing that differs from this process's search index hands off",
+    "/api/research/financial-history/{sym}": "HIT-ONLY: the leader's kept answer per (sym, period) until its fin_hist "
+                                             "entry expires; nothing is kept while FIGURE_SOURCE_LINKS_ENABLED (read "
+                                             "per request); fund typing checked as financials",
+    "/api/research/estimates/{sym}": "HIT-ONLY: the leader's kept answer per (sym, consensus) until the FIRST of the "
+                                     "research_consensus / research_est entries it holds expires; ?revisions=1 "
+                                     "always hands off",
+    "/api/research/ratings/{sym}": "HIT-ONLY: the leader's kept answer until its research_rat entry expires; a fund "
+                                   "(answered per request from the index) always hands off",
+    "/api/research/ownership/{sym}": "HIT-ONLY, BOUNDED: the leader's kept answer for at most OWNERSHIP_KEPT_S (60 s), "
+                                     "never its 12 h record's life: its short interest block and overlays are read "
+                                     "per request from the leader's memory",
     "/api/bars-history/{ticker}": "PROXY-ONLY: require_bars_access (DB) + a plain stock's sealed history from the bars "
                                   "worker (async httpx, this process's own breaker and history limiter); a currency "
                                   "pair, a market indicator, breadth, a Pine seed or a worker failure hands off (the "
@@ -143,6 +163,10 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
     "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
                              "the render routes' per-minute budget",
+    "/api/research/compare/{sym}/{comparator}": "composes two symbols' estimates, fundamentals and ratings per request "
+                                                "from several cache entries: no one expiry to keep the answer by",
+    "/api/research/analyst-ratings/{sym}": "its answer is re-shaped from the analyst_grades entry on every request: no "
+                                           "entry holds its content, so none can vouch for how long it stays true",
 }
 
 #: ⭐ THE LONG-LIVED FEEDS: GET event streams that never end on their own. Only THESE end at the shutdown signal

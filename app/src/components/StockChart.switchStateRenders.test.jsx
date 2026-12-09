@@ -42,7 +42,7 @@ vi.mock('../lib/priceStreamManager', () => ({
   subscribe: (_t, cb) => { S.subs.add(cb); return () => S.subs.delete(cb) },
   getSnapshot: () => S.snap,
   getLastResume: () => 0, reconnectNow: () => {}, isConnected: () => false, _resetForTests: () => {},
-  MAX_SSE_TICKERS: 50, REBUILD_DEBOUNCE_MS: 400,
+  MAX_SSE_TICKERS: 50, REBUILD_DEBOUNCE_MS: 400, openQuotesEventSource: () => null,
 }))
 vi.mock('lightweight-charts', async (importOriginal) => {
   const real = await importOriginal()

@@ -1,10 +1,10 @@
-"""Chart IQ v6, gap area (api/services/chart_iq/v6/gap.py), on SYNTHETIC bars built here (the repo is public: no real
-market data). Each rule is pinned from both sides: the shape that must be found (right prices, right date, right word)
-and the near miss that must not be.
+"""Chart IQ v7 gap area (api/services/chart_iq/v6/gap.py): Deepvue "DV - Drendel Gaps" plus PEG / ER Gapper / HVE.
+
+SYNTHETIC bars only, built here (the repo is public: no real market data). Spec: lab chart_iq_rebuild/v7/specs/gap.md.
+Each rule is pinned from both sides: the case that must be drawn and the near miss that must not be.
 """
 import datetime as dt
-
-import pytest
+import re
 
 from api.services.chart_iq.v6 import common as C
 from api.services.chart_iq.v6 import contract as K
@@ -16,7 +16,7 @@ M = 1_000_000
 # ------------------------------------------------------------------------------------------------------------ fixtures
 
 class Bars:
-    """A bar list built leg by leg; dates are weekdays from 2025-01-02, assigned by .done()."""
+    """A bar list built bar by bar; dates are weekdays from 2023-01-02, assigned by .done()."""
 
     def __init__(self):
         self.rows = []
@@ -34,16 +34,8 @@ class Bars:
             self.add(p, p + half, p - half, p, v)
         return self
 
-    def walk(self, n, to, half=0.5, v=M):
-        c0 = self.last
-        for i in range(n):
-            o = c0 + (to - c0) * i / n
-            c = c0 + (to - c0) * (i + 1) / n
-            self.add(o, max(o, c) + half, min(o, c) - half, c, v)
-        return self
-
     def done(self):
-        out, day = [], dt.date(2025, 1, 2)
+        out, day = [], dt.date(2023, 1, 2)
         for o, h, l, c, v in self.rows:
             while day.weekday() >= 5:
                 day += dt.timedelta(days=1)
@@ -57,11 +49,14 @@ def run(bars, opts=None):
     ctx = C.make_ctx(S, "TEST", opts=opts)
     res = G.find(S, ctx)
     dates = {b["t"] for b in bars}
-    for m in res["marks"]:                              # every mark the area builds is a valid contract mark
+    for m in res["marks"]:                              # every mark is a valid contract mark
         assert K.validate_mark(m, ctx.asof, dates) == [], m
-        assert m["tag"] is False and m["type"] == "band" and m["id"] == "gap:" + m["d0"]
-        assert m["lo"] <= m["hi"]
-    assert len(res["marks"]) <= G.CAP
+        assert m["type"] == "band" and m["tag"] is False and m["id"] == "gap:" + m["d0"]
+        assert m["lo"] <= m["hi"] and m.get("d1") is None
+        assert m["detail"]["state"] in ("untagged", "support", "resistance", "today_up", "today_down")
+        blob = " ".join([m["label"], m["hover"]["title"], m["hover"]["text"], str(m["detail"].get("tag_text"))])
+        assert not re.search(r"\bEP\b|episodic", blob, re.I), blob          # owner 12/07: never the word EP
+    assert len(res["marks"]) <= G.GAP_LIMIT
     return S, ctx, res
 
 
@@ -69,418 +64,493 @@ def at(res, d):
     return next((m for m in res["marks"] if m["d0"] == d), None)
 
 
-def md(d):
-    return C.md(d)
+def gap_up(tail=None, v=3 * M, o=106, h=108, l=105, c=107, base=60):
+    """`base` quiet sessions at 100 (close 100, high 100.5), then a gap-up bar (low 105 > prior close 100), then `tail`."""
+    b = Bars().flat(base, 100)
+    k = b.add(o, h, l, c, v)
+    for row in (tail if tail is not None else [(107, 107.5, 106.5, 107)] * 3):
+        b.add(*row)
+    bars = b.done()
+    return bars, bars[k]["t"]
 
 
-def gap_up_chart(tail=3, v=3 * M):
-    """60 quiet sessions at 100, then a gap up: prior close 100, gap-day low 105 (+6% open), then quiet at 107."""
+def gap_down(tail=None, v=3 * M, base=60):
+    """60 quiet sessions at 100 (close 100, low 99.5), then a gap-down bar (high 95 < prior close 100), then `tail`."""
+    b = Bars().flat(base, 100)
+    k = b.add(94, 95, 92, 93, v)
+    for row in (tail if tail is not None else [(93, 93.5, 92.5, 93)] * 3):
+        b.add(*row)
+    bars = b.done()
+    return bars, bars[k]["t"]
+
+
+# ------------------------------------------------------------------------------------------------ 1. what a gap is
+
+def test_drendel_gap_up_zone_is_prior_close_to_gap_low():
+    # Deepvue measures from the prior CLOSE (SKE 3/3 box top = the 3/2 close), not the prior high
+    bars, d = gap_up()
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m is not None and m["role"] == "support"
+    assert (m["lo"], m["hi"]) == (100, 105)
+    assert m["detail"]["dir"] == "up" and m["detail"]["state"] == "untagged"
+
+
+def test_low_above_the_prior_close_but_inside_the_prior_range_is_still_a_gap():
+    # low 100.4 < prior high 100.5 but > prior close 100: Deepvue draws 100-100.4 (SKE 11/23, NVDA 11/23)
+    bars, d = gap_up(o=104, h=106, l=100.4, c=105)
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m is not None and (m["lo"], m["hi"]) == (100, 100.4)
+
+
+def test_a_bar_that_trades_back_to_the_prior_close_is_not_a_gap():
+    bars, d = gap_up(o=104, h=106, l=99.9, c=105)              # low 99.9 <= prior close 100: no zone
+    _, _, res = run(bars)
+    assert at(res, d) is None
+    bars, d = gap_up(o=104, h=106, l=100.0, c=105)             # touching the close exactly is no gap either
+    _, _, res = run(bars)
+    assert at(res, d) is None
+
+
+def test_drendel_gap_down_zone_is_gap_high_to_prior_close():
+    bars, d = gap_down()
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m is not None and m["role"] == "resistance"
+    assert (m["lo"], m["hi"]) == (95, 100)
+    assert m["detail"]["state"] == "untagged"
+
+
+def test_a_tiny_gap_is_drawn_and_flagged_thin():
     b = Bars().flat(60, 100)
-    k = b.add(106, 108, 105, 107, v)
-    b.flat(tail, 107)
-    return b, k
-
-
-# ------------------------------------------------------------------------------------------------- detect and track
-
-def test_gap_up_zone_runs_from_prior_close_to_gap_day_low():
-    b, k = gap_up_chart()
+    k = b.add(100.6, 101.2, 100.05, 101)          # 0.05 over the prior close: no minimum size (Deepvue SKE)
+    b.flat(3, 101.5)
     bars = b.done()
-    S, ctx, res = run(bars)
+    _, _, res = run(bars)
     m = at(res, bars[k]["t"])
-    assert m is not None
-    assert (m["lo"], m["hi"]) == (100.0, 105.0)
-    assert m["role"] == "support" and m["status"] == "active"
-    assert m["detail"]["fill_target"] == 100.0 and m["detail"]["orig"] == [100.0, 105.0]
-    assert m["detail"]["dir"] == "up" and m["detail"]["cls"] == "power"
-    assert m["label"] == "Power gap %s" % md(bars[k]["t"])
-    assert "+6.0%" in m["hover"]["text"] and "3.0x volume" in m["hover"]["text"]
+    assert m is not None and m["detail"]["thin"] is True
 
 
-def test_gap_down_zone_runs_from_gap_day_high_to_prior_close():
-    b = Bars().flat(60, 100)
-    k = b.add(94, 95, 92, 93, 3 * M)
-    b.flat(3, 93)
+# --------------------------------------------------------------------------------------- 2. tag, trim, fill, today
+
+def test_wick_tags_gap_up_green_and_close_outside_keeps_it_whole():
+    bars, d = gap_up(tail=[(107, 107.5, 106.5, 107), (106, 106.5, 104, 106)])      # low 104 < top 105, close 106
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m["detail"]["state"] == "support" and m["detail"]["tagged"] is True
+    assert (m["lo"], m["hi"]) == (100, 105) and m["status"] == "active"
+    assert m["d_fill"] == bars[-1]["t"]
+
+
+def test_untouched_gap_stays_gray():
+    bars, d = gap_up(tail=[(107, 108, 105.5, 107)] * 5)      # low 105.5 never reaches the 105 top
+    _, _, res = run(bars)
+    assert at(res, d)["detail"]["state"] == "untagged"
+
+
+def test_close_inside_trims_to_the_still_open_part():
+    bars, d = gap_up(tail=[(106, 106.5, 102, 103), (104, 106, 103.5, 105)])     # close 103 inside 100-105
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert (m["lo"], m["hi"]) == (100, 103) and m["status"] == "partial"
+    assert m["detail"]["trimmed"] is True and m["detail"]["orig_hi"] == 105
+
+
+def test_trim_only_shrinks():
+    bars, d = gap_up(tail=[(106, 106.5, 101, 102), (103, 104, 102.5, 104)])     # later close 104 does not regrow it
+    _, _, res = run(bars)
+    assert at(res, d)["hi"] == 102
+
+
+def test_a_wick_through_never_fills():
+    bars, d = gap_up(tail=[(106, 106.5, 99, 106)])          # low 99 through the whole zone, close back at 106
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m is not None and (m["lo"], m["hi"]) == (100, 105)
+
+
+def test_a_close_through_fills_and_removes():
+    bars, d = gap_up(tail=[(106, 106.5, 99, 99.5), (100, 101, 99.5, 100.5)])   # close 99.5 < bottom 100
+    _, _, res = run(bars)
+    assert at(res, d) is None
+
+
+def test_a_close_exactly_at_the_far_edge_fills():
+    bars, d = gap_up(tail=[(106, 106.5, 99.8, 100)])           # close 100 = the prior close: filled
+    _, _, res = run(bars)
+    assert at(res, d) is None
+    bars, d = gap_up(tail=[(106, 106.5, 99.8, 100.2)])         # 0.2 above it: trimmed to 100-100.2, still drawn
+    _, _, res = run(bars)
+    assert (at(res, d)["lo"], at(res, d)["hi"]) == (100, 100.2)
+
+
+def test_gap_down_tag_trim_fill_mirror():
+    bars, d = gap_down(tail=[(93, 96, 92.5, 93)])                  # wick 96 into 95-99.5 -> red
+    _, _, res = run(bars)
+    assert at(res, d)["detail"]["state"] == "resistance"
+    bars, d = gap_down(tail=[(93, 98, 92.5, 97)])                  # close 97 inside -> 97-100
+    _, _, res = run(bars)
+    assert (at(res, d)["lo"], at(res, d)["hi"]) == (97, 100)
+    bars, d = gap_down(tail=[(93, 100.5, 92.5, 100)])              # close 100 >= 100 -> filled
+    _, _, res = run(bars)
+    assert at(res, d) is None
+
+
+def test_todays_gap_is_today_up_or_down_and_dotted():
+    bars, d = gap_up(tail=[])
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m["detail"]["state"] == "today_up" and m["detail"]["dotted"] is True
+    bars, d = gap_down(tail=[])
+    _, _, res = run(bars)
+    assert at(res, d)["detail"]["state"] == "today_down"
+
+
+# ------------------------------------------------------------------------------------------------- 3. what is kept
+
+def test_lookback_is_252_sessions():
+    bars, d = gap_up(tail=[(107, 107.5, 106.5, 107)] * 251)
+    _, _, res = run(bars)
+    assert at(res, d) is not None                              # gap bar is the 252nd session back
+    bars, d = gap_up(tail=[(107, 107.5, 106.5, 107)] * 252)
+    _, _, res = run(bars)
+    assert at(res, d) is None                                  # one more and it drops off
+
+
+def test_gap_limit_50_drops_the_oldest():
+    b = Bars().flat(30, 100)
+    p = 100.0
+    for _ in range(60):                                        # a staircase of 60 unfilled gaps up
+        b.add(p + 2, p + 2.5, p + 1.5, p + 2)
+        p += 2
     bars = b.done()
-    S, ctx, res = run(bars)
-    m = at(res, bars[k]["t"])
-    assert (m["lo"], m["hi"]) == (95.0, 100.0)
-    assert m["role"] == "resistance" and m["detail"]["fill_target"] == 100.0 and m["detail"]["dir"] == "down"
-    assert m["label"] == "Power gap %s" % md(bars[k]["t"])
-    assert m["hover"]["title"].startswith("Power gap down")
+    _, _, res = run(bars)
+    assert len(res["marks"]) == 50
+    kept = sorted(m["d0"] for m in res["marks"])
+    assert kept[0] == bars[-50]["t"]                           # the newest 50
 
 
-def test_wick_shrinks_the_zone_and_a_close_back_outside_is_a_hold():
-    b, k = gap_up_chart(tail=1)
-    j = b.add(107, 107.5, 103, 106.8)        # wick into the zone, close back above it
-    b.flat(2, 107)
-    bars = b.done()
-    S, ctx, res = run(bars)
-    m = at(res, bars[k]["t"])
-    assert (m["lo"], m["hi"]) == (100.0, 103.0)
-    assert m["status"] == "partial" and m["detail"]["state"] == "partial"
-    assert m["detail"]["held"] == [bars[j]["t"]]
+def test_no_labels_on_plain_zones():
+    bars, d = gap_up(v=M)
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m["label"] == C.gap_label("Gap", d) and m["detail"]["show_label"] is False
+    assert m["detail"]["tag_text"] is None and m["detail"]["event"] is None
 
 
-def test_a_close_inside_the_zone_is_not_a_hold():
-    b, k = gap_up_chart(tail=1)
-    b.add(106, 106.5, 102, 104)              # closes inside 100-105: being filled, not holding
-    b.flat(2, 106)
-    S, ctx, res = run(b.done())
-    m = at(res, b.done()[k]["t"])
-    assert m["detail"]["held"] == []
+# ------------------------------------------------------------------------------------------ 5. PEG / ER Gapper / HVE
+
+def test_peg_on_a_confirmed_earnings_gap_up_with_volume_and_strong_close():
+    bars, d = gap_up(v=3 * M)                                  # +6% open, 3x volume, close 107 in the upper half
+    _, _, res = run(bars, opts={"earnings": [d]})
+    m = at(res, d)
+    assert m["label"] == C.gap_label("PEG", d) and m["detail"]["tag_text"] == "PEG"
+    assert m["detail"]["show_label"] is True and m["detail"]["er_source"] == "confirmed"
+    assert m["hover"]["title"].startswith("PEG ")
 
 
-@pytest.mark.parametrize("low", [99.9, 100.0, 100.05])
-def test_a_print_through_or_a_sliver_fills_the_gap_and_it_is_not_drawn(low):
-    b, k = gap_up_chart(tail=1)
-    j = b.add(106, 106.5, low, 106)
-    b.flat(2, 106)
-    bars = b.done()
-    S, ctx, res = run(bars)
-    assert at(res, bars[k]["t"]) is None
-    # a major gap filled in the last 5 sessions goes to the card, not the chart
-    assert res["card"] == {"gap_fills": ["Power gap %s filled on %s" % (md(bars[k]["t"]), md(bars[j]["t"]))]}
+def test_earnings_gap_up_that_faded_is_an_er_gapper_not_a_peg():
+    bars, d = gap_up(o=106, h=108, l=105, c=105.2, v=3 * M)    # closed at the bottom of its range
+    _, _, res = run(bars, opts={"earnings": [d]})
+    assert at(res, d)["detail"]["tag_text"] == "ER Gapper"
 
 
-def test_a_remainder_above_the_sliver_line_is_still_drawn():
-    b, k = gap_up_chart(tail=1)
-    b.add(106, 106.5, 101.0, 106)            # 1.0 of 5.0 left: 20% of the zone, not a sliver
-    b.flat(2, 106)
-    bars = b.done()
-    S, ctx, res = run(bars)
-    m = at(res, bars[k]["t"])
-    assert m is not None and (m["lo"], m["hi"]) == (100.0, 101.0)
+def test_earnings_gap_down_is_an_er_gapper():
+    bars, d = gap_down(v=3 * M)
+    _, _, res = run(bars, opts={"earnings": [d]})
+    m = at(res, d)
+    assert m["detail"]["tag_text"] == "ER Gapper" and m["hover"]["title"].startswith("ER Gapper (down)")
 
 
-@pytest.mark.parametrize("low,found", [(100.5, False), (100.8, True)])
-def test_noise_floor_is_three_quarters_of_a_percent(low, found):
-    b = Bars().flat(60, 100, half=0.2)
-    b.add(low + 0.2, low + 0.5, low, low + 0.3)     # a 0.5% hole is noise; a 0.8% hole is a gap
-    b.flat(3, low + 0.3, half=0.1)
-    assert bool(run(b.done())[2]["marks"]) is found
+def test_after_close_report_reacts_next_session():
+    bars, d = gap_up(v=3 * M)
+    prev = bars[[b["t"] for b in bars].index(d) - 1]["t"]
+    _, _, res = run(bars, opts={"earnings": [{"date": prev, "timing": "amc"}]})
+    assert at(res, d)["detail"]["tag_text"] == "PEG"
+    _, _, res = run(bars, opts={"earnings": [{"date": prev, "timing": "bmo"}]})
+    assert at(res, d)["detail"]["event"] is None
 
 
-def test_an_open_only_gap_leaves_no_zone():
-    b = Bars().flat(60, 100)
-    b.add(103, 104, 99.8, 103.5)             # opened away, traded back through the prior close the same day
-    b.flat(3, 103.5, half=0.2)
-    assert run(b.done())[2]["marks"] == []
-
-
-def test_floor_under_eleven_bars_returns_nothing():
-    b = Bars().flat(5, 100)
-    b.add(106, 108, 105, 107, 3 * M)
+def test_hve_needs_the_highest_volume_ever_and_no_earnings():
+    bars, d = gap_up(v=5 * M, base=150)                        # 5x, never seen before, >= 120 sessions of history
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m["detail"]["tag_text"] == "HVE" and m["detail"]["hve"] is True
+    b = Bars().flat(100, 100)
+    b.add(100, 100.5, 99.5, 100, 9 * M)                        # an older, bigger session
+    b.flat(49, 100)
+    k = b.add(106, 108, 105, 107, 5 * M)
     b.flat(3, 107)
-    S = C.build(b.done())
-    assert G.find(S, C.make_ctx(S, "TEST"))["marks"] == []
-
-
-# ------------------------------------------------------------------------------------------------------------ classify
-
-@pytest.mark.parametrize("vol,word,cls", [(1.0 * M, "Gap", "common"), (1.6 * M, "Breakaway gap", "breakaway")])
-def test_breakaway_needs_one_and_a_half_times_volume(vol, word, cls):
-    b = Bars().flat(60, 100)
-    k = b.add(101.8, 102.6, 101.5, 102.2, vol)        # clears the 20-session high, +1.8% open
-    b.flat(2, 102.2, half=0.3)
     bars = b.done()
-    S, ctx, res = run(bars)
-    m = at(res, bars[k]["t"])
-    assert m["detail"]["cls"] == cls and m["label"] == "%s %s" % (word, md(bars[k]["t"]))
+    _, _, res = run(bars)
+    assert at(res, bars[k]["t"])["detail"]["event"] is None   # big volume, not the highest: just a gap
 
 
-def test_breakaway_down_is_called_a_breakdown_gap():
-    b = Bars().flat(60, 100)
-    k = b.add(98.2, 98.5, 97.4, 97.8, 1.6 * M)
-    b.flat(2, 97.8, half=0.3)
-    bars = b.done()
-    S, ctx, res = run(bars)
-    assert at(res, bars[k]["t"])["label"] == "Breakdown gap %s" % md(bars[k]["t"])
+def test_short_history_is_never_hve():
+    bars, d = gap_up(v=5 * M, base=60)
+    _, _, res = run(bars)
+    assert at(res, d)["detail"]["event"] is None
 
 
-def test_power_needs_both_the_open_and_the_volume():
-    b, k = gap_up_chart(v=1.4 * M)            # +6% open on 1.4x: not power, not breakaway (large: >= 4%, >= 1 ATR)
-    bars = b.done()
-    m = at(run(bars)[2], bars[k]["t"])
-    assert m["detail"]["cls"] == "large" and m["label"] == "Gap %s" % md(bars[k]["t"])
-
-
-def test_ipo_volume_falls_back_to_prior_sessions_without_the_ipo_day():
+def _quarterly(n_years=3, react=True, last_open=1.06):
+    """Quiet bars with one big-volume gap every 65 sessions (a report rhythm); the last one is a gap up."""
     b = Bars()
-    b.add(20, 21, 19, 20, 50 * M)             # the IPO day: huge volume
-    b.flat(23, 20, half=0.2)
-    k = b.add(21.2, 21.8, 21.0, 21.5, 2.5 * M)  # +6% open on 2.5x the post-IPO average
-    b.flat(2, 21.5, half=0.2)
-    bars = b.done()
-    S = C.build(bars)
-    assert G.volume_mult(S, k) == pytest.approx(2.5)
-    assert G.volume_mult(S, 8) == 0.0          # under 10 prior sessions: too short to say
-    m = at(run(bars)[2], bars[k]["t"])
-    assert m["detail"]["cls"] == "power" and m["label"].startswith("Power gap")
-
-
-def test_earnings_only_from_a_report_date_given_in_opts():
-    b, k = gap_up_chart()
-    bars = b.done()
-    gd, before = bars[k]["t"], bars[k - 1]["t"]
-    word = lambda opts: at(run(bars, opts)[2], gd)["label"].rsplit(" ", 1)[0]
-    assert word(None) == "Power gap"                                           # no calendar: power
-    assert word({"earnings": [{"date": before, "timing": "amc"}]}) == "Earnings gap"
-    assert word({"earnings": [{"date": gd, "timing": "bmo"}]}) == "Earnings gap"
-    assert word({"earnings": [before]}) == "Earnings gap"                      # timing unknown: either session
-    assert word({"earnings": [{"date": gd, "timing": "amc"}]}) == "Power gap"   # reaction would be the next day
-    assert word({"earnings": [bars[k - 10]["t"]]}) == "Power gap"               # not this gap's report
-
-
-def _island(vol_a, vol_b, big=False):
-    """Base at 100; gap up A, one or two bars alone at the high, gap down B back over A's prices."""
-    b = Bars().flat(60, 100)
-    if big:     # a one-bar island with > 10% moves in and out (the bad-print shape)
-        a = b.add(101.5, 115, 101, 114, vol_a)
-        bk = b.add(100, 100.8, 99, 100, vol_b)
-        b.flat(3, 100, half=0.3)
-    else:
-        a = b.add(103, 104, 102.5, 103.5, vol_a)
-        b.add(103.6, 104.5, 102.8, 103.8)
-        bk = b.add(101, 101.5, 100.6, 100.9, vol_b)
-        b.flat(3, 100.9, half=0.3)
-    return b.done(), a, bk
-
-
-def test_island_reversal_is_named_on_the_closing_gap():
-    bars, a, bk = _island(M, M)
-    m = at(run(bars)[2], bars[bk]["t"])
-    assert m["label"] == "Island %s" % md(bars[bk]["t"])
-    assert m["detail"]["island_from"] == bars[a]["t"] and (m["lo"], m["hi"]) == (101.5, 103.8)
-    assert m["hover"]["title"].startswith("Island reversal")
-
-
-def test_no_island_when_the_bars_beyond_the_gap_are_not_a_twenty_session_extreme():
-    b = Bars().flat(30, 110).walk(30, 100)    # the 20 sessions before still hold higher highs than the island
-    b.flat(5, 100)
-    a = b.add(103, 104, 102.5, 103.5)
-    bk = b.add(101, 101.5, 100.6, 100.9)
-    b.flat(3, 100.9, half=0.3)
-    bars = b.done()
-    S, ctx, res = run(bars)
-    m = at(res, bars[bk]["t"])
-    assert m is None or m["detail"]["island_from"] is None
-
-
-def test_data_guard_one_bar_island_with_big_moves_on_light_volume_is_not_drawn():
-    bars, a, bk = _island(0.5 * M, 0.5 * M, big=True)
-    res = run(bars)[2]
-    assert at(res, bars[bk]["t"]) is None and at(res, bars[a]["t"]) is None
-    bars, a, bk = _island(3 * M, 3 * M, big=True)                 # the same shape on heavy volume is real
-    m = at(run(bars)[2], bars[bk]["t"])
-    assert m is not None and m["detail"]["island_from"] == bars[a]["t"]
-    assert m["label"] == "Power gap %s" % md(bars[bk]["t"]) and "island" in m["hover"]["title"]
-
-
-# -------------------------------------------------------------------------------------------------------------- select
-
-def _far_power_gap(decline, poke=False):
-    b = Bars().flat(60, 140, half=0.7)
-    k = b.add(129, 130, 127, 128, 3 * M)     # power gap down, zone 130-140
-    if poke:
-        b.add(128, 136, 127.5, 128.5)        # trades back up to 136: only 40% of the zone left
-        decline -= 1
-    b.walk(decline, 100)
-    bars = b.done()
-    return bars, k
-
-
-def test_far_gap_within_120_sessions_is_drawn():
-    bars, k = _far_power_gap(100)
-    m = at(run(bars)[2], bars[k]["t"])
-    assert m is not None and (m["lo"], m["hi"]) == (130.0, 140.0)
-
-
-@pytest.mark.parametrize("decline,poke", [(170, False), (100, True)])
-def test_far_stale_or_mostly_filled_gap_is_dropped(decline, poke):
-    bars, k = _far_power_gap(decline, poke)
-    assert at(run(bars)[2], bars[k]["t"]) is None
-
-
-def test_far_ordinary_gap_is_dropped():
-    b = Bars().flat(60, 140, half=0.7)
-    k = b.add(137.5, 138, 136.5, 137)        # a 1.4% common gap down
-    b.walk(100, 100)
-    bars = b.done()
-    assert at(run(bars)[2], bars[k]["t"]) is None
-
-
-def _staircase():
-    b = Bars().flat(60, 200)
-    ks = [b.add(188, 190, 186, 187, 3 * M)]
-    b.flat(5, 187)
-    ks.append(b.add(175.8, 177, 174, 175, 3 * M))
-    b.flat(5, 175)
-    ks.append(b.add(164.5, 166, 163, 164, 3 * M))
-    b.flat(5, 164)
-    ks.append(b.add(154, 155, 153, 154, 3 * M))
-    b.flat(5, 154)
+    p = 100.0
+    ks = []
+    for i in range(n_years * 4):
+        b.flat(64, p)                                          # 65 sessions ~ 91 calendar days
+        if react:
+            k = b.add(p * last_open, p * last_open + 2, p * last_open - 1, p * last_open + 1.5, 4 * M)
+            ks.append(k)
+            p = p * last_open + 1.5
+    b.flat(3, p)
     return b.done(), ks
 
 
-def test_cap_three_keeps_the_nearest_and_drops_the_farthest():
-    bars, ks = _staircase()
-    res = run(bars)[2]
-    got = sorted(m["d0"] for m in res["marks"])
-    assert got == sorted(bars[k]["t"] for k in ks[1:])          # the farthest (first) step is the one dropped
-    nearest = at(res, bars[ks[-1]]["t"])
-    assert nearest["priority"] == G.PRIORITY_FIRST
-    assert all(m["priority"] < G.PRIORITY_FIRST for m in res["marks"] if m is not nearest)
+def test_inferred_earnings_from_a_quarterly_volume_rhythm():
+    bars, ks = _quarterly()
+    S = C.build(bars)
+    ords = [G._date(x["t"]).toordinal() for x in bars]
+    got = G.inferred_sessions(S, ords)
+    assert ks[-1] in got
+    _, _, res = run(bars)
+    m = at(res, bars[ks[-1]]["t"])
+    # judge 12/07: an inferred report date is never printed (NVDA 11/23 and an S&P-inclusion gap were named PEG);
+    # it is a hedged hover line only, and the card's event list (the one authority) leaves it out
+    assert m["detail"]["er_source"] == "inferred" and m["detail"]["er_guess"] == "PEG"
+    assert m["detail"]["tag_text"] is None and m["detail"]["event"] is None and m["detail"]["show_label"] is False
+    assert m["label"] == C.gap_label("Gap", m["d0"])
+    assert "date not confirmed" in m["hover"]["text"] and "PEG" not in m["hover"]["title"]
+    assert not (res["card"] or {}).get("gap_events")
 
 
-def test_d4_three_in_all_each_sides_nearest_first_the_farthest_dropped():
-    S = C.build(Bars().flat(300, 100).done())
-    k = S.n - 1
-
-    def g(at, up, bot, top):
-        x = G.Gap(at, up, bot, top, bot, top, bot if up else top, True, 6.0 if up else -6.0, 3.0, cls="power")
-        return x
-
-    sup_near, sup_far = g(k - 5, True, 95, 97), g(k - 30, True, 85, 88)
-    res_near, res_far = g(k - 6, False, 103, 105), g(k - 40, False, 113, 115)
-    picked = G.select(S, [sup_far, sup_near, res_far, res_near], k)
-    assert len(picked) == G.CAP == 3
-    assert picked[:2] == [sup_near, res_near]          # each side's nearest, nearest first
-    assert picked[2] is sup_far                        # then the next nearest (12 away); res_far (13 away) is dropped
+def test_a_lone_big_gap_without_rhythm_is_not_earnings():
+    b = Bars().flat(500, 100)
+    k = b.add(106, 108, 105, 107, 4 * M)
+    b.flat(3, 107)
+    bars = b.done()
+    _, _, res = run(bars)
+    m = at(res, bars[k]["t"])
+    assert m["detail"]["er_source"] is None and m["detail"]["tag_text"] in (None, "HVE")
 
 
-def test_d4_cap_a_hair_nearer_sliver_does_not_evict_a_big_event_gap():
-    """Two candidates for the 3rd slot within 1 ATR of each other count as equally far: the weaker goes, not the one a
-    few cents farther (live: NVDA as of 12/1 dropped its 125-141 power gap for a 2-point sliver 0.7 ATR nearer, and the
-    support mark blinked off for one day)."""
-    S = C.build(Bars().flat(300, 100).done())
-    k = S.n - 1
-
-    def g(at, up, bot, top):
-        return G.Gap(at, up, bot, top, bot, top, bot if up else top, True, 6.0 if up else -6.0, 3.0, cls="power")
-
-    sup_near, res_near = g(k - 5, True, 95, 97), g(k - 6, False, 103, 105)
-    big_far = g(k - 30, True, 80, 88.5)                 # 11.5 below, 8.5 tall
-    sliver = g(k - 10, False, 111, 111.3)               # 11.0 above, 0.3 tall: nearer by 0.5 ATR
-    picked = G.select(S, [big_far, sup_near, sliver, res_near], k)
-    assert picked[:2] == [sup_near, res_near] and picked[2] is big_far and sliver not in picked
-    # a real difference in distance still decides by distance: move the big gap 2 ATR farther and it is the one dropped
-    big_far2 = g(k - 30, True, 78, 86.5)                # 13.5 below
-    picked = G.select(S, [big_far2, sup_near, sliver, res_near], k)
-    assert picked[2] is sliver and big_far2 not in picked
-
-
-def _sliver_against_big_gap(pc_b):
-    """Power gap down A (zone 182-200), a rally to B's prior close `pc_b` under A, power gap down B, then a wick back up
-    that leaves B a thin remainder (B's top 1.5 below pc_b) and closes back down."""
-    b = Bars().flat(60, 200, half=2)
-    a = b.add(180, 182, 178, 180, 3 * M)
-    b.flat(8, 180, half=1.5).walk(6, pc_b, half=0.3)
-    o = round(pc_b * 0.947, 2)
-    k = b.add(o, o + 1, o - 2, o - 1, 3 * M)
-    b.add(o - 1, pc_b - 1.5, o - 1.5, o - 0.5)
-    b.flat(4, o - 0.5, half=2)
-    return b.done(), a, k
-
-
-def test_a_thin_event_gap_sliver_touching_a_big_gap_is_folded_into_it():
-    """HONA as of 12/4: a 1.6-point remainder of the 10/29 power gap down sat 0.44 below the 26-point 8/6 power gap.
-    Event gaps never share a label (R5), so the chart showed two stacked labels on what a trader reads as one hole.
-    The sliver is folded into the big zone: one band, one label, the sliver named in the hover and detail."""
-    bars, a, k = _sliver_against_big_gap(181.6)
-    S, ctx, res = run(bars)
-    ma, mk = at(res, bars[a]["t"]), at(res, bars[k]["t"])
-    assert mk is None and ma is not None
-    assert (ma["lo"], ma["hi"]) == (182.0, 200.0) and ma["label"] == "Power gap %s" % md(bars[a]["t"])
-    assert ma["detail"]["joins"] == [{"date": bars[k]["t"], "lo": 180.1, "hi": 181.6}]
-    assert "Touches the %s gap" % md(bars[k]["t"]) in ma["hover"]["text"]
-
-
-def test_a_thin_gap_clear_of_the_big_gap_keeps_its_own_mark():
-    bars, a, k = _sliver_against_big_gap(178.0)          # 4 below A: a separate hole (APP 11/23 vs 11/5 type)
-    S, ctx, res = run(bars)
-    ma, mk = at(res, bars[a]["t"]), at(res, bars[k]["t"])
-    assert ma is not None and mk is not None
-    assert (mk["lo"], mk["hi"]) == (176.5, 178.0) and ma["detail"]["joins"] == []
-
-
-def test_two_per_side_unless_the_third_is_an_event_gap():
-    b = Bars().flat(60, 200)
-    for _ in range(4):                        # four ordinary (large) gaps down, 1.3x volume
-        pc = b.last
-        b.add(pc * 0.955, pc * 0.96, pc * 0.95, pc * 0.952, 1.3 * M)
-        b.flat(5, b.last, half=0.3)
-    res = run(b.done())[2]
-    assert len([m for m in res["marks"] if m["role"] == "resistance"]) == 2
-
-
-def test_adjacent_ordinary_gaps_share_one_label():
+def test_card_names_the_events_and_recent_fills():
+    bars, d = gap_up(v=3 * M, tail=[(107, 107.5, 106.5, 107)] * 3)
+    _, _, res = run(bars, opts={"earnings": [d]})
+    assert res["card"]["gap_events"][0]["word"] == "PEG" and res["card"]["gap_events"][0]["source"] == "confirmed"
     b = Bars().flat(60, 100)
-    g1 = b.add(98.5, 98.7, 98.0, 98.3)
-    b.flat(2, 98.3, half=0.3)
-    g2 = b.add(97.1, 97.3, 96.6, 96.9)
-    b.flat(2, 96.9, half=0.3)
+    k = b.add(106, 108, 105, 107)
+    b.add(106, 106.5, 99, 100)                                 # filled by this close
+    b.flat(2, 100)
     bars = b.done()
-    res = run(bars)[2]
-    m1, m2 = at(res, bars[g1]["t"]), at(res, bars[g2]["t"])
-    want = "Gaps %s + %s" % (md(bars[g1]["t"]), md(bars[g2]["t"]))
-    assert m1["label"] == m2["label"] == want
-    assert [m1["detail"]["show_label"], m2["detail"]["show_label"]] == [True, False]
-    assert m2["detail"]["label_shared_with"] == m1["id"]
+    _, _, res = run(bars)
+    assert any(s.startswith("Gap up %s filled" % C.md(bars[k]["t"])) for s in res["card"]["gap_fills"])
 
 
-def test_an_event_gap_never_shares_its_label():
+# ------------------------------------------------------------------------------------------------- guards and shape
+
+def test_one_bar_bad_print_island_is_not_drawn():
     b = Bars().flat(60, 100)
-    g1 = b.add(95, 98.7, 94.8, 98.3, 3 * M)   # -5% open on 3x: a power gap
-    b.flat(2, 98.3, half=0.3)
-    g2 = b.add(97.1, 97.3, 96.6, 96.9)
-    b.flat(2, 96.9, half=0.3)
+    k = b.add(130, 131, 129, 130, 0.5 * M)                     # +30% on half volume, straight back next bar
+    b.add(100, 100.5, 99.5, 100, 0.5 * M)
+    b.flat(3, 100)
     bars = b.done()
-    res = run(bars)[2]
-    assert at(res, bars[g1]["t"])["label"] == "Power gap %s" % md(bars[g1]["t"])
-    assert at(res, bars[g2]["t"])["label"] == "Gap %s" % md(bars[g2]["t"])
-    assert all(m["detail"]["show_label"] for m in res["marks"])
+    _, _, res = run(bars)
+    assert at(res, bars[k]["t"]) is None and at(res, bars[k + 1]["t"]) is None
 
 
-@pytest.mark.parametrize("close,drawn", [(102.0, True), (101.0, False)])
-def test_an_old_common_gap_is_drawn_only_when_proven_by_a_close_back_outside(close, drawn):
+def test_no_lookahead_marks_as_of_a_day_ignore_later_bars():
+    bars, d = gap_up(tail=[(107, 107.5, 106.5, 107), (106, 106.5, 104, 106), (106, 106.5, 99, 100)])
+    cut = bars[:-1]                                            # as of the day before the fill
+    _, _, res = run(cut)
+    m = at(res, d)
+    assert m is not None and m["detail"]["state"] == "support"
+    _, _, res = run(bars)
+    assert at(res, d) is None
+
+
+def test_ids_are_stable_day_to_day():
+    bars, d = gap_up()
+    _, _, a = run(bars[:-1])
+    _, _, b = run(bars)
+    assert at(a, d)["id"] == at(b, d)["id"] == "gap:" + d
+
+
+def test_priority_prefers_newer_and_event_gaps():
     b = Bars().flat(60, 100)
-    k = b.add(101.6, 102.2, 101.5, 101.9)     # a 1.5% common gap up, zone 100-101.5
-    b.walk(12, 110).walk(8, 102)
-    b.add(102, max(102, close) + 0.3, 100.5, close)   # the test: low 100.5 into the zone
-    b.walk(6, 110)
+    k1 = b.add(106, 108, 105, 107)
+    b.flat(100, 107)
+    k2 = b.add(113, 115, 112, 114)
+    b.flat(3, 114)
     bars = b.done()
-    m = at(run(bars)[2], bars[k]["t"])
-    assert (m is not None) is drawn
-    if drawn:
-        assert (m["lo"], m["hi"]) == (100.0, 100.5)
+    _, _, res = run(bars)
+    assert at(res, bars[k2]["t"])["priority"] > at(res, bars[k1]["t"])["priority"]
 
 
-# ---------------------------------------------------------------------------------------------------------- lookahead
+def test_under_the_floor_returns_nothing():
+    bars = Bars().flat(5, 100).done()
+    S = C.build(bars)
+    assert G.find(S, C.make_ctx(S, "TEST"))["marks"] == []
 
-def test_no_lookahead_a_gap_is_seen_until_the_bar_that_fills_it():
-    b, k = gap_up_chart(tail=4)
-    j = b.add(106, 106.5, 99.5, 101)          # fills it
-    b.flat(3, 101)
+
+# ------------------------------------------------------------------------------------- fix round (judge 12/07)
+
+def test_confirmed_dates_cover_their_span_so_nothing_near_them_is_inferred():
+    """NVDA 11/23: a big gap 5 days after a confirmed report is NOT a second report, whatever the rhythm says."""
+    bars, ks = _quarterly()
+    last = ks[-1]
+    conf = [bars[k]["t"] for k in ks[:-1]] + [bars[last - 3]["t"]]   # the real report was 3 sessions earlier
+    _, _, res = run(bars, opts={"earnings": conf})
+    m = at(res, bars[last]["t"])
+    assert m["detail"]["er_source"] is None and m["detail"]["er_guess"] is None and m["detail"]["event"] is None
+
+
+def test_an_untimed_report_names_one_session_the_one_that_reacted():
+    bars, d = gap_up(v=3 * M)
+    i = [b["t"] for b in bars].index(d)
+    prev = bars[i - 1]["t"]
+    S = C.build(bars)
+    assert G.confirmed_sessions(S, [prev]) == {i}             # date = the day before, timing unknown: the gap day
+    _, _, res = run(bars, opts={"earnings": [{"report_date": prev}]})   # the platform's history rows parse too
+    assert at(res, d)["detail"]["tag_text"] == "PEG"
+
+
+def test_a_rescheduled_report_is_one_report():
+    bars, d = gap_up(v=3 * M)
+    i = [b["t"] for b in bars].index(d)
+    S = C.build(bars)
+    assert G.confirmed_sessions(S, [bars[i - 5]["t"], d]) == {i}  # the calendar's old date and the new one
+
+
+def test_event_word_sits_beyond_the_bar_away_from_the_zone_and_box_starts_at_the_prior_bar():
+    bars, d = gap_up(v=3 * M)
+    _, _, res = run(bars, opts={"earnings": [d]})
+    m = at(res, d)
+    i = [b["t"] for b in bars].index(d)
+    assert m["detail"]["tag_at"] == "high" and m["detail"]["x0_d"] == bars[i - 1]["t"]
+    bars, d = gap_down(v=3 * M)
+    _, _, res = run(bars, opts={"earnings": [d]})
+    assert at(res, d)["detail"]["tag_at"] == "low"
+
+
+def test_a_sliver_is_flagged_for_a_quiet_hairline_and_a_real_zone_is_not():
+    bars, d = gap_up(o=100.7, h=101.5, l=100.1, c=101, v=M, tail=[(101, 101.4, 100.8, 101)] * 3)   # 0.1 wide
+    _, _, res = run(bars)
+    assert at(res, d)["detail"]["sliver"] is True
+    bars, d = gap_up()
+    _, _, res = run(bars)
+    assert at(res, d)["detail"]["sliver"] is False
+
+
+def test_every_big_gap_states_its_open_and_volume_in_the_hover():
+    bars, d = gap_up(v=3 * M)                                  # +6%, 3x, no earnings, not the HVE (base 60)
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m["detail"]["event"] is None and m["hover"]["text"].startswith("Opened +6.0% on 3.0x volume.")
+    bars, d = gap_up(o=104, h=106, l=103, c=105, v=3 * M)      # +4%: under the 5% line, no facts sentence
+    _, _, res = run(bars)
+    assert not at(res, d)["hover"]["text"].startswith("Opened")
+
+
+def test_hve_is_the_highest_volume_we_hold_and_says_how_far_back_that_is():
+    bars, d = gap_up(v=5 * M, base=150)
+    _, _, res = run(bars)
+    m = at(res, d)
+    assert m["detail"]["tag_text"] == "HVE" and "Highest volume since" in m["hover"]["text"]
+    bars2 = bars + []
+    b = Bars()
+    for r in bars:
+        b.add(r["o"], r["h"], r["l"], r["c"], r["v"])
+    b.add(107, 107.5, 106.5, 107, 6 * M)                       # a later, bigger session takes the word away
+    bars2 = b.done()
+    _, _, res = run(bars2)
+    assert at(res, d)["detail"]["event"] is None
+
+
+def test_events_is_the_one_authority_for_the_other_areas():
+    bars, d = gap_up(v=3 * M, tail=[(107, 107.5, 106.5, 107), (106, 106.5, 99, 100), (100, 100.5, 99.5, 100)])
+    S = C.build(bars)
+    ctx = C.make_ctx(S, "TEST", opts={"earnings": [d]})
+    ev = G.events(S, ctx)
+    assert [(e["d"], e["word"], e["drawn"], e["source"]) for e in ev] == [(d, "PEG", False, "confirmed")]
+    assert G.events(S, C.make_ctx(S, "TEST")) == []            # no confirmed date: nothing is named
+
+
+# ------------------------------------------------------------------------------- v8: significance and the team view
+
+def test_a_big_gap_outranks_a_newer_sliver():
+    """The team draws the big gaps (v8 train: the drawn gap ranked first on 10 of 13 charts once size led): a 5% gap on
+    4x volume 40 sessions ago outranks a 0.1-wide hairline from yesterday."""
+    b = Bars().flat(60, 100)
+    big = b.add(106, 108, 105, 107, 4 * M)
+    b.flat(40, 107)
+    small = b.add(107.2, 107.8, 107.1, 107.5)
+    b.flat(1, 107.6)
     bars = b.done()
-    for n in range(k + 1, len(bars) + 1):
-        S, ctx, res = run(bars[:n])
-        assert all(m["d0"] <= ctx.asof for m in res["marks"])
-        assert (at(res, bars[k]["t"]) is not None) is (n <= j)
+    _, _, res = run(bars)
+    mb, ms = at(res, bars[big]["t"]), at(res, bars[small]["t"])
+    assert mb["priority"] > ms["priority"]
+    assert mb["detail"]["sig"] > ms["detail"]["sig"]
 
 
-def test_no_lookahead_marks_on_a_prefix_ignore_what_comes_after():
-    b, k = gap_up_chart(tail=4)
-    base = b.done()
-    alt = [dict(x) for x in base] + [{"t": "2030-01-02", "o": 50, "h": 51, "l": 49, "c": 50, "v": M}]
-    for n in range(k + 1, len(base) + 1):
-        assert run(base[:n])[2] == run(alt[:n])[2]
+def test_key_marks_at_most_three_zones_near_the_close_and_never_a_sliver_on_average_volume():
+    b = Bars().flat(30, 100)
+    p = 100.0
+    ks = []
+    for _ in range(5):                                         # five big gaps on 4x volume
+        ks.append(b.add(p + 6, p + 8, p + 5, p + 7, 4 * M))
+        p += 7
+        b.flat(10, p)
+    s = b.add(p + 0.2, p + 0.8, p + 0.1, p + 0.5)              # one hairline on normal volume
+    b.flat(2, p + 0.6)
+    bars = b.done()
+    _, _, res = run(bars)
+    keys = [m for m in res["marks"] if m["detail"]["key"]]
+    assert len(keys) <= G.KEY_MAX
+    assert all(m["detail"]["dist_atr"] <= G.KEY_NEAR_ATR and m["detail"]["key_why"] == "near" for m in keys)
+    assert at(res, bars[s]["t"])["detail"]["key"] is False
 
 
-def test_composer_runs_the_area_and_the_payload_validates(monkeypatch):
-    from api.services.chart_iq.v6 import compose
-    monkeypatch.setitem(compose._MODULES, "gap", G)
-    b, k = gap_up_chart()
-    p = compose.analyze("TEST", bars=b.done())
-    assert p["validated"] is True and K.validate(p) == []
-    assert [m["id"] for m in p["areas"]["gap"]] == ["gap:" + b.done()[k]["t"]]
+# ------------------------------------------------------------------ v9 (owner 12/08): the ALL view's key gaps
+
+def test_key_is_the_live_gap_nearest_the_close_not_the_biggest_far_one():
+    """Judge 12/08 defect 1 (10-25 historical boxes far from price): a big 4x-volume gap 4 daily ranges under the close
+    is not key; a smaller live gap price sits just over is."""
+    b = Bars().flat(30, 100)
+    far = b.add(106, 108, 105, 107, 4 * M)                    # zone 100-105, big
+    b.flat(20, 107)
+    near = b.add(108.6, 109.5, 108.2, 109, 2 * M)             # zone 107-108.2
+    b.flat(5, 109)
+    bars = b.done()
+    _, ctx, res = run(bars)
+    mf, mn = at(res, bars[far]["t"]), at(res, bars[near]["t"])
+    assert mf["detail"]["dist_atr"] > G.KEY_NEAR_ATR >= mn["detail"]["dist_atr"]
+    assert (mn["detail"]["key"], mn["detail"]["key_why"]) == (True, "near")
+    assert (mf["detail"]["key"], mf["detail"]["key_why"]) == (False, None)
+    assert mf["detail"]["team_score"] > 0                    # still drawn in the Gaps view (the full Deepvue set)
+
+
+def test_one_box_per_move_the_bigger_of_two_touching_gaps_is_key():
+    """KRE 8/02 + 8/05: two same-direction zones of one move within 0.5 ATR; the trader draws the bigger one."""
+    b = Bars().flat(30, 100)
+    big = b.add(103, 104, 102.5, 103.5, 4 * M)                # zone 100-102.5 on 4x volume
+    b.flat(3, 102.9)
+    small = b.add(103.8, 104.5, 103.5, 104)                   # zone 102.9-103.5, 0.4 over the big one
+    b.flat(3, 103.6)
+    bars = b.done()
+    _, ctx, res = run(bars)
+    mb, ms = at(res, bars[big]["t"]), at(res, bars[small]["t"])
+    assert ms["lo"] - mb["hi"] <= G.KEY_TOUCH_ATR * ctx.atr
+    assert mb["detail"]["key"] is True and ms["detail"]["key"] is False
+
+
+def test_mark_keys_caps_at_three_nearest_first():
+    def m(lo, hi, dist, score, d="up"):
+        return {"lo": lo, "hi": hi, "detail": {"dist_atr": dist, "dist_open_atr": dist, "team_score": score, "sliver": False,
+                                               "dir": d, "key": False, "key_why": None}}
+    ms = [m(10, 11, 1.4, .9), m(20, 21, 0.1, .2), m(30, 31, 0.5, .3, "down"), m(40, 41, 0.9, .4, "down"),
+          m(50, 51, 1.6, .99)]
+    keys = G.mark_keys(ms, 1.0)
+    assert [k["lo"] for k in keys] == [20, 30, 40]            # nearest first, at most 3, 1.6 ATR is never key
+    assert ms[0]["detail"]["key"] is False and ms[4]["detail"]["key"] is False

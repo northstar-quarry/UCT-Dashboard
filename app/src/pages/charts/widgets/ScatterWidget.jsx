@@ -13,6 +13,7 @@
  * Data: /api/scatter/* — /data (the per-ticker bundle: nightly screener metrics +
  * a live snapshot) polled slowly, POST /live (fast overlay) for the glide.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
@@ -314,7 +315,7 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
   const dn = settings.downColor || ink.down
   const rootRef = useRef(null)
   const gearRef = useRef(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const patchSettings = useCallback((p) => patch({ settings: { ...settings, ...p } }), [patch, settings])
   const resetSettings = useCallback(() => patch({ settings: nhnlDefaultsForTheme(placedTheme) }), [patch, placedTheme])
   const panelThemeVars = useMemo(

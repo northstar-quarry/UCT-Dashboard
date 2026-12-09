@@ -74,9 +74,11 @@ export const LIGHT_CHROME = Object.freeze({
 })
 
 
-/** Families where a log axis is ever meaningful (02-design §4, Y axes). A bounded
- *  percentage, a ratio around 1, an oscillator or a signed net is never offered one. */
-export const LOG_UNITS = new Set([UNIT.COUNT, UNIT.INDEX, UNIT.CUM])
+/** Families offered a log axis: every family that is never below zero. (owner 2026-12-08: "need to be able to put
+ *  the above metrics in log scale or arithmetic" — percentages and ratios included.) A signed net or an oscillator
+ *  crosses zero, so it is never offered one; a range where a value is 0 is refused with its reason
+ *  (`logEligibility`). */
+export const LOG_UNITS = new Set([UNIT.COUNT, UNIT.INDEX, UNIT.CUM, UNIT.PCT, UNIT.RATIO, UNIT.VIX, UNIT.SPREAD])
 
 //: V2-3's coverage ink: a span a series was never recorded over.
 //: ⭐ Fill + a solid edge, not fill alone: at 0.10/0.07 opacity (the original
@@ -216,6 +218,8 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     // ── Research Lab (owner 2026-12-01) ──
     rawFade = false,        // (2026-12-02) the smoothing is automatic (a long range): the daily line steps far back
     priceVix = null,        // (2026-12-02 Lab) VIX values aligned to `dates`: shaded under the index on its own hidden axis
+    lineStyles = null,      // (owner 2026-12-08) the reader's own look per line: { key: lineStyleOf() }
+    paneSizes = null,       // (owner 2026-12-08) the reader's dragged pane sizes: { paneSignature(panes): [share per pane] }
     events = null,          // [{key, date, label}] — `signalMarkers.eventMarks`: thin rules on the panes BELOW the top one
     //   (the top pane's clickable rules are `eventsSeries`, merged in by the component: a focus never rebuilds the chart)
   } = opts
@@ -232,6 +236,7 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     gap: pct(40) ?? 4,
     endLabels,
     contextMin: pct(96) ?? 14,
+    shares: paneSizes?.[paneSignature(panels)] ?? null,
   })
   const { indexOf } = panelIndexByKey(panels)
 
@@ -313,7 +318,8 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     const last = lastRealIndex(values)
     const isContext = contextKeys.has(key)
     // The context pane is reference, not a reading: drawn in the chart's own label ink.
-    const colour = isContext ? (chrome.price ?? PRICE_LINE) : (colours?.[key] ?? stickyColour(key))
+    const own = lineStyles?.[key] ?? null
+    const colour = own?.color ?? (isContext ? (chrome.price ?? PRICE_LINE) : (colours?.[key] ?? stickyColour(key)))
     const isFirst = firstKeyOfPanel[panelIdx] === key
     const lines = isFirst
       ? panelLines(panels[panelIdx], panelIdx, { refLines, live, ftd, dates, chrome, events })
@@ -348,8 +354,13 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
       // `symbol` FUNCTION — ECharts evaluated it for every session on every pan step
       // (measured: ~40% of a pan step on an 18-year stack). It is one markPoint now.
       showSymbol: false,
-      lineStyle: { width: isContext ? 1.5 : (withMa ? 1.25 : 2), color: colour, opacity: withMa ? (rawFade ? 0.16 : 0.45) : 1 },
-      itemStyle: { color: colour },
+      lineStyle: {
+        width: own?.width ?? (isContext ? 1.5 : (withMa ? 1.25 : 2)), color: colour, type: own?.dash ?? 'solid',
+        opacity: (own?.opacity ?? 1) * (withMa ? (rawFade ? 0.16 : 0.45) : 1),
+      },
+      itemStyle: { color: colour, opacity: own?.opacity ?? 1 },
+      // (owner 2026-12-08) an area under the line, in its own colour
+      ...(own?.area && mark !== MARK.BARS ? { areaStyle: { color: colour, opacity: own.areaOpacity ?? AREA_OPACITY } } : {}),
       // ⭐ Bars get a small gap so adjacent marks read as separate quantities rather
       // than one filled area — the same surface-gap rule the stacked panels use.
       barMaxWidth: mark === MARK.BARS ? 6 : undefined,
@@ -507,8 +518,34 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
       data: series.map(s => s.name),
       selected: legendSelected,
     },
+    __panes: paneSignature(panels),   // which layout the drag handles' sizes belong to
     __refusals: refusals,      // read by the component; see the note in the component
   }
+}
+
+/** (owner 2026-12-08: "edit every plot. the color, opacity, line style, area") the choices a line's look can take. */
+export const DASHES = ['solid', 'dashed', 'dotted']
+export const WIDTHS = [1, 1.5, 2, 3]
+export const AREA_OPACITY = 0.18
+
+/** One line's saved look, only its well-formed parts: {color, opacity, dash, width, area, areaOpacity}; null if none. */
+export function lineStyleOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const out = {}
+  if (typeof raw.color === 'string' && /^#[0-9a-f]{6}$/i.test(raw.color)) out.color = raw.color
+  const frac = v => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : undefined)
+  if (frac(raw.opacity) !== undefined) out.opacity = frac(raw.opacity)
+  if (DASHES.includes(raw.dash)) out.dash = raw.dash
+  if (WIDTHS.includes(raw.width)) out.width = raw.width
+  if (raw.area === true) out.area = true
+  if (frac(raw.areaOpacity) !== undefined) out.areaOpacity = frac(raw.areaOpacity)
+  return Object.keys(out).length ? out : null
+}
+
+/** (owner 2026-12-08) A layout's name for its saved pane sizes: the panes' units top to bottom, the price pane last
+ *  ("pct|price"). Sizes dragged for one stack never reshape a different one. */
+export function paneSignature(panels) {
+  return panels.map(p => (p.context ? 'price' : p.unit)).join('|')
 }
 
 /** A band's two edges as quiet rules in the series' own colour, labelled at the right. */

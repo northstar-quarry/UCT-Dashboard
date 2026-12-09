@@ -66,3 +66,18 @@ describe('drillTarget', () => {
     expect(drillTarget(null, up4, live())).toBeNull()
   })
 })
+
+describe('a custom column (owner 2026-12-08)', () => {
+  const col = { key: 'custom:0123456789ab', custom: true, customId: '0123456789ab' }
+
+  it('a settled and a live row both open the stocks meeting its rule that day', () => {
+    expect(drillTarget({ date: '2026-12-04' }, col)).toEqual(
+      { url: '/api/breadth-monitor/custom/0123456789ab/drill/2026-12-04', date: '2026-12-04', live: false })
+    expect(drillTarget({ date: '2026-12-08', _live: true }, col)).toEqual(
+      { url: '/api/breadth-monitor/custom/0123456789ab/drill/2026-12-08', date: '2026-12-08', live: true })
+  })
+
+  it('a median / mean column has no list', () => {
+    expect(drillTarget({ date: '2026-12-04' }, { ...col, customId: null })).toBeNull()
+  })
+})

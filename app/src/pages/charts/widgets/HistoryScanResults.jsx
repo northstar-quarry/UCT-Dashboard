@@ -80,7 +80,7 @@ const fmtLongDay = (v) => {
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
 export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, exitReplay, startReplayAt } = useWorkspace() || {}
+  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = useWorkspace() || {}
   const widgetId = useId()
   const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
   const scopedSymContext = useMemo(
@@ -103,7 +103,10 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   // ⭐ "Replay this day" (owner 12-03): the workspace's replay cutoff set to the screened day, so every linked chart
   // stops at that close while the member walks the list. Back to today ends a replay this banner started.
   const day = result ? isoDay(result.session) : null
-  const replayingDay = !!day && replayCutoff === day
+  // (owner 12-08) the scanner STAYS on its own day while the charts step: the chip reads "Replaying" for as long as the
+  // replay that STARTED at this day is on (its origin), wherever the step bar has moved the charts since; it ends that
+  // replay. A replay started at another day (Tools → Replay) leaves the chip off, as before.
+  const replayingDay = !!day && !!replayCutoff && (replayOrigin ?? replayCutoff) === day
   const toggleReplay = useCallback(() => {
     if (!day) return
     if (replayingDay) exitReplay?.()
@@ -177,7 +180,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   }
 
   const scanFooter = result && !result.refused ? (
-    <div className={styles.footer}>
+    <div className={styles.footer} data-chrome="footer">
       <span className={styles.footText}>{symbols.length.toLocaleString()} {symbols.length === 1 ? 'stock' : 'stocks'} · {fmtDay(result.session)}</span>
     </div>
   ) : null

@@ -1,30 +1,64 @@
-"""Chart IQ v6, area `gap`: the few unfilled gaps a gap trader would shade by hand.
+"""Chart IQ v7, area `gap`: Deepvue "DV - Drendel Gaps", drawn the way the owner's Deepvue draws them.
 
-Port of the reviewed prototype (lab `scratch/gap/gaps_proto.py`) with the veteran-review fixes R1-R5 written in, and the
-BUILD-PLAN rulings for this area (U1, C6, C7, C10, D4). What it does, in order:
+Spec: lab/chart_iq_rebuild/v7/specs/gap.md (source rules: lab/chart_iq_rebuild/specs/gap_v7_deepvue.md).
 
-  1. DETECT  a gap up is a session whose whole range sits above the prior CLOSE (low > prior close). Its zone runs from
-             the prior close (the fill price) to the gap-day low. A gap down mirrors it. A session that only OPENED away and
-             traded back through the prior close leaves no zone and is not drawn here (that is the candle layer's).
-  2. TRACK   later bars shrink the zone by their wicks; the unfilled remainder is what is drawn. Filled = a print at or
-             through the prior close, or a sliver left. A test that CLOSES back outside the zone is a hold.
-  3. CLASS   earnings (confirmed report date only) > power > breakaway (needs volume, R2) > exhaustion > large > runaway >
-             common. Only earnings, power, breakaway/breakdown and island are NAMED on the chart (R4).
-  4. SELECT  per side of price: the nearest qualifying gap, then major gaps, then at most one ordinary gap close by; at most
-             2 per side (a 3rd only an event gap), at most 3 in all (D4: farthest dropped first, zones within 1 ATR of
-             the farthest tie and the weakest goes), never overlapping. A gap beyond 20% of price must be a recent
-             event gap with half its zone left (R3). A thin event-gap sliver touching a zone twice its height is folded
-             into that zone's mark (detail.joins + hover) instead of stacking a second label on one hole.
-  5. MARK    one `band` per gap: lo/hi = the unfilled remainder, d0 = the gap day, label "<word> M/D". Two adjacent
-             ordinary zones on one side share one label "Gaps M/D + M/D" (R5). No tag-column entry (C7).
+  1. DETECT  a DRENDEL gap: bar k's whole range clears bar k-1's CLOSE (not its high/low). Gap up: low[k] > close[k-1],
+             zone close[k-1]..low[k]. Gap down: high[k] < close[k-1], zone high[k]..close[k-1]. No minimum size (a sliver
+             is drawn as a thin line). Measured on the owner's Deepvue 12/07 (v8 round 1): every zone edge sits on the
+             prior CLOSE (SKE 3/3 box tops at the 3/2 close 37.64, not its low 36.49; SKE 11/23 23.83-25.01 and NVDA
+             11/23 overlap the prior bar's range yet Deepvue draws them). The old true-gap rule missed 6 of 10 SKE zones.
+  2. TRACK   from bar k+1 to the as-of bar:
+               - a WICK that touches the zone TAGS it (gray -> green for a gap up / red for a gap down);
+               - a CLOSE inside the zone TRIMS it to the still-open part (gap up: top = that close; gap down: bottom);
+               - a CLOSE at or through the far edge FILLS it: the zone is removed (wicks never fill).
+  3. KEEP    unfilled gaps whose gap bar is within the last 252 sessions (Deepvue Lookback Days), the newest 50 (Gap
+             Limit: the oldest drop first). Every zone runs from the gap bar to the right edge (d1 null).
+  4. NAME    the gap session itself, when it is an event: PEG (earnings gap up, big volume, strong close), ER Gapper
+             (any other earnings gap), HVE (a non-earnings gap on the highest volume in the bars we have). Never "EP".
+             PEG / ER Gapper are printed ONLY on CONFIRMED report dates (ctx.opts["earnings"], routed from the
+             platform's earnings history). Without them the engine still INFERS a likely report session from the bars
+             (a big-volume opening gap that repeats on the report calendar), but an inferred session never prints a
+             word: it reads "Possibly an earnings reaction (date not confirmed)" in the hover only (fix round 12/07:
+             the inference named NVDA 11/23 and HOOD's S&P-inclusion gap as earnings; a wrong word costs more than
+             a missing one). HVE needs no calendar and always prints.
+  5. MARK    one `band` per zone, `detail.state` = untagged | support | resistance | today_up | today_down for the
+             renderer's colour. No text on the zones: plain gaps carry detail.show_label False (hover only); event gaps
+             carry detail.tag_text ("PEG", "ER Gapper", "HVE") for a small tag at the gap BAR on the side AWAY from
+             the zone (detail.tag_at = "high" for a gap up, "low" for a gap down), never inside it. Drawing hints:
+             detail.x0_d = the bar BEFORE the gap (Deepvue starts the box there so a fresh gap reads as a gap),
+             detail.sliver = a hairline-thin zone (draw one quiet 1px line, not two borders).
+  6. RANK    (v8) detail.sig (0..1) = how big the gap WAS (orig height in ATR, volume multiple, opening jump).
+             detail.team_score (0..1) = how likely the team draws it NOW: the same size terms on the zone that is
+             still OPEN (a trimmed-down sliver no longer counts as big), scaled by PROXIMITY of the close to the
+             original zone (near = 1 inside it, 0 at 4 ATR away), plus a little recency:
+             (size x (0.2 + 0.8 near) + 0.3 near + 0.1 recency) / 1.4. A big gap far from price keeps only a fifth
+             of its size credit, so it never outranks the gap price is testing. detail.key = the team view: at most
+             3 zones with team_score >= 0.30/1.4, never a sliver. Fix round 12/07 (judge: key picked big OLD gaps far
+             from price, KRE 2023 at 41 while price was 53, MRVL 75-93 at 134, and a 0.34-pt POWL sliver): on the 28
+             charts with a trader gap, key holds the trader's gap on 12/14 train and 13/18 test (was 12/14, 8/18) at
+             ~1.7 zones per chart (one box per move: a same-direction key zone within 0.5 ATR of a better one is
+             dropped), and a key zone more than 3 ATR from the close fell from ~0.45 to ~0.07 per chart.
+             detail.team = the team-view drawing: the ORIGINAL zone lo/hi (traders draw the whole gap: NBIS 9/09
+             66-83, not the trimmed 64-75), open_lo/open_hi (the still-open part, to draw solid with the trimmed rest
+             faded) and a state coloured by DIRECTION even when untagged (green up / red down; Deepvue's gray
+             "untagged" made the most important gap, MP's 7/10 monster gap, read as inert).
+             v9 (owner 12/08, decided): the ALL view draws only the KEY gaps, the Gaps view the full Deepvue set.
+             detail.key is now the live unfilled zone(s) NEAREST the close: the gap (its ORIGINAL zone: the trader draws
+             the whole gap, NBIS 9/09 66-83 with price back at 89 after testing it) within KEY_NEAR_ATR (1.5) daily
+             ranges of the close (detail.dist_atr, 0 inside it), never a sliver, one box per move (the bigger of
+             two touching same-direction zones), at most 3, nearest first (detail.key_why = "near"). The composer adds the gap the current setup sits on
+             (key_why = "setup", compose C13). The judge's v9 defect 1: 10-25 historical boxes far from price on every
+             chart, where a trader draws at most one live gap.
+             The Deepvue view keeps lo/hi (trimmed) and detail.state. Filled gaps are NOT emitted: measured, keeping
+             recently filled gaps as terminated boxes added 0 trader gaps (the ORCL 1/02 and HOOD 1/26 truth rows sit
+             on sessions with no Drendel gap at that price; NVDA 5/28 ranks 4th) and only added boxes.
 
-Pure: reads only `S` (bars up to the as-of bar) and `ctx`. The one input from outside the bars is the list of CONFIRMED
-report dates, routed in by the caller as `ctx.opts["earnings"]`; without it no gap is called an earnings gap (the size and
-volume of such a gap make it a power gap instead, which is still the right mark).
+Pure: reads only S (bars up to the as-of bar) and ctx.
 """
 from __future__ import annotations
 
 import bisect
+import datetime as _dt
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -33,476 +67,548 @@ from . import contract as K
 
 AREA = "gap"
 
-# ---- detect / track ---------------------------------------------------------------------------------------------------
-MIN_PCT = 0.75          # a zone is >= 0.75% of the prior close ...
-MIN_ATR = 0.20          # ... and >= 0.2 ATR tall (the PRIOR bar's ATR: a gap inflates its own)
-SLIVER = 0.15           # a remainder <= 15% of the zone and < 0.15 ATR counts as filled
-LOOKBACK = 250          # gaps of the last year
+# ---- Deepvue defaults (gap_v7_deepvue.md) ----------------------------------------------------------------------------
+LOOKBACK = 252          # Lookback Days: a gap bar older than 252 sessions drops off
+GAP_LIMIT = 50          # Gap Limit: at most 50 zones, oldest dropped first
+CAP = GAP_LIMIT
 
-# ---- classify ---------------------------------------------------------------------------------------------------------
-ER_OPEN_PCT, ER_VM = 3.0, 2.0       # earnings: opened >= 3% away or traded >= 2x volume, on the report's reaction session
-POWER_PCT, POWER_VOL = 4.0, 2.0     # power: opened >= 4% away on >= 2x the 50-day average volume
-BREAK_LOOK = 20         # breakaway: clears the highest high (lowest low) of the prior 20 sessions ...
-BREAK_RUN = 0.15        # ... which had not already run > 15% that way ...
-BREAK_VM = 1.5          # ... on >= 1.5x volume (R2)
-EXT_ATR = 5.0           # exhaustion: prior close >= 5 ATR beyond the 50-day, and filled within 5 sessions or faded
-EXH_FILL = 5
-LARGE_PCT, LARGE_ATR = 4.0, 1.0     # large: opened >= 4% and >= 1 ATR away ...
-VOL_PCT, VOL_VM = 2.0, 2.0          # ... or >= 2% away on >= 2x volume
-VM_LOOK, VM_MIN = 50, 10            # volume multiple: prior 50 sessions; IPO fallback needs >= 10 (R1)
-SLOPE_BARS = 10         # runaway: the 50-day sloping the gap's way over 10 sessions
+# ---- drawing hints ---------------------------------------------------------------------------------------------------
+THIN_PCT = 0.25         # a zone under 0.25% of the close ...
+THIN_ATR = 0.10         # ... or under 0.1 of the daily range average is drawn as a thin line (detail.thin)
+SLIVER_PCT = 0.35       # a SLIVER (drawn as a quiet hairline, never a bright box): under 0.35% of the close ...
+SLIVER_ATR = 0.15       # ... or under 0.15 of the daily range average (PLUG 2.02-2.03, AAPL 351.72-352.11, XLE)
+SIG_H_ATR, SIG_VM, SIG_OPEN_PCT = 2.0, 4.0, 10.0  # significance saturates at a 2-ATR zone, 5x volume, a 10% open
+TEAM_FAR_SIZE = 0.2                 # team_score: a gap far from price keeps 20% of its size credit ...
+TEAM_W_NEAR, TEAM_W_REC = 0.3, 0.1  # ... plus 0.3 x proximity and 0.1 x recency
+TEAM_MAX = 1.0 + TEAM_W_NEAR + TEAM_W_REC          # normalises team_score to 0..1
+TEAM_NEAR_ATR = 4.0                 # proximity reaches 0 when the close is 4 daily ranges from the original zone
+KEY_SCORE, KEY_MAX = 0.30 / TEAM_MAX, 3            # (v8 rank floor, kept for the priority docs) / at most 3 key zones
+KEY_NEAR_ATR = 1.5                  # v9 (owner 12/08): a key zone is a LIVE gap within 1.5 ATR of the close (its whole gap)
+KEY_TOUCH_ATR = 0.50                # two same-direction key zones this close are one move: keep the nearer
+RECENT_FILL = 5         # card: gaps filled by a close in the last 5 sessions
+BIG_OPEN_PCT, BIG_VM = 5.0, 2.0     # every gap that opened >= 5% away on >= 2x volume states both in its hover
 
-# ---- islands ----------------------------------------------------------------------------------------------------------
-ISLAND_MAX = 10         # gap A, <= 10 sessions beyond it at a 20-session extreme, then gap B back over the same prices
-ISLAND_EXTREME = 20
-SUSPECT_MOVE = 0.10     # data guard: a ONE-bar island whose move in and jump out are both > 10% ...
-SUSPECT_VM = 1.0        # ... is drawn only when both bars traded at least average volume (a bad print rarely does)
+# ---- events (PEG / ER Gapper / HVE) ----------------------------------------------------------------------------------
+VM_LOOK, VM_MIN = 50, 10            # volume multiple vs the prior 50 sessions (IPO fallback: >= 10 sessions)
+ER_OPEN_PCT, ER_VM = 3.0, 2.0       # an earnings reaction: opened >= 3% away AND traded >= 2x volume
+PEG_OPEN_PCT = 4.0                  # PEG: an earnings gap UP that opened >= 4% over the prior close ...
+PEG_VM = 2.0                        # ... on >= 2x the 50-day average volume ...
+PEG_CLOSE_POS = 0.5                 # ... and closed in the upper half of its range, at or above the prior close
+HVE_MIN_HISTORY = 120               # HVE needs >= 120 prior sessions (a 3-week-old IPO's "highest ever" means little)
+# earnings inference (no confirmed dates): a candidate session that repeats on the earnings calendar. Report dates
+# repeat YEAR OVER YEAR within about a week (the strongest tell) and roughly every quarter (a looser one, Q4 runs late).
+QUARTER_DAYS = 91.3                 # calendar days per fiscal quarter
+YOY_QUARTERS, YOY_TOL = (-8, -4, 4, 8), 10          # the same report 1 and 2 years away, +-10 calendar days
+QTR_QUARTERS, QTR_TOL = (-3, -2, -1, 1, 2, 3), 8    # the other quarters, +-8 days (+1 per extra quarter away)
+RHYTHM_YOY_MIN, RHYTHM_MIN = 1, 4   # inferred = >= 1 year-over-year match AND >= 4 matches in all (measured on the 12:
+                                    # keeps every CRWD/MSFT/ANF report, drops CRWD 9/18 and PLTR 2/20 news gaps;
+                                    # +-10 not 8 finds AAPL 7/31 and NKE 4/1, +-12 swapped CRWD 12/3 for 11/23)
+ONE_PER_DAYS = 25                   # one report per quarter: of two candidates within 25 days the bigger volume wins
+ANCHOR_TOL = 8                      # with confirmed dates: the same calendar slot 1-4 years earlier, +-8 days
+COVER_DAYS = 100                    # confirmed dates COVER [first - 100 d, last + 100 d]: inside it the calendar is
+                                    # known, so nothing there is inferred (NVDA 11/23 sits 5 days after a report)
+REVISION_DAYS = 20                  # two confirmed dates this close are one report rescheduled, not two
+SPIKE_VM = 1.5                      # a reaction spike: >= 1.5x volume, the biggest volume of +-10 sessions ...
+SPIKE_LOCAL = 10
+SPIKE_MOVE_PCT = 2.0                # ... that opened >= 2% away or moved >= 1.4x its normal range
+SPIKE_RANGE = 1.4
+# data guard: a one-bar island out and back, both jumps > 15%, on below-average volume, is a bad print
+SUSPECT_MOVE, SUSPECT_VM = 0.15, 1.0
 
-# ---- select -----------------------------------------------------------------------------------------------------------
-NEAR_PCT = 0.40         # nothing beyond 40% of price
-SECOND_PCT = 0.20       # slots 2-3: a major gap within 20% of price ...
-MAJOR_REM = 0.5         # ... or, beyond it, an event gap with >= half its zone unfilled ...
-FAR_AGE = 120           # ... and no older than 120 sessions (R3)
-ORD_PCT = 0.10          # at most one ordinary gap, within 10% of price
-IN_PLAY_ATR = 2.0       # slot 1 falls back to any tall open gap within 2 ATR of price
-HELD_LOOK = 20          # proven: a test that closed back outside the zone in the last 20 sessions
-MIN_REM_ATR, MIN_REM_PCT = 0.4, 2.0      # an old gap's remainder: >= 0.4 ATR or >= 2% of price
-FRESH_REM_ATR, FRESH_REM_PCT = 0.2, 1.0  # a major or fresh gap's: >= 0.2 ATR or >= 1% of price
-OLD_SMALL_ATR = 0.75    # an old ordinary gap must have been >= 0.75 ATR tall on its day
-FRESH = 10              # a gap <= 10 sessions old is fresh
-PER_SIDE, PER_SIDE_EVENT = 2, 3          # per side; the 3rd only for an event gap
-CAP = 3                 # D4: at most 3 gap bands per chart
-MERGE_ATR = 0.5         # R5: same-side ordinary zones closer than 0.5 ATR share one label; a thin event-gap sliver
-                        # touching a zone twice its height is folded into it (one hole, one mark)
-ABSORB_EDGE_ATR = 0.2   # ... "that close" = edges under 0.2 ATR apart: touching (APP 11/23 sits 0.38 ATR clear of 11/5: two)
-TIE_ATR = 1.0           # D4 cap: zones within 1 ATR of the farthest count as equally far; the weakest is dropped
-RECENT_FILL = 5         # card: a major gap filled in the last 5 sessions
-
-CLASS_RANK = {"earnings": 6, "power": 5, "breakaway": 4, "exhaustion": 3, "large": 3, "runaway": 1, "common": 0}
-MAJOR = ("earnings", "power", "breakaway", "large")
-EVENT = ("earnings", "power", "breakaway")          # named events: a 3rd slot, the far-gap pass, never share a label
-
-PRIORITY_FIRST = 70     # each side's nearest gap
-PRIORITY_REST = 60      # the others, minus 5 per step of distance rank (C8 drops the farthest gap first)
+EVENT_WORD = {"peg": "PEG", "er": "ER Gapper", "hve": "HVE"}
 
 
 @dataclass
 class Gap:
-    k: int                      # gap-day index
+    k: int                      # gap-bar index
     up: bool
-    bot: float                  # unfilled remainder
-    top: float
-    orig_bot: float
-    orig_top: float
-    fill: float                 # the prior close: where the gap fills
-    true_gap: bool              # the range also cleared the prior bar's high (up) / low (down)
-    open_pct: float             # gap-day open vs the prior close, %
-    vm: float                   # gap-day volume / average volume (0.0 when the history is too short to say)
-    cls: str = "common"
-    state: str = "open"         # open | partial | filled
+    orig_lo: float              # the zone as it opened
+    orig_hi: float
+    lo: float                   # the still-open part (trimmed by closes)
+    hi: float
+    vm: float = 0.0             # gap-bar volume / prior 50-day average (0.0 = too little history)
+    open_pct: float = 0.0       # gap-bar open vs the prior close, %
+    tags: list = field(default_factory=list)        # bars whose wick touched the zone
+    trims: list = field(default_factory=list)       # [(j, close)] closes that entered the zone
     filled_k: Optional[int] = None
-    tests: list = field(default_factory=list)       # [(j, held)]: bars that traded into it; held = closed back outside
-    score: float = 0.0
-    island_k: Optional[int] = None                  # this gap closes an island opened by the gap on bar island_k
-    suspect: bool = False                           # data guard failed: not drawn
-    joins: list = field(default_factory=list)       # thin gaps touching this zone, folded into its mark (_absorbs)
+    event: Optional[str] = None                     # peg | er | hve (printed); never set from an inferred date
+    hve: bool = False                               # the gap bar is the highest volume in the bars we hold
+    er_source: Optional[str] = None                 # confirmed | inferred
+    er_guess: Optional[str] = None                  # peg | er: what an INFERRED earnings session would be (hover only)
+    suspect: bool = False
 
 
-# ---- 1+2: detect and track --------------------------------------------------------------------------------------------
+# ---- 1+2: detect and track -------------------------------------------------------------------------------------------
 
 def volume_mult(S: C.Series, k: int) -> float:
-    """Bar k's volume over the 50-day average of the sessions before it. While that average is warming up (an IPO's first
-    50 sessions) use every prior session except the first (the IPO day), once 10 exist (R1). 0.0 = not enough history."""
     if k >= VM_LOOK:
         return C.vol_mult(S, k, VM_LOOK, VM_MIN) or 0.0
-    xs = [x for x in S.v[1:k] if x > 0]
+    xs = [x for x in S.v[1:k] if x > 0]                 # IPO: skip the IPO day itself
     return S.v[k] / (sum(xs) / len(xs)) if len(xs) >= VM_MIN else 0.0
 
 
 def detect(S: C.Series, start: int = 1) -> list:
+    """Every Drendel gap (range clears the prior close) from bar `start` to the last bar, tracked to the last bar."""
     out = []
     for k in range(max(1, start), S.n):
-        pc = S.c[k - 1]
-        up, dn = S.l[k] > pc, S.h[k] < pc
-        if not (up or dn):
+        pc = S.c[k - 1]                                  # Drendel: the gap is measured from the prior CLOSE
+        if S.l[k] > pc:
+            g = Gap(k, True, pc, S.l[k], pc, S.l[k])
+        elif S.h[k] < pc:
+            g = Gap(k, False, S.h[k], pc, S.h[k], pc)
+        else:
             continue
-        bot, top = (pc, S.l[k]) if up else (S.h[k], pc)
-        if 100 * (top - bot) / pc < MIN_PCT or (top - bot) < MIN_ATR * C.atr_prior(S, k):
-            continue
-        g = Gap(k, up, bot, top, bot, top, pc, (S.l[k] > S.h[k - 1]) if up else (S.h[k] < S.l[k - 1]),
-                100 * (S.o[k] / pc - 1), volume_mult(S, k))
+        g.vm = volume_mult(S, k)
+        g.open_pct = 100.0 * (S.o[k] / S.c[k - 1] - 1) if S.c[k - 1] else 0.0
         out.append(track(S, g))
     return out
 
 
-def track(S: C.Series, g: Gap) -> Gap:
-    """Shrink the zone by every later wick that trades into it; a test is a HOLD when that bar closed back outside the
-    edge it found (a close inside the zone is a gap being filled, not a gap holding)."""
-    for j in range(g.k + 1, S.n):
-        if g.up and S.l[j] < g.top:
-            g.tests.append((j, S.c[j] >= g.top))
-            g.top, g.state = max(g.bot, S.l[j]), "partial"
-        elif not g.up and S.h[j] > g.bot:
-            g.tests.append((j, S.c[j] <= g.bot))
-            g.bot, g.state = min(g.top, S.h[j]), "partial"
-        if g.top <= g.bot or g.top - g.bot <= min(SLIVER * (g.orig_top - g.orig_bot), SLIVER * S.atr[j]):
-            g.state, g.filled_k = "filled", j
-            break
+def track(S: C.Series, g: Gap, k_end: Optional[int] = None) -> Gap:
+    """Deepvue: a wick tags, a close inside trims, a close at or through the far edge fills (removes)."""
+    k_end = S.n - 1 if k_end is None else k_end
+    for j in range(g.k + 1, k_end + 1):
+        c = S.c[j]
+        if g.up:
+            if S.l[j] <= g.hi:
+                g.tags.append(j)
+            if c <= g.lo:
+                g.filled_k = j
+                break
+            if c < g.hi:
+                g.hi = c
+                g.trims.append((j, c))
+        else:
+            if S.h[j] >= g.lo:
+                g.tags.append(j)
+            if c >= g.hi:
+                g.filled_k = j
+                break
+            if c > g.lo:
+                g.lo = c
+                g.trims.append((j, c))
     return g
 
 
-# ---- 3: classify ------------------------------------------------------------------------------------------------------
+def suspects(S: C.Series, gaps: list) -> None:
+    """A one-bar island (gap out, gap straight back) with both jumps > 15% on below-average volume is a bad print."""
+    by_k = {g.k: g for g in gaps}
+    for g in gaps:
+        b = by_k.get(g.k + 1)
+        if b is None or b.up == g.up:
+            continue
+        j = g.k
+        move_in = abs(S.c[j - 1] and (S.o[j] / S.c[j - 1] - 1))
+        move_out = abs(S.o[j + 1] / S.c[j] - 1) if S.c[j] else 0.0
+        if move_in > SUSPECT_MOVE and move_out > SUSPECT_MOVE and g.vm < SUSPECT_VM and b.vm < SUSPECT_VM:
+            g.suspect = b.suspect = True
 
-def earnings_sessions(S: C.Series, earnings) -> list:
-    """Confirmed report dates -> the sessions that can carry the reaction, one list per report. Each item is a date
-    ('YYYY-MM-DD') or {"date", "timing": "bmo"|"amc"|None}: before the open = that session, after the close = the next,
-    unknown = either (the bigger opening wins). A date that is not a session reacts on the next session."""
-    dates = [b["t"] for b in S.bars]
+
+# ---- 4: events --------------------------------------------------------------------------------------------------------
+
+def _date(s: str) -> _dt.date:
+    return _dt.date(int(s[:4]), int(s[5:7]), int(s[8:10]))
+
+
+def _report_dates(earnings) -> list:
+    """ctx.opts["earnings"] -> [(date 'YYYY-MM-DD', timing bmo|amc|None)], sorted. Accepts 'YYYY-MM-DD' strings and
+    dicts with "date" or "report_date" (the platform's earnings-history rows) and an optional "timing" / "hour"."""
     out = []
     for e in earnings or ():
-        d, timing = (e.get("date"), e.get("timing")) if isinstance(e, dict) else (e, None)
-        if not isinstance(d, str) or len(d) < 10:
-            continue
-        s = bisect.bisect_left(dates, d[:10])
-        on_session = s < len(dates) and dates[s] == d[:10]
-        if timing == "bmo" or not on_session:
-            win = [s]
-        elif timing == "amc":
-            win = [s + 1]
+        if isinstance(e, dict):
+            d = e.get("date") or e.get("report_date")
+            timing = str(e.get("timing") or e.get("hour") or "").lower() or None
         else:
-            win = [s, s + 1]
+            d, timing = e, None
+        if isinstance(d, str) and len(d) >= 10:
+            out.append((d[:10], timing if timing in ("bmo", "amc") else None))
+    return sorted(set(out))
+
+
+def _reaction(S: C.Series, j: int) -> float:
+    """How hard session j reacted: |open vs prior close| x volume multiple (picks the session of an untimed report)."""
+    if not (1 <= j < S.n) or not S.c[j - 1]:
+        return -1.0
+    return abs(S.o[j] / S.c[j - 1] - 1) * max(volume_mult(S, j), 0.1)
+
+
+def confirmed_sessions(S: C.Series, earnings) -> set:
+    """Confirmed report dates -> the ONE session that carried each report's reaction. Before the open = that session;
+    after the close = the next; timing unknown = whichever of the two reacted harder (open gap x volume). Two dates
+    within 20 days are one report rescheduled (the calendar keeps the old date as prev_date): one session for both."""
+    dates = [b["t"] for b in S.bars]
+    reps = _report_dates(earnings)
+    groups, last = [], None
+    for d, timing in reps:
+        o = _date(d).toordinal()
+        if last is not None and o - last <= REVISION_DAYS:
+            groups[-1].append((d, timing))
+        else:
+            groups.append([(d, timing)])
+        last = o
+    out = set()
+    for grp in groups:
+        win = set()
+        for d, timing in grp:
+            s = bisect.bisect_left(dates, d)
+            on = s < len(dates) and dates[s] == d
+            win.update([s] if (timing == "bmo" or not on) else [s + 1] if timing == "amc" else [s, s + 1])
         win = [j for j in win if 1 <= j < S.n]
         if win:
-            out.append(win)
+            out.add(max(win, key=lambda j: (_reaction(S, j), -j)))
     return out
 
 
-def _open_gap(S: C.Series, j: int) -> float:
-    return abs(S.o[j] / S.c[j - 1] - 1)
-
-
-def classify(S: C.Series, g: Gap, er_windows=()) -> Gap:
-    k, sgn = g.k, (1 if g.up else -1)
-    if abs(g.open_pct) >= ER_OPEN_PCT or g.vm >= ER_VM:
-        for win in er_windows:
-            if k in win and all(_open_gap(S, k) >= _open_gap(S, j) for j in win):
-                g.cls = "earnings"
-                return g
-    a = C.atr_prior(S, k)
-    if abs(g.open_pct) >= POWER_PCT and g.vm >= POWER_VOL:
-        g.cls = "power"
-        return g
-    lo = max(0, k - BREAK_LOOK)
-    if k - lo >= 10 and g.vm >= BREAK_VM:
-        run = S.c[k - 1] / S.c[lo] - 1
-        if (g.up and S.l[k] > max(S.h[lo:k]) and run < BREAK_RUN) or \
-                (not g.up and S.h[k] < min(S.l[lo:k]) and run > -BREAK_RUN):
-            g.cls = "breakaway"
-            return g
-    s50, s50p = S.s50[k - 1], S.s50[max(0, k - 1 - SLOPE_BARS)]
-    if s50 and s50p:
-        ext = sgn * (S.c[k - 1] - s50) / a
-        quick = g.filled_k is not None and g.filled_k - k <= EXH_FILL
-        faded = sgn * (S.c[k] - S.o[k]) < 0 and abs(S.c[k] - S.o[k]) > 0.5 * (S.h[k] - S.l[k])
-        if ext >= EXT_ATR and (quick or faded):
-            g.cls = "exhaustion"
-            return g
-    if (abs(g.open_pct) >= LARGE_PCT and abs(S.o[k] - S.c[k - 1]) >= LARGE_ATR * a) or \
-            (abs(g.open_pct) >= VOL_PCT and g.vm >= VOL_VM):
-        g.cls = "large"
-        return g
-    if s50 and s50p and sgn * (S.c[k - 1] - s50) > 0 and sgn * (s50 - s50p) > 0:
-        g.cls = "runaway"
-        return g
-    g.cls = "common"
-    return g
-
-
-def islands(S: C.Series, gaps: list) -> list:
-    """Gap B closes an island when an earlier opposite gap A (<= 10 sessions before) left bars that all traded beyond A's
-    prior close, made the 20-session extreme (a reversal, not a pause in a slide), and B jumps back over A's prices.
-    Data guard (BUILD-PLAN U1, gap.md risk 2): a one-bar island whose move in and jump out are both over 10% is a possible
-    bad print; it is kept only when both bars traded at least average volume."""
-    for i, b in enumerate(gaps):
-        for a in reversed(gaps[:i]):
-            if b.k - a.k > ISLAND_MAX:
-                break
-            if a.up == b.up or a.island_k is not None:
-                continue
-            isl = range(a.k, b.k)
-            if a.up:
-                ok = min(S.l[j] for j in isl) > a.orig_bot
-            else:
-                ok = max(S.h[j] for j in isl) < a.orig_top
-            lo = max(0, a.k - ISLAND_EXTREME)
-            extreme = (max(S.h[j] for j in isl) >= max(S.h[lo:b.k]) if a.up
-                       else min(S.l[j] for j in isl) <= min(S.l[lo:b.k]))
-            if ok and extreme and b.orig_bot <= a.orig_top and b.orig_top >= a.orig_bot:
-                b.island_k = a.k
-                if b.k - a.k == 1:
-                    move_in = abs(S.c[a.k] / a.fill - 1)
-                    jump_out = abs(S.o[b.k] / S.c[a.k] - 1)
-                    if move_in > SUSPECT_MOVE and jump_out > SUSPECT_MOVE and \
-                            (volume_mult(S, a.k) < SUSPECT_VM or b.vm < SUSPECT_VM):
-                        a.suspect = b.suspect = True
-                break
-    return gaps
-
-
-# ---- 4: select --------------------------------------------------------------------------------------------------------
-
-def near(g: Gap, price: float) -> float:
-    """Distance from price to the zone's near edge (0 when price is inside it)."""
-    return (price - g.top) if g.top <= price else (g.bot - price) if g.bot >= price else 0.0
-
-
-def side(g: Gap, price: float) -> str:
-    if g.top <= price:
-        return "support"
-    if g.bot >= price:
-        return "resistance"
-    return "support" if g.up else "resistance"      # price inside: an up gap is support being tested
-
-
-def score(S: C.Series, g: Gap, k: int, price: float) -> float:
-    """Ranking only, never shown."""
-    a = S.atr[k]
-    return round(2.0 * CLASS_RANK[g.cls] + 0.5 * min((g.top - g.bot) / a, 4) + 0.3 * min(g.vm, 5) - (k - g.k) / 120.0
-                 - 0.3 * near(g, price) / a, 3)
-
-
-def _tall(g: Gap, a: float, price: float, floor_atr: float, floor_pct: float) -> bool:
-    return (g.top - g.bot) >= floor_atr * a or 100 * (g.top - g.bot) / price >= floor_pct
-
-
-def proven(g: Gap, k: int) -> bool:
-    return any(held and j >= k - HELD_LOOK for j, held in g.tests)
-
-
-def qualifies(S: C.Series, g: Gap, k: int, price: float) -> bool:
-    a = S.atr[k]
-    if g.cls in MAJOR or k - g.k <= FRESH:
-        return _tall(g, a, price, FRESH_REM_ATR, FRESH_REM_PCT)
-    if proven(g, k):
-        return (g.top - g.bot) >= FRESH_REM_ATR * a
-    if g.cls == "common" or (g.orig_top - g.orig_bot) < OLD_SMALL_ATR * S.atr[g.k - 1]:
-        return False                                  # an old small gap: the market has moved on
-    return _tall(g, a, price, MIN_REM_ATR, MIN_REM_PCT)
-
-
-def far_ok(g: Gap, k: int, price: float) -> bool:
-    """R3: a gap beyond 20% of price is drawn only as a recent event gap with at least half its zone unfilled."""
-    if near(g, price) / price <= SECOND_PCT:
-        return True
-    return (g.cls in EVENT and k - g.k <= FAR_AGE
-            and (g.top - g.bot) >= MAJOR_REM * (g.orig_top - g.orig_bot))
-
-
-def _apart(g: Gap, p: Gap) -> bool:
-    return g.bot >= p.top or p.bot >= g.top
-
-
-def _absorbs(big: Gap, small: Gap, a: float) -> bool:
-    """`small` is a thin remainder (< 0.5 ATR) touching `big` (edges < 0.2 ATR apart), at most half its height, and
-    the two cannot share a label (one is an event or island gap, R5). A trader sees one hole there, not two: only the big
-    zone is drawn (HONA-type: a 1.6-point power-gap sliver stacked under a 26-point power gap, two labels on one hole)."""
-    if big is small or not _apart(big, small):
+def covered(earnings, ord_k: int) -> bool:
+    """True when confirmed dates span calendar ordinal ord_k (first - 100 d .. last + 100 d): the calendar is known
+    there, so a session that is not a confirmed reaction is NOT an earnings session, whatever the volume says."""
+    reps = _report_dates(earnings)
+    if not reps:
         return False
-    hb, hs = big.top - big.bot, small.top - small.bot
-    edge = max(big.bot, small.bot) - min(big.top, small.top)
-    shareable = all(x.cls not in EVENT and x.island_k is None for x in (big, small))
-    return not shareable and hs < MERGE_ATR * a and hs <= 0.5 * hb and edge < ABSORB_EDGE_ATR * a
+    return _date(reps[0][0]).toordinal() - COVER_DAYS <= ord_k <= _date(reps[-1][0]).toordinal() + COVER_DAYS
 
 
-def select(S: C.Series, gaps: list, k: Optional[int] = None) -> list:
-    """The gaps to draw, most important first (each side's nearest, then the rest nearest first), at most CAP."""
-    k = S.n - 1 if k is None else k
-    price, a = S.c[k], S.atr[k]
-    live = [g for g in gaps if g.state != "filled" and not g.suspect and g.k >= k - LOOKBACK
-            and near(g, price) / price <= NEAR_PCT and far_ok(g, k, price)]
-    for g in live:
-        g.score = score(S, g, k, price)
-        g.joins = []
-    firsts, rest_all = [], []
-    for sd in ("support", "resistance"):
-        mine = []
-        cand = sorted((g for g in live if side(g, price) == sd), key=lambda g: (near(g, price), -g.k))
-        first = next((g for g in cand if qualifies(S, g, k, price)), None)
-        if first is None or near(first, price) > IN_PLAY_ATR * a:
-            first = next((g for g in cand if near(g, price) <= IN_PLAY_ATR * a
-                          and _tall(g, a, price, MIN_REM_ATR, MIN_REM_PCT)), first)
-        if first is not None:
-            mine.append(first)
-        rest = [g for g in cand if g is not first and qualifies(S, g, k, price) and (
-                near(g, price) / price <= (SECOND_PCT if g.cls in MAJOR else ORD_PCT)
-                or (g.cls in MAJOR and (g.top - g.bot) >= MAJOR_REM * (g.orig_top - g.orig_bot)))]
-        ordinary = 0
-        for g in sorted(rest, key=lambda g: (g.cls not in MAJOR, near(g, price) / price > SECOND_PCT, -g.score)):
-            sliver = next((p for p in mine if _absorbs(g, p, a)), None)
-            if sliver is not None:                    # g is the big zone a picked sliver sits against: g replaces it
-                if all(_apart(g, p) for p in mine if p is not sliver):
-                    mine[mine.index(sliver)] = g
-                    g.joins.append(sliver)
-                    ordinary += (g.cls not in MAJOR) - (sliver.cls not in MAJOR)
-                continue
-            if len(mine) >= (PER_SIDE_EVENT if g.cls in EVENT else PER_SIDE):
-                continue
-            if g.cls not in MAJOR and ordinary >= 1:
-                continue
-            big = next((p for p in mine if _absorbs(p, g, a)), None)
-            if big is not None:                       # g is a sliver against a picked zone: one hole, one mark
-                big.joins.append(g)
-                continue
-            if all(_apart(g, p) for p in mine):
-                mine.append(g)
-                ordinary += g.cls not in MAJOR
-        mine.sort(key=lambda g: near(g, price))       # the side's first is its nearest drawn zone
-        firsts += mine[:1]
-        rest_all += mine[1:]
-    firsts.sort(key=lambda g: near(g, price))
-    rest_all.sort(key=lambda g: (near(g, price), -g.score))
-    while rest_all and len(firsts) + len(rest_all) > CAP:
-        # D4: the farthest goes first; zones within 1 ATR of the farthest count as tied, and the weakest of them goes
-        # (else a sliver a hair nearer evicts a big event gap, and the mark flickers as price moves a few cents)
-        far = near(rest_all[-1], price)
-        tied = [g for g in rest_all if far - near(g, price) < TIE_ATR * a]
-        rest_all.remove(min(tied, key=lambda g: (g.score, -near(g, price))))
-    return firsts + rest_all
-
-
-def recent_fills(S: C.Series, gaps: list, k: Optional[int] = None) -> list:
-    k = S.n - 1 if k is None else k
-    return [g for g in gaps if g.state == "filled" and g.filled_k >= k - RECENT_FILL and g.cls in MAJOR]
-
-
-# ---- 5: words and marks -----------------------------------------------------------------------------------------------
-
-def chart_word(g: Gap) -> str:
-    """The closed-vocabulary word (C10): only what the bars settle is named (R4)."""
-    if g.cls == "earnings":
-        return "Earnings gap"
-    if g.cls == "power":
-        return "Power gap"
-    if g.cls == "breakaway":
-        return "Breakaway gap" if g.up else "Breakdown gap"
-    if g.island_k is not None:
-        return "Island"
-    return "Gap"
-
-
-_LONG_UP = {"earnings": "Earnings gap", "power": "Power gap", "breakaway": "Breakaway gap"}
-_LONG_DN = {"earnings": "Earnings gap down", "power": "Power gap down", "breakaway": "Breakdown gap"}
-
-
-def long_name(g: Gap) -> str:
-    """The hover / card name: direction spelled out, the island named."""
-    if g.island_k is not None and g.cls not in EVENT:
-        return "Island reversal"
-    name = (_LONG_UP if g.up else _LONG_DN).get(g.cls) or ("Gap up" if g.up else "Gap down")
-    return name
-
-
-_CLS_NOTE = {"runaway": "In the direction of the 50-day.", "exhaustion": "After a long extended run.",
-             "large": None, "common": None}
-
-
-def hover(S: C.Series, g: Gap, asof: str) -> tuple:
-    d = S.t(g.k)
-    title = "%s %s" % (long_name(g), C.md(d, ref=asof))
-    if g.island_k is not None and g.cls in EVENT:
-        title += " · island"
-    parts = ["Opened %+.1f%%%s." % (g.open_pct, " on %.1fx volume" % g.vm if g.vm else "")]
-    if g.state == "open":
-        parts.append("Gap %s–%s, untouched." % (C.px(g.orig_bot), C.px(g.orig_top)))
-    else:
-        parts.append("Gap %s–%s, partly filled; %s–%s left." % (C.px(g.orig_bot), C.px(g.orig_top), C.px(g.bot),
-                                                              C.px(g.top)))
-    for j in g.joins:
-        parts.append("Touches the %s gap at %s–%s." % (C.md(S.t(j.k), ref=asof), C.px(j.bot), C.px(j.top)))
-    parts.append("Fills at %s." % C.px(g.fill))
-    if g.island_k is not None:
-        parts.append("Island from %s." % C.md(S.t(g.island_k), ref=asof))
-    elif _CLS_NOTE.get(g.cls):
-        parts.append(_CLS_NOTE[g.cls])
-    text = " ".join(parts)
-    while len(text) > K.HOVER_TEXT_MAX and len(parts) > 2:
-        parts.pop()
-        text = " ".join(parts)
-    return title[:K.HOVER_TITLE_MAX], text[:K.HOVER_TEXT_MAX]
-
-
-def shared_labels(S: C.Series, picked: list, atr: float, price: float) -> dict:
-    """R5: two same-side zones less than 0.5 ATR apart, neither an event nor an island gap, share one label
-    'Gaps M/D + M/D' (dates ascending). Pairs only (the label names two dates). -> {id(gap): (label, printer)}."""
-    out = {}
-    plain = [g for g in picked if g.cls not in EVENT and g.island_k is None]
-    for i, g in enumerate(plain):
-        if id(g) in out:
+def _spikes(S: C.Series, ords: list) -> list:
+    """Sessions that look like an earnings reaction: big volume, the local volume high, a real move. Returns the
+    calendar ordinals of those sessions (sorted)."""
+    tr = C.true_range(S)
+    out = []
+    for j in range(1, S.n):
+        lo, hi = max(0, j - SPIKE_LOCAL), min(S.n, j + SPIKE_LOCAL + 1)
+        if S.v[j] < max(S.v[lo:hi]):
             continue
-        for h in plain[i + 1:]:
-            if id(h) in out or side(g, price) != side(h, price):
-                continue
-            gapd = max(g.bot, h.bot) - min(g.top, h.top)       # edge to edge (zones never overlap)
-            if gapd < MERGE_ATR * atr:
-                a, b = sorted((g, h), key=lambda x: x.k)
-                lab = C.gaps_label(S.t(a.k), S.t(b.k))
-                out[id(a)], out[id(b)] = (lab, a), (lab, a)
-                break
+        if volume_mult(S, j) < SPIKE_VM:
+            continue
+        a = C.atr_prior(S, j)
+        opened = abs(S.o[j] / S.c[j - 1] - 1) * 100 if S.c[j - 1] else 0.0
+        if opened >= SPIKE_MOVE_PCT or (a and tr[j] >= SPIKE_RANGE * a):
+            out.append(ords[j])
     return out
 
 
-def to_mark(S: C.Series, ctx: C.Ctx, g: Gap, priority: int, shared=None) -> dict:
-    price = ctx.close
+def _hits(spikes: list, d: int, quarters: tuple, tol0: int, step: int) -> int:
+    hits = 0
+    for q in quarters:
+        c = d + q * QUARTER_DAYS
+        tol = tol0 + step * (abs(q) - 1)
+        i = bisect.bisect_left(spikes, c - tol)
+        if i < len(spikes) and spikes[i] <= c + tol:
+            hits += 1
+    return hits
+
+
+def rhythm(spikes: list, d: int) -> tuple:
+    """(year-over-year matches, other-quarter matches) around calendar ordinal d."""
+    return _hits(spikes, d, YOY_QUARTERS, YOY_TOL, 0), _hits(spikes, d, QTR_QUARTERS, QTR_TOL, 1)
+
+
+def anchored(S: C.Series, conf: set, ords: list, k: int) -> bool:
+    """With confirmed report sessions: bar k sits in the same calendar slot as one of them, 1-4 years earlier."""
+    for j in conf:
+        for yrs in (1, 2, 3, 4):
+            if abs(ords[j] - 365.25 * yrs - ords[k]) <= ANCHOR_TOL:
+                return True
+    return False
+
+
+def inferred_sessions(S: C.Series, ords: list) -> set:
+    """Earnings reaction sessions inferred from the bars alone (no confirmed dates): a big-volume opening gap
+    (>= 3% away, >= 2x volume) that sits on the report calendar (rhythm), the biggest volume of such sessions within
+    25 days (a tariff week or a news cluster yields one session at most). Conservative by design."""
+    spikes = _spikes(S, ords)
+    cands = []
+    for k in range(1, S.n):
+        if not S.c[k - 1]:
+            continue
+        if abs(S.o[k] / S.c[k - 1] - 1) * 100 < ER_OPEN_PCT or volume_mult(S, k) < ER_VM:
+            continue
+        y, q = rhythm(spikes, ords[k])
+        if y >= RHYTHM_YOY_MIN and y + q >= RHYTHM_MIN:
+            cands.append(k)
+    out = set()
+    for k in cands:
+        if all(S.v[k] >= S.v[j] for j in cands if j != k and abs(ords[j] - ords[k]) <= ONE_PER_DAYS):
+            out.add(k)
+    return out
+
+
+def classify(S: C.Series, gaps: list, earnings=None) -> None:
+    """Name the event gaps (PEG / ER Gapper / HVE). Only the gaps passed in are classified."""
+    if not gaps:
+        return
+    conf = confirmed_sessions(S, earnings)
+    ords = [_date(b["t"]).toordinal() for b in S.bars]
+    inferred = None
+    # HVE = THE highest-volume session in the bars we hold up to the as-of bar (owner 12/07): one per chart, and a
+    # later, bigger session takes the word away (CRWV 10/14 stops being HVE once a November session beats it).
+    hve_k = max(range(S.n), key=lambda j: (S.v[j], -j)) if S.n else -1     # ties: the first to print it
+    for g in gaps:
+        k = g.k
+        big = abs(g.open_pct) >= ER_OPEN_PCT and g.vm >= ER_VM
+        g.hve = k == hve_k and k >= HVE_MIN_HISTORY and S.v[k] > 0 and g.vm >= ER_VM
+        er = None
+        if k in conf and (abs(g.open_pct) >= ER_OPEN_PCT or g.vm >= ER_VM):
+            er = "confirmed"
+        elif big and not covered(earnings, ords[k]):
+            # outside the confirmed calendar (or with none routed): a likely report session, for the hover only
+            if conf and anchored(S, conf, ords, k):
+                er = "inferred"
+            else:
+                if inferred is None:
+                    inferred = inferred_sessions(S, ords)
+                if k in inferred:
+                    er = "inferred"
+        if er:
+            g.er_source = er
+            rng = S.h[k] - S.l[k]
+            pos = (S.c[k] - S.l[k]) / rng if rng > 0 else 1.0
+            strong = pos >= PEG_CLOSE_POS and S.c[k] >= S.c[k - 1]
+            kind = "peg" if (g.up and g.open_pct >= PEG_OPEN_PCT and g.vm >= PEG_VM and strong) else "er"
+            if er == "confirmed":
+                g.event = kind
+            else:
+                g.er_guess = kind            # never printed: a guessed report date is not a fact
+        if g.event is None and g.hve:
+            g.event = "hve"
+
+
+# ---- 5: marks ---------------------------------------------------------------------------------------------------------
+
+def state_of(g: Gap, k_last: int) -> str:
+    if g.k == k_last:
+        return "today_up" if g.up else "today_down"
+    if g.tags:
+        return "support" if g.up else "resistance"
+    return "untagged"
+
+
+def _since(S: C.Series) -> str:
+    """'in 5 years of data' when the full read is loaded, else 'since Mar 2025' (the first bar we hold: an IPO or a
+    short history). The HVE claim is only ever as long as the bars behind it (judge 12/07, defect 8)."""
+    if S.n >= C.N_BARS:
+        return "in %d years of data" % round(S.n / 252.0)
+    d = _date(S.t(0))
+    return "since %s %d" % (("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                             "Dec")[d.month - 1], d.year)
+
+
+def _hover(S: C.Series, ctx: C.Ctx, g: Gap, state: str) -> tuple:
+    """Title: '<PEG|ER Gapper|HVE|Gap up|Gap down> M/D · lo–hi'. Text, most useful first, whole sentences within 160."""
     d = S.t(g.k)
-    label = shared[0] if shared else C.gap_label(chart_word(g), d)
-    title, text = hover(S, g, ctx.asof)
+    when = C.md(d, ref=ctx.asof)
+    word = EVENT_WORD[g.event] if g.event else "Gap %s" % ("up" if g.up else "down")
+    if g.event == "er":
+        word += " (%s)" % ("up" if g.up else "down")
+    title = ("%s %s · %s–%s" % (word, when, C.px(g.lo), C.px(g.hi)))[:K.HOVER_TITLE_MAX]
+    bits = []
+    facts = "opened %+.1f%% on %.1fx volume" % (g.open_pct, g.vm)
+    big = abs(g.open_pct) >= BIG_OPEN_PCT and g.vm >= BIG_VM
+    if g.event == "peg":
+        bits.append("Power earnings gap: %s, strong close." % facts)
+    elif g.event == "er":
+        bits.append("Earnings gap %s: %s." % ("up" if g.up else "down", facts))
+    elif g.event == "hve":
+        bits.append("Highest volume %s: %s." % (_since(S), facts))
+    elif g.er_source == "inferred":
+        bits.append("Possibly an earnings reaction (date not confirmed): %s." % facts)
+    elif big:
+        bits.append("%s." % (facts[0].upper() + facts[1:]))
+    if state in ("today_up", "today_down"):
+        bits.append("Gapped today.")
+    elif g.tags:
+        n = len(g.tags)
+        bits.append("Tagged %d time%s, last %s; held as %s." % (n, "" if n == 1 else "s", C.md(S.t(g.tags[-1]), ref=ctx.asof),
+                                                            "support" if g.up else "resistance"))
+    else:
+        bits.append("Not tagged since.")
+    bits.append("A close %s %s fills it." % ("under" if g.up else "over", C.px(g.lo if g.up else g.hi)))
+    if g.trims:
+        bits.append("Part filled by the %s close." % C.md(S.t(g.trims[-1][0]), ref=ctx.asof))
+    if g.event in ("peg", "er") and g.hve:
+        bits.append("Highest volume %s." % _since(S))
+    text = ""
+    for b in bits:                                   # keep whole sentences within the 160-char cap
+        cand = (text + " " + b).strip()
+        if len(cand) <= K.HOVER_TEXT_MAX:
+            text = cand
+    return title, text
+
+
+def significance(g: Gap, ctx: C.Ctx) -> float:
+    """0..1: how much a trader would care about this gap. The team marks the BIG gaps (v8 train, 13 drawn gaps: the
+    median one opened 15% away on 4x volume and is 7% of price tall): height in daily ranges, the volume multiple and
+    the opening jump, weighted .4/.3/.3. A 0.1-ATR sliver on average volume scores ~0."""
+    h = max(0.0, g.orig_hi - g.orig_lo)
+    h_atr = h / ctx.atr if ctx.atr else 0.0
+    return (0.4 * min(1.0, h_atr / SIG_H_ATR) + 0.3 * min(1.0, max(0.0, g.vm - 1.0) / SIG_VM)
+            + 0.3 * min(1.0, abs(g.open_pct) / SIG_OPEN_PCT))
+
+
+def dist_atr(g: Gap, ctx: C.Ctx) -> float:
+    """How far the close sits from the ORIGINAL zone, in daily ranges (0 inside it)."""
+    if not ctx.atr:
+        return 0.0
+    if ctx.close > g.orig_hi:
+        return (ctx.close - g.orig_hi) / ctx.atr
+    if ctx.close < g.orig_lo:
+        return (g.orig_lo - ctx.close) / ctx.atr
+    return 0.0
+
+
+def dist_open_atr(g: Gap, ctx: C.Ctx) -> float:
+    """How far the close sits from the still-OPEN part of the zone (lo/hi, trimmed), in daily ranges (0 inside it)."""
+    if not ctx.atr:
+        return 0.0
+    if ctx.close > g.hi:
+        return (ctx.close - g.hi) / ctx.atr
+    if ctx.close < g.lo:
+        return (g.lo - ctx.close) / ctx.atr
+    return 0.0
+
+
+def team_score(g: Gap, ctx: C.Ctx) -> float:
+    """0..1: how likely the team draws this gap TODAY. Size is scored on what is still OPEN (a gap trimmed to a sliver
+    is a sliver), then the close's proximity to the zone (traders draw the gap price is testing, not an old gap 10 ATR
+    away) and a little recency. Slivers score 0."""
+    if sliver(g, ctx):
+        return 0.0
+    h_atr = max(0.0, g.hi - g.lo) / ctx.atr if ctx.atr else 0.0
+    size = (0.4 * min(1.0, h_atr / SIG_H_ATR) + 0.3 * min(1.0, max(0.0, g.vm - 1.0) / SIG_VM)
+            + 0.3 * min(1.0, abs(g.open_pct) / SIG_OPEN_PCT))
+    near = max(0.0, 1 - dist_atr(g, ctx) / TEAM_NEAR_ATR)
+    rec = max(0.0, 1 - (ctx.k - g.k) / float(LOOKBACK))
+    return (size * (TEAM_FAR_SIZE + (1 - TEAM_FAR_SIZE) * near) + TEAM_W_NEAR * near + TEAM_W_REC * rec) / TEAM_MAX
+
+
+def priority(g: Gap, ctx: C.Ctx) -> int:
+    """20-100: the order a capped view (phone, global cap) keeps the zones in. Deepvue draws every zone, so this only
+    matters when something must go: led by team_score (open-zone size, near price, recent), event gaps ahead, slivers
+    last. Fix round 12/07: significance alone kept big old gaps far from price ahead of the gap price was testing."""
+    p = 20 + 60 * team_score(g, ctx)
+    if g.event:
+        p += 15 if g.event == "peg" else 10
+    if sliver(g, ctx) and not g.event:
+        p -= 8                                   # a hairline yields first on a capped (phone) view
+    return int(max(0, min(100, round(p))))
+
+
+def sliver(g: Gap, ctx: C.Ctx) -> bool:
+    """A zone too thin to matter as a box (under 0.35% of price or 0.15 of the daily range average): the renderer
+    draws it as one quiet hairline so it never shouts louder than a real zone (judge 12/07, defects 3-4)."""
+    h = g.hi - g.lo
+    return h <= 0 or (ctx.close and 100 * h / ctx.close < SLIVER_PCT) or bool(ctx.atr and h < SLIVER_ATR * ctx.atr)
+
+
+def to_mark(S: C.Series, ctx: C.Ctx, g: Gap) -> dict:
+    d = S.t(g.k)
+    state = state_of(g, ctx.k)
+    word = EVENT_WORD.get(g.event, "Gap")
+    title, text = _hover(S, ctx, g, state)
+    h = g.hi - g.lo
+    thin = h <= 0 or 100 * h / ctx.close < THIN_PCT or (ctx.atr and h < THIN_ATR * ctx.atr)
     detail = {
-        "fill_target": C.rp(g.fill), "orig": [C.rp(g.orig_bot), C.rp(g.orig_top)], "dir": "up" if g.up else "down",
-        "cls": g.cls, "state": g.state, "true_gap": g.true_gap,
-        "island_from": S.t(g.island_k) if g.island_k is not None else None,
-        "open_pct": round(g.open_pct, 1), "vm": round(g.vm, 1), "tests": len(g.tests),
-        "held": [S.t(j) for j, h in g.tests if h][-3:],
-        "joins": [{"date": S.t(j.k), "lo": C.rp(j.bot), "hi": C.rp(j.top)} for j in g.joins],
-        "show_label": True,
+        "state": state, "dir": "up" if g.up else "down", "show_label": bool(g.event),
+        "tag_text": EVENT_WORD[g.event] if g.event else None, "event": EVENT_WORD[g.event] if g.event else None,
+        "event_kind": g.event, "er_source": g.er_source, "tagged": bool(g.tags),
+        "hve": g.hve, "thin": bool(thin), "dotted": state in ("today_up", "today_down"),
+        "orig_lo": C.rp(g.orig_lo), "orig_hi": C.rp(g.orig_hi), "trimmed": bool(g.trims),
+        "tags": len(g.tags), "vm": round(g.vm, 2), "open_pct": round(g.open_pct, 2), "behind": True,
+        # drawing hints (renderer / app overlay)
+        "tag_at": "high" if g.up else "low",          # the event word goes beyond the gap bar, AWAY from the zone
+        "x0_d": S.t(g.k - 1),                          # the box starts at the bar BEFORE the gap (Deepvue)
+        "sliver": bool(sliver(g, ctx)),                # one quiet 1px line, never two borders or full colour
+        "er_guess": EVENT_WORD[g.er_guess] if g.er_guess else None,   # inferred only: hover, never printed
+        "sig": round(significance(g, ctx), 2),         # 0..1, how big a gap this WAS (orig height, volume, opening jump)
+        "team_score": round(team_score(g, ctx), 3),    # 0..1, how likely the team draws it today (open size, near, recent)
+        "dist_atr": round(dist_atr(g, ctx), 2),        # close to the original zone, in daily ranges (0 inside)
+        "dist_open_atr": round(dist_open_atr(g, ctx), 2),   # close to the still-open part (the key rule's tie-break)
+        "key": False,                                  # set in find() (near) or compose C13 (setup): the ALL view's gaps
+        "key_why": None,                               # "near" | "setup"
+        # team-view drawing (used only for key zones): the WHOLE original gap, coloured by direction even untagged
+        # (open_lo/open_hi = the part still open: draw it solid and the trimmed rest faded)
+        "team": {"lo": C.rp(g.orig_lo), "hi": C.rp(g.orig_hi), "open_lo": C.rp(g.lo), "open_hi": C.rp(g.hi),
+                 "state": state if state.startswith("today") else ("support" if g.up else "resistance")},
     }
-    if shared:
-        printer = shared[1]
-        detail["label_shared_with"] = C.mark_id(AREA, S.t(printer.k)) if printer is not g else None
-        detail["show_label"] = printer is g
-    return K.mark(AREA, "band", side(g, price), label, anchors=(d,), lo=g.bot, hi=g.top, d0=d, priority=priority,
-                  status="active" if g.state == "open" else "partial", hover_title=title, hover_text=text,
-                  detail=detail)
+    kw = dict(anchors=(d,), lo=g.lo, hi=g.hi, d0=d, d1=None, priority=priority(g, ctx),
+              status="partial" if g.trims else "active", hover_title=title, hover_text=text, detail=detail)
+    if g.tags:
+        kw["d_fill"] = S.t(g.tags[-1])
+    return K.mark(AREA, "band", "support" if g.up else "resistance", C.gap_label(word, d), **kw)
 
 
 def analyze(S: C.Series, ctx: C.Ctx) -> tuple:
-    """(all gaps in the lookback, the picked gaps in draw-rank order). For the lab and tests."""
-    k = ctx.k
-    ers = earnings_sessions(S, (ctx.opts or {}).get("earnings"))
-    gaps = [classify(S, g, ers) for g in detect(S, start=max(1, k - LOOKBACK))]
-    islands(S, gaps)
-    return gaps, select(S, gaps, k)
+    """(kept gaps newest first, all detected gaps in the lookback)."""
+    start = max(1, ctx.k - LOOKBACK + 1)
+    gaps = detect(S, start)
+    suspects(S, gaps)
+    live = [g for g in gaps if g.filled_k is None and not g.suspect]
+    live.sort(key=lambda g: -g.k)
+    live = live[:GAP_LIMIT]
+    classify(S, live + [g for g in gaps if g.filled_k is not None and ctx.k - g.filled_k < RECENT_FILL],
+             (ctx.opts or {}).get("earnings"))
+    return live, gaps
+
+
+def recent_fills(S: C.Series, ctx: C.Ctx, gaps: list) -> list:
+    out = []
+    for g in sorted(gaps, key=lambda g: -(g.filled_k or 0)):
+        if g.filled_k is None or g.suspect or ctx.k - g.filled_k >= RECENT_FILL:
+            continue
+        name = EVENT_WORD[g.event] if g.event else "Gap %s" % ("up" if g.up else "down")
+        out.append("%s %s filled by the %s close." % (name, C.md(S.t(g.k), ref=ctx.asof), C.md(S.t(g.filled_k))))
+    return out[:3]
+
+
+def events(S: C.Series, ctx: C.Ctx, k_from: Optional[int] = None) -> list:
+    """THE authority on which sessions are PEG / ER Gapper / HVE (judge 12/07, defect 6): every Drendel-gap session from
+    k_from (default: the gap lookback) to the as-of bar, drawn or already filled, that prints a word.
+    [{k, d, word, dir, drawn, id, source: confirmed|hve}]. Other areas (pattern catalysts, candle volume marks, the
+    read line) call this instead of re-deciding, so one bar is never named twice by two different rules. Pure."""
+    start = max(1, ctx.k - LOOKBACK + 1) if k_from is None else max(1, k_from)
+    gaps = detect(S, start)
+    suspects(S, gaps)
+    gaps = [g for g in gaps if not g.suspect]
+    classify(S, gaps, (ctx.opts or {}).get("earnings"))
+    return [{"k": g.k, "d": S.t(g.k), "word": EVENT_WORD[g.event], "dir": "up" if g.up else "down",
+             "drawn": g.filled_k is None, "id": C.mark_id(AREA, S.t(g.k)),
+             "source": "hve" if g.event == "hve" else g.er_source} for g in gaps if g.event]
+
+
+def mark_keys(marks: list, atr: float) -> list:
+    """v9 key rule (owner 12/08): the live gaps nearest the close, the whole (original) zone within KEY_NEAR_ATR daily
+    ranges of it, never a sliver, at most KEY_MAX, nearest first. One box per move: same-direction zones within 0.5 ATR
+    of each other are one gap drawn twice, and the BIGGER one (team_score: open size, volume, jump) stands for the move
+    (KRE 8/02 54.04-55.67 over the 8/05 53.08-53.83 sliver of the same drop; NBIS 9/09 over 8/07). Sets detail.key /
+    detail.key_why in place; returns the key marks, nearest first. Pure over the marks' detail."""
+    near = [m for m in marks if not m["detail"]["sliver"] and m["detail"]["dist_atr"] <= KEY_NEAR_ATR]
+    movers = []
+    for m in sorted(near, key=lambda m: (-m["detail"]["team_score"], m["detail"]["dist_atr"])):
+        d = m["detail"]
+        if any(k["detail"]["dir"] == d["dir"] and max(k["lo"], m["lo"]) - min(k["hi"], m["hi"]) <= KEY_TOUCH_ATR * atr
+               for k in movers):
+            continue
+        movers.append(m)
+    keys = sorted(movers, key=lambda m: (m["detail"]["dist_atr"], m["detail"]["dist_open_atr"],
+                                         -m["detail"]["team_score"]))[:KEY_MAX]
+    for m in keys:
+        m["detail"]["key"], m["detail"]["key_why"] = True, "near"
+    return keys
 
 
 def find(S: C.Series, ctx: C.Ctx, prev=None) -> dict:
     if S.n < C.FLOORS[AREA]:
         return {"marks": [], "note": None, "card": None, "now": None}
-    gaps, picked = analyze(S, ctx)
-    price = ctx.close
-    shared = shared_labels(S, picked, S.atr[ctx.k], price)
-    first_ids = set()
-    for sd in ("support", "resistance"):
-        g = next((g for g in picked if side(g, price) == sd), None)
-        if g is not None:
-            first_ids.add(id(g))
-    marks, step = [], 0
-    for g in picked:
-        if id(g) in first_ids:
-            pr = PRIORITY_FIRST
-        else:
-            pr = max(1, PRIORITY_REST - 5 * step)
-            step += 1
-        marks.append(to_mark(S, ctx, g, pr, shared.get(id(g))))
-    marks.sort(key=lambda m: m["d0"])
-    fills = ["%s %s filled on %s" % (long_name(g), C.md(S.t(g.k), ref=ctx.asof), C.md(S.t(g.filled_k), ref=ctx.asof))
-             for g in recent_fills(S, gaps, ctx.k)]
-    return {"marks": marks, "note": None, "card": {"gap_fills": fills} if fills else None, "now": None}
+    live, gaps = analyze(S, ctx)
+    marks = [to_mark(S, ctx, g) for g in live]
+    marks.sort(key=lambda m: -m["priority"])
+    mark_keys(marks, ctx.atr)
+    fills = recent_fills(S, ctx, gaps)
+    events = [{"d": S.t(g.k), "word": EVENT_WORD[g.event], "dir": "up" if g.up else "down",
+               "id": C.mark_id(AREA, S.t(g.k)), "source": "hve" if g.event == "hve" else g.er_source}
+              for g in live if g.event]
+    card = {}
+    if fills:
+        card["gap_fills"] = fills
+    if events:
+        card["gap_events"] = events
+    return {"marks": marks, "note": None, "card": card or None, "now": None}

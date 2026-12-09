@@ -247,7 +247,7 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                 requested = viewer["accountId"] if "accountId" in viewer else (
                     base["accounts"]["id"] if isinstance(base["accounts"], dict) else None)
                 acc = wsources.owned_account_id(conn, user_id, requested)
-                merged = wplan.validate_plan(wrun._merge(base, viewer, acc), wsources.CATALOG)
+                merged = wrun.validate_merged(base, viewer, acc)
                 rng = wplan.resolve_range(merged["range"], today)
                 scan_plan = copy.deepcopy(merged)
                 if src.key == "closed_trades":

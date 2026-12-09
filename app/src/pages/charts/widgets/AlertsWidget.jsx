@@ -11,6 +11,7 @@
  * like the other widget settings; a widget with NO explicit look follows the app
  * theme (light → white canvas + dark text, OLED → black canvas + light text).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { useWorkspace } from '../WorkspaceContext'
@@ -78,7 +79,7 @@ export default function AlertsWidget({
     () => alertsCaptureSettings(opts?.settings, placedTheme),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const [journalMsg, setJournalMsg] = useJournalToast()
   // Wave 1 (P1-1): the destination+comment picker state; {anchor, capture}.
   const [captureMenu, setCaptureMenu] = useState(null)
@@ -175,6 +176,7 @@ export default function AlertsWidget({
         key={a.id}
         data-guide="alerts.row"
         className={`${styles.row}${isTriggered ? ' ' + styles.rowTriggered : ''}`}
+        data-chrome-row=""
         onClick={readOnly ? undefined : () => goToSym(a.sym)}
         title={readOnly ? undefined : `Show ${a.sym} on the linked chart`}
       >
@@ -300,6 +302,7 @@ export default function AlertsWidget({
           onClick={() => setSettingsOpen(o => !o)}
           data-guide="widget.settings"
           title="Alerts widget settings"
+          aria-label="Alerts widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
         )}
       </div>
@@ -307,7 +310,7 @@ export default function AlertsWidget({
       {/* Quick-add — any ticker, a level, above/below. Hidden in a frozen
           embed: it is a REAL POST. */}
       {!readOnly && (
-      <div className={styles.quickAdd} data-guide="alerts.quickAdd">
+      <div className={styles.quickAdd} data-guide="alerts.quickAdd" data-chrome="subrow">
         <Input aria-label="Ticker"
           className={styles.tickerInput}
           type="text"

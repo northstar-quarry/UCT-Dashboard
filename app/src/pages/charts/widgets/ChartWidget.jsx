@@ -1,3 +1,4 @@
+import { WidgetDockContext } from '../density/widgetDock'
 import { useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, useLayerBoard, whileBoardShown } from '../../../components/chart/boardVisibility'
 import { useNavigate } from 'react-router-dom'
@@ -11,6 +12,7 @@ import usePreferences from '../../../hooks/usePreferences'
 const CHART_WIDGET_PREF_KEYS = ['chart_templates']
 import { chartTemplateSettings } from '../../../components/chart/chartTemplateApply'
 import UIcon from '../../../components/ui/UIcon'
+import { useWidgetLook } from '../density/WidgetSettingsSection'
 import LeverageInverseControl from './LeverageInverseControl'
 import ViewHoldingsControl from './ViewHoldingsControl'
 import ChartDateNav from './ChartDateNav'
@@ -142,6 +144,12 @@ function useLayerCrosshair(crosshairBus, widgetIdRef, vis, layerSym) {
 export default function ChartWidget({ color, opts, onOptsChange, chartId = null }) {
   const ws = useWorkspace()
   const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, pressChartTf, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = ws
+  // ⭐ (owner 12-08) the replay step bar: the day shown (`replayCutoff`) moves per step; the day the windows were fetched
+  // to (`replayLoad`) moves only past an intraday window, and the day the replay started at (`replayOrigin`) never.
+  // Everything that LOADS, warms or re-frames keys on the load / origin day, so a step is a re-filter of held bars.
+  const { replayLoadCutoff, replayOrigin, replayPlayId, replaySpeed, stepReplayTo, setReplayPlayId, setReplaySpeed, openReplay, startReplayAt } = ws
+  const replayLoad = replayCutoff ? (replayLoadCutoff || replayCutoff) : null
+  const replayWarmDay = replayCutoff ? (replayOrigin || replayLoad) : null
   const navigate = useNavigate()
   // T3 integrated header: non-null only for a single chart on the /charts board grid.
   const widgetChrome = useContext(WidgetChromeContext)
@@ -280,8 +288,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // (The breadth drill switches symbols every second while scanning, so it opts out:
   // `replayWarmIntraday: false` — its daily chart needs no intraday warm per ticker.)
   useEffect(() => {
-    if (replayCutoff && sym && replayWarmIntraday !== false) prefetchReplayTimeframes(sym, replayCutoff)
-  }, [sym, replayCutoff, replayWarmIntraday])
+    if (replayWarmDay && sym && replayWarmIntraday !== false) prefetchReplayTimeframes(sym, replayWarmDay)
+  }, [sym, replayWarmDay, replayWarmIntraday])
 
   // ⭐⭐ (owner, 2026-11-27: "on the change date tab and jumping through charts in 2006") THE DATE THE MEMBER WENT TO.
   // The date box's jumps (Go to date, a year, the step buttons) anchor THIS widget at a date: both layers' charts get it
@@ -296,11 +304,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const viewDateRef = useRef(viewDate)
   viewDateRef.current = viewDate
   const clearViewDate = useCallback(() => { setViewDate(null) }, [])
-  useEffect(() => { if (replayCutoff) setViewDate(null) }, [replayCutoff])
+  useEffect(() => { if (replayLoad) setViewDate(null) }, [replayLoad])
   useEffect(() => {
     // rightMs: NOON UTC of the date, which is that ET date (the window formula: etDate(rightMs))
-    noteMemberDate(switchMember, viewDate && !replayCutoff ? { rightMs: Date.parse(`${viewDate.date}T12:00:00Z`), offset: 0.5, width: viewDate.width, tf } : null)
-  }, [switchMember, viewDate, tf, replayCutoff])
+    noteMemberDate(switchMember, viewDate && !replayLoad ? { rightMs: Date.parse(`${viewDate.date}T12:00:00Z`), offset: 0.5, width: viewDate.width, tf } : null)
+  }, [switchMember, viewDate, tf, replayLoad])
   // the newest bar the front chart showed while NOT anchored: the present (dateBoxNav; review of #2947, H1)
   const presentRef = useRef(null)
   const dateNav = useMemo(() => createDateBoxNav({
@@ -311,7 +319,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     tf,
     presentRef,
   }), [tf])   // eslint-disable-line react-hooks/exhaustive-deps -- paneRef is a ref
-  const anchorKey = viewDate && !replayCutoff ? `${viewDate.date}|${viewDate.width}` : null
+  const anchorKey = viewDate && !replayLoad ? `${viewDate.date}|${viewDate.width}` : null
   // ⭐ (review of #2947, H2) at a date on intraday the next rows' WINDOWS are warmed (the key each chart reads there)
   useDateWindowWarm({ sym, tf, day: anchorKey ? viewDate.date : null, showExtendedRef: paneExtRef })
   // ⭐ (PR 1.2) the date box's draft warms its date before Enter: this symbol and the list's next row each side, on every
@@ -468,7 +476,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     tc.sym = null; tc.ctl = null
   }, [sym])
   useEffect(() => {
-    if (!sym || replayCutoff) return undefined
+    if (!sym || replayLoad) return undefined
     let alive = true
     // (review of #2996, F1) leaving the symbol or timeframe aborts what the dwell has not asked yet
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
@@ -541,7 +549,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       try { offShown?.() } catch { /* gone */ } offShown = null
       if (idleH) { try { if (idleH.i != null) cancelIdleCallback(idleH.i); else clearTimeout(idleH.t) } catch { /* gone */ } idleH = null }
     }
-  }, [sym, tf, tfBarKey, replayCutoff, dated, layerBoard])
+  }, [sym, tf, tfBarKey, replayLoad, dated, layerBoard])
   // Identity-stable write sink for the active surface. MUST be useCallback, not
   // an inline arrow at the ChartPane call site: it flows through
   // useChartSurfaceSettings' `write` into StockChart as onSettingsPersist, which
@@ -580,7 +588,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // whose tail aged still holds for its own answer (store.keepKey). Never at a date, never in replay, never on a hidden
   // page; the session toggle (`paneExt`) keeps the other session's keys.
   useEffect(() => {
-    if (!sym || replayCutoff || dated || !BARSTORE) return undefined
+    if (!sym || replayLoad || dated || !BARSTORE) return undefined
     let alive = true
     let cancelPaintWait = null
     const keeps = []
@@ -622,7 +630,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       try { offHidden() } catch { /* gone */ }
       try { document.removeEventListener('visibilitychange', onVis) } catch { /* no document */ }
     }
-  }, [sym, tf, tfBarKey, replayCutoff, dated, paneExt])
+  }, [sym, tf, tfBarKey, replayLoad, dated, paneExt])
 
   // Expose an imperative chart API for the Compare Symbols tool (read/write the
   // active chart's comparison overlays + the % price scale). Reads live settings
@@ -911,6 +919,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Location-aware right-click item — one row keyed to WHERE the click landed,
   // opening Chart settings at the matching section. Order = priority (watermark
   // sits on top of the plot). Future self-learning items extend this.
+  const widgetLook = useWidgetLook()   // on the /charts board: the right-click menu offers Widget settings
+  const widgetDock = useContext(WidgetDockContext)   // → the Widget Settings window
   const ctxLocItem = ctxMenu ? (() => {
     if (ctxMenu.onWatermark) return { icon: 'pin', label: 'Watermark settings', target: 'watermark' }
     const rt = ctxMenu.region?.type
@@ -1080,7 +1090,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
   const db = useDoubleBuffer({
-    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayCutoff || null, anchor: anchorKey,
+    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
@@ -1156,6 +1166,28 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       anchorFromView: anchorFromViewFor(null, anchorKey, viewDate, viewKeyRef.current),
     }
   }
+  // ⭐ (owner 12-08) the replay step bar's doors (StockChart renders the bar while replay is on, and the toolbar's Replay
+  // button opens the workspace's Replay dialog). Present only where the workspace offers them (/charts): the Breadth drill,
+  // the Notebook's frozen board and Model Book charts get none, so they show no bar and no toolbar Replay button.
+  // Playback is driven by ONE chart (the one whose ▶ was pressed); every linked chart follows the shared cutoff.
+  const replayOn = !!replayCutoff
+  const replayControls = useMemo(() => (stepReplayTo ? {
+    active: replayOn,
+    playing: replayPlayId != null,
+    driving: replayPlayId != null && replayPlayId === widgetIdRef.current,
+    speed: replaySpeed ?? 1,
+    step: stepReplayTo,
+    play: (on) => setReplayPlayId?.(on ? widgetIdRef.current : null),
+    setSpeed: (s) => setReplaySpeed?.(s),
+    exit: () => exitReplay?.(),
+    start: (iso) => startReplayAt?.(iso),
+  } : null), [stepReplayTo, replayOn, replayPlayId, replaySpeed, setReplayPlayId, setReplaySpeed, exitReplay, startReplayAt])
+  // a chart that drove playback and goes away (closed, a new layout) stops it: no ⏸ is left with nothing playing
+  const replayPlayIdRef = useRef(replayPlayId)
+  replayPlayIdRef.current = replayPlayId
+  useEffect(() => () => {
+    if (replayPlayIdRef.current != null && replayPlayIdRef.current === widgetIdRef.current) setReplayPlayId?.(null)
+  }, [setReplayPlayId])
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null) => (
         <ChartPane
           ref={paneRefArg}
@@ -1226,7 +1258,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             onReplayPickCancel: replayArmPick ? wsOnReplayPickCancel : undefined,
             // Replay mode: hide every bar after this ISO date (null = normal chart) + show
             // the "Exit Replay Mode" pill centered in this chart's clear top area.
-            replayCutoff: replayCutoff || null,
+            replayCutoff: replayLoad || null,
+            // (owner 12-08) the day shown under the step bar: StockChart filters to it; the load day above stays put
+            replayViewCutoff: replayCutoff || null,
+            // the step bar (and its playback, its keys, the Agent's door) on the FRONT layer only: a hidden double-buffer
+            // layer holds another symbol, and a second driver would step the shared day from that symbol's bars
+            replayControls: layerIdx == null || layerIdx === db.front ? replayControls : null,
+            onOpenReplay: openReplay || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
             ...layerAnchorProps(),
             // FULLY freeze live in replay: replay is static historical data, so kill the SSE
@@ -1236,7 +1274,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             liveUpdates: replayCutoff ? false : undefined,
             // A host whose own control turns replay off (the Breadth drill's header chip) sets
             // `showReplayExit: false`: the chart then shows no pill. Absent = shown (/charts).
-            onExitReplay: ((replayCutoff || startMarker) && showReplayExit !== false) ? exitReplay : undefined,
+            // (owner 12-08) with the step bar up its ✕ is the exit: no pill on any layer (a hidden layer has no bar of its own)
+            onExitReplay: ((replayCutoff || startMarker) && showReplayExit !== false && !(replayCutoff && replayControls)) ? exitReplay : undefined,
             // Custom-Period Sort "Mark start date": either a thin gold vertical LINE (overlay)
             // or paint the start-date CANDLE gold (highlightBarTime). Only one is active.
             startMarker: startMarker && startMarkerStyle === 'line' ? startMarker : null,
@@ -1525,6 +1564,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button type="button" className={styles.chartCtxItem} data-menu-id="settings" onClick={() => { paneRef.current?.openSettings(); closeCtx() }}>
                   <UIcon name="gear" size={14} className={styles.chartCtxIcon} />Chart settings
                 </button>
+                {widgetLook && (
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="settings-widgets" onClick={() => { if (widgetDock) widgetDock.open(null); else paneRef.current?.openSettings('widgets'); closeCtx() }}>
+                    <UIcon name="columns" size={14} className={styles.chartCtxIcon} />Widget settings
+                  </button>
+                )}
                 <div className={styles.chartCtxSubWrap}>
                   <button
                     type="button"

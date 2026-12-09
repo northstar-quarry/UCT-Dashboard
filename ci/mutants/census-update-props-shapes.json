@@ -1,0 +1,186 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Census update:props shapes A (per-pass window reads in a counted loop: numeric slots, colour tests) B (getters on a list element; getter arithmetic in a price slot; a colour test over object state). Rails: synthetic fixtures replayed through the object runtime in pine.updatePropsShapes.test.js; and C (a var running max/min held by the object runtime as a state scalar, one per call site of an inlined helper).",
+ "mutants": [
+  {
+   "id": "UPS-B1",
+   "mutant": "a getter arithmetic price is not read (price slot drops again)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (slot && !BAR_COORD_PROPS.includes(slot) && readsState(node)) {",
+   "to": "      if (false && slot && !BAR_COORD_PROPS.includes(slot) && readsState(node)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B2",
+   "mutant": "the validator admits getter arithmetic only in a bar coordinate again",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "        || opReadsState(v) || v.v === 'color') ? live : null)",
+   "to": "        || (BAR_COORD_PROPS.includes(k) && opReadsState(v)) || v.v === 'color') ? live : null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B3",
+   "mutant": "a colour test that reads object state is not lifted",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (stateOk && readsState(node.test)) {\n        let liveTest = null",
+   "to": "      if (false) {\n        let liveTest = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B4",
+   "mutant": "the validator refuses object state in a colour test",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "      if (!isPassCondition(v.cond)) assertValueRef(v.cond, `${where}.cond`, live)",
+   "to": "      if (!isPassCondition(v.cond)) assertValueRef(v.cond, `${where}.cond`)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B5",
+   "mutant": "a comparison side that is getter arithmetic is not read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        || (readsState(n) ? (!inline && stateOk ? opOnly(stateNumber(n)) : null) : resolveTree(n, inline, envAt))",
+   "to": "        || (readsState(n) ? null : resolveTree(n, inline, envAt))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"getter-fed local\"",
+   "expectRed": "getter-fed local"
+  },
+  {
+   "id": "UPS-B6",
+   "mutant": "a method getter on a list element is not a getterRef",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (node && node.type === 'method' && /^get_/.test(String(node.name || ''))\n        && !(node.args || []).length && node.recv",
+   "to": "    if (false && node && node.type === 'method' && /^get_/.test(String(node.name || ''))\n        && !(node.args || []).length && node.recv",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"inline chain in the price slot\"",
+   "expectRed": "inline chain in the price slot"
+  },
+  {
+   "id": "UPS-B7",
+   "mutant": "a list-element getter is not a getter-fed scalar write (`isGetterArithAt`)",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "      if (e) { getters += 1; i += e; continue }",
+   "to": "      if (false) { getters += 1; i += e; continue }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"method chain\"",
+   "expectRed": "method chain"
+  },
+  {
+   "id": "UPS-B8",
+   "mutant": "the validator refuses a getter on a collection element",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "    if (isObj(t) && t.r === 'coll' && v.back === undefined) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"method chain\"",
+   "expectRed": "method chain"
+  },
+  {
+   "id": "UPS-A1",
+   "mutant": "a per-pass number in a numeric slot is not read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        const n = loopNumArith(node)\n        if (n) return n",
+   "to": "        const n = null\n        if (n) return n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"body locals\"",
+   "expectRed": "body locals"
+  },
+  {
+   "id": "UPS-A2",
+   "mutant": "a per-pass comparison operand reads only the counter",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return loopArgRef(node) || loopNumArith(node)",
+   "to": "return loopArgRef(node)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"inline reads\"",
+   "expectRed": "inline reads"
+  },
+  {
+   "id": "UPS-A3",
+   "mutant": "a window read is not a pass-condition leaf",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "    if (x.v === 'wget') return (x.order",
+   "to": "    if (false) return (x.order",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"body locals\"",
+   "expectRed": "body locals"
+  },
+  {
+   "id": "UPS-C1",
+   "mutant": "no var is held as a state scalar",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (tree || !why || why.guard !== 'pine:state') continue",
+   "to": "      continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C2",
+   "mutant": "a var the columnar lane reads is ALSO made a state scalar",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (tree || !why || why.guard !== 'pine:state') continue",
+   "to": "      if (false) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"keeps that reading\"",
+   "expectRed": "keeps that reading"
+  },
+  {
+   "id": "UPS-C3",
+   "mutant": "an inlined helper's own var is not a per-call-site state scalar",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "            stateScalars.set(sname, { init: lit.init, synthetic: true })",
+   "to": "            void lit",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"a helper called twice\"",
+   "expectRed": "a helper called twice"
+  },
+  {
+   "id": "UPS-C4",
+   "mutant": "a state scalar's := emits no write",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "            at: t[0], line: st.header[0].line, stateScalar: true,",
+   "to": "            at: t[0], line: st.header[0].line, stateScalar: false,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C5",
+   "mutant": "the runtime reads math.max as math.min",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "          if (ref.op === 'max') return Math.max(a, b)",
+   "to": "          if (ref.op === 'max') return Math.min(a, b)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C6",
+   "mutant": "the runtime takes a choice's other arm",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "        case 'pick': return truthy(numOf(value(ref.args[0]))) ? value(ref.args[1]) : value(ref.args[2])",
+   "to": "        case 'pick': return truthy(numOf(value(ref.args[0]))) ? value(ref.args[2]) : value(ref.args[1])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C7",
+   "mutant": "the validator refuses a state scalar's write",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "      } else if (stateNums.has(op.num)) {",
+   "to": "      } else if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"top level, guarded write\"",
+   "expectRed": "top level, guarded write"
+  },
+  {
+   "id": "UPS-C8",
+   "mutant": "nz(x, d) answers x when x is na",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        return a && d ? { v: 'pick', args: [naOf(a), d, a] } : null",
+   "to": "        return a && d ? { v: 'pick', args: [naOf(a), a, d] } : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.updatePropsShapes.test.js -t \"a helper called twice\"",
+   "expectRed": "a helper called twice"
+  },
+  {
+   "id": "UPS-C9",
+   "mutant": "state scalars on the SCREEN lane too (no listing to run them from)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "|| !hostPasses || objectOpts.hostLane !== true) continue",
+   "to": "|| !hostPasses) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectGuardRefusals.test.js -t \"running SUM\"",
+   "expectRed": "running SUM"
+  }
+ ]
+}

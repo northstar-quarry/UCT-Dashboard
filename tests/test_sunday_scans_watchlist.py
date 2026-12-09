@@ -230,6 +230,11 @@ def _wire(prebuilt, monkeypatch, rows, *, admin="admin"):
     monkeypatch.setattr(prebuilt.wl, "list_prebuilt_watchlists", lambda n=500: rows)
     monkeypatch.setattr(prebuilt.wl, "delete_watchlist",
                         lambda uid, wid: deleted.append(wid) or True)
+    # A drifted list is rewritten IN PLACE (same id): recorded as ("replaced", id, syms).
+    monkeypatch.setattr(prebuilt.wl, "replace_items",
+                        lambda uid, wid, items: created.append(("replaced", wid, [i["sym"] for i in items])) or True)
+    monkeypatch.setattr(prebuilt.wl, "update_watchlist", lambda uid, wid, data: {"id": wid})
+    monkeypatch.setattr(prebuilt, "_member_refs", lambda ids: {i: 0 for i in ids})
     monkeypatch.setattr(prebuilt, "_admin_user_id", lambda: admin)
     monkeypatch.setattr(prebuilt, "_create_list",
                         lambda admin, name, desc, tickers: created.append((name, tickers)) or True)
@@ -323,14 +328,15 @@ def test_sync_creates_the_new_issue_and_prunes_the_oldest(prebuilt, monkeypatch)
 
 def test_sync_rebuilds_a_drifted_issue_list(prebuilt, monkeypatch):
     """An issue's roster was re-converted: the stored set no longer matches →
-    that list is dropped and recreated with the fresh roster in author order."""
+    that list is rewritten IN PLACE with the fresh roster in author order, keeping
+    its id (a member's pick or linked copy of the issue must survive)."""
     _fake_desk(monkeypatch, ISSUES[:1])
     rows = [{"id": "wl-a16", "user_id": "admin", "name": "Sunday Scans — August 16, 2026",
              "items": [{"sym": "INTC"}, {"sym": "MU"}]}]
     deleted, created = _wire(prebuilt, monkeypatch, rows)
     got = prebuilt.sync_sunday_scans()
-    assert deleted == ["wl-a16"]
-    assert created == [("Sunday Scans — August 16, 2026", ["INTC", "MU", "ARM"])]
+    assert deleted == []
+    assert created == [("replaced", "wl-a16", ["INTC", "MU", "ARM"])]
     assert got["status"] == "rebuilt" and got["rebuilt"] == 1
 
 

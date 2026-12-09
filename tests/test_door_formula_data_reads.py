@@ -47,14 +47,16 @@ def test_a_pe_line_on_a_daily_chart_builds_in_one_call(conv, clean_env, model):
     assert "data_reads_inside" in told and "EV-FED-T0" in told          # the turn was told what this chart reads
 
 
-def test_on_a_chart_below_a_day_it_is_sent_back_with_where_it_is_served(conv, clean_env, model):
-    stand_in = created({"type": "op", "name": "/", "args": [CLOSE, {"type": "num", "value": 1}]})
-    client = model([emits(created(PE)), emits(stand_in)])
+def test_on_a_chart_below_a_day_the_door_places_it_in_the_last_finished_day(conv, clean_env, model):
+    """Below a day a daily-served read is told where it is served, and a bare read is placed inside the last finished
+    day (`tf(<read>, 'D')`) by the door, with no repair call. Until b795919c8e (2026-12-08 maint1, 3) the bare read was
+    sent back for the model to place, and it placed it the same way again."""
+    client = model([emits(created(PE))])
     r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=FIFTEEN)
-    assert len(client.calls) == 2, (r.get("gate"), r.get("reason"))
-    repair = json.dumps(client.calls[1]["messages"])
-    assert "served on a daily, weekly, monthly chart" in repair
+    assert len(client.calls) == 1 and r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert "data_reads_where" in json.dumps(client.calls[0]["messages"])
+    built = json.dumps(r)
+    assert '"type": "tf", "value": "D", "args": [{"type": "sym", "value": "EV-FED-T0"' in built, built[:2000]
 
 
 def test_a_data_read_is_no_other_symbol(conv, clean_env, model):

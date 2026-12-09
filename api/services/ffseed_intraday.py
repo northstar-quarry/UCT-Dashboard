@@ -128,6 +128,8 @@ _LEDGER_FILE = "ffseed_intraday_complete.json"
 #: `bar_contract.SEAL_LAG_S`, is 45 s: a bucket is final once the provider was asked that long after it ended).
 SETTLE_S = 60
 _SAVE_EVERY = 200
+#: Names kept per (timeframe, reason) of the pass's `empty_samples` (diagnostics: complete_session, WHY EMPTY).
+EMPTY_SAMPLES = 8
 
 
 def _int_env(name: str, default: int) -> int:
@@ -828,6 +830,22 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         with lock:
             stats["tfs"][tf][key] += n
 
+    # WHY EMPTY (2026-12-08, diagnostics only: nothing below decides anything). A provider timeframe counted `empty`
+    # left its symbol out of every pack of that timeframe; on the 2026-12-07 pass that was 1,130 symbols at 5m, 398 of
+    # them proven absent, and ~600 of the rest had a daily bar of the session under the thin-day limit. Which clause of
+    # the quiet / thin rules turned each one down is counted here (`empty_why`, by timeframe) with a few names of each
+    # (`empty_samples`), so the pass log says what holds them out.
+    stats["empty_why"] = {tf: {} for tf in base_tfs}
+    stats["empty_samples"] = {tf: {} for tf in base_tfs}
+
+    def note_empty(tf: str, why: str, sym: str) -> None:
+        with lock:
+            n = stats["empty_why"][tf]
+            n[why] = n.get(why, 0) + 1
+            names = stats["empty_samples"][tf].setdefault(why, [])
+            if len(names) < EMPTY_SAMPLES:
+                names.append(sym)
+
     def mark(tf: str, sym: str, frm: date, checked: float) -> None:
         r = rev(sym, tf)
         with lock:
@@ -964,6 +982,29 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                             and not any(day_volume(sym, r_tf, asof) >= 1.0 for r_tf in stored_day))
             except Exception:  # noqa: BLE001 - a volume that cannot be read: nothing is proved thin
                 thin = False
+
+        def why_empty(rows: list, tail) -> str:
+            """WHY EMPTY (diagnostics, see `note_empty`): the first clause of the quiet / thin rules this answer failed.
+            Reads again what the rules read; decides nothing (the rules above already did)."""
+            if not rows:
+                return "no-rows" if tail is not None else "no-rows-nothing-stored"
+            if no_trade or thin:
+                return "no-bar-of-the-stored-tails-day"     # the rules held; the answer does not hold the seam day
+            if not all((t in answers and answers[t][0]) or state.get(t) == "current" for t in base_tfs):
+                return "other-timeframe-unanswered"
+            try:
+                if not is_thin(sym):
+                    return "daily-not-thin"                  # the daily shows the session at or over the limit, or none
+                for t, a in answers.items():
+                    if day_volume_of(a[0], asof) >= 1.0:
+                        return f"answer-volume-{t}m"
+                for r_tf in stored_day:
+                    if day_volume(sym, r_tf, asof) >= 1.0:
+                        return f"stored-volume-{r_tf}m"
+            except Exception:  # noqa: BLE001 - diagnostics never fail a symbol
+                return "unreadable"
+            return "unexplained"
+
         for tf, (rows, frm, checked, tail, seam, deep) in answers.items():
             try:
                 # ⛔ (review of #3948) THE ANSWER IS ON THE PROVIDER'S BASIS AS OF NOW; the rows stored before the tail
@@ -988,6 +1029,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                                       or (deep and seam >= asof)))
                     if not quiet:
                         bump(tf, "empty")
+                        note_empty(tf, why_empty(rows, tail), sym)
                         continue
                 else:
                     gap = later_trade(tf, last, records)
