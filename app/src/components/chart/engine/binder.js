@@ -627,7 +627,10 @@ export function paintRenderColours(paint, colours, n) {
  *  and its signature extended by them (so a restyle repaints). No style ⇒ the same state and signature. */
 export function styledObjectLayer(state, sig, inst) {
   const style = objectStyleOf(inst)
-  return [withObjectStyle(state, style), sig + objectStyleSig(style)]
+  const styled = withObjectStyle(state, style)
+  // ⭐ visual step 21 — the indicator's "Avoid label overlap" opt-in reaches its script labels too (off: untouched)
+  const avoid = !!(styled && inst && inst.presentation && inst.presentation.avoidLabelOverlap === true)
+  return [avoid ? { ...styled, avoidLabelOverlap: true } : styled, sig + objectStyleSig(style) + (avoid ? ':avoid' : '')]
 }
 
 export function memberPaintColours(colours, look) {

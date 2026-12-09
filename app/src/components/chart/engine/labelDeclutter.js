@@ -75,3 +75,35 @@ export function declutterMoves(placed, avoidIds) {
   }
   return out
 }
+
+/**
+ * ⭐ visual step 21 — THE SAME OPT-IN FOR A SCRIPT'S LABEL OBJECTS (`label.new`). Labels sit anywhere on the pane,
+ * so two overlap only where their boxes cross on BOTH axes. Each label overlapping an earlier one (top to bottom) is
+ * pushed DOWN past it, never sideways; a label pushed out of the pane takes the free slot above its own top instead.
+ * Pure: returns index -> vertical shift in px (nothing when no label overlaps another).
+ * @param {Array<{x0:number, x1:number, top:number, height:number}|null>} rects one layer's label boxes, in draw order
+ * @param {{top:number, bottom:number}} [band]
+ */
+export function separateLabelBoxes(rects, band, gap = LABEL_GAP_PX) {
+  const out = new Map()
+  const list = (Array.isArray(rects) ? rects : []).map((r, i) => ({ ...r, i }))
+    .filter((r) => r && Number.isFinite(r.top) && Number.isFinite(r.height) && Number.isFinite(r.x0) && Number.isFinite(r.x1))
+  if (list.length < 2) return out
+  list.sort((a, b) => a.top - b.top || a.i - b.i)
+  const placed = []
+  const crossesX = (a, b) => a.x0 < b.x1 && b.x0 < a.x1
+  const hit = (r, top) => placed.find((p) => crossesX(r, p) && top < p.top + p.height + gap && top + r.height + gap > p.top)
+  for (const r of list) {
+    let top = r.top
+    for (let p = hit(r, top), n = 0; p && n <= placed.length; p = hit(r, top), n += 1) top = p.top + p.height + gap
+    if (band && Number.isFinite(band.bottom) && top + r.height > band.bottom) {
+      let up = r.top
+      for (let p = hit(r, up), n = 0; p && n <= placed.length; p = hit(r, up), n += 1) up = p.top - gap - r.height
+      top = Number.isFinite(band.top) ? Math.max(band.top, up) : up
+    }
+    top = Math.round(top)
+    if (top !== Math.round(r.top)) out.set(r.i, top - r.top)
+    placed.push({ x0: r.x0, x1: r.x1, top, height: r.height })
+  }
+  return out
+}

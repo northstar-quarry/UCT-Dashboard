@@ -3708,7 +3708,8 @@ export default function ChartSettingsIndicators({
     }
     // ⭐ visual step 16 — "Avoid label overlap" (opt-in, off = TradingView's stacking): offered
     // where the indicator draws line-end tags (`plots[].endLabel`)
-    if ((def.plots || []).some((p) => p && p.endLabel)) {
+    // ⭐ visual step 21 — and where it draws script labels (`label.new`): the same opt-in nudges those too
+    if ((def.plots || []).some((p) => p && p.endLabel) || objectFams.includes('label')) {
       const avoid = !!(inst.presentation && inst.presentation.avoidLabelOverlap === true)
       rows.push(
         <div className={styles.insField} data-field="__avoidLabelOverlap__" data-measure="compact" key="avoid-label-overlap">
