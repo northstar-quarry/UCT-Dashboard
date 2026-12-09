@@ -154,7 +154,7 @@ describe('rule a takes the server\'s no-trade watermark as a second source', () 
     w.store.dispose()
   })
 
-  it('W8 the copy's proof counts TAIL_LAG_WINDOW_MS short of itself: 3 s past the 10:01 roll, 10:00 is still missing', async () => {
+  it('W8 the copy proof counts TAIL_LAG_WINDOW_MS short of itself: 3 s past the 10:01 roll, 10:00 is still missing', async () => {
     vi.setSystemTime(at(10, 1, 3))
     const w = await boot('thin:15')                                    // verified_through = 10:01:03
     const hold = await quietRow(w)

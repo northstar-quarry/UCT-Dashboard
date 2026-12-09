@@ -18,8 +18,10 @@ Synthetic ZZ* symbols only."""
 from __future__ import annotations
 
 import asyncio
+import os
 import copy
 import json
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -64,6 +66,8 @@ def test_W1_the_margin_is_the_servers_quiet_name_margin():
 def _state(monkeypatch):
     monkeypatch.setattr(ifs, "BATCH_INTERVAL_S", 0.005)
     monkeypatch.setattr(ifs, "HELLO_TIMEOUT_S", 0.5)
+    # a steady heartbeat on the server's own (real) clock, as in production: a statement rides the next batch
+    monkeypatch.setattr(ifs, "STATUS_INTERVAL_S", 0.01)
     monkeypatch.setattr(ir, "WM_EVERY_S", 0.0)
     for v in ("STREAM_INGEST_CONNECT", "STREAM_SCOPED_CHANNELS"):
         monkeypatch.delenv(v, raising=False)
@@ -93,7 +97,7 @@ class Rig:
             trades_fetcher=lambda s, a, b: [], tape_probe=lambda s, at: False)
         self.rt._reader = object()          # the vendor reader exists (vendor_connected reads it with bs._running)
         self.srv = ifs.IngestFeedServer(secret=SECRET, lease_s=30.0, epoch=3,
-                                        monotonic=lambda: self.now[0] / 1000.0,
+                                        monotonic=time.monotonic,
                                         on_delta=self.rt.on_delta, data=self.rt, limits=ir.BUFFER_LIMITS)
 
 
@@ -216,6 +220,10 @@ def test_W5_the_flag_off_sends_no_statement(monkeypatch):
         t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
         await asyncio.sleep(0.1)
         assert len(c.sent) > 3 and wms(c) == []
+        client = rig.srv.clients["w1"]
+        assert rig.rt.watermark_ext(client, force=True) is None
+        os.environ[ir.WM_ENV] = "1"            # the same rig with the flag on states it (the test can tell)
+        assert rig.rt.watermark_ext(client, force=True) is not None
         await c.close()
         await asyncio.wait_for(t, 2)
     asyncio.run(go())
