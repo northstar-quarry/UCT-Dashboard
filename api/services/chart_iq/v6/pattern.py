@@ -223,6 +223,13 @@ IHS2_ON = True
 HS2_LOOK, HS2_RECENT, HS2_MIN = 160, 20, 30
 HS2_PRIOR = 0.12
 HS2_NECK_UP, HS2_NECK_DN = 0.02, 0.05
+# r19 B4 (owner 12/09, ADNT 10/2024 drew an H&S top on a 12% bounce): a top needs a real uptrend into its left shoulder,
+# an advance of HS_PRIOR_ADV+ from the lowest low of the HS_PRIOR_LOOK sessions before it, or the shoulder over a 200-day
+# that rose over the HS_PRIOR_RISE sessions before; an inverse one a HS_PRIOR_DEC+ decline into its left shoulder.
+HS_PRIOR_ADV = 0.25
+HS_PRIOR_DEC = 0.25
+HS_PRIOR_LOOK = 60
+HS_PRIOR_RISE = 22
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
 IH_LOOK, IH_GAP, IH_SIDE = 80, 8, 45   # inverse H&S: the head in the last 16 weeks, 8+ sessions back; the left side 9w
 IH_RALLY = 0.04                  # ... a 4%+ rally from the left shoulder to the first neckline peak
@@ -1740,6 +1747,19 @@ def _coarse_swings(S, back: int) -> list:
     return out
 
 
+def _hs_prior_ok(S, ls: int, top: bool) -> bool:
+    """r19 B4: the move into a head and shoulders' left shoulder (session `ls`, real series) is a trend, not a bounce."""
+    a = max(0, ls - HS_PRIOR_LOOK)
+    if top:
+        lo = min(S.l[a:ls]) if ls - a >= 10 else None
+        if lo and S.h[ls] / lo - 1 >= HS_PRIOR_ADV:
+            return True
+        m, m0 = S.s200[ls], (S.s200[ls - HS_PRIOR_RISE] if ls >= HS_PRIOR_RISE else None)
+        return bool(m and m0 and S.c[ls] > m and m > m0)
+    hi = max(S.h[a:ls + 1])
+    return bool(hi) and 1 - S.l[ls] / hi >= HS_PRIOR_DEC
+
+
 def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
     """r18 S2: a head and shoulders (top) or an inverse one on the coarse swings (HS2_*). The neckline runs through the
     two troughs (peaks); it is the breakdown (breakout) level. A right shoulder on lighter volume than the left is said."""
@@ -1766,6 +1786,8 @@ def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
             prior = 1 - S.l[ls[0]] / max(S.h[max(0, ls[0] - 60):ls[0] + 1])
         ratio = (rs[0] - hd[0]) / max(1, hd[0] - ls[0])
         if head < HS_HEAD or abs(ls[1] - rs[1]) / max(ls[1], rs[1]) > HS_SHOULDER or prior < HS2_PRIOR or                 not (HS_SYM[0] <= ratio <= HS_SYM[1]):
+            return None
+        if not _hs_prior_ok(S, ls[0], top):
             return None
         sl = (t2[1] - t1[1]) / (t2[0] - t1[0])
         neck = lambda k: t1[1] + sl * (k - t1[0])          # noqa: E731
@@ -2137,6 +2159,8 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     nl = lambda k: base + sl * (k - n1)              # noqa: E731
     # a prior decline into the left shoulder
     if 1 - L1 / max(S.h[max(0, ls - 60):ls + 1]) < IH_PRIOR:
+        return None
+    if not _hs_prior_ok(cx.S, ls, top_form):
         return None
     bk = next((j for j in range(n2 + 1, n) if S.c[j] > nl(j)), None)
     if bk is not None and bk < n - HS_RECENT:
