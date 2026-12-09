@@ -115,6 +115,10 @@ IPO_BARS, IPO_MIN = 150, 15      # IPO base: the first base, starting within ~7 
 VCP_MIN_T, VCP_SHRINK = 2, 0.85  # VCP: 2+ contractions, each <= 85% of the one before ...
 VCP_FIRST, VCP_LAST = 0.08, 0.12 # ... the first 8%+, the last <= 12%, under highs within 15% of the pivot
 VCP_TOP = 0.85
+VCP_FIRST_NEAR = 3               # r17 S10: a swing high within 3 sessions of the left high is the same top
+FLAT_SHORT = 20                  # r17 S10: a 20-22 session range <= 15% deep after a 20%+ advance is a flat base, not a
+                                 # flag (ledger flat bases p25 4.2 weeks; a 4-week base read Flag x15 in the library)
+ASC_THIRD = 0.01                 # r17 S10: the third pullback's low may sit within 1% under the second's
 VCP_MIN_LEN = 20
 
 BK_TIE = 5                       # two shapes whose pivots clear within a week of each other: the better-ranked name
@@ -517,6 +521,10 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
         p = Pattern(name=name, k0=k0, k1=end, top=P0, pivot=pivot, pivot_k=pivot_k, low=L, low_k=lk, **kw)
         return p
 
+    # r17 S10: a 4-week range, <= 15% deep and not trending, after an advance is a flat base (not a flag); a high
+    # tight flag's pole still wins
+    if FLAT_SHORT <= seg_n < BASE_MIN and depth <= FLAT_DEPTH and _rise(S, k0, end, top, L) <= FLAT_RISE             and not (_pole(S, k0, HTF_POLE_BARS) >= HTF_POLE and depth <= HTF_DEPTH) and _prior_ok(cx, k0)             and not any(0 <= k0 - g <= PEG_FLAG_NEAR for g in cx.pegs):
+        return mk("Flat base", top, max(range(k0, end + 1), key=lambda j: S.h[j]))
     # short: flags, pennants, PEG flags, high tight flags
     if seg_n < BASE_MIN and not (ipo and seg_n >= IPO_MIN):
         peg = next((g for g in cx.pegs if 0 <= k0 - g <= PEG_FLAG_NEAR), None)
@@ -789,7 +797,9 @@ def _vcp(cx, k0, end, P0, L, inner):
     S = cx.S
     if end - k0 + 1 < VCP_MIN_LEN:
         return None
-    pts = [(k0, P0, "H")] + [s for s in inner]
+    # r17 S10: the first contraction starts at the left high: a lower swing high within VCP_FIRST_NEAR sessions of it is
+    # the same top (the leg off it was rejected as "not off the left high")
+    pts = [(k0, P0, "H")] + [s for s in inner if not (s[2] == "H" and s[0] <= k0 + VCP_FIRST_NEAR and s[1] <= P0)]
     legs = []
     for i in range(len(pts) - 1):
         a, b = pts[i], pts[i + 1]
@@ -1020,7 +1030,7 @@ def _ascending(cx: _Ctx, pulls: list) -> list:
     while i + 2 < len(pulls):
         a, b, c = pulls[i], pulls[i + 1], pulls[i + 2]
         ok = all(ASC_PULL[0] <= x["depth"] <= ASC_PULL[1] for x in (a, b, c))
-        ok = ok and a["hi"] < b["hi"] < c["hi"] and a["lo"] < b["lo"] < c["lo"]
+        ok = ok and a["hi"] < b["hi"] < c["hi"] and a["lo"] < b["lo"] and c["lo"] >= b["lo"] * (1 - ASC_THIRD)
         ok = ok and a["end"] is not None and b["end"] is not None
         ok = ok and b["k0"] - a["end"] <= ASC_GAP and c["k0"] - b["end"] <= ASC_GAP
         span = (c["end"] if c["end"] is not None else S.n) - a["k0"]
@@ -1049,8 +1059,9 @@ def _pullbacks(cx: _Ctx) -> list:
             continue
         lk = min(range(k0, last + 1), key=lambda j: S.l[j])
         out.append({"k0": k0, "hi": p0, "lo": S.l[lk], "lk": lk, "end": end, "depth": 1 - S.l[lk] / p0})
-        if end is None:
-            break
+    # r17 S10: only the NEWEST pullback may still be open; an older high never cleared since (a far all-time high) used
+    # to end the scan and hide every step after it (most of the library's ascending bases found no pullbacks at all)
+    out = [x for i, x in enumerate(out) if x["end"] is not None or i == len(out) - 1]
     # keep only non-overlapping pullbacks in time order
     res, last_end = [], -1
     for x in out:

@@ -24,6 +24,10 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       within 5 sessions; one that held is not); every word passes the label rules (<= 18 characters, no %, x, dates).
       S9 gate: Slingshot, Exhaustion gap and the gap-type words are measured and switched OFF (false names), 3 weeks
       tight is on
+  S10 the base ladder: a 4-week range <= 15% deep after an advance is a flat base, not a flag (a deeper one is not);
+      an old high never cleared no longer hides the later pullbacks of an ascending base; the third pullback's low may
+      sit within 1% under the second's (more is not ascending); a VCP's first contraction starts at the left high
+      even when a lower swing high sits within 3 sessions of it
   R   (rotation re-check) on a pinned tape Slingshot and 3 weeks tight are dropped like every setup; the word-room
       rule (words only in the default level's free room) is measured and off (WORD_ROOM None), tested when set
 """
@@ -465,6 +469,44 @@ def test_s9_every_new_word_passes_the_label_rules():
     for w in ("Breakaway gap", "Runaway gap", "Island"):
         assert C.label_ok("gap", C.gap_label(w, "2025-11-24")) == []
     assert C.check("Exhaustion gap") == [] and C.check("Slingshot") == []
+
+
+# ---- S10 base ladder -------------------------------------------------------------------------------------------------
+def _range(depth, n=21):
+    return _path((100, 150), start=50) + [100 * (1 - depth / 2) + 100 * depth / 2 * math.cos(2 * math.pi * i / 10)
+                                          for i in range(n)]
+
+
+def test_s10_a_four_week_shallow_range_after_an_advance_is_a_flat_base():
+    S, ctx, res = _run(_bars(_range(0.08)))
+    _valid(S, ctx, res)
+    assert res["marks"][0]["label"].startswith("Flat base"), [m["label"] for m in res["marks"]]
+
+
+def test_s10_a_deeper_four_week_range_is_not_a_flat_base():
+    S, ctx, res = _run(_bars(_range(0.20)))
+    assert not any(m["label"].startswith("Flat base") for m in res["marks"])
+
+
+def test_s10_an_old_high_never_cleared_does_not_hide_later_pullbacks():
+    S, _ = _series(_bars(_path((150, 100), (60, 60), (80, 20), (72, 8), (88, 15), (80, 8), (95, 15), start=50)))
+    pulls = P._pullbacks(_cx(S))
+    assert len([x for x in pulls if x["k0"] > 160]) >= 2
+    assert all(x["end"] is not None for x in pulls[:-1])
+
+
+def _pull(k0, hi, lo, end):
+    return {"k0": k0, "hi": hi, "lo": lo, "lk": k0 + 3, "end": end, "depth": 1 - lo / hi}
+
+
+def test_s10_ascending_base_third_low_within_one_pct_of_the_second(monkeypatch):
+    S, _ = _series(_bars(_path((100, 260), start=40)))
+    cx = _cx(S)
+    monkeypatch.setattr(P, "_prior_ok", lambda cx_, k: True)
+    base = [_pull(150, 80.0, 70.0, 165), _pull(175, 88.0, 77.0, 190), _pull(200, 94.0, 76.5, 215)]
+    assert P._ascending(cx, base)                                   # 76.5 is within 1% under 77.0
+    worse = [_pull(150, 80.0, 70.0, 165), _pull(175, 88.0, 77.0, 190), _pull(200, 94.0, 75.0, 215)]
+    assert not P._ascending(cx, worse)                              # 2.6% under: not ascending
 
 
 # ---- rotation re-check fixes -----------------------------------------------------------------------------------------
