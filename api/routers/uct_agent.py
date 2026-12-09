@@ -280,6 +280,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
             # target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; turn.target_roles_enabled): ABSENT while off
             **({"target_roles": True} if turn.target_roles_enabled() else {}),
+            # v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF; turn_v2.ask_enabled): ABSENT while off, so the browser's v2
+            # step result never says `asked` and its body is master's (AUDIT B1, #4368)
+            **({"v2_ask": True} if turn_v2.ask_enabled() else {}),
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
             # while off, so the browser's v2 step path is unchanged
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {})}

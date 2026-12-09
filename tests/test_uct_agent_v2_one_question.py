@@ -71,3 +71,18 @@ def test_the_step_endpoint_passes_asked_true_through_and_drops_it_otherwise(app)
     assert _post_step(app, {"status": "refused", "refusal": "x", "asked": True})["asked"] is True
     for body in ({"status": "refused", "refusal": "x"}, {"status": "refused", "refusal": "x", "asked": False}):
         assert "asked" not in _post_step(app, body)
+
+
+# AUDIT B1 (#4368): the browser says `asked` only while the served config carries `v2_ask` — ABSENT while the ask is off
+@pytest.mark.parametrize("val", [None, "", "0", "true", "yes", "2"])
+def test_config_has_no_v2_ask_unless_exactly_1(monkeypatch, val):
+    if val is None:
+        monkeypatch.delenv(v2.ASK_ENV, raising=False)
+    else:
+        monkeypatch.setenv(v2.ASK_ENV, val)
+    assert "v2_ask" not in rx.agent_config(user={"id": 1})
+
+
+def test_config_v2_ask_true_at_exactly_1(monkeypatch):
+    monkeypatch.setenv(v2.ASK_ENV, "1")
+    assert rx.agent_config(user={"id": 1})["v2_ask"] is True
