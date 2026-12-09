@@ -796,6 +796,15 @@ function _reachesExtendedClose(tailT, tf) {
   return tailMin >= extClose - 2 * tfMin
 }
 
+/** ⛔ (2026-12-09) THE SERVER'S TAIL JUDGEMENTS (`tail_status`), as the server defines them (api/services/bars_fetch.py
+ *  TAIL_STATUSES_PROVEN / TAIL_STATUS_UNPROVEN; rail: marketSession.tailStatus.test.js). PROVEN = the tail is proved through
+ *  the newest closed bucket: `verified`, and `current` (at the frontier, or one bucket short WITH that proof: a thin name
+ *  that did not print its last bucket; the router downgrades an unproven `current` to `unverified`). */
+export const TAIL_STATUSES_PROVEN = Object.freeze(['current', 'verified'])
+export const TAIL_STATUS_UNPROVEN = 'unverified'
+/** Does the server's `tail_status` say its tail is proved (TAIL_STATUSES_PROVEN)? */
+export function tailStatusProven(status) { return TAIL_STATUSES_PROVEN.includes(status) }
+
 export function intradayBarCurrentness({
   tf, tailT, nowMs = Date.now(), session = 'rth',
   verifiedThrough = null, serverStatus = null,
@@ -838,10 +847,11 @@ export function intradayBarCurrentness({
   if (lastClose != null) {
     if (session === 'extended' && serverStatus === 'unverified') return notCurrent()   // (the server judges the full series)
     // On its own evening the proof is the session's, as it was (any answer not `unverified`); on a later day it is the
-    // server's `verified` judgement AND its proof through that close (the `verified` alone was the defect)
+    // server's PROVEN judgement (tailStatusProven: `verified`, or `current`, a thin name one bucket short proved through
+    // the close) AND its proof through that close (the judgement alone was the defect)
     const evening = etDateOf(lastClose) === etDateOf(nowSec)
     const proved = typeof verifiedThrough === 'number' && Number.isFinite(verifiedThrough) && verifiedThrough >= lastClose
-      && serverStatus !== 'unverified' && (evening || serverStatus === 'verified')
+      && serverStatus !== TAIL_STATUS_UNPROVEN && (evening || tailStatusProven(serverStatus))
     if (behind === 0 || proved) return evening ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
     return notCurrent()
   }
