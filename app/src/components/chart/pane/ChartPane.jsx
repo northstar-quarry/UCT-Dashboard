@@ -66,7 +66,7 @@ import { chordById, matchesChord } from '../../../pages/command/chords.js'
 import { isEconomicId } from '../engine/econMark'
 import useEconomicCatalog from '../engine/useEconomicCatalog'
 import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetchBars'
-import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending } from '../../../data/barStore/prefetch'
+import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending, prepareTypedDaily as storePrepareTypedDaily } from '../../../data/barStore/prefetch'
 import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
@@ -1378,6 +1378,13 @@ function ChartPane({
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
     try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
     if (!BARSTORE) return
+    // ⭐ (2026-12-09, members' field data: `daily-hold` 2 of 24 within 60 ms) A D/W/M CHART RUNS ENTER'S OWN PREPARE NOW, for
+    // the same text, at the view's cover and on Enter's key (the handoff names no session for D/W/M): Enter then finds answered rows covering the view and the deep join settled, and
+    // shows it at once instead of holding on that prepare (prefetch prepareTypedDaily: one per symbol, the newest name
+    // aborts the older one's; a text no authority calls a ticker asks nothing)
+    if (effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M') {
+      try { Promise.resolve(storePrepareTypedDaily(s, effectiveTf, { cover })).catch(() => {}) } catch { /* a warm never breaks search */ }
+    }
     const center = symRef.current
     const mine = { s: typedU, tf: effectiveTf, center, at: Date.now() }
     typedNextRef.current = mine

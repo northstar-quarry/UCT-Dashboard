@@ -216,6 +216,12 @@ SWITCH_UNDER_MS = 40
 #: or under it (an edge of SWITCH_BUCKET_EDGES_MS, which moved 66 -> 60 for it: Event Timing's 56 passes, 64 fails).
 GOAL_MS = 60
 SWITCH_COUNTERS = ("superseded", "abandoned", "unpressed", "untracked", "unclocked", "overflow", "released")
+#: (2026-12-09) which rule held a `daily-hold` switch (app/src/hooks/useSymbolHandoff.js dailyHoldWhy; lib/switchSpeed.js
+#: holds the same list). A report's OPTIONAL `holds`: one pair [switches, of them under GOAL_MS] per (trigger, rule),
+#: trigger-major. Stored as day counters `hold:<trigger>:<rule>:all|under60` (a rig's under SWITCH_RIG_PREFIX).
+#: A page from before sends no `holds`, and is valid as ever.
+SWITCH_HOLD_WHY = ("promote", "deep-uncounted", "deep-device", "deep-short")
+SWITCH_HOLD_PREFIX = "hold:"
 MAX_SWITCH_CELLS = 64
 MAX_SWITCH_COUNT = 100_000
 MAX_SWITCH_TOTAL = 6_000       # every count of one report together: more than a page can make between two sends
@@ -546,7 +552,8 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     """The `switches` field as {'cells': [(key, counts)], 'counters': [...]}, or ValueError. Pure: no I/O.
     Exactly the keys v / cells / counters, and whole numbers in range everywhere: there is nothing to clean."""
     # `rig` (2026-12-08, optional: older pages send none, and are members): 1 = an automated browser
-    if not isinstance(sw, dict) or set(sw) - {"rig"} != {"v", "cells", "counters"}:
+    # `holds` (2026-12-09, optional: older pages send none): the daily hold's rules (SWITCH_HOLD_WHY)
+    if not isinstance(sw, dict) or set(sw) - {"rig", "holds"} != {"v", "cells", "counters"}:
         raise ValueError("switches keys")
     rig = _whole(sw["rig"], 1) if "rig" in sw else 0
     if type(sw["v"]) is not int or sw["v"] != SWITCH_VERSION:
@@ -571,7 +578,37 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     totals = [_whole(v, MAX_SWITCH_COUNT) for v in counters]
     if not out and not any(totals):
         raise ValueError("switches empty")
-    return {"cells": out, "counters": totals, "rig": bool(rig)}
+    return {"cells": out, "counters": totals, "rig": bool(rig), "holds": _hold_names(sw.get("holds"), out)}
+
+
+def _hold_names(holds: Any, cells: list) -> list[tuple[str, int]]:
+    """A report's `holds` as [(day-counter name, n)], or ValueError. Absent: none. Exactly one pair per (trigger, rule),
+    whole numbers in range, each pair's `under60` at most its `all`, and no more held switches than the report's
+    `daily-hold` cells hold (a switch held by two rules at once counts under both, so the cap is per rule)."""
+    if holds is None:
+        return []
+    if not isinstance(holds, list) or len(holds) != len(SWITCH_TRIGGER) * len(SWITCH_HOLD_WHY) * 2:
+        raise ValueError("switches holds")
+    vals = [_whole(v, MAX_SWITCH_COUNT) for v in holds]
+    held = [0] * len(SWITCH_TRIGGER)
+    route_i = _SWITCH_KEY.index("route") - 2          # the cell key has no day / client
+    trig_i = _SWITCH_KEY.index("trig") - 2
+    hold_route = SWITCH_ROUTE.index("daily-hold")
+    for key, counts in cells:
+        if key[route_i] == hold_route:
+            held[key[trig_i]] += sum(counts)
+    names = []
+    for t, trig in enumerate(SWITCH_TRIGGER):
+        for w, why in enumerate(SWITCH_HOLD_WHY):
+            i = (t * len(SWITCH_HOLD_WHY) + w) * 2
+            n_all, n_under = vals[i], vals[i + 1]
+            if n_under > n_all or n_all > held[t]:
+                raise ValueError("switches holds")
+            if n_all:
+                names.append((f"{SWITCH_HOLD_PREFIX}{trig}:{why}:all", n_all))
+            if n_under:
+                names.append((f"{SWITCH_HOLD_PREFIX}{trig}:{why}:under60", n_under))
+    return names
 
 
 def validate_switch_report(report: Any) -> dict[str, Any]:
@@ -1187,6 +1224,7 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                     names = [(f"{SWITCH_RIG_PREFIX}b{i}", n) for i, n in enumerate(hist) if n]
                     names.append((f"{SWITCH_RIG_PREFIX}reports", 1))
                     names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in zip(SWITCH_COUNTERS, row["counters"]) if n)
+                    names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in row.get("holds", []))
                     conn.executemany(
                         "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
                         " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
@@ -1213,7 +1251,7 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                 conn.executemany(
                     "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
                     " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
-                    [(day, client, name, n) for name, n in zip(SWITCH_COUNTERS, row["counters"]) if n])
+                    [(day, client, name, n) for name, n in [*zip(SWITCH_COUNTERS, row["counters"]), *row.get("holds", [])] if n])
                 if now - _last_prune > PRUNE_EVERY_S:
                     _prune(conn, now)
                     _last_prune = now
@@ -1329,6 +1367,12 @@ def summary(hours: int = 24, now: float | None = None) -> dict[str, Any]:
 
 #: What the read's names mean, and what it does NOT hold. Fixed text: nothing here comes from a report.
 SWITCH_LEGEND: dict[str, Any] = {
+    "holds_by_day": "(2026-12-09) the members' daily-hold switches per ET day by trigger and the rule that held them: "
+                    "promote (the set not in memory yet), deep-uncounted (rows not countable, the deep history due, the "
+                    "device copy not painting), deep-device (the deep history due, no answered rows covering the view, the "
+                    "device copy not painting), deep-short (the same, the device copy painting but short of the view). "
+                    "`all` and `under60` (samples UNDER 60 ms). A switch held by two charts for two rules counts under both. "
+                    "Pages from before 2026-12-09 send none.",
     "sample": "ms from the time of the input event in flight when the board switched the symbol to the first animation "
               "frame after every chart of the linked group had drawn it. Not in it: the rest of that frame, the "
               "compositor, vsync, the display (about one refresh interval more).",
@@ -1398,6 +1442,18 @@ def _goal_share(counts: list[int]) -> dict[str, Any]:
     return {"under_60": goal, "under_60_pct": round(100 * goal / total, 1) if total else None, "over_60": total - goal}
 
 
+def _holds_of(day_counters: dict[str, int]) -> dict[str, dict[str, int]]:
+    """A day's `hold:<trigger>:<rule>:<side>` counters as {"<trigger>:<rule>": {"all", "under60"}}; a name outside the
+    fixed lists is not read."""
+    out: dict[str, dict[str, int]] = {}
+    for trig in SWITCH_TRIGGER:
+        for why in SWITCH_HOLD_WHY:
+            n_all = day_counters.get(f"{SWITCH_HOLD_PREFIX}{trig}:{why}:all", 0)
+            if n_all:
+                out[f"{trig}:{why}"] = {"all": n_all, "under60": day_counters.get(f"{SWITCH_HOLD_PREFIX}{trig}:{why}:under60", 0)}
+    return out
+
+
 def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
     """The chart-switch read: for each of the last `days` ET days (today included), the merged histogram of every
     combination with its share under SWITCH_UNDER_MS, and the day's totals and counters.
@@ -1442,8 +1498,10 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
         by_day.append({"day": day, "switches": total, "under_40": under, "under_40_pct": pct,
                        **_goal_share(day_counts.get(day, [0] * _SWITCH_NB)),
                        **{name: counters.get(day, {}).get(name, 0) for name in SWITCH_COUNTERS}})
+    # (2026-12-09) the members' daily holds per ET day, by trigger and rule: {day: {"typed:deep-device": {"all", "under60"}}}
+    holds = {day: h for day in sorted(counters, reverse=True) if (h := _holds_of(counters[day]))}
     return {"days": days, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS), "under_ms": SWITCH_UNDER_MS, "goal_ms": GOAL_MS,
-            "by_day": by_day, "cells": cells, "legend": SWITCH_LEGEND}
+            "by_day": by_day, "cells": cells, "holds_by_day": holds, "legend": SWITCH_LEGEND}
 
 
 # -- the field read of the goal (GET /api/admin/perf/field-switches, 2026-12-08) -----------------------------------

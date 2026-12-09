@@ -46,6 +46,13 @@ export const SWITCH_TF = ['intraday-1m', 'intraday-other', 'daily-plus']
 export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other']
 export const SWITCH_ROUTE = ['other', 'decision', 'now', 'deferred', 'daily-hold', 'prepare']
 export const SWITCH_COUNTERS = ['superseded', 'abandoned', 'unpressed', 'untracked', 'unclocked', 'overflow', 'released']
+/** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
+ *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:
+ *  `holds`, one pair [switches, of them under SWITCH_GOAL_MS] per (trigger, rule), trigger-major, sent only when one is
+ *  not zero (api/services/perf_beacon.py holds the same list; a report from before has no `holds`). */
+export const SWITCH_HOLD_WHY = ['promote', 'deep-uncounted', 'deep-device', 'deep-short']
+/** (owner ruling 2026-12-04) the goal, press -> pixels; an edge of SWITCH_BUCKET_EDGES_MS (the `holds` pairs' second) */
+export const SWITCH_GOAL_MS = 60
 /** At most this many cells are ever opened between two sends; a sample for one more is counted `overflow`. */
 export const MAX_SWITCH_CELLS = 64
 /** No count grows past this (the server refuses a larger one). */
@@ -102,6 +109,8 @@ const N_CELLS = N_TF * 2 * N_TRIG * N_ROUTE * 2
 const _counts = new Uint32Array(N_CELLS * NB)
 const _used = new Uint8Array(N_CELLS)
 const _counters = new Uint32Array(SWITCH_COUNTERS.length)
+const N_HOLD = SWITCH_HOLD_WHY.length
+const _holds = new Uint32Array(N_TRIG * N_HOLD * 2)
 let _cellsUsed = 0
 let _total = 0
 
@@ -217,11 +226,14 @@ function switchDecided(group, sym) {
 /** What the handoff hands to handoffGroups.observeGroupSwitches. */
 export const switchObserver = { press: switchPress, decided: switchDecided }
 
-/** A chart of `group` took this route to `sym` (a ROUTE_* code); the slowest one reported is the group's. */
-export function noteSwitchRoute(group, sym, code) {
+/** A chart of `group` took this route to `sym` (a ROUTE_* code); the slowest one reported is the group's.
+ *  `why` (ROUTE_DAILY_HOLD only): the index in SWITCH_HOLD_WHY of the rule that held that chart; every chart's is kept. */
+export function noteSwitchRoute(group, sym, code, why = -1) {
   if (!_pending.size) return
   const p = _pending.get(group)
-  if (p && p.sym === sym && code > p.route) p.route = code
+  if (!p || p.sym !== sym) return
+  if (code > p.route) p.route = code
+  if (code === ROUTE_DAILY_HOLD && Number.isInteger(why) && why >= 0 && why < N_HOLD) p.holds = (p.holds || 0) | (1 << why)
 }
 
 /**
@@ -311,6 +323,15 @@ function _count(p, now) {
   }
   const i = cell * NB + switchBucketOf(dt)
   if (_counts[i] < MAX_SWITCH_COUNT) { _counts[i] += 1; _total += 1 }
+  // a daily hold's rules (only for the group's route being that hold: a slower chart's route is the group's sample)
+  if (p.route === ROUTE_DAILY_HOLD && p.holds) {
+    for (let w = 0; w < N_HOLD; w++) {
+      if (!(p.holds & (1 << w))) continue
+      const h = (p.trig * N_HOLD + w) * 2
+      if (_holds[h] < MAX_SWITCH_COUNT) _holds[h] += 1
+      if (dt < SWITCH_GOAL_MS && _holds[h + 1] < MAX_SWITCH_COUNT) _holds[h + 1] += 1
+    }
+  }
 }
 
 function _snapshot(reset) {
@@ -332,8 +353,9 @@ function _snapshot(reset) {
   // a symbol that changed with no press is not worth a report of its own: it rides with the next one
   const worth = cells.length > 0 || counters.some((n, i) => n > 0 && i !== C_UNPRESSED)
   if (!worth) return null
-  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0 }
-  return { v: SWITCH_VERSION, cells, counters }
+  const holds = _holds.some((n) => n > 0) ? Array.from(_holds) : null
+  if (reset) { _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0 }
+  return holds ? { v: SWITCH_VERSION, cells, counters, holds } : { v: SWITCH_VERSION, cells, counters }
 }
 
 /**
@@ -352,7 +374,7 @@ try {
 /** Tests: forget everything counted and waiting. The page's facts (setSwitchEnv) are kept: the handoff sets them
  *  once per page load, and a rail that goes through the handoff must see what it set. */
 export function __resetSwitchSpeedForTests() {
-  _counts.fill(0); _used.fill(0); _counters.fill(0); _cellsUsed = 0; _total = 0
+  _counts.fill(0); _used.fill(0); _counters.fill(0); _holds.fill(0); _cellsUsed = 0; _total = 0
   _pending.clear()
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false
