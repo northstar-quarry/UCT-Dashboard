@@ -13,6 +13,9 @@
 //   V2b ...and is refused where the device does not hold it closed (the device's own forming bar is that bucket)
 //   V4 OFF HOURS (Friday evening, Saturday, Monday pre-market): a saved copy complete through the close is not behind
 //      on the session grid: it paints at once, as before, and nothing asks the device for it
+//   V5 ONE DEVICE READ PER PREPARE (#4402 + #4419 folded, prefetch `_deviceRead`): the saved copy behind the clock (the
+//      vouched read), a held device copy (the hydrate's own read), and a saved copy that is not behind (the plain urgent
+//      one) each make exactly ONE persist.refreshDevice call, and the race judges that read's landing
 // The refusals (every one leaves the saved copy exactly as it was):
 //   V3a on another price basis (a split between the two): never joined
 //   V3b a key a chart already shows: no read; and one a chart subscribes to while the read is out: never joined
@@ -131,6 +134,28 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     store.dispose()
   })
 
+  it('V5a the vouched read is the prepare\'s ONE device read; V5b a held device copy\'s is the hydrate\'s, and no second', async () => {
+    vi.setSystemTime(NOW)
+    const device = fakeDevice(DEV, { through: THROUGH })
+    const { store, pf, key } = boot(device)
+    saved(store, key, SAVED, et(FRI, 10, 0) * 1000)
+    const asks = vi.spyOn(store.persist, 'refreshDevice')
+    const run = prepare(pf)
+    await vi.advanceTimersByTimeAsync(40)
+    expect(run.out(), 'NON-VACUITY: the device copy won').toBe('current')
+    expect(asks.mock.calls).toEqual([[key, BEHIND]])
+    run.ctl.abort()
+    // V5b: the key now holds the DEVICE copy (no server answer): the next prepare's hydrate re-reads it, and that is all
+    expect(store.peek(key).source, 'NON-VACUITY: a held device copy').toBe('device')
+    asks.mockClear()
+    const again = prepare(pf)
+    await vi.advanceTimersByTimeAsync(40)
+    expect(again.out()).toBe('current')
+    expect(asks.mock.calls).toEqual([[key, { urgent: true }]])
+    again.ctl.abort()
+    store.dispose()
+  })
+
   it('V3a on another price basis (a split since the save): never joined, the saved copy stays as it was', async () => {
     vi.setSystemTime(NOW)
     const { store, pf, key } = boot(fakeDevice(DEV, { through: THROUGH }))
@@ -211,10 +236,12 @@ describe('off hours: a saved answer complete through the close is not behind (th
       const device = fakeDevice(DEV, { through: dayUnix(FRI) + 86400, delayMs: 200 })
       const { store, pf, key } = boot(device)
       saved(store, key, SAVED, et(FRI, 16, 5) * 1000)
+      const asks = vi.spyOn(store.persist, 'refreshDevice')
       const run = prepare(pf)
       await vi.advanceTimersByTimeAsync(1)
       expect(run.out()).toBe('current')
       expect(device.read).not.toHaveBeenCalled()
+      expect(asks.mock.calls, 'V5c one plain urgent ask, not vouched').toEqual([[key, { urgent: true }]])
       expect(store.peek(key).source).toBe('idb')
       run.ctl.abort()
       store.dispose()
