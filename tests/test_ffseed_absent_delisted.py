@@ -31,8 +31,9 @@ NOW = datetime(2026, 11, 19, 1, 31, tzinfo=ZoneInfo("UTC"))
 @pytest.fixture(autouse=True)
 def _no_index_names(monkeypatch):
     """(2026-12-08) The build's other reason list (no_provider_data, tests/test_ffseed_absent_npd.py) reads the provider's
-    reference feed by default: here it names nothing, so these builds stay off the network."""
-    monkeypatch.setattr(ffseed, "_default_npd", lambda asof: (lambda taken: []))
+    reference feed by default: here no whole reference is read (no index list, no all-session claim: the delisted list
+    stands at the plain bound), so these builds stay off the network."""
+    monkeypatch.setattr(ffseed, "_fresh_reference", lambda: None)
 
 
 def _build(**kw):

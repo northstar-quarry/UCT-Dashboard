@@ -12,6 +12,10 @@
 //   AS3 every guard holds in session too: another session's pack, a held symbol, a duplicate: no claim
 //   AS4 the page: a reason symbol to its own end, never past absentClaimUntil of that reason whatever the leader names; a
 //       leader on older code (no `untilBy`) holds it to the plain end; an unknown reason is held as the plain list
+//   AS5 (review fix 2026-12-08) only a symbol the build VOUCHED for (`allSession`: its whole reference and the store's
+//       witness) holds past the open; every other reason symbol ends with the plain list, in the engine and on the page
+//   AS6 (review fix) THE SWITCH WITHDRAWS: a manifest whose list is published EMPTY drops the claims a device holds, at
+//       its next manifest read, on disk too
 import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createDeviceEngine } from './engine'
@@ -33,7 +37,8 @@ const rowsThrough = (day, n, seed) => {
   return synthBars(n, { step: 300, seed, t0: last - (n - 1) * 300 })
 }
 const LIST = (over = {}) => ({ asof: ASOF, tfs: ['5', '15', '30', '60'], symbols: ['NOBARS'],
-  reasons: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] }, ...over })
+  reasons: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] },
+  allSession: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] }, ...over })
 
 function siteOf(absent = LIST(), asof = ASOF) {
   const files = {}
@@ -44,8 +49,8 @@ function siteOf(absent = LIST(), asof = ASOF) {
   const fetchFn = vi.fn(async (url) => (files[String(url)] ? new Response(files[String(url)]) : new Response('nope', { status: 404 })))
   return { manifest, fetchFn }
 }
-async function engineOf(site, clock = { t: T0 }) {
-  const eng = createDeviceEngine({ now: () => clock.t, io: memoryIO(new Map()), fetchFn: site.fetchFn })
+async function engineOf(site, clock = { t: T0 }, io = memoryIO(new Map())) {
+  const eng = createDeviceEngine({ now: () => clock.t, io, fetchFn: site.fetchFn })
   const res = await eng.ingestAll(site.manifest)
   return { eng, res, clock }
 }
@@ -78,7 +83,8 @@ describe('a structural no-data claim, the bound', () => {
     clock.t = IN_SESSION
     const a = eng.absentFor('5')
     expect(a).toEqual({ asof: ASOF, until: OPEN_BOUND, symbols: [],
-      reasons: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] }, untilBy: { delisted: END_BOUND, no_provider_data: END_BOUND } })
+      reasons: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] }, untilBy: { delisted: END_BOUND, no_provider_data: END_BOUND },
+      allSession: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] } })
     clock.t = END_BOUND - 1
     expect(eng.absentFor('5').reasons).toEqual({ delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] })
     clock.t = END_BOUND
@@ -129,7 +135,7 @@ describe('a structural no-data claim on the page', () => {
     const h = pageHarness()
     // a leader of this code, answering in session (as AS2's engine does)
     await h.answer({ tfs: { '5': { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] },
-      untilBy: { delisted: END_BOUND, no_provider_data: END_BOUND } } } })
+      untilBy: { delisted: END_BOUND, no_provider_data: END_BOUND }, allSession: { delisted: ['DEADCO'], no_provider_data: ['IDXNAME'] } } } })
     expect(h.c.isAbsent('DEADCO', '5')).toBe(true)
     expect(h.c.absentReason('DEADCO', '5')).toBe('delisted')
     expect(h.c.isAbsent('idxname', '5')).toBe(true)
@@ -141,7 +147,7 @@ describe('a structural no-data claim on the page', () => {
     // a leader naming a later end than the reason's own bound is held to the bound
     const g = pageHarness(END_BOUND - 1)
     await g.answer({ tfs: { '5': { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'], other: ['ODDCO'] },
-      untilBy: { delisted: END_BOUND + 7 * 86_400_000, other: END_BOUND + 7 * 86_400_000 } } } })
+      untilBy: { delisted: END_BOUND + 7 * 86_400_000, other: END_BOUND + 7 * 86_400_000 }, allSession: { delisted: ['DEADCO'], other: ['ODDCO'] } } } })
     expect(g.c.isAbsent('DEADCO', '5'), 'CONTROL').toBe(true)
     expect(g.c.isAbsent('ODDCO', '5'), 'an unknown reason is the plain list: past its end').toBe(false)
     g.clock.t = END_BOUND
@@ -155,8 +161,58 @@ describe('a structural no-data claim on the page', () => {
     expect(o.c.isAbsent('NOBARS', '5')).toBe(false)
     // a malformed untilBy is no end at all for that reason
     const m = pageHarness()
-    await m.answer({ tfs: { '5': { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'] }, untilBy: { delisted: 'later' } } } })
+    await m.answer({ tfs: { '5': { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'] }, untilBy: { delisted: 'later' },
+      allSession: { delisted: ['DEADCO'] } } } })
     expect(m.c.isAbsent('DEADCO', '5')).toBe(false)
     for (const x of [h, g, o, m]) x.c.shutdown()
+  })
+
+  it('AS5 only a symbol the build vouched for holds past the open, on the page', async () => {
+    const h = pageHarness()
+    await h.answer({ tfs: { '5': { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO', 'REUSED'], no_provider_data: ['IDXNAME'] },
+      untilBy: { delisted: END_BOUND, no_provider_data: END_BOUND }, allSession: { delisted: ['DEADCO'], no_provider_data: ['NOTNAMED'] } } } })
+    expect(h.c.isAbsent('DEADCO', '5'), 'CONTROL: vouched').toBe(true)
+    expect(h.c.isAbsent('REUSED', '5'), 'not vouched: the plain end, past in session').toBe(false)
+    expect(h.c.isAbsent('IDXNAME', '5'), 'a vouch for a symbol the list does not name vouches for nothing').toBe(false)
+    expect(h.c.isAbsent('NOTNAMED', '5')).toBe(false)
+    h.clock.t = OPEN_BOUND - 1
+    expect(h.c.isAbsent('REUSED', '5'), 'CONTROL: before the open every reason symbol is claimed').toBe(true)
+    h.c.shutdown()
+  })
+})
+
+describe('the build vouches, the engine keeps it apart (review fixes)', () => {
+  it('AS5 the engine: a reason symbol without the vouch ends with the plain list', async () => {
+    const { eng, clock } = await engineOf(siteOf(LIST({ reasons: { delisted: ['DEADCO', 'REUSED'], no_provider_data: ['IDXNAME'] },
+      allSession: { delisted: ['DEADCO', 'aaa', 'NOPE'], no_provider_data: 'IDXNAME' } })))
+    expect(eng.absentFor('5').reasons, 'CONTROL: before the open, every one').toEqual({ delisted: ['DEADCO', 'REUSED'], no_provider_data: ['IDXNAME'] })
+    clock.t = IN_SESSION
+    expect(eng.absentFor('5')).toEqual({ asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'] },
+      untilBy: { delisted: END_BOUND }, allSession: { delisted: ['DEADCO'] } })
+    // no vouch at all (a build that could not read its whole reference): nothing in session
+    const none = await engineOf(siteOf(LIST({ allSession: undefined })), { t: IN_SESSION })
+    expect(none.eng.absentFor('5')).toBeNull()
+    none.clock.t = T0
+    expect(none.eng.absentFor('5').untilBy, 'CONTROL: claimed to the plain end').toBeUndefined()
+  })
+
+  it('AS6 the switch withdraws: a list published EMPTY drops the claims held, in memory and on disk', async () => {
+    const io = memoryIO(new Map())
+    const site = siteOf()
+    const clock = { t: IN_SESSION }
+    const events = []
+    const eng = createDeviceEngine({ now: () => clock.t, io, fetchFn: site.fetchFn, onEvent: (e) => events.push(e) })
+    await eng.ingestAll(site.manifest)
+    expect(eng.absentFor('5').reasons.no_provider_data, 'CONTROL: held').toEqual(['IDXNAME'])
+    const reload = async () => { const e = createDeviceEngine({ now: () => clock.t, io, fetchFn: site.fetchFn }); await e.open(); return e.absentFor('5') }
+    expect((await reload()).reasons.no_provider_data, 'NON-VACUITY: a reload restores it from disk, vouch included').toEqual(['IDXNAME'])
+    events.length = 0
+    const withdrawn = { ...site.manifest, absent: LIST({ reasons: { delisted: ['DEADCO'], no_provider_data: [] }, allSession: { delisted: ['DEADCO'] } }) }
+    await eng.ingestAll(withdrawn)
+    const after = { asof: ASOF, until: OPEN_BOUND, symbols: [], reasons: { delisted: ['DEADCO'] },
+      untilBy: { delisted: END_BOUND }, allSession: { delisted: ['DEADCO'] } }
+    expect(eng.absentFor('5')).toEqual(after)
+    expect(events.filter((e) => e.type === 'absent').length, 'the page is told (it re-reads at once)').toBe(1)
+    expect(await reload(), 'on disk too').toEqual(after)
   })
 })

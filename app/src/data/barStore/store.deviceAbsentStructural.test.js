@@ -45,7 +45,7 @@ async function pageClient() {
   c.start()
   const ask = w.posted.find((m) => m.op === 'absent')
   const untilBy = Object.fromEntries(Object.keys(LIST.reasons).map((r) => [r, absentClaimUntil(ASOF, r)]))
-  w.onmessage({ data: { id: ask.id, ok: true, res: { tfs: { '5': { asof: ASOF, until: absentClaimUntil(ASOF, ''), symbols: LIST.symbols, reasons: LIST.reasons, untilBy } } } } })
+  w.onmessage({ data: { id: ask.id, ok: true, res: { tfs: { '5': { asof: ASOF, until: absentClaimUntil(ASOF, ''), symbols: LIST.symbols, reasons: LIST.reasons, untilBy, allSession: LIST.reasons } } } } })
   await Promise.resolve(); await Promise.resolve()
   return c
 }

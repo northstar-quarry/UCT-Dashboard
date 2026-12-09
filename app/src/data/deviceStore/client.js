@@ -237,15 +237,18 @@ export function createDeviceClient({
   let whyBuilt = []
   const _sameLists = (x, y) => x.length === y.length && x.every(([r, l], i) => r === y[i][0] && l.length === y[i][1].length
     && l.every((s, k) => s === y[i][1][k]))
-  function _whyOf(lists, built, used) {
-    let hit = used.find((b) => _sameLists(b.lists, lists)) || built.find((b) => _sameLists(b.lists, lists))
+  function _whyOf(lists, longs, built, used) {
+    const same = (b) => _sameLists(b.lists, lists) && _sameLists(b.longs, longs)
+    let hit = used.find(same) || built.find(same)
     if (!hit) {
       const why = new Map()
       for (const [r, l] of lists) for (const s of l) if (typeof s === 'string' && s) why.set(s, r)
-      hit = { lists, why }
+      const long = new Set()
+      for (const [r, l] of longs) for (const s of l) if (typeof s === 'string' && s && why.get(s) === r) long.add(s)
+      hit = { lists, longs, why, long }
     }
     if (!used.includes(hit)) used.push(hit)
-    return hit.why
+    return hit
   }
   function _refreshAbsent() {
     if (dead) return
@@ -269,18 +272,21 @@ export function createDeviceClient({
           // symbol is one claim, named once (the engine drops one named twice). Each reason to its own end: the leader's
           // `untilBy` (a leader on older code names none: the plain list's end, as that code meant), never past
           // absentClaimUntil of that reason (only a STRUCTURAL one outlives the next session's open)
+          // Only a symbol the leader names under `allSession` holds past the plain end (a leader on older code names none)
           const untilOf = new Map()
           const lists = []
+          const longs = []
           if (a.reasons && typeof a.reasons === 'object') {
             for (const r of Object.keys(a.reasons)) {
               if (!Array.isArray(a.reasons[r])) continue
               const named = a.untilBy && typeof a.untilBy === 'object' && Number.isFinite(a.untilBy[r]) ? a.untilBy[r] : until
               untilOf.set(r, Math.min(named, absentClaimUntil(a.asof, r) ?? -Infinity))
               lists.push([r, a.reasons[r]])
+              if (a.allSession && typeof a.allSession === 'object' && Array.isArray(a.allSession[r])) longs.push([r, a.allSession[r]])
             }
           }
-          const why = lists.length ? _whyOf(lists, whyBuilt, used) : new Map()
-          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set(a.symbols), why, untilOf })
+          const built = lists.length ? _whyOf(lists, longs, whyBuilt, used) : { why: new Map(), long: new Set() }
+          if (a.symbols.length || built.why.size) next.set(String(tf), { until, set: new Set(a.symbols), why: built.why, long: built.long, untilOf })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
@@ -602,7 +608,7 @@ export function createDeviceClient({
       if (!a) return false
       // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
       const r = a.why.get(S)
-      if (r) return now() < a.untilOf.get(r)
+      if (r) return now() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
       return a.set.has(S) && now() < a.until
     },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null

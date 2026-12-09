@@ -696,12 +696,18 @@ _NPD_CLAIM_TFS = ("5", "15", "30", "60")
 _STORE_TFS = ("1", "5", "15", "30", "60", "D", "W", "M")
 
 
+def _spellings(ticker: str) -> set:
+    """Every spelling of `ticker` a chart may ask the store under: as given (upper case), and the class-share dot and
+    hyphen forms (the store keys the hyphen, Massive the dot, a member may type either)."""
+    t = str(ticker or "").strip().upper()
+    return {s for s in (t, t.replace(".", "-"), t.replace("-", ".")) if s}
+
+
 def _store_holds_any(ticker: str):
-    """True when the store holds a row of `ticker` at any timeframe, False when it holds none, None when it cannot be
-    read (doubt). The row is what `_get_bars_inner` answers before any provider is asked."""
+    """True when the store holds a row of `ticker`, in any of its spellings, at any timeframe, False when it holds none,
+    None when it cannot be read (doubt). The row is what `_get_bars_inner` answers before any provider is asked."""
     try:
-        t = ticker.upper()
-        return any(_bars_fetch._sqlite.get_last_ts(t, tf) is not None for tf in _STORE_TFS)
+        return any(_bars_fetch._sqlite.get_last_ts(s, tf) is not None for s in _spellings(ticker) for tf in _STORE_TFS)
     except Exception:  # noqa: BLE001
         return None
 
@@ -717,21 +723,26 @@ def no_provider_data_intraday_symbols(candidates, exclude=(), *, seed: str = "",
     `_do_cold_fetch` negative-caches), this router answers the no-data with that reason (`_serve_bars_impl`). For
     most symbols it is a fact about one fetch (a thin name whose bars are stale today may trade tomorrow: WRBPF answered
     it at 60m with 5m rows held), so this lists only `candidates` the caller knows to be STRUCTURALLY outside the stock
-    providers (ffseed passes the index rows of the search universe, `ticker_search_index.reference_index_rows`: a
+    providers (ffseed passes the index names of tonight's whole reference, `ticker_search_index.fresh_reference`: a
     member can type them, and this path asks the stock providers for a bare index name) and, of those, only symbols:
-      - not in `exclude` (ffseed passes every ACTIVE stock / ETF symbol it knows and its packs: an index name that is
-        also a listed security, COMP, BFLY, DJT, is the security's);
+      - not in `exclude` under any spelling (`_spellings`; ffseed passes its universe and packs and every name tonight's
+        reference lists in another market, active or delisted: an index name that is also a security, COMP, BFLY, DJT,
+        is the security's);
       - an intraday ask of which reaches the live stock path (`_intraday_branch`: no alias, family, dead record or
         routed cash index answers it first);
-      - the store holds no row of, at any timeframe (`_store_holds_any`; any doubt: not listed).
+      - the store holds no row of, under any spelling, at any timeframe (`_store_holds_any`; any doubt: not listed).
     ⛔ AND THE NIGHT'S PROOF, by the server's own verdict: a sample of `sample` of them (chosen by `seed`, a new one each
     night) is asked `cold_fetch_finds_none` at each of 5 / 15 / 30 / 60. ONE that finds rows at any timeframe withholds
     the WHOLE list (the premise that the stock providers hold nothing for such a name is false tonight); fewer than
     `min_clean` answered "none" at every timeframe (faults, no providers): no verdict, nothing listed."""
     import hashlib
-    ex = {str(s).strip().upper() for s in exclude if s}
+    from api.services.ticker_search_index import reference_symbol
+    # ONE spelling on both sides (reference_symbol: upper case, the hyphen form), and a candidate any spelling of which
+    # is excluded is excluded
+    ex = {x for s in exclude if s for x in _spellings(s) | {reference_symbol(s)}}
     verdict = verdict or _bars_fetch.cold_fetch_finds_none
-    listed = sorted({str(s).strip().upper() for s in candidates if s} - ex)
+    listed = sorted({reference_symbol(s) for s in candidates if s} - {""})
+    listed = [s for s in listed if not (_spellings(s) & ex)]
     listed = [s for s in listed if _intraday_branch(s) == "provider" and _store_holds_any(s) is False]
     if not listed:
         return []

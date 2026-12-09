@@ -5061,6 +5061,26 @@ def delisted_serve_record(ticker: str, now: datetime | None = None) -> dict | No
     return None if again else rec
 
 
+def delisted_never_traded_after(ticker: str):
+    """(2026-12-08) True when `ticker` is a registered dead entity and THIS store holds no daily row with a trade
+    (v > 0) after its record's last date, at any time since and in any spelling (stricter than
+    `delisted_serve_record`'s recent window); False when it holds one; None on any doubt (no record, no date, a store
+    that cannot be read). The device seed lets a delisted claim hold all session only on True."""
+    from api.services import delisted_registry as _dr
+    try:
+        rec = _dr.resolve(ticker)
+        if rec is None:
+            return None
+        last = str(rec.get("last_date") or rec.get("delisted_date") or "").replace("-", "")
+        if not (len(last) == 8 and last.isdigit()):
+            return None
+        t = str(ticker or "").strip().upper()
+        spells = {s for s in (t, t.replace(".", "-"), t.replace("-", ".")) if s}
+        return not any(_sqlite.has_daily_trade_after(s, int(last)) for s in spells)
+    except Exception:  # noqa: BLE001 - doubt
+        return None
+
+
 def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str | None = None) -> JSONResponse:
     """Serve a DELISTED entity's FROZEN historical bars.
 
@@ -6445,12 +6465,31 @@ def _cold_fetch_raw(ticker_up: str, tf: str, bars: int, deep: bool):
     return raw, _faults.clean
 
 
+def cold_chain_unconfigured() -> list:
+    """(2026-12-08) The providers of the cold fetch's chain (`fetch_with_validation`: Massive, FMP, yfinance) that THIS
+    process has no key for, so the chain would skip them without a fault (`_fetch_intraday_fmp` answers [] with no key).
+    yfinance needs none."""
+    missing = []
+    if not _os.environ.get("MASSIVE_API_KEY", "").strip():
+        missing.append("massive")
+    if not _os.environ.get("FMP_API_KEY", "").strip():
+        missing.append("fmp")
+    return missing
+
+
 def cold_fetch_finds_none(ticker: str, tf: str, bars: int = 300):
     """(2026-12-08) The cold fetch's own verdict on (ticker, tf), asked now: True when every provider answered nothing
     and none faulted (exactly when `_do_cold_fetch` negative-caches, so `/api/bars` answers `no_provider_data`), False
-    when one answered rows (stale ones included: they are no proof of "none"), None on a fault or any error (no
-    verdict). Stores nothing and caches nothing. The device seed's no_provider_data list proves its premise with it
+    when one answered rows (stale ones included: they are no proof of "none"), None on a fault, any error, or a
+    provider of the chain this process has no key for (`cold_chain_unconfigured`: no verdict). Stores nothing and caches nothing. The device seed's no_provider_data list proves its premise with it
     (routers/bars.no_provider_data_intraday_symbols)."""
+    missing = cold_chain_unconfigured()
+    if missing:
+        # a provider the chain would skip says nothing: "none" from the rest is no proof (fail closed)
+        import logging as _log
+        _log.getLogger(__name__).warning("[bars] cold_fetch_finds_none %s tf=%s: no verdict, provider(s) not configured: %s",
+                                         ticker, tf, ",".join(missing))
+        return None
     try:
         t = str(ticker or "").strip().upper()
         raw, clean = _cold_fetch_raw(t, tf, bars, _is_deep_request(bars))

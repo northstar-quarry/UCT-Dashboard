@@ -311,20 +311,55 @@ def _sort_key(rank: int, row: dict, liq: dict) -> tuple:
 
 
 # ── Build ────────────────────────────────────────────────────────────────────
-def reference_index_rows():
+def reference_symbol(raw) -> str:
+    """A reference row's ticker as this index keys it: upper case, the market prefix (`I:` index, `X:` crypto, `C:` fx)
+    dropped, a dot spelling re-keyed to the hyphen (`_canonical_massive_ticker`). '' for none."""
+    sym = str(raw or "").strip().upper()
+    if len(sym) > 2 and sym[1] == ":" and sym[0] in "IXC":
+        sym = sym[2:]
+    return _canonical_massive_ticker(sym)
+
+
+def reference_index_rows(rows=None):
     """(2026-12-08) The INDEX rows of the search universe: `(symbol, reference row)` for every active row of Massive's
-    market='indices' reference, keyed as this index keys it (`I:` dropped, `_canonical_massive_ticker`). ONE source:
-    `_collect_rows` makes the index rows a member can type from it, and the device seed's no_provider_data list takes
-    its candidates from it (ffseed._absent_reasons -> routers/bars.no_provider_data_intraday_symbols). A read that fails
-    raises or yields nothing (`list_reference_tickers` is best-effort): the callers decide."""
-    from api.services import massive
-    for r in massive.list_reference_tickers(active=True, market="indices"):
-        sym = (r.get("ticker") or "").strip().upper()
-        if sym.startswith("I:"):
-            sym = sym[2:]
-        sym = _canonical_massive_ticker(sym)
+    market='indices' reference (`rows`: a listing the caller already holds), keyed as this index keys it
+    (`reference_symbol`). ONE source: `_collect_rows` makes the index rows a member can type from it, and the device
+    seed's no_provider_data list takes its candidates from it (`fresh_reference`)."""
+    if rows is None:
+        from api.services import massive
+        rows = massive.list_reference_tickers(active=True, market="indices")
+    for r in rows:
+        sym = reference_symbol(r.get("ticker"))
         if sym:
             yield sym, r
+
+
+#: (2026-12-08) The listings an index name must be ABSENT from to be an index name only: every other active market a
+#: member's symbol can live in, and the inactive (delisted) stock and OTC listings (a name that was a security).
+_OTHER_LISTINGS = (("stocks", True), ("otc", True), ("crypto", True), ("fx", True), ("stocks", False), ("otc", False))
+
+
+def fresh_reference(fetch=None):
+    """(2026-12-08) The reference data the device seed's STRUCTURAL claims rest on, read whole and NOW (never a cached or
+    partial listing): `{"indices": [(symbol, row)], "active": set, "inactive": set}` (symbols as `reference_symbol`
+    keys them), or None when any listing cannot be read whole (`massive.list_reference_tickers_complete`), or the index,
+    stock or OTC listing is empty. None: no index list tonight, and no all-session claim of any kind."""
+    if fetch is None:
+        from api.services import massive
+        fetch = massive.list_reference_tickers_complete
+    idx = fetch("indices", True)
+    if not idx:
+        return None
+    sets = {"active": set(), "inactive": set()}
+    for market, active in _OTHER_LISTINGS:
+        rows = fetch(market, active)
+        if rows is None or (not rows and market in ("stocks", "otc") and active):
+            return None
+        for r in rows:
+            sym = reference_symbol(r.get("ticker"))
+            if sym:
+                sets["active" if active else "inactive"].add(sym)
+    return {"indices": list(reference_index_rows(idx)), **sets}
 
 
 def _collect_rows() -> list[dict]:
