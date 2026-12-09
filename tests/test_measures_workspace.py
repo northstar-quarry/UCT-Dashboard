@@ -1,0 +1,86 @@
+"""The Journal workspace's measures (2026-12-08), each on a hand-worked book.
+
+The book: four trades on four days.
+    day 1  Win   +200   r +2.0   mfe 3.0  mae -0.5  eff 0.50  risk 100
+    day 2  Loss  -100   r -1.0   mfe 0.5  mae -1.0  eff 0.00  risk 100
+    day 3  Win   +400   r +4.0   mfe 5.0  mae -0.2  eff 0.80  risk 100
+    day 4  Loss  -100   r -1.0   (no price path)              risk 300
+"""
+import math
+
+import pytest
+
+from api.services.journal_two.measures import MEASURES
+from api.services.journal_two.widget_engine import measures as wmeasures, payload
+
+
+def _t(i, net, r, **more):
+    return {"id": i, "day": f"2026-11-0{i}", "net": float(net), "gross": float(net), "fees": 0.0,
+            "result": "Win" if net > 0 else "Loss", "r": r, **more}
+
+
+BOOK = [
+    _t(1, 200, 2.0, mfe_r=3.0, mae_r=-0.5, exit_efficiency=0.5, risk_dollars=100.0),
+    _t(2, -100, -1.0, mfe_r=0.5, mae_r=-1.0, exit_efficiency=0.0, risk_dollars=100.0),
+    _t(3, 400, 4.0, mfe_r=5.0, mae_r=-0.2, exit_efficiency=0.8, risk_dollars=100.0),
+    _t(4, -100, -1.0, risk_dollars=300.0),
+]
+
+
+def v(key, rows=BOOK):
+    return MEASURES[key].fn(rows)
+
+
+def test_excursion_averages_leave_out_the_trade_with_no_price_path():
+    assert v("avg_mfe_r").value == pytest.approx((3.0 + 0.5 + 5.0) / 3)
+    assert v("avg_mae_r").value == pytest.approx((-0.5 - 1.0 - 0.2) / 3)
+    assert v("avg_exit_efficiency").value == pytest.approx((0.5 + 0.0 + 0.8) / 3)
+    for k in ("avg_mfe_r", "avg_mae_r", "avg_exit_efficiency"):
+        assert (v(k).n, v(k).have) == (4, 3)
+    assert v("avg_risk").value == pytest.approx(150.0) and v("avg_risk").have == 4
+
+
+def test_r_spread_is_the_sample_standard_deviation_and_sqn_is_built_on_it():
+    # R: 2, -1, 4, -1. mean 1. squared deviations 1 + 4 + 9 + 4 = 18. 18 / 3 = 6.
+    assert v("r_spread").value == pytest.approx(math.sqrt(6))
+    assert v("sqn").value == pytest.approx(1 / math.sqrt(6) * 2)
+    one = BOOK[:1]
+    assert v("r_spread", one).value is None and v("sqn", one).value is None
+    same = [_t(1, 100, 1.0), _t(2, 100, 1.0)]
+    assert v("r_spread", same).value == 0 and v("sqn", same).value is None
+
+
+def test_breakeven_win_rate_and_kelly_come_from_the_payoff():
+    # average win 300, average loss 100: payoff 3. Break even at 1 / 4. Win rate 1 / 2.
+    assert v("payoff").value == pytest.approx(3.0)
+    assert v("breakeven_win_rate").value == pytest.approx(0.25)
+    assert v("kelly").value == pytest.approx(0.5 - 0.5 / 3)
+    # one win of 100 against three losses of 100: payoff 1, win rate 1/4, Kelly -1/2 (no edge).
+    bad = [_t(1, 100, 1.0), _t(2, -100, -1.0), _t(3, -100, -1.0), _t(4, -100, -1.0)]
+    assert v("kelly", bad).value == pytest.approx(-0.5)
+    wins_only = [_t(1, 100, 1.0), _t(2, 50, 0.5)]
+    assert v("kelly", wins_only).value is None and v("breakeven_win_rate", wins_only).value is None
+
+
+def test_recovery_factor_is_net_over_the_deepest_drawdown():
+    # running total 200, 100, 500, 400: deepest fall 100 (twice). Net 400.
+    assert v("max_drawdown").value == pytest.approx(-100.0)
+    assert v("recovery_factor").value == pytest.approx(4.0)
+    assert v("recovery_factor", [_t(1, 100, 1.0), _t(2, 50, 0.5)]).value is None
+    assert v("recovery_factor", []).value is None
+
+
+def test_top_win_share_is_the_best_winner_over_all_the_winners_made():
+    assert v("top_win_share").value == pytest.approx(400 / 600)
+    assert v("top_win_share", BOOK[1:2]).value is None
+
+
+def test_every_new_measure_is_offered_to_closed_trades_with_a_format():
+    new = ("avg_mfe_r", "avg_mae_r", "avg_exit_efficiency", "avg_adherence", "avg_risk",
+           "avg_return_pct", "r_spread", "sqn", "breakeven_win_rate", "kelly", "recovery_factor",
+           "top_win_share")
+    offered = wmeasures.measures_for("closed_trades")
+    for k in new:
+        assert k in offered and k in payload.MEASURE_FMT, k
+        assert MEASURES[k].fn([]).value is None
+    assert "recovery_factor" in payload.PATH_DEPENDENT

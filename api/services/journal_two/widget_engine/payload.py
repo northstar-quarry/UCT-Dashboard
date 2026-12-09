@@ -83,7 +83,8 @@ S_WITHIN_NEWEST = "{label}: within your newest {n:,} {unit}."
 S_YOU_HAVE = "{label} (you have {n:,})"
 
 #: Measures whose value depends on the ORDER of the rows read, so a capped scan changes their meaning.
-PATH_DEPENDENT = frozenset({"max_drawdown", "max_win_streak", "max_loss_streak", "current_streak"})
+PATH_DEPENDENT = frozenset({"max_drawdown", "max_win_streak", "max_loss_streak", "current_streak",
+                            "recovery_factor"})
 
 #: How the client formats each builder measure's value. Every builder measure has a row (railed).
 MEASURE_FMT: dict[str, str] = {
@@ -109,6 +110,10 @@ MEASURE_FMT: dict[str, str] = {
     "current_streak": "signed_count",
     # days
     "avg_hold_days": "days", "avg_days_open": "days",
+    # the Journal workspace (2026-12-08)
+    "avg_mfe_r": "r", "avg_mae_r": "r", "r_spread": "r", "avg_risk": "money",
+    "avg_exit_efficiency": "pct", "breakeven_win_rate": "pct", "kelly": "pct", "top_win_share": "pct",
+    "avg_adherence": "number", "avg_return_pct": "number", "sqn": "ratio", "recovery_factor": "ratio",
     # wave 9: routines (a rate is a fraction) and trackers (the tracker's own number)
     "routine_consistency": "pct", "routine_completion_pct": "pct",
     "routine_days_done": "count", "routine_best_run": "count",
