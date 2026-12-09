@@ -736,6 +736,28 @@ def _terminal_board_tabs_flag(is_admin: bool = False) -> dict:
     return out
 
 
+#: The Journal as a workspace of boards (2026-12-08). The same three-value grammar through the same
+#: parse: unset/0 = off, 1 = every member who has the Journal, admin = admins only. Read PER REQUEST.
+#: A `*_FLAGS` table so the flag ledger's derivation sees the gate by name.
+JOURNAL_WORKSPACE_FLAGS = {
+    "JOURNAL_WORKSPACE_ENABLED": False,       # enablement: the Journal's boards of widgets
+}
+
+
+def _journal_workspace_flag(is_admin: bool = False) -> dict:
+    """`journal_workspace_enabled: True` while the Journal workspace is on for THIS viewer.
+
+    The key is present only when on: unset, off, or a value the parse does not know => `{}`, so
+    the payload is what it was before this flag existed and the client (`=== true`) draws today's
+    Journal. `is_admin` defaults False so a caller that forgets the role fails CLOSED."""
+    out = {}
+    for env_name, default_on in JOURNAL_WORKSPACE_FLAGS.items():
+        scope = _breadth_dc_scope(env_name, default_on)
+        if scope == _SCOPE_ALL or (scope == _ADMIN_ONLY and bool(is_admin)):
+            out[env_name.lower()] = True
+    return out
+
+
 def _preview_payload_keys() -> frozenset:
     """TERM-039: the payload keys whose live value is a RESTRICTED rollout right now.
 
@@ -989,6 +1011,7 @@ def _access_payload(user: dict, plan: str) -> dict:
         **_breadth_dc_flags(is_admin=is_admin),
         **_screener_flags(is_admin=is_admin),
         **_terminal_board_tabs_flag(is_admin=is_admin),
+        **_journal_workspace_flag(is_admin=is_admin),
         # ── TERM-077 — watchlist "copy or link, chosen at import" ──────────
         # Same request-time read and ENABLEMENT polarity as the gates above.
         # ⛔ THE KEY IS PRESENT ONLY WHEN ON. Its ticket's own rail is "flag

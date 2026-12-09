@@ -43,6 +43,7 @@ import useInstantFills from './hooks/useInstantFills'
 import { mapJ2TabToRoute } from './j2tabRedirect'
 import { isCompactHeaderRoute } from './lib/compactHeaderRoute'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
+import { useJournalWorkspace, withBoards } from './board/workspaceFlag'
 import J2PriceProvider from './J2PriceProvider'
 import { runJ2LocalStorageMigrations } from './lib/localStorageMigrate'
 import AccountSelector from './components/accounts/AccountSelector'
@@ -212,6 +213,7 @@ export default function JournalLayout() {
   // No role, label, route or visible order changes: `renderItem`'s existing
   // <NavLink>/<button disabled> elements only gain tabIndex/data-roving-item/
   // onFocus from `itemProps`.
+  const primaryNav = withBoards(PRIMARY_NAV, useJournalWorkspace())
   const { containerProps: primaryNavRovingProps, itemProps: primaryNavItemProps } =
     useRovingTabIndex({ orientation: 'horizontal' })
 
@@ -293,7 +295,7 @@ export default function JournalLayout() {
           aria-label="Journal sections"
           {...primaryNavRovingProps}
         >
-          {PRIMARY_NAV.map((item) => {
+          {primaryNav.map((item) => {
             const locked = item.paidOnly && !isPaid
             if (locked) {
               return (

@@ -101,7 +101,7 @@ const offline = () => ({ ok: false, code: 'offline', message: FAILURE_COPY.offli
 // Every write that can change the member's widget list goes through postJson / putJson below, so this is the ONE
 // place that knows a write landed. A listener (the / menu's Mine loader) is told after each successful one. The
 // POSTs that only READ (a run, a drill, a preview, the examples) change nothing and tell nobody.
-const READ_POSTS = new Set(['/run', '/drill', '/preview', '/examples'])
+const READ_POSTS = new Set(['/run', '/drill', '/preview', '/examples', '/board'])
 const changeListeners = new Set()
 /** Be told after a write that changed the member's widgets landed. Answers the unsubscribe. */
 export function onWidgetsChanged(fn) {
@@ -201,6 +201,8 @@ export function viewerSettingsOf(params) {
   if (typeof p.accountId === 'string' && p.accountId) out.accountId = p.accountId
   const f = Array.isArray(p.filter) ? p.filter : (isRecord(p.filter) && Array.isArray(p.filter.values) ? p.filter.values : null)
   if (f && f.length) out.filter = [...f]
+  // A journal board's filter bar (the engine's `scope`). A widget in a note never carries one.
+  if (isRecord(p.scope) && Object.keys(p.scope).length) out.scope = { ...p.scope }
   return out
 }
 
@@ -221,6 +223,12 @@ export async function runBuilt(params) {
   const got = await postJson('/run', runBody(params))
   if (got.ok && typeof got.data.asOf !== 'string') return { ok: false, code: 'failed', message: '' }
   return got
+}
+
+/** Every widget on a journal board in ONE request (`POST /board`): `cards` is `[{key, defId | def, defRev, settings}]`,
+ *  the answer `{cards: [{key, payload} | {key, code, message}]}` in the same order. */
+export function runBoard(cards) {
+  return postJson('/board', { cards })
 }
 
 /** The rows behind one cell of a placed widget (Task 8.14 draws them). `snapshotAt` is the snapshot's own
