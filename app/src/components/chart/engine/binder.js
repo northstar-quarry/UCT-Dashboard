@@ -3643,6 +3643,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             colourAt: cc && !cc.up && markCond
               ? (i) => pointColour(cc, markCond, i, unknownNone) : null,
             // ⭐⭐ (2026-11-29) a label that shows another column's value (`plots[].marker.textFrom`)
+            // ⭐ (visual step 14) a plotarrow's lengths scale against its one value column (`marker.arrow.of`)
+            scaleColumn: markerSpec.arrow && markerSpec.arrow.of
+              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of)), markShift) : null,
             textColumn: markerSpec.textFrom
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
           })))
