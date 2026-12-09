@@ -187,6 +187,8 @@ FT_DEPTH, FT_FLAT = (0.08, 0.35), 0.15   # ... after an 8-35% pullback (r15 H11:
 FT_CLEAN = 0.25                  # ... a clean flat top to 25% (the selection's clean flag, unchanged by H11)
 FT_SUPPLY = 250                  # ... and that top is the high of the year before it (no overhead supply)
 FT_NEAR = 0.10                   # ... and price within 10% of the top now
+RAIL_START_SHARE = 1.0 / 3       # r16 N7: a triangle's two rails start within the first third of its span (a floor
+                                 # starting three months after the top line was two drawings, not one triangle)
 TL_LOOK = (12, 120)              # the major high is 12-120 sessions back
 TL_SEP = 6                       # each line's second pivot is 6+ sessions from its anchor
 TL_CONV = 0.80                   # the lines converge: today's width <= 80% of the width at the start
@@ -1380,7 +1382,7 @@ def _edge_flag(cx: _Ctx) -> Optional[Pattern]:
     p = Pattern(name=name, k0=hk, k1=end, top=H, pivot=u(end), pivot_k=hk, low=low, low_k=lk, long=False)
     if S.c[end] > u(end):
         p.bk, p.state = end, "buy zone"
-    fk = min(hk, dn[0])
+    fk = hk                     # r16 N7: the lower rail is DRAWN from the flag-high bar (its fit may use a pole low)
     p.lines = [[(hk, u(hk)), (end, u(end))], [(fk, d(fk)), (end, d(end))]]
     p.path = [(end, u(end)), (hk, u(hk)), (hk, d(hk)), (end, d(end))]
     p.pts = [(hk, u(hk)), (end, u(end))]
@@ -1544,6 +1546,8 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                 d = (lambda L_, p_, s_: (lambda k: p_ + s_ * (k - L_)))(La, la, sl)
                 k0 = min(A, La)
                 span = end - k0
+                if abs(A - La) > RAIL_START_SHARE * span:
+                    continue                              # r16 N7: both rails start in the first third of the span
                 w0, w1 = u(k0) - d(k0), u(end) - d(end)
                 if w0 <= 0 or w1 < TL_APEX * w0 or w1 > TL_CONV * w0:
                     continue                              # parallel, or already at its apex
