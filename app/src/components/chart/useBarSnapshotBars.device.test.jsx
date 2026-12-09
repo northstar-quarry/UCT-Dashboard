@@ -387,7 +387,8 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     expect(w.store.peek(K(5)).restSeen).toBe(false)                    // nothing answered the 5m key
     expect(h.result.current._tfSwitchHold).toBe(false)
     const bars = h.result.current.bars
-    expect(bars?.length).toBeGreaterThan(600)                          // the copy, whole: 9 sessions and today
+    expect(bars?.length).toBe(w.store.peek(K(5)).bars.length + 1)    // the copy, whole (its rows and its forming bar)
+    expect(bars.length).toBeGreaterThan(500)                            // (the weekdays of 9 prior days, and today)
     expect(bars.at(-1).t).toBe(et(10, 5))                              // to its forming bar
     expect(window.__uctTfEdge.asked).toBe(edge0.asked)                 // the edge was never asked of the server
   })
