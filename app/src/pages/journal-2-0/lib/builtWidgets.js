@@ -101,7 +101,7 @@ const offline = () => ({ ok: false, code: 'offline', message: FAILURE_COPY.offli
 // Every write that can change the member's widget list goes through postJson / putJson below, so this is the ONE
 // place that knows a write landed. A listener (the / menu's Mine loader) is told after each successful one. The
 // POSTs that only READ (a run, a drill, a preview, the examples) change nothing and tell nobody.
-const READ_POSTS = new Set(['/run', '/drill', '/preview', '/examples', '/board'])
+const READ_POSTS = new Set(['/run', '/drill', '/preview', '/examples', '/board', '/ask'])
 const changeListeners = new Set()
 /** Be told after a write that changed the member's widgets landed. Answers the unsubscribe. */
 export function onWidgetsChanged(fn) {

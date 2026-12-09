@@ -16,6 +16,15 @@ vi.mock('react-grid-layout', () => {
 })
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
 const session = vi.hoisted(() => ({ now: 'postclose' }))
+const builder = vi.hoisted(() => ({ opens: [], fail: false }))
+vi.mock('../components/notebook/widgetBuilder/openWidgetBuilder.js', () => ({
+  openWidgetBuilder: (opts) => {
+    if (builder.fail) throw new Error('no')
+    builder.opens.push(opts)
+    const host = document.createElement('div'); host.setAttribute('data-widget-builder-root', ''); document.body.appendChild(host)
+    return () => host.remove()
+  },
+}))
 vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
 vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
 
@@ -23,11 +32,21 @@ import JournalWorkspace from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
 import { PRESETS } from './presets'
 
-const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {} })
+const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {}, ...explain })
+let explain = {}
 let posts
 let myWidgets
+let asks
+let creates
+let askAnswer
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const ASKED_PLAN = { v: 1, source: 'closed_trades', measures: [{ key: 'win_rate' }], range: { token: 'ytd' }, split: { by: 'setup' }, view: { type: 'bar' } }
 function fakeServer() {
   posts = []
+  asks = []
+  explain = {}
+  creates = []
+  askAnswer = () => json({ plan: ASKED_PLAN, name: 'Win rate by setup, year to date', payload: { summary: 'Win rate for closed trades by setup, year to date. 42 trades.' } })
   myWidgets = [{ id: 'def-7', name: 'Friday fades' }, { id: 'def-8', name: 'Old one', archived: true }]
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const u = String(url)
@@ -36,7 +55,14 @@ function fakeServer() {
       posts.push(body)
       return new Response(JSON.stringify({ cards: body.cards.map(c => ({ key: c.key, payload: number('Net P&L', 1234) })) }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
+    if (u.endsWith('/def-7/archive')) return json({ id: 'def-7', archived: false })
+    if (u.endsWith('/widget-definitions/ask')) { asks.push(body); return askAnswer(body) }
+    if (u.endsWith('/api/j2/widget-definitions') && init.method === 'POST') {
+      creates.push({ body, key: init.headers['Idempotency-Key'] })
+      return json({ id: 'def-asked', name: body.name })
+    }
     if (u.endsWith('/api/j2/widget-definitions')) return myWidgets ? new Response(JSON.stringify({ widgets: myWidgets }), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 500 })
+    if (u.endsWith('/widget-definitions/vocabulary')) return json({ measures: [{ key: 'net_pnl', label: 'Net P&L', meaning: 'What you kept after fees.' }] })
     if (u.includes('/vocabulary')) return new Response(JSON.stringify({ field: 'setup', values: ['Flag', 'VCP'] }), { status: 200, headers: { 'content-type': 'application/json' } })
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
   })
@@ -263,11 +289,143 @@ describe('the Journal workspace', () => {
     expect(screen.getByText('No widget matches that.')).toBeTruthy()
   })
 
+  it('asks in the member\'s own words: the answer is shown first, and only "Add to this board" saves and places it', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const bar = await screen.findByTestId('ask-bar')
+    const ask = within(bar).getByRole('button', { name: 'Ask' })
+    expect(ask.disabled).toBe(true)                                        // nothing typed
+    fireEvent.change(within(bar).getByLabelText('Ask in your own words'), { target: { value: '  win rate by setup this year ' } })
+    fireEvent.click(ask)
+    const answer = await screen.findByTestId('ask-answer')
+    expect(asks).toEqual([{ question: 'win rate by setup this year' }])
+    expect(answer.textContent).toContain('Win rate by setup, year to date')
+    expect(answer.textContent).toContain('Win rate for closed trades by setup, year to date. 42 trades.')
+    expect(creates).toEqual([])                                            // asking saved nothing
+    const before = screen.getAllByTestId('board-widget').length
+    fireEvent.click(within(answer).getByRole('button', { name: 'Add to this board' }))
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-asked')).toBe(true))
+    expect(creates.length).toBe(1)
+    expect(creates[0].body).toEqual({ name: 'Win rate by setup, year to date', plan: ASKED_PLAN })
+    expect(creates[0].key).toMatch(/^[0-9a-f-]{36}$/)
+    expect(screen.getAllByTestId('board-widget').length).toBe(before + 1)
+    expect(screen.queryByTestId('ask-answer')).toBeNull()
+    expect(screen.getByText(/Win rate by setup, year to date added to /)).toBeTruthy()
+  })
+
+  it('"Not this" drops an answer without saving, and a refusal is said in the server\'s own words', async () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const bar = await screen.findByTestId('ask-bar')
+    const type = v => fireEvent.change(within(bar).getByLabelText('Ask in your own words'), { target: { value: v } })
+    type('win rate by setup')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    fireEvent.click(within(await screen.findByTestId('ask-answer')).getByRole('button', { name: 'Not this' }))
+    expect(screen.queryByTestId('ask-answer')).toBeNull()
+    expect(creates).toEqual([])
+    askAnswer = () => json({ detail: { code: 'compass_off', message: 'Asking in your own words comes with Compass. Turn Compass on in Settings to use it.' } }, 403)
+    type('what is the weather')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    expect(await within(bar).findByText('Asking in your own words comes with Compass. Turn Compass on in Settings to use it.')).toBeTruthy()
+    expect(screen.queryByTestId('ask-answer')).toBeNull()
+    askAnswer = () => json({ detail: 'x' }, 500)
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ask' }))
+    expect(await within(bar).findByText('x')).toBeTruthy()
+    // searching the list puts the ask bar away
+    fireEvent.change(screen.getByLabelText('Find a widget or a stat'), { target: { value: 'net' } })
+    expect(screen.queryByTestId('ask-bar')).toBeNull()
+  })
+
+  it('"Build your own" opens the builder in place, and the widget it saves is added to this board', async () => {
+    builder.opens.length = 0
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    fireEvent.click(await screen.findByTestId('build-your-own'))
+    await waitFor(() => expect(builder.opens.length).toBe(1))
+    expect(builder.opens[0]).toMatchObject({ editor: null, start: 'examples' })
+    expect(typeof builder.opens[0].navigate).toBe('function')
+    const before = screen.getAllByTestId('board-widget').length
+    // the builder edits a widget the member already had: nothing is added for that
+    const { postJson } = await import('../lib/builtWidgets')
+    await postJson('/def-7/archive', {})
+    await new Promise(r => setTimeout(r, 30))
+    expect(screen.getAllByTestId('board-widget').length).toBe(before)
+    // then it saves a new one
+    myWidgets = [...myWidgets, { id: 'def-built', name: 'Gap fades by hour' }]
+    await postJson('', { name: 'Gap fades by hour', plan: ASKED_PLAN })
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-built')).toBe(true))
+    expect(screen.getAllByTestId('board-widget').length).toBe(before + 1)
+    expect(screen.getByText(/^Gap fades by hour added to /)).toBeTruthy()
+    // the picker's own list shows it without being reopened
+    expect(within(screen.getByTestId('my-widgets')).getByText('Gap fades by hour')).toBeTruthy()
+    // once the builder has closed, a later save elsewhere adds nothing
+    document.querySelector('[data-widget-builder-root]').remove()
+    await new Promise(r => setTimeout(r, 1700))
+    myWidgets = [...myWidgets, { id: 'def-later', name: 'Later' }]
+    await postJson('', { name: 'Later', plan: ASKED_PLAN })
+    await new Promise(r => setTimeout(r, 50))
+    expect(lastCards().some(c => c.defId === 'def-later')).toBe(false)
+  })
+
+  it('says so when the builder cannot be opened', async () => {
+    builder.fail = true
+    try {
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+      fireEvent.click(await screen.findByTestId('build-your-own'))
+      expect(await screen.findByText('The builder could not be opened. Try again in a moment.')).toBeTruthy()
+    } finally { builder.fail = false }
+  })
+
+  it('a widget\'s settings explain it in the server\'s own words: its sentence, what each figure means, range and rows', async () => {
+    explain = { summary: 'Net P&L for closed trades in the last 90 days. 3 trades.', rangeLabel: 'Last 90 days', scopeLabel: 'All my accounts', count: 3, sample: false, asOf: '2026-12-09T15:00:00Z', notice: 'Two trades have no fees recorded.',
+      // as the engine sends them: a label and no key, except a member's own formula field
+      measures: [{ label: 'Net P&L', fmt: 'money' }, { label: 'Net P&L: Conviction', fmt: 'number' }, { label: 'Unlisted', fmt: 'number' }, { key: 'f1', label: 'My ratio', fmt: 'number' }] }
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
+    const box = await screen.findByTestId('what-this-shows')
+    expect(box.textContent).toContain('Net P&L for closed trades in the last 90 days. 3 trades.')
+    await within(box).findAllByText('What you kept after fees.')
+    const hint = (label) => within(box).getByText(label, { exact: true }).querySelector('span')?.textContent
+    expect(hint('Net P&L')).toBe('What you kept after fees.')
+    expect(hint('Net P&L: Conviction')).toBe('What you kept after fees.')
+    expect(hint('Unlisted')).toBe('')
+    expect(hint('My ratio')).toBe('Your own field.')
+    expect(box.textContent).toContain('RangeLast 90 days')
+    expect(box.textContent).toContain('AccountsAll my accounts')
+    expect(box.textContent).toContain('Read3 rows')
+    expect(box.textContent).toMatch(/As ofDec 9/)
+    expect(box.textContent).toContain('Two trades have no fees recorded.')
+    expect(box.textContent).not.toContain('example numbers')
+  })
+
+  it('says when a widget is showing example numbers, and explains nothing for a widget with no answer', async () => {
+    explain = { summary: 'Net P&L.', sample: true, count: 1 }
+    const { unmount } = draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Settings for / })[0])
+    const box = await screen.findByTestId('what-this-shows')
+    expect(box.textContent).toContain('These are example numbers.')
+    expect(box.textContent).toMatch(/Read1 row(?!s)/)
+    expect(box.textContent).not.toContain('Range')
+    unmount()
+    globalThis.fetch = vi.fn(async () => json({ detail: { code: 'failed', message: 'x' } }, 500))
+    draw()
+    const btn = await screen.findAllByRole('button', { name: /^Settings for / })
+    fireEvent.click(btn[0])
+    await screen.findByTestId('widget-settings')
+    expect(screen.queryByTestId('what-this-shows')).toBeNull()
+  })
+
   it('says so when the member has built nothing, or when their widgets cannot be read', async () => {
     myWidgets = []
     const { unmount } = draw()
     fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
-    expect((await screen.findByRole('link', { name: 'Build one in the Notebook' })).getAttribute('href')).toBe('/journal/notebook')
+    expect(await screen.findByText('You have not built a widget yet.')).toBeTruthy()
+    expect(screen.getByTestId('build-your-own')).toBeTruthy()
     unmount()
     myWidgets = null
     draw()

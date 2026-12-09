@@ -19,6 +19,8 @@ const MyRulesPanel = lazyChunk(() => import('../surfaces/today/panels/MyRulesPan
 const RegimePanel = lazyChunk(() => import('../surfaces/today/panels/RegimePanel'))
 const TodayNotePanel = lazyChunk(() => import('../surfaces/today/panels/TodayNotePanel'))
 const NoticesPanel = lazyChunk(() => import('../surfaces/today/panels/NoticesPanel'))
+const WeekReview = lazyChunk(() => import('./CoachReads').then(m => ({ default: m.WeekReview })))
+const DayRecap = lazyChunk(() => import('./CoachReads').then(m => ({ default: m.DayRecap })))
 const MetricsDashboard = lazyChunk(() => import('../components/metrics/MetricsDashboard'))
 
 // "My metrics" is the dashboard a member composed on Insights, before boards: the same cards and
@@ -43,6 +45,8 @@ const BOUND = {
   'today-note': () => <TodayNotePanel />,
   notices: () => <NoticesPanel />,
   'my-metrics': () => <MyMetrics />,
+  'week-review': ({ accountId }) => <WeekReview accountId={accountId} />,
+  'day-recap': ({ accountId }) => <DayRecap accountId={accountId} />,
 }
 export const BOUND_PARTS = Object.freeze(Object.keys(BOUND))
 

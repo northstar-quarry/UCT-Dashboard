@@ -36,4 +36,8 @@ export const PARTS = Object.freeze([
     blurb: 'Earnings and events on the names you hold or watch.' },
   { id: 'my-metrics', name: 'My metrics', group: PARTS_GROUP, part: 'my-metrics', ownRange: true, w: 12, h: 10, minW: 6, minH: 5,
     blurb: 'The cards and custom KPIs you set up on Insights, as you left them.' },
+  { id: 'week-review', name: 'Week in review', group: PARTS_GROUP, part: 'week-review', ownRange: true, w: 6, h: 10, minW: 4, minH: 4,
+    blurb: 'The latest weekly review Compass wrote: what worked, what did not, what to focus on.' },
+  { id: 'day-recap', name: 'Day recap', group: PARTS_GROUP, part: 'day-recap', ownRange: true, w: 6, h: 8, minW: 4, minH: 4,
+    blurb: 'The latest end-of-day recap Compass wrote.' },
 ].map(Object.freeze))
