@@ -625,9 +625,15 @@ export function createPersist({
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) return false
-    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key) }
+    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
+    // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
+    // (prefetch._viewRows -> deviceRthWhole) in that same wake. Noted after the dispatch, a named short copy read as SHORT
+    // there, nothing woke the waiter again before the server's answer, and the typed switch waited on the network for rows
+    // that do not exist (2026-12-08 abl runs: 36 of 192 typed misses; 41-43% of named-whole typed charts late against 2-4%
+    // of deep ones). deviceRthWhole still checks the entry as it is when asked (the device's, starting at this first bar).
+    _noteRth(key, got.rthWholeFrom)
     // `forming_t`: the copy's last row is the bucket in progress (deviceStore/source.js `formingT`): the reducer files
     // it as the developing bar whatever the clock says, never as a closed bar (review of #2537, M1)
     const formingT = Number.isFinite(got.formingT) ? { forming_t: got.formingT } : null
@@ -643,20 +649,21 @@ export function createPersist({
     if (after === before || after?.source !== 'device') {
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt); else savedAt.delete(key)
+      _noteRth(key, was.rth)
     } else if (Number.isFinite(got.wholeFrom)) {
       wholeFirst.delete(key)
       wholeFirst.set(key, got.wholeFrom)
       if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
     }
-    // (rth_whole) noted for the copy the entry now holds, forgotten for a device copy that does not say it
-    if (after !== before && after?.source === 'device') {
-      rthFirst.delete(key)
-      if (Number.isFinite(got.rthWholeFrom)) {
-        rthFirst.set(key, got.rthWholeFrom)
-        if (rthFirst.size > 1000) rthFirst.delete(rthFirst.keys().next().value)
-      }
-    }
     return after !== before
+  }
+  /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
+  function _noteRth(key, first) {
+    rthFirst.delete(key)
+    if (Number.isFinite(first)) {
+      rthFirst.set(key, first)
+      if (rthFirst.size > 1000) rthFirst.delete(rthFirst.keys().next().value)
+    }
   }
   /**
    * (2026-12-06) THE BUILD PROVED `p.sym` HAS NO INTRADAY BARS: the entry says "no data" now, ahead of the server's answer
