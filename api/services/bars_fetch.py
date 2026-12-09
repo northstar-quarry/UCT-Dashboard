@@ -5061,6 +5061,26 @@ def delisted_serve_record(ticker: str, now: datetime | None = None) -> dict | No
     return None if again else rec
 
 
+def delisted_never_traded_after(ticker: str):
+    """(2026-12-08) True when `ticker` is a registered dead entity and THIS store holds no daily row with a trade
+    (v > 0) after its record's last date, at any time since and in any spelling (stricter than
+    `delisted_serve_record`'s recent window); False when it holds one; None on any doubt (no record, no date, a store
+    that cannot be read). The device seed lets a delisted claim hold all session only on True."""
+    from api.services import delisted_registry as _dr
+    try:
+        rec = _dr.resolve(ticker)
+        if rec is None:
+            return None
+        last = str(rec.get("last_date") or rec.get("delisted_date") or "").replace("-", "")
+        if not (len(last) == 8 and last.isdigit()):
+            return None
+        t = str(ticker or "").strip().upper()
+        spells = {s for s in (t, t.replace(".", "-"), t.replace("-", ".")) if s}
+        return not any(_sqlite.has_daily_trade_after(s, int(last)) for s in spells)
+    except Exception:  # noqa: BLE001 - doubt
+        return None
+
+
 def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str | None = None) -> JSONResponse:
     """Serve a DELISTED entity's FROZEN historical bars.
 
@@ -5928,7 +5948,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _proven:
             # the fetch answered and nothing exists before the cutoff: an honest, settled empty answer
             _mark_serve("to-no-data")
-            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": "no_provider_data"}
+            content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": NO_PROVIDER_DATA_REASON}
             if not date_tf:
                 content.update(_window_signal(ticker_up, tf, _to_window_final(cache.get(_win_key))))
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
@@ -6395,6 +6415,12 @@ _cold_negative: dict[str, float] = {}     # key -> monotonic expiry
 _cold_negative_lock = _threading.Lock()
 
 
+#: (2026-12-08) The `reason` of the no-data answer a cold-negative (ticker, tf) gets (routers/bars `_serve_bars_impl`, and
+#: a proven empty replay window here). ONE spelling: the device seed's `absent` list names its structural no-provider
+#: symbols under this same key (ffseed._absent_reasons), and the chart's note keys on it.
+NO_PROVIDER_DATA_REASON = "no_provider_data"
+
+
 def _cold_neg_key(ticker: str, tf: str) -> str:
     return f"{(ticker or '').strip().upper()}_{tf}"
 
@@ -6423,6 +6449,57 @@ def cold_negative(ticker: str, tf: str) -> bool:
         return True
 
 
+def _cold_fetch_raw(ticker_up: str, tf: str, bars: int, deep: bool):
+    """The cold provider fetch itself, `(rows, clean)`: what the providers answered for (ticker, tf) and whether none
+    of them faulted (`provider_fault_scope`). ONE copy: `_do_cold_fetch` stores or negative-caches from it, and
+    `cold_fetch_finds_none` gives its verdict."""
+    with _provider_fault_scope.scope() as _faults:
+        if tf in ("1", "5", "15", "30", "60"):
+            raw = _fetch_intraday(ticker_up, tf, bars)
+        elif tf == "W":
+            raw = _fetch_weekly(ticker_up, bars, deep=deep)
+        elif tf == "M":
+            raw = _fetch_monthly(ticker_up, bars, deep=deep)
+        else:
+            raw = _fetch_daily(ticker_up, bars, deep=deep)
+    return raw, _faults.clean
+
+
+def cold_chain_unconfigured() -> list:
+    """(2026-12-08) The providers of the cold fetch's chain (`fetch_with_validation`: Massive, FMP, yfinance) that THIS
+    process has no key for, so the chain would skip them without a fault (`_fetch_intraday_fmp` answers [] with no key).
+    yfinance needs none."""
+    missing = []
+    if not _os.environ.get("MASSIVE_API_KEY", "").strip():
+        missing.append("massive")
+    if not _os.environ.get("FMP_API_KEY", "").strip():
+        missing.append("fmp")
+    return missing
+
+
+def cold_fetch_finds_none(ticker: str, tf: str, bars: int = 300):
+    """(2026-12-08) The cold fetch's own verdict on (ticker, tf), asked now: True when every provider answered nothing
+    and none faulted (exactly when `_do_cold_fetch` negative-caches, so `/api/bars` answers `no_provider_data`), False
+    when one answered rows (stale ones included: they are no proof of "none"), None on a fault, any error, or a
+    provider of the chain this process has no key for (`cold_chain_unconfigured`: no verdict). Stores nothing and caches nothing. The device seed's no_provider_data list proves its premise with it
+    (routers/bars.no_provider_data_intraday_symbols)."""
+    missing = cold_chain_unconfigured()
+    if missing:
+        # a provider the chain would skip says nothing: "none" from the rest is no proof (fail closed)
+        import logging as _log
+        _log.getLogger(__name__).warning("[bars] cold_fetch_finds_none %s tf=%s: no verdict, provider(s) not configured: %s",
+                                         ticker, tf, ",".join(missing))
+        return None
+    try:
+        t = str(ticker or "").strip().upper()
+        raw, clean = _cold_fetch_raw(t, tf, bars, _is_deep_request(bars))
+    except Exception:  # noqa: BLE001 - no verdict
+        return None
+    if raw:
+        return False
+    return True if clean else None
+
+
 def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
     """The cold provider fetch, run OFF the request thread → warms bars.db so the
     client's next poll is a SQLite hit. Same fetch + persist as the old inline path.
@@ -6434,15 +6511,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
     try:
         _deep = _is_deep_request(bars)
         _t0 = _time.time()                # this fetch's provider check instant
-        with _provider_fault_scope.scope() as _faults:
-            if tf in ("1", "5", "15", "30", "60"):
-                raw = _fetch_intraday(ticker_up, tf, bars)
-            elif tf == "W":
-                raw = _fetch_weekly(ticker_up, bars, deep=_deep)
-            elif tf == "M":
-                raw = _fetch_monthly(ticker_up, bars, deep=_deep)
-            else:
-                raw = _fetch_daily(ticker_up, bars, deep=_deep)
+        raw, _clean = _cold_fetch_raw(ticker_up, tf, bars, _deep)
         if raw and (date_tf or not _is_intraday_stale(raw)):
             if date_tf:
                 _sqlite.put_bars(ticker_up, tf, raw, date_tf=date_tf)
@@ -6452,7 +6521,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
                 _record_full_cover(ticker_up, tf, raw, _t0)
             if _deep:
                 _mark_history_complete(ticker_up, tf, bars)
-        elif not raw and _faults.clean:
+        elif not raw and _clean:
             _record_cold_negative(ticker_up, tf)
             _lg.info("[bars] cold bg fetch %s tf=%s: no provider has data — "
                      "negative-cached %.0fs", ticker_up, tf, _COLD_NEGATIVE_TTL_S)

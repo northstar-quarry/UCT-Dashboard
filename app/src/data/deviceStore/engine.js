@@ -73,7 +73,7 @@ import { decodeRecord, trailerLengthOf, parseTrailer, PACK_TAIL_BYTES, DeviceFor
 import { parseDelta, applyDelta, newSetOf } from './delta'
 import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
-import { isoOfYmd, nextSessionISO, absentProofUntil } from './sessions'
+import { isoOfYmd, nextSessionISO, absentClaimUntil } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
@@ -235,8 +235,20 @@ function _absentOf(m) {
   const symbols = once(lists[0][1])
   const reasons = {}
   for (const [r, l] of lists.slice(1)) { const k = once(l); if (k.length) reasons[r] = k }
+  // (2026-12-08) `allSession: {reason: symbols[]}` (optional): the symbols of a reason list the build vouches may hold
+  // through the END of the next session (its whole reference, api/services/ffseed.py _absent_reasons); only symbols that
+  // list itself names. Every other reason symbol ends where the plain list does.
+  const allSession = {}
+  if (a.allSession && typeof a.allSession === 'object' && !Array.isArray(a.allSession)) {
+    for (const r of Object.keys(reasons)) {
+      if (!Array.isArray(a.allSession[r])) continue
+      const named = new Set(reasons[r])
+      const k = [...new Set(up(a.allSession[r]))].filter((s) => named.has(s))
+      if (k.length) allSession[r] = k
+    }
+  }
   const tfs = new Set(a.tfs.map(String))
-  return (symbols.length || Object.keys(reasons).length) && tfs.size ? { asof: a.asof, tfs, symbols, reasons } : null
+  return (symbols.length || Object.keys(reasons).length) && tfs.size ? { asof: a.asof, tfs, symbols, reasons, allSession } : null
 }
 
 /** `codeId`: the client code running this engine (deviceStore.worker.js passes its own chunk's path; '' unknown). */
@@ -617,10 +629,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const rk = (v) => Object.keys(v.reasons)
       const same = (!a && !absent) || (!!a && !!absent && a.asof === absent.asof && sameList(a.symbols, absent.symbols)
         && a.tfs.size === absent.tfs.size && [...a.tfs].every((t) => absent.tfs.has(t))
-        && sameList(rk(a), rk(absent)) && rk(a).every((r) => sameList(a.reasons[r], absent.reasons[r])))
+        && sameList(rk(a), rk(absent)) && rk(a).every((r) => sameList(a.reasons[r], absent.reasons[r]))
+        && sameList(Object.keys(a.allSession), Object.keys(absent.allSession || {}))
+        && Object.keys(a.allSession).every((r) => sameList(a.allSession[r], absent.allSession[r])))
       absent = a
       if (same) return
-      const file = a ? { asof: a.asof, tfs: [...a.tfs], symbols: a.symbols, ...(rk(a).length ? { reasons: a.reasons } : {}) } : null
+      const file = a ? { asof: a.asof, tfs: [...a.tfs], symbols: a.symbols, ...(rk(a).length ? { reasons: a.reasons } : {}),
+        ...(Object.keys(a.allSession).length ? { allSession: a.allSession } : {}) } : null
       try { await _writeJson(ABSENT_FILE, file) } catch { /* memory still holds it */ }
       try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
     },
@@ -631,30 +646,49 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *   - `tf` is one the list covers (the build's `absent.tfs`: never 1m, D, W or M);
      *   - the MAIN pack of `tf` is held and its newest as-of session IS the list's `asof` (the list and the pack are of one
      *     build's session: a list beside an older or newer pack, or beside none, claims nothing);
-     *   - now is before the session after `asof` OPENS (sessions.absentProofUntil: 04:00 ET of that date or earlier). The
-     *     proof is through `asof`; from the next session's first minute the symbol may trade, and a claim then would paint
-     *     "no data" ahead of the server's candles (2026-12-08: six listed through 12/07 traded on 12/08). From then until
-     *     the next build's list lands, such a symbol waits on the server exactly as any symbol in no pack does;
+     *   - now is before the claim's own end, ONE predicate (sessions.absentClaimUntil of `asof` and the list's reason):
+     *       - the plain list: before the session after `asof` OPENS (04:00 ET of that date or earlier). The proof is
+     *         through `asof`; from the next session's first minute the symbol may trade, and a claim then would paint
+     *         "no data" ahead of the server's candles (2026-12-08: six listed through 12/07 traded on 12/08). From then
+     *         until the next build's list lands, such a symbol waits on the server exactly as any symbol in no pack does;
+     *       - (2026-12-08) a STRUCTURAL reason (`delisted`, `no_provider_data`): through the END of that session, which
+     *         no trade in it can undo (the server answers it so all session); the next build's list replaces it;
      *   - a symbol the main pack or the held ext pack of `tf` holds, in either spelling, is never listed (the build drops
      *     those itself; held here too, against a list and a pack that disagree).
-     * `until` (epoch ms): that bound, so a page that asks nothing again stops claiming no later than this engine would.
+     * `until` (epoch ms): the plain list's bound, so a page that asks nothing again stops claiming no later than this
+     * engine would (a page on code before the per-reason bound holds EVERY symbol to it). `untilBy` {reason: ms}: each
+     * reason list's own bound (only with `reasons`).
      */
     absentFor(tf) {
       const T = String(tf)
       if (!absent || !absent.tfs.has(T)) return null
       const M = live.get(T)
       if (!M || M.asofMax !== absent.asof) return null
-      const until = absentProofUntil(absent.asof)
-      if (!(until > now())) return null
+      const until = absentClaimUntil(absent.asof, '')
+      if (until == null) return null
+      const t = now()
       const X = EXT_TFS.includes(T) ? live.get(extSlot(T)) : null
       const unheld = (s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null)
-      const symbols = absent.symbols.filter(unheld)
-      // (2026-12-08) the reason lists under the same guards, apart (`reasons`: a page that does not read it claims none)
+      const symbols = until > t ? absent.symbols.filter(unheld) : []
+      // (2026-12-08) the reason lists under the same guards, apart (`reasons`: a page that does not read it claims none).
+      // A symbol the build vouched for all session (`allSession`) to its reason's own bound; every other one to the
+      // plain list's. `allSession` / `untilBy` name the long-held ones and that bound.
       const reasons = {}
-      for (const r of Object.keys(absent.reasons || {})) { const k = absent.reasons[r].filter(unheld); if (k.length) reasons[r] = k }
+      const untilBy = {}
+      const allSession = {}
+      for (const r of Object.keys(absent.reasons || {})) {
+        const long = new Set((absent.allSession || {})[r] || [])
+        const u = absentClaimUntil(absent.asof, r)
+        const k = absent.reasons[r].filter((s) => unheld(s) && (until > t || (long.has(s) && u > t)))
+        if (!k.length) continue
+        reasons[r] = k
+        const kl = u > until ? k.filter((s) => long.has(s)) : []
+        if (kl.length) { allSession[r] = kl; untilBy[r] = u }
+      }
       const anyReason = Object.keys(reasons).length > 0
       if (!symbols.length && !anyReason) return null
-      return { asof: absent.asof, until, symbols, ...(anyReason ? { reasons } : {}) }
+      const anyLong = Object.keys(allSession).length > 0
+      return { asof: absent.asof, until, symbols, ...(anyReason ? { reasons } : {}), ...(anyLong ? { untilBy, allSession } : {}) }
     },
     /** (2026-12-06) `absentFor` of every timeframe the list covers, as the page keeps it: {tfs: {tf: {asof, until,
      *  symbols}}} (a timeframe that claims nothing is left out), or null with no list. */
