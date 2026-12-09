@@ -31,12 +31,13 @@ describe('B4 context chips', () => {
     expect(el.querySelector('[data-ctx="leaders"]').hasAttribute('title')).toBe(false)
     expect(el.querySelector('[data-ctx="market"]').textContent).toMatch(/\(as of 12\/1\)$/)
   })
-  it('renders no empty chip and never power trend', () => {
+  // owner 12/09 reversed "no power trend": it is a concept in the Setups & signals switch now, never a context chip
+  it('renders no empty chip and no power trend chip', () => {
     const data = { ...FIX, context: { items: [{ key: 'market', text: '' }, { key: 'group' }, ITEMS[0]] } }
     render(<ChartIqContextStrip data={data} />)
     expect([...screen.getByTestId('chart-iq-context').querySelectorAll('[data-ctx]')].map((s) => s.getAttribute('data-ctx')))
       .toEqual(['rs'])
-    expect(KEY.join(' ')).not.toMatch(/power trend/i)
+    expect(screen.getByTestId('chart-iq-context').textContent).not.toMatch(/power trend/i)
   })
   it('names the new chips in the legend', () => {
     const k = KEY.join(' ')
