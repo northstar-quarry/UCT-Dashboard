@@ -15,7 +15,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const PY = readFileSync(resolve(ROOT, 'api/services/bars_fetch.py'), 'utf8').replace(/\r\n/g, '\n')
 /** the server's tuple / string constant `name`, parsed from its definition line */
 function pyConst(name) {
-  const m = new RegExp(`^${name}\s*=\s*(.+)$`, 'm').exec(PY)
+  const m = new RegExp(String.raw`^${name}\s*=\s*(.+)$`, 'm').exec(PY)
   if (!m) throw new Error(`${name} is not defined in bars_fetch.py`)
   return [...m[1].matchAll(/"([^"]+)"|'([^']+)'/g)].map((x) => x[1] ?? x[2])
 }
