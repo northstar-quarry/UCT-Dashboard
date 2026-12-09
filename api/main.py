@@ -12571,6 +12571,14 @@ def _volume_wire_date():
         return None
 
 
+def _quiet_reload_enabled() -> bool:
+    """QUIET_RELOAD_ENABLED, read PER REQUEST (KILL polarity: unset or any other value is on; only 0/false/no/off is off).
+    An open page applies a confirmed newer frontend build by itself at a quiet moment (app/src/lib/quietReload.js) only
+    while /api/health says `quiet_reload: true`, read fresh right before it reloads: set it to 0 on web and every open
+    page stops at its next look, with no deploy (the update toast stays). docs/feature_flags.json QUIET_RELOAD_ENABLED."""
+    return os.environ.get("QUIET_RELOAD_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 @app.get("/api/health")
 def health():
     """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
@@ -12600,6 +12608,8 @@ def health():
         "build_id": _bundle_build_id(),
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
+        # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.
+        "quiet_reload": _quiet_reload_enabled(),
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),

@@ -8,6 +8,11 @@
 import { getClientBuildId, createBuildWatcher, fetchBuildSafe } from './buildVersion'
 import { announceNewBuild, clearNewBuild } from './reloadGuard'
 
+// ⭐ A confirmed newer build is also applied by itself at a quiet moment (lib/quietReload.js, loaded only then; the toast
+// stays as the fallback), and the load right after such a reload puts the page back (its sessionStorage note).
+const quiet = (fn) => import('./quietReload').then(fn, () => {})
+let restoreLooked = false
+
 const STOP_GRACE_MS = 2000
 let refs = 0
 let watcher = null
@@ -16,13 +21,17 @@ let stopTimer = null
 // The default source is the frontend's own identity (/build.json), with /api/health as its fallback.
 export function acquireBuildWatch({ fetchHealth = fetchBuildSafe, intervalMs } = {}) {
   refs += 1
+  if (!restoreLooked) {
+    restoreLooked = true
+    try { if (sessionStorage.getItem('uct.quietReload.restore')) quiet((m) => m.restoreAfterQuietReload()) } catch { /* none */ }
+  }
   if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
   if (!watcher) {
     watcher = createBuildWatcher({
       fetchHealth,
       clientId: getClientBuildId(document),
-      onNewBuild: announceNewBuild,
-      onBuildCleared: clearNewBuild,
+      onNewBuild: (id) => { announceNewBuild(id); quiet((m) => m.armForBuild(id)) },
+      onBuildCleared: () => { clearNewBuild(); quiet((m) => m.armForBuild(null)) },
       ...(intervalMs ? { intervalMs } : {}),
     })
   }
@@ -46,4 +55,5 @@ export function __resetBuildWatchForTests() {
   if (watcher) watcher.stop()
   watcher = null
   refs = 0
+  restoreLooked = false
 }

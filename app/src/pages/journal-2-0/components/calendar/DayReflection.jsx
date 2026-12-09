@@ -15,6 +15,7 @@ import VoiceInputButton from '../VoiceInputButton'
 import CompassAssistButton from '../../../../components/voice/CompassAssistButton'
 import UIcon from '../../../../components/ui/UIcon'
 import Textarea from '../../../../components/ui/Textarea'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 
 const AUTOSAVE_DEBOUNCE_MS = 1500
 
@@ -84,6 +85,8 @@ function Section({
   const [text, setText] = useState(initialValue)
   const [open, setOpen] = useState(() => Boolean(initialValue && initialValue.length > 0))
   const [status, setStatus] = useState('idle') // idle | typing | saving | saved | error
+  // its debounce is cancelled on unmount: the quiet reload (lib/quietReload.js) waits until the words are saved
+  useReloadHold(status === 'typing' || status === 'saving', 'a day reflection')
   const lastSavedRef = useRef(initialValue)
   const debounceRef = useRef(null)
 

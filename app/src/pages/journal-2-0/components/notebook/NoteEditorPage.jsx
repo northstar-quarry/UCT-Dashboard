@@ -154,6 +154,7 @@ import { smartChipsEnabled } from '../../lib/smartChipsFlag'
 import { widgetsWaveOn } from '../../lib/notebookWidgetsFlags'
 import TickerCardSlot from './widgets/TickerCardSlot'
 import NotebookTipSlot from './NotebookTipSlot'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 // Item 10: NOTHING of the screenshot chip is eager (I5). The poll and its network code (lib/screenshotRead, which
 // also computes the alt and carries it on the offer) and the accept decision (lib/screenshotTag) are dynamic
 // imports below, and the chip itself is lazy.
@@ -970,6 +971,8 @@ export default function NoteEditorPage({
   // unpaid one never loads the recorder chunk and never sees a dead button.
   const { user, isPaid } = useAuth()
   const [saveStatus, setSaveStatus] = useState('saved')
+  // a note not yet sent waits for any automatic reload (lib/quietReload.js); its words are on the device already
+  useReloadHold(saveStatus === 'dirty' || saveStatus === 'saving', 'a note being saved')
   const [saveErrorMsg, setSaveErrorMsg] = useState('')
   // Wave 6 item 8 — a LOCKED note (lane E's `locked` field; lib/lockedNote.js).
   // `unlockedHere` covers the moment between Unlock landing and the refreshed
