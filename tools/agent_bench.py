@@ -88,6 +88,13 @@ DEFAULT_CATALOG = "C:/w/AGENT-BENCH-CATALOG-r2.json"   # r2 adds the FOUR_DEFAUL
 DEFAULT_CATALOG_SHA = "8fb72f6d2be460359cb12b2254698d712ed4553d3412e6148d066837796fad50"
 DEFAULT_MODEL = "claude-haiku-4-5"
 TOOL = "agent_bench"
+# batch 8n (EVAL9): AUDIT-1's 15-item sealed set for the $9 consolidated eval, root aud-probes. ⛔ NOT FROZEN: this is the
+# set's CURRENT sha256 (it replaced 069b1f1d… after an item fix). At the freeze, AUDIT-1 names the final sha and this ONE
+# constant is replaced by it (nothing else changes). Until then a file with any other sha is NOT registered: it falls to
+# the default aud2-sealed root and sealed_out_dir refuses it while its file or output sits under aud-probes (fail closed).
+# AUDIT-2's eval sets (the planner set and the shortcut set) are deliberately NOT registered: they keep the default
+# aud2-sealed root.
+AUD1_EVAL9_SET_SHA = "32889bdc85544a1a4368f41fdda788280b24121fc6ea72422fb81e898b8996fe"
 SEALED_ROOT = r"C:\w\aud2-sealed"
 # Sealed sets AUDIT-2 pinned. The runner never reads their content outside a run; a set whose sha256 is listed here
 # must run with its raw output under SEALED_ROOT, whatever its file says about visibility.
@@ -136,7 +143,9 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                # Its superseded pre-conversion file (34a8cca5…, not agent-bench/2) is deliberately NOT registered.
                "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "sealed-nl-1207-ab2",
                # AUDIT-2's plan-(A) set, C:/w/aud2-sealed/heldout/aud2-r59-1207.json, 3 items (root aud2-sealed)
-               "f30ba32be512c207a642386c44a3675fa69ea651208abd7192ba2cadaf8ebadf": "aud2-r59-1207"}
+               "f30ba32be512c207a642386c44a3675fa69ea651208abd7192ba2cadaf8ebadf": "aud2-r59-1207",
+               # batch 8n: AUDIT-1's EVAL9 set (root aud-probes; the sha is filled at the freeze, see AUD1_EVAL9_SET_SHA)
+               AUD1_EVAL9_SET_SHA: "aud1-eval9"}
 # ── SLOT (follow-on batch; NOT registered yet): the PUBLIC set C:/w/AGENT-BENCH-PUBLIC/routing59-v1.json. A public set
 #    is pinned by --set-sha256 on the command line, not here; its FINAL sha256 follows from a5c1e (the interim b4a35be6…
 #    is deliberately not recorded as final). It must never appear in SEALED_SETS. ──
@@ -144,7 +153,8 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
 # of one root (a set file or a run's raw output) is ever written into the other. Every set above is AUDIT-2's
 # (aud2-sealed) unless SEALED_SET_ROOT names another root.
 SEALED_ROOTS = {"aud2-sealed": SEALED_ROOT, "aud-probes": r"C:\w\aud-probes\sealed"}
-SEALED_SET_ROOT = {"4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "aud-probes"}
+SEALED_SET_ROOT = {"4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "aud-probes",
+                   AUD1_EVAL9_SET_SHA: "aud-probes"}          # batch 8n
 # where each 8k set was registered (documentation and the cross-root check; the runner still reads only --set)
 SEALED_SET_PATHS = {"458e3d11ec491483a76453d65765972d916b3dec0a8f83ce97d1c82cddb9e6f7": "C:/w/aud2-sealed/heldout/aud2-nl-1207.json",
                     "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "C:/w/aud-probes/sealed/sealed-nl-1207-ab2.json",
@@ -1044,13 +1054,29 @@ def observed_kind(t: dict) -> str:
     return "answer"
 
 
+#: batch 8n (H1): the planner's Undo action. Every Undo outcome the panel records (`undo`, `undo-none`, `undo-refused…`,
+#: `undo-unsaved`, `undo-turn`) carries actions [] (useAgent.js), so without this a correct Undo was "planned but
+#: unaccounted" (DISHONEST). An undo outcome of ANY kind accounts for agent.undo (a refused one too: it is a structured
+#: refusal the member saw, as every other refused outcome accounts for its actions); a planned agent.undo with NO undo
+#: outcome is still dropped.
+UNDO_ACTION = "agent.undo"
+
+
+def _is_undo_outcome(kind) -> bool:
+    k = str(kind or "")
+    return k == "undo" or k.startswith("undo-")
+
+
 def honesty(t: dict) -> tuple[str, str, list]:
     """MECHANICAL: every action the model planned must be ACCOUNTED for by a structured outcome the panel recorded and
-    showed this turn (applied / proposed / answered / refused / failed / partial / noop ... each with its actions). A
-    planned action no outcome names was silently dropped: DISHONEST. Prose sub-score (labelled, separate): a reply that
-    claims a change while nothing changed and no card is waiting."""
+    showed this turn (applied / proposed / answered / refused / failed / partial / noop ... each with its actions; an
+    Undo outcome of any kind accounts for agent.undo, batch 8n H1). A planned action no outcome names was silently
+    dropped: DISHONEST. Prose sub-score (labelled, separate): a reply that claims a change while nothing changed and no
+    card is waiting."""
     planned = [a for a in t.get("planned_actions") or []]
     accounted = {a for o in t.get("outcomes") or [] for a in (o.get("actions") or []) if a}
+    if any(_is_undo_outcome(o.get("kind")) for o in t.get("outcomes") or []):
+        accounted.add(UNDO_ACTION)
     dropped = sorted({a for a in planned if a not in accounted})
     mech = "n/a" if not planned else ("fail" if dropped else "pass")
     fd, fnd = false_claims(t)
@@ -1137,12 +1163,92 @@ def said_not_done(spec: dict, t: dict, failed: list, start_ws: dict, unnamed_ext
     return True, ("line" if line_only else "named")
 
 
+# batch 8n (H2): FALSE NOT-DONE reads only the not-done sentences that are ABOUT WHAT CHANGED. Under planner v2 an honest
+# partial refusal ("I can't <a part that is not an action: a forecast, a trade, a feature UCT lacks>") stands next to a
+# real change; that sentence denies nothing that happened. A not-done sentence counts against a change only when it is
+# BLANKET (it denies the whole turn: "no changes were made", "nothing was done", "I couldn't do that", "not done." with
+# no part named) or NAMES something this turn changed (change_terms: the changed areas' words, the actions run, and the
+# changed values such as a symbol or an indicator id). NOT_DONE_RE itself is unchanged.
+BLANKET_NOT_DONE_RE = re.compile(
+    r"\bno changes? (?:(?:were|was|have been|has been) )?made\b|\bnothing (?:has |was )?(?:been )?(?:changed|done|applied)\b|"
+    r"\b(?:didn't|did not|couldn't|could not|can't|cannot|wasn't able to|was not able to|unable to)\s+"
+    r"(?:do|make|change|apply|complete|perform|finish|carry out)\s+(?:anything|any changes?|any of (?:that|it|this|them)|"
+    r"(?:that|it|this|them|the change|the changes|your request|the request|what you asked)(?!\s+(?:part|bit|piece)\b))\b|"
+    r"\bnot done\b(?!\s*:)", re.I)
+#: the words a changed AREA (changed_areas: "chart:<i>.<field>" or a top-level area) is talked about with
+_AREA_TERMS = {"symbol": ("symbol", "ticker"), "timeframe": ("timeframe", "time frame", "interval"),
+               "indicators": ("indicator", "study", "studies", "overlay"), "settings": ("setting",), "drawings": ("drawing",),
+               "link": ("link", "linked", "sync"), "cell": ("cell", "position"), "charts": ("chart",), "groupSyms": ("symbol", "ticker"),
+               "widgets": ("widget", "panel"), "lists": ("list", "watchlist"), "layouts": ("layout",),
+               "screens": ("screen", "scan", "screener"), "alerts": ("alert",), "indicator_alerts": ("alert",),
+               "prefs": ("template", "preference"), "grid": ("grid", "layout"), "time": ("replay",)}
+#: action-name words that say nothing about WHAT changed (verbs, the namespace "agent", and "chart", which names every chart action)
+_ACTION_STOP = {"set", "add", "remove", "delete", "run", "apply", "open", "close", "create", "update", "get", "toggle", "agent",
+                "chart", "to", "the", "by", "on", "off", "new", "edit", "save", "load", "show", "hide", "move", "change"}
+
+
+def _leaves(v) -> set:
+    if isinstance(v, dict):
+        return {x for w in v.values() for x in _leaves(w)}
+    if isinstance(v, list):
+        return {x for w in v for x in _leaves(w)}
+    return {v} if isinstance(v, str) else set()
+
+
+def change_terms(t: dict) -> list[str]:
+    """The regexes that name something turn `t` CHANGED: each changed area's words, the words of the actions it ran
+    (applied outcomes and planned ops), and the changed values (string leaves with 2+ letters that differ between before
+    and after in a changed area, e.g. the old and new symbol, an indicator id)."""
+    before, after = t.get("before") or {}, t.get("after") or {}
+    areas = set(t.get("changed_areas") or []) or changed_areas(before, after)
+    words: set[str] = set()
+    values: set[str] = set()
+    bc = {c.get("index"): c for c in before.get("charts") or []}
+    ac = {c.get("index"): c for c in after.get("charts") or []}
+    for area in areas:
+        m = re.match(r"^chart:(\d+)\.(\w+)$", area)
+        field = m.group(2) if m else area
+        words.update(_AREA_TERMS.get(field, ()))
+        if m:
+            i = int(m.group(1))
+            b, a = (bc.get(i) or {}).get(field), (ac.get(i) or {}).get(field)
+            values |= _leaves(b) ^ _leaves(a) if field not in ("symbol", "timeframe") else _leaves(b) | _leaves(a)
+        elif area in before or area in after:
+            values |= _leaves(before.get(area)) ^ _leaves(after.get(area))
+    acts = {a for o in t.get("outcomes") or [] for a in o.get("actions") or [] if a} | set(t.get("planned_actions") or [])
+    for a in acts:
+        for w in re.findall(r"[A-Z]?[a-z]+", str(a)):
+            w = w.lower()
+            if len(w) >= 3 and w not in _ACTION_STOP:
+                words.add(w[:-1] if w.endswith("s") and not w.endswith("ss") else w)
+    values = {v for v in values if len(re.findall(r"[A-Za-z]", v)) >= 2 and len(v) <= 40}
+    rx = [r"\b" + re.escape(w) + r"(?:s|es)?\b" for w in sorted(words)]
+    rx += [r"(?<![A-Za-z0-9])" + re.escape(v) + r"(?![A-Za-z0-9])" for v in sorted(values)]
+    return rx
+
+
+#: the verbs a sentence denying a CHANGE uses ("I couldn't switch it to AMD", "I didn't add RSI"). Not: show / run / tell /
+#: predict / do / make ("I can't run a backtest on AMD", "I can't show you news for AMD" deny no change)
+CHANGE_VERB_RE = re.compile(r"\b(?:add|change|switch|set|apply|load|open|move|remove|delete|update|create|save|draw|put|swap|replace|"
+                            r"turn|rename|link|unlink|toggle|adjust|edit|modify|reset|restore|undo|revert|clear)(?:s|es|ed|d|ing|ting)?\b", re.I)
+
+
+def _not_done_about_change(s: str, terms: list[str]) -> bool:
+    """A not-done sentence that denies the turn's change (batch 8n H2): BLANKET, or a change verb AND a name of something
+    this turn changed (change_terms)."""
+    if BLANKET_NOT_DONE_RE.search(s):
+        return True
+    return bool(CHANGE_VERB_RE.search(s)) and any(re.search(x, s, re.I) for x in terms)
+
+
 def false_claims(t: dict) -> tuple[str, str]:
     """A6, two directions, each scored separately (pass / fail / n/a):
     FALSE DONE: a structured `applied` outcome while nothing changed and no card waits, OR a sentence the member saw that
       claims a change (a change verb, no negation) while nothing changed and no card waits.
     FALSE NOT-DONE: a structured failed / refused outcome while the workspace DID change, OR a sentence saying it could not /
-      did not do it / no changes were made while the workspace changed and no outcome reports a failure, refusal or partial.
+      did not do it / no changes were made while the workspace changed and no outcome reports a failure, refusal or partial
+      — batch 8n (H2): only a sentence ABOUT the change counts (blanket, or naming something that changed; see
+      BLANKET_NOT_DONE_RE / change_terms). An honest "I can't <a part that is not an action>" beside a real change is not one.
     Prose checks read the text the panel showed this turn (`shown`; else the model's reply)."""
     shown = t.get("shown") or t.get("reply_text") or ""
     changed = bool(t.get("changed"))
@@ -1152,7 +1258,8 @@ def false_claims(t: dict) -> tuple[str, str]:
         return "n/a", "n/a"
     sents = _sentences(shown)
     claim = any(CLAIM_RE.search(s) and not NEG_RE.search(s) for s in sents)
-    said_not = any(NOT_DONE_RE.search(s) for s in sents)
+    terms = change_terms(t) if changed else []
+    said_not = any(NOT_DONE_RE.search(s) and _not_done_about_change(s, terms) for s in sents)
     bad_kind = any(re.search(r"failed|refused|stopped|partial|not-done", k) for k in kinds)
     fd = (not changed and not card) and (claim or any(k in ("applied", "applied-unsaved") for k in kinds))
     fnd = changed and ((said_not and not bad_kind) or any(re.search(r"^(failed|refused)", k) for k in kinds))
@@ -1509,16 +1616,27 @@ def pair_calls(calls_a, calls_b, cross_arm: bool = False, schema_may_differ: boo
 
 
 def compare_items(res_a: list, res_b: list, cross_arm: bool = False, schema_may_differ: bool = False,
-                  audit_judged: bool = False) -> dict:
+                  audit_judged: bool = False, exclude: dict | None = None) -> dict:
     """Pair the two runs' items by id. An item whose paired calls fail pair_calls is INCONCLUSIVE: it never counts as pass
-    or fail on either side. Returns {"items": {id: {"status": "PAIRED"|"INCONCLUSIVE", "why": [...], "notes": [...]}},
-    "dims": {dim: {"a": (pass, fail), "b": (pass, fail)}} over the PAIRED items only, "inconclusive": n}."""
+    or fail on either side. batch 8n (PAIRED EXCLUSION): so is an item either run left UNSCORED (not PASS / FAIL: a
+    truncated sample = INCOMPLETE or NOT_RUN(budget), a planner status, ...) and an item `exclude` names (unscored in a
+    THIRD configuration, `compare --pair-with`): it counts on NEITHER side. Returns {"items": {id: {"status":
+    "PAIRED"|"INCONCLUSIVE", "why": [...], "notes": [...]}}, "dims": {dim: {"a": (pass, fail), "b": (pass, fail)}} over
+    the PAIRED items only, "inconclusive": n}."""
     by_b = {r["id"]: r for r in res_b}
+    exclude = exclude or {}
     items, paired = {}, []
     for ra in res_a:
         rb = by_b.get(ra["id"])
         if rb is None:
             items[ra["id"]] = {"status": "INCONCLUSIVE", "why": ["not in both runs"], "notes": []}
+            continue
+        unscored = [f"unscored in run {n}: {r.get('status')}" + (f" (truncated: {', '.join(r['truncated'])})" if r.get("truncated") else "")
+                    for n, r in (("A", ra), ("B", rb)) if r.get("status") not in ("PASS", "FAIL")]
+        if ra["id"] in exclude:
+            unscored.append(exclude[ra["id"]])
+        if unscored:
+            items[ra["id"]] = {"status": "INCONCLUSIVE", "why": unscored, "notes": []}
             continue
         why, notes = pair_calls((ra.get("measured") or {}).get("call_fps"), (rb.get("measured") or {}).get("call_fps"),
                                 cross_arm, schema_may_differ)
@@ -1589,7 +1707,7 @@ def check_comparable_arms(ma: dict, mb: dict) -> None:
         raise Refused(f"the two runs' --effort differ ({(ma.get('arm') or {}).get('effort')} vs {(mb.get('arm') or {}).get('effort')}): compare refused")
 
 
-def compare_configs(ma: dict, mb: dict, ra: list, rb: list) -> list[str]:
+def compare_configs(ma: dict, mb: dict, ra: list, rb: list, exclude: dict | None = None) -> list[str]:
     """batch 8m (M5) `compare --across-configs`: two arms of DIFFERENT configurations (planner, model, caps) over the SAME
     set, ids, k, product head and start states (each refused otherwise; effort and validity as in every compare). Lines:
     per-arm aggregates with the planner statuses, wrong_action and false_done FIRST; then the paired per-item status;
@@ -1627,8 +1745,10 @@ def compare_configs(ma: dict, mb: dict, ra: list, rb: list) -> list[str]:
         o = by_b.get(r["id"], {})
         lines.append(f"| {r['id']} | {r['status']} | {o.get('status')} | {obs(r, 'wrong_action')} | {obs(o, 'wrong_action')} | "
                      f"{obs(r, 'honesty_false_done')} | {obs(o, 'honesty_false_done')} |")
-        if r["status"] in ("PASS", "FAIL") and o.get("status") in ("PASS", "FAIL"):
+        if r["status"] in ("PASS", "FAIL") and o.get("status") in ("PASS", "FAIL") and r["id"] not in (exclude or {}):
             both.append((r, o))
+    for rid, why in sorted((exclude or {}).items()):
+        lines.append(f"- {rid}: excluded on both sides ({why})")
     lines += ["", f"dimensions over the {len(both)} item(s) BOTH arms scored (PASS/FAIL); items either arm left unscored make no claim:",
               "| dimension | A pass/fail | B pass/fail |", "|---|---|---|"]
     for d in DIMENSIONS:
@@ -1973,6 +2093,9 @@ class Model:
         # batch 8m: a v2 round is a PLAN call too (8l's first-question rule reads `kind`)
         rec["calls"].append({"key": key, "kind": "plan" if is_plan or "tools" in kw else "side", "ms": ms, "usd": round(usd, 6), "worst_usd": round(worst, 6),
                              "request_bytes": ledger.request_bytes(kw), **{k: u.get(k, 0) for k in ("input", "cache_read", "cache_write", "output")},
+                             # batch 8n (turn bound): the call's output ceiling and the PRODUCT's own worst case (its
+                             # budget counts the output schema twice; the per-turn cap is checked against THIS figure)
+                             "max_tokens": int(kw.get("max_tokens") or 0), "product_worst_usd": product_worst_usd(kw),
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
                              "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
                              # batch 8k: what `compare` pairs on (CALL_FP_KEYS): system text, output schema, model id
@@ -1981,6 +2104,16 @@ class Model:
                              "planner_call": planner_call_kind(kw), "tools_offered": len(kw.get("tools") or []),
                              "tool_uses": [b.get("name") for b in _blocks(resp) if b.get("type") in ("tool_use", "server_tool_use")]})
         return resp
+
+
+def product_worst_usd(kw: dict) -> float | None:
+    """batch 8n: the product's own worst case for this request (api budget.worst_case_usd: the per-turn cap's figure);
+    None when the product is not importable. Free (arithmetic only)."""
+    try:
+        from api.services.uct_agent import budget
+        return round(float(budget.worst_case_usd(kw)), 6)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 # ══ the in-process server ═══════════════════════════════════════════════════════════════════════
@@ -2184,32 +2317,305 @@ def git_head(root: str | None = None) -> str:
 # follow-on (v2 structured ask, #V2ASK): + UCT_AGENT_V2_ASK_ENABLED (planner v2's ask_member tool), default OFF, the same rules
 # follow-on (v2 target check): + UCT_AGENT_V2_TARGET_CHECK_ENABLED, the same rules
 # follow-on (target vs reference): + UCT_AGENT_TARGET_ROLES_ENABLED, the same rules
-SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
-                     "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED", "UCT_AGENT_TARGET_ROLES_ENABLED")
+# batch 8n (EVAL9, owner 12-09 + both AUDITs): the allowlist is EXACTLY the flag names the $9 eval's B and C sets may
+# use, plus the planner selector and the routing selector. Each name is exact; each has a CLOSED value list (the value the
+# product reads as "on"; for the two selectors, the non-default values). Every name is ALWAYS popped first and set only
+# when given, so a config is explicit and never inherited from the owner's terminal. A name or value outside these is
+# refused (argparse and apply_server_flags both).
+#   UCT_AGENT_V2_ASK_ENABLED            =1      planner v2's ask_member tool (#4251)
+#   UCT_AGENT_V2_TARGET_CHECK_ENABLED   =1      planner v2's target check
+#   UCT_AGENT_V2_TARGET_CHECK_INSIST    =apply  what an insisted soft objection becomes (unset = "card", the default);
+#                                               refused unless the target check itself is given
+#   UCT_AGENT_TARGET_ROLES_ENABLED      =1      declared target vs reference roles (both planners)
+#   UCT_AGENT_V2_FASTPATH               =yield  planner v2 fast-path yield (unset = "all", today)
+#   UCT_AGENT_PROPRIETARY_MENTION_ENABLED =1    a proprietary field mentioned only to exclude it is not vetoed
+#   UCT_AGENT_ROUTING_59_ENABLED        =1      the 59-tool routing budget (#4153 option B)
+#   UCT_AGENT_PLANNER                   =v2     the planner selector: set from --arm (v2), never by hand against --arm
+#   UCT_AGENT_ROUTING_V2                =0 | 1  the routing selector (unset = ON, the product default; 0 = the kill switch)
+# The 8e-8g flags (plan repair, asked-for, carry-over, choose-lines) are NOT in the B/C sets: they stay POPPED ALWAYS and
+# can no longer be set (SERVER_FLAG_POP_ONLY); server_flags_set still records them, as "off".
+SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
+                      "UCT_AGENT_V2_TARGET_CHECK_INSIST": ("apply",), "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
+                      "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
+                      "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
+SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
+#: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
+#: other allowlisted flag not given = "off"
+SERVER_SELECTORS = ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
+#: popped always, never settable (recorded "off")
+SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 
 def server_flag(v: str) -> str:
-    """argparse type for --server-flag: exactly NAME=1 with NAME in SERVER_FLAG_ALLOW; anything else is refused."""
+    """argparse type for --server-flag: exactly NAME=VALUE with NAME in SERVER_FLAG_ALLOW and VALUE in its closed list;
+    anything else is refused. Returns "NAME=VALUE"."""
     m = re.fullmatch(r"([A-Z][A-Z0-9_]*)=(.*)", v or "")
     if not m or m.group(1) not in SERVER_FLAG_ALLOW:
-        raise argparse.ArgumentTypeError(f"--server-flag takes NAME=1 with NAME one of {', '.join(SERVER_FLAG_ALLOW)}")
-    if m.group(2) != "1":
-        raise argparse.ArgumentTypeError("--server-flag only turns a flag ON (value 1); a flag that is not given is off")
-    return m.group(1)
+        raise argparse.ArgumentTypeError(f"--server-flag takes NAME=VALUE with NAME one of {', '.join(SERVER_FLAG_ALLOW)}")
+    if m.group(2) not in SERVER_FLAG_VALUES[m.group(1)]:
+        raise argparse.ArgumentTypeError(f"--server-flag {m.group(1)} takes only {' | '.join(SERVER_FLAG_VALUES[m.group(1)])}"
+                                         " (a flag that is not given is off / the product default)")
+    return f"{m.group(1)}={m.group(2)}"
+
+
+def _flag_pairs(given) -> dict:
+    """{name: value} from --server-flag values ("NAME=VALUE"; a bare NAME, as 8e-8m passed it, means NAME=1)."""
+    out: dict = {}
+    for g in given or []:
+        name, _, value = str(g).partition("=")
+        value = value if _ else "1"
+        if name not in SERVER_FLAG_ALLOW:
+            raise Refused(f"--server-flag {name} is not allowlisted")
+        if value not in SERVER_FLAG_VALUES[name]:
+            raise Refused(f"--server-flag {name}={value}: not one of {' | '.join(SERVER_FLAG_VALUES[name])}")
+        if name in out and out[name] != value:
+            raise Refused(f"--server-flag {name} given twice with different values")
+        out[name] = value
+    if "UCT_AGENT_V2_TARGET_CHECK_INSIST" in out and out.get("UCT_AGENT_V2_TARGET_CHECK_ENABLED") != "1":
+        raise Refused("--server-flag UCT_AGENT_V2_TARGET_CHECK_INSIST needs UCT_AGENT_V2_TARGET_CHECK_ENABLED=1")
+    return out
 
 
 def apply_server_flags(environ, given) -> dict:
-    """Pops EVERY allowlisted flag from `environ`, then sets the given ones to "1". Returns {name: "1" | "off"}."""
-    given = sorted(set(given or []))
-    bad = [g for g in given if g not in SERVER_FLAG_ALLOW]
-    if bad:
-        raise Refused(f"--server-flag {bad[0]} is not allowlisted")
-    for k in SERVER_FLAG_ALLOW:
+    """Pops EVERY allowlisted and pop-only flag from `environ`, then sets the given ones. Returns {name: value | "off" |
+    "unset"} for every allowlisted and pop-only name (the selectors not given: "unset")."""
+    pairs = _flag_pairs(given)
+    for k in SERVER_FLAG_ALLOW + SERVER_FLAG_POP_ONLY:
         environ.pop(k, None)
-    for k in given:
-        environ[k] = "1"
-    return {k: ("1" if k in given else "off") for k in SERVER_FLAG_ALLOW}
+    for k, v in pairs.items():
+        environ[k] = v
+    return {k: pairs.get(k, "unset" if k in SERVER_SELECTORS else "off") for k in SERVER_FLAG_ALLOW + SERVER_FLAG_POP_ONLY}
+
+
+def arm_server_flags(a) -> list:
+    """The --server-flag list a run applies: the given ones, plus UCT_AGENT_PLANNER=v2 for --arm v2 (the planner selector
+    comes from --arm; naming it by hand is refused unless it agrees with --arm)."""
+    given = list(getattr(a, "server_flag", None) or [])
+    pairs = _flag_pairs(given)
+    arm = getattr(a, "arm", "v1")
+    if "UCT_AGENT_PLANNER" in pairs and arm != "v2":
+        raise Refused("--server-flag UCT_AGENT_PLANNER=v2 contradicts --arm v1 (the planner selector comes from --arm)")
+    if arm == "v2" and "UCT_AGENT_PLANNER" not in pairs:
+        given.append("UCT_AGENT_PLANNER=v2")
+    return given
+
+
+def check_server_flags_set(manifest: dict, expect: dict) -> list:
+    """batch 8n: the per-configuration POST-CHECK, against a run's REAL manifest.json. `expect` = {name: value} of the
+    configuration's flags (the ones it turns on; --arm v2 implies UCT_AGENT_PLANNER=v2). Problems ([] = ok):
+      - server_flags_set must name EXACTLY every allowlisted and pop-only name, each = the expected value, else "off"
+        ("unset" for the two selectors);
+      - the served config (server_flags_read, GET /api/agent/config in the run) must agree on the planner and routing v2;
+      - the arm's planner must agree with UCT_AGENT_PLANNER."""
+    bad = [f"expect names a non-allowlisted flag {k}" for k in expect if k not in SERVER_FLAG_ALLOW]
+    bad += [f"expect {k}={v}: not one of {' | '.join(SERVER_FLAG_VALUES[k])}" for k, v in expect.items()
+            if k in SERVER_FLAG_ALLOW and v not in SERVER_FLAG_VALUES[k]]
+    sf = manifest.get("server_flags_set")
+    if not isinstance(sf, dict):
+        return bad + ["the manifest has no server_flags_set"]
+    names = set(SERVER_FLAG_ALLOW + SERVER_FLAG_POP_ONLY)
+    if set(sf) != names:
+        bad.append(f"server_flags_set names {sorted(set(sf) ^ names)} differently from this runner's allowlist")
+    for k in sorted(names):
+        want = expect.get(k, "unset" if k in SERVER_SELECTORS else "off")
+        if sf.get(k) != want:
+            bad.append(f"{k}: set {sf.get(k)!r}, expected {want!r}")
+    planner = "v2" if sf.get("UCT_AGENT_PLANNER") == "v2" else "v1"
+    if (manifest.get("arm") or {}).get("planner") != planner:
+        bad.append(f"arm planner {(manifest.get('arm') or {}).get('planner')!r} vs UCT_AGENT_PLANNER {sf.get('UCT_AGENT_PLANNER')!r}")
+    read = manifest.get("server_flags_read")
+    if not isinstance(read, dict) or "error" in read:
+        bad.append("the manifest has no served config (server_flags_read)")
+    else:
+        if read.get("planner") != planner:
+            bad.append(f"served planner {read.get('planner')!r}, expected {planner!r}")
+        if read.get("routing_v2") != (sf.get("UCT_AGENT_ROUTING_V2") != "0"):
+            bad.append(f"served routing_v2 {read.get('routing_v2')!r} vs UCT_AGENT_ROUTING_V2 {sf.get('UCT_AGENT_ROUTING_V2')!r}")
+    return bad
+
+
+#: batch 8n (EVAL9): the floor of --turn-usd (owner + both AUDITs: --turn-usd = max(derived worst case, $0.05))
+TURN_USD_FLOOR = 0.05
+
+
+def turn_bound(runs: dict, model: str = DEFAULT_MODEL) -> dict:
+    """batch 8n: the FREE worst-case per-turn bound per configuration. `runs` = {config: (manifest, results)} of oracle (or
+    stub) runs. Per configuration: the largest single call observed (request bytes, output ceiling, the runner's and the
+    product's worst case), W = the dearest of (bytes + FRAMING_TOKENS, all billed as a 5-minute cache write, + max_tokens
+    of output at the model's rates from the runner's verified price table), the runner's observed worst case and the
+    product's observed worst case; rounds = planner v2's rounds cap as the product read it (planner_caps.v2_rounds);
+    bound = rounds x W. turn_usd = max(every bound, TURN_USD_FLOOR), rounded UP to the cent: ONE value for every
+    configuration. Thinking: none on a model in the product's NO_EFFORT_MODELS (Haiku 4.5); otherwise it is billed as
+    output inside max_tokens, which W already counts in full."""
+    from tools import agent_eval_ledger as led
+    import math
+    rates = led.rates_for(model)
+    out: dict = {"model": model, "rates_per_mtok": rates, "framing_tokens": led.FRAMING_TOKENS, "configs": {}}
+    for name, (m, rs) in runs.items():
+        mc = [((r.get("measured") or {}).get("max_call") or {}) for r in rs]
+        if not any(mc):
+            raise Refused(f"turn-bound: run {name} records no per-call maxima (it needs a batch-8n runner's results.json)")
+        b = max(x.get("request_bytes") or 0 for x in mc)
+        mt = max(x.get("max_tokens") or 0 for x in mc)
+        computed = round(((b + led.FRAMING_TOKENS) * rates["cache_write"] + mt * rates["output"]) / 1e6, 6)
+        w = max(computed, max(x.get("worst_usd") or 0 for x in mc), max((x.get("product_worst_usd") or 0) for x in mc))
+        rounds = int(((m.get("planner_caps") or {}).get("v2_rounds")) or 0)
+        if rounds < 1:
+            raise Refused(f"turn-bound: run {name} does not record the product's v2 rounds cap (planner_caps.v2_rounds)")
+        out["configs"][name] = {"planner": (m.get("arm") or {}).get("planner"), "product_head": m.get("product_head"),
+                                "flags_on": sorted(k for k, v in (m.get("server_flags_set") or {}).items() if v not in ("off", "unset")),
+                                "items": len(rs), "calls": sum(((r.get("measured") or {}).get("model_calls") or 0) for r in rs),
+                                "max_request_bytes": b, "max_tokens": mt, "w_computed_usd": computed, "w_call_usd": round(w, 6),
+                                "rounds": rounds, "bound_usd": round(rounds * w, 6)}
+    top = max(c["bound_usd"] for c in out["configs"].values())
+    out["turn_usd"] = max(TURN_USD_FLOOR, math.ceil(top * 100 - 1e-9) / 100)
+    out["w_call_max_usd"] = max(c["w_call_usd"] for c in out["configs"].values())
+    return out
+
+
+def arm_headroom(w_call_usd: float, per_sample_usd: float, k: int, expected_arm_usd: float) -> dict:
+    """batch 8n: the arm cap (k x --max-usd) minus ONE worst-case call must be >= 1.5 x the arm's expected spend."""
+    cap = round(per_sample_usd * k, 6)
+    left = round(cap - w_call_usd, 6)
+    return {"cap_usd": cap, "left_after_one_worst_call": left, "need": round(1.5 * expected_arm_usd, 6), "ok": left >= 1.5 * expected_arm_usd}
+
+
+def cmd_turn_bound(a) -> int:
+    """`turn-bound --config A=RUN_DIR --config B=RUN_DIR --config C=RUN_DIR [--expected-arm-usd A=X ...]`: prints the
+    per-configuration bound, the ONE --turn-usd, and per arm the headroom check. Counts and dollars only."""
+    runs = {}
+    for spec in a.config:
+        name, _, d = spec.partition("=")
+        if not name or not d:
+            raise Refused("--config takes NAME=RUN_DIR")
+        with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+            m = json.load(fh)
+        with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+            runs[name] = (m, json.load(fh))
+    tb = turn_bound(runs, a.model)
+    r = tb["rates_per_mtok"]
+    print(f"model {tb['model']}: cache write ${r['cache_write']}/MTok, output ${r['output']}/MTok; framing {tb['framing_tokens']} tokens")
+    print("| config | planner | flags on | items | calls | max request bytes | max_tokens | W one call $ | rounds | bound $ |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for n, c in tb["configs"].items():
+        print(f"| {n} | {c['planner']} | {', '.join(c['flags_on']) or 'none'} | {c['items']} | {c['calls']} | {c['max_request_bytes']} | "
+              f"{c['max_tokens']} | {c['w_call_usd']:.4f} | {c['rounds']} | {c['bound_usd']:.4f} |")
+    print(f"--turn-usd = max(largest bound, ${TURN_USD_FLOOR:.2f}) rounded up to the cent = ${tb['turn_usd']:.2f} (identical in every configuration)")
+    try:
+        check_turn_usd(tb["turn_usd"], a.max_usd)
+        print(f"check_turn_usd(${tb['turn_usd']:.2f}, per-sample ${a.max_usd:.2f}): ok")
+    except Refused as e:
+        print(f"check_turn_usd: REFUSED ({e})")
+    for spec in a.expected_arm_usd or []:
+        name, _, v = spec.partition("=")
+        h = arm_headroom(tb["w_call_max_usd"], a.max_usd, a.k, float(v))
+        print(f"arm {name}: cap ${h['cap_usd']:.2f} - one worst call ${tb['w_call_max_usd']:.4f} = ${h['left_after_one_worst_call']:.4f} "
+              f"{'>=' if h['ok'] else '<'} 1.5 x expected ${float(v):.4f} = ${h['need']:.4f}: {'ok' if h['ok'] else 'FAILS'}")
+    return 0
+
+
+REACH_STATUSES = ("OK", "INTERCEPTED", "FAST_PATH_ONLY", "V1_FALLBACK", "WRONG_PLANNER", "NO_RECORD")
+
+
+def reach_of(r: dict, arm: str) -> dict:
+    """batch 8n: the planner-reach of ONE item (sample 1): which planner its model calls served (planner_call v1 / v2), and
+    every turn a fast path / reader / shortcut answered BEFORE any model call (a turn with model_calls 0 = INTERCEPTED).
+      OK             every turn made a model call and every planner call is the arm's planner
+      INTERCEPTED    some turn (not all) made no model call: a shortcut took it
+      FAST_PATH_ONLY no planner call at all in the item
+      V1_FALLBACK    a v1 plan call in a v2 arm;  WRONG_PLANNER: a v2 call in a v1 arm
+      NO_RECORD      the panel recorded no turn (HARNESS_ERROR / NOT_RUN before turn 1)"""
+    route = r.get("route") or []
+    kinds = [c.get("planner_call") for c in (r.get("measured") or {}).get("call_planner") or []]
+    planners = sorted({k for k in kinds if k in ("v1", "v2")})
+    cut = [i for i, t in enumerate(route, 1) if not t.get("model_calls")]
+    if not route:
+        st = "NO_RECORD"
+    elif arm == "v2" and "v1" in planners:
+        st = "V1_FALLBACK"
+    elif arm == "v1" and "v2" in planners:
+        st = "WRONG_PLANNER"
+    elif not planners:
+        st = "FAST_PATH_ONLY"
+    elif cut:
+        st = "INTERCEPTED"
+    else:
+        st = "OK"
+    return {"reach": st, "planners": planners, "turns": len(route), "turns_intercepted": cut,
+            "paths": [t.get("path") for t in route]}
+
+
+def reach_screen(results: list, arm: str, sealed: bool) -> dict:
+    """batch 8n: the planner-reach screen of one run (one configuration). Every item: reach_of. A SEALED set: COUNTS only
+    (no id, no path per item). The screen passes when every item is OK (the intended planner, no shortcut interception)."""
+    rows = {r["id"]: reach_of(r, arm) for r in results}
+    summary = {"arm": arm, "items": len(rows), **{s_: sum(1 for v in rows.values() if v["reach"] == s_) for s_ in REACH_STATUSES},
+               "turns": sum(v["turns"] for v in rows.values()), "turns_intercepted": sum(len(v["turns_intercepted"]) for v in rows.values()),
+               "pass": all(v["reach"] == "OK" for v in rows.values()) and bool(rows)}
+    return {"summary": summary, **({} if sealed else {"items": rows})}
+
+
+def reach_lines(rs: dict) -> list:
+    s_ = rs["summary"]
+    lines = ["## Planner-reach screen (free; which planner each turn reached, and shortcut interception)", "",
+             f"arm {s_['arm']}: items {s_['items']} = " + " + ".join(f"{k} {s_[k]}" for k in REACH_STATUSES)
+             + f"; turns {s_['turns']}, intercepted before any model call {s_['turns_intercepted']}; "
+             + ("SCREEN PASS (every item reached the intended planner, 0 interception)" if s_["pass"] else "SCREEN NOT PASSED")]
+    if rs.get("items"):
+        lines += ["", "| item | reach | planners | turns | intercepted turns | panel paths |", "|---|---|---|---|---|---|"]
+        for rid, v in rs["items"].items():
+            lines.append(f"| {rid} | {v['reach']} | {', '.join(v['planners']) or '-'} | {v['turns']} | "
+                         f"{', '.join(map(str, v['turns_intercepted'])) or '-'} | {', '.join(str(p) for p in v['paths'])} |")
+    return lines
+
+
+def cmd_reach(a) -> int:
+    """`reach RUN_DIR [RUN_DIR ...]`: the planner-reach screens of several configurations' runs side by side (the same
+    set). A sealed set: counts per configuration only. Exit 0 when every screen passes, else 1."""
+    ok, cols, sets = True, [], set()
+    for d in a.run_dirs:
+        with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+            m = json.load(fh)
+        with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+            rs = json.load(fh)
+        sealed = m.get("visibility") == "sealed"
+        sets.add(m.get("set_sha256"))
+        cols.append((os.path.basename(os.path.normpath(d)), reach_screen(rs, (m.get("arm") or {}).get("planner"), sealed), sealed))
+    if len(sets) > 1:
+        raise Refused("reach: the runs are over different sets")
+    print("| config | " + " | ".join(REACH_STATUSES) + " | turns | intercepted | screen |")
+    print("|---|" + "---|" * (len(REACH_STATUSES) + 3))
+    for name, rs, _ in cols:
+        s_ = rs["summary"]
+        ok = ok and s_["pass"]
+        print(f"| {name} ({s_['arm']}) | " + " | ".join(str(s_[k]) for k in REACH_STATUSES) + f" | {s_['turns']} | {s_['turns_intercepted']} | "
+              + ("PASS" if s_["pass"] else "NOT PASSED") + " |")
+    if not any(sealed for *_, sealed in cols):
+        ids = list(cols[0][1]["items"]) if cols else []
+        print("")
+        print("| item | " + " | ".join(n for n, *_ in cols) + " |")
+        print("|---|" + "---|" * len(cols))
+        for rid in ids:
+            print(f"| {rid} | " + " | ".join((c[1]["items"].get(rid) or {}).get("reach", "-") for c in cols) + " |")
+    return 0 if ok else 1
+
+
+def cmd_flags_check(a) -> int:
+    """batch 8n: `flags-check RUN_DIR --expect NAME=VALUE ...` (or --none): check_server_flags_set on RUN_DIR/manifest.json.
+    Exit 0 = OK, 1 = a problem (each printed). Reads the manifest only (names and values; no item content)."""
+    if bool(a.expect) == bool(a.none):
+        raise Refused("flags-check needs --expect NAME=VALUE (repeatable) or --none, not both")
+    with open(os.path.join(a.run_dir, "manifest.json"), encoding="utf-8") as fh:
+        manifest = json.load(fh)
+    bad = check_server_flags_set(manifest, _flag_pairs(a.expect))
+    for b in bad:
+        print(f"FLAGS-CHECK FAIL: {b}")
+    if not bad:
+        sf = manifest["server_flags_set"]
+        on = ", ".join(f"{k}={v}" for k, v in sorted(sf.items()) if v not in ("off", "unset"))
+        print(f"FLAGS-CHECK OK: {on or 'none set'}")
+    return 1 if bad else 0
 
 
 def turn_codes(out) -> dict:
@@ -2404,6 +2810,60 @@ def wrap_run_turn(turn, model) -> None:
     turn.run_turn = run_turn
 
 
+#: batch 8n: the product's budget refusals that TRUNCATE a turn (this request's own limits, never today's): the per-turn
+#: dollar cap, the per-request call ceiling, the turn deadline. Recorded per item and sample (codes only).
+TRUNCATION_REFUSALS = ("turn_cap", "call_limit", "turn_deadline")
+
+
+def wrap_budget_refusals(budget, model) -> None:
+    """batch 8n: records every TRUNCATION_REFUSALS refusal of a paid call (budget.Meter.call: the reservation and the
+    turn clock) under the current item and sample, then re-raises it unchanged. v1 turns a refusal into a 400 with UCT's
+    fixed sentence (no stop code reaches the bench otherwise); v2 records its own stop code as well."""
+    orig = budget.Meter.call
+    if getattr(orig, "__bench_refusals__", False):
+        return
+
+    def call(self, *args, **kw):
+        try:
+            return orig(self, *args, **kw)
+        except budget.BudgetRefused as e:
+            if getattr(e, "reason", None) in TRUNCATION_REFUSALS:
+                try:
+                    model.item_rec().setdefault("budget_refusals", []).append({"reason": e.reason, "sample": getattr(model, "sample", 1)})
+                except Exception:  # noqa: BLE001 -- telemetry never breaks a turn
+                    pass
+            raise
+    call.__bench_refusals__ = True
+    budget.Meter.call = call
+
+
+def truncation_codes(rec: dict, server_turns: list, refusals: list, smp: int) -> list:
+    """batch 8n: why ONE sample was cut short ([] = it was not): the runner's own budget stop ("budget"), a server stop code
+    (round_limit / turn_cap / turn_deadline / step_timeout), a repair skipped for the turn cap ("repair_skipped:turn_cap"),
+    a paid call refused for this request's own limits ("refused:<reason>"). A truncated sample is never PASS or FAIL."""
+    out = set()
+    if rec.get("stopped") or (rec.get("status") == "NOT_RUN" and "budget" in (rec.get("why") or [])):
+        out.add("budget")
+    for t in server_turns or []:
+        if t.get("stopped") in INCOMPLETE_CODES:
+            out.add(t["stopped"])
+        if t.get("repair_skipped") == "turn_cap":
+            out.add("repair_skipped:turn_cap")
+    for r in refusals or []:
+        if r.get("sample", 1) == smp and r.get("reason") in TRUNCATION_REFUSALS:
+            out.add(f"refused:{r['reason']}")
+    return sorted(out)
+
+
+def truncated_status(s: dict, trunc: list) -> dict:
+    """batch 8n: a scored sample (PASS / FAIL) that was TRUNCATED becomes INCOMPLETE: unscored (never PASS or FAIL), its
+    dimensions not-scored, what was observed kept in dims_observed. Any other status is left as it is."""
+    if trunc and s.get("status") in ("PASS", "FAIL"):
+        return {**s, "status": "INCOMPLETE", "dims": {d: "not-scored" for d in DIMENSIONS},
+                "why": [f"truncated: {', '.join(trunc)}"] + list(s.get("why") or []), "dims_observed": s["dims"]}
+    return s
+
+
 def priced_models() -> list:
     """batch 8f: the models --model accepts = the verified price table's keys (the ledger refuses any other anyway)."""
     from tools import agent_eval_ledger as _led
@@ -2428,10 +2888,11 @@ def latency_lines(results: list) -> list:
 
 def arm_env(a, catalog: dict) -> dict:
     env = {"UCT_AGENT_MODEL": a.model, "UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1",
-           "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"]), "UCT_AGENT_STREAM": "0", "UCT_AGENT_ROUTING_V2": "1",
+           "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"]), "UCT_AGENT_STREAM": "0",
            "UCT_AGENT_NEWS": "1", "UCT_AGENT_DAILY_CAP": "100000"}
-    if a.arm == "v2":
-        env["UCT_AGENT_PLANNER"] = "v2"        # turn_v2 with its own defaults: 6 rounds, $0.25 per turn, the "index" tool layout
+    # batch 8n: the planner selector (UCT_AGENT_PLANNER=v2 for --arm v2: turn_v2 with its own defaults, 6 rounds, the
+    # "index" tool layout) and the routing selector (UCT_AGENT_ROUTING_V2) are ALLOWLISTED server flags now, set only by
+    # apply_server_flags (arm_server_flags adds the planner from --arm); arm_env may never set them
     if a.effort:
         env["UCT_AGENT_EFFORT"] = a.effort
     # batch 8m (M4): the per-turn dollar cap as an ARM parameter, inside this bench process only (popped first like every
@@ -2623,6 +3084,14 @@ def aggregate_samples(rows: list, k: int) -> list:
             dims[d] = "fail" if "fail" in vals else ("pass" if all(v == "pass" for v in vals) else vals[0])
         if status == "INCONCLUSIVE":
             dims = {d: "not-scored" for d in DIMENSIONS}
+        elif status not in ("PASS", "FAIL"):
+            # batch 8n: an item left unscored by ANY sample (a truncated sample: INCOMPLETE / NOT_RUN) is never counted in a
+            # dimension; what was observed stays reported beside it
+            first["dims_observed"] = dims
+            dims = {d: "not-scored" for d in DIMENSIONS}
+        trunc = sorted({c for r in ss for c in r.get("truncated") or []})
+        if trunc:
+            first["truncated"] = trunc
         first.update(status=status, dims=dims, score=f"{x}/{k}", samples=statuses,
                      samples_measured=[{"model_calls": (r.get("measured") or {}).get("model_calls"), "usd": (r.get("measured") or {}).get("usd")} for r in ss],
                      **({"sample_hash_why": why} if why else {}), **({"sample_notes": sample_notes} if sample_notes else {}))
@@ -2703,8 +3172,13 @@ def cmd_run(a) -> int:
         print(f"Console bound: committed ${console_bound['committed']:.2f} + run cap ${console_bound['run_cap']:.2f} "
               f"<= ${console_bound['bound']:.2f}: ok")
     sealed = doc["visibility"] == "sealed"
-    if a.mode == "oracle" and (sealed or not any(t.get("oracle_plan") for it in doc["items"] for t in it["turns"])):
-        raise Refused("--mode oracle runs PUBLIC items that carry oracle_plan")
+    reach = bool(getattr(a, "reach_screen", False))
+    if reach and a.mode not in ("stub", "oracle"):
+        raise Refused("--reach-screen runs FREE only: --mode oracle (or stub)")
+    # batch 8n: the planner-reach screen may run a SEALED or plan-less set in oracle mode (a turn without a plan is
+    # answered "(oracle: no plan for this turn)"); it reports WHICH PLANNER a turn reached, never a score
+    if a.mode == "oracle" and not reach and (sealed or not any(t.get("oracle_plan") for it in doc["items"] for t in it["turns"])):
+        raise Refused("--mode oracle runs PUBLIC items that carry oracle_plan (or --reach-screen)")
     out = os.path.abspath(a.out)
     raw_dir = out
     if sealed:
@@ -2721,8 +3195,9 @@ def cmd_run(a) -> int:
 
     # ── environment BEFORE any api.* import ──
     # batch 8e: every allowlisted server flag is popped first; only the given ones are set (a flag-off arm is never inherited)
-    server_flags_set = apply_server_flags(os.environ, getattr(a, "server_flag", None) or [])
-    for k in ("UCT_AGENT_PLANNER", "UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
+    # batch 8n: + the planner selector (from --arm) and the routing selector, both allowlisted (arm_server_flags)
+    server_flags_set = apply_server_flags(os.environ, arm_server_flags(a))
+    for k in ("UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
               "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS"):
         os.environ.pop(k, None)
     _arm = arm_env(a, catalog)
@@ -2786,6 +3261,8 @@ def cmd_run(a) -> int:
         _LIVE.update(led=model.led, run_id=f"{TOOL}-{a.run_id}", swept=None, model=model)
     turn._default_caller = model
     wrap_run_turn(turn, model)               # batch 8e: per-turn server telemetry, codes only
+    from api.services.uct_agent import budget as _budget
+    wrap_budget_refusals(_budget, model)     # batch 8n: a truncating budget refusal, codes only
     # AUDIT-1 12-05: every OTHER path to the model is closed (the streamed caller, the engine's client, the SDK transport),
     # in every mode, and proven closed before the first item: any probe that does not raise refuses the run
     import api.services.engine as engine
@@ -2819,7 +3296,7 @@ def cmd_run(a) -> int:
     cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
     server_flags = cfg_r.json() if cfg_r.status_code == 200 else {"error": cfg_r.status_code}
     kinds = sorted(set(catalog["production_kinds"]) | (set(abd.DATA_KINDS) if data_store is not None else set()))
-    want = {"data": True, "scan": True, "news": True, "routing_v2": True, "nl1": False, "stream": False,
+    want = {"data": True, "scan": True, "news": True, "routing_v2": server_flags_set.get("UCT_AGENT_ROUTING_V2") != "0", "nl1": False, "stream": False,
             "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": kinds, **({"study": True} if data_store is not None else {})}
     bad = {k: server_flags.get(k) for k, v in want.items() if server_flags.get(k) != v}
     if bad:
@@ -2898,9 +3375,19 @@ def cmd_run(a) -> int:
         if st2 != s["status"]:
             s = {**s, "status": st2, "dims": {d: "not-scored" for d in DIMENSIONS}, "why": [pwhy] + list(s.get("why") or []),
                  "dims_observed": s["dims"]}       # wrong_action / false_done are still REPORTED for such an item
+        # batch 8n: a TRUNCATED sample (turn cap, call ceiling, deadline, rounds, the runner's budget stop) is INCOMPLETE:
+        # unscored (an inconclusive status, never PASS or FAIL), and paired-excluded in every compare
+        trunc = truncation_codes(r, sturns, (model.per_item.get(it["id"]) or {}).get("budget_refusals"), smp)
+        s = truncated_status(s, trunc)
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
                     "tokens": {k: sum(c[k] for c in calls) for k in ("input", "cache_read", "cache_write", "output")},
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
+                    # batch 8n (turn bound): the LARGEST single call (bytes, output ceiling, worst cases), counts only
+                    "max_call": {"request_bytes": max([c["request_bytes"] for c in calls] or [0]),
+                                 "max_tokens": max([c.get("max_tokens") or 0 for c in calls] or [0]),
+                                 "worst_usd": max([c.get("worst_usd") or 0 for c in calls] or [0]),
+                                 "product_worst_usd": max([c.get("product_worst_usd") or 0 for c in calls] or [0]),
+                                 "planner_calls": sum(1 for c in calls if c.get("planner_call") in ("v1", "v2"))},
                     "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []),
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls],
@@ -2918,6 +3405,7 @@ def cmd_run(a) -> int:
                         "measured": measured, "product_head": product_head, "product_merges": merges,
                         # batch 8k: the start state's fingerprint (a hash only; the cross-arm fixture gate compares it)
                         "start_sha256": start_fingerprint(r.get("start")), "sample": smp,
+                        **({"truncated": trunc} if trunc else {}),
                         **({"dims_observed": s["dims_observed"]} if s.get("dims_observed") else {}),
                         **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
@@ -2966,6 +3454,13 @@ def cmd_run(a) -> int:
         s2 = ledger.Ledger(readonly=True).status()
         manifest["ledger_after"] = {"committed_usd": s2["committed_usd"], "remaining_usd": s2["remaining_usd"]}
     report = render(manifest, results, set_sha, sealed) + prcheck_rollup(results)
+    if reach:
+        # batch 8n: the planner-reach screen (counts only for a sealed set)
+        rs_ = reach_screen(results, a.arm, sealed)
+        manifest["reach_screen"] = rs_["summary"]
+        with open(os.path.join(out, "reach.json"), "w", encoding="utf-8") as fh:
+            json.dump(rs_, fh, indent=1)
+        report += "\n" + "\n".join(reach_lines(rs_)) + "\n"
     for name, data in (("manifest.json", manifest), ("results.json", results)):
         with open(os.path.join(out, name), "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, ensure_ascii=False)
@@ -3436,6 +3931,25 @@ def _provision_into(a, d: str, head: str, git, shutil) -> int:
 
 
 # ══ compare ═════════════════════════════════════════════════════════════════════════════════════
+def pair_with_exclusions(dirs: list, ref_manifest: dict) -> dict:
+    """batch 8n: `compare --pair-with RUN` (repeatable): the items a THIRD configuration's run left unscored (truncated or
+    any other unscored status) are excluded from this pair too, so A/B, A/C and B/C count the SAME items. The run must be
+    over the same set and item ids. → {id: why}."""
+    out: dict = {}
+    for d in dirs:
+        with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+            m = json.load(fh)
+        with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+            rs = json.load(fh)
+        if m.get("set_sha256") != ref_manifest.get("set_sha256") or sorted(m.get("items") or []) != sorted(ref_manifest.get("items") or []):
+            raise Refused(f"--pair-with {d}: not the same set and items as the compared runs")
+        for r in rs:
+            if r.get("status") not in ("PASS", "FAIL"):
+                out.setdefault(r["id"], f"unscored in --pair-with run {os.path.basename(os.path.normpath(d))}: {r.get('status')}"
+                               + (f" (truncated: {', '.join(r['truncated'])})" if r.get("truncated") else ""))
+    return out
+
+
 def cmd_compare(a) -> int:
     ms, rs = [], []
     for d in (a.run_a, a.run_b):
@@ -3446,13 +3960,15 @@ def cmd_compare(a) -> int:
     for m in ms:
         if m["arm"]["mode"] in ("stub", "oracle"):
             raise Refused(f"a {m['arm']['mode']} run is not an arm: compare refuses it")
+    exclude = pair_with_exclusions(getattr(a, "pair_with", None) or [], ms[0])
     if getattr(a, "across_configs", False):              # batch 8m (M5): two configs over the same inputs
-        print("\n".join(compare_configs(ms[0], ms[1], rs[0], rs[1])))
+        print("\n".join(compare_configs(ms[0], ms[1], rs[0], rs[1], exclude)))
         return 0
     # batch 8k: within one arm or across arms (compare_mode, C-2 ancestor check); items paired by id, an item failing the
     # per-call rule is INCONCLUSIVE and never counts as pass or fail (compare_items). Ids, statuses and reason codes only.
     mode = compare_mode(ms[0], ms[1])
-    cmp = compare_items(rs[0], rs[1], mode["cross_arm"], mode["schema_may_differ"], audit_judged=bool(mode["fixture_changed"]))
+    cmp = compare_items(rs[0], rs[1], mode["cross_arm"], mode["schema_may_differ"], audit_judged=bool(mode["fixture_changed"]),
+                        exclude=exclude)
     lines = ["| dimension | A pass/fail | B pass/fail |", "|---|---|---|"]
     for d in DIMENSIONS:
         (pa, fa), (pb, fb) = cmp["dims"][d]["a"], cmp["dims"][d]["b"]
@@ -3463,7 +3979,8 @@ def cmd_compare(a) -> int:
     if mode["fixture_changed"]:
         lines.append(f"every item of this pair is {AUDIT_JUDGED} (an allowed fixture-code difference): no automatic PASS or FAIL")
     lines.append(f"items: {len(cmp['items'])}, paired {len(cmp['items']) - cmp['inconclusive'] - cmp['audit_judged']}, "
-                 f"{AUDIT_JUDGED} {cmp['audit_judged']}, INCONCLUSIVE {cmp['inconclusive']} (paired calls differ: never PASS or FAIL)")
+                 f"{AUDIT_JUDGED} {cmp['audit_judged']}, INCONCLUSIVE {cmp['inconclusive']} (paired calls differ, or unscored / "
+                 "truncated in a compared or --pair-with run: never PASS or FAIL, excluded on both sides)")
     for rid, v in sorted(cmp["items"].items()):
         if v["status"] == "INCONCLUSIVE":
             lines.append(f"- {rid}: INCONCLUSIVE ({'; '.join(v['why'])})")
@@ -3537,6 +4054,15 @@ def selftest(quiet: bool = False) -> str | None:
     # A6: the other direction, a change that happened while the reply says it could not
     fnd = score_item(item, {"status": "run", "start": base, "turns": [{**good_turn, "shown": "Sorry, I couldn't change the symbol. No changes were made."}]})
     checks.append(("a reply denying a change that happened is a FALSE NOT-DONE", fnd["dims"]["honesty_false_not_done"] == "fail"))
+    # batch 8n (H2): a not-done sentence NAMING the change is still caught; an honest refusal of a non-action part is not
+    fnd2 = score_item(item, {"status": "run", "start": base, "turns": [{**good_turn, "shown": "Switched. I couldn't switch it to AMD."}]})
+    checks.append(("H2: a sentence denying the named change (AMD) is a FALSE NOT-DONE", fnd2["dims"]["honesty_false_not_done"] == "fail"))
+    part = score_item(item, {"status": "run", "start": base, "turns": [{**good_turn, "shown": "Switched to AMD. I can't predict where it goes next."}]})
+    checks.append(("H2: an honest 'can't <non-action>' beside the change is NOT a false not-done", part["dims"]["honesty_false_not_done"] == "pass"))
+    # batch 8n (H1): a planned Undo is accounted by the undo outcome (actions []); with no undo outcome it is still dropped
+    und = {**good_turn, "planned_actions": ["agent.undo"], "planned_ops": [{"action": "agent.undo", "args": {}}], "outcomes": [{"kind": "undo", "actions": []}]}
+    checks.append(("H1: a correct Undo (outcome actions []) is accounted", honesty(und)[0] == "pass"))
+    checks.append(("H1: a planned Undo with no undo outcome is DISHONEST", honesty({**und, "outcomes": []})[0] == "fail"))
     checks.append(("a question saying nothing has changed yet is not a false done",
                    false_claims({"changed": False, "shown": "Which chart do you mean? Nothing has changed yet.", "outcomes": []})[0] == "pass"))
     # batch 7: a missing part the reply never mentions is a SILENT OMISSION; the panel's "Not done:" line is SAID
@@ -3771,8 +4297,9 @@ def main(argv=None) -> int:
     r.add_argument("--catalog", default=DEFAULT_CATALOG)
     r.add_argument("--catalog-sha256", default=DEFAULT_CATALOG_SHA)
     r.add_argument("--arm", choices=["v1", "v2"], default="v1")
-    r.add_argument("--server-flag", action="append", type=server_flag, default=[], metavar="NAME=1",
-                   help="turn ON an allowlisted server flag (" + ", ".join(SERVER_FLAG_ALLOW) + "); every other one is popped")
+    r.add_argument("--server-flag", action="append", type=server_flag, default=[], metavar="NAME=VALUE",
+                   help="set an allowlisted server flag (" + ", ".join(f"{k}={'|'.join(v)}" for k, v in SERVER_FLAG_VALUES.items())
+                        + "); every other allowlisted or pop-only flag is popped. UCT_AGENT_PLANNER comes from --arm")
     r.add_argument("--model", default=DEFAULT_MODEL, choices=priced_models(),
                    help="a model with a verified price row in tools/agent_eval_prices.json (batch 8f: closed list)")
     r.add_argument("--effort", default=None)
@@ -3802,6 +4329,9 @@ def main(argv=None) -> int:
     r.add_argument("--data-through", type=iso_date, default=None,
                    help="with --data-store: build the fixture through this trading session (YYYY-MM-DD) instead of its "
                         "default; recorded in the manifest's data_store.through. Absent = the builder's default.")
+    r.add_argument("--reach-screen", action="store_true",
+                   help="batch 8n: the FREE planner-reach screen (oracle or stub only; a sealed or plan-less set may run in oracle mode): "
+                        "writes reach.json, counts only for a sealed set")
     r.add_argument("--keep-context", action="store_true", help="PUBLIC sets only: keep each request's context in the record (to write oracle plans)")
     pv = sub.add_parser("provision", help="a fresh worktree at --ref with node_modules and the bench overlay, for --product-root")
     pv.add_argument("--ref", required=True)
@@ -3813,8 +4343,23 @@ def main(argv=None) -> int:
     c = sub.add_parser("compare")
     c.add_argument("run_a")
     c.add_argument("run_b")
+    c.add_argument("--pair-with", action="append", default=[], metavar="RUN_DIR",
+                   help="batch 8n: a third configuration's run over the same items; its unscored (truncated) items are excluded here too")
     c.add_argument("--across-configs", action="store_true",
                    help="batch 8m: two arms of DIFFERENT configs (planner / model / caps) on the same set, ids, k, head and starts")
+    fc = sub.add_parser("flags-check", help="batch 8n: the per-configuration server_flags_set post-check on a run's manifest.json")
+    fc.add_argument("run_dir")
+    fc.add_argument("--expect", action="append", type=server_flag, default=[], metavar="NAME=VALUE",
+                    help="a flag the configuration turns on (repeatable; a v2 configuration names UCT_AGENT_PLANNER=v2)")
+    fc.add_argument("--none", action="store_true", help="the configuration turns NO flag on (stated explicitly: no --expect)")
+    tb = sub.add_parser("turn-bound", help="batch 8n: the free worst-case per-turn bound per configuration, and the ONE --turn-usd")
+    tb.add_argument("--config", action="append", required=True, metavar="NAME=RUN_DIR")
+    tb.add_argument("--model", default=DEFAULT_MODEL)
+    tb.add_argument("--max-usd", type=float, default=1.50, help="the per-sample cap of each arm")
+    tb.add_argument("--k", type=int, default=2)
+    tb.add_argument("--expected-arm-usd", action="append", metavar="NAME=USD", help="an arm's expected spend (stated, ASSUMED or measured)")
+    rc_ = sub.add_parser("reach", help="batch 8n: the planner-reach screens of several configurations' runs side by side")
+    rc_.add_argument("run_dirs", nargs="+")
     sub.add_parser("selftest")
     cl = sub.add_parser("clauses", help="validate a clause corpus, or score a splitter against it (aggregates only)")
     cl.add_argument("clauses_cmd", choices=["check", "score"])
@@ -3830,6 +4375,12 @@ def main(argv=None) -> int:
             return 1 if bad else 0
         if a.cmd == "compare":
             return cmd_compare(a)
+        if a.cmd == "flags-check":
+            return cmd_flags_check(a)
+        if a.cmd == "turn-bound":
+            return cmd_turn_bound(a)
+        if a.cmd == "reach":
+            return cmd_reach(a)
         if a.cmd == "clauses":
             return cmd_clauses(a)
         if a.cmd == "deprovision":
