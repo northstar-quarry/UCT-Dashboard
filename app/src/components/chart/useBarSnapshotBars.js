@@ -539,7 +539,14 @@ export function useBarSnapshotBars({
   const _lakeAge = Date.now() - _lakeSwitchRef.current.t0
   // a clock that stepped backwards reads as expired, and the timer below ends the hold whatever the
   // clock says, so the bound holds on any clock (review of #1795)
-  const _lakeHold = _lakeDue && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
+  // ⚡ (2026-12-09, "every switch under 60 ms") ...AND A KEY THAT ALREADY COVERS THE VIEW NEVER WAITS FOR THE LAKE. The lake's
+  // depth is OLDER rows: once the held rows reach the view the press keeps (its zoom width plus the averages' lookback, the
+  // symbol switch's own rule: paintLog viewNeedOfSpan, useSymbolHandoff paintsWholeNow `rows >= need`, and `_viewShort`
+  // below), the join lands behind the left edge and changes nothing on screen. A warm key (the device's pack, a dwell's
+  // copy) painted up to LAKE_JOIN_WAIT_MS late for nothing. Short of the view, the hold is unchanged. The right edge's own
+  // proof (`_edgeWait`) still decides on its own.
+  const _lakeCovers = _lakeDue && Array.isArray(chosen) && chosen.length >= viewNeedOfSpan(_shownWidthOf(_chartRef))
+  const _lakeHold = _lakeDue && !_lakeCovers && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
   useEffect(() => {
     if (!_lakeHold) return undefined
     let alive = true
