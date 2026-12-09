@@ -217,3 +217,31 @@ def test_a_rule_window_win_rate_leaves_breakevens_out_like_every_other_win_rate(
     assert got["winRate"] == pytest.approx(3 / 5)          # 3 wins, 2 losses; the two breakevens are neither
     only_be = [("2026-10-01", r) for r in db.execute("SELECT * FROM t WHERE result = 'BE'").fetchall()]
     assert rule_versions._window(only_be, None, None, {})["winRate"] is None
+
+
+def test_a_calendar_day_page_totals_leave_out_a_left_out_trade_but_still_list_it(conn):
+    from api.services.journal_two import calendar
+
+    add_trade(conn, UID, day="2026-10-06", pnl=200, fees=4.0, symbol="KEEP", exit_iso="2026-10-06T15:00:00Z")
+    add_trade(conn, UID, day="2026-10-06", pnl=-5000, fees=9.0, symbol="OUT", excluded=1,
+              exit_iso="2026-10-06T16:00:00Z")
+    got = calendar.get_day_detail(UID, "2026-10-06", conn=conn)
+    day_net = _total(conn, "net_pnl", range={"from": "2026-10-06", "to": "2026-10-06"})[0]
+    assert got["metrics"]["netPnlDollar"] == pytest.approx(day_net) == pytest.approx(196.0)
+    assert sorted(t["symbol"] for t in got["trades"]) == ["KEEP", "OUT"]
+
+
+def test_the_verdict_scorecard_leaves_out_a_left_out_trade(conn):
+    import json
+
+    from api.services.journal_two import verdict_scorecard
+
+    ctx = json.dumps({"compass_verdict_id": "v1", "compass_verdict_label": "GO"})
+    for symbol, pnl, excluded in (("KEEP", 200, 0), ("OUT", -5000, 1)):
+        tid = add_trade(conn, UID, day="2026-10-06", pnl=pnl, fees=4.0, symbol=symbol, excluded=excluded)
+        conn.execute("UPDATE j2_trades SET context_at_entry = ? WHERE id = ?", (ctx, tid))
+    conn.commit()
+    got = verdict_scorecard.get_verdict_scorecard(UID, conn=conn)
+    go = next(b for b in got["byVerdict"] if b["label"] == "GO")["taken"]
+    assert (go["n"], go["netPnl"], go["winRate"]) == (1, 196.0, 1.0)
+    assert got["coverage"] == {"tradesWithVerdict": 1, "tradesTotal": 1}
