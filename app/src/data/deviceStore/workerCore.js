@@ -9,6 +9,7 @@
 //   {id, op:'why', sym, tf}             → {id, ok, res: 'ok' | 'seed-only:<rule>' | <rule> | null}  diagnostics
 //                                         (engine.why: the rule behind what 'read' answers; null: no engine yet)
 //   {id, op:'info'}                     → {id, ok, res: {tfs: {...}} | null}
+//   {id, op:'ds'}                       → {id, ok, res: {supported, held, noRoom, gap} | {supported: false} | null}
 //   {id, op:'ingest', manifestUrl, recheck?, inView?} → {id, ok, res: {status}}   (the LEADER ingests, whichever tab asked)
 //                                         status: 'started' | 'running' (one ingest at a time) | 'fresh' (a RE-CHECK
 //                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
@@ -35,7 +36,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
+import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
@@ -284,6 +285,25 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return { ...engine.space(), extOff, missing }
   }
 
+  /** ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS (client.dsOf): the main packs held, those not held for want of
+   *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'), and whether the minute feed has a
+   *  regular-session hole today (live.js `gapRth`: the overlay then serves no intraday copy). Small on purpose: the page
+   *  asks at most once a minute, and every byte of the answer is copied between threads. Field data only. */
+  function _dsFacts() {
+    const tfs = engine.info().tfs
+    const held = Object.keys(tfs)
+    const noRoom = []
+    for (const tf of FILE_TFS) {
+      if (tfs[tf]) continue
+      let blocked = false
+      try { blocked = !!engine.ingestBlocked(tf) } catch { blocked = false }
+      if (blocked || (lastIngest || []).some((r) => r && r.status === 'no-room' && r.ext !== true && String(r.tf) === tf)) noRoom.push(tf)
+    }
+    let gap = false
+    try { gap = overlay?.state?.().gapRth === true } catch { gap = false }
+    return { supported: true, held, noRoom, gap }
+  }
+
   function _withBuild(cols, tf) {
     if (!cols) return null
     cols.build = engine.buildOf(tf, cols.ext === true)
@@ -411,6 +431,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
     }
     await ready
+    // (`ds`: no engine after the open is a browser with no OPFS sync access, the leader's `supported: false`)
+    if (req?.op === 'ds') return engine ? _dsFacts() : { supported: false }
     if (!engine || !req) return null
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
@@ -458,7 +480,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const { id, op } = msg || {}
       if (id == null) return
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
+        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'ds') {
           const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {

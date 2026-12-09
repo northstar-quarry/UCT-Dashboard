@@ -19,7 +19,7 @@
 // worker) is a dynamic import, started on the first ask. Until it has loaded, peek answers null and
 // read waits for it.
 
-import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState } from './switch'
+import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
 import { SERVED_TFS, PACK_TFS } from './tfs'
 import { composeServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
@@ -53,6 +53,23 @@ function _load() {
       .catch(_clientUnavailable)
   }
   return _clientP
+}
+
+/**
+ * ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FOR A CHART OF `tf` (the chart's own timeframe code), as one name of
+ * lib/switchSpeed SWITCH_DS: why this page's device store is off (switch.deviceStoreOffDs), 'no-worker' (the client chunk
+ * failed to load), 'unserved' (the device never serves this timeframe), 'starting' (the client not loaded yet), else the
+ * client's own facts (client.dsOf: no-opfs, no-quota, seeding, gap, ready). FIELD DATA ONLY: read by no decision, starts
+ * nothing, asks no worker in the call (hooks/useSymbolHandoff hands it to lib/switchSpeed, which reads it in a frame).
+ */
+export function deviceStoreDs(tf) {
+  const off = deviceStoreOffDs()
+  if (off) return off
+  if (_loadFailures > 0) return 'no-worker'
+  if (!_TFS.has(String(tf))) return 'unserved'
+  const c = _client
+  if (!c) return 'starting'
+  return typeof c.dsOf === 'function' ? c.dsOf(String(tf)) : 'unknown'
 }
 
 /** Columns → the cache's row shape. */
