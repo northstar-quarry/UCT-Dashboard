@@ -66,6 +66,15 @@ export const SCENES = {
     markers.push({ time: 270, shape: 'labelDown', position: 'aboveBar', color: t.line, text: 'SELL' })
     paintGlyphMarkers(ctx, markers, { ...m, barAt: (tm) => byTime.get(tm) || null })
   },
+  // ⭐ step 12: AUTO-CONTRAST label text — yellow, white and blue bodies that name no text colour (dark ink on the
+  // two light ones, white on the blue); `tweak.white` forces TradingView's plain white (the control)
+  'labels.contrast': (ctx, theme, tweak = {}) => {
+    paintCandles(ctx, bars, m, theme)
+    const bodies = ['#ffeb3b', '#ffffff', '#2962ff']
+    paintObjects(ctx, { labels: bodies.map((color, i) => ({ id: i + 1, x: 60 + i * 80, y: bars[60 + i * 80].high + 2,
+      yloc: 'price', text: 'BREAKOUT', style: 'label_down', color, size: 'large',
+      ...(tweak.white ? { textcolor: '#FFFFFF' } : {}) })) }, m)
+  },
   // ⭐ step 4: Pine's gradient fill between two averages (the product's own canvas gradient), top colour at their high
   'fill.gradient': (ctx, theme) => {
     paintCandles(ctx, bars, m, theme)
@@ -161,6 +170,12 @@ describe('render rail: the controls', () => {
     expect(r.ok).toBe(false)
     const solidAsDashed = draw('series.dashed', 'light', { lineStyle: 0 })
     expect((await compareGolden('series.dashed.light', solidAsDashed, { record: false })).ok).toBe(false)
+  })
+})
+
+describe('render rail: step 12 control', () => {
+  it('CONTROL 6: plain white text on the light bodies fails the auto-contrast golden', async () => {
+    expect((await compareGolden('labels.contrast.dark', draw('labels.contrast', 'dark', { white: true }), { record: false })).ok).toBe(false)
   })
 })
 
