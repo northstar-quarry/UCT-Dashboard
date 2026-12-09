@@ -551,12 +551,22 @@ def _whole(v: Any, cap: int) -> int:
     return v
 
 
+#: The keys a switches report and its `switches` field MUST hold. ⭐ (2026-12-09) A key beyond them and the known optional
+#: ones (`rig`, `ds`) is IGNORED, never refused: it is a field a newer page sends (the deploy overlap, when a new page
+#: reaches the old server for a few seconds), and refusing the report for it lost that window's member switches whole.
+#: An ignored key is never read, stored or echoed. Every REQUIRED and every known optional field stays strict: a
+#: malformed one refuses the report whole, and a report of nothing but unknown keys lacks the required ones (invalid).
+_SWITCHES_REQUIRED = frozenset({"v", "cells", "counters"})
+_SWITCH_REPORT_REQUIRED = frozenset({"page", "client", "kind", "switches"})
+
+
 def validate_switches(sw: Any) -> dict[str, Any]:
     """The `switches` field as {'cells': [(key, counts)], 'counters': [...]}, or ValueError. Pure: no I/O.
-    Exactly the keys v / cells / counters, and whole numbers in range everywhere: there is nothing to clean."""
+    The keys v / cells / counters, and whole numbers in range everywhere: there is nothing to clean. Any other key but
+    the known optional ones is ignored (_SWITCHES_REQUIRED)."""
     # `rig` (2026-12-08, optional: older pages send none, and are members): 1 = an automated browser
     # `ds` (2026-12-08, optional likewise): [[tf, ds, n0 .. n10], ...], the same samples split by SWITCH_DS
-    if not isinstance(sw, dict) or set(sw) - {"rig", "ds"} != {"v", "cells", "counters"}:
+    if not isinstance(sw, dict) or not _SWITCHES_REQUIRED <= set(sw):
         raise ValueError("switches keys")
     rig = _whole(sw["rig"], 1) if "rig" in sw else 0
     if type(sw["v"]) is not int or sw["v"] != SWITCH_VERSION:
@@ -615,8 +625,9 @@ def _ds_names(rows: list, prefix: str) -> list[tuple[str, int]]:
 
 
 def validate_switch_report(report: Any) -> dict[str, Any]:
-    """A `kind: "switches"` report, or ValueError: page, client, kind and switches, and nothing else."""
-    if not isinstance(report, dict) or set(report) != {"page", "client", "kind", "switches"}:
+    """A `kind: "switches"` report, or ValueError: page, client, kind and switches (any other key is ignored:
+    _SWITCH_REPORT_REQUIRED)."""
+    if not isinstance(report, dict) or not _SWITCH_REPORT_REQUIRED <= set(report):
         raise ValueError("switch report keys")
     page = report["page"]
     if not isinstance(page, str) or not _PAGE_RE.fullmatch(page):
