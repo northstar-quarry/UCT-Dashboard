@@ -913,6 +913,13 @@ export function seriesOptionsForPlot(plot, ctx) {
   // on `pointMarkersRadius` alone).
   base.lineVisible = !levelOnly && !markers
   if (levelOnly) { base.priceLineVisible = true; base.lastValueVisible = true }
+  // ⭐ visual step 19 — a member's price line (track price): shown, and its colour ('' = the series colour,
+  // LWC's own default) and style always written while on, so an earlier colour cannot linger
+  if (plot && plot.priceLine && typeof plot.priceLine === 'object') {
+    base.priceLineVisible = true
+    base.priceLineColor = plot.priceLine.color || ''
+    base.priceLineStyle = lineStyleValue(plot.priceLine.style, c.LineStyle)
+  }
 
   if (pk === 'area') {
     const color = effectiveColor(plot, null)

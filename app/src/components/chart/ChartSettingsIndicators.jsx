@@ -231,7 +231,12 @@ import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColor
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
   plotPrecisionOverride, plotHiddenByMember, PLOT_PRECISION_CHOICES,
-  plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES } from './engine/presentation'
+  plotValueFormatOverride, PLOT_VALUE_FORMAT_CHOICES,
+  plotPerBarColorEditable, plotPerBarColorOff, plotPriceLineOverride, PRICE_LINE_STYLE_CHOICES, plotFillGradientEditable, paintLookOf, PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES,
+  objectStyleOf, OBJECT_STYLE_FAMILIES, OBJECT_STYLE_FIELDS, OBJECT_WIDTH_CHOICES, OBJECT_TEXT_SIZE_CHOICES } from './engine/presentation'
+import { objectFamiliesOf } from './engine/heldWithholds'
+import { drawsRuntimeObjects } from './engine/runtime/runtimeObjects.js'
+import { staticFillOf } from './engine/fillPaint'
 // ⭐ THE COMPOSED CLASSIFIER — breadth AND market indicators, ONE authority.
 // ⚰️ This used to import `symbolFamily` (breadth only). Every call site here asks
 // about a symbol that may now come from either catalogue, so asking the breadth-only
@@ -246,7 +251,7 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstancePaintLook, setInstanceObjectStyle, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3392,7 +3397,15 @@ export default function ChartSettingsIndicators({
     // style, through `setInstanceDotSize` (the dialog's Style tab and the `setDotSize`
     // agent op share it). A definition with neither has nothing here.
     const dots = dotPlotsOf(def)
-    if (!restyleable.length && !dots.length) return null
+    // ⭐ visual step 17 — a script's backgrounds / bar colours, and the bands a member may grade
+    const paintKinds = PAINT_LOOK_KINDS.filter((k) => Array.isArray(def.paints) && def.paints.some((p) => p && p.kind === k))
+    const gradientPlots = plots.filter((pl) => plotFillGradientEditable(def, pl))
+    // ⭐ visual step 18 — the drawing families the script draws (a program that names none, or a runtime
+    // document whose drawings come from its run, offers all three)
+    const drawsObjects = !!def.objects || drawsRuntimeObjects(def)
+    const namedFams = def.objects ? objectFamiliesOf(def.objects).filter((f) => OBJECT_STYLE_FAMILIES.includes(f)) : []
+    const objectFams = !drawsObjects ? [] : (namedFams.length ? namedFams : OBJECT_STYLE_FAMILIES.slice())
+    if (!restyleable.length && !dots.length && !paintKinds.length && !gradientPlots.length && !objectFams.length) return null
 
     // ⭐ ONE OUTPUT ⇒ NO OUTPUT NAME. Printing "Value" above a single control,
     // inside a panel already titled `QQQ`, is furniture.
@@ -3522,11 +3535,181 @@ export default function ChartSettingsIndicators({
         ? lookRow('valueFormat', 'Format', plotValueFormatOverride(inst, plot),
           PLOT_VALUE_FORMAT_CHOICES.map((f) => [f, VALUE_FORMAT_LABEL[f]]))
         : null
-      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow, formatRow].filter(Boolean)
+      // ⭐ visual step 17 — an output coloured bar by bar may draw in its one colour instead
+      const perBarOn = !plotPerBarColorOff(inst, plot)
+      const perBarRow = plotPerBarColorEditable(def, plot) ? (
+        <div className={styles.insField} data-field={`__perBarColor__:${plot.key}`} data-measure="compact"
+          key={`perbar-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{single ? 'Per-bar colours' : `${nameOf(plot)} per-bar colours`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={perBarOn} aria-label={`${row.label} ${spoken.get(plot.key)} per-bar colours`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'perBarColor', perBarOn ? false : null, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>
+      ) : null
+      // ⭐ visual step 19 — PRICE LINE (track price): the last value as a line across the pane; colour, style
+      const pl = plotPriceLineOverride(inst, plot)
+      const plName = single ? 'Price line' : `${nameOf(plot)} price line`
+      const plSpoken = `${row.label} ${single ? 'price line' : `${spoken.get(plot.key)} price line`}`
+      const writePl = (field, v) => {
+        const next = setInstancePlotLook(settings, row.instanceId, plot.key, field, v, registry)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      const priceLineRows = plotOpacityEditable(def, plot) ? [
+        <div className={styles.insField} data-field={`__priceLine__:${plot.key}`} data-measure="compact" key={`priceline-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{plName}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch checked={!!pl} aria-label={plSpoken}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => writePl('priceLine', pl ? null : true)} />
+          </span>
+        </div>,
+        pl ? (
+          <div className={styles.insField} data-field={`__priceLineColor__:${plot.key}`} data-measure="compact" key={`priceline-color-${plot.key}`}>
+            <span className={styles.insFieldLabel}>{`${plName} colour`}</span>
+            <span className={styles.insFieldCtl}>
+              <input type="color" aria-label={`${plSpoken} colour`}
+                value={(pl.color || (typeof plot.color === 'string' && /^#[0-9a-f]{6}/i.test(plot.color) ? plot.color : '#2962ff')).slice(0, 7).toLowerCase()}
+                onChange={(e) => writePl('priceLineColor', e.target.value)} />
+            </span>
+          </div>
+        ) : null,
+        pl ? (
+          <div className={styles.insField} data-field={`__priceLineStyle__:${plot.key}`} data-measure="compact" key={`priceline-style-${plot.key}`}>
+            <span className={styles.insFieldLabel}>{`${plName} style`}</span>
+            <span className={styles.insFieldCtl}>
+              <select className={styles.indSelect} aria-label={`${plSpoken} style`} value={pl.style}
+                onChange={(e) => writePl('priceLineStyle', e.target.value === 'dotted' ? null : e.target.value)}>
+                {PRICE_LINE_STYLE_CHOICES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+              </select>
+            </span>
+          </div>
+        ) : null,
+      ] : []
+      return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, perBarRow, precisionRow, formatRow, ...priceLineRows].filter(Boolean)
     })
+    // ⭐ visual step 17 — GRADIENT FILL: a band between two outputs, top colour to bottom colour
+    // (off = the band as its author drew it; on starts from the band's colour fading out)
+    for (const plot of gradientPlots) {
+      const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
+      const g = entry.fillGradient && typeof entry.fillGradient === 'object' ? entry.fillGradient : null
+      const nm = `${nameOf(plot)} fill`
+      const base = String(staticFillOf(plot).color || '#2962FF').slice(0, 7)
+      const write = (v) => {
+        const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'fillGradient', v, registry)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      rows.push(
+        <div className={styles.insField} data-field={`__fillGradient__:${plot.key}`} data-measure="compact" key={`fillgrad-${plot.key}`}>
+          <span className={styles.insFieldLabel}>{`${nm} gradient`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={!!g} aria-label={`${row.label} ${nm} gradient`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => write(g ? null : { top: base, bottom: `${base}00` })}
+            />
+          </span>
+        </div>,
+      )
+      if (g) {
+        for (const [end, word] of [['top', 'top colour'], ['bottom', 'bottom colour']]) {
+          rows.push(
+            <div className={styles.insField} data-field={`__fillGradient_${end}__:${plot.key}`} data-measure="compact" key={`fillgrad-${end}-${plot.key}`}>
+              <span className={styles.insFieldLabel}>{`${nm} ${word}`}</span>
+              <span className={styles.insFieldCtl}>
+                <input type="color" value={String(g[end]).slice(0, 7).toLowerCase()} aria-label={`${row.label} ${nm} ${word}`}
+                  onChange={(e) => write({ ...g, [end]: e.target.value })} />
+              </span>
+            </div>,
+          )
+        }
+      }
+    }
+    // ⭐ visual step 18 — THE SCRIPT'S DRAWINGS: lines, labels, boxes (colour, width, text size); never a coordinate
+    const objStyle = objectStyleOf(inst) || {}
+    const FAM_WORD = { line: 'Lines', label: 'Labels', box: 'Boxes' }
+    const FIELD_WORD = { color: 'colour', width: 'width', textSize: 'text size' }
+    for (const fam of objectFams) {
+      const cur = objStyle[fam] || {}
+      const writeObj = (field, v) => {
+        const next = setInstanceObjectStyle(settings, row.instanceId, fam, field, v)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      for (const field of OBJECT_STYLE_FIELDS[fam]) {
+        const label = `${FAM_WORD[fam]} ${FIELD_WORD[field]}`
+        const aria = `${row.label} ${label.toLowerCase()}`
+        const ctl = field === 'color' ? (
+          <>
+            <input type="color" value={(cur.color || '#2962ff').slice(0, 7).toLowerCase()} aria-label={aria}
+              onChange={(e) => writeObj('color', e.target.value)} />
+            {cur.color ? <button type="button" className={styles.insPresetReset} aria-label={`${aria} as drawn`}
+              onClick={() => writeObj('color', null)}>As drawn</button> : null}
+          </>
+        ) : (
+          <select className={styles.indSelect} aria-label={aria}
+            value={cur[field] === undefined ? '' : String(cur[field])}
+            onChange={(e) => writeObj(field, e.target.value === '' ? null : (field === 'width' ? Number(e.target.value) : e.target.value))}>
+            <option value="">As drawn</option>
+            {(field === 'width' ? OBJECT_WIDTH_CHOICES.map((n) => [n, `${n}px`])
+              : OBJECT_TEXT_SIZE_CHOICES.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))
+              .map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
+          </select>
+        )
+        rows.push(
+          <div className={styles.insField} data-field={`__objectStyle__:${fam}:${field}`} data-measure="compact" key={`obj-${fam}-${field}`}>
+            <span className={styles.insFieldLabel}>{label}</span>
+            <span className={styles.insFieldCtl}>{ctl}</span>
+          </div>,
+        )
+      }
+    }
+    // ⭐ visual step 17 — the script's backgrounds (`bgcolor`) and bar colours (`barcolor`): shown, opacity
+    for (const kind of paintKinds) {
+      const look = paintLookOf(inst, kind) || { hidden: false, opacity: null }
+      const word = kind === 'bgcolor' ? 'Background colour' : 'Bar colour'
+      rows.push(
+        <div className={styles.insField} data-field={`__paintShown__:${kind}`} data-measure="compact" key={`paint-shown-${kind}`}>
+          <span className={styles.insFieldLabel}>{`${word} shown`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={!look.hidden} aria-label={`${row.label} ${word.toLowerCase()} shown`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstancePaintLook(settings, row.instanceId, kind, 'hidden', look.hidden ? null : true, registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+        <div className={styles.insField} data-field={`__paintOpacity__:${kind}`} data-measure="compact" key={`paint-opacity-${kind}`}>
+          <span className={styles.insFieldLabel}>{`${word} opacity`}</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect}
+              value={look.opacity === null ? '' : String(look.opacity)}
+              aria-label={`${row.label} ${word.toLowerCase()} opacity`}
+              onChange={(e) => {
+                const next = setInstancePaintLook(settings, row.instanceId, kind, 'opacity', e.target.value === '' ? null : Number(e.target.value), registry)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">As painted</option>
+              {PAINT_OPACITY_CHOICES.map((o) => <option key={o} value={String(o)}>{`${Math.round(o * 100)}%`}</option>)}
+            </select>
+          </span>
+        </div>,
+      )
+    }
     // ⭐ visual step 16 — "Avoid label overlap" (opt-in, off = TradingView's stacking): offered
     // where the indicator draws line-end tags (`plots[].endLabel`)
-    if ((def.plots || []).some((p) => p && p.endLabel)) {
+    // ⭐ visual step 21 — and where it draws script labels (`label.new`): the same opt-in nudges those too
+    if ((def.plots || []).some((p) => p && p.endLabel) || objectFams.includes('label')) {
       const avoid = !!(inst.presentation && inst.presentation.avoidLabelOverlap === true)
       rows.push(
         <div className={styles.insField} data-field="__avoidLabelOverlap__" data-measure="compact" key="avoid-label-overlap">

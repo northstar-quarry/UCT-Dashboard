@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Script drawing styles (line / label / box colour, width, text size) in the indicator settings panel (visual step 18, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "OS-1",
+      "mutant": "line colour not applied",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "...(L.color ? { color: L.color } : {}), ...(L.width",
+      "to": "...(L.width",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-2",
+      "mutant": "label text size not applied",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "...(B.textSize ? { size: B.textSize } : {})",
+      "to": "...{}",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-3",
+      "mutant": "box text size given to a box with no text",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "X.textSize && r.text !== undefined ?",
+      "to": "X.textSize ?",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-4",
+      "mutant": "box border width not applied",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "      ...(X.width ? { border_width: X.width } : {}),\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-5",
+      "mutant": "nothing stored allocates a new state",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  if (!state || !style) return state\n",
+      "to": "  if (!state) return state\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-6",
+      "mutant": "the signature ignores the style",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  return style ? `:os${JSON.stringify(style)}` : ''",
+      "to": "  return style ? ':os' : ''",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-7",
+      "mutant": "the writer accepts any width",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  if (field === 'width') return OBJECT_WIDTH_CHOICES.includes(v)",
+      "to": "  if (field === 'width') return typeof v === 'number'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-8",
+      "mutant": "the writer accepts a field the family has not",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "  if (!fields || !fields.includes(field)) return cs\n",
+      "to": "  if (!fields) return cs\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-9",
+      "mutant": "the panel writes the width as text",
+      "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+      "from": "(field === 'width' ? Number(e.target.value) : e.target.value)",
+      "to": "e.target.value",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "OS-10",
+      "mutant": "the layer is drawn unstyled",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "  return [withObjectStyle(state, style), sig + objectStyleSig(style)]",
+      "to": "  return [state, sig + objectStyleSig(style)]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/objectStyleInspector.test.jsx",
+      "expectRed": "failed"
+    }
+  ]
+}

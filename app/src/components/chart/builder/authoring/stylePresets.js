@@ -49,6 +49,9 @@ export function presetOps(name, lines) {
   return lines.map((line, n) => ({
     op: 'set_style', output: line.key, color: p.palette[n % p.palette.length], width: p.width,
     ...(line.histogram ? {} : { lineStyle: p.lineStyles ? p.lineStyles[n % p.lineStyles.length] : 'solid' }),
+    // ⭐ visual step 20 — the neon look glows, as the Look picker's does (a histogram has no line to glow);
+    // every other look clears a glow an earlier neon left
+    glow: p.glow === true && !line.histogram,
   }))
 }
 

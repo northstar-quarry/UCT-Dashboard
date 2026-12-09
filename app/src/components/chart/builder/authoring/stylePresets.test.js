@@ -41,9 +41,9 @@ describe('step 6: a look is a pure map to set_style ops', () => {
   it('one op per line, palette and dash taken in line order', () => {
     const ops = presetOps('print', [{ key: 'a' }, { key: 'b' }, { key: 'h', histogram: true }])
     expect(ops).toEqual([
-      { op: 'set_style', output: 'a', color: '#000000', width: 2, lineStyle: 'solid' },
-      { op: 'set_style', output: 'b', color: '#444444', width: 2, lineStyle: 'dashed' },
-      { op: 'set_style', output: 'h', color: '#000000', width: 2 },
+      { op: 'set_style', output: 'a', color: '#000000', width: 2, lineStyle: 'solid', glow: false },
+      { op: 'set_style', output: 'b', color: '#444444', width: 2, lineStyle: 'dashed', glow: false },
+      { op: 'set_style', output: 'h', color: '#000000', width: 2, glow: false },
     ])
     expect(restyleFromWords('neon please', [{ key: 'a' }]).ops[0].color).toBe(STYLE_PRESETS.neon.palette[0])
   })

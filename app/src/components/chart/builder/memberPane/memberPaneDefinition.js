@@ -24,7 +24,7 @@
 // `buildDefinition` call are the shapes it already proved land a valid document.
 import { staticPlotRefusalsOf } from '../../engine/otherSymbols.js'
 import { checkDoorDeadline } from '../../engine/ast/doorDeadline'
-import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
+import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, colourHexByName, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
@@ -72,7 +72,7 @@ import { objectsOnlyPaneEnabled } from '../../engine/objectsOnlyPaneGate'
 import { memberInputTranslation, pineLineWidth } from '../builderInputs'
 import { manifestFromPlacements, paramLocatorsIn } from '../pineParamManifest'
 import {
-  alertNoteForOutput, foldNotesForOutput, REQUIREMENT_NOTES,
+  alertNoteForOutput, foldNotesForOutput, REQUIREMENT_NOTES, parseFormula,
 } from '../../engine/ast/parse'
 import { applyParamEdit } from '../paramEdit'
 import { buildDefinition } from '../BuilderSheet'
@@ -839,6 +839,14 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⭐⭐ Engine 75 (#1788, fix/fill-anchor-display) — and DRAWING is not offer either: a
   // fill anchor ruling 1.2 never offers is DRAWN unless its own `display` hides it
   // (`paneHides`), as TradingView draws it.
+  // ⭐⭐ visual step 22 — PINE'S `plotarrow`, DRAWN on this lane where its call can be read whole (`arrowSpecOf`): an up
+  // arrow below the bar at each positive value, a down arrow above it at each negative one, each long in proportion to
+  // |value| between `minheight` and `maxheight`, in `colorup` / `colordown` (the JS lane's marker derivation, #4406).
+  // Anything this door cannot read stays withheld by name, never guessed.
+  {
+    const arrowCtx = (t.outputs || []).some((o) => o && o.kind === 'plotarrow') ? runtimeShiftContext(source, t && t.version, []) : null
+    for (const o of (t.outputs || [])) if (o && o.kind === 'plotarrow') ARROW_SPEC.set(o, arrowSpecOf(o, arrowCtx))
+  }
   const carryable = (t.outputs || []).filter(hostCarriesRow)
   const visible = carryable.filter((o) => !paneHides(o)).slice(0, CARRY_MAX)
   const visibleSet = new Set(visible)
@@ -869,7 +877,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⭐⭐ e96 — a candle whose four prices are the chart's own (passthrough) is a DRAWING (its colours are the
   // indicator), so a script whose only drawing it is reaches the candle rule below, drawn or refused by name.
   const drawsCandles = carryable.some((o) => o && o.candle && Object.prototype.hasOwnProperty.call(RUNTIME_CANDLE_STYLE, o.kind))
-  if (!visible.length && !drawsCandles && !(allowObjectsOnly && (drawsObjects || drawsPaints))) {
+  const drawsArrows = carryable.some((o) => o && o.kind === 'plotarrow' && ARROW_SPEC.get(o))
+  if (!visible.length && !drawsCandles && !drawsArrows && !(allowObjectsOnly && (drawsObjects || drawsPaints))) {
     // ⭐⭐ CBC-FMT — a windowed script whose only drawing is its host object program: that
     // program has no window yet, so it is refused by name, never "declares nothing".
     if (windowed && hostObjectsWouldDraw) return no(CALC_BARS_DRAWINGS_NOTE, 'pine:calc-bars-objects', t)
@@ -1309,6 +1318,28 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     }
     for (const cr of conditionRows) rows.push(cr)
   }
+  // ⭐⭐ visual step 22 — each drawn `plotarrow`: its value row stays hidden (a column to scan on); two derived marker rows
+  // (the value where above 0, where below 0; 0 and na draw nothing) carry the arrows, scaled against the value row
+  drawable.forEach((o, i) => {
+    const spec = o && o.kind === 'plotarrow' ? ARROW_SPEC.get(o) : null
+    if (!spec || !rows[i]) return
+    const of = rows[i].key
+    const shift = Number.isInteger(o.displace) && o.displace < 0 ? o.displace : null
+    for (const [sign, shape, position, color] of [['>', 'arrowUp', 'belowBar', spec.colorUp], ['<', 'arrowDown', 'aboveBar', spec.colorDown]]) {
+      const formula = `(${o.formula}) ${sign} 0 ? (${o.formula}) : na`
+      const parsed = parseFormula(formula)
+      if (!parsed.ok) return
+      const key = conditionColumnFor({ formula, ast: parsed.ast })
+      const cr = key && conditionRows.find((c) => c.key === key)
+      if (!cr) return
+      Object.assign(cr, {
+        label: o.title || '', hidden: false, style: 'markers', color,
+        marker: { shape, position, arrow: { of, min: spec.min, max: spec.max } },
+        ...(shift !== null ? { displace: shift } : {}),
+      })
+      if (!rows.includes(cr)) rows.push(cr)
+    }
+  })
 
   // ⛔ EVERY LOCATOR NAMES ITS PLOT EXPLICITLY, INCLUDING PLOT 1 — the rule
   // `BuilderSheet`'s multi-output import already follows. `treeIndex: null`
@@ -3006,7 +3037,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const seen = new Map()
   const carried = []
   // ⭐ PLOTARROW — this lane never drew one (`runRowPairing.RUNTIME_ROW_KINDS` leaves it out); now it says so, by name.
-  const withheld = ((t && t.outputs) || []).filter(plotarrowWithheld)
+  const withheld = ((t && t.outputs) || []).filter((o) => o && o.kind === 'plotarrow')
     .map((o, i) => ({ label: o.title || `plotarrow ${i + 1}`, why: PLOTARROW_NOT_DRAWN, o }))
   // ⭐ WS-E — read once: the statements and literal settings `runtimeRowShift` reads,
   // and the settings a carried displacement pins at the author's default.
@@ -3033,7 +3064,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // "the member pane did not carry this output" here, its value and its colour never drawn.
     // ⭐ e97 U6 — a plot its display keeps OFF THE PANE at every setting (`offPane`: `display.data_window`, …) is carried as a
     // hidden row, computed and never drawn, as the host lane carries it: its values still reach scans, alerts and the grade
-    const offPaneOnly = o.offPane === true && !o.hidden && !o.displayUnread && !plotarrowWithheld(o)
+    const offPaneOnly = o.offPane === true && !o.hidden && !o.displayUnread && o.kind !== 'plotarrow'
     if (!offPaneOnly && ((paneHides(o) && o.hiddenReason !== 'constant') || o._authorHidden === true)) {
       if (o._authorHidden === true || o.hiddenReason === 'author') authorSkipped.add(o.kind)
       continue
@@ -3855,7 +3886,9 @@ function guardInputSpecs(t, stamp, existing) {
 function paneHides(o) {
   // ⭐ e97 U6 — and a display that keeps it off the pane at every setting (`offPane`), or one this engine cannot read
   // (`displayUnread`, withheld by name: never guessed as drawn)
-  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor') || plotarrowWithheld(o)
+  // ⭐ visual step 22 — a `plotarrow`'s value row is never drawn as a line: withheld, or drawn as its arrows (two
+  // derived marker rows), its value a hidden column
+  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor') || !!(o && o.kind === 'plotarrow')
     || !!(o && (o.offPane === true || o.displayUnread))
 }
 
@@ -3868,7 +3901,40 @@ function paneHides(o) {
 const PLOTARROW_NOT_DRAWN = 'TradingView draws a `plotarrow` as up and down arrows at its positive and negative '
   + 'values, which this chart does not draw yet, so it is not drawn as a line of its value'
 function plotarrowWithheld(o) {
-  return !!o && o.kind === 'plotarrow'
+  return !!o && o.kind === 'plotarrow' && !ARROW_SPEC.get(o)
+}
+
+/** ⭐⭐ visual step 22 — the arrows a `plotarrow` call draws, read from the call itself, or `null` (withheld by name).
+ *  Read: a v4+ script; `colorup` and `colordown` both given BY NAME as a `color.<name>` constant or a `#RRGGBB` literal
+ *  (TradingView's defaults have no capture here, so a call that names none is not guessed); `minheight` /
+ *  `maxheight` whole numbers 1 to 400 (Pine's defaults 5 and 100), min <= max; `offset` absent, or a whole number
+ *  the translation read at or left of the bar (drawn there, `displace`). Any other argument past the series and the
+ *  title keeps it withheld. */
+const ARROW_SPEC = new WeakMap()
+const ARROW_ARGS = new Set(['series', 'title', 'colorup', 'colordown', 'minheight', 'maxheight', 'offset', 'editable'])
+function arrowSpecOf(o, ctx) {
+  if (!o || o.kind !== 'plotarrow' || !o.formula || !o.ast || !ctx || !Number.isInteger(ctx.version) || ctx.version < 4) return null
+  const node = ctx.stmts && Number.isInteger(o.line) ? rowCallAt(ctx.stmts, o.line, 'plotarrow') : null
+  if (!node) return null
+  const args = node.args || []
+  if (args.filter((a) => a && !a.name).length > 2) return null
+  if (args.some((a) => a && a.name && !ARROW_ARGS.has(a.name))) return null
+  const named = (k) => { const a = args.find((x) => x && x.name === k); return a ? a.value : undefined }
+  const colour = (v) => {
+    if (v && v.type === 'colour' && /^#[0-9a-fA-F]{6}$/.test(v.value)) return v.value.toUpperCase()
+    if (v && v.type === 'name' && /^color\.[a-z_]+$/.test(v.name)) return colourHexByName(v.name, ctx.version) || null
+    return null
+  }
+  const up = colour(named('colorup'))
+  const down = colour(named('colordown'))
+  if (!up || !down) return null
+  const height = (v, d) => (v === undefined ? d
+    : v && v.type === 'number' && Number.isInteger(v.value) && v.value >= 1 && v.value <= 400 ? v.value : null)
+  const min = height(named('minheight'), 5)
+  const max = height(named('maxheight'), 100)
+  if (min === null || max === null || min > max) return null
+  if (named('offset') !== undefined && !(Number.isInteger(o.displace) && o.displace <= 0)) return null
+  return { colorUp: up, colorDown: down, min, max }
 }
 
 /** A host translation row the host document CARRIES (a translated formula, not refused, not an alert condition). */

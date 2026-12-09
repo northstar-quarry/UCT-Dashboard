@@ -71,6 +71,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
+import { separateLabelBoxes } from './labelDeclutter'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { parseHex, contrastRatio } from './oklab.js'
 
@@ -343,6 +344,32 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
  * @param {number} [m.rightInset]  the price scale's width at the right: the plot ends there
  * @returns {{drawn:object, skipped:object}}
  */
+/** ⭐ visual step 21 — each label's drawn box (estimated as the body draws it), then the vertical nudges that part
+ *  any two that overlap: index -> px. */
+export function labelNudges(ctx, labels, xy, height) {
+  const rects = labels.map((lb) => {
+    const p = xy(lb.x, lb.y, lb.bx)
+    if (!p) return null
+    const y = p.y !== null ? p.y : (lb.yloc === 'abovebar' ? height * 0.12 : height * 0.88)
+    const g = LABEL_GEOMETRY[labelSizeWord(lb.size)]
+    const lines = lb.text ? labelLines(lb.text) : []
+    const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
+    ctx.save()
+    ctx.font = `${fontStyleOf(lb.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
+    const textW = lines.length ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
+    ctx.restore()
+    const w = Math.max(textW + g.padW, g.minW)
+    const h = g.bodyH + (lines.length > 1 ? (lines.length - 1) * g.pitch : 0)
+    const anchor = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    const pv = POINTER_STYLES.has(lb.style) ? g.pointerV : 0
+    const ph = POINTER_STYLES.has(lb.style) ? g.pointerH : 0
+    const x0 = p.x - (w / 2) + anchor.dx * (w / 2 + ph)
+    const top = y - (h / 2) + anchor.dy * (h / 2 + pv)
+    return { x0, x1: x0 + w, top, height: h }
+  })
+  return separateLabelBoxes(rects, { top: 0, bottom: height })
+}
+
 export function paintObjects(ctx, state, m) {
   // ⛔ the polyline counters appear only when the state HOLDS a polyline: the painter's report is pinned by
   // golden (labelSingleLine / objectNonLabel), and a state with no polyline paints and reports exactly as before.
@@ -577,12 +604,17 @@ export function paintObjects(ctx, state, m) {
     drawn.polyline += 1
   }
 
+  // ⭐ visual step 21 — "Avoid label overlap" (opt-in per indicator, `state.avoidLabelOverlap`): each label's box is
+  // estimated where it will draw, and an overlapping label is nudged VERTICALLY (`separateLabelBoxes`). Off: no pass.
+  const nudges = state.avoidLabelOverlap === true ? labelNudges(ctx, state.labels || [], xy, height) : null
+  let labelIx = -1
   for (const lb of state.labels || []) {
+    labelIx += 1
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
-    const y = p.y !== null ? p.y
-      : (lb.yloc === 'abovebar' ? height * 0.12 : height * 0.88)
+    const y = (p.y !== null ? p.y
+      : (lb.yloc === 'abovebar' ? height * 0.12 : height * 0.88)) + ((nudges && nudges.get(labelIx)) || 0)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
     const g = LABEL_GEOMETRY[word]

@@ -489,8 +489,14 @@ export function presentedPlot(plot, instance, ctx) {
   const ownFormat = plotValueFormatOverride(instance, plot)
   // ⭐ visual step 15 — the neon Look's glow (drawn under the line, never a value)
   const ownGlow = plotGlowByMember(instance, plot)
+  // ⭐ visual step 17 — per-bar colours off (one colour) and a member's gradient fill
+  const oneColour = plotPerBarColorOff(instance, plot)
+  // ⭐ visual step 19 — the output's price line (track price)
+  const ownPriceLine = plotPriceLineOverride(instance, plot)
+  const ownGradient = plotFillGradientOverride(instance, plot)
   if (!styleChanged && !sign && !look && !bar && !levelOnly && !dotSized && ownAlpha === null && !ownMark
-    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow) return plot
+    && ownColor === null && ownPrecision === null && ownFormat === null && !ownGlow
+    && !oneColour && !ownGradient && !ownPriceLine) return plot
   const next = { ...plot }
   if (ownAlpha !== null) next.opacity = ownAlpha
   if (ownColor !== null) next.color = ownColor
@@ -499,6 +505,9 @@ export function presentedPlot(plot, instance, ctx) {
     next.legend = { ...(plot.legend && typeof plot.legend === 'object' ? plot.legend : {}), decimals: ownPrecision }
   }
   if (ownGlow) next.glow = true
+  if (oneColour) delete next.colorMode
+  if (ownPriceLine) next.priceLine = ownPriceLine
+  if (ownGradient) next.fill = { ...plot.fill, gradient: ownGradient }
   if (ownFormat !== null) {
     next.valueFormat = ownFormat
     const lg = { ...(next.legend && typeof next.legend === 'object' ? next.legend : {}) }
@@ -681,6 +690,78 @@ export function plotValueFormatOverride(instance, plot) {
 export function plotGlowByMember(instance, plot) {
   const e = entryFor(instance, plot)
   return !!(e && e.glow === true)
+}
+
+/** ⭐ visual step 19 — PRICE LINE (TradingView's "track price"): ONE output's last value drawn as a
+ *  horizontal line across the pane, in its own colour (absent ⇒ the output's) and style. */
+export const PRICE_LINE_STYLE_CHOICES = Object.freeze(['solid', 'dotted', 'dashed'])
+
+/** The price line a member turned on for ONE output — `{color: string|null, style}` — or `null` (off). */
+export function plotPriceLineOverride(instance, plot) {
+  const e = entryFor(instance, plot)
+  if (!e || e.priceLine !== true) return null
+  return {
+    color: isPlotColor(e.priceLineColor) ? e.priceLineColor : null,
+    style: PRICE_LINE_STYLE_CHOICES.includes(e.priceLineStyle) ? e.priceLineStyle : 'dotted',
+  }
+}
+
+/** ⭐ visual step 17 — does ONE output colour itself bar by bar (a colour column: Pine's
+ *  per-bar `color =`, a palette, a gradient, a run-computed colour)? Then a member may turn the
+ *  per-bar colours off and draw it in its one colour. */
+export function plotPerBarColorEditable(def, plot) {
+  return !!(plot && typeof plot.key === 'string' && plot.key && typeof plot.colorMode === 'string'
+    && plot.colorMode.startsWith('column:'))
+}
+
+/** Did the member turn ONE output's per-bar colours off (`presentation.plots[key].perBarColor === false`)? */
+export function plotPerBarColorOff(instance, plot) {
+  if (!plotPerBarColorEditable(null, plot)) return false
+  const e = entryFor(instance, plot)
+  return !!(e && e.perBarColor === false)
+}
+
+/** ⭐ visual step 17 — does ONE output fill to another with ONE static colour (so a member may
+ *  turn it into a vertical gradient, top colour to bottom colour)? A band coloured bar by bar,
+ *  or one its author already drew as a gradient, keeps its own. */
+export function plotFillGradientEditable(def, plot) {
+  const f = plot && plot.fill
+  return !!(plot && typeof plot.key === 'string' && plot.key && f && typeof f === 'object'
+    && typeof f.with === 'string' && f.with && f.with !== plot.key
+    && typeof f.colorMode !== 'string' && f.gradient === undefined)
+}
+
+/** Is `v` a member's gradient fill: `{top, bottom}`, two `#rrggbb` / `#rrggbbaa` colours? */
+export function isFillGradientChoice(v) {
+  return !!(v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 2
+    && isPlotColor(v.top) && isPlotColor(v.bottom))
+}
+
+/** The gradient a member stored for ONE output's fill, as the fill primitive reads it
+ *  (`{auto: true, topColor, bottomColor}`: top colour at the band's highest edge in view of
+ *  its data, bottom colour at its lowest), or `null` (the band as its author drew it). */
+export function plotFillGradientOverride(instance, plot) {
+  if (!plotFillGradientEditable(null, plot)) return null
+  const e = entryFor(instance, plot)
+  const g = e && e.fillGradient
+  return isFillGradientChoice(g) ? { auto: true, topColor: g.top, bottomColor: g.bottom } : null
+}
+
+/** ⭐ visual step 17 — a script's `bgcolor` / `barcolor` paints, per instance
+ *  (`presentation.paints[kind] = {hidden?: true, opacity?: n}`). */
+export const PAINT_LOOK_KINDS = Object.freeze(['bgcolor', 'barcolor'])
+export const PAINT_OPACITY_CHOICES = Object.freeze([0.75, 0.5, 0.25])
+
+/** The member's look for one paint kind of an instance — `{hidden, opacity}` — or `null`
+ *  (drawn exactly as the script paints it). */
+export function paintLookOf(instance, kind) {
+  if (!PAINT_LOOK_KINDS.includes(kind)) return null
+  const pres = instance && instance.presentation
+  const e = pres && pres.paints && pres.paints[kind]
+  if (!e || typeof e !== 'object') return null
+  const hidden = e.hidden === true
+  const opacity = PAINT_OPACITY_CHOICES.includes(e.opacity) ? e.opacity : null
+  return hidden || opacity !== null ? { hidden, opacity } : null
 }
 
 /** Did the member hide ONE output (`presentation.plots[key].hidden`)? Its column still
@@ -917,4 +998,70 @@ export function styleIrrelevantInputs(def, instance) {
   }
   for (const k of keep) hide.delete(k)
   return hide
+}
+
+/** ⭐ visual step 18 — A SCRIPT'S DRAWINGS (`line.new` / `label.new` / `box.new`), restyled per instance
+ *  (`presentation.objects[family] = {color?, width?, textSize?}`). Nothing stored draws every object exactly as
+ *  the script wrote it; a stored field replaces that one property on every object of the family, never a
+ *  coordinate or a text. */
+export const OBJECT_STYLE_FAMILIES = Object.freeze(['line', 'label', 'box'])
+export const OBJECT_STYLE_FIELDS = Object.freeze({
+  line: Object.freeze(['color', 'width']),
+  label: Object.freeze(['color', 'textSize']),
+  box: Object.freeze(['color', 'width', 'textSize']),
+})
+export const OBJECT_WIDTH_CHOICES = Object.freeze([1, 2, 3, 4])
+export const OBJECT_TEXT_SIZE_CHOICES = Object.freeze(['tiny', 'small', 'normal', 'large', 'huge'])
+
+/** Is `v` a valid value of one object-style field? */
+export function isObjectStyleValue(field, v) {
+  if (field === 'color') return isPlotColor(v)
+  if (field === 'width') return OBJECT_WIDTH_CHOICES.includes(v)
+  if (field === 'textSize') return OBJECT_TEXT_SIZE_CHOICES.includes(v)
+  return false
+}
+
+/** The member's drawing styles for an instance — `{line?, label?, box?}`, valid fields only — or `null`. */
+export function objectStyleOf(instance) {
+  const pres = instance && instance.presentation
+  const o = pres && pres.objects
+  if (!o || typeof o !== 'object') return null
+  const out = {}
+  for (const fam of OBJECT_STYLE_FAMILIES) {
+    const e = o[fam]
+    if (!e || typeof e !== 'object') continue
+    const kept = {}
+    for (const f of OBJECT_STYLE_FIELDS[fam]) if (isObjectStyleValue(f, e[f])) kept[f] = e[f]
+    if (Object.keys(kept).length) out[fam] = kept
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** A render state (`toRenderState`) with the member's drawing styles applied; the very same state when none. */
+export function withObjectStyle(state, style) {
+  if (!state || !style) return state
+  const next = { ...state }
+  const L = style.line
+  if (L && Array.isArray(state.lines)) {
+    next.lines = state.lines.map((r) => ({ ...r, ...(L.color ? { color: L.color } : {}), ...(L.width ? { width: L.width } : {}) }))
+  }
+  const B = style.label
+  if (B && Array.isArray(state.labels)) {
+    next.labels = state.labels.map((r) => ({ ...r, ...(B.color ? { color: B.color } : {}), ...(B.textSize ? { size: B.textSize } : {}) }))
+  }
+  const X = style.box
+  if (X && Array.isArray(state.boxes)) {
+    next.boxes = state.boxes.map((r) => ({
+      ...r,
+      ...(X.color ? { border_color: X.color } : {}),
+      ...(X.width ? { border_width: X.width } : {}),
+      ...(X.textSize && r.text !== undefined ? { text_size: X.textSize } : {}),
+    }))
+  }
+  return next
+}
+
+/** The part of a drawing layer's signature the member's styles own (`''` when none). */
+export function objectStyleSig(style) {
+  return style ? `:os${JSON.stringify(style)}` : ''
 }

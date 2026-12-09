@@ -843,6 +843,9 @@ const OPS = {
     // absent), the same rule: a line that never asked for breaks stays byte-identical.
     if (op.breaks === true) row.sparse = true
     else if (op.breaks === false) delete row.sparse
+    // ⭐ visual step 20 — the neon look's glow, on a line-like output only; any other look clears it (no field)
+    if (op.glow === true && LINE_DRAWN_STYLES.includes(op.style !== undefined ? op.style : (row.style || 'line'))) row.glow = true
+    else if (op.glow !== undefined) delete row.glow
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: 'style-set', output: row.key, from, to: look() })
   },
