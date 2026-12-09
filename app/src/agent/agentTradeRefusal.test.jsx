@@ -139,49 +139,56 @@ describe('notDoneOfTurn', () => {
   })
 })
 
-// ── PARITY (coordinator 12-09): the same words, an answer in words that ran nothing, on BOTH planners → the same outcome ──
-const EXPORT = 'Not done: I can’t export to Excel or other files from UCT Agent.'
+// ── PARITY (coordinator 12-09): the same words on BOTH planners → the same outcome ────────────────────────────────────────
+// Each row: [words, the fixed line expected after the answer (or null), LOCAL]. LOCAL rows are answered by UCT's own paths
+// BEFORE any planner is asked (the same on v1 and v2): no planner call, no Not done line, nothing recorded as not-done. The
+// other rows reach the planner, which answers in words and runs nothing.
 const ANSWER = 'Here is how that works.'
 const PARITY = [
-  // (1) control: a plain question — no line, the prose kept, nothing recorded
-  ['what does RSI measure?', null],
+  // (1) control: a plain question (answered locally today, on both planners) — no line
+  ['what does RSI measure?', null, true],
+  // (1b) control that REACHES the planner: a plain question — no line, the prose kept, nothing recorded
+  ['how does a gap fill compare with a breakout, in your view', null, false],
   // (2) a trade request answered in words — the fixed line after the prose, recorded
-  ['buy 100 shares of AAPL', LINE],
-  // (3) how-to questions that mention a part without asking for it — no line today (notDone.js reads them as no request)
-  ['how do I export my watchlist?', null],
-  ['can you explain how email alerts work?', null],
+  ['buy 100 shares of AAPL', LINE, false],
+  // (3) how-to questions that mention a part without asking for it — no line today
+  ['how do I export my watchlist?', null, true],
+  ['can you explain how email alerts work?', null, false],
   // ⚠ KNOWN WORD-RULE DEFECT (today's behaviour, pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): the
   // trading rule needs "N shares/contracts" or a symbol right after the verb, so a bare "buy 100 AAPL" gets NO line
-  ['buy 100 AAPL', null],
+  ['buy 100 AAPL', null, false],
   // ⚠ KNOWN WORD-RULE DEFECT (today's behaviour, pinned on purpose — see ARCH-FOLLOWUPS, notDone word-rule family): a how-to
-  // QUESTION that names a part is read as the request itself, so the answer gets a "Not done" line appended
-  ['how do I export my watchlist to Excel?', EXPORT],
-  ['how do I place a trade?', LINE],
+  // QUESTION that names a part is read as the request itself, so the answer gets a "Not done" line appended. (The words
+  // "how do I export my watchlist to Excel?" would get one too — notDoneLines returns the export line — but UCT answers them
+  // locally before any planner, so that row is LOCAL here.)
+  ['how do I export my watchlist to Excel?', null, true],
+  ['how do I place a trade?', LINE, false],
 ]
 
 describe('parity: planner v1 (model answer)', () => {
-  it.each(PARITY)('%s', async (words, line) => {
+  it.each(PARITY)('%s', async (words, line, local) => {
     p.st.envelopes.push({ disposition: 'answer', reply: ANSWER, question: null, ops: [], unsupported_category: null })
     const m = p.mount(...TWO())
     const out = await m.say(words)
-    expect(out).toContain(ANSWER)
+    expect(p.turns()).toBe(local ? 0 : 1)
+    if (!local) expect(out).toContain(ANSWER)
     if (line) expect(out.indexOf(line)).toBeGreaterThan(out.indexOf(ANSWER))
     else expect(out).not.toContain('Not done:')
-    expect(records().map(r => r.outcomeData.kind)).toEqual(line ? ['not-done'] : [])
+    expect(records().filter(r => r.outcomeData?.kind === 'not-done').map(r => r.outcome)).toEqual(line ? [line] : [])
   }, 60000)
 })
 
 describe('parity: planner v2 (an answer-only turn)', () => {
-  it.each(PARITY)('%s', async (words, line) => {
+  it.each(PARITY)('%s', async (words, line, local) => {
     v2([{ reply: ANSWER }])
     const m = p.mount(...TWO())
     await m.say(words)
     await settled()
-    expect(srv.bodies).toHaveLength(1)
+    expect(srv.bodies).toHaveLength(local ? 0 : 1)
     const t = p.transcript()
-    expect(t).toContain(ANSWER)
+    if (!local) expect(t).toContain(ANSWER)
     if (line) expect(t.indexOf(line)).toBeGreaterThan(t.indexOf(ANSWER))
     else expect(t).not.toContain('Not done:')
-    expect(v2Records().map(r => r.outcomeData.kind)).toEqual(line ? ['not-done'] : [])
+    expect(v2Records().filter(r => r.outcomeData?.kind === 'not-done').map(r => r.outcome)).toEqual(line ? [line] : [])
   }, 60000)
 })
