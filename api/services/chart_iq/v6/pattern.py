@@ -165,6 +165,14 @@ EF_FLOOR_SHORT = 5               # ... only a flag under 5 sessions old reaches 
                                  #     U 7/2025's 7-day wedge does not start on the gap day's low)
 EF_RISE = 0.02                   # a pennant's floor rises 1%+ (a flat floor under falling highs is a flag)
 EF_WEDGE, EF_WEDGE_MIN = 0.55, 5 # both rails falling and the width shrinking under 55%: a falling wedge (5+ sessions)
+# r17 S1: the bear flag (Bulkowski: a sharp drop, then a 1-4 week drift up or sideways retracing under half of it).
+# Library ranges (ledger): pole drop p25/50/75 13/20/31%, pole 10-29 sessions, flag 5-22 sessions, retrace p50 40%.
+BF_BACK = 30                     # the pole's low is in the last 6 weeks ...
+BF_LEN = (3, 20)                 # ... with a 3-20 session bounce that never undercut it ...
+BF_DROP, BF_DROP_ATR, BF_POLE_BARS = 0.15, 3.5, 25   # ... after a drop of 15%+ and 3.5+ ATR within 5 weeks ...
+BF_RETRACE = 0.50                # ... retracing at most half of the drop ...
+BF_FLOOR = -0.02                 # ... on a rising or flat floor (lows regression >= -0.02 ATR per session) ...
+                                 # ... and price under the 21 EMA or the 50-day (it is weak)
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
 IH_LOOK, IH_GAP, IH_SIDE = 80, 8, 45   # inverse H&S: the head in the last 16 weeks, 8+ sessions back; the left side 9w
 IH_RALLY = 0.04                  # ... a 4%+ rally from the left shoulder to the first neckline peak
@@ -260,11 +268,11 @@ LONG_NAMES = ("Cup w/ handle", "Cup", "Saucer", "Double bottom", "Flat base", "A
 UNNAMED = ("Consolidation", "Base")      # drawn as a dashed bracket; never counted
 SHORT_NAMES = ("Flag", "PEG flag", "Pennant")
 CLASSIC_BULL = ("Asc. triangle", "Sym. triangle", "Falling wedge", "Inverse H&S")
-CLASSIC_BEAR = ("Desc. triangle", "Rising wedge", "H&S top")
+CLASSIC_BEAR = ("Desc. triangle", "Rising wedge", "H&S top", "Bear flag")
 RANK = {"Cup w/ handle": 9, "High tight flag": 9, "Double bottom": 8, "Saucer": 8, "Cup": 7, "Ascending base": 7,
         "VCP": 7, "Flat base": 6, "Base on base": 6, "IPO base": 5, "PEG flag": 6, "Flag": 5, "Pennant": 5,
         "Inverse H&S": 6, "Asc. triangle": 5, "Falling wedge": 5, "Sym. triangle": 3, "H&S top": 6,
-        "Desc. triangle": 4, "Rising wedge": 4, "Consolidation": 1, "Base": 0}
+        "Desc. triangle": 4, "Rising wedge": 4, "Bear flag": 4, "Consolidation": 1, "Base": 0}
 FULL = {"Cup w/ handle": "Cup with handle", "Saucer": "Saucer", "Asc. triangle": "Ascending triangle",
         "Desc. triangle": "Descending triangle", "Sym. triangle": "Symmetrical triangle",
         "H&S top": "Head and shoulders top", "Inverse H&S": "Inverse head and shoulders"}
@@ -1394,6 +1402,73 @@ def _edge_flag(cx: _Ctx) -> Optional[Pattern]:
     return p
 
 
+def _weak(S, k: int) -> bool:
+    """r17 S1: price is weak: a close under the 21 EMA or under the 50-day."""
+    e21 = C.ema(S.c[:k + 1], 21)[k] if k >= 1 else S.c[k]
+    return S.c[k] < e21 or (S.s50[k] is not None and S.c[k] < S.s50[k])
+
+
+def _lsq(xs, ys):
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    vx = sum((x - mx) ** 2 for x in xs)
+    sl = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / vx if vx else 0.0
+    return sl, my - sl * mx
+
+
+def _edge_bear_flag(cx: _Ctx) -> Optional[Pattern]:
+    """r17 S1: a bear flag at the right edge: the pole's low in the last BF_BACK sessions and never undercut since, a
+    drop of BF_DROP+ (and BF_DROP_ATR ATR) into it within BF_POLE_BARS, then a BF_LEN bounce retracing at most
+    BF_RETRACE of the drop on a rising or flat floor, with price under the 21 EMA or the 50-day. Drawn as its two rails
+    (the bounce's highs and lows); the breakdown level is the lower rail. Role bear."""
+    S = cx.S
+    n = S.n
+    end = n - 1
+    if n < BF_POLE_BARS + BF_BACK + 2 or not _weak(S, end):
+        return None
+    best = None
+    for lk in range(end - BF_LEN[0], max(BF_POLE_BARS, end - min(BF_BACK, BF_LEN[1])) - 1, -1):
+        L = S.l[lk]
+        if L <= 0 or min(S.l[lk + 1:n]) < L:
+            continue
+        hk = max(range(lk - BF_POLE_BARS, lk), key=lambda j: S.h[j])
+        H = S.h[hk]
+        if 1 - L / H < BF_DROP or H - L < BF_DROP_ATR * S.atr[lk]:
+            continue
+        fh = max(S.h[lk + 1:n])
+        if (fh - L) / (H - L) > BF_RETRACE:
+            continue
+        ks = list(range(lk, n))
+        sl, _ = _lsq(ks, [S.l[j] for j in ks])
+        if sl < BF_FLOOR * S.atr[end]:
+            continue
+        if best is None or 1 - L / H > best[0]:
+            best = (1 - L / H, lk, hk, H, L, fh)
+    if best is None:
+        return None
+    drop, lk, hk, H, L, fh = best
+    ks = list(range(lk, n))
+    su, iu = _lsq(ks, [S.h[j] for j in ks])
+    sd, idn = _lsq(ks, [S.l[j] for j in ks])
+    iu += max(S.h[j] - (iu + su * j) for j in ks)          # the rails envelope the bounce
+    idn += min(S.l[j] - (idn + sd * j) for j in ks[:-1] or ks)
+    u = lambda k: iu + su * k                              # noqa: E731
+    d = lambda k: idn + sd * k                             # noqa: E731
+    if u(end) <= d(end):
+        return None
+    p = Pattern(name="Bear flag", k0=lk, k1=end, top=fh, pivot=d(end), pivot_k=lk, low=L, low_k=lk, long=False,
+                role="bear")
+    if S.c[end] < d(end):
+        p.bk, p.state = end, "broke down"
+    p.lines = [[(lk, u(lk)), (end, u(end))], [(lk, d(lk)), (end, d(end))]]
+    p.path = [(end, u(end)), (lk, u(lk)), (lk, d(lk)), (end, d(end))]
+    p.pts = [(lk, u(lk)), (end, u(end))]
+    p.pts2 = [(lk, d(lk)), (end, d(end))]
+    p.facts.append("Pole %.0f%% down from %s." % (-100 * drop, C.px(H)))
+    p.pole_k = hk
+    return p
+
+
 def _rail(S, a: int, pa: float, b: int, kind: str):
     """The line from the pivot (a, pa) through a later bar TL_SEP+ sessions away that keeps every bar from a to b on one
     side (a wick may poke through by TL_WICK ATR): over the highs (H) the lowest such line, under the lows (L) the highest.
@@ -2171,6 +2246,23 @@ def read(S, ctx) -> dict:
                     f.low >= q.pivot * BOB_FLOOR:
                 f.name, f.long = "Base on base", True
                 f.facts.append("Over the %s pivot %s." % (q.name.lower(), C.px(q.pivot)))
+    # r17 S1: the bear side. A bear flag at the right edge, or the best bearish classic (rising wedge, H&S top,
+    # descending triangle), is the read when nothing else is, and a SECOND mark beside a bull base that has not broken
+    # out while price is weak (a forming bull base used to hide every bearish structure: rising wedge 1%, H&S top 8%,
+    # bear flag 0% of the structure library at level 3)
+    bear = None
+    bflag = _edge_bear_flag(cx) if flag is None else None
+    if bflag is not None and gap_inside(S, bflag.k0, bflag.k1) is None:
+        bear = bflag
+    else:
+        bc = [p for p in classic if p.role == "bear" and p.state != "failed"]
+        if bc:
+            bear = max(bc, key=lambda p: RANK[p.name])
+    if bear is not None and not any(bear is f for f in (cur, second)):
+        if cur is None:
+            cur = bear
+        elif second is None and cur.role == "bull" and cur.bk is None and _weak(S, k):
+            second = bear
     if cur is None and pats and pats[-1].bk is None:
         # a tight range that broke DOWN in the last weeks is the structure of the chart (SPY 11/2026: the Aug-Nov
         # 750-781 range); drawn as a bearish bracket with its breakdown level, never a buy point
@@ -2195,6 +2287,8 @@ def read(S, ctx) -> dict:
             down_far, cur = cur, None
             if second is not None and second.role == "bull" and second.bk is None:
                 second = None
+            if second is not None:
+                cur, second = second, None          # r17 S1: the bear read stands alone
     # the base history in view: every base (and PEG flag) that started in the visible window and broke out; named
     # shapes first, newest first (a Consolidation is drawn after the named ones)
     hist = [p for p in pats + extra if p is not cur and p.bk is not None and p.bk >= ctx.w0 + 5
@@ -2241,7 +2335,7 @@ def label(p: Pattern) -> str:
     n = p.k1 - (min(q[0] for q in p.path) if p.path else p.k0) + 1
     if p.name == "VCP":
         return "VCP %dT %dw" % (min(9, max(1, len(p.contractions))), C.weeks(n))
-    if p.name in ("Flag", "PEG flag", "Pennant"):
+    if p.name in ("Flag", "PEG flag", "Pennant", "Bear flag"):
         return "%s %dd" % (p.name, max(1, n)) if n < 10 else "%s %dw" % (p.name, C.weeks(n))
     return "%s %dw" % (p.name, C.weeks(n))
 
@@ -2552,7 +2646,9 @@ def find(S, ctx, prev=None) -> dict:
     if r.get("second") is not None:
         m2 = _shape_mark(S, ctx, r["second"], True)
         m2["priority"] = PRIORITY["second"]
-        (late if cur is not None and same_span(cur, r["second"]) else marks).append(m2)
+        # r17 S1: a bearish second beside a bullish base is a different read, not a second name for the same span
+        (late if cur is not None and same_span(cur, r["second"]) and cur.role == r["second"].role
+         else marks).append(m2)
     if r["setup"] is not None:
         marks.append(_setup_mark(S, ctx, r["setup"]))
     ev = [_event_mark(S, ctx, e) for e in r["events"]]

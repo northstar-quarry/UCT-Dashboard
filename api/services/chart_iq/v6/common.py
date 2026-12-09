@@ -526,7 +526,7 @@ LABEL_RES = {
 # is banned by check() (owner 12/07: "Dont use the word EP"), so no label, hover, note or read line can carry it.
 PATTERN_NAMES_V7 = ("Saucer", "Ascending base", "Base on base", "IPO base", "Consolidation", "Asc. triangle",
                     "Desc. triangle", "Sym. triangle", "Falling wedge", "Rising wedge", "H&S top", "Inverse H&S")
-PATTERN_FLAGS_V7 = ("Pennant",)
+PATTERN_FLAGS_V7 = ("Pennant", "Bear flag")      # r17 S1: the bear flag
 SETUP_LABELS_V7 = ("Pullback 10 EMA", "Pullback 21 EMA", "PEG", "ER Gapper", "HVE",
                    "ER gap down", "Pullback 50-day",    # v7 fix round: an earnings gap DOWN is not an "ER Gapper"
                    "Gap up", "Gap down")                # r15 H9: the window's biggest event when no other mark holds it
