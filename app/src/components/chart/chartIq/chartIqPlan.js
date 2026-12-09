@@ -704,7 +704,8 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       if (fx(m.price) == null) continue
       const bz = Array.isArray(det.buy_zone) && fx(det.buy_zone[1]) != null ? det.buy_zone[1] : m.price * (1 + PT.buy_zone_pct / 100)
       out.lines.push({ ...base, kind: 'pivot', t0: clip(det.pivot_d || m.d0), tBox: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
-        buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity })
+        buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity,
+        breakout: breakoutOf(det), pivotState: det.pivot_state && typeof det.pivot_state === 'object' ? det.pivot_state : null })
     } else if (m.type === 'line' && m.area === 'pattern') {
       // a past base (v9): its box, quieter (never the zigzag of its legs)
       const g = shapeGeometry(m, pts, clip)
@@ -735,7 +736,7 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       const t = clip(m.d0)
       if (t == null || !idx.has(m.d0)) continue               // a day marker off the loaded bars is not drawn
       out.markers.push({ ...base, kind: m.area, t, at: m.at === 'high' ? 'high' : 'low', glyph: st.glyph, size: st.size || 0,
-        r: st.r || 0, hollow: !!st.hollow, outline: st.outline || null, outlineWidth: st.outlineWidth || 0 })
+        r: st.r || 0, hollow: !!st.hollow, outline: st.outline || null, outlineWidth: st.outlineWidth || 0, breakout: breakoutOf(det) })
     }
     if (m.tag && (m.type === 'level' || m.type === 'band' || m.type === 'pivot')) {
       const p = nearPrice(m)
@@ -847,6 +848,12 @@ export function levelsOnly(plan) {
   return plan
 }
 
+/** r19 B1: a mark's breakout-day facts (detail.breakout from v6/facts.py), only when its shape is the engine's. */
+export function breakoutOf(det) {
+  const b = det && det.breakout
+  return b && typeof b === 'object' && typeof b.d === 'string' && fx(b.close_pos) != null ? b : null
+}
+
 // ---- the now chip (roadmap item 13) --------------------------------------------------------------------------------
 
 const ORD = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`
@@ -875,6 +882,9 @@ export function nowChip(payload) {
   // r13 fix 9: the cycle as a state ("Wedge pop 3/20 → EMA crossback, day 4"); the phase word for an older payload
   const cyc = payload.cycle_now && (payload.cycle_now.state || payload.cycle_now.phase)
   if (cyc) parts.push(`Kell: ${cyc}`)
+  // r19 B1 item 11: Ants (12+ up closes of the last 15) is a now-chip word only, never ink
+  const ants = payload.facts && payload.facts.ants
+  if (ants && Number.isInteger(ants.up) && Number.isInteger(ants.of)) parts.push(`Ants: ${ants.up} of ${ants.of} days up`)
   const can = payload.candle_now && payload.candle_now.text
   if (can) {
     const head = String(can).split(/\.\s|:\s/)[0].replace(/\s+\d{1,2}\/\d{1,2}$/, '').replace(/\.$/, '').trim()
