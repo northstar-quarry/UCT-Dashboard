@@ -199,7 +199,13 @@ describe('the short-copy rule needs proof of the whole series', () => {
 
   it('2: a full answer that FILLED its ask proves nothing (the server may hold more); one row fewer does', async () => {
     // (the server's older `to=` window: nothing older, so the rows held are the full answer's)
-    const serveFor = (sym, short) => (url) => answer(sym, /[?&]to=/.test(url) ? [] : rthRows(askedOf(url) - (short ? 1 : 0)))
+    const sent = []
+    const serveFor = (sym, short) => (url) => {
+      if (/[?&]to=/.test(url)) return answer(sym, [])
+      const rows = rthRows(askedOf(url) - (short ? 1 : 0))
+      sent.push([askedOf(url), rows.length])
+      return answer(sym, rows)
+    }
     for (const [sym, short] of [['FILLD', false], ['FEWER', true]]) {
       const w = page({ serve: serveFor(sym, short) })
       const key = w.pf.keyFor(sym, '5', { showExtended: false })
@@ -208,7 +214,7 @@ describe('the short-copy rule needs proof of the whole series', () => {
       // the newest full answer judges (an earlier one, deeper asks after it: each re-judged)
       const asked = askedOf(plain(w.request.mock.calls).filter((u) => !/[?&]since=/.test(u)).at(-1))
       expect(asked, 'NON-VACUITY: a counted full read').toBeGreaterThan(0)
-      expect(w.store.peek(key).bars.length).toBe(asked - (short ? 1 : 0))
+      expect(sent.at(-1), 'NON-VACUITY: the newest full answer').toEqual([asked, asked - (short ? 1 : 0)])
       expect(w.pf.holdsWholeSeries(sym, '5', { showExtended: false }), sym).toBe(short)
       off()
     }
