@@ -116,7 +116,7 @@ describe('B9 follow-up: every out-of-session clock, and the copy marked short', 
     expect(p.pf.peekDisplayable('ILQ', '1')).toBe(true)
   })
 
-  it('pre-market (Monday 11-30 07:00 ET, a regular-hours view): the same, the frontier is still Friday's 13:00 close', async () => {
+  it('pre-market (Monday 11-30 07:00 ET, a regular-hours view): the same, the frontier is still the 13:00 close of Friday', async () => {
     const w = await switched({ nowSec: et('2026-11-30', 7, 0), verifiedThrough: null, tailStatus: 'current' })
     expect(w.pf.peekDisplayable('ILQ', '1')).toBe(false)
     const p = await switched({ nowSec: et('2026-11-30', 7, 0), verifiedThrough: et('2026-11-27', 13, 0) })
