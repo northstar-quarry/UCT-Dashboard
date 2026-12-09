@@ -9610,7 +9610,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (z === null) {
       throw new RuntimeRefusal('runtime:clock-zone',
         `\`${what}\` reads the clock in \`${c.text}\`, a zone this engine does not answer for — it takes `
-        + 'the exchange\'s (`syminfo.timezone`, "America/New_York") or a fixed "UTC±H" / "GMT±H"', at)
+        + 'the exchange\'s (`syminfo.timezone`, "America/New_York"), a fixed "UTC±H" / "GMT±H", or an IANA '
+        + '"Area/Location" name ("Europe/London")', at)
     }
     return z
   }
