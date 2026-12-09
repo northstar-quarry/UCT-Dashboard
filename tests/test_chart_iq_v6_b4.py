@@ -342,7 +342,14 @@ def test_hs_top_needs_a_real_trend_into_the_left_shoulder():
     drop = [60.0] * 200 + [60 * (1 - 0.30 * t / 40) for t in range(1, 41)]          # inverse: a 30% decline in
     assert PT._hs_prior_ok(_S(drop), 239, False) is True
     dip = [60.0] * 200 + [60 * (1 - 0.12 * t / 40) for t in range(1, 41)]
-    assert PT._hs_prior_ok(_S(dip), 239, False) is False
+    assert PT._hs_prior_ok(_S(dip), 239, False) is True   # 12/09 gate: the inverse keeps its own prior tests only
+
+
+def test_a_weak_hs_is_kept_for_level_5_not_dropped():
+    import inspect
+    src = inspect.getsource(PT)
+    assert PT.Pattern.__dataclass_fields__["weak"].default is False
+    assert 'r.get("weak")' in src and 'm["sens"] = 5' in src
 
 
 def _down_day(drop=-0.08, vol_x=2.0):

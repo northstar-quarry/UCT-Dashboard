@@ -225,9 +225,9 @@ HS2_PRIOR = 0.12
 HS2_NECK_UP, HS2_NECK_DN = 0.02, 0.05
 # r19 B4 (owner 12/09, ADNT 10/2024 drew an H&S top on a 12% bounce): a top needs a real uptrend into its left shoulder,
 # an advance of HS_PRIOR_ADV+ from the lowest low of the HS_PRIOR_LOOK sessions before it, or the shoulder over a 200-day
-# that rose over the HS_PRIOR_RISE sessions before; an inverse one a HS_PRIOR_DEC+ decline into its left shoulder.
+# that rose over the HS_PRIOR_RISE sessions before. One that fails ships at level 5 (Pattern.weak). The inverse keeps its
+# own prior-decline tests (a 25% rule there halved the traders' drawn inverse H&S at level 3).
 HS_PRIOR_ADV = 0.25
-HS_PRIOR_DEC = 0.25
 HS_PRIOR_LOOK = 60
 HS_PRIOR_RISE = 22
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
@@ -1757,8 +1757,8 @@ def _hs_prior_ok(S, ls: int, top: bool) -> bool:
             return True
         m, m0 = S.s200[ls], (S.s200[ls - HS_PRIOR_RISE] if ls >= HS_PRIOR_RISE else None)
         return bool(m and m0 and S.c[ls] > m and m > m0)
-    hi = max(S.h[a:ls + 1])
-    return bool(hi) and 1 - S.l[ls] / hi >= HS_PRIOR_DEC
+    return True       # r19 B4 gate (12/09): the inverse keeps its own prior-decline tests (IH_PRIOR / HS2_PRIOR); a 25%
+                      # rule cut the traders' drawn inverse H&S in half at level 3 (26.4% -> 13.9%)
 
 
 def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
