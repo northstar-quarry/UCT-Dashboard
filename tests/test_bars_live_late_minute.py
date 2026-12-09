@@ -46,6 +46,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("BARS_UNIVERSE_STREAM_ENABLED", "1")
     monkeypatch.delenv("BARS_LIVE_1M_ENABLED", raising=False)
     monkeypatch.setattr(bls, "save_checkpoint", lambda force=False: False)
+    monkeypatch.setattr(bls, "LATE_REPAIR_THREAD", False)   # no repair worker outlives a test (late_repair_drain)
     ing._reset_for_tests()
     bls._reset_for_tests()
     ing.mark_connected(now_ms=(T0 - 10) * 1000)   # the first full bucket is T0
@@ -148,13 +149,12 @@ def test_L4_an_exact_repeat_of_a_minute_of_an_evicted_bucket_pushes_nothing():
 
 
 def test_L5_a_late_minute_of_a_bucket_never_held_is_written_as_new():
-    _am(T0, 10.0, 10.1, 9.9, 10.0, 10)                    # a thin name: T0, then nothing until T0+600
-    _flush()
-    _am(T0 + 600, 10.2, 10.3, 10.1, 10.2, 10)
-    _flush()
-    _am(T0 + 900, 10.2, 10.3, 10.1, 10.2, 10)
-    _flush()
-    assert T0 in (ing._retired.get("AAA") or {}), "NON-VACUITY: T0 retired, T0+300 never held"
+    for t in (T0, T0 + 600, T0 + 1200, T0 + 1500):       # a thin name: no trade in T0+300 (nor T0+900)
+        _am(t, 10.0, 10.1, 9.9, 10.0, 10)
+        _flush()
+    ret = ing._retired.get("AAA") or {}
+    assert sorted(ret) == [T0, T0 + 600], "NON-VACUITY: T0 and T0+600 retired, T0+300 never held"
+    assert ing._evicted_floor["AAA"] == T0 + 600, "NON-VACUITY: T0+300 is older than the newest evicted bucket"
     assert _stored(T0 + 300) is None
     _am(T0 + 360, 10.05, 10.4, 10.0, 10.3, 7)             # its only trade in T0+300, delivered late
     rows = _flush()
