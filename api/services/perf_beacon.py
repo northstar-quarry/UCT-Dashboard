@@ -1383,6 +1383,122 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
             "by_day": by_day, "cells": cells, "legend": SWITCH_LEGEND}
 
 
+# -- the field read of the goal (GET /api/admin/perf/field-switches, 2026-12-08) -----------------------------------
+# "Every chart switch under GOAL_MS for every member, location and computer", answered from what is already stored:
+# perf_switch_days pooled to trigger x timeframe class x in-session per day (client, store and route summed), and the
+# same samples split by the device classes the interactions report carries (its `content` measure). Reads only;
+# nothing new is collected.
+
+#: What the field read's names mean and what it cannot say. Fixed text: nothing here comes from a report.
+FIELD_LEGEND: dict[str, Any] = {
+    "cells": "perf_switch_days pooled per ET day x trigger x tf x rth (clients, device store and route summed). "
+             "under_60 counts samples UNDER 60 ms (a sample of exactly 60 is in the bucket above); under_40 likewise.",
+    "senders": "a pooled cell's distinct senders are not stored: senders_at_least is the largest one cell's count, "
+               "senders_at_most the sum over its cells. Each cell's own count is exact within one server process "
+               "between restarts and an upper bound across them (SWITCH_LEGEND['senders']).",
+    "members": "⛔ the switches report carries NO rig flag: the speed rig's switches, when it runs against this server, "
+               "are pooled with the members' in `cells` and `by_day`. `env.rig_by_day` shows how many marked rig samples "
+               "the interactions report saw that day; a browser the rig did not mark is counted as a member everywhere.",
+    "env": "the interactions report's `content` samples (the same press-to-drawn number), members only (cohort `rig` "
+           "excluded), per ET day x type x board tf x one device class at a time. le_60 counts samples AT OR UNDER 60 ms "
+           "(an edge is in its own bucket there). type: flip-key = a list key or a hotkey, flip-click = a pointer, "
+           "typed = a typed or picked ticker. tf here is the BOARD's finest chart, not the switched group's. No rth and "
+           "no sender count are carried there. Kept INTERACTION_RETENTION_DAYS; sent only by pages whose interaction "
+           "instrument started (after load).",
+    "not_carried": {
+        "connection": "no report carries a network class (navigator.connection). Not stored anywhere.",
+        "region": "only page-load rows keep a country (CF-IPCountry); no switch or interaction row has one, so switch "
+                  "speed cannot be split by location today.",
+    },
+}
+
+_ENV_DIMS = (("memory", 4, RUM_MEM), ("cores", 5, RUM_CORES), ("dpr", 6, RUM_DPR), ("viewport", 7, RUM_VW))
+
+
+def _shares(counts: list[int], under: int, goal: int, prefix: str) -> dict[str, Any]:
+    total, u, g = sum(counts), sum(counts[:under]), sum(counts[:goal])
+    pct = (lambda x: round(100 * x / total, 1) if total else None)
+    return {"samples" if prefix == "le" else "switches": total, f"{prefix}_60": g, f"{prefix}_60_pct": pct(g),
+            f"{prefix}_40": u, f"{prefix}_40_pct": pct(u)}
+
+
+def field_switch_speed(days: int = 7, now: float | None = None) -> dict[str, Any]:
+    """The goal, read from the field: per ET day of the last `days` (today included), the switch histograms pooled per
+    trigger x timeframe class x in-session with the share under GOAL_MS and SWITCH_UNDER_MS, the day's counters, and
+    the same samples split by each device class the interactions report carries (members only). FIELD_LEGEND says
+    what each name means and what is not carried."""
+    now = time.time() if now is None else now
+    housekeep(now)
+    first = switch_day(now - (max(1, days) - 1) * 86400)
+    sums = ", ".join(f"SUM({b})" for b in _SWITCH_B)
+    rsums = ", ".join(f"SUM({b})" for b in _RUM_B)
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            f"SELECT day, trig, tf, rth, {sums}, SUM(reports), MAX(senders), SUM(senders) FROM perf_switch_days"
+            " WHERE day >= ? GROUP BY day, trig, tf, rth ORDER BY day DESC, trig, tf, rth", (first,)).fetchall()
+        client_rows = conn.execute(
+            f"SELECT day, client, {sums} FROM perf_switch_days WHERE day >= ? GROUP BY day, client", (first,)).fetchall()
+        counter_rows = conn.execute(
+            f"SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND name IN ({', '.join('?' * len(SWITCH_COUNTERS))})"
+            " GROUP BY day, name", (first, *SWITCH_COUNTERS)).fetchall()
+        env_rows = conn.execute(
+            f"SELECT day, itype, tf, (cohort & ?) != 0 AS rig, mem, cores, dpr, vw, {rsums}, SUM(reports)"
+            " FROM perf_interaction_days WHERE day >= ? AND measure = ? GROUP BY day, itype, tf, rig, mem, cores, dpr, vw",
+            (_RIG_BIT, first, RUM_MEASURES.index("content"))).fetchall()
+    finally:
+        conn.close()
+
+    cells, day_counts = [], {}
+    for day, trig, tf, rth, *rest in rows:
+        counts, reports, s_max, s_sum = list(rest[:_SWITCH_NB]), *rest[_SWITCH_NB:]
+        cells.append({"day": day, "trigger": SWITCH_TRIGGER[trig], "tf": SWITCH_TF[tf], "rth": bool(rth), "n": counts,
+                      **_shares(counts, _SWITCH_UNDER, _SWITCH_GOAL, "under"), "reports": reports,
+                      "senders_at_least": s_max, "senders_at_most": s_sum})
+        merged = day_counts.setdefault(day, [0] * _SWITCH_NB)
+        day_counts[day] = [a + b for a, b in zip(merged, counts)]
+    clients: dict[str, dict[str, Any]] = {}
+    for day, client, *counts in client_rows:
+        clients.setdefault(day, {})[client] = _shares(list(counts), _SWITCH_UNDER, _SWITCH_GOAL, "under")
+    counters: dict[str, dict[str, int]] = {}
+    for day, name, n in counter_rows:
+        counters.setdefault(day, {})[name] = n
+    by_day = [{"day": day, **_shares(day_counts.get(day, [0] * _SWITCH_NB), _SWITCH_UNDER, _SWITCH_GOAL, "under"),
+               "by_client": clients.get(day, {}),
+               "counters": {name: counters.get(day, {}).get(name, 0) for name in SWITCH_COUNTERS}}
+              for day in sorted(set(day_counts) | set(counters), reverse=True)]
+
+    split: dict[tuple, list[int]] = {}
+    reports_of: dict[tuple, int] = {}
+    members_day: dict[str, list[int]] = {}
+    rig_day: dict[str, list[int]] = {}
+    for r in env_rows:
+        day, itype, tf, rig = r[0], r[1], r[2], bool(r[3])
+        counts, reports = list(r[8:8 + _RUM_NB]), r[8 + _RUM_NB]
+        into = rig_day if rig else members_day
+        into[day] = [a + b for a, b in zip(into.get(day, [0] * _RUM_NB), counts)]
+        if rig:
+            continue
+        for dim, col, names in _ENV_DIMS:
+            k = (day, RUM_TYPES[itype], RUM_TF[tf], dim, names[r[col]])
+            split[k] = [a + b for a, b in zip(split.get(k, [0] * _RUM_NB), counts)]
+            reports_of[k] = reports_of.get(k, 0) + reports
+    env_rows_out = [{"day": d, "type": t, "tf": tf, "dim": dim, "class": cls, "n": c,
+                     **_shares(c, _RUM_UNDER, _RUM_GOAL, "le"), "reports": reports_of[(d, t, tf, dim, cls)]}
+                    for (d, t, tf, dim, cls), c in sorted(split.items())]
+    env_rows_out.sort(key=lambda x: x["day"], reverse=True)       # newest day first, the rest in key order (stable)
+    return {
+        "days": days, "goal_ms": GOAL_MS, "under_ms": SWITCH_UNDER_MS, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS),
+        "by_day": by_day, "cells": cells,
+        "env": {"dims": [d for d, _, _ in _ENV_DIMS], "rows": env_rows_out,
+                "members_by_day": [{"day": d, **_shares(c, _RUM_UNDER, _RUM_GOAL, "le")}
+                                   for d, c in sorted(members_day.items(), reverse=True)],
+                "rig_by_day": [{"day": d, **_shares(c, _RUM_UNDER, _RUM_GOAL, "le")}
+                               for d, c in sorted(rig_day.items(), reverse=True)]},
+        "legend": FIELD_LEGEND,
+    }
+
+
 # -- the interactions read (GET /api/admin/perf `interactions`) ----------------------------------------------------
 
 #: What the read's names mean. Fixed text: nothing here comes from a report.
