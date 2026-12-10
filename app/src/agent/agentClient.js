@@ -106,7 +106,7 @@ export function streamingEnabled() {
 }
 // Whether THIS server streams turns (GET /api/agent/config, read once when the Agent opens). Until it
 // has answered yes, every turn is asked the old way — a server with streaming off sees no change at all.
-let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2Ask: false, failed: false, inflight: null, at: 0 }
+let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2Ask: false, v2Preload: 0, failed: false, inflight: null, at: 0 }
 const CONFIG_TTL_MS = 5 * 60 * 1000
 export function loadAgentConfig() {
   if (serverStream.inflight) return serverStream.inflight
@@ -131,6 +131,8 @@ export function loadAgentConfig() {
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
       serverStream.v2Ask = !!(c && c.v2_ask === true)  // v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF): absent = off
+      // v2 preload (UCT_AGENT_V2_PRELOAD_ENABLED, default OFF; cap UCT_AGENT_V2_PRELOAD_MAX): the server's cap, an integer 1..12; absent or anything else = 0 (off)
+      serverStream.v2Preload = c && Number.isInteger(c.v2_preload) && c.v2_preload >= 1 && c.v2_preload <= 12 ? c.v2_preload : 0
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
@@ -151,7 +153,7 @@ export const serverDataKinds = () => (serverStream.data === true && Array.isArra
 // News -> Agent (UCT_AGENT_NEWS): true / false once the config has answered (false on any error, or an Agent this
 // server does not serve), null while it has not.
 export const serverNewsState = () => (serverStream.at ? serverStream.news === true : (serverStream.failed ? false : null))
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2Ask: false, failed: false, inflight: null, at: 0 } }
+export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2Ask: false, v2Preload: 0, failed: false, inflight: null, at: 0 } }
 // carry-over tools (UCT_AGENT_CARRYOVER -> config `carryover`, default OFF): false until the config has answered true, and on
 // any error. Off, every request is master's (carryover.js routeWith).
 export const serverCarryover = () => serverStream.carryover === true
@@ -166,6 +168,9 @@ export const serverTargetRoles = () => serverStream.targetRoles === true
 // v2 structured ask (config `v2_ask`, default OFF): false until the config has answered true, and on any error. Only then does a
 // v2 step result say `asked` — while off, every step-result body is master's (AUDIT B1, #4368)
 export const serverV2Ask = () => serverStream.v2Ask === true
+// v2 preload (config `v2_preload`, default OFF): 0 until the config has answered a cap of 1..12, and on any error. Only then does
+// a v2 turn body carry `preload` — while 0, every v2 turn body is master's
+export const serverV2Preload = () => (Number.isInteger(serverStream.v2Preload) ? serverStream.v2Preload : 0)
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true

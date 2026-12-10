@@ -345,6 +345,60 @@ def build_index_tools(research: bool, ask: bool = False) -> list[dict]:
     return tools
 
 
+#: V2 PRELOAD (pl-notes V2-LATENCY-1210 (c1); ported from the parked V2 DISCOVERY gap 4a; DARK): how many of the browser's
+#: routed action names are loaded BEFORE round 1, so an acting turn can call its action in its first round instead of
+#: spending a round on load_actions. The GATE is UCT_AGENT_V2_PRELOAD_ENABLED, exactly "1" (default unset = OFF: nothing is
+#: loaded early, the config key is absent and every v2 request is byte for byte master's). The CAP (a setting, read only
+#: while the gate is on) is UCT_AGENT_V2_PRELOAD_MAX: default 6 (the 12-08 affordability decision), clamped to 0..MAX_LOAD,
+#: anything unparseable is the default; 0 is off too.
+#: A preload is EXTRA, never "only these": load_actions and the whole action index stay in every request, so the model can
+#: still discover and load any other action in the same turn. It changes what is loaded first, never what may run: every
+#: step still goes through _prepare, the browser's gates, approvals, the target check, Undo and the read-back.
+PRELOAD_ENV = "UCT_AGENT_V2_PRELOAD_ENABLED"
+PRELOAD_MAX_ENV = "UCT_AGENT_V2_PRELOAD_MAX"
+DEFAULT_PRELOAD_MAX = 6
+
+
+def preload_enabled() -> bool:
+    return os.environ.get(PRELOAD_ENV, "") == "1"
+
+
+def preload_max() -> int:
+    """The preload cap: 0 (off) unless the gate is exactly "1"; then UCT_AGENT_V2_PRELOAD_MAX (default 6, 0..MAX_LOAD)."""
+    if not preload_enabled():
+        return 0
+    try:
+        n = int(str(os.environ.get(PRELOAD_MAX_ENV, "")).strip())
+    except ValueError:
+        return DEFAULT_PRELOAD_MAX
+    return max(0, min(n, MAX_LOAD))
+
+
+#: the user-message block naming the actions loaded before round 1 (after every cache mark: the cached prefix is unchanged)
+PRELOAD_NOTE = ("Already loaded for this request, so you can call them now: {names}. Use load_actions for any other action "
+                "the request needs.")
+
+
+def preload_actions(state: dict, names: Any) -> int:
+    """The browser's routed action names (TurnIn.preload), loaded before round 1. Index layout only (the search layout defers
+    every tool already). Each name must be a capability of THIS request's validated manifest; anything else is dropped (the
+    names are the browser's, not the model's). At most preload_max() are loaded, in the browser's order; 0 (the default)
+    loads nothing and changes nothing. The loaded names are said in the member request's message.
+    Returns how many were loaded."""
+    cap = preload_max()
+    if cap <= 0 or state.get("tools_mode") != "index" or not isinstance(names, list):
+        return 0
+    known = [tool_name(state["caps"][n]["name"]) for n in names[:MAX_LOAD] if isinstance(n, str) and n in state["caps"]]
+    known = list(dict.fromkeys(known))[:cap]
+    if not known:
+        return 0
+    load_actions(state, known)
+    last = state["messages"][-1]
+    last["content"] = last["content"] + "\n" + t1._block("preloaded_actions", PRELOAD_NOTE.format(names=", ".join(known)))
+    state["usage"]["preloaded"] = len(known)
+    return len(known)
+
+
 def load_actions(state: dict, names: Any) -> tuple[str, bool, int]:
     """The model's load_actions call: each known, not-yet-loaded name's tool definition is appended to the turn's tools.
     Returns (tool_result text, is_error, misses)."""
@@ -622,7 +676,8 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
                 pending: dict | None = None, caller: Callable[..., Any] | None = None, meter=None,
                 on_event: Callable[[dict], None] | None = None, wait_step: Callable[[str], dict | None] | None = None,
                 turn_token: str | None = None, resume: dict | None = None, resume_result: dict | None = None,
-                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False, **_ignored) -> dict:
+                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False,
+                preload: list | None = None, **_ignored) -> dict:
     """One v2 turn, or the continuation of a paused one (`resume` = the parked state, `resume_result` = the
     browser's outcome for the step it paused on). Returns {envelope, usage, title, paused, turn_token[, state]}.
     `on_event` receives {"t":"step", …} per step; `wait_step(step_id)` blocks for the browser's step_result
@@ -633,6 +688,8 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
         # V2-G2 (review #782): plan groups only for a browser that DECLARED it runs them as one plan (TurnIn.stepGroups);
         # an older browser gets the old one-step-at-a-time stream, where a card holds back the steps after it
         state["step_groups"] = step_groups is True
+        if preload:                                    # V2 PRELOAD (dark; preload_max() 0 = nothing happens)
+            preload_actions(state, preload)
     else:
         state = resume
         state["started"] = time.monotonic()
