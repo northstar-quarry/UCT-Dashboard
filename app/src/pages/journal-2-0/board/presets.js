@@ -21,8 +21,8 @@ export const PRESETS = Object.freeze([
   { id: 'risk', name: 'Risk', starter: true, blurb: 'What you have on, what it could cost and how deep the drawdowns ran.',
     widgets: [
       W('open-risk', 0, 0, 4, 3), W('open-pnl', 4, 0, 4, 3), W('max-drawdown', 8, 0, 4, 3),
-      W('open-positions', 0, 3, 6, 8), W('streaks', 6, 3, 6, 4), W('avg-win-loss', 6, 7, 6, 4),
-      W('drawdown-months', 0, 11, 6, 6), W('stop-use', 6, 11, 6, 4), W('best-worst', 6, 15, 6, 3),
+      W('open-positions', 0, 3, 6, 9), W('streaks', 6, 3, 6, 3), W('avg-win-loss', 6, 6, 6, 3), W('best-worst', 6, 9, 6, 3),
+      W('drawdown-months', 0, 12, 6, 4), W('stop-use', 6, 12, 6, 4),
     ] },
   { id: 'psychology', name: 'Psychology', blurb: 'What mistakes and feelings cost, and whether planned trades do better.',
     widgets: [

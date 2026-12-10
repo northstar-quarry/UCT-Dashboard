@@ -17,6 +17,7 @@
  * background tab throttles intervals, and a throttled count would read short.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useReloadHold } from '../../../lib/useReloadHold'
 
 const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg']
 
@@ -44,6 +45,7 @@ export const NO_RECORDER_SENTENCE = "This browser can't record audio. Upload a r
 
 export default function useVoiceRecorder({ maxSeconds = 3600, now = () => Date.now() } = {}) {
   const [state, setState] = useState('idle')
+  useReloadHold(state === 'recording' || state === 'paused', 'a recording in progress')   // a reload ends the recording
   const [elapsed, setElapsed] = useState(0)
   const [blob, setBlob] = useState(null)
   const [error, setError] = useState('')

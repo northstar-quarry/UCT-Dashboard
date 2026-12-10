@@ -229,7 +229,7 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     rows = [r for r in (rows or []) if isinstance(r, dict)]
     src = source_series(tf, sess)
     if not store_backed:
-        out["developing"] = _developing(tf, grid, rows, None, now)
+        out["developing"] = _developing(tf, grid, rows, None, now, ticker)
         return out
     tkr = str(ticker).upper()
     if meta is None:
@@ -304,7 +304,7 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     if delta and rows and (not considered or (_store_key(tf, rows[-1].get("t")) or 0)
                            > (_store_key(tf, considered[-1].get("t")) or 0)):
         dev_rows = rows                    # e.g. today's daily bar appended past the store
-    out["developing"] = (_developing(tf, grid, dev_rows, rev, now)
+    out["developing"] = (_developing(tf, grid, dev_rows, rev, now, tkr)
                          or _live_partial(tkr, tf, sess, grid, now))
     if not store_rows or not considered:
         return out
@@ -394,14 +394,35 @@ def _reconcile_tail(ticker: str, tf: str, rows: list, store_rows: list) -> list:
     return out if changed else rows
 
 
-def _developing(tf: str, grid: str, rows: list, rev, now: float):
-    """The newest row whose bucket contains `now` (start <= now < end), else None."""
+def _developing(tf: str, grid: str, rows: list, rev, now: float, ticker: str | None = None):
+    """The newest row whose bucket contains `now` (start <= now < end), else None.
+
+    ⭐ (2026-12-10) AND INSIDE THE SESSION, for a name a session governs. A delta answer reads the STORE's rows, which
+    are not the served rows: the store holds overnight minutes (the live tier writes what the feed sends; the serve
+    path clamps them out, `bars_fetch._clamp_to_extended_session`). Since overnight trading began (2026-12-06) the
+    store's newest row at night is an overnight one whose bucket contains `now`, so every delta answer from 21:00
+    to 04:00 ET carried it as `developing`, and a chart drew a live candle after its 19:55 bar in the extended view
+    (seen on production 2026-12-10 01:55 ET). `_live_partial` has carried this rule since 2026-11-25."""
     if not rows:
         return None
     b = bucket_bounds(tf, rows[-1].get("t"), grid)
     if b is None or not (b[0] <= now < b[1]):
         return None
+    if _off_session(ticker, tf, rows[-1].get("t")):
+        return None
     return _bar_out(rows[-1], rev if rev is not None else int(now * 1000))
+
+
+def _off_session(ticker, tf: str, t) -> bool:
+    """An intraday instant outside the extended session of a name that session governs (`extended_session`, the one
+    rule). Unknown (no ticker, an unreadable rule, a D/W/M key): not judged."""
+    if not ticker or tf not in INTRADAY_TFS or not isinstance(t, (int, float)):
+        return False
+    try:
+        from api.services import extended_session
+        return bool(extended_session.applies(ticker)) and not extended_session.inside(int(t))
+    except Exception:                      # noqa: BLE001 - the rule is unreadable: the caller's answer stands
+        return False
 
 
 def _live_partial(ticker: str, tf: str, sess, grid: str, now: float):
@@ -422,12 +443,8 @@ def _live_partial(ticker: str, tf: str, sess, grid: str, now: float):
     b = bucket_bounds(tf, t, grid)
     if b is None or not (b[0] <= now < b[1]):
         return None
-    try:                                   # ⭐ the extended-session rule (`extended_session`): a 20:00 bar is no bar
-        from api.services import extended_session
-        if extended_session.applies(ticker) and not extended_session.inside(t):
-            return None
-    except Exception:                      # noqa: BLE001 - the rule is unreadable: the broadcaster's own gate stands
-        pass
+    if _off_session(ticker, tf, t):        # ⭐ the extended-session rule (`extended_session`): a 20:00 bar is no bar
+        return None
     return _bar_out(dict(bar, t=t), int(bar.get("trade_ts") or now * 1000))
 
 
@@ -488,7 +505,7 @@ def derive_for_grid(ticker: str, tf: str, session, rows: list, base: dict,
            "history_rev": base.get("history_rev"),
            "sealed_through": base.get("sealed_through"),
            "verified_through": base.get("verified_through"), "complete_through": None,
-           "developing": _developing(tf, grid, rows, base.get("series_rev"), now),
+           "developing": _developing(tf, grid, rows, base.get("series_rev"), now, ticker),
            "adj_basis": base.get("adj_basis"),
            "history_epoch": base.get("history_epoch"), "history_changed_since": base.get("history_changed_since"),
            "history_changed_from": None, "history_change_kind": None}

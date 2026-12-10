@@ -1808,3 +1808,6 @@ button.statCard:focus-visible { outline: 2px solid var(--set-ring); outline-offs
 }
 
 .voiceStack { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; min-width: 0; }
+
+/* Short words never wrap: "No subscription" broke over two lines and doubled every row's height. */
+.statusActive, .statusTrialing, .statusCanceled, .badge { white-space: nowrap; }

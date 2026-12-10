@@ -1087,7 +1087,9 @@ function applyRest(state, action, ctx, kind) {
   if (contract) {
     if (p.developing) {
       const d = toBar(p.developing, state.tf, {})
-      if (d) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
+      // (2026-12-10) the answer's forming bar obeys the session rule like every other live door (`_offSession`):
+      // a server that still sends an overnight one (its store holds overnight minutes) opens nothing here.
+      if (d && !_offSession(state, d.t)) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
     }
   } else if (rows.length) {
     const last = rows[rows.length - 1]

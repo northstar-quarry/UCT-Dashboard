@@ -278,8 +278,15 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
             **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"rail_repair": True} if turn.rail_repair_enabled() and user.get("role") == "admin" else {}),
+            # GAP 2 REVERT EXCEPTION (UCT_AGENT_REVERT_EXCEPTION_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"revert_exception": True} if turn.revert_exception_enabled() and user.get("role") == "admin" else {}),
             # target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; turn.target_roles_enabled): ABSENT while off
             **({"target_roles": True} if turn.target_roles_enabled() else {}),
+            # v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF; turn_v2.ask_enabled): ABSENT while off, so the browser's v2
+            # step result never says `asked` and its body is master's (AUDIT B1, #4368)
+            **({"v2_ask": True} if turn_v2.ask_enabled() else {}),
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
             # while off, so the browser's v2 step path is unchanged
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {})}
@@ -344,9 +351,14 @@ class StepIn(BaseModel):
     result: Optional[Any] = None
     isolated: Optional[bool] = None
     added: Optional[list] = None                       # refs a DONE step created (a new chart): [{ref, kind, label}]
+    #: ONE QUESTION A TURN: a browser screen asked the member a question for this step (turn_v2._send_group ends the turn)
+    asked: Optional[bool] = None
     #: Research S4-1: the server result-store refs a STUDY step produced (rs:<turn>:<node>), never values. Validated
     #: and capped by `_study_refs`; the model's view of them is study.forward's, read from the caller's own store.
     study_refs: Optional[list] = None
+    #: AUDIT-2 P2 / W1 (12-09): a refused step the browser's excluded-chart gate left out before it ran (steps.runGroup). The
+    #: member was told by the gate's own line, so turn_v2 gives it no Not-done line. Only `true` is kept (the key is dropped else).
+    excluded: Optional[bool] = None
 
 
 #: a study result ref (study/store.ref_for): rs:<turn id>:<node id>; at most STUDY_REFS_MAX per step
@@ -459,9 +471,13 @@ def agent_turn_step(body: StepIn, user: dict = Depends(require_admin_dark)):
     if not entry or entry[1] != str(user["id"]):
         raise HTTPException(status_code=404, detail="No step is waiting for that turn.")
     res = body.model_dump()
+    if res.get("asked") is not True:
+        res.pop("asked", None)                         # ONE QUESTION A TURN: only a step a screen asked about carries it
     refs = _study_refs(res.pop("study_refs", None))
     if refs:
         res["study_refs"] = refs
+    if res.get("excluded") is not True:
+        res.pop("excluded", None)
     res["result"], dropped = agent._strip_isolated(res.get("result"))
     if res["result"] is agent._DROPPED:
         res["result"] = None
@@ -775,6 +791,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
+                                 repair_admin=user.get("role") == "admin",
                                  headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:

@@ -35,6 +35,10 @@ import {
 // cannot import spatialCheck at load (an import cycle through the NL lexicon). Unset, no set is read (F5 asks, as before).
 let exceptSetOf = () => null
 export function setExceptSetReader(fn) { exceptSetOf = typeof fn === 'function' ? fn : () => null }
+// (AUDIT-2 B1, 12-09) are these adds' charts identified by the words on their own (deixis.screenUnnamedTargets, count aside)?
+// Handed in by useAgent (same import cycle); unset = never (F5 asks, as before).
+let addsIdentified = () => false
+export function setAddsIdentifiedReader(fn) { addsIdentified = typeof fn === 'function' ? fn : () => false }
 
 const NEW = 'draft:new'
 const refOf = (key) => `draft:${key}`
@@ -427,7 +431,15 @@ export function screenModelOps(host, ops, text, capCtx = {}) {
   // failure. The plan's grid screen (multiChart.screenChartGrid) runs them on those charts once they exist.
   const made = new Set(out.filter(o => o?.action === 'widget.add' && o.args?.type === 'chart' && o.args?.as).map(o => String(o.args.as)))
   const onNewCharts = adds.length > 0 && adds.every(o => made.has(String(asChartRef(o.target))))
-  if (adds.length && many && !onNewCharts) {
+  // A2 (AUDIT correct-plan replay 12-08; class: the plural is not the add's). "set BOTH top charts to weekly and put an RSI on
+  // the right bottom one": the plural belongs to the plan's OTHER chart changes. When those span two or more charts and no add
+  // lands on any of them, the quantifier is theirs (structural: read from the plan's own targets, no new words)
+  const onBoard = new Set(boardCharts(host).map(c => String(c.ref)))
+  const otherCharts = new Set(out.filter(o => o && o.action !== 'indicator.add').map(o => String(asChartRef(o.target))).filter(t => onBoard.has(t)))
+  // (AUDIT-2 B1) …and only when every add is identified by the words on its own: the plural never carries an add on a chart
+  // the words do not name ("set both top charts to weekly" + an RSI on another chart is still asked)
+  const pluralIsOthers = otherCharts.size >= 2 && adds.every(o => !otherCharts.has(String(asChartRef(o.target)))) && !!addsIdentified(host, adds, words)
+  if (adds.length && many && !onNewCharts && !pluralIsOthers) {
     const why = multiChartAmbiguity(host, adds, words)
     if (why) return { ops: [], notes, ask: { text: why, choices: [] } }
   }
