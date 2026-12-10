@@ -127,6 +127,7 @@ import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
 import { addReloadCheck } from '../../lib/reloadHolds'
+import { initEarningsPack } from '../../lib/earningsPack'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -1133,6 +1134,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const prefsLoading = prefsLoadingRaw || boardProvisional
   // the record has done its job once the board is the server's (or was never seeded from it)
   useEffect(() => { if (!boardProvisional) disarmBoardSnapshot() }, [boardProvisional])
+  // Every company's earnings into memory, after the first chart has drawn. Started here and not in the
+  // app shell: every page pays for what the shell loads, and the earnings tables live on this one.
+  useEffect(() => { initEarningsPack() }, [])
   const setPrefRaw = useCallback((key, value, ...rest) => (refusesWhileProvisional(boardProvisionalRef.current, key)
     ? Promise.resolve(false) : hookPrefWriter(key, value, ...rest)), [hookPrefWriter])
   const setPrefMerged = useMemo(() => (typeof hookMergeWriter === 'function'

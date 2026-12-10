@@ -28,7 +28,6 @@ import usePreferences from '../hooks/usePreferences'
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 const PREF_KEYS = ['theme']
 import { initBarsPack } from '../lib/barsPackClient'
-import { initEarningsPack } from '../lib/earningsPack'
 import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
@@ -103,7 +102,6 @@ export default function Layout({ children }) {
   // on first view. Idle-deferred + idempotent + safe on any failure; only runs
   // inside the authed shell (never for anonymous landing-page visitors).
   useEffect(() => { initBarsPack() }, [])
-  useEffect(() => { initEarningsPack() }, [])
 
   // Apply the app theme to the <html> element.
   //
