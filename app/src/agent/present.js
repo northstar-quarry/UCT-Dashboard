@@ -23,7 +23,7 @@
 // a row's text (and, for a local-only row, a fixed note): api/services/uct_agent/turn.py.
 
 //   research    facts / interpretation / unknown + dated sources (RS-1)  { facts, interpretation, unknown, cited: [{title, url, when}], note }
-//   study       a UCT study's research, at the top (2026-12-03): { title, interpretation, summary: table, facts (window,
+//   study       a UCT study's research, at the top (2026-12-03): { title, takeaway (the trader's reading, 12-05), interpretation, summary: table, facts (window,
 //               proxies), caveats }; the full table and the methodology text under Details
 export const VIEW_KINDS = ['value', 'comparison', 'metrics', 'range', 'table', 'headlines', 'text', 'error', 'research', 'study']
 export const VIEW_VERSION = 1
@@ -106,7 +106,7 @@ export function isView(v) {
     case 'table': return !!table(v.table)
     case 'headlines': return Array.isArray(v.headlines) && v.headlines.length > 0
     case 'research': return ['facts', 'interpretation', 'unknown'].some(k => Array.isArray(v[k]) && v[k].length > 0)
-    case 'study': return !!table(v.summary, 12) || ['facts', 'interpretation'].some(k => Array.isArray(v[k]) && v[k].length > 0)
+    case 'study': return !!table(v.summary, 12) || ['facts', 'takeaway', 'interpretation'].some(k => Array.isArray(v[k]) && v[k].length > 0)
     default: return !!str(v.text, 20000)
   }
 }
@@ -151,7 +151,7 @@ export function presentOf(answer, { message = '' } = {}) {
       const over = all.length > STUDY_MAX_FACTS
       const facts = over ? [...all.slice(0, STUDY_MAX_FACTS - 1), moreFactsLine(all.length - STUDY_MAX_FACTS + 1)] : all
       const more = [...(over ? all.slice(STUDY_MAX_FACTS - 1) : []), ...list(p.moreFacts, STUDY_FACTS_HELD, STUDY_MAX_FACT_CHARS)]
-      Object.assign(view, { facts, interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}), ...(more.length ? { details: { facts: more } } : {}) })
+      Object.assign(view, { facts, takeaway: list(p.takeaway, 5, 500), interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}), ...(more.length ? { details: { facts: more } } : {}) })
     }
     if (p.text) view.text = str(p.text, 4000)
     if (p.source) view.source = str(p.source, 160)
