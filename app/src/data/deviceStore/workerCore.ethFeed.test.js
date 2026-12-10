@@ -52,7 +52,7 @@ function page(disk) {
   /** a new regular build is out */
   const nextBuild = () => { json[MANIFEST] = { v: 1, kind: 'ffseed', build: 'b2', tfs: { 15: entry('b2/15.ffs', 'b2/15.ffs') } } }
   /** which of these the newest feed keeps the extended hours of */
-  const keeps = (...syms) => syms.map((x) => feeds.at(-1).opts.rollup.only['60e'](x))
+  const keeps = (...syms) => { const r = feeds.at(-1).opts.rollup; return syms.map((x) => r.tfs.includes('60e') && r.only['60e'](x)) }
   /** the day's bars start (the consumer's sink) */
   const newDay = () => feeds.at(-1).opts.sink.reset({ day: '2026-11-30' })
   return { core, ask, ingest, feeds, clock, nextBuild, keeps, newDay }
