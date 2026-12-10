@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import {
   INDICATOR_DOORS, PENDING_KEY, PENDING_TTL_MS, clearPendingIndicatorDoor, onIndicatorDoor,
-  peekPendingIndicatorDoor, pickChartApi, requestIndicatorDoor, runIndicatorDoor,
+  peekPendingIndicatorDoor, peekPendingIndicatorRequest, pickChartApi, requestIndicatorDoor, runIndicatorDoor,
 } from './indicatorDoors'
 import useIndicatorDoors, { RETRY_MS } from './useIndicatorDoors'
 
@@ -153,5 +153,46 @@ describe('useIndicatorDoors', () => {
     vi.advanceTimersByTime(RETRY_MS * 4)
     expect(c.agent.openIndicatorDoor).not.toHaveBeenCalled()
     clearPendingIndicatorDoor()
+  })
+})
+
+describe('E5: the describe door can carry a request or a definition', () => {
+  it('a seed rides on DESCRIBE and reaches the chart opener as {seed}', () => {
+    requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE, { seed: 'Plot the 21 day EMA' })
+    expect(peekPendingIndicatorRequest()).toEqual({ door: 'describe', open: { seed: 'Plot the 21 day EMA' } })
+    expect(peekPendingIndicatorDoor()).toBe('describe')
+    const apis = { current: new Map([['a', chart()]]) }
+    renderHook(() => useIndicatorDoors(apis, { current: 'a' }))
+    expect(apis.current.get('a').agent.openCreateIndicator).toHaveBeenCalledWith({ seed: 'Plot the 21 day EMA' })
+    expect(peekPendingIndicatorDoor()).toBeNull()
+  })
+
+  it('a defId rides on DESCRIBE as {defId}', () => {
+    requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE, { defId: 'u_0123456789ab' })
+    expect(peekPendingIndicatorRequest().open).toEqual({ defId: 'u_0123456789ab' })
+  })
+
+  it('CONTROL: a plain DESCRIBE request still opens with null, as the command palette asks', () => {
+    requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE)
+    expect(peekPendingIndicatorRequest()).toEqual({ door: 'describe', open: null })
+    const c = chart()
+    expect(runIndicatorDoor(INDICATOR_DOORS.DESCRIBE, c, null)).toBe('opened')
+    expect(c.agent.openCreateIndicator).toHaveBeenCalledWith(null)
+  })
+
+  it('nothing rides on any other door, and a malformed prefill is dropped', () => {
+    requestIndicatorDoor(INDICATOR_DOORS.PASTE, { seed: 'x' })
+    expect(peekPendingIndicatorRequest().open).toBeNull()
+    for (const bad of [{ defId: 'u_nothex!!!!!!' }, { seed: '   ' }, { seed: 'x'.repeat(601) }]) {
+      requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE, bad)
+      expect(peekPendingIndicatorRequest().open).toBeNull()
+    }
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ door: 'describe', at: Date.now(), open: { seed: 5 } }))
+    expect(peekPendingIndicatorRequest().open).toBeNull()
+  })
+
+  it('a definition the chart has not loaded yet is asked again, not dropped', () => {
+    const c = chart({ openCreateIndicator: () => ({ ok: false, reason: 'unknown-definition' }) })
+    expect(runIndicatorDoor(INDICATOR_DOORS.DESCRIBE, c, { defId: 'u_0123456789ab' })).toBe('later')
   })
 })

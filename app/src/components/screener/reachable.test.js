@@ -679,6 +679,9 @@ const AWAITING_A_DECISION = {
     + 'report); a no-op with no imports otherwise. Tooling.',
   'app/src/agent/ledger/__gen__/accountingShapes.js':
     'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
+  'app/src/components/chart/engine/ast/censusCause.js':
+    'NOT AN ORPHAN — the Pine census row\'s structured cause fields (causeOf, dropCausesOf), imported only by '
+    + 'coverageMapDoorCensus.measure.test.js and its own censusCause.test.js; measurement tooling, never shipped. Tooling.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '
@@ -1335,8 +1338,15 @@ describe('the controls — a rail nobody has seen fail cannot be trusted', () =>
     expect(bsrc.includes(EV_IMPORT),
       `the builder's Evidence import moved — this control cannot cut a wire it `
       + `cannot find in ${key(builder)}`).toBe(true)
+    // ⭐ (2026-12-09) and the save receipt's lazy door ("How has it done?"), cut the same way
+    const receipt = path.join(SRC, 'components', 'chart', 'builder', 'studio', 'SaveReceipt.jsx')
+    const rsrc = read(receipt)
+    const RC_IMPORT = "const EvidenceTab = lazy(() => import('../EvidenceTab'))\n"
+    expect(rsrc.includes(RC_IMPORT),
+      `the save receipt's Evidence import moved — this control cannot cut a wire it `
+      + `cannot find in ${key(receipt)}`).toBe(true)
     const bothCut = reachableFrom(ROOTS, new Map([
-      [manager, cut], [builder, bsrc.replace(EV_IMPORT, '')],
+      [manager, cut], [builder, bsrc.replace(EV_IMPORT, '')], [receipt, rsrc.replace(RC_IMPORT, '')],
     ]))
     // ⛔ NON-VACUITY FOR THIS ARM, on the same argument the single cut makes one
     // line above its own assertions. Measured: `reachableFrom([])` returns a set
@@ -1350,7 +1360,7 @@ describe('the controls — a rail nobody has seen fail cannot be trusted', () =>
     // importers and stays reachable; downstream propagation is now proven by
     // EvidenceTab falling out below, which has exactly these two importers.
     expect(bothCut.has(path.join(SRC, 'components', 'chart', 'builder', 'EvidenceTab.jsx')),
-      'with both doors cut EvidenceTab must fall out too — it has exactly these two '
+      'with every door cut EvidenceTab must fall out too — it has exactly these three '
       + 'importers, which `EvidenceTab.doors.test.js` derives and pins').toBe(false)
   }, 60000)
 

@@ -28,11 +28,15 @@ const HERE = import.meta.dirname
 const SRC = path.resolve(HERE, '../../..')                       // app/src
 const TARGET = path.resolve(HERE, 'EvidenceTab.jsx')
 
-/** The two doors, by name, for the message a failure prints. Asserted EQUAL to
- *  the derived set below, so this cannot quietly fall behind the graph. */
+/** The doors, by name, for the message a failure prints. Asserted EQUAL to
+ *  the derived set below, so this cannot quietly fall behind the graph.
+ *  ⭐ (2026-12-09) THE THIRD, NAMED ON PURPOSE: Create Indicator's save receipt
+ *  ("How has it done?", `studio/SaveReceipt.jsx`) opens the SAME module, lazily,
+ *  on the definition that was just saved, with the same `{defId, defHash, tf}`. */
 const DOORS = {
   BuilderSheet: path.resolve(HERE, 'BuilderSheet.jsx'),
   ScanResults: path.resolve(HERE, '../../screener/ScanResults.jsx'),
+  SaveReceipt: path.resolve(HERE, 'studio/SaveReceipt.jsx'),
 }
 
 export function importsOf(file) {
@@ -136,17 +140,17 @@ describe('the shared document helpers', () => {
   })
 })
 
-describe('EvidenceTab has exactly two doors and both open the same module', () => {
+describe('EvidenceTab has exactly the named doors and all open the same module', () => {
   for (const [name, file] of Object.entries(DOORS)) {
     it(`${name} imports ./EvidenceTab.jsx by path`, () => {
       expect(resolvedImports(file)).toContain(TARGET)
     })
   }
 
-  it('⭐ ANTI-ROT: the derived importer set IS the named pair — a THIRD door reds this', () => {
+  it('⭐ ANTI-ROT: the derived importer set IS the named set — an unnamed door reds this', () => {
     const { doors } = importersOfTarget()
     expect(doors, 'a production module importing EvidenceTab that is not a named door is '
-      + 'a third Evidence surface; a named door missing from this set has had its wire cut')
+      + 'an unnamed Evidence surface; a named door missing from this set has had its wire cut')
       .toEqual(Object.values(DOORS).sort())
   })
 

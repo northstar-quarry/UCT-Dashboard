@@ -14,6 +14,8 @@ import ReviewNavControl, { VARIANTS as NAV_VARIANTS } from '../review/ReviewNavC
 import useReviewSession from '../review/useReviewSession'
 import ReviewFeed from '../review/ReviewFeed'
 import MobileChartToolbar from './MobileChartToolbar'
+import { AuthContext } from '../../../context/AuthContext'
+import { useCreateIndicatorAccess } from '../../../components/chart/builder/studio/createIndicatorFlag'
 import MobileSymbolSheet from './MobileSymbolSheet'
 import MobileTfSheet from './MobileTfSheet'
 import useChartHubSection from '../../../hub/sections/chartSection'
@@ -320,6 +322,8 @@ export default function MobileChartsApp({
     try { opened = toolbarApiRef.current?.openCreateIndicator?.() === true } catch { opened = false }
     if (!opened) toolbarApiRef.current?.openIndicatorLibrary?.()
   }, [])
+  // ⭐ 2026-12-09 — the same door, one tap, on the thumb-zone toolbar, for an account that may use it
+  const createIndicatorAllowed = useCreateIndicatorAccess(useContext(AuthContext))
   // Tools → "Draw on chart": the discoverable door onto the drawing toolbar,
   // which starts collapsed on phone (clean canvas, a chevron nobody new would
   // find). Expands through the toolbar's own persisting setter.
@@ -582,6 +586,7 @@ export default function MobileChartsApp({
             onOpenWatchlist={handleOpenWatchlist}
             onOpenMore={(e) => openSheetFrom('more', e)}
             indicatorCount={indicatorCount}
+            onCreateIndicator={createIndicatorAllowed ? createIndicator : null}
           />
           </div>
 

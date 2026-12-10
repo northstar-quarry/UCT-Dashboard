@@ -391,3 +391,13 @@ export function setSetting(state, key, value) {
 export const GAP = 10
 export const ROW_H = 44
 export const heightOf = widgets => { const n = rowsOf(widgets); return n ? n * ROW_H + (n - 1) * GAP : 0 }
+
+/** Where a scrolling strip (the board tabs) must be scrolled so one item is wholly in view, with `pad` of the strip
+ *  showing past it so the neighbour peeks in. Returns the strip's new scrollLeft: unchanged when the item already
+ *  shows. Pure: the page reads the boxes, this decides. */
+export function stripScroll(scrollLeft, stripWidth, itemLeft, itemWidth, pad = 24) {
+  if (![scrollLeft, stripWidth, itemLeft, itemWidth].every(Number.isFinite) || stripWidth <= 0) return scrollLeft
+  if (itemLeft - pad < scrollLeft) return Math.max(0, itemLeft - pad)
+  if (itemLeft + itemWidth + pad > scrollLeft + stripWidth) return Math.max(0, itemLeft + itemWidth + pad - stripWidth)
+  return scrollLeft
+}
