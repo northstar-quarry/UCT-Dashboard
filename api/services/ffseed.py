@@ -106,16 +106,21 @@ WM_TFS = ("W", "M")
 SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
 
 
+def _wm_form() -> str:
+    """FFSEED_WM, read per build: "1" (the default) the exceptions packs, "full" every served row, "0" none."""
+    return os.environ.get("FFSEED_WM", "1")
+
+
 def wm_enabled() -> bool:
     """Does the nightly path build the W and M packs of every served row (`FFSEED_WM=full`, read per build)? Off since
     2026-12-10: no device read them (a worker's W / M rows are not bars-api's), and the exceptions packs replace them."""
-    return os.environ.get("FFSEED_WM", "1") == "full"
+    return _wm_form() == "full"
 
 
 def wm_exceptions_enabled() -> bool:
     """The W / M EXCEPTIONS packs (ffseed_wm_exceptions, after the build is published; wm_served on bars-api): on unless
     FFSEED_WM is 0 or full."""
-    return os.environ.get("FFSEED_WM", "1") not in ("0", "full")
+    return _wm_form() not in ("0", "full")
 
 
 def publish_tfs() -> Tuple[str, ...]:
