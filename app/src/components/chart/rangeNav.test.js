@@ -2,7 +2,7 @@
 // (the speed rig's range pass, run 46215464324: 5Y pending on a young listing, Origin ignored, then 5Y's stall timer laid
 // a five-year frame over the member's later 1Y).
 import { test, expect } from 'vitest'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded } from './rangeNav'
 
 const DAY = 86400000
 const young = { firstMs: 1000 * DAY, fetchDepth: 600, fullTarget: 12500 }   // 910 bars: the listing is ~3.6 years back
@@ -36,6 +36,16 @@ test('Origin frames at once when history is whole or the deep rows are here; els
 
 test('intraday never loads for a range (a 30,000-bar pull for an ordinary press): it frames', () => {
   expect(rangePressPlan({ val: 3, cutoffMs: 0, intraday: true, ...young }).action).toBe('frame')
+})
+
+// (2026-12-10, the ticker sweep: Origin on an intraday chart waited for its 6 s stall timer, for rows nobody asked)
+test('intraday on the bar store: never by its rows alone (only the proof frames at once); the legacy source keeps its rule', () => {
+  expect(intradayDeepLoaded({ store: true, rows: 900, barCount: 32000, fullTarget: 32000 })).toBe(false)
+  expect(rangePressPlan({ val: 'origin', intraday: true, historyComplete: true }).action, 'proved whole').toBe('frame')
+  expect(rangePressPlan({ val: 'origin', intraday: true }).action).toBe('load')
+  expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 600, fullTarget: 32000 })).toBe(false)
+  expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 32000, fullTarget: 32000 })).toBe(true)
+  expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 32000, fullTarget: 32000, validating: true })).toBe(false)
 })
 
 test('a stall timer applies only the press that is still pending', () => {

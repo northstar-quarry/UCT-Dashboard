@@ -114,6 +114,30 @@ describe('DEFECT 3 — chart.setSession honours the UI\'s eligibility (root caus
     expect(p.ok).toBe(false)
     expect(p.refusals[0].reason).toMatch(/Economic-data charts/)
   })
+  // 24H, the session toggle's third state (2026-12-10): the toggle's own write, and its own eligibility.
+  it('overnight: writes what the 24H button writes; regular and extended both leave 24H', () => {
+    const on = plan(makeHost([{ ref: 'c1', tf: '5', symbol: 'NVDA', stored: { extendedHoursShading: false } }]), [op('chart.setSession', { mode: 'overnight' })])
+    expect(on.ok).toBe(true)
+    expect(on.plans[0].after.cs).toMatchObject({ extendedHoursShading: true, overnightSession: true })
+    const in24 = { extendedHoursShading: true, overnightSession: true }
+    const ext = plan(makeHost([{ ref: 'c1', tf: '5', symbol: 'NVDA', stored: in24 }]), [op('chart.setSession', { mode: 'extended' })])
+    expect(ext.ok).toBe(true)
+    expect(ext.plans[0].after.cs.extendedHoursShading).toBe(true)
+    expect(ext.plans[0].after.cs.overnightSession).toBeUndefined()
+    const rth = plan(makeHost([{ ref: 'c1', tf: '5', symbol: 'NVDA', stored: in24 }]), [op('chart.setSession', { mode: 'regular' })])
+    expect(rth.plans[0].after.cs.extendedHoursShading).toBe(false)
+    expect(rth.plans[0].after.cs.overnightSession).toBeUndefined()
+    expect(fastParse('24h').ops[0]).toEqual({ action: 'chart.setSession', args: { mode: 'overnight' } })
+    expect(fastParse('show overnight session').ops[0]).toEqual({ action: 'chart.setSession', args: { mode: 'overnight' } })
+  })
+  it('overnight is refused where the chart has no 24H button: daily and up, and symbols with no overnight session', () => {
+    const d = plan(makeHost([{ ref: 'c1', tf: 'D', symbol: 'NVDA' }]), [op('chart.setSession', { mode: 'overnight' })])
+    expect(d.ok).toBe(false)
+    expect(d.refusals[0].reason).toMatch(/intraday timeframes only/)
+    const c = plan(makeHost([{ ref: 'c1', tf: '5', symbol: 'X:BTCUSD' }]), [op('chart.setSession', { mode: 'overnight' })])
+    expect(c.ok).toBe(false)
+    expect(c.refusals[0].reason).toMatch(/Only US stocks/)
+  })
 })
 
 describe('DEFECT 4 — Undo metadata is truthful (root cause: reversible:true with no Undo, and the server dropped it)', () => {

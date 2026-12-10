@@ -1381,6 +1381,17 @@ function ChartPane({
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
+  // ⭐ (2026-12-10, linked charts) THE HOST'S READS START WHEN THE TEXT IS A TICKER (SymbolSearch onTypedExact, 40 ms), not at
+  // the fetch lane's pause (70 ms): the host reads the DEVICE only (primeTypedIntent), one read per linked chart. Whichever
+  // lane tells it first, a name is told ONCE: the same reads are not asked again.
+  const hostToldRef = useRef(null)   // { s, center, at }
+  const tellHost = useCallback((s) => {
+    const u = String(s || '').toUpperCase()
+    const p = hostToldRef.current
+    if (p && p.s === u && p.center === symRef.current && Date.now() - p.at < TYPED_INTENT_SAME_MS) return
+    hostToldRef.current = { s: u, center: symRef.current, at: Date.now() }
+    try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
+  }, [])
   const handleTypedIntent = useCallback((s) => {
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
@@ -1397,7 +1408,7 @@ function ChartPane({
     const warm = BARSTORE
       ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current })
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
-    try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
+    tellHost(s)
     if (!BARSTORE) return
     // ⭐ (2026-12-09, members' field data: `daily-hold` 2 of 24 within 60 ms) A D/W/M CHART RUNS ENTER'S OWN PREPARE NOW, for
     // the same text, at the view's cover and on Enter's key (the handoff names no session for D/W/M): Enter then finds answered rows covering the view and the deep join settled, and
@@ -1436,7 +1447,7 @@ function ChartPane({
       }
       return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishTypedNext(center, s) })
     }).catch(() => {})
-  }, [effectiveTf])
+  }, [effectiveTf, tellHost])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a
   // paste, the text's likeliest completions (SymbolSearch onTypedCandidates, lib/tickerUniverse rankedCompletions). All
   // of them are warmed (data/barStore/prefetch warmTypedCandidates: each its own abort; a list that drops one aborts it),
@@ -1749,6 +1760,7 @@ function ChartPane({
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
           onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
+          onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? tellHost : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}

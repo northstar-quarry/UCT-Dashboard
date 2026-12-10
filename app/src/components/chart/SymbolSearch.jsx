@@ -9,7 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
-import { useTypedLocalReport } from './typedLocal'
+import { useTypedLocalReport, useTypedExactReport } from './typedLocal'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -103,7 +103,7 @@ export function resultKeys(rows) {
   })
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(POPULAR_RESULTS)
@@ -455,6 +455,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // (2026-12-02, zero-network item 1) ...and, with no pause, the completions the host reads from the DEVICE store alone
   // (no network: the pause and the cap of two above are budgets for fetches). All of it lives in ./typedLocal.
   useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef: typedSelectedRef })
+  useTypedExactReport({ open, query, chip, sym, breadthAll, onTypedExact, openRef })
 
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {
