@@ -208,7 +208,7 @@ function serve({ historyLatency = 300, history = 'ok' } = {}) {
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
     // an older window (a scroll-back's, `to=` the oldest bar's day), or the window of a date gone to
     if (m[2] === '1' && to === DATED) return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: T.dated || [] }))
-    if (m[2] === '1' && to && T.older) return new Promise((res) => setTimeout(() => res(ok({ ticker: 'SYN', tf: '1', bars: T.older })), 400))
+    if (m[2] === '1' && to && T.older) return T.older.then((bars) => ok({ ticker: 'SYN', tf: '1', bars }))
     if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
     if (m[2] === 'D') {
       const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), 600)
@@ -314,17 +314,24 @@ describe('Origin on an intraday chart (real StockChart)', () => {
     expect(atOrigin(), 'the older Origin press moved the view after the newer one').toBe(false)
   }, 30_000)
   it('O5 older bars exist: held until they are in, then shown with its left half drawn', async () => {
-    T.older = [4, 5, 6, 9, 10].flatMap(session)
+    let land
+    T.older = new Promise((r) => { land = () => r([4, 5, 6, 9, 10].flatMap(session)) })
     await mount()
     const first = realCandles()[0].time
-    const seen = []
-    const id = setInterval(() => { const f = frame(); if (f) seen.push({ from: f.from, at: candle().__data[Math.round((f.from + f.to) / 2)]?.time }) }, 2)
+    // every frame that shows that bar at the centre: where its left edge is
+    const shown = []
+    const at = (f) => candle().__data[Math.round((f.from + f.to) / 2)]?.time
+    const id = setInterval(() => { const f = frame(); if (f && at(f) === first) shown.push(f.from) }, 2)
     await origin()
-    expect(await until(() => seen.at(-1)?.at === first, 5000), 'the press did nothing').not.toBeNull()
+    await wait(500)
+    expect(pill(), 'waiting for them').toBe(true)
+    expect(shown, 'shown before its older bars were in').toEqual([])
+    await act(async () => { land() })
+    expect(await until(() => shown.length > 0, 3000), 'not framed').not.toBeNull()
     await wait(800)
     clearInterval(id)
-    expect(Math.min(...seen.map((x) => x.from)), 'a frame with a blank left half, filled in after').toBeGreaterThanOrEqual(0)
-    expect(seen.at(-1).at, 'the bar that was first').toBe(first)
+    expect(Math.min(...shown), 'a frame with a blank left half').toBeGreaterThanOrEqual(0)
+    expect(at(frame())).toBe(first)
     expect(pill()).toBe(false)
   }, 30_000)
   it('O6 pressed at a past date: the first bar of the present chart, well inside the 6 s', async () => {
