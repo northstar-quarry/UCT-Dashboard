@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from api.services import data_catalogue, pine_authoring
+from api.services import data_catalogue, pine_authoring, reply_voice
 from api.services import script_conversation as sc
 from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
     _B, FakeClient, call, conv, emits, empty_view, env, model, num, op, out, view,
@@ -153,6 +153,17 @@ def test_a_loop_over_an_arrays_indexes_is_guarded_before_the_member_gets_it(conv
     r = ask(conv)
     assert r["script"]["pine"] == pine_authoring.guard_empty_array_loops(loop) != loop
     assert "if array.size(a) > 0\n    for i = 0 to array.size(a) - 1\n        s += array.get(a, i)" in r["script"]["pine"]
+
+
+def test_a_nested_colour_choice_is_written_flat_before_the_member_gets_it(conv, clean_env, model, lane):
+    """(2026-12-10, house gallery macd-histogram-regime) the chart does not read a `?:` nested in an arm and drew the
+    four-colour histogram in the text colour: the door writes the one flat chain it means
+    (`pine_authoring.flatten_colour_choices`)."""
+    nested = GOOD + "c = close > open ? (close > close[1] ? color.lime : color.green) : color.red\nplot(close, \"C\", color=c)\n"
+    model([writes(nested)])
+    r = ask(conv)
+    assert ("c = close > open and close > close[1] ? color.lime : close > open ? color.green : color.red"
+            in r["script"]["pine"])
 
 
 def test_a_read_of_a_possibly_empty_array_is_guarded_before_the_member_gets_it(conv, clean_env, model, lane):
@@ -393,17 +404,26 @@ def test_a_script_that_is_not_the_recipe_is_not_vouched_for_by_it():
 
 def test_the_line_is_said_once_never_cut_and_only_without_a_reference():
     line = pine_authoring.UNCHECKED_LINE
-    assert line == ("Built from your description; there's no checked reference for this pattern, so check it "
-                    "against your own reading.")
+    # (2026-12-09, communication audit D4) in the first person, and said only on the turn that creates the script
+    assert line == ("I wrote this from your description, with no checked reference to compare it to, so check a few of "
+                    "its marks against the chart before trading on it.")
+    assert pine_authoring.said_with_disclosure("It marks the pattern.", None, first=False) == "It marks the pattern."
+    # (audit D1) the line goes BEFORE the reply's closing offer, so the offer stays last
+    assert (pine_authoring.said_with_disclosure("It marks the pattern. Want an alert on it?", None)
+            == "It marks the pattern. " + line + " Want an alert on it?")
     assert pine_authoring.said_with_disclosure("It marks the pattern.", None) == "It marks the pattern. " + line
     assert pine_authoring.said_with_disclosure("It marks the pattern.", "zigzag-percent") == "It marks the pattern."
     assert pine_authoring.said_with_disclosure("", None) == line and pine_authoring.said_with_disclosure(None, None) == line
-    long = "x" * (pine_authoring.SAID_MAX_CHARS * 2)
+    # (audit D8) the line has its own allowance: only past the reply's limit AND that allowance is anything fitted
+    total = pine_authoring.REPLY_MAX_CHARS + reply_voice.DOOR_LINES_ALLOWANCE
+    long = "x" * (total * 2)
     told = pine_authoring.said_with_disclosure(long, None)
-    assert told.endswith(" " + line) and len(told) <= pine_authoring.SAID_MAX_CHARS
+    assert told.endswith(" " + line) and len(told) <= total
+    full = "y" * pine_authoring.REPLY_MAX_CHARS                                 # a reply AT its limit is never cut
+    assert pine_authoring.said_with_disclosure(full, None) == full + " " + line
     assert pine_authoring.said_with_disclosure(told, None) == told             # never twice
     assert pine_authoring.said_with_disclosure("It marks the pattern. " + line, None) == "It marks the pattern. " + line
-    assert len(pine_authoring.said_with_disclosure(long, "zigzag-percent")) == pine_authoring.SAID_MAX_CHARS
+    assert len(pine_authoring.said_with_disclosure(long, "zigzag-percent")) <= total
 
 
 def test_a_recipe_backed_answer_carries_no_line_and_names_its_recipe(conv, clean_env, model, lane):
@@ -411,7 +431,9 @@ def test_a_recipe_backed_answer_carries_no_line_and_names_its_recipe(conv, clean
     model([writes(_with_settings(zig["source"]), name="8% ZigZag", reply="A zigzag between 8 percent swings.")])
     r = ask(conv, "Add a zigzag that connects swings of at least 8 percent")
     assert r["ok"] is True and r["turn"] == "script" and r["script"]["reference"] == "zigzag-percent"
-    assert r["reply"] == "A zigzag between 8 percent swings." == r["envelope"]["reply"]
+    # (2026-12-09, audit D2) the reply names no colour, so UCT's legend read off the script says how to read it
+    assert (r["reply"] == "A zigzag between 8 percent swings. On the chart: gray line = Last confirmed swing."
+            == r["envelope"]["reply"])
     assert pine_authoring.UNCHECKED_LINE not in r["reply"]
 
 
@@ -510,7 +532,10 @@ def test_a_last_bar_recipe_is_handed_over_with_the_reason_it_waits(conv, clean_e
     sent = json.dumps(client.calls[0]["messages"])
     assert json.dumps(pine_authoring.LAST_BAR_RECIPE_LINE)[1:-1] in sent
     assert r["script"]["reference"] == "volume-profile" and r["script"]["waits_for_the_bar"] is True
-    assert r["reply"] == "A volume profile."                               # nothing added: a recipe, and the window says the rest
+    # nothing added but the number the member did not give (2026-12-09, audit D3): a recipe, and the window says the rest
+    assert r["reply"].startswith("A volume profile. On the chart: orange line = Point of control. Numbers I chose, all "
+                                 "changeable in the indicator's settings: Bars 60, Rows 24")
+    assert pine_authoring.UNCHECKED_LINE not in r["reply"] and "wait" not in r["reply"].lower()
     assert "do not describe that yourself" in pine_authoring.LAST_BAR_RECIPE_LINE
     # a recipe that updates on every bar is handed over without that line
     fib = _recipe("fibonacci-swings")
@@ -607,20 +632,23 @@ def test_the_recipe_comparison_is_bounded_whatever_the_browser_sends():
 
 
 def test_the_assistants_words_are_never_cut_mid_word_to_make_room():
-    room = pine_authoring.SAID_MAX_CHARS - len(pine_authoring.UNCHECKED_LINE) - 1
+    # (2026-12-09, audit D8) a reply within its own limit is never cut for the line; one past the limit AND the door
+    # lines' allowance is cut at a sentence or a word, never mid-word
+    total = pine_authoring.REPLY_MAX_CHARS + reply_voice.DOOR_LINES_ALLOWANCE
+    room = total - len(pine_authoring.UNCHECKED_LINE) - 1
     sentences = "This draws a channel. " * 80
     said = pine_authoring.said_with_disclosure(sentences, None)
-    assert len(said) <= pine_authoring.SAID_MAX_CHARS and said.endswith(pine_authoring.UNCHECKED_LINE)
+    assert len(said) <= total and said.endswith(pine_authoring.UNCHECKED_LINE)
     body = said[:-len(pine_authoring.UNCHECKED_LINE)].rstrip()
     assert body.endswith("This draws a channel.") and len(body) <= room         # cut at the end of a sentence
     # one long sentence with no full stop: cut at a word, and marked
     words = ("regression " * 160).strip()
     said = pine_authoring.said_with_disclosure(words, None)
     body = said[:-len(pine_authoring.UNCHECKED_LINE)].rstrip()
-    assert body.endswith("regression...") and len(said) <= pine_authoring.SAID_MAX_CHARS
+    assert body.endswith("regression...") and len(said) <= total
     # one unbroken run of letters: still bounded, still marked
     said = pine_authoring.said_with_disclosure("x" * 2000, None)
-    assert len(said) <= pine_authoring.SAID_MAX_CHARS and said.endswith(pine_authoring.UNCHECKED_LINE) and "..." in said
+    assert len(said) <= total and said.endswith(pine_authoring.UNCHECKED_LINE) and "..." in said
     # CONTROL: a reply that fits is not touched
     assert pine_authoring.said_with_disclosure("A table.", None) == "A table. " + pine_authoring.UNCHECKED_LINE
     assert pine_authoring._fit("A table.", 600) == "A table."

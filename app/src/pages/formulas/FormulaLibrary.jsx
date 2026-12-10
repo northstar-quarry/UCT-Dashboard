@@ -35,6 +35,7 @@ import { loadLine } from './loadWords'
 import { AuthContext } from '../../context/AuthContext'
 import { TakedownControl } from '../../components/chart/IndicatorMembersTab'
 import { CHARTS_PATH, INDICATOR_DOORS, requestIndicatorDoor } from '../../components/indicatorKit/indicatorDoors'
+import { rememberGallerySeed } from '../../components/indicatorKit/gallerySeed'
 import styles from './FormulaLibrary.module.css'
 
 /** A repaint verdict → what it means to somebody deciding whether to install.
@@ -108,6 +109,8 @@ export default function FormulaLibrary() {
   // what they remix is theirs and the author's never changes.
   const openHouse = useCallback((entry) => {
     requestIndicatorDoor(INDICATOR_DOORS.DESCRIBE, { seed: entry.prompt })
+    // ⭐⭐ (2026-12-10) sent unedited, the entry is answered with its verified build (`gallerySeed.js`)
+    rememberGallerySeed(entry.id, entry.prompt)
     navigate(CHARTS_PATH)
   }, [navigate])
 

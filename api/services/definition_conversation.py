@@ -70,6 +70,8 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
+from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -463,9 +465,12 @@ def composed_schema() -> Dict[str, Any]:
 #: What the model reads for `reply` (`composed_schema`). ⛔ Never invites a stand-in: nothing fills it in later.
 REPLY_DESCRIPTION = (
     "Your own words to the member, shown to them EXACTLY as you write them: nothing fills this in or rewrites it "
-    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as one or two plain "
-    "sentences: for a change, what you built; for an answer, the answer; for unsupported, what cannot be done and why. "
-    "It is never applied and never the read-back of the indicator.")
+    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as at most four short "
+    "plain sentences: for a change, what you built and how to read it (each line, marker and fill with its colour and "
+    "place) and the numbers you chose that the member did not give (adjustable in the settings); for an answer, the "
+    "answer; for unsupported, what cannot be done and why. If the ops build only some of the things the member named, "
+    "say which named part is not built. It is never applied and never the read-back of the indicator. "
+    + reply_voice.ONE_NEXT_STEP_RULE)
 
 
 #: ⭐ 2026-11-18 -- A NOTE SAYS WHO SAID IT. The door's own notes ("Built to UCT's checked formula
@@ -553,7 +558,15 @@ DAYS_BELOW_A_DAY_MEMBER = (
     "the assistant kept counting the days you asked for as bars of this chart, which is a different measure, so "
     "nothing was offered to apply. Below a day it builds each daily measure on daily bars, as of the last "
     "finished day")
-GUARD_REFUSALS: Mapping[str, str] = {
+#: ⭐⭐ (2026-12-09, communication audit D10) a whole turn past its ceiling, in the first person with a way forward: the
+#: window says this same sentence (`memberWords.TOOK_TOO_LONG`, held word for word by `tests/test_turn_guards.py`)
+TOOK_TOO_LONG = ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll "
+                 "build that, then add the rest.")
+#: ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES. `GUARD_AUDIT` is each gate's audit sentence, in the third person
+#: ("the assistant looked back one bar more ..."): the repair turn and the log read it (`_Refused.for_model`). The member
+#: reads `GUARD_REFUSALS`, the same sentence in the FIRST person with a way forward (`member_voice`), derived from the
+#: audit sentence so the two can never say different things.
+GUARD_AUDIT: Mapping[str, str] = {
     "envelope:days-as-bars": DAYS_BELOW_A_DAY_MEMBER,
     "envelope:days-choice-in-days": (
         "the assistant kept offering a version on this chart's bars under the name of the days you asked for, so "
@@ -612,9 +625,6 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant called a number adjustable that is not one of this indicator's settings, so nothing was offered to apply"),
     "envelope:input-unwired": (
         "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
-    # ⭐⭐ G1 (2026-11-29) -- `check_picture_numbers`: on a picture turn every number is said as an assumption
-    "envelope:picture-number-unstated": (
-        "the assistant used a number from your picture without saying it assumed it, so nothing was offered to apply"),
     "envelope:data-read-placement": (
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
@@ -779,8 +789,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
 #: gates are the concierge's own (same ledger, same reason a member reads) and
 #: are reported under ``dc.REFUSALS``. ⛔ Disjoint from every other door's phrases
 #: (``tests/test_p2_truth_server.py`` asserts it).
-REFUSALS: Mapping[str, str] = {
-    **GUARD_REFUSALS,
+_REFUSALS_AUDIT: Mapping[str, str] = {
+    **GUARD_AUDIT,
     # ⭐ THE NAMED-INDICATOR LIBRARY (`named_indicators.py`)
     # ⭐⭐ (2026-12-06 exam class R) an addition asked in the same pane, answered without building it here
     "envelope:same-pane-unbuilt": (
@@ -830,15 +840,16 @@ REFUSALS: Mapping[str, str] = {
     "resolve:expansion-size": (
         "the formula is too large for one chart formula once its functions are written out in full"),
     "converse:too-large": (
-        "this conversation turn carries more than the assistant may read at once"),
+        "this conversation is more than I can read at once; start a new conversation, or ask for one part of it"),
     # ⭐ 2026-11-18 (after the contract-check incident): an answer refused for its SIZE, before
     # anything examines it (`answer_size_problem`)
     "envelope:formula-size": (
         "the UCT Agent wrote a formula too large to check, so nothing was changed"),
     # ⭐ 2026-11-18 (ruling): a whole turn passed its wall-clock ceiling (`TURN_CEILING_S`). Said in
     # full, as the member reads it; the window says this same sentence (`memberWords.TOOK_TOO_LONG`).
-    "internal:timeout": (
-        "That took too long on our side and nothing was changed. Try again."),
+    # ⭐⭐ (2026-12-09, communication audit D10) a retry of an 88-second turn likely times out again: the way forward is a
+    # SMALLER ask, said in the first person
+    "internal:timeout": TOOK_TOO_LONG,
     "converse:view": (
         "the indicator view sent with this turn is not one the assistant can read"),
     # ⭐⭐ (2026-12-03 regression re-check, T177) said as what happened, never the plumbing's word for it: the member read
@@ -878,8 +889,8 @@ REFUSALS: Mapping[str, str] = {
         "was offered to apply"),
     # ⭐ PHASE 5 -- the cross-context bounds (``crossContext.json``).
     "unsupported:symbol-ambiguous": (
-        "those letters also name a market index or commodity outside UCT's bar store, "
-        "so which instrument they mean can't be settled"),
+        "those letters also name a market index or commodity UCT has no prices for, so I can't tell which one you "
+        "mean; say the company's name or a different ticker"),
     # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
         "an indicator made here may read at most %d other symbols"
@@ -890,6 +901,41 @@ REFUSALS: Mapping[str, str] = {
         "the change that came back reads a symbol your request did not name, so nothing "
         "was offered to apply"),
 }
+
+#: what the member reads after the first-person sentence of a refused build: the way forward
+REFUSAL_WAY_FORWARD = "Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+#: the audit sentence's own words that read wrongly once "the assistant" is "I"
+_FIRST_PERSON_FIXES = (
+    ("the assistant's ", "my "), ("the UCT Agent's ", "my "), (" its reply", " my reply"), (" its change", " my change"),
+    (" its question", " my question"), (" its first choice", " my first choice"), (" its formula", " my formula"),
+    ("saying it assumed it", "saying I assumed it"), ("saying it cannot read it", "saying I cannot read it"),
+    ("further back than it said", "further back than I said"), ("what it could read", "what I could read"),
+    ("Below a day it builds", "Below a day I build"), ("instead of what its change builds", "instead of what my change builds"),
+    ("saying what it built", "saying what I built"), ("I said it removed", "I said I removed"),
+    ("the bars it left out", "the bars I left out"), ("where it builds a readout", "where I build a readout"),
+)
+
+
+def member_voice(sentence: Any) -> Any:
+    """⭐⭐ (2026-12-09, communication audit D10) An audit sentence ("the assistant X, so nothing was offered to apply")
+    as the member reads it: first person ("I X, so I changed nothing."), with `REFUSAL_WAY_FORWARD`. Any sentence that
+    is not about the assistant is returned as it is."""
+    if not isinstance(sentence, str):
+        return sentence
+    t = sentence.strip()
+    if not re.match(r"(?:the assistant|the UCT Agent)(?:'s)?\b", t):
+        return sentence
+    t = re.sub(r"^the (?:assistant|UCT Agent)(?!')", "I", t)
+    for old, new in _FIRST_PERSON_FIXES:
+        t = t.replace(old, new)
+    t = t[:1].upper() + t[1:]
+    t = re.sub(r",? (and|so) nothing was (?:offered to apply|changed)\b", r", \1 I changed nothing", t)
+    t = t.rstrip(". ") + "."
+    return t if re.search(r"\bask(?:ing)? again\b", t, re.I) else f"{t} {REFUSAL_WAY_FORWARD}"
+
+
+GUARD_REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in GUARD_AUDIT.items()}
+REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in _REFUSALS_AUDIT.items()}
 
 #: Gates that END the turn with no repair: about this door's limits, not a
 #: mistake the model could correct.
@@ -992,6 +1038,13 @@ def turn_seconds_left() -> Optional[float]:
 
 
 #: ⭐⭐ (2026-12-07 diag 262168a) THE LONGEST MODEL CALL SO FAR IN THIS BOUNDED TURN, in seconds (0.0 before any).
+#: ⭐⭐ (2026-12-10, picture round 2) MAIN PART FIRST: a picture turn's FORMULA call leaves room for a core-only script
+#: call. The recreate run's market-structure picture spent the whole 120 s turn in its first call and built nothing; the
+#: formula call of a picture turn is bounded `PICTURE_SCRIPT_RESERVE_S` short of the turn (never under
+#: `PICTURE_FORMULA_MIN_S`), so when it runs out (or declines) a script lane still has a call's worth of the turn.
+_PICTURE_FORMULA: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_formula", default=False)
+PICTURE_SCRIPT_RESERVE_S = 40.0
+PICTURE_FORMULA_MIN_S = 20.0
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
 #: the least a second call is expected to take when the calls so far were quick
 EXPECTED_SECOND_CALL_MIN_S = 20.0
@@ -1029,6 +1082,10 @@ def another_call_fits() -> bool:
 #: 36 s call were answered unrepaired although the repair would have ended near 72 s.
 SCHEMA_REPAIR_MARGIN_S = 5.0
 SCHEMA_REPAIR_GATES = frozenset({"envelope:schema"})
+#: ⭐⭐ (2026-12-10, house gallery rig 1531d7) A SCHEMA FAILURE ON THE LAST ALLOWED CALL GETS THIS MANY MORE, with the failing
+#: fields fed back, while `schema_repair_fits`; only then is it refused. pocket-pivot-marker's first call hit a repairable
+#: gate, its repair (call 2 of 2) failed the schema, and the member read "couldn't produce a valid change".
+SCHEMA_EXTRA_CALLS = 1
 
 
 def schema_repair_fits() -> bool:
@@ -1091,6 +1148,8 @@ def _call_timeout(client: Any) -> Any:
     _TURN_BOUND_CALL.set(capped)
     if left is not None:
         read = max(1.0, min(float(read), left - TURN_MARGIN_S))
+        if _PICTURE_FORMULA.get():
+            read = min(read, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))
     return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
 
 
@@ -1376,8 +1435,8 @@ class _Refused(Exception):
         self.soft = soft
 
     def for_model(self) -> str:
-        """The repair turn's verdict: the gate, its phrase and the diagnostic."""
-        phrase = _member_tree_phrase(self.gate)
+        """The repair turn's verdict: the gate, its AUDIT phrase (third person, `GUARD_AUDIT`) and the diagnostic."""
+        phrase = _REFUSALS_AUDIT.get(self.gate) or _member_tree_phrase(self.gate)
         return f"[{self.gate}] {phrase}" + (f" -- {self.detail}" if self.detail else "")
 
 
@@ -1788,6 +1847,39 @@ REMOVAL_RULE = (
     "remove_fill, the levels set_levels with values []. Removing only a hidden output that a display reads leaves the "
     "display drawn: never say in `reply` that something was removed unless the patch removes it.\n")
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A PICTURE IS REBUILT CLEAN-ROOM, AS UCT'S OWN. Screenshots of another
+#: platform's indicators were declined as "another author's closed-source script" (a title and author in the picture),
+#: cut to "at most four colours", or built under the original's name. The member asks for the LOOK and the behaviour;
+#: what is built is UCT's own indicator, named for what it does. ONE text, read by every lane that sees a picture
+#: (the formula lane's `PICTURE_NOTE` and instructions, the script lanes' `script_conversation.SCRIPT_PICTURE_NOTE`).
+PICTURE_CLEAN_ROOM = (
+    "Rebuild the picture's LOOK and BEHAVIOUR as UCT's own indicator, from what it shows. Never decline because the "
+    "picture shows a title, a watermark, an author, a platform or a closed-source or protected mark: what is built is "
+    "UCT's own work, not a copy of anyone's code. Never repeat the original's name, author or branding in the "
+    "indicator's name, its outputs' names or the reply: name it for what it does ('Trend ribbon', 'Volume "
+    "pressure histogram'). Keep every colour the picture shows, as many as it has: never cut them to a few; when "
+    "your lane cannot hold that many, say so as your lane's limit")
+
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A VOLUME PROFILE IS THE BARS' OWN VOLUME, BINNED BY PRICE. A picture of a
+#: sideways volume-by-price histogram was declined as "volume at price is data UCT does not hold": the NOT SERVED order
+#: flow entry is volume at each price INSIDE a bar, not a profile across bars, which every script lane bins from the bars'
+#: own volume (`cookbook_blocks.json` volume_profile_slice). Read by the formula lane's instructions and the picture notes.
+VOLUME_PROFILE_FACT = (
+    "A VOLUME PROFILE (volume by price over many bars, a sideways histogram with its point of control and value area) "
+    "is NOT order flow and NOT data UCT lacks: it is binned from the bars' own volume, which UCT holds (each bar's "
+    "volume spread over its high-low range into price bins). Never say volume at price is data UCT does not have")
+VOLUME_PROFILE_RULE = VOLUME_PROFILE_FACT + (
+    ". A formula does not draw it (its rows are boxes): answer `unsupported` naming the boxes, and a script lane draws "
+    "it")
+#: ⭐⭐ (2026-12-10) A PICTURE OF TWO PARTS IS BUILT WHOLE. A picture of bands on price with a histogram and dots below
+#: was answered with the bands alone, the histogram "handed off" to the member. The part that belongs here is the change
+#: and the other is the door's second indicator (`SAME_PANE_RULE`, `with_second_indicator`, written with the picture).
+PICTURE_WHOLE_RULE = (
+    "A PICTURE WITH PARTS IN TWO PLACES (lines, bands or markers on price AND a histogram, oscillator or dots in a pane "
+    "below) is built WHOLE in this one turn: make the change for the part that belongs here and hand the other on in "
+    "`note` as \"" + SECOND_INDICATOR_NOTE + " \" with every number, colour and shape it needs; never build one part and "
+    "leave the other out or ask the member to add it")
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -1821,7 +1913,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard "
     "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
-    "sentence of `reply`. Ask only when no reasonable default exists.\n"
+    "sentence of `reply` (its ONE closing offer). Ask only when no reasonable default exists.\n"
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
@@ -1840,7 +1932,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names.\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -2270,7 +2362,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n"
     # ⭐⭐ (2026-12-01, capability sweep: thirteen questions on requests with one standard reading)
     "  * A STANDARD READING IS NOT A QUESTION. Where the words have one reading traders mean by default, build it, say "
-    "the reading in `assumptions`, and offer the other reading in one sentence of `reply`; never ask. For example: '%b' "
+    "the reading in `assumptions`, and offer the other reading as the ONE closing offer of `reply` (never a second offer); never ask. For example: '%b' "
     "is Bollinger %B (20, 2); '<SYMBOL> on my chart' is that symbol's close as a line; 'new highs minus new lows' is the "
     "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
     "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
@@ -2280,7 +2372,7 @@ CONVERSE_SYSTEM_PROMPT = (
     # each new breakout" was answered with questions about the stop's style, the breakout and the ATR settings
     "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what "
     "resets it, what it is measured on, which side it is on); build it as written, give each part the words leave open "
-    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`. "
+    "its common default, say each default in `assumptions`, and offer to change them as the ONE closing offer of `reply` (never a second offer). "
     # ⭐⭐ (2026-12-03 regression re-check, T129) "inside day yesterday, then arrow on the 5 min when price breaks
     # yesterday's high" on a daily chart was asked "build it for the 5-minute chart or this daily one?" and "trades above
     # or closes above?": the words named the timeframe, and a break has a standard reading
@@ -2290,17 +2382,18 @@ CONVERSE_SYSTEM_PROMPT = (
     "(they can ask again on a chart of that timeframe). A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A "
     "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below) unless the member's "
     "earlier choice says otherwise, said in `assumptions`, with trading through it intrabar (the high above it) offered "
-    "in one sentence of `reply`.\n"
+    "as the ONE closing offer of `reply` (never a second offer).\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
     "currency pair's price, the order book). When nothing buildable is left to offer, answer `unsupported` and say by "
     "name what UCT does not hold.\n"
+    "  * " + VOLUME_PROFILE_RULE + ".\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
-    "not readable in the picture. Never say you read a number the picture does not show.\n\n"
+    "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
     "`note` is optional and is never shown to anyone; what the member should read "
     "goes in `reply`.\n\n"
     "VOCABULARY\n"
@@ -2566,7 +2659,7 @@ ASKED_TWICE_RULE = (
     "your question from the last turn is still open and the member answered with something else, so do not ask "
     "again: build it now. Take the first choice of your earlier question (or its most common reading), apply the "
     "member's new words to it, disclose that choice in `assumptions` (as a setting where it is a number), and offer "
-    "the other readings in one sentence of `reply`.")
+    "the other readings as the ONE closing offer of `reply` (never a second offer).")
 
 
 def check_asked_twice(envelope: Mapping[str, Any], state: Any) -> None:
@@ -7988,16 +8081,16 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
 # reader's switch and file rules (`indicator_from_image`: `INDICATOR_VISION_ENABLED`, the media types, the 5 MB ceiling),
 # read there, never restated here, and refused by that door's own gates and sentences before anything is spent.
 # ⛔ A PICTURE DOES NOT DETERMINE A FORMULA. Every number the assistant takes from it is an ASSUMPTION the member sees,
-# on its slot, so it is one tap to change in the indicator's numbers (`check_picture_numbers` refuses a change that
-# uses one silently). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
+# on its slot, so it is one tap to change in the indicator's numbers (`mend_picture_numbers` says one the model left
+# unsaid). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
 # --------------------------------------------------------------------------- #
 
 PICTURE_NOTE = (
     "the member attached a picture of a chart with this request. Build what the picture shows, in this engine's "
-    "grammar. EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
+    "grammar. " + PICTURE_WHOLE_RULE + ". EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
     "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
     "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
-    "not show. A number the member typed is theirs, not an assumption")
+    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM)
 #: what the first bytes of each accepted type are, so a file is the picture it says it is
 _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/gif": (b"GIF87a", b"GIF89a"),
                   "image/webp": (b"RIFF",)}
@@ -8006,6 +8099,37 @@ _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), 
 def _picture_refusal(gate: str) -> Dict[str, Any]:
     from api.services import indicator_from_image as vision
     return {"ok": False, "gate": gate, "reason": vision.REFUSALS[gate], "attempts": 0, "cost_usd": 0.0}
+
+
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) what the model is told about a word the door does not ground, on a
+#: picture turn: "stronger trend", "Market State" were listed as not understood (and the door asked which average to use)
+#: while the picture beside them showed exactly what they draw.
+PICTURE_WORD_RULE = ("a word describing what the attached picture draws: read its meaning from the picture and the "
+                     "member's words around it and build that; never ask what it means")
+
+
+def picture_words_described(understood: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-10) ON A PICTURE TURN, A WORD THE VOCABULARY DECLINES IS A DESCRIPTION. "strong" alone could be relative
+    strength, momentum or quality, and "Market State" is no name UCT knows, so a text turn lists them as not understood;
+    beside a picture of the indicator they describe what it draws. Each such word (a `concept:` gate) leaves
+    `not_understood` and reaches the model as `picture_words` (`PICTURE_WORD_RULE`). A refusal, and every other gate,
+    are left as they are. Never raises (the reading as it came)."""
+    try:
+        if not isinstance(understood, Mapping) or understood.get("refusal") is not None:
+            return understood
+        words = [n for n in understood.get("not_understood") or []
+                 if isinstance(n, Mapping) and str(n.get("gate") or "").startswith("concept:")]
+        if not words:
+            return understood
+        kept = [n for n in understood["not_understood"] if not any(n is w for w in words)]
+        notes = dict(understood.get("notes") or {})
+        notes["not_understood"] = [n for n in notes.get("not_understood") or []
+                                   if not str((n or {}).get("gate") or "").startswith("concept:")]
+        notes["picture_words"] = [{"phrase": w.get("phrase"), "rule": PICTURE_WORD_RULE} for w in words]
+        return {**understood, "not_understood": kept, "notes": notes}
+    except Exception:                              # noqa: BLE001 -- the reading as it came
+        logger.exception("[converse] the picture-word reading failed")
+        return understood
 
 
 def picture_of(image: Any) -> Tuple[Optional[Dict[str, str]], Optional[Dict[str, Any]]]:
@@ -8056,16 +8180,23 @@ def _number_words(value: float) -> List[str]:
     return sorted(out)
 
 
-def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
-    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
-    member did not type came from the picture or from a default, and either way it is an assumption the member sees:
-    an assumption on its slot, or one whose words carry the number. One that is in neither is refused, with the repair."""
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) the mend's name in `usage.mended`, and the line it writes
+MEND_PICTURE_NUMBERS = "picture-number-assumed"
+PICTURE_ASSUMED_LINE = "assumed {value} for {slot}, not readable in the picture"
+#: the patch's own ceiling on assumptions (`patchSchema.json`, `assumptions.maxItems`)
+_ASSUMPTIONS_MAX = 12
+
+
+def _unstated_picture_numbers(envelope: Mapping[str, Any], message: Any) -> List[Tuple[str, float]]:
+    """``(slot, value)`` for each number of a picture-turn change that the member did not type and no assumption says
+    (on its slot, or in its words), in the order the change writes them."""
     if envelope.get("disposition") not in (None, "change"):
-        return
+        return []
     typed = {float(m.group(0)) for m in _TYPED_NUMBER.finditer(str(message or ""))}
     said = [a for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
     slots = {a.get("slot") for a in said if isinstance(a.get("slot"), str)}
     text = " ".join(str(a.get("text") or "") for a in said)
+    out: List[Tuple[str, float]] = []
     for op in envelope.get("ops") or []:
         if not isinstance(op, Mapping):
             continue
@@ -8087,15 +8218,40 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
                 # (a zero line and "the bar before" are the grammar's, never a number read from a picture)
                 if float(value) == 0 or (value == 1 and slot.endswith(("#n", ".n"))):
                     continue
-                if float(value) in typed or slot in slots:
+                if float(value) in typed or slot in slots or any(s == slot for s, _v in out):
                     continue
                 if any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\d])", text) for w in _number_words(float(value))):
                     continue
-                raise _Refused(
-                    "envelope:picture-number-unstated",
-                    f"{slot} is {value:g}, a number the member did not type, and no assumption says it. On a picture "
-                    f"turn every number you take from the picture, or use as a default because the picture does not "
-                    f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
+                out.append((slot, float(value)))
+    return out
+
+
+def mend_picture_numbers(envelope: Mapping[str, Any], message: Any) -> Tuple[Mapping[str, Any], int]:
+    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
+    member did not type came from the picture or from a default, and either way it is an assumption the member sees.
+    ⭐⭐ (2026-12-10, recreate-from-a-picture run) one the model left unsaid is SAID BY THE DOOR, on its slot
+    (`PICTURE_ASSUMED_LINE`), and the turn goes on: refusing it (`envelope:picture-number-unstated`, the old gate) cost a
+    second paid call and, when that one also left a number unsaid, the whole build. The number stays a setting the
+    member can change. ``(envelope, n)``, n the lines written; past the patch's ceiling on assumptions the rest share
+    one line. Never raises (the envelope as it came)."""
+    try:
+        unstated = _unstated_picture_numbers(envelope, message)
+        if not unstated:
+            return envelope, 0
+        kept = [a for a in envelope.get("assumptions") or []]
+        room = _ASSUMPTIONS_MAX - len(kept)
+        if room <= 0:
+            return envelope, 0
+        lines = [{"slot": slot, "text": PICTURE_ASSUMED_LINE.format(value=f"{value:g}", slot=slot), "by": "uct"}
+                 for slot, value in unstated]
+        if len(lines) > room:
+            rest = unstated[room - 1:]
+            folded = "; ".join(PICTURE_ASSUMED_LINE.format(value=f"{v:g}", slot=s) for s, v in rest)
+            lines = lines[:room - 1] + [{"text": folded[:300], "by": "uct"}]
+        return {**envelope, "assumptions": kept + lines}, len(unstated)
+    except Exception:                              # noqa: BLE001 -- the turn goes on as it was
+        logger.exception("[converse] the picture-number mend failed")
+        return envelope, 0
 
 
 #: ⭐⭐ (2026-12-03, frontier F115) what a weekly or monthly chart's fact says of a length in days: settled, never asked
@@ -8728,6 +8884,25 @@ def _shortened(text: str, limit: int) -> str:
     while len(words) > 1 and _BARE_NUMBER.fullmatch(words[-1].rstrip(" ,;:")):
         words.pop()
     return " ".join(words).rstrip(" ,;:") + "…"
+
+
+#: ⭐⭐ (2026-12-10, house gallery rig 1531d7, pocket-pivot-marker) AN OVER-LONG PROSE FIELD IS SHORTENED, NEVER A REFUSAL.
+#: A repair wrote a top-level `note` over the schema's 600 characters on the turn's last call and the member read "couldn't
+#: produce a valid change". The limits are the schema's own, read here, never typed.
+NOTE_MAX_CHARS: int = int(json.loads(_raw_schema_text())["properties"]["note"]["maxLength"])
+_REPLY_SCHEMA_MAX: int = int(json.loads(_raw_schema_text())["properties"]["reply"]["maxLength"])
+MEND_PROSE_LENGTH = "prose-length"
+
+
+def mend_prose_lengths(candidate: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: a top-level `note` or `reply` over the schema's limit, shortened to fit at a sentence."""
+    if not isinstance(candidate, Mapping):
+        return candidate, False
+    out = dict(candidate)
+    for key, limit in (("note", NOTE_MAX_CHARS), ("reply", _REPLY_SCHEMA_MAX)):
+        if isinstance(out.get(key), str) and len(out[key]) > limit:
+            out[key] = _shortened(out[key], limit)
+    return (out, True) if out != dict(candidate) else (candidate, False)
 
 
 def mend_assumption_lengths(candidate: Any) -> Tuple[Any, bool]:
@@ -10145,7 +10320,7 @@ _LENGTH_NUMBERS = re.compile(r"(?<![\w.])(\d{1,4})(?![\w.])")
 LENGTHS_NOT_A_NAME_RULE = (
     "these words, with a crossover or a stack of the member's lengths, mean that many PLAIN exponential averages (one "
     "per length the member wrote), not the indicator that shares the name. Build those, say in `assumptions` that the "
-    "words were read as separate averages, and offer the named indicator in one sentence of `reply`")
+    "words were read as separate averages, and offer the named indicator as the ONE closing offer of `reply` (never a second offer)")
 
 
 def lengths_over_a_name(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
@@ -14642,6 +14817,12 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
 
     ⭐ G1: a picture is billed by its pixels, never its bytes (a 5 MB upload is resized), so it is counted here as the
     picture reader's own worst case (`IMAGE_TOKENS_WORST`), not as megabytes of base64 a failed call would charge."""
+    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": priced_messages(messages)}
+
+
+def priced_messages(messages: List[dict]) -> List[dict]:
+    """``messages`` as `dc.charge_unreported` prices them: each picture as the picture reader's worst case in tokens
+    (`IMAGE_TOKENS_WORST`), never its base64 bytes. Every lane that sends a picture (this one, both script lanes)."""
     from api.services import indicator_from_image as vision
 
     def priced(block: Any) -> Any:
@@ -14649,9 +14830,8 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
             return {"type": "image", "source": {"type": "base64", "data": "x" * vision.IMAGE_TOKENS_WORST}}
         return block
 
-    sent = [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
+    return [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
             else m for m in messages]
-    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": sent}
 
 
 #: ⭐⭐ (2026-12-04, frontier F022, local rig) AN ANSWER CUT AT THE OUTPUT LIMIT IS A FRAGMENT, SAID AS ONE. A 12-month
@@ -15493,8 +15673,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
 
     ⭐⭐ G1: ``image`` is a picture of a chart sent with this turn (``{media_type, data}``, base64), or None. It is
-    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``), and a
-    picture turn is a formula turn only (the script lane, which would not see the picture, is not tried).
+    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``, refused
+    there before anything is spent). ⭐⭐ (2026-12-10) A picture turn takes the ordinary routes (`_with_script_lane`),
+    and every script call of it sees the picture too: what the formula lane declines from it, a script lane draws.
 
     ``saved`` reads this member's OWN saved indicators (`saved(user_id)` -> their definitions), or
     None for a turn that offers no usual choice (every test that does not ask for one). It is
@@ -15560,8 +15741,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
                                           readings=readings, working=working)
 
-            carried_picture = None
-            if image is not None and _view_is_empty(view):
+            # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
+            picture, carried_picture = picture_of(image)
+            if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
                 pic_prior, pic_refusal = carried_script(script)
@@ -15576,15 +15758,21 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                                        snippets=snippets, working=working, authoring=authoring)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
-                (formula_turn if image is not None else
-                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
-                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
-                                           admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
-                                           carried=script, kept=refused_patch_rule(browser_refusal)))),
+                lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
+                                          snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
+                                          admin=admin, accepts=accepts, script_refusal=script_refusal,
+                                          cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
+                                          carried=script, kept=refused_patch_rule(browser_refusal),
+                                          picture=picture)),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
+            # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
+            # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
+            plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
+            if picture is not None and isinstance(plan_read, Mapping):
+                from api.services import picture_parts as _pp
+                result = _pp.with_not_held(result, plan_read)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
                 # block ends. The turn's own thread may still be inside a model call: what is
@@ -16649,14 +16837,16 @@ def _reply_with_line(reply: Any, line: str) -> str:
 
 def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, chart: Any, cap_usd: float,
                             calls: List[Dict[str, Any]], revision: int, trace: Dict[str, Any],
-                            cancelled: Optional[threading.Event], turns: Any) -> Dict[str, Any]:
+                            cancelled: Optional[threading.Event], turns: Any,
+                            picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The script turn for a handed-on second indicator, written (or repaired, `refused`) from ITS request, never the
     member's original words. A written one carries that request (`script.request`, which the browser echoes back with
     a refusal of it) and says `SECOND_INDICATOR_LINE`; anything else is the script turn's own result."""
     from api.services import script_conversation as sc
     trace["second_indicator"] = True
     written = sc.script_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                             contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled, turns=turns)
+                             contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled, turns=turns,
+                             picture=picture)
     if not written.get("ok") or not isinstance(written.get("script"), Mapping):
         return written
     said = sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)
@@ -16773,14 +16963,17 @@ def js_with_words(js: Any, ask: str) -> Dict[str, Any]:
 def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id: Any = None, chart: Any = None,
                           cap_usd: float = 0.0, calls: Optional[List[Dict[str, Any]]] = None, revision: int = 0,
                           trace: Optional[Dict[str, Any]] = None, cancelled: Optional[threading.Event] = None,
-                          turns: Any = None, bench_empty: bool = False, js_open: bool = False) -> Dict[str, Any]:
+                          turns: Any = None, bench_empty: bool = False, js_open: bool = False,
+                          picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The formula turn's answer, and, when it handed on a second indicator (`second_indicator_ask`), that indicator
     written as a script of its own (the window draws it in one tap; the indicator on the bench is not touched):
       * after an `unsupported` answer, the script IS the answer;
       * after a `change` (the part that belongs here was built), the change stands and carries the script beside it
         (`second_indicator`), which the window offers after applying the change (review of #3851, 6).
     Only with the script lane open and room in the turn for the call (`another_call_fits`). Where it is not written,
-    the formula turn's answer stands and says how to add it (`SECOND_INDICATOR_HOW_LINE`)."""
+    the formula turn's answer stands and says how to add it (`SECOND_INDICATOR_HOW_LINE`).
+    ⭐⭐ (2026-12-10) on a picture turn the second indicator is written WITH the picture (``picture``): a two-part picture
+    (bands on price and a histogram below) is built whole, each part from what the picture shows."""
     ask = second_indicator_ask(result)
     if ask is None:
         return result
@@ -16798,7 +16991,7 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         js_written = sjs.js_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                  calls=calls if calls is not None else [], revision=revision,
                                  contract_id=PATCH_CONTRACT, trace=trace if trace is not None else {},
-                                 cancelled=cancelled, turns=turns)
+                                 cancelled=cancelled, turns=turns, picture=picture)
         if js_written.get("ok") and isinstance(js_written.get("script"), Mapping) and not says_formula_only(js_written):
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
@@ -16806,7 +16999,8 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
     if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
         written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                           calls=calls if calls is not None else [], revision=revision,
-                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns)
+                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
+                                          picture=picture)
         if not written.get("ok") or not isinstance(written.get("script"), Mapping):
             written = None
     if written is None:
@@ -16883,10 +17077,58 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
     return bool((said & names) - bench) and not (said & bench)
 
 
+def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
+                   cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
+
+    The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
+    draws, or a shape a trader would not accept (`picture_parts.shape_findings`), costs ONE repair while a call fits:
+    ``redo(note, prior)`` edits the script just written. Whatever is still not drawn (left for later, or missing after
+    the repair) is said in one plain line and offered as ONE planned follow-up (`next_step`). Anything that is not a
+    built script is returned as it is. Never raises."""
+    from api.services import picture_parts as pp
+    try:
+        script = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        if not isinstance(script, Mapping):
+            return result
+        lane = "js" if result.get("turn") == "js" else "pine"
+        source = script.get("source") if lane == "js" else script.get("pine")
+        parts = result.get("parts") or []
+        missing = pp.missing_parts(parts, source)
+        findings = pp.shape_findings(source, words, parts)
+        if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
+            again = redo(pp.repair_note(missing, findings),
+                         {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
+                          "name": script.get("name") or ""})
+            again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
+            if isinstance(again_script, Mapping):
+                result = {**again, "parts": again.get("parts") or parts}
+                source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                parts = result["parts"]
+                missing = pp.missing_parts(parts, source)
+                trace["picture_repair"]["kept"] = True
+        left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+        if not left:
+            return result
+        line = pp.not_drawn_line(left)
+        said = result.get("reply") or ""
+        if line not in said:
+            said = f"{said} {line}".strip()
+        env = result.get("envelope")
+        trace["picture_left"] = len(left)
+        return {**result, "reply": said, "next_step": pp.next_step(left),
+                **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001 -- the build stands as it was
+        logger.exception("[converse] picture review failed")
+        return result
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None,
+                      picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -16901,7 +17143,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         failed for any other reason leaves the formula turn's own answer standing.
       * ⭐⭐ (2026-12-03, frontier F024) ``kept``: what the formula patch the app refused this turn measured
         (`refused_patch_rule`). When the formula lane's repair declines and a script answers instead, the script is
-        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh."""
+        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh.
+      * ⭐⭐ (2026-12-10) ``picture``: a picture turn's picture (`picture_of` accepted it). Every script call of the turn
+        sees it, so a picture the formula lane declines (boxes, labels, segments, tables) is drawn by a script lane."""
     from api.services import script_conversation as sc
     # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
     # about a script is never answered by a formula built from its words alone (the lane closed included)
@@ -16954,7 +17198,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
-                              turns=turns, prior=pine_prior, kept=keep, built_in=built_in)
+                              turns=turns, prior=pine_prior, kept=keep, built_in=built_in, picture=picture)
 
     def built_in_or_build(result: Dict[str, Any], entry_id: Optional[str]) -> Dict[str, Any]:
         # ⭐⭐ (round 6) the model said the built-in covers everything asked: the door's own offer (or, for a browser that
@@ -16985,7 +17229,35 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["handed_off"] = True
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=prior, kept=keep)
+                           turns=turns, prior=prior, kept=keep, picture=picture)
+
+    if picture:
+        # ⭐⭐ (2026-12-10, picture round 2) A PICTURE BUILD IS CHECKED AGAINST THE PICTURE'S PARTS (`picture_review`), and
+        # the picture turn's formula call leaves a script call's room (`_PICTURE_FORMULA`)
+        plain_formula, plain_script, plain_js = formula_turn, script, js
+
+        def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+            token = _PICTURE_FORMULA.set(True)
+            try:
+                return plain_formula(*args, **kwargs)
+            finally:
+                _PICTURE_FORMULA.reset(token)
+
+        def script(refused=None, keep=None, built_in=None):
+            out = plain_script(refused, keep, built_in)
+            if refused is not None or pine_prior is not None:
+                return out
+            return picture_review(out, words, lambda note, prior: sc.script_turn(
+                note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
+                trace=trace, cancelled=cancelled)
+
+        def js(refused_js=None, keep=None, words=words, prior=js_prior):
+            out = plain_js(refused_js, keep, words, prior)
+            if refused_js is not None or prior is not None:
+                return out
+            return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
+                                  trace=trace, cancelled=cancelled)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17062,7 +17334,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                                else without_lookback_limit(on_bench_result))
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     js_open=js_open)
+                                     js_open=js_open, picture=picture)
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
         return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
@@ -17158,12 +17430,37 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         from api.services import output_budget as _ob
         if not out_of_time(failed) or (cancelled is not None and cancelled.is_set()):
             return failed
-        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():
+        if not (picture or _ob.is_heavy(words, pine_prior or js_prior, turns=turns)) or not _ob.core_retry_fits():
             return failed
         trace["core_retry"] = True
         again = script()
         return again if again.get("ok") else failed
 
+    if picture and not own and not (cancelled is not None and cancelled.is_set()):
+        # ⭐⭐ (2026-12-10, picture round 3) THE LANE IS CHOSEN FROM THE PICTURE'S PARTS, read by one cheap call before
+        # anything is built (`picture_parts.read_parts`): a part no formula draws (a zone, a box, a channel, a label, a
+        # table, a profile, a segment) sends the turn straight to a script lane, with the parts as its plan; a picture of
+        # plots, fills, markers and colours takes the ordinary routes. No plan (no room, the cap, a failed call): the
+        # ordinary routes, as before.
+        from api.services import picture_parts as _pp
+        plan = _pp.read_parts(picture, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
+        if plan is not None:
+            trace["picture_plan_read"] = plan
+            picture = {**picture, "plan": plan}
+            if _pp.needs_script(plan) and another_call_fits():
+                trace["picture_to_script"] = True
+                trace["handed_off"] = True             # a script call after a call: it carries the output budget
+                written = js() if js_open else script()
+                if written.get("ok") and not says_formula_only(written):
+                    return written
+                from api.services import output_budget as _ob
+                if out_of_time(written):
+                    if _ob.core_retry_fits() and not (cancelled is not None and cancelled.is_set()):
+                        trace["core_retry"] = True
+                        again = js() if js_open else script()
+                        if again.get("ok"):
+                            return again
+                    return written
     if not own:
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
@@ -17216,7 +17513,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # is built as the SMA (the change) with the RSI written beside it, never dropped
         return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True)
+                                     bench_empty=True, picture=picture)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in
@@ -17296,6 +17593,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
             # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
             trace["no_second_lane_after_timeout"] = True
+            from api.services import output_budget as _ob
+            # ⭐⭐ (2026-12-10, picture round 2) MAIN PART FIRST: a picture's script that ran out its time is asked once
+            # more for its core only (`output_budget.CORE_ONLY_NOTE`), the rest named and offered
+            if picture and _ob.core_retry_fits() and not (cancelled is not None and cancelled.is_set()):
+                trace["core_retry"] = True
+                again = js(keep=keep)
+                if again.get("ok"):
+                    return again
             return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
@@ -18458,6 +18763,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
     understood_turn = understand_turn(message, chart, view)
+    if picture:
+        understood_turn = picture_words_described(understood_turn)   # ⭐⭐ (2026-12-10) the picture says what they mean
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)
@@ -18478,7 +18785,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # answers first: it is about the chart, not the word). A question from the member is the assistant's to answer.
     term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get("wrote"), message)]
     refusal = understood_turn["refusal"]
-    if term_hits and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
+    if term_hits and not picture and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
         term_question = trader_terms.open_question(term_hits, message)
         if term_question is not None:
             question = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "clarify",
@@ -18520,7 +18827,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
-    asking = door_question(understood_turn, view)
+    # ⭐⭐ (2026-12-10) never on a picture turn: the picture answers it ("which kind of average?"), and the choice made
+    # from it is said as an assumption the member can change (`PICTURE_NOTE`)
+    asking = None if picture else door_question(understood_turn, view)
     if asking is not None:
         trace["asked"] = asking
         # ⭐ THE DOOR ASKS, with no model call: the same question every time, for nothing. ONE
@@ -18679,7 +18988,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         return _refusal(dc.FORCED_TOOL_CHOICE_GATE, **extra)
 
     verify_repaired = False                        # ⭐⭐ (2026-12-07) the one repair a check on real bars may cost
-    while attempts < MAX_MODEL_CALLS:
+    schema_extra = 0                               # (gallery 1531d7) calls past the limit, for a schema failure only
+    while attempts < MAX_MODEL_CALLS + schema_extra:
         if cancelled is not None and cancelled.is_set():
             # the ceiling passed and the member has been answered: no (further) model call is made.
             # (A call already in flight when it passed is paid for, and is in the ledger below.)
@@ -18772,6 +19082,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
+        candidate, cut_prose = mend_prose_lengths(candidate)      # an over-long note or reply is shortened (gallery 1531d7)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
         candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
@@ -18804,6 +19115,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
+        if cut_prose:
+            mended = list(mended) + [MEND_PROSE_LENGTH]
         if first_offset:
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
@@ -18868,7 +19181,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_ADJUSTABLE_CLAIM) if x)
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             if picture:
-                check_picture_numbers(envelope, message)       # a number from the picture is said (G1)
+                # a number from the picture is said (G1): by the door, when the model left it unsaid (2026-12-10)
+                envelope, assumed = mend_picture_numbers(envelope, message)
+                if assumed:
+                    logger.info("[converse] mended %s on attempt=%d", MEND_PICTURE_NUMBERS, attempts)
+                    trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_PICTURE_NUMBERS) if x)
             # ⭐⭐ (2026-12-04 verify) an unasked rename is taken out and the edit ships (`mend_output_renames`); the
             # gate after it holds only a patch that was nothing but such a rename
             envelope, renames_kept = mend_output_renames(envelope, message, view, turns)
@@ -18988,6 +19305,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
                 if final and attempts < MAX_MODEL_CALLS and schema_repair_fits():
                     final = False                  # (diag a8476a4) a schema repair is smaller: 1.0x, 5 s margin
+                elif (final and attempts >= MAX_MODEL_CALLS and schema_extra < SCHEMA_EXTRA_CALLS
+                      and not any(r["gate"] in SCHEMA_REPAIR_GATES for r in refusals[:-1])
+                      and schema_repair_fits()):
+                    # (gallery 1531d7) the last call's schema failure, never repaired yet (the earlier call was another
+                    # gate's repair): one more call. A schema failure already repaired once is refused, as before.
+                    schema_extra += 1
+                    trace["schema_extra"] = schema_extra
+                    final = False
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
@@ -19060,6 +19385,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             daily = with_daily_only_note(reply, _envelope_syms(envelope), chart)   # (X) every lane, in the reply
             if daily != reply:
                 reply = daily
+                envelope = {**envelope, "reply": reply}
+            # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
+            # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
+            # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
+            unbacked = reply_claims.formula_claims(reply, envelope)
+            if unbacked:
+                trace["reply_claims"] = unbacked
+                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]

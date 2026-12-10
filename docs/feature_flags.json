@@ -740,6 +740,13 @@
       ],
       "note": ""
     },
+    "EARNINGS_PACK_ENABLED": {
+      "status": "dark",
+      "where": [
+        "worker"
+      ],
+      "note": "The nightly earnings pack (api/services/earnings_pack.py). Off until its first night is watched."
+    },
     "BARS_BYDATE_INDEX_BUILD_ENABLED": {
       "status": "dark",
       "since": "2026-10-02",

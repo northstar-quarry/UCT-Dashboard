@@ -883,7 +883,8 @@ let _default = null
 export function getDeviceClient() {
   if (!_default) {
     _default = createDeviceClient()
-    try { if (typeof window !== 'undefined') window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null) } catch { /* locked-down host */ }
+    // ...and `window.__uctDeviceInfo()`: all of it (the packs held; `live`: today's feed and its `resyncs`)
+    try { if (typeof window !== 'undefined') { window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null); window.__uctDeviceInfo = () => _default.info() } } catch { /* locked-down host */ }
   }
   return _default
 }

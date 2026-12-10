@@ -58,7 +58,10 @@ def _annual_actuals_from_fmp(ticker: str) -> dict[int, dict]:
                 y = int(str(row.get("date") or row.get("calendarYear") or "")[:4])
             except (TypeError, ValueError):
                 continue
-            eps = row.get("epsdiluted") if row.get("epsdiluted") is not None else row.get("eps")
+            # `epsDiluted` on stable/; the retired v3 spelling was `epsdiluted`. Reading only
+            # the old one fell through to `eps`, which is BASIC EPS (found 2026-12-10).
+            eps = next((row[k] for k in ("epsDiluted", "epsdiluted", "eps")
+                        if row.get(k) is not None), None)
             sales = row.get("revenue")
             if eps is None and sales is None:
                 continue

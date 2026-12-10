@@ -42,8 +42,8 @@
       "id": "SP-3c",
       "mutant": "the core-only call is not told to build the first parts only",
       "file": "api/services/script_conversation.py",
-      "from": "                         core_only=bool(isinstance(trace, Mapping) and trace.get(\"core_retry\")))",
-      "to": "                         core_only=False)",
+      "from": "                         core_only=bool(isinstance(trace, Mapping) and trace.get(\"core_retry\")), picture=picture)",
+      "to": "                         core_only=False, picture=picture)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
       "expectRed": "core_only_build"
     },
@@ -51,7 +51,7 @@
       "id": "SP-3d",
       "mutant": "a light timeout is retried too",
       "file": "api/services/definition_conversation.py",
-      "from": "        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():",
+      "from": "        if not (picture or _ob.is_heavy(words, pine_prior or js_prior, turns=turns)) or not _ob.core_retry_fits():",
       "to": "        if not _ob.core_retry_fits():",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
       "expectRed": "light_timeout_is_not_retried"

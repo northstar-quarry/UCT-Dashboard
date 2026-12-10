@@ -58,6 +58,9 @@ _log = logging.getLogger(__name__)
 _REPORT_LAG_MIN_DAYS = 5
 _REPORT_LAG_MAX_DAYS = 135
 
+# How far past a fiscal year end another source may date that same year end.
+_YEAR_END_SLOP_DAYS = 10
+
 # Consecutive fiscal year ends this far apart are a 52/53-week calendar (364 or
 # 371 days) rather than a month-anchored one (365/366).
 _WEEKS52 = 364
@@ -262,7 +265,13 @@ class FiscalCalendar:
         total = (cur - prev).days
         if total <= 0:
             return blank
-        q = self._quarter_of(p, prev, total)
+        # A source can date a year end some days off the one the statements carry
+        # (Micron: 08-31 in one feed, 09-03 in another). A period ending that soon
+        # after a year end is that year's Q4, never a days-long Q1 of the next.
+        if (p - prev).days <= _YEAR_END_SLOP_DAYS:
+            cur, q = prev, 4
+        else:
+            q = self._quarter_of(p, prev, total)
         confidence = "observed" if p in self._period_ends or p in self.anchors else "derived"
         if self.source == "year_end_month":
             confidence = "approximate"
@@ -292,6 +301,30 @@ class FiscalCalendar:
         # Month-anchored: whole calendar quarters off the fiscal start.
         start = prev + timedelta(days=1)
         return _add_months(start, quarter * 3) - timedelta(days=1)
+
+    def quarter_for_calendar_quarter_end(self, when) -> dict:
+        """The fiscal quarter closing inside the calendar quarter that ends on `when`
+        (Finnhub's `period`): the newest quarter end on or before it, give or take the
+        few days a 52/53-week quarter runs past a month end. Same shape as `resolve`,
+        plus `period_end`."""
+        blank = {"period_end": None, "fiscal_year": None, "fiscal_quarter": None, "confidence": None}
+        w = _parse(when)
+        if w is None or not self.anchors:
+            return blank
+        guess = fiscal_year_label(w)
+        ends = list(self._period_ends)
+        for fy in (guess - 1, guess, guess + 1):
+            ends += [e for e in (self.quarter_end(fy, q) for q in (1, 2, 3, 4)) if e]
+        near = [e for e in ends
+                if -_YEAR_END_SLOP_DAYS <= (w - e).days < 92 - _YEAR_END_SLOP_DAYS]
+        if not near:
+            return blank
+        best = max(near)
+        info = self.resolve(best)
+        if info["fiscal_year"] is None:
+            return blank
+        return {"period_end": best.isoformat(), "fiscal_year": info["fiscal_year"],
+                "fiscal_quarter": info["fiscal_quarter"], "confidence": info["confidence"]}
 
     def period_end_for_report(self, report_date) -> dict:
         """The fiscal quarter a report published on `report_date` was reporting.

@@ -28,6 +28,7 @@ import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
 import { flipsOf, readingsBody } from './assumptionFlips'
 import { scriptCarrierBlock } from './workingScript'
+import { galleryIdFor } from '../../../indicatorKit/gallerySeed'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -217,6 +218,9 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // (`definition_conversation.conversation_usage`). Omitted when not well-formed.
   const id = state && state.lineage
   if (typeof id === 'string' && CONVERSATION_ID_RE.test(id)) body.conversationId = id
+  // ⭐⭐ (2026-12-10) the house gallery entry the library placed, when it is sent unedited on a fresh conversation
+  const galleryId = galleryIdFor(body.message, state, { script })
+  if (galleryId) body.gallery_id = galleryId
   const refused = browserRefusalBlock(browserRefusal)
   if (refused) body.browser_refusal = refused
   // ⭐ which of UCT's own built-in indicators this window can add to the chart right now: the
@@ -331,6 +335,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...jsScriptOf(body),
     ...savedValueOf(body),
     ...secondIndicatorOf(body),
+    ...nextStepOf(body),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
@@ -380,6 +385,22 @@ export function scriptOf(body) {
     // follow-up naming its outputs reaches it (`workingScript.scriptCarrierBlock`)
     ...(s.companion === true ? { companion: true } : {}),
   } }
+}
+
+/** The bounds of a planned next step (`picture_parts.next_step`). */
+export const NEXT_STEP_LIMITS = Object.freeze({ maxLabel: 80, maxMessage: 600 })
+
+/**
+ * ⭐⭐ (2026-12-10, picture round 2) THE ONE PLANNED FOLLOW-UP a picture build offers: the parts it left for later, as
+ * a label and the words one tap sends (`definition_conversation.picture_review`). Anything malformed is no step.
+ */
+export function nextStepOf(body) {
+  const s = body && body.next_step
+  if (!s || typeof s !== 'object' || typeof s.label !== 'string' || typeof s.message !== 'string') return {}
+  const label = s.label.trim().slice(0, NEXT_STEP_LIMITS.maxLabel)
+  const message = s.message.replace(/[ \t\r\n]+/g, ' ').trim()
+  if (!label || !message || message.length > NEXT_STEP_LIMITS.maxMessage) return {}
+  return { nextStep: { label, message } }
 }
 
 /** The request a second indicator was written from, or nothing. Never shortened here (the window shortens no message:

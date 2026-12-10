@@ -114,8 +114,8 @@
    "id": "DF-13",
    "mutant": "a multi-line reply gets the line after a space",
    "file": "api/services/data_catalogue.py",
-   "from": "    return (text + (\"\\n\" if \"\\n\" in text else \" \") if text else \"\") + f\"This does not: {'; '.join(missing)}.\"",
-   "to": "    return (text + \" \" if text else \"\") + f\"This does not: {'; '.join(missing)}.\"",
+   "from": "    return (text + (\"\\n\" if \"\\n\" in text else \" \") if text else \"\") + f\"{NOT_INCLUDED_HEAD} {'; '.join(missing)}.\"",
+   "to": "    return (text + \" \" if text else \"\") + f\"{NOT_INCLUDED_HEAD} {'; '.join(missing)}.\"",
    "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
    "expectRed": "test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own"
   },

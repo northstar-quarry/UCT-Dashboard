@@ -2534,8 +2534,26 @@ function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
     `${path}.type`, 'input type', errors,
   )
 
+  // ⭐⭐ PICK ON THE CHART (2026-12-10) — a runtime document's `confirm = true` input
+  // (`runtimeInputs.js::pickOf`): `pick: 'time'` on a `time` input, `pick: 'price'` on a `float`
+  // one. It MAY omit `default` — TradingView never runs the author's default (capture Q-D5), so
+  // an instance stores nothing for it until the member picks. Every other input still needs one.
+  let pickNoDefault = false
+  if (input.pick !== undefined) {
+    const want = input.pick === 'time' ? 'time' : input.pick === 'price' ? 'float' : null
+    if (!runtimeDoc) {
+      errors.push(`${path}.pick: only a pasted Pine script run bar by bar (a runtime document) asks the member to pick on the chart`)
+    } else if (!want) {
+      errors.push(`${path}.pick: expected "time" or "price", got ${fmt(input.pick)}`)
+    } else if (input.type !== want) {
+      errors.push(`${path}.pick: a ${fmt(input.pick)} pick is a ${fmt(want)} input, and this one is ${fmt(input.type)}`)
+    } else {
+      pickNoDefault = !Object.prototype.hasOwnProperty.call(input, 'default')
+    }
+  }
+
   // default (only meaningful once the type is one we understand)
-  if (typeOk) validateInputDefault(input, path, errors)
+  if (typeOk && !pickNoDefault) validateInputDefault(input, path, errors)
 
   // numeric modifiers
   for (const k of ['min', 'max', 'step']) {
