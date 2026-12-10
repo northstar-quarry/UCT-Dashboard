@@ -3308,6 +3308,11 @@ def _settle_loop() -> None:
             _ymd_due = _night.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _night.run_night(_ymd_due)
+            # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
+            from api.services import bars_vendor_check as _vcheck
+            _ymd_due = _vcheck.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _vcheck.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3687,6 +3692,8 @@ def status() -> dict:
         try:
             from api.services import bars_night_fill as _night
             s["night_fill"] = _night.status()
+            from api.services import bars_vendor_check as _vcheck
+            s["vendor_check"] = _vcheck.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
