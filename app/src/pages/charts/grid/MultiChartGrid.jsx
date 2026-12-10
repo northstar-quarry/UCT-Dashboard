@@ -27,7 +27,7 @@ import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
-import useDeviceAdmission from './useDeviceAdmission'
+import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
 import { createSpike, SPIKE_SYMS } from './gridSpike'
 import { makePeerFiller } from './peerFill'
@@ -181,6 +181,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const clickedIdRef = useRef(null)
   const changedRef = useRef({ member: null, agent: null, latest: null })
   const agentWritingRef = useRef(false)
+  const admitNowRef = useRef(null)   // the mount queue's (below)
   const onChangeFns = useMemo(
     () => cells.map((_, i) => (next) => {
       if (spikeActive) return
@@ -202,6 +203,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           snapshot: { cells: cellsRef.current, group: state.group },
         })
       } else if (isNewSym) {
+        // ⭐ (2026-12-10) admitted in the press where the queue would admit it in the render after it: the cell shows its new
+        // ticker in ONE render. A copy on this computer that paints whole holds no slot (useDeviceAdmission); with no
+        // slot free the queue decides, as before.
+        if (cur?.id) admitNowRef.current?.(`${cur.id}::${next.sym}`, { free: devicePaintsWhole(next.sym, next.tf) })
         mc.updateCellAt(i, next)                    // non-group manual ticker change
       } else {
         // TF / chart-Style / own-settings change: merge the changed fields onto
@@ -297,7 +302,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // like a fresh mount, while the DOM cell key below stays `cell.id` so React
   // never tears down the chart instance. ──
   const keys = useMemo(() => chartKeys(cells), [cells])
-  const { mountedIds, release, admitFree } = useStaggeredMount(keys, { limit: 3, slotTimeoutMs: 5000 })
+  const { mountedIds, release, admitFree, admitNow } = useStaggeredMount(keys, { limit: 3, slotTimeoutMs: 5000 })
+  admitNowRef.current = admitNow
   useDeviceAdmission(cells, mountedIds, admitFree)
 
   // Remember the last admitted sym per cell id so a not-yet-admitted swap

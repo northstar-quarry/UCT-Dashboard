@@ -14,7 +14,8 @@ import { deviceWarm, devicePaints, heldRows } from '../../../data/barStore/prefe
 const keyOf = (c) => `${c.id}::${c.sym}`
 
 /** Does the device's copy paint (sym, tf) whole now? Any doubt: no. */
-function paints(sym, tf) {
+export function devicePaintsWhole(sym, tf) {
+  if (!BARSTORE || !deviceStoreEnabled()) return false
   try { return devicePaints(sym, tf) === true && (heldRows(sym, tf, { upTo: COVER_ROWS }) || 0) >= COVER_ROWS } catch { return false }
 }
 
@@ -35,7 +36,7 @@ export default function useDeviceAdmission(cells, mountedIds, admitFree) {
       if (askedRef.current.has(id)) continue
       askedRef.current.add(id)
       // (`admitFree` ignores a cell that stopped waiting meanwhile)
-      const look = () => { if (askedRef.current.has(id) && paints(c.sym, c.tf)) admitFree(keyOf(c)) }
+      const look = () => { if (askedRef.current.has(id) && devicePaintsWhole(c.sym, c.tf)) admitFree(keyOf(c)) }
       try { Promise.resolve(deviceWarm(c.sym, c.tf)).then(look, () => {}) } catch { /* it keeps its place */ }
     }
   }, [cells, mountedIds, admitFree])
