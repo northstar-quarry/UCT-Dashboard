@@ -60,7 +60,7 @@
 
 import { getBarStore } from './index'
 import { COVER_ROWS } from './coverRows'
-import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
+import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { legacyBars } from './adapter'
@@ -69,7 +69,11 @@ import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../..
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose } from '../../utils/marketSession'
+import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict } from '../../utils/marketSession'
+import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
+import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
+import { getExtSessionCached } from '../../utils/extSession'
+import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -420,6 +424,21 @@ export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 
 /** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
 export const ERR_WHY_MAX = 300
 
+/** Could the chart state `sym`'s daily bar of today itself, with no request (its today seed: chart/useLegacyChartBars
+ *  resolveDailyTodaySeed: a trading day, not in pre / post market, the live-price row or the today pack)? Its price-sanity
+ *  check is the chart's own and is not asked: a seed it would reject reads as one here (the hold is then not taken, as
+ *  before it existed). */
+function _dailySeedable(sym) {
+  try {
+    if (!tradingSessionTodayET()) return false
+    const sess = getExtSessionCached()?.session
+    if (sess === 'pre' || sess === 'post') return false
+    const q = livePriceSnapshot()?.[sym]
+    if (q && !q.ext_session && q.day_open > 0 && q.day_high > 0 && q.day_low > 0) return true
+    return todayPackUsable() && !!getTodayBar(sym)
+  } catch { return true }
+}
+
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
@@ -434,6 +453,7 @@ export function createPrefetch(o = {}) {
   const visible = o.visible ?? isAppVisible
   const inSession = o.inSession ?? (() => inRegularSession(now()))
   const random = o.random ?? Math.random
+  const seedable = o.seedable ?? _dailySeedable
 
   /** key → {at, gen} of the last request this module caused (cooldown). */
   const asked = new Map()
@@ -1249,6 +1269,25 @@ export function createPrefetch(o = {}) {
     if (!S().peek(key)) _hydrate(key); else _looking(key)
     const s = S().peek(key)
     return !!s && (s.bars.length > 0 || !!s.developing)
+  }
+
+  /**
+   * ⛔ (2026-12-09, the 8-chart sweep: EFSC's daily chart drew 180 ms after the other seven) SYNCHRONOUS: WOULD THE CHART
+   * REFUSE TO PAINT THE DAILY COPY HELD FOR `sym`? A copy saved in this browser on an earlier day (no server answer yet)
+   * is refused by the chart's own daily paint authority (useBarSnapshotBars `_dailyLocalRefused`:
+   * marketSession.dailyCachePaintVerdict, the same tail, saved time, clock and today seed): its newest session is missing.
+   * The switch read such a copy as a whole held set, so it showed a chart with nothing to draw. D only, as there; false
+   * for nothing held, an answered key, a breadth series (its own gap rule) and any doubt.
+   */
+  function dailyCopyRefused(sym, tf) {
+    if (String(tf) !== 'D') return false
+    const key = keyFor(sym, 'D')
+    const s = key ? S().peek(key) : null
+    if (!s || s.restSeen) return false
+    const last = s.developing ?? s.bars?.[s.bars.length - 1]
+    if (!last || isBreadthSymbol(sym)) return false
+    return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
+      { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
   }
 
   /** SYNCHRONOUS: how many rows (closed + the developing one) the store holds for the chart `sym` / `tf`
@@ -2078,6 +2117,13 @@ export function createPrefetch(o = {}) {
     } catch { return false }
   }
 
+  /** (2026-12-10) Intraday: neither the server nor the history lake has a row older than the ones held for the chart `sym` /
+   *  `tf` shows (store.nothingOlder). Not the proof of a whole series (holdsWholeSeries): the switch reads it only once its
+   *  prepare has reported (useSymbolHandoff). */
+  function nothingOlder(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return !!key && !!S().nothingOlder?.(key)
+  }
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().deepPending?.(key)
@@ -3303,7 +3349,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3326,6 +3372,8 @@ export function peekDisplayable(sym, tf, opts = {}) { return _f().peekDisplayabl
 export function edgeSettled(key, opts = {}) { return _f().edgeSettled(key, opts) }
 export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opts) }
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
+/** Would the chart refuse to paint the daily copy held for `sym` (a saved copy behind today)? (createPrefetch `dailyCopyRefused`) */
+export function dailyCopyRefused(sym, tf) { return _f().dailyCopyRefused(sym, tf) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }
 export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDisplay(sym, tf, opts) }
 /** (diagnostics) why the last prepare of (sym, tf) reported 'error', or null (createPrefetch `prepareErrorWhy`). */
@@ -3336,6 +3384,7 @@ export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, t
 export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts) }
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
+export function nothingOlder(sym, tf, opts = {}) { return _f().nothingOlder(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailable(sym, tf, opts) }
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }

@@ -18,7 +18,7 @@
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
 import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
-import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
+import { agentTurnV2, agentResumeV2, agentStepResult, serverV2Ask } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps, clarifyChoices } from './useAgent'
@@ -383,6 +383,7 @@ export function createStepRunner() {
     const { host, execute, tapRef } = deps
     const out = new Map()
     const run = []
+    let bodiesSeen = null                                // ONE QUESTION A TURN: what this group's records said (below)
     for (const ev of evs) {
       if (!getCapability(ev.action)?.query) active.changeSteps += 1
       let op = withSources({ action: ev.action, target: ev.target, args: ev.args || {} }, active.sources)
@@ -486,6 +487,7 @@ export function createStepRunner() {
           stepLog: active.stepLog || null, before: active.before || null, cardLog: [] }
         tapRef.current = []
       }
+      bodiesSeen = bodies
       // the members the gate left out did not run; the rest share the group's outcome, credited op by op among THEMSELVES
       const sub = groupOutcomes(bodies, keptIdx.map(i => ops[i]), res)
       const each = run.map((_, i) => (leftOut[i] ? { status: 'refused', refusal: EXCLUDED_NOT_RUN, excluded: true } : sub[keptIdx.indexOf(i)]))
@@ -507,7 +509,11 @@ export function createStepRunner() {
         if (o.status === 'done' && res.added && !addedSent) { out.set(r.ev.id, o); addedSent = true } else out.set(r.ev.id, o === res && res.added ? { ...res, added: undefined } : o)
       })
     }
-    for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id) })
+    // ONE QUESTION A TURN: a screen of this group put a QUESTION to the member (a `clarify-*` record): the result says so, and
+    // the server (with ask_member offered) ends the turn there — never a second question from the model in the same turn.
+    // ⛔ AUDIT B1 (#4368): ONLY while the served config says the ask is on (`v2_ask`) — off, the body is master's, no `asked` key
+    const asked = serverV2Ask() && (bodiesSeen || []).some(b => /^clarify/.test(String(b?.outcomeData?.kind || '')))
+    for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id), ...(asked ? { asked: true } : {}) })
   }
 
   function onEvent(deps) {

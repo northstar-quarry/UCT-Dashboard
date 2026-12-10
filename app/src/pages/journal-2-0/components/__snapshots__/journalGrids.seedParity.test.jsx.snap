@@ -4,7 +4,7 @@ exports[`PositionsTable renders identically on the DataGrid seed > a sorted stat
 
 exports[`PositionsTable renders identically on the DataGrid seed > default render — full HTML 1`] = `"<div class="_tableWrap_c4e541"><table class="_table_c4e541"><thead><tr><th class="_th_c4e541 _thLeft_c4e541" title="Ticker. Default sort." scope="col" aria-sort="ascending"><button type="button" class="_thBtn_c4e541 _thBtnActive_c4e541"><span>Symbol</span><span class="_sortCaret_c4e541" aria-hidden="true">▲</span></button></th><th class="_th_c4e541 _thLeft_c4e541" title="LONG or SHORT direction." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Side</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thLeft_c4e541" title="Entry date." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Date</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Current remaining shares." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Shares</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Weighted-average entry price." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Entry</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Live price when the market is open; the broker’s last-synced mark after hours. — if unavailable." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Current</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Active stop (breakevenStop when raise-to-BE is on, else original stop)." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Stop</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="(current − entry) × shares for Long. Sign-flipped for Short." scope="col"><button type="button" class="_thBtn_c4e541 "><span>P&amp;L $</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="(current − entry) / entry. Long; inverted for Short." scope="col"><button type="button" class="_thBtn_c4e541 "><span>P&amp;L %</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="(current × shares) / account size." scope="col"><button type="button" class="_thBtn_c4e541 "><span>% of Acct</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Distance from current to active stop as a percent of current." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Stop Dist</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="(entry − activeStop) × shares, clamped ≥ 0." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Risk $</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Risk $ as a percent of account size." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Risk/Acct</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="Shares to sell now at current price to break even if the stop hits on remainder. round(), not ceil()." scope="col"><button type="button" class="_thBtn_c4e541 "><span>B/E Sell</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" title="(current − activeStop) × shares, clamped ≥ 0. Unrealized open P&amp;L above active stop." scope="col"><button type="button" class="_thBtn_c4e541 "><span>Heat</span><span class="_sortCaret_c4e541" aria-hidden="true"></span></button></th><th class="_th_c4e541 _thRight_c4e541" scope="col">Actions</th></tr></thead><tbody><tr class="_row_c4e541" data-hub-pos="p2" tabindex="0"><td class="_td_c4e541 _tdLeft_c4e541">AAA</td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_sideBadge_c4e541 _badgeShort_c4e541">SHORT</span></td><td class="_td_c4e541 _tdLeft_c4e541">02/28/26</td><td class="_td_c4e541 _tdRight_c4e541">40</td><td class="_td_c4e541 _tdRight_c4e541">$50.00</td><td class="_td_c4e541 _tdRight_c4e541">$45.00</td><td class="_td_c4e541 _tdRight_c4e541">$55.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+$200.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+10.00%</span></td><td class="_td_c4e541 _tdRight_c4e541">1.8%</td><td class="_td_c4e541 _tdRight_c4e541">22.2%</td><td class="_td_c4e541 _tdRight_c4e541">$200.00</td><td class="_td_c4e541 _tdRight_c4e541">0.20%</td><td class="_td_c4e541 _tdRight_c4e541"><span>20<span class="_beSellPct_c4e541"> (50%)</span></span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">$400.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><div class="_actionsCell_c4e541"><span><button class="_actionBtn_c4e541"><span title="Chart, Research &amp; the UCT Agent (right-click a bar to add)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="url(#uig1)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="color: rgb(230, 205, 138); filter: drop-shadow(0 0 1.6px rgba(201,168,76,0.32));"><defs><linearGradient id="uig1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a8823a"></stop><stop offset="40%" stop-color="#d4b25a"></stop><stop offset="50%" stop-color="#e8d18c"></stop><stop offset="60%" stop-color="#cba954"></stop><stop offset="100%" stop-color="#8f6f2c"></stop></linearGradient></defs><path d="M3.5 20.5h17M5 15l4-4 3.5 2.5L20 6M16 6h4v4"></path></svg></span></button></span><button type="button" class="_actionBtn_c4e541" aria-label="Edit AAA" disabled="">Edit</button><button type="button" class="_actionBtn_c4e541" aria-label="Close AAA" disabled="">Close</button><button type="button" class="_actionBtn_c4e541 _actionBtnDanger_c4e541" aria-label="Delete AAA" disabled="">Del</button></div></td></tr><tr class="_row_c4e541" data-hub-pos="p5" tabindex="0"><td class="_td_c4e541 _tdLeft_c4e541">BBB</td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_sideBadge_c4e541 _badgeLong_c4e541">LONG</span></td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_dash_c4e541" title="Entry date unknown — imported from broker holdings, no activity history yet">est.</span></td><td class="_td_c4e541 _tdRight_c4e541">100</td><td class="_td_c4e541 _tdRight_c4e541">$30.00</td><td class="_td_c4e541 _tdRight_c4e541">$33.00</td><td class="_td_c4e541 _tdRight_c4e541">$29.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+$300.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+10.00%</span></td><td class="_td_c4e541 _tdRight_c4e541">3.3%</td><td class="_td_c4e541 _tdRight_c4e541">12.1%</td><td class="_td_c4e541 _tdRight_c4e541">$100.00</td><td class="_td_c4e541 _tdRight_c4e541">0.10%</td><td class="_td_c4e541 _tdRight_c4e541"><span>25<span class="_beSellPct_c4e541"> (25%)</span></span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">$400.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><div class="_actionsCell_c4e541"><span><button class="_actionBtn_c4e541"><span title="Chart, Research &amp; the UCT Agent (right-click a bar to add)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="url(#uig2)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="color: rgb(230, 205, 138); filter: drop-shadow(0 0 1.6px rgba(201,168,76,0.32));"><defs><linearGradient id="uig2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a8823a"></stop><stop offset="40%" stop-color="#d4b25a"></stop><stop offset="50%" stop-color="#e8d18c"></stop><stop offset="60%" stop-color="#cba954"></stop><stop offset="100%" stop-color="#8f6f2c"></stop></linearGradient></defs><path d="M3.5 20.5h17M5 15l4-4 3.5 2.5L20 6M16 6h4v4"></path></svg></span></button></span><button type="button" class="_actionBtn_c4e541" aria-label="Edit BBB" disabled="">Edit</button><button type="button" class="_actionBtn_c4e541" aria-label="Close BBB" disabled="">Close</button><button type="button" class="_actionBtn_c4e541 _actionBtnDanger_c4e541" aria-label="Delete BBB" disabled="">Del</button></div></td></tr><tr class="_row_c4e541" data-hub-pos="9" tabindex="0"><td class="_td_c4e541 _tdLeft_c4e541">CRWV Oct 16 $110C</td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_sideBadge_c4e541 _badgeLong_c4e541">LONG CALL</span></td><td class="_td_c4e541 _tdLeft_c4e541">04/19/26</td><td class="_td_c4e541 _tdRight_c4e541">2</td><td class="_td_c4e541 _tdRight_c4e541">$2.00</td><td class="_td_c4e541 _tdRight_c4e541">$3.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="Not applicable to options">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+$200.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+50.0%</span></td><td class="_td_c4e541 _tdRight_c4e541">0.6%</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="Not applicable to options">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="Not applicable to options">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="Not applicable to options">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="Not applicable to options">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="Not applicable to options">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><div class="_actionsCell_c4e541"><span><button class="_actionBtn_c4e541"><span title="Open underlying chart"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="url(#uig3)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="color: rgb(230, 205, 138); filter: drop-shadow(0 0 1.6px rgba(201,168,76,0.32));"><defs><linearGradient id="uig3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a8823a"></stop><stop offset="40%" stop-color="#d4b25a"></stop><stop offset="50%" stop-color="#e8d18c"></stop><stop offset="60%" stop-color="#cba954"></stop><stop offset="100%" stop-color="#8f6f2c"></stop></linearGradient></defs><path d="M3.5 20.5h17M5 15l4-4 3.5 2.5L20 6M16 6h4v4"></path></svg></span></button></span><button type="button" class="_actionBtn_c4e541" aria-label="Close CRWV Oct 16 $110C" disabled="">Close</button><button type="button" class="_actionBtn_c4e541 _actionBtnDanger_c4e541" aria-label="Delete CRWV Oct 16 $110C" disabled="">Del</button></div></td></tr><tr class="_row_c4e541" data-hub-pos="p1" tabindex="0"><td class="_td_c4e541 _tdLeft_c4e541">MMM</td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_sideBadge_c4e541 _badgeLong_c4e541">LONG</span></td><td class="_td_c4e541 _tdLeft_c4e541">04/08/26</td><td class="_td_c4e541 _tdRight_c4e541">100</td><td class="_td_c4e541 _tdRight_c4e541">$30.00</td><td class="_td_c4e541 _tdRight_c4e541">$33.00</td><td class="_td_c4e541 _tdRight_c4e541">$28.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+$300.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+10.00%</span></td><td class="_td_c4e541 _tdRight_c4e541">3.3%</td><td class="_td_c4e541 _tdRight_c4e541">15.2%</td><td class="_td_c4e541 _tdRight_c4e541">$200.00</td><td class="_td_c4e541 _tdRight_c4e541">0.20%</td><td class="_td_c4e541 _tdRight_c4e541"><span>40<span class="_beSellPct_c4e541"> (40%)</span></span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">$500.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><div class="_actionsCell_c4e541"><span><button class="_actionBtn_c4e541"><span title="Chart, Research &amp; the UCT Agent (right-click a bar to add)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="url(#uig4)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="color: rgb(230, 205, 138); filter: drop-shadow(0 0 1.6px rgba(201,168,76,0.32));"><defs><linearGradient id="uig4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a8823a"></stop><stop offset="40%" stop-color="#d4b25a"></stop><stop offset="50%" stop-color="#e8d18c"></stop><stop offset="60%" stop-color="#cba954"></stop><stop offset="100%" stop-color="#8f6f2c"></stop></linearGradient></defs><path d="M3.5 20.5h17M5 15l4-4 3.5 2.5L20 6M16 6h4v4"></path></svg></span></button></span><button type="button" class="_actionBtn_c4e541" aria-label="Edit MMM" disabled="">Edit</button><button type="button" class="_actionBtn_c4e541" aria-label="Close MMM" disabled="">Close</button><button type="button" class="_actionBtn_c4e541 _actionBtnDanger_c4e541" aria-label="Delete MMM" disabled="">Del</button></div></td></tr><tr class="_row_c4e541" data-hub-pos="p4" tabindex="0"><td class="_td_c4e541 _tdLeft_c4e541">QQQ</td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_sideBadge_c4e541 _badgeLong_c4e541">LONG</span></td><td class="_td_c4e541 _tdLeft_c4e541">01/31/26</td><td class="_td_c4e541 _tdRight_c4e541">5</td><td class="_td_c4e541 _tdRight_c4e541">$400.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541">$380.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541">$100.00</td><td class="_td_c4e541 _tdRight_c4e541">0.10%</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><div class="_actionsCell_c4e541"><span><button class="_actionBtn_c4e541"><span title="Chart, Research &amp; the UCT Agent (right-click a bar to add)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="url(#uig5)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="color: rgb(230, 205, 138); filter: drop-shadow(0 0 1.6px rgba(201,168,76,0.32));"><defs><linearGradient id="uig5" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a8823a"></stop><stop offset="40%" stop-color="#d4b25a"></stop><stop offset="50%" stop-color="#e8d18c"></stop><stop offset="60%" stop-color="#cba954"></stop><stop offset="100%" stop-color="#8f6f2c"></stop></linearGradient></defs><path d="M3.5 20.5h17M5 15l4-4 3.5 2.5L20 6M16 6h4v4"></path></svg></span></button></span><button type="button" class="_actionBtn_c4e541" aria-label="Edit QQQ" disabled="">Edit</button><button type="button" class="_actionBtn_c4e541" aria-label="Close QQQ" disabled="">Close</button><button type="button" class="_actionBtn_c4e541 _actionBtnDanger_c4e541" aria-label="Delete QQQ" disabled="">Del</button></div></td></tr><tr class="_row_c4e541" data-hub-pos="p3" tabindex="0"><td class="_td_c4e541 _tdLeft_c4e541">ZZZ</td><td class="_td_c4e541 _tdLeft_c4e541"><span class="_sideBadge_c4e541 _badgeLong_c4e541">LONG</span></td><td class="_td_c4e541 _tdLeft_c4e541">04/30/26</td><td class="_td_c4e541 _tdRight_c4e541">10</td><td class="_td_c4e541 _tdRight_c4e541">$100.00</td><td class="_td_c4e541 _tdRight_c4e541">$110.00</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="No stop set on this position">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+$100.00</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_pos_c4e541">+10.00%</span></td><td class="_td_c4e541 _tdRight_c4e541">1.1%</td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="No stop set">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="No stop set — risk undefined">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="No stop set — risk undefined">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="No stop set">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><span class="_dash_c4e541" title="No stop set">—</span></td><td class="_td_c4e541 _tdRight_c4e541"><div class="_actionsCell_c4e541"><span><button class="_actionBtn_c4e541"><span title="Chart, Research &amp; the UCT Agent (right-click a bar to add)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="url(#uig6)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="color: rgb(230, 205, 138); filter: drop-shadow(0 0 1.6px rgba(201,168,76,0.32));"><defs><linearGradient id="uig6" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a8823a"></stop><stop offset="40%" stop-color="#d4b25a"></stop><stop offset="50%" stop-color="#e8d18c"></stop><stop offset="60%" stop-color="#cba954"></stop><stop offset="100%" stop-color="#8f6f2c"></stop></linearGradient></defs><path d="M3.5 20.5h17M5 15l4-4 3.5 2.5L20 6M16 6h4v4"></path></svg></span></button></span><button type="button" class="_actionBtn_c4e541" aria-label="Edit ZZZ" disabled="">Edit</button><button type="button" class="_actionBtn_c4e541" aria-label="Close ZZZ" disabled="">Close</button><button type="button" class="_actionBtn_c4e541 _actionBtnDanger_c4e541" aria-label="Delete ZZZ" disabled="">Del</button></div></td></tr></tbody></table></div>"`;
 
-exports[`PositionsTable renders identically on the DataGrid seed > empty state — full HTML 1`] = `"<div class="_empty_c4e541"><p>No open positions.</p><p class="_emptyHint_c4e541">Add one with the <strong>+ Add Position</strong> button above.</p></div>"`;
+exports[`PositionsTable renders identically on the DataGrid seed > empty state — full HTML 1`] = `"<div class="_empty_c4e541"><p>No open positions.</p><p class="_emptyHint_c4e541">Add one with the <strong>+ Add position</strong> button above.</p></div>"`;
 
 exports[`PositionsTable renders identically on the DataGrid seed > every header, clicked twice — order, aria-sort, carets and the table digest 1`] = `
 [
@@ -972,11 +972,11 @@ exports[`PositionsTable renders identically on the DataGrid seed > every header,
 ]
 `;
 
-exports[`TradesTable renders identically on the DataGrid seed > a sorted state — full HTML 1`] = `"<div class="_tableWrap_0aed41"><table class="_table_0aed41"><thead><tr><th class="_th_0aed41 _thLeft_0aed41" title="Ticker." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Symbol</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Win / Loss / BE per settings.breakevenRange." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Result</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Shares closed in this trade record." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Shares</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Entry price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Entry $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Entry date. Default sort (newest first)." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Entry Date</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Exit price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Exit date." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit Date</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Gross (exit − entry) × shares (Long); sign-flipped for Short." scope="col" aria-sort="descending"><button type="button" class="_thBtn_0aed41 _thBtnActive_0aed41"><span>P&amp;L $</span><span class="_sortCaret_0aed41" aria-hidden="true">▼</span></button></th><th class="_th_0aed41 _thRight_0aed41" title="P&amp;L minus fees/commissions." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Net P&amp;L</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Commissions and fees for this trade." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Fees</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="(exit − entry) / entry." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>P&amp;L %</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Reward / risk, using the ORIGINAL stop — frozen for R math." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>R</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Calendar days between entry and exit, UTC." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Hold</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Setup classification." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Setup</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Original stop (frozen — used for R math)." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Stop</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th></tr></thead><tbody tabindex="-1" data-route-landing="" aria-label="Trades" data-grid-typeahead=""><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">CCC</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$5.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$7.00</td><td class="_td_0aed41 _tdLeft_0aed41">05/08/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$190.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+40.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41">8.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">—</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">AAA</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$10.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/28/26</td><td class="_td_0aed41 _tdRight_0aed41">$12.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/04/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$195.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$5.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+20.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">+2.0R</td><td class="_td_0aed41 _tdRight_0aed41">4.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">$9.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">EEE</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">10</td><td class="_td_0aed41 _tdRight_0aed41">$3.00</td><td class="_td_0aed41 _tdLeft_0aed41">01/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$2.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/02/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$12.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$2.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-33.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-1.5R</td><td class="_td_0aed41 _tdRight_0aed41">2.0d</td><td class="_td_0aed41 _tdLeft_0aed41">Breakout</td><td class="_td_0aed41 _tdRight_0aed41">$2.50</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">BBB</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">50</td><td class="_td_0aed41 _tdRight_0aed41">$20.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$18.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/01/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-10.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-2.0R</td><td class="_td_0aed41 _tdRight_0aed41">1.0d</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$19.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">DDD</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeBe_0aed41">BE</span></td><td class="_td_0aed41 _tdRight_0aed41">1.5</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41">0.0R</td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$95.00</td></tr></tbody></table></div>"`;
+exports[`TradesTable renders identically on the DataGrid seed > a sorted state — full HTML 1`] = `"<div class="_tableWrap_0aed41"><table class="_table_0aed41"><thead><tr><th class="_th_0aed41 _thLeft_0aed41" title="Ticker." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Symbol</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Win / Loss / BE per settings.breakevenRange." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Result</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Shares closed in this trade record." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Shares</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Entry price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Entry $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Entry date. Default sort (newest first)." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Entry date</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Exit price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Exit date." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit date</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Gross (exit − entry) × shares (Long); sign-flipped for Short." scope="col" aria-sort="descending"><button type="button" class="_thBtn_0aed41 _thBtnActive_0aed41"><span>P&amp;L $</span><span class="_sortCaret_0aed41" aria-hidden="true">▼</span></button></th><th class="_th_0aed41 _thRight_0aed41" title="P&amp;L minus fees/commissions." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Net P&amp;L</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Commissions and fees for this trade." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Fees</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="(exit − entry) / entry." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>P&amp;L %</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Reward / risk, using the ORIGINAL stop — frozen for R math." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>R</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Calendar days between entry and exit, UTC." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Hold</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Setup classification." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Setup</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Original stop (frozen — used for R math)." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Stop</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th></tr></thead><tbody tabindex="-1" data-route-landing="" aria-label="Trades" data-grid-typeahead=""><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">CCC</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$5.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$7.00</td><td class="_td_0aed41 _tdLeft_0aed41">05/08/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$190.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+40.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41">8.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">—</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">AAA</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$10.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/28/26</td><td class="_td_0aed41 _tdRight_0aed41">$12.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/04/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$195.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$5.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+20.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">+2.0R</td><td class="_td_0aed41 _tdRight_0aed41">4.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">$9.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">EEE</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">10</td><td class="_td_0aed41 _tdRight_0aed41">$3.00</td><td class="_td_0aed41 _tdLeft_0aed41">01/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$2.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/02/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$12.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$2.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-33.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-1.5R</td><td class="_td_0aed41 _tdRight_0aed41">2.0d</td><td class="_td_0aed41 _tdLeft_0aed41">Breakout</td><td class="_td_0aed41 _tdRight_0aed41">$2.50</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">BBB</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">50</td><td class="_td_0aed41 _tdRight_0aed41">$20.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$18.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/01/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-10.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-2.0R</td><td class="_td_0aed41 _tdRight_0aed41">1.0d</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$19.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">DDD</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeBe_0aed41">BE</span></td><td class="_td_0aed41 _tdRight_0aed41">1.5</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41">0.0R</td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$95.00</td></tr></tbody></table></div>"`;
 
-exports[`TradesTable renders identically on the DataGrid seed > default render — full HTML 1`] = `"<div class="_tableWrap_0aed41"><table class="_table_0aed41"><thead><tr><th class="_th_0aed41 _thLeft_0aed41" title="Ticker." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Symbol</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Win / Loss / BE per settings.breakevenRange." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Result</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Shares closed in this trade record." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Shares</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Entry price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Entry $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Entry date. Default sort (newest first)." scope="col" aria-sort="descending"><button type="button" class="_thBtn_0aed41 _thBtnActive_0aed41"><span>Entry Date</span><span class="_sortCaret_0aed41" aria-hidden="true">▼</span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Exit price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Exit date." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit Date</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Gross (exit − entry) × shares (Long); sign-flipped for Short." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>P&amp;L $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="P&amp;L minus fees/commissions." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Net P&amp;L</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Commissions and fees for this trade." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Fees</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="(exit − entry) / entry." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>P&amp;L %</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Reward / risk, using the ORIGINAL stop — frozen for R math." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>R</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Calendar days between entry and exit, UTC." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Hold</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Setup classification." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Setup</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Original stop (frozen — used for R math)." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Stop</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th></tr></thead><tbody tabindex="-1" data-route-landing="" aria-label="Trades" data-grid-typeahead=""><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">CCC</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$5.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$7.00</td><td class="_td_0aed41 _tdLeft_0aed41">05/08/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$190.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+40.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41">8.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">—</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">DDD</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeBe_0aed41">BE</span></td><td class="_td_0aed41 _tdRight_0aed41">1.5</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41">0.0R</td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$95.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">BBB</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">50</td><td class="_td_0aed41 _tdRight_0aed41">$20.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$18.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/01/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-10.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-2.0R</td><td class="_td_0aed41 _tdRight_0aed41">1.0d</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$19.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">AAA</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$10.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/28/26</td><td class="_td_0aed41 _tdRight_0aed41">$12.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/04/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$195.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$5.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+20.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">+2.0R</td><td class="_td_0aed41 _tdRight_0aed41">4.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">$9.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">EEE</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">10</td><td class="_td_0aed41 _tdRight_0aed41">$3.00</td><td class="_td_0aed41 _tdLeft_0aed41">01/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$2.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/02/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$12.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$2.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-33.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-1.5R</td><td class="_td_0aed41 _tdRight_0aed41">2.0d</td><td class="_td_0aed41 _tdLeft_0aed41">Breakout</td><td class="_td_0aed41 _tdRight_0aed41">$2.50</td></tr></tbody></table></div>"`;
+exports[`TradesTable renders identically on the DataGrid seed > default render — full HTML 1`] = `"<div class="_tableWrap_0aed41"><table class="_table_0aed41"><thead><tr><th class="_th_0aed41 _thLeft_0aed41" title="Ticker." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Symbol</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Win / Loss / BE per settings.breakevenRange." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Result</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Shares closed in this trade record." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Shares</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Entry price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Entry $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Entry date. Default sort (newest first)." scope="col" aria-sort="descending"><button type="button" class="_thBtn_0aed41 _thBtnActive_0aed41"><span>Entry date</span><span class="_sortCaret_0aed41" aria-hidden="true">▼</span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Exit price." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Exit date." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Exit date</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Gross (exit − entry) × shares (Long); sign-flipped for Short." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>P&amp;L $</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="P&amp;L minus fees/commissions." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Net P&amp;L</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Commissions and fees for this trade." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Fees</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="(exit − entry) / entry." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>P&amp;L %</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Reward / risk, using the ORIGINAL stop — frozen for R math." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>R</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Calendar days between entry and exit, UTC." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Hold</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thLeft_0aed41" title="Setup classification." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Setup</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th><th class="_th_0aed41 _thRight_0aed41" title="Original stop (frozen — used for R math)." scope="col" aria-sort="none"><button type="button" class="_thBtn_0aed41 "><span>Stop</span><span class="_sortCaret_0aed41" aria-hidden="true"></span></button></th></tr></thead><tbody tabindex="-1" data-route-landing="" aria-label="Trades" data-grid-typeahead=""><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">CCC</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$5.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$7.00</td><td class="_td_0aed41 _tdLeft_0aed41">05/08/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$190.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+40.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41">8.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">—</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">DDD</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeBe_0aed41">BE</span></td><td class="_td_0aed41 _tdRight_0aed41">1.5</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/30/26</td><td class="_td_0aed41 _tdRight_0aed41">$100.00</td><td class="_td_0aed41 _tdLeft_0aed41">—</td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="">—</span></td><td class="_td_0aed41 _tdRight_0aed41">0.0R</td><td class="_td_0aed41 _tdRight_0aed41">—</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$95.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">BBB</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">50</td><td class="_td_0aed41 _tdRight_0aed41">$20.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$18.00</td><td class="_td_0aed41 _tdLeft_0aed41">04/01/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$100.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-10.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-2.0R</td><td class="_td_0aed41 _tdRight_0aed41">1.0d</td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_dash_0aed41">—</span></td><td class="_td_0aed41 _tdRight_0aed41">$19.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">AAA</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeWin_0aed41">Win</span></td><td class="_td_0aed41 _tdRight_0aed41">100</td><td class="_td_0aed41 _tdRight_0aed41">$10.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/28/26</td><td class="_td_0aed41 _tdRight_0aed41">$12.00</td><td class="_td_0aed41 _tdLeft_0aed41">03/04/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$200.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+$195.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$5.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_pos_0aed41">+20.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">+2.0R</td><td class="_td_0aed41 _tdRight_0aed41">4.0d</td><td class="_td_0aed41 _tdLeft_0aed41">VCP</td><td class="_td_0aed41 _tdRight_0aed41">$9.00</td></tr><tr class="_row_0aed41" data-trade-row=""><td class="_td_0aed41 _tdLeft_0aed41"><span class="_symbolCell_0aed41">EEE</span></td><td class="_td_0aed41 _tdLeft_0aed41"><span class="_resultBadge_0aed41 _badgeLoss_0aed41">Loss</span></td><td class="_td_0aed41 _tdRight_0aed41">10</td><td class="_td_0aed41 _tdRight_0aed41">$3.00</td><td class="_td_0aed41 _tdLeft_0aed41">01/31/26</td><td class="_td_0aed41 _tdRight_0aed41">$2.00</td><td class="_td_0aed41 _tdLeft_0aed41">02/02/26</td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$10.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-$12.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span>-$2.00</span></td><td class="_td_0aed41 _tdRight_0aed41"><span class="_neg_0aed41">-33.00%</span></td><td class="_td_0aed41 _tdRight_0aed41">-1.5R</td><td class="_td_0aed41 _tdRight_0aed41">2.0d</td><td class="_td_0aed41 _tdLeft_0aed41">Breakout</td><td class="_td_0aed41 _tdRight_0aed41">$2.50</td></tr></tbody></table></div>"`;
 
-exports[`TradesTable renders identically on the DataGrid seed > empty state — full HTML 1`] = `"<div class="_empty_0aed41"><p>No trades yet.</p><p class="_emptyHint_0aed41">Close a position or use <strong>+ Add Trade</strong> to record one.</p><p class="_emptyHint_0aed41">Or <a href="/settings?section=connections">connect your brokerage</a> to auto-import every trade.</p></div>"`;
+exports[`TradesTable renders identically on the DataGrid seed > empty state — full HTML 1`] = `"<div class="_empty_0aed41"><p>No trades yet.</p><p class="_emptyHint_0aed41">Close a position or use <strong>+ Add trade</strong> to record one.</p><p class="_emptyHint_0aed41">Or <a href="/settings?section=connections">connect your brokerage</a> to auto-import every trade.</p></div>"`;
 
 exports[`TradesTable renders identically on the DataGrid seed > every header, clicked twice — order, aria-sort, carets and the table digest 1`] = `
 [
@@ -1000,7 +1000,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||▼||||||||||",
-    "html": "c99abe01",
+    "html": "c7c31881",
     "order": [
       "CCC",
       "DDD",
@@ -1029,7 +1029,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "▲||||||||||||||",
-    "html": "db6170cb",
+    "html": "68b0bc4b",
     "order": [
       "AAA",
       "BBB",
@@ -1058,7 +1058,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "▼||||||||||||||",
-    "html": "29dc86df",
+    "html": "078d0d9f",
     "order": [
       "EEE",
       "DDD",
@@ -1087,7 +1087,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|▲|||||||||||||",
-    "html": "03efdd51",
+    "html": "b56f0491",
     "order": [
       "DDD",
       "BBB",
@@ -1116,7 +1116,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|▼|||||||||||||",
-    "html": "2493a2b5",
+    "html": "d7ba46b5",
     "order": [
       "CCC",
       "AAA",
@@ -1145,7 +1145,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||▼||||||||||||",
-    "html": "b1201f2b",
+    "html": "1826cbab",
     "order": [
       "CCC",
       "AAA",
@@ -1174,7 +1174,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||▲||||||||||||",
-    "html": "54f31fcf",
+    "html": "0c79740f",
     "order": [
       "DDD",
       "EEE",
@@ -1203,7 +1203,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||▼|||||||||||",
-    "html": "233b265f",
+    "html": "2190175f",
     "order": [
       "DDD",
       "BBB",
@@ -1232,7 +1232,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||▲|||||||||||",
-    "html": "f21664a7",
+    "html": "fcd65fa7",
     "order": [
       "EEE",
       "CCC",
@@ -1242,7 +1242,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
     ],
   },
   {
-    "after": "Entry Date ×1",
+    "after": "Entry date ×1",
     "ariaSort": [
       "none",
       "none",
@@ -1261,7 +1261,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||▼||||||||||",
-    "html": "c99abe01",
+    "html": "c7c31881",
     "order": [
       "CCC",
       "DDD",
@@ -1271,7 +1271,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
     ],
   },
   {
-    "after": "Entry Date▼ ×2",
+    "after": "Entry date▼ ×2",
     "ariaSort": [
       "none",
       "none",
@@ -1290,7 +1290,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||▲||||||||||",
-    "html": "fcf0348d",
+    "html": "8b526bcd",
     "order": [
       "EEE",
       "AAA",
@@ -1319,7 +1319,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||▼|||||||||",
-    "html": "5e883949",
+    "html": "aa593cc9",
     "order": [
       "DDD",
       "BBB",
@@ -1348,7 +1348,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||▲|||||||||",
-    "html": "44ba13d1",
+    "html": "80ca7851",
     "order": [
       "EEE",
       "CCC",
@@ -1358,7 +1358,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
     ],
   },
   {
-    "after": "Exit Date ×1",
+    "after": "Exit date ×1",
     "ariaSort": [
       "none",
       "none",
@@ -1377,7 +1377,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||▼||||||||",
-    "html": "050f766d",
+    "html": "9bebeded",
     "order": [
       "CCC",
       "BBB",
@@ -1387,7 +1387,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
     ],
   },
   {
-    "after": "Exit Date▼ ×2",
+    "after": "Exit date▼ ×2",
     "ariaSort": [
       "none",
       "none",
@@ -1406,7 +1406,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||▲||||||||",
-    "html": "0fc34919",
+    "html": "0fac1419",
     "order": [
       "EEE",
       "AAA",
@@ -1435,7 +1435,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||▼|||||||",
-    "html": "fafd8e23",
+    "html": "aeaa95a3",
     "order": [
       "CCC",
       "AAA",
@@ -1464,7 +1464,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||▲|||||||",
-    "html": "9a1c4a43",
+    "html": "efaed8c3",
     "order": [
       "BBB",
       "EEE",
@@ -1493,7 +1493,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||||▼||||||",
-    "html": "cd478023",
+    "html": "d434bba3",
     "order": [
       "AAA",
       "CCC",
@@ -1522,7 +1522,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||||▲||||||",
-    "html": "13fb6815",
+    "html": "d9608e95",
     "order": [
       "BBB",
       "EEE",
@@ -1551,7 +1551,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||||▼|||||",
-    "html": "d7250b85",
+    "html": "44a9a705",
     "order": [
       "CCC",
       "AAA",
@@ -1580,7 +1580,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||||▲|||||",
-    "html": "67fbf6e1",
+    "html": "ffdee161",
     "order": [
       "DDD",
       "EEE",
@@ -1609,7 +1609,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||||||▼||||",
-    "html": "c9ad9107",
+    "html": "7527e487",
     "order": [
       "CCC",
       "AAA",
@@ -1638,7 +1638,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||||||▲||||",
-    "html": "07acdef5",
+    "html": "765ee175",
     "order": [
       "EEE",
       "BBB",
@@ -1667,7 +1667,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||||||▼|||",
-    "html": "8ff43745",
+    "html": "16c7c6c5",
     "order": [
       "AAA",
       "DDD",
@@ -1696,7 +1696,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||||||▲|||",
-    "html": "643eeb41",
+    "html": "5bef15c1",
     "order": [
       "BBB",
       "EEE",
@@ -1725,7 +1725,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||||||||▼||",
-    "html": "3923881f",
+    "html": "4ca37b9f",
     "order": [
       "CCC",
       "AAA",
@@ -1754,7 +1754,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "||||||||||||▲||",
-    "html": "35df6b4d",
+    "html": "22dde9cd",
     "order": [
       "BBB",
       "EEE",
@@ -1783,7 +1783,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||||||||▲|",
-    "html": "8f9fbbb9",
+    "html": "8f195a39",
     "order": [
       "EEE",
       "CCC",
@@ -1812,7 +1812,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "none",
     ],
     "carets": "|||||||||||||▼|",
-    "html": "8e476fa1",
+    "html": "b5e3c321",
     "order": [
       "CCC",
       "AAA",
@@ -1841,7 +1841,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "descending",
     ],
     "carets": "||||||||||||||▼",
-    "html": "d709c037",
+    "html": "95f543b7",
     "order": [
       "DDD",
       "BBB",
@@ -1870,7 +1870,7 @@ exports[`TradesTable renders identically on the DataGrid seed > every header, cl
       "ascending",
     ],
     "carets": "||||||||||||||▲",
-    "html": "382ee8c5",
+    "html": "2fead745",
     "order": [
       "EEE",
       "AAA",
@@ -1952,9 +1952,9 @@ exports[`column visibility persists under the same storage keys > a toggled colu
     "Result",
     "Shares",
     "Entry $",
-    "Entry Date",
+    "Entry date",
     "Exit $",
-    "Exit Date",
+    "Exit date",
     "P&L $",
     "Net P&L",
     "P&L %",
@@ -1990,9 +1990,9 @@ exports[`column visibility persists under the same storage keys > a toggled colu
     "Result",
     "Shares",
     "Entry $",
-    "Entry Date",
+    "Entry date",
     "Exit $",
-    "Exit Date",
+    "Exit date",
     "P&L $",
     "Net P&L",
     "Fees",

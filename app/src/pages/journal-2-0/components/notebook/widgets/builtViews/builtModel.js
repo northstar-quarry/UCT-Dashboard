@@ -392,3 +392,22 @@ export function periodText(label, withYear = false) {
 }
 /** Whether a run of period labels spans more than one year (then each shows its year). */
 export const spansYears = labels => new Set(labels.map(l => (/^(\d{4})-\d{2}/.exec(typeof l === 'string' ? l : '') || [])[1]).filter(Boolean)).size > 1
+
+/** A table model as a board shows it: a row named for a day or a month reads short ("Oct 23", "Oct 2026"), in its
+ *  label, its second label and its first cell. Display only: each row keeps its own `drill`, so the trades behind
+ *  it are found by what the server named, never by this text. Rows that are not periods are returned as they are. */
+export function boardModel(model) {
+  const labels = model.rows.flatMap(r => [r.label, r.label2])
+  const years = spansYears(labels)
+  const short = v => periodText(v, years)
+  return {
+    ...model,
+    rows: model.rows.map((r) => {
+      const label = short(r.label)
+      const label2 = short(r.label2)
+      if (label === r.label && label2 === r.label2) return r
+      // tableModelOf gives every row its cells; the first one is the row's own name
+      return { ...r, label, label2, cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : c)) }
+    }),
+  }
+}

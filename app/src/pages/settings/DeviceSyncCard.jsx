@@ -59,10 +59,14 @@ export default function DeviceSyncCard({ manifest, ceilings, autoSaves }) {
     <TileCard icon="refresh" title="What syncs across your devices">
       <div className={styles.card}>
         <p className={styles.intro}>
-          Your watchlists, journal, notes and alerts are stored in your account. The settings and
-          layouts below are saved in one of two places. This list is generated from the code that
-          saves each one, so it changes whenever that does.
+          Your watchlists, journal, notes and alerts are saved to your account, so they are on every
+          device you sign in on. So are your chart, screener and terminal setups. A few small things,
+          like panel sizes and tips you have closed, stay in the browser where you set them.
         </p>
+        {/* The full list is generated from the code (hundreds of entries): useful to look something up, too much
+            to read first. It sits behind one line, open on demand. */}
+        <details className={styles.more}>
+          <summary className={styles.moreSummary}>See exactly what is saved where</summary>
         <SurfaceList
           groups={m.crossDevice}
           testId="sync-cross-device"
@@ -97,6 +101,7 @@ export default function DeviceSyncCard({ manifest, ceilings, autoSaves }) {
           heading="Layouts whose saving could not be read"
           lede="The rule that decides whether these save themselves could not be read from the code, so nothing is claimed about them."
         />
+        </details>
         <section className={styles.block} data-testid="sync-ceilings">
           <h3 className={styles.heading}>Limits</h3>
           <p className={styles.lede}>
