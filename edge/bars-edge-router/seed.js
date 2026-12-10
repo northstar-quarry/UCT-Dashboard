@@ -53,6 +53,7 @@ export const TEE_MAX_BYTES = 16 * 1024 * 1024;
 // (2026-12-02) W and M: the served weekly / monthly rows as their own packs (api/services/ffseed.py `WM_TFS`)
 const TFS = new Set(["1", "5", "15", "30", "60", "D", "W", "M"]);
 const EXT_TFS = new Set(["1", "5", "15", "30", "60", "D"]);
+const ETH_TFS = new Set(["1", "5", "15", "30", "60"]);
 
 /** What a seed path names, or null when it is not exactly one of the two forms. */
 export function parseSeedPath(pathname) {
@@ -75,6 +76,15 @@ export function parseSeedPath(pathname) {
     const tf = parts[3].slice(0, -4);
     if (!EXT_TFS.has(tf)) return null;
     return { kind: "pack", key: `${parts[1]}/ext/${tf}.ffs`, build: parts[1], tf, ext: true };
+  }
+  // (2026-12-10) THE EXTENDED-HOURS PACKS (api/services/ffseed_eth.py), their own manifest and builds:
+  // /api/seed/v1/eth/latest.json, /api/seed/v1/eth/<build>/<tf>.ffs and <tf>.delta.ffs. 1 / 5 / 15 / 30 / 60 only.
+  if (parts.length === 3 && parts[1] === "eth" && parts[2] === "latest.json") return { kind: "manifest", key: "eth/latest.json" };
+  if (parts.length === 4 && parts[1] === "eth" && BUILD_RE.test(parts[2]) && parts[3].endsWith(".ffs")) {
+    const delta = parts[3].endsWith(".delta.ffs");
+    const tf = parts[3].slice(0, delta ? -10 : -4);
+    if (!ETH_TFS.has(tf)) return null;
+    return { kind: "pack", key: `eth/${parts[2]}/${parts[3]}`, build: parts[2], tf, eth: true, ...(delta ? { delta: true } : {}) };
   }
   return null;
 }

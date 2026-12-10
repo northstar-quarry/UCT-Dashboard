@@ -804,7 +804,7 @@ export default function App() {
                 <Route path="/admin/chart-health" element={<AdminSubpage title="Chart health"><ChartHealth /></AdminSubpage>} />
                 <Route path="/admin/patterns" element={<AdminSubpage title="Pattern verification"><PatternAdmin /></AdminSubpage>} />
                 <Route path="/admin/pattern-review" element={<AdminSubpage title="Pattern review"><PatternReview /></AdminSubpage>} />
-                <Route path="/admin/rare-preview" element={<AdminSubpage title="Rare-pattern preview" padded><RarePreview /></AdminSubpage>} />
+                <Route path="/admin/rare-preview" element={<AdminSubpage title="Rare-pattern preview"><RarePreview /></AdminSubpage>} />
                 <Route path="/admin/landing-analytics" element={<AdminSubpage title="Landing analytics"><LandingAnalytics /></AdminSubpage>} />
                 <Route path="/admin/ai-spend" element={<AdminSubpage title="AI spend"><AiSpend /></AdminSubpage>} />
                 <Route path="/admin/indicator-demand" element={<AdminSubpage title="Indicator demand"><IndicatorDemand /></AdminSubpage>} />

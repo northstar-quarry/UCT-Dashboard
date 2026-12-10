@@ -49,7 +49,11 @@ import styles from './MultiChartGrid.module.css'
 import { TF_ORDER, shortcutClaimsKey } from '../../../components/chart/keyboardShortcuts'
 import { chordById, matchesChord } from '../../command/chords.js'
 import TF_LABELS from '../../../components/chart/engine/ast/timeframeLabels.json'
-import { resolveShowExtended } from '../../../utils/viewSession'
+import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '../../../utils/viewSession'
+import { sessionClampApplies } from '../../../data/barStore/extendedSession'
+import useSoloSwitch from '../../../components/chart/useSoloSwitch'
+import { PaintMemberContext } from '../../../components/chart/paintLog'
+import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -87,7 +91,7 @@ function GridChartCell({
   dailyDefaultBars,   // container passes 90 on dense grids (>9 cells), else 126
   canvasTheme,        // 'sunrise' | null — threaded from WorkspaceContext
   onOpenSettings,     // opens the grid's Chart settings dialog (the main chart's); null = no gear
-  onBarsReady,        // () => void — releases this cell's mount-queue slot
+  onBarsReady,        // (shownSym | null) => void — the symbol this cell shows with its bars in, told when it changes: the grid frees its mount-queue slot
   isMaximized,        // this cell is expanded to fill the whole grid body
   onToggleMaximize,   // () => void — expand/restore this cell
   chartApiById,       // the workspace's chart registry (ref) — this cell's UCT Agent adapter lives in it (gridAgentAdapter.js)
@@ -95,7 +99,12 @@ function GridChartCell({
   groupsActive,       // () => boolean — Groups mode: a new ticker here refills the whole grid
   deepWarm,           // bool — this cell is MAXIMIZED; pre-load full history for instant scroll-back (StockChart deepWarm). Gated on maxId (not hover) so the React.memo "hover sweep re-renders zero charts" contract holds.
 }) {
-  const sym = cell.sym
+  // ⭐ (2026-12-09) THE BOARD'S OWN SWITCH (chart/useSoloSwitch): `sym` is what this cell DRAWS, held on the old symbol
+  // until the new one can paint whole (hooks/useSymbolHandoff), and every identity reader below reads it (ChartWidget's
+  // rule: never a new name over old candles). `cell.sym` stays the request and the only symbol anything writes.
+  const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
+  const { sym, member, search, primeTf } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
+  const pendingCueSym = usePendingCue(cell.sym || null, sym)
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -111,6 +120,17 @@ function GridChartCell({
   const _extSess = getExtSessionCached()
   const extEnabled = _extSess.session === 'pre' || _extSess.session === 'post'
   const extLabel = _extSess.session === 'pre' ? 'Include pre-market' : 'Include post-market'
+
+  // ⭐ (2026-12-10) WHAT THIS CELL SHOWS, told to the grid's mount queue (MultiChartGrid): the chart's own ready signal for
+  // its first symbol (it fires once per mount), and from then on each symbol the switch shows, which it does only once
+  // that symbol's bars can paint or cannot be had (hooks/useSymbolHandoff). Nothing shown: null.
+  const chartReadyRef = useRef(false)
+  const shownRef = useRef(sym)
+  shownRef.current = sym
+  const handleBarsReady = useCallback(() => { chartReadyRef.current = true; onBarsReady?.(shownRef.current) }, [onBarsReady])
+  useEffect(() => {
+    if (!sym) { chartReadyRef.current = false; onBarsReady?.(null) } else if (chartReadyRef.current) onBarsReady?.(sym)
+  }, [sym, onBarsReady])
 
   const { isFlagged, toggle: toggleFlag } = useFlagged()
   const [flagToast, setFlagToast] = useState(null)
@@ -206,8 +226,13 @@ function GridChartCell({
     sym, cs: headerCs, enabled: !!sym, isEcon, isFundLike, companyName: headerLabel || null,
   })
   const extHoursOn = resolveShowExtended(effectiveCs)
+  extRef.current = extHoursOn
   const setExtHours = useCallback((on) => {
-    persistMainChart({ ...effectiveCs, extendedHoursShading: on, preset: 'custom' })
+    persistMainChart(sessionToggleWrite(effectiveCs, on))
+  }, [effectiveCs, persistMainChart])
+  const overnightOn = resolveShowOvernight(effectiveCs)
+  const setOvernight = useCallback(() => {
+    persistMainChart(sessionToggleWrite(effectiveCs, true, true))
   }, [effectiveCs, persistMainChart])
 
   // ⭐ UCT AGENT ADAPTER (agent/host.js, gridAgentAdapter.js). The same read + commit a ChartWidget registers. A ticker
@@ -346,6 +371,9 @@ function GridChartCell({
             logoSym={sym || null}
             displayLabel={headerLabel}
             boundsRef={focusableRef}
+            onTypedIntent={search.onTypedIntent}
+            onTypedCandidates={search.onTypedCandidates}
+            onTypedLocal={search.onTypedLocal}
           />
         </span>
         {sym && <ChartDayGain sym={sym} />}
@@ -382,6 +410,7 @@ function GridChartCell({
             key={code}
             type="button"
             className={`${wsStyles.tfBtn} ${styles.cellTf} ${cell.tf === code ? wsStyles.tfBtnActive : ''}`}
+            onPointerEnter={() => primeTf(code)}
             onClick={() => handleTfChange(code)}
           >{label}</button>
         ))}
@@ -433,10 +462,18 @@ function GridChartCell({
                 >Regular Hours</button>
                 <button
                   type="button"
-                  className={`${wsStyles.sessionBtn} ${extHoursOn ? wsStyles.sessionBtnActive : ''}`}
+                  className={`${wsStyles.sessionBtn} ${extHoursOn && !overnightOn ? wsStyles.sessionBtnActive : ''}`}
                   onClick={() => setExtHours(true)}
                   title="Include pre-market + post-market bars"
                 >Extended Hours</button>
+                {sessionClampApplies(sym) && (
+                  <button
+                    type="button"
+                    className={`${wsStyles.sessionBtn} ${overnightOn ? wsStyles.sessionBtnActive : ''}`}
+                    onClick={() => setOvernight()}
+                    title="Include the overnight session too (8:00 PM to 4:00 AM ET; trades from 9:00 PM)"
+                  >24 Hours</button>
+                )}
               </div>
             )}
             <span className={styles.gridClock}><ChartMarketClock /></span>
@@ -452,6 +489,7 @@ function GridChartCell({
       >
         {sym ? (
           <ErrorBoundary key={cell.id} resetKey={`${sym}|${cell.tf}`} onError={() => noteChartFault(cell.id)} fallback={<div className={styles.cellError} role="alert">This chart hit an error. Change its ticker or timeframe to try again.</div>}>
+          <PaintMemberContext.Provider value={member}>
           <StockChart
             sym={sym}
             tf={cell.tf}
@@ -492,7 +530,7 @@ function GridChartCell({
             disablePatterns
             backgroundWarm={false}
             deepWarm={deepWarm}
-            onBarsReady={onBarsReady}
+            onBarsReady={handleBarsReady}
             hotkeysActive={isActive}
             {...paneLookProps({ cs: effectiveCs, theme: canvasTheme, prefs })}
             volumePaneHeightPct={dense ? Math.min(paneVolumePct(prefs), DENSE_VOLUME_PCT_MAX) : paneVolumePct(prefs)}
@@ -512,6 +550,8 @@ function GridChartCell({
             sessionView={sessionView}
             hideExtHoursToolbarToggle
           />
+          </PaintMemberContext.Provider>
+          {pendingCueSym ? <PendingSwitchCue sym={pendingCueSym} /> : null}
           </ErrorBoundary>
         ) : (
           <button

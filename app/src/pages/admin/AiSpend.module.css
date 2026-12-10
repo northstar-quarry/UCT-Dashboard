@@ -11,7 +11,7 @@
 .dayBtnActive { background: rgba(212, 166, 74, 0.18); color: #f0d48a; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .stat { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 12px 14px; }
-.statLabel { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--color-text-muted, #9ca3af); }
+.statLabel { font-size: 11px;color: var(--color-text-muted, #9ca3af); }
 .statValue { font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .statSub { font-size: 11px; color: var(--color-text-muted, #9ca3af); margin-top: 2px; }
 .chart { display: flex; align-items: flex-end; gap: 4px; height: 200px; padding: 8px 0 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); overflow-x: auto; }

@@ -20,8 +20,8 @@
 // read waits for it.
 
 import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
-import { SERVED_TFS, PACK_TFS } from './tfs'
-import { composeServed, sessionBegunSince } from './resample'
+import { SERVED_TFS, PACK_TFS, wmNamedTf, isEthSlot } from './tfs'
+import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
 import { serverNow } from '../../lib/serverClock'
@@ -101,7 +101,7 @@ export function buildTimeMs(build) {
 // judged that bucket by the clock alone: read just after the bucket's end, before the frame of its last minute had
 // landed (~7-10 s), it was filed as a CLOSED bar one minute short, and the server's answer then changed the candle.
 // So the hit names the bar the marker describes, by its time (`formingT`), and persist hands it to the reducer.
-const _hit = (cols) => {
+const _hit = (cols, eth = false) => {
   const n = cols?.t?.length || 0
   if (!n) return null
   const through = Number.isFinite(cols.through) ? cols.through : null
@@ -121,26 +121,35 @@ const _hit = (cols) => {
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
     seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
+    // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
+    // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
+    historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
     // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
     of: cols,
+    // `eth` (2026-12-10): the rows of BOTH sessions, from an extended-hours pack (tfs.ETH_TFS; asked for by its slot)
+    ...(eth ? { eth: true } : {}),
     get rows() { return rows || (rows = columnsToRows(cols)) },
   }
 }
 
 /** A source over any client-shaped object ({peekBars, getBars}); `load` resolves it. `now`: W / M's clock (the period in
  *  progress, resample.periodKnown, and whether a W / M row is still forming): the SERVER'S (lib/serverClock.serverNow). */
-export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK } = {}) {
+export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK, wholePacks = false } = {}) {
   // ⭐ ONE JOIN PER (PACK COPY, D COPY) AND MINUTE: the store peeks a held key on every warm and press. The client's
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).
   const joined = new WeakMap()      // W / M pack cols → { minute, d, cols }
-  /** Does this W / M pack copy need the D copy now (a session has begun since its as-of session)? */
-  const _needsDaily = (w) => typeof w?.asof === 'string' && sessionBegunSince(w.asof, now())
+  /** Does this W / M pack copy need the D copy now (an exceptions pack always; a whole one once a session has begun since its
+   *  as-of session)? */
+  const _needsDaily = (w) => w?.whole !== true || (typeof w?.asof === 'string' && sessionBegunSince(w.asof, now()))
   /** The W / M the page gets from the pack copy `w` and the D copy `d` (resample.composeServed), or null. */
+  // ⛔ (2026-12-10) ...never from a pack of WHOLE series (`wholePacks`, tests only): those were built from the worker's own W / M
+  // rows, which are not what members are served, and a device may still hold the last one (build 20261210T0144Z).
+  const _oldPack = (w) => w?.whole === true && !wholePacks
   const _join = (w, d, tf) => {
-    if (!w) return null
+    if (!w || _oldPack(w)) return null
     const at = now()
     const minute = Math.floor(at / 60_000)
     let hit = null
@@ -150,14 +159,34 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     try { joined.set(w, { minute, d, cols: out }) } catch { /* not cacheable */ }
     return out
   }
+  // ⭐ (2026-12-10) W / M FROM THE D COPY, for a ticker the build names (tfs.wmNamedTf, client.wmFromDaily): the server's own
+  // W / M there are its daily resampled, so the same resample of the same daily is its answer (resample.deriveServed: a
+  // whole D copy whose period in progress is known, anything else null). Kept per D copy and minute, as `_join`.
+  const derived = new WeakMap()     // D cols → { minute, W, M }
+  const _derive = (d, tf) => {
+    if (!d) return null
+    const at = now()
+    const minute = Math.floor(at / 60_000)
+    let hit = null
+    try { hit = derived.get(d) } catch { hit = null }
+    if (!hit || hit.minute !== minute) { hit = { minute }; try { derived.set(d, hit) } catch { /* not cacheable */ } }
+    if (!(tf in hit)) hit[tf] = deriveServed(d, tf, at).cols
+    return hit[tf]
+  }
+  const _named = (c, sym) => { try { return typeof c?.wmFromDaily === 'function' && c.wmFromDaily(sym) === true } catch { return false } }
   return {
     peek(sym, tf) {
       const T = String(tf)
-      if (!sym || !tfs.has(T)) return null
+      if (sym && wmNamedTf(T) && !tfs.has(T)) {
+        const c = current()
+        try { return _named(c, sym) ? _hit(_derive(c.peekBars(sym, 'D'), T)) : null } catch { return null }
+      }
+      const eth = isEthSlot(T)
+      if (!sym || !(eth || tfs.has(T))) return null
       const c = current()
       if (!c) { load(); return null }
       try {
-        if (!packTfs.has(T)) return _hit(c.peekBars(sym, T))
+        if (!packTfs.has(T)) return _hit(c.peekBars(sym, T), eth)
         const w = c.peekBars(sym, T)
         if (!w) return null
         return _hit(_join(w, _needsDaily(w) ? c.peekBars(sym, 'D') : null, T))
@@ -165,14 +194,21 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     },
     // `newerThan`: a copy no newer than this `through` is not the answer (client.getBars; review of #2558, P4-L2)
     read(sym, tf, { urgent = false, newerThan = null } = {}) {
-      if (!sym || !tfs.has(String(tf))) return Promise.resolve(null)
+      if (sym && wmNamedTf(String(tf)) && !tfs.has(String(tf))) {
+        const c = current()
+        if (!_named(c, sym)) return Promise.resolve(null)
+        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}) }
+        return Promise.resolve().then(() => c.getBars(sym, 'D', o)).then((d) => _hit(_derive(d, String(tf)))).catch(_readFailed)
+      }
+      const eth = isEthSlot(String(tf))
+      if (!sym || !(eth || tfs.has(String(tf)))) return Promise.resolve(null)
       const newer = Number.isFinite(newerThan)
       const opts = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
       const T = String(tf)
       if (!packTfs.has(T)) {
         return Promise.resolve(current() || load())
           .then((c) => (c ? (opts ? c.getBars(sym, T, opts) : c.getBars(sym, T)) : null))
-          .then((cols) => _hit(cols), () => null)
+          .then((cols) => _hit(cols, eth), () => null)
       }
       // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
       // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
@@ -237,7 +273,7 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */
     why(sym, tf) {
-      if (!tfs.has(String(tf))) return Promise.resolve('tf')
+      if (!tfs.has(String(tf)) && !isEthSlot(String(tf))) return Promise.resolve('tf')
       const T = String(tf)
       return Promise.resolve(current() || load())
         .then(async (c) => {
@@ -247,6 +283,7 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
           if (!packTfs.has(T) || w !== 'ok' && !String(w || '').startsWith('seed-only')) return w
           const p = await c.getBars(sym, T)
           if (!p) return w
+          if (_oldPack(p)) return 'wm-old-pack'
           return composeServed(p, _needsDaily(p) ? await c.getBars(sym, 'D') : null, T, now()).why
         })
         .then((w) => w ?? 'no-engine', () => 'error')

@@ -47,6 +47,9 @@ export const DEVICE_WM_FROM_FULL_D = false
  * device only when DEVICE_WM_READS_DEFAULT is true or this browser's localStorage `uct.deviceWM` is '1' ('0' forces off):
  * the per-browser key is how the published packs are tried on one machine before the default flips. Flip the default
  * only after `python tools/ffseed_wm_parity.py --packs` has been read against the first published W / M packs.
+ * ⭐ (2026-12-10) The packs published now hold only the server's bars the D copy does not give, proven per ticker against what
+ * BARS-API serves (api/services/ffseed_wm_exceptions.py): an answer is the D copy's own weeks / months with those laid over
+ * (resample.composeServed). The default flips once a sweep with the key set shows no W / M mismatch.
  */
 export const DEVICE_WM_STORAGE_KEY = 'uct.deviceWM'
 export const DEVICE_WM_READS_DEFAULT = false
@@ -95,6 +98,22 @@ export const tfOfSlot = (slot) => (isExtSlot(slot) ? slot.slice(1) : String(slot
 export const EXT_SLOTS = Object.freeze([...EXT_TFS.filter((tf) => tf !== 'D'), 'D'].map(extSlot))
 /** Every file slot, in ingest order: every main file, then the ext packs. */
 export const SLOTS = Object.freeze([...FILE_TFS, ...EXT_SLOTS])
+/**
+ * ⭐ THE EXTENDED-HOURS PACKS (2026-12-10, extHours.js): the newest rows of both sessions at these timeframes, kept under
+ * their own slots ('e5': `e5.<gen>.pack`; 'e60' is the extended clock grid, the store's '60e') with every rule of a pack.
+ * They come from their own manifest (engine.ingestEth), never the main one, and like an ext pack they never hold a main
+ * pack up: their "no room" is their own record and a main pack short of room removes them. A page reads one by its slot.
+ */
+export const ETH_TFS = Object.freeze(['5', '60', '15', '30', '1'])
+export const ethSlot = (tf) => `e${tf}`
+export const isEthSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 101 && ETH_TFS.includes(slot.slice(1))
+export const ETH_SLOTS = Object.freeze(ETH_TFS.map(ethSlot))
+/** A slot beside the main files: an ext pack's or an extended-hours pack's. */
+export const isSideSlot = (slot) => isExtSlot(slot) || isEthSlot(slot)
+/** The timeframe a slot's FILE is written in ('e5' and 'x5' -> '5'). */
+export const packTfOf = (slot) => (isEthSlot(slot) ? slot.slice(1) : tfOfSlot(slot))
+/** Every slot a file may be held under. */
+export const ALL_SLOTS = Object.freeze([...SLOTS, ...ETH_SLOTS])
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS
@@ -104,7 +123,19 @@ export const SERVED_TFS = Object.freeze(DEVICE_WM_FROM_PACKS ? [...STORED_TFS, .
 const _SERVED = new Set(SERVED_TFS)
 const _WORKER = new Set(WORKER_SERVED_TFS)
 
-/** Does the page ask the device store for the store cache-tf `cacheTf` ('60e': no; W / M: under DEVICE_WM_FROM_FULL_D)? */
-export function deviceServesTf(cacheTf) { return _SERVED.has(String(cacheTf)) }
+/**
+ * ⭐ W AND M FROM THE D COPY, FOR THE TICKERS THE BUILD NAMES (2026-12-10; manifest `wm_from_d`, api/services/
+ * wm_from_daily.py `device_symbols`). The server's own W / M for those tickers ARE its daily resampled, checked row for row, so
+ * the derivation of DEVICE_WM_FROM_FULL_D (resample.deriveServed) is exact there. ONE SWITCH, the server's
+ * (BARS_WM_FROM_D, off): no list in the manifest, nothing here changes. A browser's `uct.deviceWM` = '0' turns it off.
+ * The client sets it when the leader's list arrives (client.js `_refreshWm`).
+ */
+let _wmNamed = false
+export function setDeviceWmNamed(on) { _wmNamed = on === true }
+/** Is `cacheTf` a W / M the device answers only for the tickers the build names? */
+export function wmNamedTf(cacheTf) { return _wmNamed && (cacheTf === 'W' || cacheTf === 'M') && !_SERVED.has(cacheTf) }
+/** Does the page ask the device store for the store cache-tf `cacheTf` ('60e': no; W / M: from their packs under
+ *  DEVICE_WM_FROM_PACKS, or from the D copy for the tickers the build names)? */
+export function deviceServesTf(cacheTf) { return _SERVED.has(String(cacheTf)) || wmNamedTf(String(cacheTf)) }
 /** Does the worker answer a read of `tf` (the stored timeframes only)? */
-export function workerServesTf(tf) { return _WORKER.has(String(tf)) }
+export function workerServesTf(tf) { return _WORKER.has(String(tf)) || isEthSlot(String(tf)) }

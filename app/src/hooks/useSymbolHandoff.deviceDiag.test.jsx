@@ -22,7 +22,8 @@ vi.mock('../data/barStore/prefetch', () => ({
   prepareErrorWhy: () => st.errWhy,
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
-  heldRows: () => 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
+  newestBarWhy: () => st.newestWhy ?? 'no-proof',
+  heldRows: () => st.rows ?? 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../components/chart/engine/serverCompute', () => ({
@@ -54,7 +55,7 @@ const switchTo = (tf, to = 'B') => {
 }
 
 beforeEach(() => {
-  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null })
+  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null, rows: 0 })
   sw.on = true
   why.mockClear()
   liveTiming.mockReset()
@@ -63,6 +64,58 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem(DIAG_KEY); localStorage.removeItem(STORE_KEY) })
 
 describe('the switch records whether the device painted it', () => {
+  it('(2026-12-09) a shown switch records `shown` beside `at`: when it was shown, never before its commit', async () => {
+    await load()
+    const { result } = switchTo('5')
+    expect(result.current).toBe('B')
+    const [r] = window.__uctDeviceDiag.log()
+    expect(typeof r.shown, 'no shown time on a shown switch').toBe('number')
+    expect(r.shown).toBeGreaterThanOrEqual(r.at)
+  })
+  it("(2026-12-09) a commit forced before its own 4 s by a run of unshown rows is a 'chain'; its own 4 s is a 'hang'", async () => {
+    vi.useFakeTimers()
+    Object.assign(st, { displayable: false, device: false, verdict: { paints: false, reason: 'held:none', held: 'none' } })
+    await load()
+    const h = renderHook(({ s }) => useSymbolHandoff(s, '5'), { initialProps: { s: 'A' } })
+    act(() => { h.rerender({ s: 'B' }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(3500) })
+    act(() => { h.rerender({ s: 'C' }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(800) })   // the run is 4.3 s old, C 0.8 s
+    expect(h.result.current, 'C was forced younger than CHAIN_MIN_OWN_MS').toBe('A')
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(h.result.current).toBe('C')
+    const { forcedCommitUntil } = await import('./forcedCommit')   // (this load's own copy: load() resets the modules)
+    // (hooks/forcedCommit) the chart is told its one clock: 4 s after C was asked (1.1 s ago)
+    expect(Math.round((forcedCommitUntil('C', '5') - Date.now()) / 100)).toBe(29)
+    const forced = window.__uctDeviceDiag.log().filter((r) => r.sym === 'C')
+    expect(forced.map((r) => r.outcome)).toEqual(['chain'])
+    act(() => { h.rerender({ s: 'D' }) })                               // a run that was shown: D's own guard
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100) })
+    expect(h.result.current).toBe('D')
+    expect(window.__uctDeviceDiag.log().filter((r) => r.sym === 'D').map((r) => r.outcome)).toEqual(['hang'])
+    expect(forcedCommitUntil('D', '5'), "a 'hang' still had time left to wait").toBeLessThanOrEqual(Date.now())
+    // a switch shown at once after it is its OWN: never recorded as the last one's 'hang', never marked forced
+    Object.assign(st, { displayable: true, device: true, verdict: { paints: true, reason: 'paints', held: 'device' } })
+    act(() => { h.rerender({ s: 'E' }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(h.result.current).toBe('E')
+    expect(window.__uctDeviceDiag.log().filter((r) => r.sym === 'E').map((r) => r.outcome), 'the last switch\'s outcome').toEqual([null])
+    expect(forcedCommitUntil('E', '5')).toBeNull()
+  })
+  it('(2026-12-10) a hang says what kept its rows off the screen: `hold`', async () => {
+    vi.useFakeTimers()
+    const hung = async (over) => {
+      Object.assign(st, { displayable: false, device: false, verdict: { paints: false, reason: 'held:rest', held: 'rest' }, prepared: 'authoritative', rows: 1005, ...over })
+      await load()
+      switchTo('5')
+      await act(async () => { await vi.advanceTimersByTimeAsync(4100) })
+      return window.__uctDeviceDiag.log().map((r) => [r.outcome, r.hold])
+    }
+    expect(await hung({})).toEqual([['hang', 'behind:no-proof']])
+    expect(await hung({ rows: 468 })).toEqual([['hang', 'short:468/600']])
+    expect(await hung({ prepared: null })).toEqual([['hang', 'unreported']])
+    expect(await hung({ displayable: true, verdict: { paints: true, reason: 'paints', held: 'device' } }), 'CONTROL: a switch that was not forced').toEqual([[null, null]])
+  })
   it('a device-painted switch: one record, painted device, no worker question', async () => {
     await load()
     const { result } = switchTo('5')

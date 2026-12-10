@@ -119,7 +119,8 @@ import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
-import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
+import { WORKER_SERVED_TFS, FIRST_SEED_TFS, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, setDeviceWmNamed } from './tfs'
+import { ethPacksWanted, onEthPacksWanted } from './extHours'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
@@ -165,7 +166,7 @@ export const READ_TIMEOUT_MS = 8000
 export const DS_TTL_MS = 60_000
 /** Background reads that may wait their turn; past it the oldest is dropped (answers null). */
 export const WAITING_READS_MAX = 256
-const SERVED = new Set(WORKER_SERVED_TFS)
+const SERVED = new Set([...WORKER_SERVED_TFS, ...ETH_SLOTS])
 
 /** Did this browser's member hand-set the store ON ('1')? Only then is persistence asked (see the header). */
 const _choseOn = () => { try { return deviceStoreKeyState() === 'on' } catch { return false } }
@@ -223,6 +224,8 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  ethPacks = ethPacksWanted,
+  onEthPacks = onEthPacksWanted,
   feedAtOpen = _feedAtOpen,
   openedAt = _openedAt,
   diskSpace = _desktopDisk,
@@ -243,6 +246,8 @@ export function createDeviceClient({
   try { extOff = extPacks() === false } catch { extOff = false }
   /** `ext: false` on a message when this browser switched the ext packs off (read once, above); else nothing. */
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
+  /** `eth: true` on an ask while this device keeps the extended-hours packs (extHours.js); else nothing. */
+  const _eth = () => { try { return ethPacks() === true ? { eth: true } : null } catch { return null } }
   let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
   const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
@@ -290,6 +295,19 @@ export function createDeviceClient({
     }
     if (!used.includes(hit)) used.push(hit)
     return hit
+  }
+  /** (2026-12-10) The tickers whose W / M this page may build from its D copy (manifest `wm_from_d`): asked of the leader as
+   *  the absent list is. Empty (no list, an older leader, this browser's uct.deviceWM = '0'): nothing changes (tfs.js). */
+  let wmNamed = new Set()
+  function _refreshWm() {
+    if (dead) return
+    _call({ op: 'wmNamed' }).then((res) => {
+      if (dead) return
+      let off = false
+      try { off = globalThis.localStorage?.getItem(DEVICE_WM_STORAGE_KEY) === '0' } catch { off = false }
+      wmNamed = new Set(!off && Array.isArray(res) ? res : [])
+      setDeviceWmNamed(wmNamed.size > 0)
+    })
   }
   function _refreshAbsent() {
     if (dead) return
@@ -401,6 +419,7 @@ export function createDeviceClient({
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
         // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
         if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
+        if (m.event?.type === 'wm') _refreshWm()
         if (m.event?.type === 'gen') _refreshDs()
       } else if (m.type === 'status') {
         status = m
@@ -533,7 +552,7 @@ export function createDeviceClient({
   const _report = () => {
     let t0 = null
     try { t0 = openedAt() } catch { t0 = null }
-    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._eth(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
   }
 
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
@@ -542,7 +561,7 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._eth() }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -566,7 +585,7 @@ export function createDeviceClient({
   function _noteInView(tf) {
     if (inView.has(tf) || !FIRST_SEED_TFS.includes(tf)) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._eth() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -617,6 +636,7 @@ export function createDeviceClient({
       _worker()
       if (!ingestAsked) {
         ingestAsked = true
+        _refreshWm()
         _refreshAbsent()   // (2026-12-06) one small question, answered once the leader's packs are open
         _refreshDs()       // (2026-12-08) ...and the switch report's `ds` facts, so the first switch reads them
         // this browser now runs the store: its worker may write files (removed later only for the member's '0', a
@@ -628,13 +648,15 @@ export function createDeviceClient({
         if (atOpen) {
           let t0 = null
           try { t0 = openedAt() } catch { t0 = null }
-          _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+          _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ..._eth(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
         }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins
           _askIngest(false)
           _report()
+          // the account's hours became known (or were turned on) after that ask: asked for now
+          try { onEthPacks(() => { if (!dead && _visibleNow()) _askIngest(true) }) } catch { /* the next re-check asks */ }
           // hidden: reported at once (the leader's feed keeps polling until 90 s after the last visible report: liveFeed
           // VISIBLE_FRESH_MS); visible again: the report at the next idle, never inside
           // the event (see THE FEED'S CATCH-UP WAITS FOR A QUIET PAGE above); the kill and re-check look as before
@@ -709,6 +731,8 @@ export function createDeviceClient({
       if (r) return serverClock() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
       return a.set.has(S) && serverClock() < a.until
     },
+    /** (2026-12-10) SYNCHRONOUS: may this page build `sym`'s W / M from its D copy (the build's own list)? */
+    wmFromDaily(sym) { return !dead && !!sym && wmNamed.has(String(sym).toUpperCase()) },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
     absentReason(sym, tf) {
@@ -795,6 +819,8 @@ export function createDeviceClient({
       cache.clear()
       cacheBytes = 0
       absent = new Map()
+      wmNamed = new Set()
+      setDeviceWmNamed(false)
       whyBuilt = []
       try { worker?.terminate() } catch { /* gone */ }
       worker = null

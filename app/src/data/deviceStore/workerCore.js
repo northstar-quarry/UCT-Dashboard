@@ -184,6 +184,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
   let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext}: what a successor look re-asks
+  let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
+  let ethManifest = false    // ...and their manifest has been asked for since
   let extOff = null          // why the last ingest asked for no ext pack: 'save-data' | 'page' (the page's switch) | null
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
   /** (2026-12-08) The feed's gate, timed (diagnostics: liveTiming). Wall ms (`now`), so a page's navigation start compares.
@@ -298,7 +300,28 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
    *  looks for it (a re-check, so at most once per `successorMs`; one ingest at a time; never for a hidden page). */
   function _lookForSuccessor() {
     if (!lastAsk || ingesting || !_successorDue() || now() - lastManifestAt < _recheckBound()) return
-    _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext).catch(() => {})
+    _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, lastAsk.eth).catch(() => {})
+  }
+
+  /** A page wants the extended-hours copies: the overlay keeps today's extended bars from now on, and a feed already
+   *  running replays the day so that it holds them from 04:00. */
+  function _noteEth(req) {
+    if (req?.eth !== true || ethOn) return
+    ethOn = true
+    if (!overlay) return
+    overlay.setEth(true)
+    if (feed?.running()) _startFeedWhenQuiet({ resync: true })
+  }
+
+  /** The extended-hours packs, after everything of the main manifest: their own manifest, beside it (`eth/latest.json`). A
+   *  server that publishes none answers 404: nothing. */
+  async function _ingestEth(manifestUrl) {
+    const url = new URL('eth/latest.json', manifestUrl).href
+    const r = await fetchFn(url, { credentials: 'same-origin', cache: 'no-cache' })
+    if (!r.ok) return []
+    const m = await r.json()
+    if (!engine || !m || m.v !== 1 || m.kind !== 'ffseed' || m.session !== 'eth' || !m.build || !m.tfs) return []
+    return engine.ingestEth(m, { base: url })
   }
 
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
@@ -309,10 +332,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
     if (!feed) {
       const nameOf = (sym) => engine.seedName(sym)
-      overlay = createLiveOverlay({ nameOf })
+      overlay = createLiveOverlay({ nameOf, eth: ethOn })
       engine.attachLive(overlay)
       const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, ...liveOpts, consumerOpts })
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
     _feedCheck()
@@ -365,13 +388,15 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return cols
   }
 
-  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
     if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
-    if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext }
-    if (recheck && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
+    if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext, eth }
+    // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
+    const firstEth = eth && !ethManifest
+    if (recheck && !firstEth && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
@@ -380,6 +405,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
     const useExt = ext !== false && !saveData
+    const useEth = eth === true && !saveData
+    if (useEth) ethManifest = true
     extOff = ext === false ? 'page' : saveData ? 'save-data' : null
     ingesting = (async () => {
       const r = await fetchFn(manifestUrl, { credentials: 'same-origin', cache: 'no-cache' })
@@ -439,6 +466,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return [{ status: 'error', error: 'closed' }]
       const done = first.filter((r) => r.status === 'ingested')
       const rest = await engine.ingestAll(manifest, { base: manifestUrl, ext: useExt })
+      if (useEth) { try { rest.push(...await _ingestEth(manifestUrl)) } catch { /* the next re-check asks again */ } }
       return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf && (d.ext === true) === (r.ext === true)))]
     })().catch((e) => [{ status: 'error', error: String(e?.message || e) }])
       .then((out) => {
@@ -479,13 +507,14 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
-      case 'ingest': if (req.disk) engine.setDisk(req.disk); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
-      case 'live': return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt })
+      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true)
+      case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
       // (2026-12-06) the symbols the build proved have no intraday bars, as the engine vouches for them now (absentAll)
       case 'absent': return engine.absentAll()
+      case 'wmNamed': return engine.wmNamed()
       case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf, { ext: req.ext !== false })
       default: return null
     }
@@ -556,8 +585,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const { id, op } = msg || {}
       if (id == null) return
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'liveTiming' || op === 'ds') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
             ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {

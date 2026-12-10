@@ -74,10 +74,12 @@ async def test_the_gate_opens_at_04_00_and_a_24_hour_name_is_not_gated():
     from api.services.bar_broadcaster import BarBroadcaster
     bb = BarBroadcaster()
     q = bb.subscribe("SPY", "1")
-    bb.push_minute_bar("SPY", {"t": _s(2026, 11, 11, 3, 59) * 1000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
-    bb.push_minute_bar("SPY", {"t": _s(2026, 11, 11, 4, 0) * 1000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
+    # (2026-12-10) 03:59 on a trading day is the overnight session's last minute and is live now (the test below);
+    # the minute that stays shut before 04:00 is one with no session at all: a Saturday's.
+    bb.push_minute_bar("SPY", {"t": _s(2026, 11, 14, 3, 59) * 1000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
+    bb.push_minute_bar("SPY", {"t": _s(2026, 11, 16, 4, 0) * 1000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
     await asyncio.sleep(0.05)
-    assert [m["bar"]["t"] for m in _drain(q)] == [_s(2026, 11, 11, 4, 0) * 1000]
+    assert [m["bar"]["t"] for m in _drain(q)] == [_s(2026, 11, 16, 4, 0) * 1000]
     qb = bb.subscribe("BTC-USD", "1")
     bb.push_minute_bar("BTC-USD", {"t": _s(2026, 11, 14, 21, 0) * 1000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
     await asyncio.sleep(0.05)
@@ -247,3 +249,73 @@ def test_an_earlier_boots_failure_in_the_same_apply_pass_blocks_the_marker(store
     rest = sq.purge_off_session_pass(budget_s=None, mode="apply")
     assert rest["complete"]
     assert not sq._marker_set(sq._conn(), sq.OFF_SESSION_CLEAN_MARKER), "AAA failed on an earlier boot of this pass"
+
+
+# ── the overnight session is live (2026-12-10) ──────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_overnight_tape_minutes_form_live_bars_and_the_20_00_hour_and_friday_night_do_not(monkeypatch):
+    from api.services.bar_broadcaster import BarBroadcaster
+    monkeypatch.delenv("OVERNIGHT_LIVE_FRAMES_DISABLED", raising=False)
+    bb = BarBroadcaster()
+    q1, q5, q60 = bb.subscribe("SPY", "1"), bb.subscribe("SPY", "5"), bb.subscribe("SPY", "60", "eth")
+
+    def trade(*at, p=600.0):
+        bb.push_aggregate("SPY", {"t": _s(*at) * 1000 + 100, "p": p, "s": 100, "c": []}, "T")
+
+    async def seen():
+        await asyncio.sleep(0.05)
+        return [m["bar"]["t"] // 1000 for m in _drain(q1)], [m["bar"]["t"] // 1000 for m in _drain(q5)], \
+            [m["bar"]["t"] // 1000 for m in _drain(q60)]
+
+    trade(2026, 12, 9, 20, 30, 5)                         # Wednesday, the hour the tape is dark
+    assert await seen() == ([], [], [])
+    trade(2026, 12, 9, 21, 0, 5)                          # the tape opens
+    assert await seen() == ([_s(2026, 12, 9, 21, 0)], [_s(2026, 12, 9, 21, 0)], [_s(2026, 12, 9, 21, 0)])
+    trade(2026, 12, 10, 3, 59, 30)                        # across midnight, the last minute
+    one, five, sixty = await seen()
+    assert one[-1] == _s(2026, 12, 10, 3, 59) and five[-1] == _s(2026, 12, 10, 3, 55) and sixty[-1] == _s(2026, 12, 10, 3, 0)
+    trade(2026, 12, 11, 21, 0, 5)                         # Friday night: no session
+    trade(2026, 12, 24, 21, 0, 5)                         # the eve of a holiday: no session
+    assert await seen() == ([], [], [])
+
+
+@pytest.mark.asyncio
+async def test_the_overnight_switch_closes_the_gate_again(monkeypatch):
+    from api.services.bar_broadcaster import BarBroadcaster
+    monkeypatch.setenv("OVERNIGHT_LIVE_FRAMES_DISABLED", "1")
+    bb = BarBroadcaster()
+    q = bb.subscribe("SPY", "1")
+    bb.push_aggregate("SPY", {"t": _s(2026, 12, 9, 21, 0, 5) * 1000, "p": 600.0, "s": 100, "c": []}, "T")
+    await asyncio.sleep(0.05)
+    assert _drain(q) == []
+
+
+def test_nothing_overnight_is_served_or_stored_by_the_extended_rule():
+    """The live gate widened; the rule the store, the serve path and the REST developing row read did not."""
+    from api.services import extended_session, overnight_session
+    for at in ((2026, 12, 9, 21, 0), (2026, 12, 10, 3, 59)):
+        assert overnight_session.on_tape(_s(*at)) is True
+        assert extended_session.inside(_s(*at)) is False
+    assert overnight_session.on_tape(_s(2026, 12, 9, 20, 30)) is False      # inside the session, before the tape
+    assert overnight_session.inside(_s(2026, 12, 9, 20, 30)) is True
+
+
+# ── the answer's developing row, from the store's own rows (2026-12-10) ─────────────────────────
+
+def test_a_store_row_outside_the_session_is_never_the_developing_row():
+    """The delta answer reads the STORE's rows (overnight minutes included). At 01:57 ET the store's newest row is
+    the 01:55 one and its bucket holds `now`: it must not ride out as `developing`. CONTROL: at 19:57 the 19:55 row
+    does, and a 24-hour name keeps its night."""
+    from api.services import bar_contract as bc
+    grid = bc.grid_for("5", "eth")
+    night = [{"t": _s(2026, 12, 9, 19, 55), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+             {"t": _s(2026, 12, 10, 1, 55), "o": 2, "h": 2, "l": 2, "c": 2, "v": 2}]
+    now = float(_s(2026, 12, 10, 1, 57))
+    assert bc._developing("5", grid, night, 7, now, "NVDA") is None
+    assert bc._developing("5", grid, night, 7, now, "BTC-USD")["t"] == _s(2026, 12, 10, 1, 55)
+    assert bc._developing("5", grid, night, 7, now)["t"] == _s(2026, 12, 10, 1, 55)        # no ticker: not judged
+    evening = night[:1]
+    assert bc._developing("5", grid, evening, 7, float(_s(2026, 12, 9, 19, 57)), "NVDA")["t"] == _s(2026, 12, 9, 19, 55)
+    # D/W/M keys are dates, never judged
+    assert bc._off_session("NVDA", "D", 20261210) is False

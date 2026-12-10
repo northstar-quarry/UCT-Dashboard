@@ -29,12 +29,13 @@ import { deviceCopyFresh } from '../deviceStore/fresh'
  * was provisional, the switch refused it ('status:provisional') and waited for the server to say the same bars. While the
  * copy is fresh by its own stamp (deviceStore/fresh.deviceCopyFresh, the ONE rule the device's paint already answers to)
  * nothing newer exists, exactly what the server's `verified_through` says of its own answer. Only an entry that holds
- * the device's rows and no server answer, and never an extended-hours judgement (the seed is the regular session).
+ * the device's rows and no server answer, and an extended-hours judgement only of an extended-hours copy (`deviceExt`).
  * INTRADAY ONLY: a daily copy behind its paint frontier keeps the chart's own daily age rule (the caller below).
  */
 function _deviceProves(s, ctx, nowMs) {
-  if (s.restSeen || s.deviceRows !== true || ctx.session === 'eth') return false
-  try { return deviceCopyFresh(s.deviceThrough, s.tf, nowMs) } catch { return false }
+  const extended = ctx.session === 'eth'
+  if (s.restSeen || s.deviceRows !== true || (extended && s.deviceExt !== true)) return false
+  try { return deviceCopyFresh(s.deviceThrough, s.tf, nowMs, { extended }) } catch { return false }
 }
 
 /**

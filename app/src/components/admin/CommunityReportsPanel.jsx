@@ -1,5 +1,6 @@
 // app/src/components/admin/CommunityReportsPanel.jsx
 import useSWR from 'swr'
+import adminStyles from '../../pages/Admin.module.css'
 import { apiCall, fetcher } from '../../pages/community/hooks/useCommunity'
 
 export default function CommunityReportsPanel() {
@@ -18,9 +19,9 @@ export default function CommunityReportsPanel() {
   }
 
   return (
-    <section style={{ marginTop: 24 }}>
-      <h3>Community Reports ({reports.length} open)</h3>
-      {reports.length === 0 && <p style={{ opacity: 0.6 }}>Queue is clear.</p>}
+    <section className={adminStyles.healthSection}>
+      <div className={adminStyles.sectionTitle}>Reports from The Floor{reports.length ? ` (${reports.length} open)` : ''}</div>
+      {reports.length === 0 && <p className={adminStyles.queueClear}>Nothing reported. The queue is clear.</p>}
       {reports.map((r) => (
         <div key={r.id} style={{ display: 'flex', gap: 12, alignItems: 'center',
                                  padding: '8px 0', borderBottom: '1px solid var(--border)' }}>

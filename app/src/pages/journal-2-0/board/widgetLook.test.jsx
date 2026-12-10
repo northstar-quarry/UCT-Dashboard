@@ -152,6 +152,7 @@ describe('a setting changes what is drawn', () => {
     const a = render(<EngineWidget card={{ payload: NUM }} />)
     const view = () => screen.getByTestId('built-number-view')
     expect(view().getAttribute('data-fig')).toBeNull()
+    expect(view().hasAttribute('data-lone')).toBe(true)             // one figure alone takes the room
     expect(view().getAttribute('data-align')).toBeNull()
     const full = view().textContent
     a.unmount()
@@ -198,6 +199,10 @@ describe('bars share the room a tall frame leaves (a board)', () => {
     expect(spreadRow(30, 4, 200, 10)).toBe(45)                 // (200 - 20) / 4
     expect(spreadRow(30, 2, 600, 10)).toBe(30 * SPREAD_MAX)    // capped: two bars never drift apart
     expect(spreadRow(30, 0, 600)).toBe(30)
+    // a little too tall: the rows close up to fit, never under what the bars need; far too tall: natural, and it scrolls
+    expect(spreadRow(30, 9, 274, 10, 22)).toBe(28)
+    expect(spreadRow(30, 12, 274, 10, 22)).toBe(30)
+    expect(spreadRow(30, 9, 274, 10)).toBe(30)
   })
 
   it('a board\'s bar chart grows into its room; a note\'s embed never does', () => {
