@@ -100,7 +100,7 @@ export default function AiMetersCard() {
   }, [])
 
   return (
-    <TileCard icon="sparkle" title="AI Allowances">
+    <TileCard icon="sparkle" title="AI allowances">
       <p className={styles.intro}>
         What you have used of each AI feature's limit, and what remains. Limits keep AI
         available for every member on the one plan.

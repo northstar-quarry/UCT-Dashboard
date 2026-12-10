@@ -126,6 +126,7 @@ import WidgetSettingsWindow from './density/WidgetSettingsWindow'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
+import { addReloadCheck } from '../../lib/reloadHolds'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -3179,6 +3180,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const flushDeferredCommit = useCallback(() => { const f = deferredCommitRef.current; if (f) f() }, [])
   // the dock's active tab while a kept show's pointer write waits (the dock lights the new tab in the click's commit)
   const [dockActiveOverride, setDockActiveOverride] = useState(null)
+  // ⭐ a layout change not yet written holds the quiet reload (lib/quietReload.js): the reload must come back to the layout
+  // the member left. Here: the linked symbols' save (up to 1.5 s out during a scan), a kept show's commit, a board write in
+  // flight. (The layout's own debounce, 0.5 + 3 s at most, is covered by the reload's 30 s input settle, and its POST by
+  // the preference writes it counts: `saveTimerRef` keeps the id of a timer that already fired, so it cannot say.)
+  useEffect(() => addReloadCheck(() => ((groupsSaveTimerRef.current || deferredCommitRef.current
+    || boardCommitInFlightRef.current) ? 'a layout being saved' : null)), [])
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushDeferredCommit() }
     window.addEventListener('pagehide', flushDeferredCommit)

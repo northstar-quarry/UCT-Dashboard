@@ -527,12 +527,13 @@ def system_blocks() -> List[Dict[str, Any]]:
     """The document, as ONE cached block (a constant for a given reference). ⭐⭐ (2026-12-01) It ends with the ONE data
     catalogue every lane reads (`data_catalogue.index_text`): what a Pine script here cannot read, a formula or a
     JavaScript indicator does, so a script turn never says UCT lacks it."""
-    from api.services import data_catalogue, door_build_rules
+    from api.services import capability_registry, data_catalogue, door_build_rules
     text = (pine_authoring.document() + "\n\n## UCT DATA A FORMULA OR A JAVASCRIPT INDICATOR READS (a Pine script here "
             "reads only what the document above lists: for any other series say the formula or JavaScript indicator "
             "reads it, never that UCT does not have it)\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
-            + "\n\n" + door_build_rules.text())                 # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + door_build_rules.text()                  # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + capability_registry.prompt_text("pine"))   # ⭐⭐ (2026-12-10) what each lane draws, generated
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -898,6 +899,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     rewrite_repaired = False
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
+    limit_repaired = False          # ⭐⭐ (2026-12-10, capability registry) the one repair a false limit may cost
     verdicts: Dict[str, Any] = {}
 
     def verified(pine: str) -> Any:
@@ -1107,6 +1109,26 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if cut is not None:
             declined = answered = False
             problem = cut
+        # ⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT: a script (or a decline)
+        # whose reply says something cannot be done that a Pine script here draws ("candles take at most four colours",
+        # "a gradient can only follow the line's own value") is flagged in the trace and gets ONE repair inside this
+        # turn's call limit, told what the registry holds and to build it. A true limit passes untouched.
+        if not answered and (declined or problem is None) and not limit_repaired and tool_use_id:
+            from api.services import capability_registry
+            limits = capability_registry.false_limits(" ".join([reply] + not_built_of(answer)), "pine")
+            if limits:
+                trace["script"]["false_limit"] = capability_registry.trace_entry(limits)
+                from api.services import definition_conversation as _dcl
+                if attempts < MAX_SCRIPT_CALLS and _dcl.another_call_fits():
+                    limit_repaired = True
+                    messages = messages + [
+                        {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                           "input": answer or {}}]},
+                        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id,
+                                                      "is_error": True,
+                                                      "content": capability_registry.repair_note(limits, "pine")}]},
+                    ]
+                    continue
         # ⭐⭐ (review of #3762, H2) FAIL-SOFT: the edit sent back for keeping too little was a VALID changed script. A
         # repair that declines, breaks, or comes back as the member's script unchanged never loses it: it is shipped,
         # with UCT's honest count of what it kept

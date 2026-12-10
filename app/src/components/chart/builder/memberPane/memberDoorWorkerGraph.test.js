@@ -183,6 +183,9 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
       // `agent/capabilities/definitionValue.js`, whose reads reach the bar store): the persisted bar store's own
       // registration. The member door's worker answers no saved-value question and reads no stored bars that way
       'src/data/barStore/persist.js': "the persisted bar store, reached only by the page's saved-value answer",
+      // (2026-12-10, #4443) a live voice conversation holds the page's quiet reload (lib/reloadHolds.js): a reload is the
+      // page's, and the member door's worker neither reloads nor holds a voice session
+      'src/hooks/useRealtimeSession.js': "the live voice session's hold on the page's quiet reload: page-only",
     }
     const page = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false)
     const work = graph('src/components/chart/builder/memberPane/memberDoorWorker.js', true)

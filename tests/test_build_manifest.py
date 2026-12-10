@@ -97,11 +97,11 @@ def test_early_hint_link_matches_main(tmp_path, monkeypatch):
 
 def test_build_info_shape(tmp_path):
     _write_manifest(tmp_path)
-    assert build_manifest.build_info(str(tmp_path), "abc") == {"build_id": ENTRY, "commit": "abc"}
+    assert build_manifest.build_info(str(tmp_path), "abc") == {"build_id": ENTRY, "commit": "abc", "built_at": ""}
 
 
 def test_build_info_without_a_commit_or_a_build(tmp_path):
-    assert build_manifest.build_info(str(tmp_path), None) == {"build_id": "", "commit": ""}
+    assert build_manifest.build_info(str(tmp_path), None) == {"build_id": "", "commit": "", "built_at": ""}
 
 
 def test_the_module_stays_importable_without_the_app():
@@ -127,9 +127,11 @@ def main_with_dist(tmp_path, monkeypatch):
     _write_manifest(tmp_path)
     monkeypatch.setattr(main, "DIST", str(tmp_path))
     monkeypatch.setattr(main, "_BUILD_ID_CACHE", None, raising=False)
+    monkeypatch.setattr(main, "_BUILT_AT_CACHE", None, raising=False)
     monkeypatch.setenv("RAILWAY_GIT_COMMIT_SHA", "deadbeef")
     yield main
     main._BUILD_ID_CACHE = None
+    main._BUILT_AT_CACHE = None
 
 
 async def _get(main, path):
@@ -142,18 +144,19 @@ async def test_build_json_route(main_with_dist):
     assert r.status_code == 200
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["content-type"].startswith("application/json")
-    assert r.json() == {"build_id": ENTRY, "commit": "deadbeef"}
+    assert r.json() == {"build_id": ENTRY, "commit": "deadbeef", "built_at": ""}
 
 
 async def test_build_json_route_without_a_build(tmp_path, monkeypatch):
     import api.main as main
     monkeypatch.setattr(main, "DIST", str(tmp_path))          # no manifest here
     monkeypatch.setattr(main, "_BUILD_ID_CACHE", None, raising=False)
+    monkeypatch.setattr(main, "_BUILT_AT_CACHE", None, raising=False)
     monkeypatch.delenv("RAILWAY_GIT_COMMIT_SHA", raising=False)
     try:
         r = await _get(main, "/build.json")
         assert r.status_code == 200
-        assert r.json() == {"build_id": "", "commit": ""}
+        assert r.json() == {"build_id": "", "commit": "", "built_at": ""}
     finally:
         main._BUILD_ID_CACHE = None
 

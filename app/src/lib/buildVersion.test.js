@@ -56,7 +56,7 @@ describe('createBuildWatcher', () => {
     expect(onNewBuild).not.toHaveBeenCalled()
     await tick(1)
     expect(onNewBuild).toHaveBeenCalledTimes(1)
-    expect(onNewBuild).toHaveBeenCalledWith('assets/index-new.js')
+    expect(onNewBuild).toHaveBeenCalledWith('assets/index-new.js', { builtAt: '', source: '' })
     w.stop()
   })
 
@@ -184,7 +184,7 @@ describe('fetchBuildSafe', () => {
   it('uses /build.json when it carries an assets/ id and never asks health', async () => {
     const fetchImpl = routes({ '/build.json': json({ build_id: 'assets/index-new.js', commit: 'abc' }) })
     const body = await fetchBuildSafe({ fetchImpl })
-    expect(body).toEqual({ build_id: 'assets/index-new.js', commit: 'abc' })
+    expect(body).toEqual({ build_id: 'assets/index-new.js', commit: 'abc', source: 'build' })
     expect(fetchImpl).toHaveBeenCalledTimes(1)
     expect(fetchImpl.mock.calls[0][0]).toBe('/build.json')
     expect(fetchImpl.mock.calls[0][1].cache).toBe('no-store')
@@ -192,28 +192,28 @@ describe('fetchBuildSafe', () => {
 
   it('falls back to health when /build.json is the app shell (200, HTML)', async () => {
     const fetchImpl = routes({ '/build.json': htmlShell(), '/api/health': json({ build_id: 'assets/index-h.js' }) })
-    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js' })
+    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js', source: 'health' })
     expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual(['/build.json', '/api/health'])
   })
 
   it('falls back to health when /build.json is 404', async () => {
     const fetchImpl = routes({ '/build.json': json({ detail: 'Not Found' }, false), '/api/health': json({ build_id: 'assets/index-h.js' }) })
-    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js' })
+    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js', source: 'health' })
   })
 
   it('falls back to health when /build.json has an empty build_id', async () => {
     const fetchImpl = routes({ '/build.json': json({ build_id: '', commit: 'abc' }), '/api/health': json({ build_id: 'assets/index-h.js' }) })
-    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js' })
+    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js', source: 'health' })
   })
 
   it('falls back to health when the id is not an assets/ path', async () => {
     const fetchImpl = routes({ '/build.json': json({ build_id: '<!doctype html>' }), '/api/health': json({ build_id: 'assets/index-h.js' }) })
-    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js' })
+    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js', source: 'health' })
   })
 
   it('falls back to health when /build.json cannot be reached', async () => {
     const fetchImpl = routes({ '/build.json': new Error('offline'), '/api/health': json({ build_id: 'assets/index-h.js' }) })
-    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js' })
+    expect(await fetchBuildSafe({ fetchImpl })).toEqual({ build_id: 'assets/index-h.js', source: 'health' })
   })
 
   it('resolves null when both fail, and never throws', async () => {
@@ -228,3 +228,25 @@ describe('fetchBuildSafe', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })
+
+// ⭐ (review of #4443) two processes on different builds must not confirm each other, and the watcher hands on the
+// build's own time (lib/buildWatch.js applies a build by itself only toward a LATER one).
+describe('createBuildWatcher: same source, build time', () => {
+  afterEach(() => vi.useRealTimers())
+  it('S1 two polls agree only when the SAME source answered both', async () => {
+    vi.useFakeTimers()
+    const answers = [
+      { build_id: 'assets/index-new.js', source: 'health' },
+      { build_id: 'assets/index-new.js', source: 'build', built_at: '2026-12-09T22:00:00.000Z' },
+      { build_id: 'assets/index-new.js', source: 'build', built_at: '2026-12-09T22:00:00.000Z' },
+    ]
+    const onNewBuild = vi.fn()
+    const w = createBuildWatcher({ fetchHealth: async () => answers.shift(), clientId: 'assets/index-old.js', onNewBuild, intervalMs: 1000 })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(onNewBuild).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onNewBuild).toHaveBeenCalledWith('assets/index-new.js', { builtAt: '2026-12-09T22:00:00.000Z', source: 'build' })
+    w.stop()
+  })
+})
+

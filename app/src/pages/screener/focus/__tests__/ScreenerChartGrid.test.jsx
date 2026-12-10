@@ -7,7 +7,8 @@ import { vi, beforeEach, expect, test } from 'vitest'
 vi.mock('../../../../components/StockChart', () => ({
   default: p => { p.onBarsReady?.(); return <div data-testid="stockchart" data-sym={p.sym} data-tf={p.tf} /> },
 }))
-vi.mock('../../../../utils/prefetchBars', () => ({ prefetchGridWarm: () => {}, prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
+// (the warms are stubbed; a cell turning the page switches ticker through the real switch, which reads the rest)
+vi.mock('../../../../utils/prefetchBars', async (importOriginal) => ({ ...(await importOriginal()), prefetchGridWarm: () => {}, prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
 import ScreenerChartGrid from '../ScreenerChartGrid'
 import SymbolSearch from '../../../../components/chart/SymbolSearch'
 import { createRef } from 'react'

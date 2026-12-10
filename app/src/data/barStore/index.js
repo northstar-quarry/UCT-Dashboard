@@ -311,6 +311,8 @@ export function createBarStore(o = {}) {
     historyComplete: (key) => !!network.historyComplete?.(key),
     /** D/W/M: is the deep sealed history still due for `key` (network.deepPending)? */
     deepPending: (key) => !!network.deepPending?.(key),
+    /** Intraday: neither the server nor the lake has an older row for `key` (network.nothingOlder). */
+    nothingOlder: (key) => !!network.nothingOlder?.(key),
     /** D/W/M: the deep history failed, was shed, or answered partial for now (network.deepUnavailable): not settled. */
     deepUnavailable: (key) => !!network.deepUnavailable?.(key),
     /** The hang guard's last look: a cut D/W/M tail whose cover never went out asks it now (network.coverNow). */
@@ -433,6 +435,9 @@ export function getBarStore() {
   if (!_default) {
     _default = createBarStore({ history: appHistoryFeed(), minuteFeed: appMinuteFeed })
     _wireFlush()
+    // the keys this page holds, for the quiet reload to warm the same copies again after it (lib/quietReload.js
+    // HELD_KEYS_GLOBAL, pinned equal): a global, so that chunk never imports this one
+    try { globalThis.__uctBarStoreKeys = () => _default?.registry.keys() ?? [] } catch { /* none */ }
     // (what the app's registry holds, next to the other caches' shares: `window.__uctBarBudget()`, lib/barBudget.js)
     registerBarHolder('registry', () => {
       const r = _default?.registry
