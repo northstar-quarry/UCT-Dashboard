@@ -8056,6 +8056,37 @@ def _picture_refusal(gate: str) -> Dict[str, Any]:
     return {"ok": False, "gate": gate, "reason": vision.REFUSALS[gate], "attempts": 0, "cost_usd": 0.0}
 
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) what the model is told about a word the door does not ground, on a
+#: picture turn: "stronger trend", "Market State" were listed as not understood (and the door asked which average to use)
+#: while the picture beside them showed exactly what they draw.
+PICTURE_WORD_RULE = ("a word describing what the attached picture draws: read its meaning from the picture and the "
+                     "member's words around it and build that; never ask what it means")
+
+
+def picture_words_described(understood: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-10) ON A PICTURE TURN, A WORD THE VOCABULARY DECLINES IS A DESCRIPTION. "strong" alone could be relative
+    strength, momentum or quality, and "Market State" is no name UCT knows, so a text turn lists them as not understood;
+    beside a picture of the indicator they describe what it draws. Each such word (a `concept:` gate) leaves
+    `not_understood` and reaches the model as `picture_words` (`PICTURE_WORD_RULE`). A refusal, and every other gate,
+    are left as they are. Never raises (the reading as it came)."""
+    try:
+        if not isinstance(understood, Mapping) or understood.get("refusal") is not None:
+            return understood
+        words = [n for n in understood.get("not_understood") or []
+                 if isinstance(n, Mapping) and str(n.get("gate") or "").startswith("concept:")]
+        if not words:
+            return understood
+        kept = [n for n in understood["not_understood"] if not any(n is w for w in words)]
+        notes = dict(understood.get("notes") or {})
+        notes["not_understood"] = [n for n in notes.get("not_understood") or []
+                                   if not str((n or {}).get("gate") or "").startswith("concept:")]
+        notes["picture_words"] = [{"phrase": w.get("phrase"), "rule": PICTURE_WORD_RULE} for w in words]
+        return {**understood, "not_understood": kept, "notes": notes}
+    except Exception:                              # noqa: BLE001 -- the reading as it came
+        logger.exception("[converse] the picture-word reading failed")
+        return understood
+
+
 def picture_of(image: Any) -> Tuple[Optional[Dict[str, str]], Optional[Dict[str, Any]]]:
     """(the picture to send, None), (None, the refusal), or (None, None) for a turn with no picture.
 
@@ -18506,6 +18537,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
     understood_turn = understand_turn(message, chart, view)
+    if picture:
+        understood_turn = picture_words_described(understood_turn)   # ⭐⭐ (2026-12-10) the picture says what they mean
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)
@@ -18526,7 +18559,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # answers first: it is about the chart, not the word). A question from the member is the assistant's to answer.
     term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get("wrote"), message)]
     refusal = understood_turn["refusal"]
-    if term_hits and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
+    if term_hits and not picture and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
         term_question = trader_terms.open_question(term_hits, message)
         if term_question is not None:
             question = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "clarify",
@@ -18568,7 +18601,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
-    asking = door_question(understood_turn, view)
+    # ⭐⭐ (2026-12-10) never on a picture turn: the picture answers it ("which kind of average?"), and the choice made
+    # from it is said as an assumption the member can change (`PICTURE_NOTE`)
+    asking = None if picture else door_question(understood_turn, view)
     if asking is not None:
         trace["asked"] = asking
         # ⭐ THE DOOR ASKS, with no model call: the same question every time, for nothing. ONE
