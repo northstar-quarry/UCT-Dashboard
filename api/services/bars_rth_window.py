@@ -21,8 +21,8 @@ still forming), extended-hours rows in between included: `bars` becomes that cou
   * Only an ordinary regular-hours intraday first read: native 1/5/15/30/60, no `since=` (a delta), no `to=` (a
     replay), session rth or absent (ETH draws every row: `bars` already counts drawn rows there).
   * Never fewer rows than `bars` asked.
-  * The session calendar is ffseed's (`is_trading_day`, `rth_close_min`: the server's copy of the client's `isRthBar`
-    day, the one the device packs are cut with): no second session rule. A thin name missing buckets draws fewer than
+  * The session calendar is `rth_calendar` (`is_trading_day`, `rth_close_min`: the server's copy of the client's
+    `isRthBar` day, the one the device packs are cut with): no second session rule. A thin name missing buckets draws fewer than
     N: its answer is still never shorter than today's.
 An ask without `rth_rows` never reaches this module (`serve_bars_http`): an old client's answer is unchanged.
 """
@@ -31,6 +31,8 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, timedelta
 from typing import Callable, Optional
+
+from api.services import rth_calendar as cal
 
 #: Minutes per bucket of each timeframe an `rth_rows` ask counts (the stored intraday grids the client's RTH filter draws).
 PERIOD_MIN = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60}
@@ -49,12 +51,7 @@ def ladder(n: int) -> int:
     return RTH_ROWS_LADDER[-1]
 
 
-def _cal():
-    from api.services import ffseed
-    return ffseed
-
-
-def _buckets(tf: str, d: date, cal) -> int:
+def _buckets(tf: str, d: date) -> int:
     """Regular-session buckets of `tf` on trading day `d` (an early close has fewer)."""
     close = cal.rth_close_min(int(d.strftime("%Y%m%d")))
     return int(math.ceil((close - cal.RTH_OPEN_MIN) / PERIOD_MIN[tf]))
@@ -63,7 +60,6 @@ def _buckets(tf: str, d: date, cal) -> int:
 def window_start(tf: str, newest_ts: int, n: int) -> Optional[int]:
     """The regular open (unix s) of the session that, with every session after it up to (not including) the newest
     stored row's session, holds `n` regular-session buckets of `tf`; None when the calendar cannot say."""
-    cal = _cal()
     if cal.ET is None:
         return None
     d = datetime.fromtimestamp(int(newest_ts), cal.ET).date()
@@ -72,7 +68,7 @@ def window_start(tf: str, newest_ts: int, n: int) -> Optional[int]:
         d -= timedelta(days=1)
         while not cal.is_trading_day(d):
             d -= timedelta(days=1)
-        have += _buckets(tf, d, cal)
+        have += _buckets(tf, d)
         if have >= n:
             o = cal.RTH_OPEN_MIN
             return int(datetime(d.year, d.month, d.day, o // 60, o % 60, tzinfo=cal.ET).timestamp())

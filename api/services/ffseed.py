@@ -81,6 +81,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
+# the session calendar lives in its own small module, so bars-api can read it without importing this builder (its threads)
+from api.services.rth_calendar import ET, RTH_CLOSE_MIN, RTH_OPEN_MIN, is_trading_day, rth_close_min
 
 log = logging.getLogger(__name__)
 
@@ -133,9 +135,6 @@ FIRST_PAINT_READ = {"1": 960, "5": 1152, "15": 1152, "30": 1120, "60": 1138, "D"
 #: path's sanitizer and its daily overlay see. Kept apart from FIRST_PAINT_READ, which tests pin key for key.
 WM_TAIL_READ = 600
 READ_MAX = _int_env("FFSEED_READ_MAX", 20000)
-RTH_OPEN_MIN = 9 * 60 + 30
-RTH_CLOSE_MIN = 16 * 60
-RTH_EARLY_CLOSE_MIN = 13 * 60
 MIN_SYMBOLS = _int_env("FFSEED_MIN_SYMBOLS", 1500)
 #: ⭐ A FLOOR PER TIMEFRAME (2026-11-20). The worker's store holds 1-minute bars only for the symbols members
 #: and the stream have touched (1,270 of the cap universe for the 2026-11-19 session), so one floor for every
@@ -172,12 +171,6 @@ _MARKER_FILE = ".last_ffseed_session"
 CONTENT_TYPE = "application/vnd.uct.ffseed"
 EDGE_PATH = "/api/seed/v1"
 
-try:
-    from zoneinfo import ZoneInfo
-    ET = ZoneInfo("America/New_York")
-except Exception:  # pragma: no cover - a host without tz data cannot build
-    ET = None
-
 
 class SeedBuildError(Exception):
     """A build is unfit to publish."""
@@ -192,25 +185,11 @@ def depth_for(tf: str) -> int:
 
 
 # --------------------------------------------------------------------------------------------
-# session calendar (the server's own: api/services/nyse_calendar.py, stdlib only)
+# session calendar (the server's own: api/services/rth_calendar.py)
 # --------------------------------------------------------------------------------------------
-
-def _early_closes() -> frozenset:
-    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
-    return NYSE_EARLY_CLOSES_YYYYMMDD
-
-
-def _holidays() -> frozenset:
-    from api.services.nyse_calendar import NYSE_HOLIDAYS_YYYYMMDD
-    return NYSE_HOLIDAYS_YYYYMMDD
-
 
 def _et(ts: int) -> datetime:
     return datetime.fromtimestamp(int(ts), ET)
-
-
-def rth_close_min(ymd: int) -> int:
-    return RTH_EARLY_CLOSE_MIN if int(ymd) in _early_closes() else RTH_CLOSE_MIN
 
 
 def is_rth_bar(ts: int) -> bool:
@@ -218,10 +197,6 @@ def is_rth_bar(ts: int) -> bool:
     d = _et(ts)
     m = d.hour * 60 + d.minute
     return RTH_OPEN_MIN <= m < rth_close_min(int(d.strftime("%Y%m%d")))
-
-
-def is_trading_day(d: date) -> bool:
-    return d.weekday() < 5 and int(d.strftime("%Y%m%d")) not in _holidays()
 
 
 def last_rth_bucket_ts(tf: str, asof: date) -> int:
