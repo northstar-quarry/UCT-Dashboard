@@ -2,11 +2,13 @@
 
   GET /api/earningspack/manifest          which version and shards exist ({"available": false}
                                           until the worker has published one). Short cache.
+  GET /api/earningspack/changed           companies whose numbers moved since the pack was built.
   GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
                                           what is in it, so a browser never asks twice.
 
 ⛔ Gated like the bars packs although one company's record is not: this is every company's at once.
 """
+import json
 import threading
 import time
 
@@ -14,7 +16,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from api.bars_auth import require_bars_access
-from api.services import data_sync, earnings_pack
+from api.services import data_sync, earnings_live, earnings_pack
 
 router = APIRouter(prefix="/api/earningspack", tags=["earningspack"])
 
@@ -48,6 +50,14 @@ def manifest(_access: dict = Depends(require_bars_access)):
         with _lock:
             _manifest.update(at=time.monotonic(), body=body)
     return Response(content=body, media_type="application/json", headers=_MANIFEST_HEADERS)
+
+
+@router.get("/changed")
+def changed(since: float = 0, _access: dict = Depends(require_bars_access)):
+    """{symbol: when its record was rebuilt} for every company that has reported since `since`.
+    A page asks every half minute; from memory, and almost always empty."""
+    return Response(content=json.dumps({"changed": earnings_live.changed(since)}),
+                    media_type="application/json", headers=_NO_CACHE)
 
 
 @router.get("/{version}/{idx}")

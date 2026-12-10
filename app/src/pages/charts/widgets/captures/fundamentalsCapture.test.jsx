@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { Editor } from '@tiptap/core'
 import { WorkspaceContext } from '../../WorkspaceContext'
 import FundamentalsWidget from '../FundamentalsWidget'
+import { earningsTable } from '../../../../lib/earningsTable'
 import { snapshotWidgetItems } from '../../../journal-2-0/components/notebook/SlashMenu'
 import { buildExtensions } from '../../../journal-2-0/lib/tiptap'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../../journal-2-0/lib/offline/notebookFlags'
@@ -18,18 +19,16 @@ if (!Range.prototype.getBoundingClientRect) {
 // with annual rows only (the widget falls to the annual view, and the capture must say so).
 const FULL = {
   ticker: 'NVDA',
-  annual: [{ year: 2025, eps: 2.94, eps_chg_pct: 130, sales: 1.3e11, sales_chg_pct: 114, estimate: false }],
-  quarterly: [
-    { label: '2026 Q2', eps_actual: 1.05, eps_estimate: 1.01, eps_surprise_pct: 4, rev_actual: 4.67e10, rev_estimate: 4.6e10, rev_surprise_pct: 1.5, reported: true },
-    { label: '2026 Q3', report_date: '2026-11-19', eps_estimate: 1.25, rev_estimate: 5.4e10, reported: false },
-  ],
+  annual: { reported: [{ fiscal_year: 2025, eps: 2.94, eps_yoy_pct: 130, revenue: 1.3e11, rev_yoy_pct: 114, estimate: false }], estimates: [] },
+  quarters: [{ fiscal_year: 2026, fiscal_quarter: 2, eps_actual: 1.05, eps_estimate: 1.01, eps_surprise_pct: 4, revenue_actual: 4.67e10, revenue_estimate: 4.6e10, rev_surprise_pct: 1.5 }],
+  estimates: [{ fiscal_year: 2026, fiscal_quarter: 3, report_date: '2026-11-19', eps_estimate: 1.25, revenue_estimate: 5.4e10 }],
 }
-const ANNUAL_ONLY = { ticker: 'NVDA', annual: FULL.annual, quarterly: [] }
+const ANNUAL_ONLY = { ticker: 'NVDA', annual: FULL.annual, quarters: [], estimates: [] }
 const COMPANY = 'NVIDIA Corporation'
 // A SAVED fundamentals look for the member's theme, so a capture that ignored the pref would differ.
 const PREFS = { theme: 'light', fundamentals_settings: JSON.stringify({ _appTheme: 'light', bg: '#123456' }) }
 let table = FULL
-vi.mock('../../../../hooks/useEarningsTable', () => ({ default: () => ({ data: table }) }))
+vi.mock('../../../../hooks/useEarningsTable', () => ({ default: () => ({ data: earningsTable(table) }) }))
 vi.mock('../../../../hooks/useFundamentalSnapshot', () => ({ default: () => ({ data: { name: COMPANY } }) }))
 vi.mock('../../../../hooks/usePreferences', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -50,7 +49,7 @@ const W4 = { notebook_widgets_w4_enabled: true }
 const ok = (body) => ({ ok: true, status: 200, json: async () => body })
 const answer = (url) => {
   const u = String(url)
-  if (u === '/api/fundamentals/earnings-table?sym=NVDA') return ok(table)
+  if (u === '/api/earnings-intel/NVDA') return ok(table)
   if (u === '/api/research/snapshot/NVDA') return ok({ name: COMPANY })
   if (u.startsWith('/api/auth/preferences')) return ok(PREFS)
   return { ok: false, status: 404, json: async () => ({}) }
@@ -137,10 +136,10 @@ describe('/fundamentals (Task 16)', () => {
       { ok: false, status: 500, json: async () => ({}) },
       { ok: false, status: 402, json: async () => ({}) },
       ok({ paywalled: true }),
-      ok({ ticker: 'NVDA', annual: [], quarterly: [] }),
+      ok({ ticker: 'NVDA', annual: { reported: [], estimates: [] }, quarters: [] }),
     ]
     for (const tbl of cases) {
-      global.fetch = vi.fn(async (url) => (String(url).startsWith('/api/fundamentals/') ? tbl : answer(url)))
+      global.fetch = vi.fn(async (url) => (String(url).startsWith('/api/earnings-intel/') ? tbl : answer(url)))
       const ed = mount('<p>See /fundamentals NVDA</p>')
       const notify = vi.fn()
       ed.storage.uctJournalWidgets = { ...(ed.storage.uctJournalWidgets || {}), notify }

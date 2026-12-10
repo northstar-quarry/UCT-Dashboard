@@ -119,7 +119,7 @@ def stock_earnings(payload: dict, session: str, last: Optional[dict] = None) -> 
     from api.services import earnings_intel as EI                  # noqa: PLC0415 -- lazy, like held_copies
     from api.services import sector_earnings_calc as EC            # noqa: PLC0415
     dated = []
-    for q in payload.get("quarters") or ():
+    for q in (payload.get("quarters") or ())[:EI._SUMMARY_QUARTERS]:
         if not isinstance(q, dict) or q.get("reported") is not True:
             continue
         day, key = _iso(q.get("report_date")), _fiscal(q)

@@ -124,7 +124,7 @@ def test_forward_quarters_survive_the_reported_rows_the_feed_opens_with(monkeypa
     got = ei._forward_quarters("X", DEC, {(2026, 3): {}, (2026, 1): {}})
     # (2026, 2) has no actual but sits BEHIND the newest report: a hole, never a forecast.
     assert [(r["fiscal_year"], r["fiscal_quarter"]) for r in got] == [
-        (2026, 4), (2027, 1), (2027, 2), (2027, 3)]
+        (2026, 4), (2027, 1), (2027, 2), (2027, 3), (2027, 4)]
 
 
 def test_one_estimate_per_quarter(monkeypatch):
