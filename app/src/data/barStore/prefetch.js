@@ -1911,14 +1911,22 @@ export function createPrefetch(o = {}) {
    * confirmed, is painted by the switch only when it is current on the clock (peekDisplayable, _localPaints,
    * `_behindClock`; behind, it asks first). The flip's proof says the hidden chart drew the store's rows; it never asked
    * whether those rows may be shown. Returns 'stale' (no rule paints it) | 'behind' (a bar or more behind the clock) | null
-   * (nothing held back: a server answer, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
+   * (nothing held back: a server answer of today, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
    */
   function savedHold(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const s = S().peek(key)
-    if (!s || s.restSeen || _deviceRows(s) || !(s.bars.length || s.developing)) return null
+    if (!s || _deviceRows(s) || !(s.bars.length || s.developing)) return null
+    // ⛔ (review of #4596) AN ANSWER OF ANOTHER DAY CONFIRMS NOTHING ABOUT TODAY. A page left open overnight holds yesterday's
+    // answers; a hidden chart drawn from one was flipped to with yesterday's candles. The same ET day's: not questioned
+    // (the chart's own polls keep it). When it was answered is not known: not questioned, as before.
+    if (s.restSeen) {
+      const at = S().network?.lastAnsweredAt?.(key) ?? null
+      if (at == null || etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))) return null
+      return _behindClock(key, s, showExtended) ? 'behind' : null
+    }
     if (!HANDOFF_PAINTS.includes(s.status) && !_localPaints(s, p.tf, showExtended)) return 'stale'
     return _behindClock(key, s, showExtended) ? 'behind' : null
   }
@@ -2177,6 +2185,17 @@ export function createPrefetch(o = {}) {
    *  then prepares instead of painting a held shallow set at once (see prepareDailyForDisplay). */
   /** (2026-11-28) Is the key's whole history here, proved (store historyComplete: a sealed deep join, or a lake load that
    *  took every older piece)? Keyed as heldRows keys it (a custom timeframe: its native base key). */
+  /** (2026-12-10) The rows held for (sym, tf), ONLY where their silence means something: the server answered the key on this
+   *  page, and nothing says a row may be missing or late (an error, a window still filling, a tail behind, a hole, a deep
+   *  history due or failed, a re-read owed). Null otherwise. What a chart may say "did not trade then" from. */
+  function settledRows(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const s = key ? S().peek(key) : null
+    if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.localHoleFrom != null || s.liveGapFrom != null) return null
+    if (s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
+    if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
+    return s.bars
+  }
   function historyComplete(sym, tf, { showExtended } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     return !!key && !!S().historyComplete?.(key)
@@ -3569,6 +3588,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -3609,6 +3629,7 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
+export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (2026-12-09) Does a regular-hours view draw nothing of the rows held for (sym, tf)? (createPrefetch `viewDrawsNone`) */
 export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sym, tf, opts) }

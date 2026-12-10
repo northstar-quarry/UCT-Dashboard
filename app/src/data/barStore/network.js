@@ -883,6 +883,10 @@ export function createNetwork({
       if (rec) { rec.url = u; rec.warm = /[?&]warm=1(?:&|$)/.test(u); rec.sent = true }
       return request(u, o)
     }
+    // ⛔ (2026-12-10, a popular-names sweep: GEV 5m at a date showed after 3.2 s, its origin ask sent 2.9 s in) ...AND IT LEAVES
+    // AT THE RANK OF WHOEVER WAITS BY THEN. A chart joins a warm's read while the lake is still read, when no request is in
+    // the lane to promote; the origin was then asked at the WARM's rank, `background`, behind every hold of that lane.
+    const rank = () => (rec ? _best(rec.priority, priority) : priority)
     const refused = () => { if (!transient) r.windowLakeOff = true; _noteWindowSource(r.key, 'origin') }
     const won = (src) => { _noteWindowSource(r.key, src) }
     // ⛔ (review of #2986, F1 blocker) A WINDOW IS WHOLE ONLY WHEN IT HOLDS THE BARS ASKED. The origin serves short windows
@@ -912,7 +916,7 @@ export function createNetwork({
       if (!v) refused()
       // ⛔ (review of #2986, F-B) a SHORT lake window from a warm is not landed outright (it would be displayable, and
       // the switch would paint it short): the origin is asked on the warm's lane and the LONGER lands (a tie: the lake's)
-      const o = await ask(plainUrl(), { priority, signal, ...(front ? { front: true } : {}) }).then((x) => ({ o: x }), (e) => ({ e }))
+      const o = await ask(plainUrl(), { priority: rank(), signal, ...(front ? { front: true } : {}) }).then((x) => ({ o: x }), (e) => ({ e }))
       if (signal?.aborted) throw abortErr()
       const on = o.o && Array.isArray(o.o.bars) ? o.o.bars.length : -1
       if (v && v.bars.length >= on) { won('lake'); return v }
@@ -929,7 +933,7 @@ export function createNetwork({
     if (first !== HEAD_START && lakeWhole(first)) { won('lake'); return first }
     if (first === null) {
       refused()
-      return ask(plainUrl(), { priority, signal, ...(front ? { front: true } : {}) })
+      return ask(plainUrl(), { priority: rank(), signal, ...(front ? { front: true } : {}) })
     }
     // the lake is slow, or short: the origin beside it
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -937,7 +941,7 @@ export function createNetwork({
     // (review of #2986, LOW) the ceiling's timer goes with an abort too
     const giveUp = () => { try { ac?.abort() } catch { /* aborted */ } if (ceil != null) { clearTimer(ceil); ceil = null } }
     signal?.addEventListener?.('abort', giveUp, { once: true })
-    const origin = ask(plainUrl(), { priority, signal: ac ? ac.signal : signal, ...(front ? { front: true } : {}) })
+    const origin = ask(plainUrl(), { priority: rank(), signal: ac ? ac.signal : signal, ...(front ? { front: true } : {}) })
       .then((o) => ({ o }), (e) => ({ e }))
     try {
       const v = await orAbort(new Promise((resolve) => {
@@ -2980,6 +2984,9 @@ export function createNetwork({
     /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
      *  proof of rows: it sets `answered` but never this. */
     answeredAt(key) { const t = keys.get(key)?.answeredAt; return typeof t === 'number' ? t : null },
+    /** When the server last answered `key` on this page (ms), or null: the record's own time, or, once the record is gone,
+     *  the one kept past it (present keys, bounded). */
+    lastAnsweredAt(key) { const t = api.answeredAt(key) ?? plainAnsweredAt.get(key); return typeof t === 'number' ? t : null },
     /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
     answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows
