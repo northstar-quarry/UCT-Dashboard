@@ -2,8 +2,8 @@
 //
 // The device packs hold the regular session, so an intraday chart showing extended hours waits for the server. The nightly
 // build can also publish packs of the newest rows of BOTH sessions (api/services/ffseed_eth.py), which the store keeps under
-// their own slots (tfs.ETH_TFS). ⛔ DARK: nothing is asked for or read unless this browser's `uct.deviceStore.eth` is '1'
-// (ETH_PACKS_DEFAULT flips it for everyone) AND the ACCOUNT shows extended hours: no other member's device downloads a byte.
+// their own slots (tfs.ETH_TFS). On (ETH_PACKS_DEFAULT; this browser's `uct.deviceStore.eth` = '0' turns it off), and ⛔ ONLY FOR
+// AN ACCOUNT WHOSE OWN CHART SHOWS EXTENDED HOURS: no other member's device downloads a byte.
 import { ETH_TFS, ethSlot, deviceServesTf } from './tfs'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
 import { ethSwitchOn, _setEthSwitch } from './ethSwitch'
