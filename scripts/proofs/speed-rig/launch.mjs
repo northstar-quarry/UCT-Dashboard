@@ -191,7 +191,8 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
         try { return await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`) } catch (e) { return `failed: ${String(e?.message || e).slice(0, 80)}` }
       }
     }
-    return { c, run, waitFor, charts }
+    // (2026-11-29) the page's debugger URL: rig.mjs opens a SECOND session on it for the --isolate=browser API interception
+    return { c, run, waitFor, charts, wsUrl: pageTarget.webSocketDebuggerUrl }
   }
 
   try {

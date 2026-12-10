@@ -29,7 +29,7 @@ import { HIDDEN_LAYER_JS } from './hidden_layer.mjs'
 import { dateCoverOf, viewCovers, viewBeforeListing, viewAtEarliest, viewMoved, deepEarliest, lakeSeriesFor, dailySource, deepEarliestJs, PAGE_DATE_STATE_JS, DATE_FRAMES_ARM_JS, DATE_FRAMES_TAKE_JS, datePick } from './rig_dates.mjs'
 import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, closeSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
-import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
+import { startApp, sleep, BASE, browserVersion, connect } from './launch.mjs'
 import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
@@ -792,20 +792,28 @@ try {
     iso.accountVersionStart = iso.version
     // api/services/workspace_doc_store.py WORKSPACE_PREF_KEYS: the keys a write answers with a board revision
     const CHARTS_BOARD_KEYS = new Set(['aisearch_settings', 'breadth_widget_settings', 'chart_settings', 'charts_active_template', 'charts_merged', 'charts_theme', 'charts_vol_pane_pct', 'charts_workspace_groups', 'charts_workspace_layout', 'fundamentals_settings', 'theme_tracker_settings', 'watchlist_columns', 'watchlist_settings'])
+    // ⭐ (2026-11-29, the cold-open map) WITH --dist THE API INTERCEPTION HAS ITS OWN DEBUGGER SESSION. On one session the
+    // preferences read paused behind the --dist handler's ~260 chunk fulfilments (~10 MB of base64 queued on the same
+    // socket): the boot preferences answered at 695-887 ms (A/B 46293254195) against 477 without --dist (46272458850),
+    // and every A/B's critical path carried that. A second session on the same page holds ONLY these API patterns (each
+    // session's Fetch.enable is its own; no request matches both), so a paused API request never waits on a chunk body.
+    const ci = DIST && app.wsUrl ? await connect(app.wsUrl) : c
+    out.isolationSession = ci === c ? 'shared' : 'own'
     const origin = new URL(BASE).origin
-    const fulfil = (requestId, code, body, headers = []) => c.send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }, ...headers], body: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)).toString('base64') }).catch(() => {})
+    const fulfil = (requestId, code, body, headers = []) => ci.send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }, ...headers], body: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)).toString('base64') }).catch(() => {})
     const later = (fn) => setTimeout(fn, iso.rttMs)
     const bodyOf = (request) => { try { const raw = request.postData ?? (request.postDataEntries || []).map((e) => Buffer.from(e.bytes || '', 'base64').toString('utf8')).join(''); return raw ? JSON.parse(raw) : {} } catch { return {} } }
     const stampHeader = () => (iso.version == null ? [] : [{ name: 'X-Workspace-Doc', value: `document; v=${iso.version}` }])
     const asText = (v) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v))
     const pass = (requestId, atResponse) => c.send(atResponse ? 'Fetch.continueResponse' : 'Fetch.continueRequest', { requestId }).catch(() => {})
-    await c.send('Fetch.enable', { patterns: [
-      ...distPatterns,   // (--dist) Fetch.enable replaces the patterns before it: the candidate build's stay intercepted
+    await ci.send('Fetch.enable', { patterns: [
+      // (one session) Fetch.enable replaces the patterns before it: the candidate build's stay intercepted
+      ...(ci === c ? distPatterns : []),
       { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Request' },
       { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Response' },
       { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' },
     ] })
-    c.on(async (m) => {
+    ci.on(async (m) => {
       if (m.method !== 'Fetch.requestPaused') return
       const { requestId, request, responseStatusCode, responseHeaders } = m.params
       const atResponse = responseStatusCode !== undefined
@@ -817,20 +825,20 @@ try {
         if (path === '/api/auth/preferences') {
           if (method === 'GET' && !atResponse) { pass(requestId, false); return }   // paused again with its answer
           if (method === 'GET') {
-            const { body, base64Encoded } = await c.send('Fetch.getResponseBody', { requestId })
+            const { body, base64Encoded } = await ci.send('Fetch.getResponseBody', { requestId })
             const txt = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body
             let prefs = null
             try { prefs = JSON.parse(txt) } catch { prefs = null }
             const hs = (responseHeaders || []).filter((h) => !/^(content-length|content-encoding|transfer-encoding|x-workspace-doc)$/i.test(h.name))
             if (responseStatusCode !== 200 || !prefs || typeof prefs !== 'object' || Array.isArray(prefs)) {
-              c.send('Fetch.fulfillRequest', { requestId, responseCode: responseStatusCode, responseHeaders: hs, body: Buffer.from(txt).toString('base64') }).catch(() => {})
+              ci.send('Fetch.fulfillRequest', { requestId, responseCode: responseStatusCode, responseHeaders: hs, body: Buffer.from(txt).toString('base64') }).catch(() => {})
               return
             }
             const keysQ = u.searchParams.get('keys')
             const want = keysQ == null ? null : new Set(keysQ.split(',').map((k) => k.trim()).filter(Boolean))
             for (const [k, v] of Object.entries(iso.store)) if (!want || want.has(k)) prefs[k] = v
             iso.answered.prefsRead++
-            c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...hs, ...stampHeader()], body: Buffer.from(JSON.stringify(prefs)).toString('base64') }).catch(() => {})
+            ci.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...hs, ...stampHeader()], body: Buffer.from(JSON.stringify(prefs)).toString('base64') }).catch(() => {})
             return
           }
           if (method === 'POST') {
