@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -463,9 +464,12 @@ def composed_schema() -> Dict[str, Any]:
 #: What the model reads for `reply` (`composed_schema`). ⛔ Never invites a stand-in: nothing fills it in later.
 REPLY_DESCRIPTION = (
     "Your own words to the member, shown to them EXACTLY as you write them: nothing fills this in or rewrites it "
-    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as one or two plain "
-    "sentences: for a change, what you built; for an answer, the answer; for unsupported, what cannot be done and why. "
-    "It is never applied and never the read-back of the indicator.")
+    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as at most four short "
+    "plain sentences: for a change, what you built and how to read it (each line, marker and fill with its colour and "
+    "place) and the numbers you chose that the member did not give (adjustable in the settings); for an answer, the "
+    "answer; for unsupported, what cannot be done and why. If the ops build only some of the things the member named, "
+    "say which named part is not built. It is never applied and never the read-back of the indicator. "
+    + reply_voice.ONE_NEXT_STEP_RULE)
 
 
 #: ⭐ 2026-11-18 -- A NOTE SAYS WHO SAID IT. The door's own notes ("Built to UCT's checked formula
@@ -553,7 +557,15 @@ DAYS_BELOW_A_DAY_MEMBER = (
     "the assistant kept counting the days you asked for as bars of this chart, which is a different measure, so "
     "nothing was offered to apply. Below a day it builds each daily measure on daily bars, as of the last "
     "finished day")
-GUARD_REFUSALS: Mapping[str, str] = {
+#: ⭐⭐ (2026-12-09, communication audit D10) a whole turn past its ceiling, in the first person with a way forward: the
+#: window says this same sentence (`memberWords.TOOK_TOO_LONG`, held word for word by `tests/test_turn_guards.py`)
+TOOK_TOO_LONG = ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll "
+                 "build that, then add the rest.")
+#: ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES. `GUARD_AUDIT` is each gate's audit sentence, in the third person
+#: ("the assistant looked back one bar more ..."): the repair turn and the log read it (`_Refused.for_model`). The member
+#: reads `GUARD_REFUSALS`, the same sentence in the FIRST person with a way forward (`member_voice`), derived from the
+#: audit sentence so the two can never say different things.
+GUARD_AUDIT: Mapping[str, str] = {
     "envelope:days-as-bars": DAYS_BELOW_A_DAY_MEMBER,
     "envelope:days-choice-in-days": (
         "the assistant kept offering a version on this chart's bars under the name of the days you asked for, so "
@@ -779,8 +791,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
 #: gates are the concierge's own (same ledger, same reason a member reads) and
 #: are reported under ``dc.REFUSALS``. ⛔ Disjoint from every other door's phrases
 #: (``tests/test_p2_truth_server.py`` asserts it).
-REFUSALS: Mapping[str, str] = {
-    **GUARD_REFUSALS,
+_REFUSALS_AUDIT: Mapping[str, str] = {
+    **GUARD_AUDIT,
     # ⭐ THE NAMED-INDICATOR LIBRARY (`named_indicators.py`)
     # ⭐⭐ (2026-12-06 exam class R) an addition asked in the same pane, answered without building it here
     "envelope:same-pane-unbuilt": (
@@ -830,15 +842,16 @@ REFUSALS: Mapping[str, str] = {
     "resolve:expansion-size": (
         "the formula is too large for one chart formula once its functions are written out in full"),
     "converse:too-large": (
-        "this conversation turn carries more than the assistant may read at once"),
+        "this conversation is more than I can read at once; start a new conversation, or ask for one part of it"),
     # ⭐ 2026-11-18 (after the contract-check incident): an answer refused for its SIZE, before
     # anything examines it (`answer_size_problem`)
     "envelope:formula-size": (
         "the UCT Agent wrote a formula too large to check, so nothing was changed"),
     # ⭐ 2026-11-18 (ruling): a whole turn passed its wall-clock ceiling (`TURN_CEILING_S`). Said in
     # full, as the member reads it; the window says this same sentence (`memberWords.TOOK_TOO_LONG`).
-    "internal:timeout": (
-        "That took too long on our side and nothing was changed. Try again."),
+    # ⭐⭐ (2026-12-09, communication audit D10) a retry of an 88-second turn likely times out again: the way forward is a
+    # SMALLER ask, said in the first person
+    "internal:timeout": TOOK_TOO_LONG,
     "converse:view": (
         "the indicator view sent with this turn is not one the assistant can read"),
     # ⭐⭐ (2026-12-03 regression re-check, T177) said as what happened, never the plumbing's word for it: the member read
@@ -878,8 +891,8 @@ REFUSALS: Mapping[str, str] = {
         "was offered to apply"),
     # ⭐ PHASE 5 -- the cross-context bounds (``crossContext.json``).
     "unsupported:symbol-ambiguous": (
-        "those letters also name a market index or commodity outside UCT's bar store, "
-        "so which instrument they mean can't be settled"),
+        "those letters also name a market index or commodity UCT has no prices for, so I can't tell which one you "
+        "mean; say the company's name or a different ticker"),
     # ⭐⭐ (2026-11-30, gap #1) the number is the bounds file's (12, the fetch budget), never restated here
     "unsupported:symbol-count": (
         "an indicator made here may read at most %d other symbols"
@@ -890,6 +903,41 @@ REFUSALS: Mapping[str, str] = {
         "the change that came back reads a symbol your request did not name, so nothing "
         "was offered to apply"),
 }
+
+#: what the member reads after the first-person sentence of a refused build: the way forward
+REFUSAL_WAY_FORWARD = "Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+#: the audit sentence's own words that read wrongly once "the assistant" is "I"
+_FIRST_PERSON_FIXES = (
+    ("the assistant's ", "my "), ("the UCT Agent's ", "my "), (" its reply", " my reply"), (" its change", " my change"),
+    (" its question", " my question"), (" its first choice", " my first choice"), (" its formula", " my formula"),
+    ("saying it assumed it", "saying I assumed it"), ("saying it cannot read it", "saying I cannot read it"),
+    ("further back than it said", "further back than I said"), ("what it could read", "what I could read"),
+    ("Below a day it builds", "Below a day I build"), ("instead of what its change builds", "instead of what my change builds"),
+    ("saying what it built", "saying what I built"), ("I said it removed", "I said I removed"),
+    ("the bars it left out", "the bars I left out"), ("where it builds a readout", "where I build a readout"),
+)
+
+
+def member_voice(sentence: Any) -> Any:
+    """⭐⭐ (2026-12-09, communication audit D10) An audit sentence ("the assistant X, so nothing was offered to apply")
+    as the member reads it: first person ("I X, so I changed nothing."), with `REFUSAL_WAY_FORWARD`. Any sentence that
+    is not about the assistant is returned as it is."""
+    if not isinstance(sentence, str):
+        return sentence
+    t = sentence.strip()
+    if not re.match(r"(?:the assistant|the UCT Agent)(?:'s)?\b", t):
+        return sentence
+    t = re.sub(r"^the (?:assistant|UCT Agent)(?!')", "I", t)
+    for old, new in _FIRST_PERSON_FIXES:
+        t = t.replace(old, new)
+    t = t[:1].upper() + t[1:]
+    t = re.sub(r",? (and|so) nothing was (?:offered to apply|changed)\b", r", \1 I changed nothing", t)
+    t = t.rstrip(". ") + "."
+    return t if re.search(r"\bask(?:ing)? again\b", t, re.I) else f"{t} {REFUSAL_WAY_FORWARD}"
+
+
+GUARD_REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in GUARD_AUDIT.items()}
+REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in _REFUSALS_AUDIT.items()}
 
 #: Gates that END the turn with no repair: about this door's limits, not a
 #: mistake the model could correct.
@@ -1376,8 +1424,8 @@ class _Refused(Exception):
         self.soft = soft
 
     def for_model(self) -> str:
-        """The repair turn's verdict: the gate, its phrase and the diagnostic."""
-        phrase = _member_tree_phrase(self.gate)
+        """The repair turn's verdict: the gate, its AUDIT phrase (third person, `GUARD_AUDIT`) and the diagnostic."""
+        phrase = _REFUSALS_AUDIT.get(self.gate) or _member_tree_phrase(self.gate)
         return f"[{self.gate}] {phrase}" + (f" -- {self.detail}" if self.detail else "")
 
 
@@ -1821,7 +1869,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard "
     "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
-    "sentence of `reply`. Ask only when no reasonable default exists.\n"
+    "sentence of `reply` (its ONE closing offer). Ask only when no reasonable default exists.\n"
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
@@ -1840,7 +1888,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names.\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -2270,7 +2318,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n"
     # ⭐⭐ (2026-12-01, capability sweep: thirteen questions on requests with one standard reading)
     "  * A STANDARD READING IS NOT A QUESTION. Where the words have one reading traders mean by default, build it, say "
-    "the reading in `assumptions`, and offer the other reading in one sentence of `reply`; never ask. For example: '%b' "
+    "the reading in `assumptions`, and offer the other reading as the ONE closing offer of `reply` (never a second offer); never ask. For example: '%b' "
     "is Bollinger %B (20, 2); '<SYMBOL> on my chart' is that symbol's close as a line; 'new highs minus new lows' is the "
     "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
     "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
@@ -2280,7 +2328,7 @@ CONVERSE_SYSTEM_PROMPT = (
     # each new breakout" was answered with questions about the stop's style, the breakout and the ATR settings
     "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what "
     "resets it, what it is measured on, which side it is on); build it as written, give each part the words leave open "
-    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`. "
+    "its common default, say each default in `assumptions`, and offer to change them as the ONE closing offer of `reply` (never a second offer). "
     # ⭐⭐ (2026-12-03 regression re-check, T129) "inside day yesterday, then arrow on the 5 min when price breaks
     # yesterday's high" on a daily chart was asked "build it for the 5-minute chart or this daily one?" and "trades above
     # or closes above?": the words named the timeframe, and a break has a standard reading
@@ -2290,7 +2338,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "(they can ask again on a chart of that timeframe). A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A "
     "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below) unless the member's "
     "earlier choice says otherwise, said in `assumptions`, with trading through it intrabar (the high above it) offered "
-    "in one sentence of `reply`.\n"
+    "as the ONE closing offer of `reply` (never a second offer).\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -2566,7 +2614,7 @@ ASKED_TWICE_RULE = (
     "your question from the last turn is still open and the member answered with something else, so do not ask "
     "again: build it now. Take the first choice of your earlier question (or its most common reading), apply the "
     "member's new words to it, disclose that choice in `assumptions` (as a setting where it is a number), and offer "
-    "the other readings in one sentence of `reply`.")
+    "the other readings as the ONE closing offer of `reply` (never a second offer).")
 
 
 def check_asked_twice(envelope: Mapping[str, Any], state: Any) -> None:
@@ -10145,7 +10193,7 @@ _LENGTH_NUMBERS = re.compile(r"(?<![\w.])(\d{1,4})(?![\w.])")
 LENGTHS_NOT_A_NAME_RULE = (
     "these words, with a crossover or a stack of the member's lengths, mean that many PLAIN exponential averages (one "
     "per length the member wrote), not the indicator that shares the name. Build those, say in `assumptions` that the "
-    "words were read as separate averages, and offer the named indicator in one sentence of `reply`")
+    "words were read as separate averages, and offer the named indicator as the ONE closing offer of `reply` (never a second offer)")
 
 
 def lengths_over_a_name(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:

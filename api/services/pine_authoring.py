@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services import indicator_support
 from api.services import pine_capabilities
+from api.services import reply_voice
 
 REFERENCE_PATH = indicator_support.ALLOWLIST_PATH.parent / "assistantPineReference.json"
 
@@ -58,8 +59,8 @@ REPLY_MAX_CHARS = 600
 #: the tool schema's limit) and UCT's own lines after them (the unchecked line, the pivot, step-cap, not-built and
 #: verified lines). Capped at the assistant's limit, each UCT line cut the assistant's sentence mid-way ("but the...")
 #: and pushed the line before it out. The JavaScript lane's reply limit is the same number
-#: (`script_js_conversation.REPLY_MAX_CHARS`).
-SAID_MAX_CHARS = 1200
+#: (`script_js_conversation.REPLY_MAX_CHARS`). Derived from the door lines' own allowance (`reply_voice`), never restated.
+SAID_MAX_CHARS = REPLY_MAX_CHARS + reply_voice.DOOR_LINES_ALLOWANCE
 
 #: ⭐ WHAT EACH ADMITTED CAPABILITY IS, IN THE WORDS THE ASSISTANT READS. Keyed by the runtime lane's
 #: capability id. A capability with no entry here is NOT written into the document (a new id is
@@ -912,7 +913,7 @@ CONTRACT = """You write ONE complete Pine Script indicator for UCT's chart engin
 THE RULES
 1. Write Pine v5: the first line is `//@version=5`, then `indicator("<name>", overlay=<true|false>)`. Never `strategy(...)`, never `library(...)`, never `import`.
 2. Use ONLY the functions, constants, outputs and language features listed in this document. This engine is not TradingView: a built-in that is not listed here is refused, and a script that uses one does not run. If the request cannot be met with what is listed, say so (disposition `unsupported`) and name the closest thing that can be built. Never substitute a different indicator under the same name.
-3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say in one or two plain sentences what the script draws and which numbers a member can change. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
+3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
 4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
 6. Stay inside the limits listed below. A script is at most a few hundred lines.
@@ -920,7 +921,7 @@ THE RULES
 8. When the request comes with RECIPES, start from the closest one: each is a whole script this engine runs as written and whose numbers were checked. Keep its structure, change what the request needs (the numbers, the condition, the colours, the title), and never import a habit from another platform that the recipe does not use.
 9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words. {latest_event} {from_high} {divergence}
 10. For a well-known indicator, when this document lists Pine's OWN function for it, CALL that function: do not re-derive its maths by hand. {own_functions}When this document lists none, write the published calculation yourself and say in `reply` which definition you used.
-11. Draw ONLY what the member asked for. A request for a count or a signal is that one plot or mark: do not add a label on every event, a summary table, a background colour, extra shapes or an `alertcondition` the request did not name. Each extra is clutter and one more claim to get right. If something more would help, OFFER it in `reply` in one short sentence ("I can also mark each day or add a table") and leave it out of the script. When the request is ONLY a drawing (a box, a line, labels, a table) and names no plotted line, still `plot` the value the drawing is made from, because a script here must plot at least one value; but make that plot INVISIBLE with a fully transparent colour (`plot(level, "Level", color=color.new(color.gray, 100))`) and, if `reply` mentions it, say only that a hidden plot is there because a script here must plot at least one value. Never give it another purpose (such as alerts) unless the script itself uses it. Never hide a plot the member asked to see.
+11. Draw ONLY what the member asked for. A request for a count or a signal is that one plot or mark: do not add a label on every event, a summary table, a background colour, extra shapes or an `alertcondition` the request did not name. Each extra is clutter and one more claim to get right. If something more would help, OFFER it in `reply` as its ONE closing offer ("Want each day marked too?") and leave it out of the script. When the request is ONLY a drawing (a box, a line, labels, a table) and names no plotted line, still `plot` the value the drawing is made from, because a script here must plot at least one value; but make that plot INVISIBLE with a fully transparent colour (`plot(level, "Level", color=color.new(color.gray, 100))`) and, if `reply` mentions it, say only that a hidden plot is there because a script here must plot at least one value. Never give it another purpose (such as alerts) unless the script itself uses it. Never hide a plot the member asked to see.
 12. {number_on_bars}
 13. {percent_format}
 14. {fill_in}
@@ -1690,8 +1691,9 @@ def recipes_for(message: Any, limit: int = RECIPES_MAX, doc: Optional[Mapping[st
 # wrong are soft, and the bar is set so the common one is the safe one: a recipe-backed script that says
 # "check it" (over-told), never an unchecked one that does not.
 RECIPE_BACKED_SHARE = 0.85
-UNCHECKED_LINE = ("Built from your description; there's no checked reference for this pattern, so check it "
-                  "against your own reading.")
+#: ⭐⭐ (2026-12-09, communication audit D4) in the first person, and said on the turn that CREATES the script only
+UNCHECKED_LINE = ("I wrote this from your description, with no checked reference to compare it to, so check a few of "
+                  "its marks against the chart before trading on it.")
 _CODE_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[^\sA-Za-z0-9_]")
 
 
@@ -1742,14 +1744,17 @@ def backed_by(message: Any, script: Any, doc: Optional[Mapping[str, Any]] = None
     return None
 
 
-def said_with_disclosure(said: Any, reference: Optional[str]) -> str:
+def said_with_disclosure(said: Any, reference: Optional[str], first: bool = True) -> str:
     """What the member reads beside a script: the assistant's words, and, when no recipe is behind
-    the script, UCT's own line saying so. The line is never cut and never said twice."""
+    the script, UCT's own line saying so. The line is never cut and never said twice.
+    ⭐⭐ (2026-12-09, communication audit D4 / D8) said only on the FIRST build (``first``): an edit of a script the
+    member was already told about does not repeat it ("hide doji" carried it 27 times). The line has its own
+    allowance beyond the reply's limit (`reply_voice.with_line`), so the assistant's sentence is never cut for it."""
+    from api.services import reply_voice
     text = str(said or "").strip()
-    if reference is not None or UNCHECKED_LINE in text:
-        return text[:SAID_MAX_CHARS]
-    room = SAID_MAX_CHARS - len(UNCHECKED_LINE) - 1
-    return (_fit(text, room) + " " + UNCHECKED_LINE).strip()
+    if reference is not None or UNCHECKED_LINE in text or not first:
+        return reply_voice.with_line(text, "", REPLY_MAX_CHARS)
+    return reply_voice.with_line(text, UNCHECKED_LINE, REPLY_MAX_CHARS)
 
 
 def _fit(text: str, room: int) -> str:
