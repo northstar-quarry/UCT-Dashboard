@@ -35,7 +35,7 @@ import { makeGridWarmer } from './gridWarm'
 import { prefetchGridWarm } from '../../../utils/barsWarm'
 import { fetchPeers, fetchGroupTop, fetchGroups } from './groupsApi'
 import { switchGroup } from './gridGroupActions'
-import { chartKeys, admittedSym } from './symAdmission'
+import { chartKeys, admittedSym, makeDrawnCells, heldBadges } from './symAdmission'
 import { buildCellBadges } from './cellBadge'
 import GroupHeatHeader from './GroupHeatHeader'
 import { humanizeGroupId } from './groupLabel'
@@ -309,6 +309,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // change (sym == displayed), so a TF click mid-swap can't trigger a peer-fill.
   const displayedSymRef = useRef({})
   const prevSymRef = useRef({})
+  const [drawnCell] = useState(makeDrawnCells)
   useEffect(() => {
     for (const c of cells) {
       if (c.sym && mountedIds.has(`${c.id}::${c.sym}`)) prevSymRef.current[c.id] = c.sym
@@ -451,6 +452,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // typed seed) can rank below the top-16 in the plain ranking — the group-state
   // map is what keeps its engine dot correct. fetchGroupTop's source wins where
   // both exist (same authority, fresher fetch).
+  const badgesRef = useRef(null)
   const cellBadges = useMemo(() => {
     let meta = groupMeta.metaBySym || {}
     const src = state.group?.sources
@@ -462,7 +464,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
         else if (cur.source == null) meta[s] = { ...cur, source: src[s] }
       }
     }
-    return buildCellBadges(cells, meta, livePrices)
+    badgesRef.current = heldBadges(badgesRef.current, buildCellBadges(cells, meta, livePrices))
+    return badgesRef.current
   }, [cells, groupMeta.metaBySym, state.group?.sources, livePrices])
 
   // Cells draw the member's own volume pane height (the main chart's), except in a
@@ -534,7 +537,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
               onPointerDownCapture={() => { clickedIdRef.current = cell.id }}
             >
               <GridChartCell
-                cell={{ ...cell, sym: loadSym }}
+                cell={drawnCell(cell, loadSym)}
                 badge={state.group ? cellBadges[i] : null}
                 rationale={state.group ? cellBadges[i]?.rationale : ''}
                 scanning={state.groupsMode}

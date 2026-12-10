@@ -21,3 +21,29 @@ export function admittedSym(cell, mountedKeys, prevSyms) {
   const prev = prevSyms && prevSyms[cell.id]
   return { sym: prev || null, admitted: false }
 }
+
+/**
+ * ⭐ (2026-12-10) THE CELL EACH CHART IS HANDED: the board's own object while it draws its own symbol, else one copy with
+ * the symbol it draws, the same copy until either changes. GridChartCell is memoized and StockChart is not: a fresh
+ * object every render of the grid rendered all eight charts for a ticker typed into one, for the cell the pointer
+ * crossed, and on every live price poll.
+ */
+export function makeDrawnCells() {
+  const held = new WeakMap()   // the board's cell -> its copy
+  return (cell, sym) => {
+    if (cell.sym === sym) return cell
+    const h = held.get(cell)
+    if (h && h.sym === sym) return h
+    const out = { ...cell, sym }
+    held.set(cell, out)
+    return out
+  }
+}
+
+/** `next`, with every badge equal to the one before it kept the same object (a price poll rebuilds them all). */
+export function heldBadges(prev, next) {
+  return next.map((b, i) => {
+    const p = prev?.[i]
+    return p && b && Object.keys(b).every((k) => Object.is(p[k], b[k])) ? p : b
+  })
+}
