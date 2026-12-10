@@ -75,6 +75,25 @@ describe('engineChart is the binder\'s own view of the chart', () => {
     for (const never of ['sync(', 'computeFor', 'set', 'await']) expect(body.includes(never), never).toBe(false)
   })
 
+  // ⭐ (2026-12-09) and ONE subscribe function for a clicked bar (`chart/barClickChannel.js`), for the dock's bar inspectors.
+  it('it hands down a clicked-bar feed: built outside the render, click only, idle with no reader', () => {
+    const lines = mine.split(LF).map((l) => l.trim())
+    expect(lines).toContain('onBarClick: barClickSubscriber(barClickRef),')
+    expect(mine.indexOf('onBarClick:')).toBeGreaterThan(mine.indexOf('bindings: drawnBindingsReader'))
+    const all = code(CHART)
+    // ONE channel for the chart's life, made once (never a new one per render)
+    expect(all).toContain('if (barClickRef.current === null) barClickRef.current = createBarClickChannel()')
+    // the chart's handler: on CLICK only, returns at once with no reader, never sets React state
+    const at = all.indexOf('const channel = barClickRef.current')
+    expect(at).toBeGreaterThan(-1)
+    const effect = all.slice(all.lastIndexOf('useEffect(() => {', at), all.indexOf('}, [chartReady, chartGen])', at))
+    expect(effect).toContain('chart.subscribeClick(handler)')
+    expect(effect).toContain("if (!channel || channel.size() === 0 || !param || param.time == null) return")
+    for (const never of ['subscribeCrosshairMove', 'set', 'setState']) {
+      expect(effect.replace(/subscribeClick|unsubscribeClick/g, '').includes(never === 'set' ? 'set(' : never), never).toBe(false)
+    }
+  })
+
   it('every toolbar mount is handed it, beside the bars it already had', () => {
     const lines = CHART.split(LF)
     const mounts = lines.map((l, i) => (l.trim() === '<ChartToolbar' ? i : -1)).filter((i) => i >= 0)

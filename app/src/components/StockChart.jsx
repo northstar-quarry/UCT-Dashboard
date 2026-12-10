@@ -12,6 +12,7 @@ import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } f
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { createBarClickChannel, barClickSubscriber, barIndexOfChartTime } from './chart/barClickChannel'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -10688,6 +10689,10 @@ function StockChartBody({
   // the listing fact where it is not served, `listingStart`).
   // A script judged on anything else would be judged on a chart the member is not looking at.
   // `engineChart.test.js` holds these six to the binder's own, expression for expression.
+  // ⭐ (2026-12-09) THE CLICKED-BAR CHANNEL (`chart/barClickChannel.js`): a reader beside the chart (the dock's bar
+  // inspectors) subscribes through `engineChart.onBarClick` while it is open. One channel for the chart's life.
+  const barClickRef = useRef(null)
+  if (barClickRef.current === null) barClickRef.current = createBarClickChannel()
   const engineChart = useMemo(() => ({
     bars: __heavy.filteredBars,
     ctx: {
@@ -10702,6 +10707,9 @@ function StockChartBody({
     // beside the chart that must compute nothing (`chart/builder/authoring/emptyOnChart.js`). A getter over the
     // ref: this object's identity and its dependency list are what they were. Read-only, `[]` with no binder.
     bindings: drawnBindingsReader(engineRef),
+    // ⭐ (2026-12-09) a clicked bar, for a reader that asks (`barClickChannel.js`): a subscribe function over the ref, so
+    // this object's identity and its dependency list are what they were
+    onBarClick: barClickSubscriber(barClickRef),
   }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // ═══ A METADATA ANSWER LANDING BETWEEN RENDERS (metadata islands, 2026-11-20) ═══════════════════════════════
@@ -20229,6 +20237,22 @@ function StockChartBody({
     chart.subscribeClick(handler)
     return () => { try { chart.unsubscribeClick(handler) } catch { /* gone */ } }
   }, [chartReady, rsPickArmed])
+  // ── (2026-12-09) a click on a bar, for the dock's bar inspectors (`engineChart.onBarClick`) ──
+  // ⛔ CLICK ONLY: no crosshair subscription, no state set here. With no reader listening a click returns at once.
+  // A click on a badge belongs to the badge; a click with no bar under it is not handed on.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || !chartReady) return undefined
+    const handler = (param) => {
+      const channel = barClickRef.current
+      if (!channel || channel.size() === 0 || !param || param.time == null) return
+      if (hoveredBadgeId(param)) return
+      const index = barIndexOfChartTime(filteredBarsRef.current, param.time)
+      if (index >= 0) channel.emit({ index, time: param.time })
+    }
+    chart.subscribeClick(handler)
+    return () => { try { chart.unsubscribeClick(handler) } catch { /* gone */ } }
+  }, [chartReady, chartGen])
   // subscribe to all clicks and match the clicked time against news markers
   // with a tolerance of half a bar. On match → open the article URL.
   useEffect(() => {
