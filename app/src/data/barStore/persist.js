@@ -401,18 +401,7 @@ export function createPersist({
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
   const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s)))
   /**
-   * ⭐ (2026-12-08) ...AND, ON THE MEMBER'S OWN ASK (`urgent`: the key press's prime, the prepare's read), A SAVED ANSWER.
-   * A returning member's browser holds a saved answer (stamped) for every row opened on an earlier visit, and once it sat in
-   * the entry `_deviceMay` shut every device read of the key out: the device copy was never read, so the joins #4007 allows
-   * a saved answer (behind the device copy, or as new and no deeper) happened only when a device read was ALREADY in flight
-   * when the saved copy landed (measured on production, 2026-12-08: 10 of 36 first visits past 60 ms, the switch's record
-   * `pre=held:idb outcome=current`, the server's answer ~66 ms later, the device holding the view). The read is made; what
-   * it may do is `_joinRefused`'s alone (unchanged: a fresh copy, no forming bar but the device's own, not behind, the
-   * reducer's basis proof). A warm (no `urgent`) is unchanged: the ~80 keys a list asks for cost the worker nothing more.
-   */
-  const _deviceMayUrgent = (s) => _deviceMay(s) || (!s.restSeen && _stamped(s))
-  /**
-   * ⭐ (2026-12-08) ...AND, ON THE SWITCH'S OWN LOOK (`over`, prefetch peekDisplayable: urgent), A SERVER ANSWER THE SWITCH
+   * ⭐ (2026-12-08) ON THE SWITCH'S OWN LOOK (`over`, prefetch peekDisplayable: urgent), A SERVER ANSWER THE SWITCH
    * WILL NOT PAINT: one behind the clock (`over.behind`, prefetch `_behindClock`: a closed bucket missing, no grace).
    * Measured on production, 2026-12-08, typed stage: 57 typed switches past 60 ms with the device's copy fine (`why=ok`) and
    * the key held by such an answer (`held:rest`, `join=-`): the device copy was never read, and the switch waited for the
@@ -1108,7 +1097,7 @@ export function createPersist({
       // (`over`: only with `urgent`, the switch's own look at a server answer behind the clock, `_deviceMayOver`)
       const ov = urgent === true && over ? over : null
       const s0 = registry.peek(key)
-      if (!p || p.window || !_devKey(p) || !(urgent === true ? _deviceMayUrgent(s0) || _deviceMayOver(s0, ov) : _deviceMay(s0))) return Promise.resolve(false)
+      if (!p || p.window || !_devKey(p) || !(_deviceMay(s0) || _deviceMayOver(s0, ov))) return Promise.resolve(false)
       const gen = registry.getSnapshot(key).gen
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf), null, false, ov)) return Promise.resolve(true) } catch { /* optional */ }
       // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes
