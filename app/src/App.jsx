@@ -57,6 +57,7 @@ import { isAppVisible } from './lib/deskVisibility'
 // board is popped out; the route itself renders nothing. Eager and tiny; the page chunk stays lazy.
 import { ChartsRouteSlot } from './pages/charts/ChartsDeskHost'
 import { importChartsWorkspace } from './pages/charts/chartsWorkspaceImporter'
+import AdminSubpage from './components/admin/AdminSubpage'
 
 // ─── Route chunk prefetch ────────────────────────────────────────────────────
 // React.lazy only begins downloading a page's chunk when that component first
@@ -799,14 +800,14 @@ export default function App() {
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/catalysts/history" element={<CatalystsHistory />} />
-                <Route path="/admin/chart-health" element={<ChartHealth />} />
-                <Route path="/admin/patterns" element={<PatternAdmin />} />
-                <Route path="/admin/pattern-review" element={<PatternReview />} />
-                <Route path="/admin/rare-preview" element={<RarePreview />} />
-                <Route path="/admin/landing-analytics" element={<LandingAnalytics />} />
-                <Route path="/admin/ai-spend" element={<AiSpend />} />
-                <Route path="/admin/indicator-demand" element={<IndicatorDemand />} />
-                <Route path="/admin/wisdom" element={<WisdomAdmin />} />
+                <Route path="/admin/chart-health" element={<AdminSubpage title="Chart health"><ChartHealth /></AdminSubpage>} />
+                <Route path="/admin/patterns" element={<AdminSubpage title="Pattern verification"><PatternAdmin /></AdminSubpage>} />
+                <Route path="/admin/pattern-review" element={<AdminSubpage title="Pattern review"><PatternReview /></AdminSubpage>} />
+                <Route path="/admin/rare-preview" element={<AdminSubpage title="Rare-pattern preview" padded><RarePreview /></AdminSubpage>} />
+                <Route path="/admin/landing-analytics" element={<AdminSubpage title="Landing analytics"><LandingAnalytics /></AdminSubpage>} />
+                <Route path="/admin/ai-spend" element={<AdminSubpage title="AI spend"><AiSpend /></AdminSubpage>} />
+                <Route path="/admin/indicator-demand" element={<AdminSubpage title="Indicator demand"><IndicatorDemand /></AdminSubpage>} />
+                <Route path="/admin/wisdom" element={<AdminSubpage title="Wisdom loop"><WisdomAdmin /></AdminSubpage>} />
               </Route>
             </Route>
 

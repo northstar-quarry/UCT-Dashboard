@@ -1,0 +1,23 @@
+/* The admin sub-page frame: a quiet breadcrumb above the page, UCT Signature. */
+.frame { min-width: 0; }
+.crumbs {
+  display: flex; align-items: center; gap: 6px; max-width: 1320px; margin: 0 auto; box-sizing: border-box;
+  padding: 16px 36px 0; font: 500 12.5px var(--font-sans); color: var(--set-faint);
+}
+.back {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 4px; margin-left: -4px;
+  border-radius: 7px; text-decoration: none; font-weight: 600; color: var(--set-dim); transition: background .14s, color .14s;
+}
+.back:hover { background: var(--set-soft); color: var(--set-bright); }
+.back:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.sep { opacity: .5; }
+.here { color: var(--set-text); }
+.padded > :last-child { max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 18px 36px 72px; }
+
+@media (max-width: 1024px) {
+  .back { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 640px) {
+  .crumbs { padding: 10px 14px 0; }
+  .padded > :last-child { padding: 12px 14px 96px; }
+}
