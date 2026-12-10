@@ -221,7 +221,8 @@ export function createHistorySource(o = {}) {
     asked.get(shared)?.also(use.wanted)
     const joined = shared.catch((err) => {
       if (signal?.aborted) throw abortReason(signal)
-      if (err?.name !== 'AbortError') throw err
+      // (or given up for silence, 2026-12-10: this reader has not had a request of its own)
+      if (err?.name !== 'AbortError' && !err?.stalled) throw err
       // asked again through the same door, however deep: a re-ask that is given up in turn is asked again too
       // (review of #2852: adopting the re-ask as it was left a third read with an abort it never asked for)
       return readPiece(url, signal, use)
