@@ -86,7 +86,7 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
     expect(s.developing.src).toBe(DEV_SRC.LOCAL)
     expect([s.keptFrom, s.status]).toEqual([at(WED, hm(10, 30)), STATUS.UPDATING])
   })
-  it('the answer's own forming bar, older than the kept one, becomes a closed row; never dropped for it', () => {
+  it('an older forming bar of the answer becomes a closed row, never dropped for the kept one', () => {
     const w = saved('5', NPFD)
     const t40 = at(WED, hm(10, 40)), t45 = at(WED, hm(10, 45))
     const s1 = reduce(w.s, full('5', [...w.yest, ...w.today], { developing: row(t45) }), ctx)
