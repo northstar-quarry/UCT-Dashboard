@@ -65,9 +65,9 @@ export const salesIn = (v, ccy) => relabelDollarText(fmtSales(v), ccy)
  *  never has to widen for a hypergrowth quarter. */
 export function fmtPct(v, decimals = 0) {
   if (v == null || Number.isNaN(Number(v))) return '—'
-  const n = Number(v)
+  const n = Number(Number(v).toFixed(decimals))     // the sign of what is PRINTED: never "−0%"
   const sign = n > 0 ? '+' : n < 0 ? '−' : ''
-  const a = Math.abs(n)
+  const a = Math.abs(Number(v))
   if (a >= 1000) return `${sign}${formatCompact(a, { tiers: GROWTH_TIERS })}%`
   return `${sign}${a.toFixed(decimals)}%`
 }
@@ -94,6 +94,7 @@ export function shortLabel(label) {
 
 // ── growth cells ────────────────────────────────────────────────────────────
 export const GOLD_THRESHOLD = 100
+export const STRONG_THRESHOLD = 25      // CAN SLIM's own line for current-quarter growth
 
 /**
  * A growth cell: { text, tone, semantic }.
@@ -115,8 +116,9 @@ export function growthCell(pct, note) {
   // company lost money in both periods — so it never earns the gold that means
   // "this business tripled". The expansion explains the basis.
   const fromLoss = note === 'loss_narrowing' || note === 'loss_widening'
-  const tone = (!fromLoss && n >= GOLD_THRESHOLD) ? 'gold' : n < 0 ? 'down' : 'up'
-  return { text: fmtPct(n), tone, semantic: false, fromLoss }
+  const tone = (!fromLoss && n >= GOLD_THRESHOLD) ? 'gold'
+    : Math.round(n) === 0 ? 'none' : n < 0 ? 'down' : 'up'
+  return { text: fmtPct(n), tone, semantic: false, fromLoss, strong: !fromLoss && n >= STRONG_THRESHOLD }
 }
 
 // ── surprise (row expansion only) ───────────────────────────────────────────
@@ -139,10 +141,60 @@ export function surpriseCell(pct, abs, isEps, ccy = null) {
   return { text: `${positive ? 'Beat' : 'Missed'} by ${magnitude}`, tone: positive ? 'up' : 'down' }
 }
 
+/** A signed percentage in a column of its own: how far it beat, how far the price moved. */
+export function moveCell(pct) {
+  if (pct == null || Number.isNaN(Number(pct))) return null
+  const n = Number(Number(pct).toFixed(1))
+  return { text: fmtPct(pct, 1), tone: n > 0 ? 'up' : n < 0 ? 'down' : 'none' }
+}
+
+// ── growth over the quarter before ──────────────────────────────────────────
+const at = q => q.fiscal_year * 4 + q.fiscal_quarter
+const epsOf = (q, estimate) => estimate ? q.eps_estimate : q.eps_actual
+const salesOf = (q, estimate) => estimate ? q.revenue_estimate : q.revenue_actual
+const isGaap = q => String(q.eps_basis || '').startsWith('gaap')
+
+/** Growth from `b` to `a`, in the server's own year-over-year language. */
+function change(a, b) {
+  if (a == null || b == null || b === 0) return null
+  if (b < 0 && a > 0) return growthCell(null, 'turned_profitable')
+  if (b > 0 && a < 0) return growthCell(null, 'turned_negative')
+  return growthCell((a - b) / Math.abs(b) * 100, b < 0 ? (a >= b ? 'loss_narrowing' : 'loss_widening') : null)
+}
+
+/** Every quarter's place: { reported, estimate } by fiscal quarter, so "the one before" is found
+ *  by the calendar and a missing quarter is a gap, never the next row down. */
+function timeline(intel) {
+  const t = new Map()
+  for (const q of intel.estimates || []) t.set(at(q), { q, estimate: true })
+  for (const q of intel.quarters || []) t.set(at(q), { q, estimate: false })
+  return t
+}
+
+function overPriorQuarter(q, estimate, t) {
+  const p = t.get(at(q) - 1)
+  if (!p) return [null, null]
+  // A GAAP figure over an adjusted one is not growth.
+  const comparable = isGaap(q) === isGaap(p.q)
+  return [comparable ? change(epsOf(q, estimate), epsOf(p.q, p.estimate)) : null,
+          change(salesOf(q, estimate), salesOf(p.q, p.estimate))]
+}
+
+/** EPS growth rose in this quarter and in the one before it. */
+function accelerating(q, t) {
+  const g = [0, 1, 2].map(back => {
+    const p = t.get(at(q) - back)
+    return p && !p.estimate && !p.q.eps_yoy_note ? p.q.eps_yoy_pct : null
+  })
+  return g.every(v => v != null) && g[0] > g[1] && g[1] > g[2]
+}
+
 // ── row + section model ─────────────────────────────────────────────────────
-function quarterRow(q, { estimate, ccy }) {
-  const eps = estimate ? q.eps_estimate : q.eps_actual
-  const sales = estimate ? q.revenue_estimate : q.revenue_actual
+function quarterRow(q, { estimate, ccy, growth, t, moves }) {
+  const eps = epsOf(q, estimate)
+  const sales = salesOf(q, estimate)
+  const [epsGrowth, salesGrowth] = growth === 'qoq' ? overPriorQuarter(q, estimate, t)
+    : [growthCell(q.eps_yoy_pct, q.eps_yoy_note), growthCell(q.rev_yoy_pct, q.rev_yoy_note)]
   return {
     kind: 'row',
     key: `${estimate ? 'e' : 'q'}-${q.fiscal_year}-${q.fiscal_quarter}`,
@@ -150,9 +202,14 @@ function quarterRow(q, { estimate, ccy }) {
     estimate,
     eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
-    epsGrowth: growthCell(q.eps_yoy_pct, q.eps_yoy_note),
+    epsGrowth,
     sales: salesIn(sales, ccy),
-    salesGrowth: growthCell(q.rev_yoy_pct, q.rev_yoy_note),
+    salesGrowth,
+    reportedOn: estimate ? null : fmtDateShort(q.report_date),
+    epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
+    salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
+    reaction: estimate ? null : moveCell(moves.get(q.label)),
+    accelerating: !estimate && growth !== 'qoq' && accelerating(q, t),
     // Only a reported quarter has an actual-vs-estimate story to expand into.
     expandable: !estimate,
     source: q,
@@ -181,16 +238,11 @@ function annualRow(a, ccy) {
   }
 }
 
-const section = (title, { note = null, meta = null } = {}) =>
-  ({ kind: 'section', key: `s-${title}`, title, note, meta })
+const section = (title, { note = null } = {}) =>
+  ({ kind: 'section', key: `s-${title}`, title, note })
 
 /**
- * The next report date, for the ESTIMATES section head.
- *
- * This is the ONE fact the old snapshot strip carried that the table below does
- * not already state — the EPS and Sales estimates it also showed are literally
- * the next row down. So the date moves here, beside the estimates it belongs to,
- * and the strip goes away.
+ * The next report date.
  *
  * ⚠️ No confirmed/estimated marker. FMP's future `stable/earnings` rows and the
  * Finnhub calendar both hand us a bare date with no scheduling status, so any
@@ -209,21 +261,25 @@ export function nextReportNote(intel) {
 /**
  * Build the ordered row list for the table.
  *
- * Reverse-chronological throughout: the furthest estimate at the top, reading
- * down through the present into history — one monotonic time axis, so scanning
- * from "what is expected" to "what happened" never changes mental model.
+ * The latest result is the first row, because it is the number a member opened the
+ * table for; history reads down from it. What is expected follows under its own head,
+ * the next quarter first.
  *
  * @param intel  the /api/earnings-intel payload
  * @param mode   'quarterly' | 'annual'
  * @param limit  how many REPORTED periods to show (estimates are never capped)
+ * @param growth 'yoy' | 'qoq': what the quarterly growth columns compare with
  */
-export function buildRows(intel, mode = 'quarterly', limit = 8) {
+export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') {
   const rows = []
   if (!intel) return rows
 
   if (mode === 'annual') {
-    const est = (intel.annual?.estimates) || []
+    const est = [...(intel.annual?.estimates || [])].sort((a, b) => a.fiscal_year - b.fiscal_year)
     const rep = (intel.annual?.reported) || []
+    // NOT capped. The Annual tab is the long-term view; truncating the fiscal
+    // history here would leave the product with nowhere that shows it whole.
+    rep.forEach(a => rows.push(annualRow(a, intel.currency)))
     if (est.length) {
       const projected = est.filter(a => a.yoy_basis === 'vs_estimate')
       rows.push(section('Estimates', { note: projected.length
@@ -231,27 +287,58 @@ export function buildRows(intel, mode = 'quarterly', limit = 8) {
         : null }))
       est.forEach(a => rows.push(annualRow(a, intel.currency)))
     }
-    if (rep.length) {
-      rows.push(section('Reported'))
-      // NOT capped. The Annual tab is the long-term view; truncating the fiscal
-      // history here would leave the product with nowhere that shows it whole.
-      rep.forEach(a => rows.push(annualRow(a, intel.currency)))
-    }
     return rows
   }
 
-  const est = intel.estimates || []
+  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b))
   const rep = intel.quarters || []
-  const ccy = quartersCurrency(intel)
-  if (est.length) {
-    rows.push(section('Estimates', { meta: nextReportNote(intel) }))
-    est.forEach(q => rows.push(quarterRow(q, { estimate: true, ccy })))
+  const ctx = {
+    ccy: quartersCurrency(intel), growth, t: timeline(intel),
+    moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
   }
-  if (rep.length) {
-    rows.push(section('Reported'))
-    rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { estimate: false, ccy })))
+  rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
+  if (est.length) {
+    rows.push(section('Estimates'))
+    est.forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: true })))
   }
   return rows
+}
+
+/** The line above the table: what is next, and how this company usually does. */
+export function headline(intel, today = new Date()) {
+  const s = intel?.summary || {}
+  const out = []
+  const next = nextReportNote(intel)
+  if (next) {
+    const iso = s.next_report_date
+    const day = iso && new Date(`${String(iso).slice(0, 10)}T00:00:00`)
+    const days = day && Math.round((day - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 864e5)
+    out.push({ ...next, after: !day || days < 0 ? '' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days` })
+  }
+  if (s.eps_beats_of >= MIN_BEAT_SAMPLE) {
+    out.push({ label: 'Beat', value: `${s.eps_beats} of ${s.eps_beats_of}`, after: '' })
+  }
+  const usual = intel?.reaction?.avg_abs_move_pct
+  if (usual != null) out.push({ label: 'Usual move', value: `±${Number(usual).toFixed(1)}%`, after: '' })
+  return out
+}
+
+/** The last eight results and the next two estimates, oldest first, as bars: `h` is -1..1 of the
+ *  tallest. Null below four results, where a picture would claim a trend. */
+export function barsModel(intel, field) {
+  const rep = (intel?.quarters || []).slice(0, 8).reverse()
+  if (rep.length < 4) return null
+  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b)).slice(0, 2)
+  const of = field === 'eps' ? epsOf : salesOf
+  const ccy = quartersCurrency(intel)
+  const bars = [...rep.map(q => [q, false]), ...est.map(q => [q, true])].map(([q, estimate], i) => {
+    const v = of(q, estimate)
+    const text = v == null ? '—' : field === 'eps' ? epsIn(v, ccy) : salesIn(v, ccy)
+    return { v, estimate, latest: i === rep.length - 1, label: `${q.label}${estimate ? ' estimate' : ''}: ${text}` }
+  })
+  const top = Math.max(...bars.map(b => Math.abs(b.v || 0)))
+  if (!top) return null
+  return bars.map(b => ({ ...b, h: (b.v || 0) / top }))
 }
 
 /** How many reported quarters exist beyond the current limit. Quarterly only —
