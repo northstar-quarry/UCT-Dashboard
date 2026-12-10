@@ -668,7 +668,16 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   // ⭐⭐ PICK ON THE CHART — `confirm = true`: no default is offered (TradingView never runs one,
   // Q-D5); the member's picked value is the setting, and until there is one the run waits.
   const pick = pickOf(node)
-  if (pick) return { spec: { key: name, type: pick === 'time' ? 'time' : 'float', label: titleOf(), pick } }
+  if (pick) {
+    const spec = { key: name, type: pick === 'time' ? 'time' : 'float', label: titleOf(), pick }
+    // the census's question only (`runtimePickDefaultsOf`): what the author's default would hand the run
+    if (opts.pickDefaults === true) {
+      const stripped = { ...node, args: withoutConfirm(node.args) }
+      const v = pick === 'time' ? timeInputDefaultOf(stripped, lookup) : { ms: literalNumber(def) }
+      if (!v.skip && v.ms !== null && v.ms !== undefined) spec.authorDefault = v.ms
+    }
+    return { spec }
+  }
   if (isTimeInputCall(node)) {
     const r = timeInputDefaultOf(node, lookup)
     return r.skip ? { skip: r.skip } : { spec: { key: name, type: 'time', default: r.ms, label: titleOf() } }
@@ -754,6 +763,24 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
     }
   }
   return { spec }
+}
+
+/** A call's arguments without its `confirm` (named, or positional index 5). */
+function withoutConfirm(args) {
+  const list = Array.isArray(args) ? args : []
+  const positional = list.filter((a) => a && !a.name)
+  return list.filter((a) => !(a && a.name === 'confirm') && !(a && !a.name && positional.indexOf(a) === 5))
+}
+
+/** ⭐ PICK ON THE CHART — the coverage census's question (`coverageMapDoorCensus.measure.test.js`): the value each
+ *  `confirm = true` input's AUTHOR default would hand the run, `{key: value}` (a time default this module cannot
+ *  read exactly is left out). Never a member's value: a member's run waits for the pick (`runtime:awaiting-pick`). */
+export function runtimePickDefaultsOf(source) {
+  const out = {}
+  for (const s of runtimeInputSpecsOf(source, { pickDefaults: true }).specs) {
+    if (s.pick && s.authorDefault !== undefined) out[s.key] = s.authorDefault
+  }
+  return out
 }
 
 /** The script's literal `name = input.*(…)` settings, in source order, as `defSchema`

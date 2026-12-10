@@ -121,13 +121,19 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.journal_two.excursion_jobs:start_catchup_in_jobs",
         "best and worst move for trades closed in the last 5 days, every 20 min in the session: each result is a "
         "j2_trade_excursions row in auth.db (WAL, short writes), and every reader reads that table"),
+    # 2026-12-10: a NEW task, born here. With the jobs process off, a report waits for the record's own 15-minute window.
+    "earnings_live": (
+        "api.services.earnings_live:start_in_jobs",
+        "report night: one vendor call a minute finds who has reported, and each such company's earnings record is "
+        "rebuilt into fundamentals_tables.db (SQLite, WAL) with the changed list beside it; a web process drops its "
+        "own copy of a record the list says is older (earnings_intel._superseded)"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
 #: WEB_JOBS_MOVED named it, so a move ships as one reviewed change instead of a hand edit of a Railway variable.
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
-                                      "j2_excursion_catchup")
+                                      "j2_excursion_catchup", "earnings_live")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

@@ -106,18 +106,27 @@ def kept(c) -> set:
     return {(u, d) for u, d in c.execute("SELECT universe, date FROM path_live_session")}
 
 
-def due(c, now: Optional[float] = None) -> set:
-    """(universe, date) refused too often, or too recently, to try again now."""
+def _tag(vintage: str) -> str:
+    return "vintage=%s; " % vintage
+
+
+def due(c, now: Optional[float] = None) -> dict:
+    """{(universe, date): vintage} refused too often, or too recently, to try again now ON THAT VINTAGE. A refusal
+    on one vintage never blocks a try on another (e.g. an approved substitute after the owner proved missing)."""
     now = time.time() if now is None else now
-    out = set()
-    for u, d, n, at in c.execute("SELECT universe, date, attempts, at FROM path_live_refusal"):
+    out = {}
+    for u, d, n, at, why in c.execute("SELECT universe, date, attempts, at, reason FROM path_live_refusal"):
         try:
             age = now - calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError:
             age = 0
         if n >= MAX_ATTEMPTS or age < RETRY_AFTER_S:
-            out.add((u, d))
+            out[(u, d)] = why.split(";", 1)[0][len("vintage="):] if why.startswith("vintage=") else None
     return out
+
+
+def waiting(wait: dict, universe: str, date: str, vintage: str) -> bool:
+    return (universe, date) in wait and wait[(universe, date)] == vintage
 
 
 def _counts(blob: bytes) -> tuple:
@@ -138,11 +147,14 @@ def keep(c, universe: str, date: str, blob: bytes, ok: int, mismatch: int, rejec
         c.execute("DELETE FROM path_live_refusal WHERE universe=? AND date=?", (universe, date))
 
 
-def refuse(c, universe: str, date: str, reason: str) -> None:
+def refuse(c, universe: str, date: str, reason: str, vintage: str = "") -> None:
+    """Record a refusal on `vintage`; attempts count per vintage (a new vintage starts again at 1)."""
     with c:
-        r = c.execute("SELECT attempts FROM path_live_refusal WHERE universe=? AND date=?", (universe, date)).fetchone()
+        r = c.execute("SELECT attempts, reason FROM path_live_refusal WHERE universe=? AND date=?",
+                      (universe, date)).fetchone()
+        n = r[0] + 1 if r and r[1].startswith(_tag(vintage)) else 1
         c.execute("INSERT OR REPLACE INTO path_live_refusal VALUES(?,?,?,?,?)",
-                  (universe, date, (r[0] if r else 0) + 1, str(reason)[:2000], _utc()))
+                  (universe, date, n, (_tag(vintage) + str(reason))[:2000], _utc()))
 
 
 # ── checks (pure) ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -328,16 +340,30 @@ def plan(c, prod_state: sqlite3.Connection, prod_canon: sqlite3.Connection, stor
     still lack a kept path for any of their universes and are not waiting out a refusal."""
     have, wait = kept(c), due(c, now)
     published = {r[0] for r in prod_canon.execute("SELECT date FROM v2_session WHERE date>?", (FROZEN_END,))}
+    substitutes = {d: v for d, v, x in store.execute("SELECT date, compute_vintage, vintage_exception FROM live_session "
+                                                     "WHERE date>?", (FROZEN_END,)) if x}
     p = []
     for d, v in prod_state.execute("SELECT date, vintage FROM session WHERE state='CURRENT' AND date>? ORDER BY date",
                                    (FROZEN_END,)):
-        if d in published and v and any((u, d) not in have and (u, d) not in wait for u in PRODUCER_UNIS):
+        v = producer_vintage(d, v, substitutes)
+        if d in published and v and any((u, d) not in have and not waiting(wait, u, d, v) for u in PRODUCER_UNIS):
             p.append((d, v))
     e = []
     for d, v in store.execute("SELECT date, compute_vintage FROM live_session WHERE date>? ORDER BY seq", (FROZEN_END,)):
-        if any((u, d) not in have and (u, d) not in wait for u in EXCH_UNIS):
+        if any((u, d) not in have and not waiting(wait, u, d, v) for u in EXCH_UNIS):
             e.append((d, v))
     return {"producer": p, "exch": e}
+
+
+def producer_vintage(date: str, owner: str, substitutes: dict, archive: Optional[str] = None) -> str:
+    """The vintage to re-run uct/us on: the producer's own owner vintage when it is archived; else, ONLY for a session
+    the exchange leg computed under an owner-approved declared substitution (`live_session.vintage_exception`, the
+    pinned exceptions file, 2026-10-05), that substitute. The re-run must still reproduce the published rows exactly,
+    so a substitute that does not is refused like any other."""
+    archive = archive or ARCHIVE
+    if owner and os.path.isdir(os.path.join(archive, owner)):
+        return owner
+    return substitutes.get(date) or owner
 
 
 def run_once(max_sessions: int = 0, run=subprocess.run) -> dict:
@@ -384,7 +410,7 @@ def run_once(max_sessions: int = 0, run=subprocess.run) -> dict:
                     keep(c, u, d, x[0], x[1], x[2], x[3], kind, v)
                     stats["kept"] += 1
                 else:
-                    refuse(c, u, d, x)
+                    refuse(c, u, d, x, v)
                     stats["refused"] += 1
         for k in (ps, pc_, st, hi, c):
             k.close()

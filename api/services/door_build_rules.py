@@ -111,6 +111,20 @@ STOP_RESTART_RULE = (
     "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
     "of\" for a long stop.")
 
+#: ⭐⭐ (2026-12-10, owner principle: lift the class) AN ORDERED SEQUENCE IS A STATE MACHINE. The 60-idea slice's weakest
+#: categories were state_machine and drawing_set: state_machine-028 was built four times as independent conditions (a
+#: "Bounce" on any up bar, with no "Oversold" before it); vcp-contraction-boxes (each pullback tighter than the one
+#: before) is the same class over swings.
+SEQUENCE_RULE = (
+    "AN ORDERED SEQUENCE IS A STATE MACHINE. When the member names stages that happen in order (first X, then Y, then Z; "
+    "a setup, its trigger and its exit; a pattern of successive swings such as pullbacks that each contract), keep the "
+    "current stage in a value carried from bar to bar (accum with self in a formula, a `var` in Pine, bar.state in "
+    "JavaScript), move to a stage only from the stage before it, and go back to the start when the sequence fails or "
+    "completes. A stage's own condition is never the signal on its own: a bounce counts only after the oversold stage "
+    "it follows. For successive swings, keep each finished swing stored (its high, low and depth) and compare the new "
+    "one with the one before it, not with a fixed window. In the reply, name the stages and what sends the sequence "
+    "back to the start.")
+
 #: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
 UNCOLOURED_STATE_RULE = (
     "A STATE THE MEMBER ASKS TO LEAVE UNCOLOURED STAYS UNCOLOURED. \"Leave X uncoloured\", \"no colour when ...\", "
@@ -310,6 +324,8 @@ RULES = tuple(r for r in (
     SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,
     ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
+RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
+
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
@@ -317,6 +333,17 @@ ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
 #: rule is here for the formula lane only (the JavaScript contract states it as rule 21, the Pine lane in rule 3)
 ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMULA_GUIDE_LINE_RULE,
                        FORMULA_DIVERGENCE_RULE, EVERY_CONDITION_RULE)
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
+#: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,
+#: zones stop at a break. `picture_parts.shape_findings` catches the commonest miss in a picture build.
+SHAPE_RULE = (
+    "SHAPES TRADERS EXPECT: (1) a gap, fair-value-gap, imbalance or order-block box starts at its own bars and ENDS on "
+    "the bar price fills or mitigates it (move its right edge there, or remove it); only one still open reaches the last "
+    "bar, never every box full width. (2) A channel draws BOTH bounding lines, each through two pivots and extended "
+    "right (and its midline when one is shown), never one line alone. (3) A support or resistance zone or level runs "
+    "from its pivot until the bar price closes through it, then stops (or is removed); only unbroken ones reach the "
+    "last bar.")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (SHAPE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one

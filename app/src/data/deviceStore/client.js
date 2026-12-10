@@ -120,7 +120,7 @@
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
-import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { afterFirstChartPaint } from '../../lib/firstChartPaint'
 import { getDesktopDiskSpace, hasDesktopFeature } from '../../lib/desktopBridge'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'

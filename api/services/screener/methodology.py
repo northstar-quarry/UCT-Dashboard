@@ -1860,12 +1860,12 @@ def _beats_methods() -> list:
                     "5 cents (the copy then gives only the difference in dollars). " + behind + " " + _BLANK)},
         {"column": "eps_beat_streak", "label": "EPS Beat Streak (quarters)",
          "one_line": "How many reported quarters in a row beat the EPS consensus.",
-         "scale": f"0 to {ei._QUARTERS_BACK} quarters",
+         "scale": f"0 to {ei._SUMMARY_QUARTERS} quarters",
          "how": (f"ERNSC's beat rule: {band}. Counted from the newest reported quarter back while each quarter "
                  f"beat and is the fiscal quarter right before the last one counted. " + copy),
          "caveat": (f"The count stops at the first quarter in line, missed, with no comparable consensus, or "
-                    f"missing; at most the {ei._QUARTERS_BACK} quarters the copy holds, so {ei._QUARTERS_BACK} "
-                    f"means at least {ei._QUARTERS_BACK}. Blank when the newest quarter has no comparable "
+                    f"missing; at most the {ei._SUMMARY_QUARTERS} quarters the copy holds, so {ei._SUMMARY_QUARTERS} "
+                    f"means at least {ei._SUMMARY_QUARTERS}. Blank when the newest quarter has no comparable "
                     f"consensus. {ec.IN_LINE_PCT:g}% is ERNSC's default band, not an owner ruling. " + behind
                     + " " + _BLANK)},
         {"column": "insider_buys_30d", "label": f"Insider Buy Filings, Last {bif.INSIDER_DAYS} Days",

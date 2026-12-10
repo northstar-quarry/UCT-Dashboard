@@ -20,6 +20,7 @@ writes (a number, or a setting's default), never run. The chart still names a li
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -58,8 +59,13 @@ _STATS = {
 }
 
 
+#: a plain colour word names its family: the reply says "green" over `color.lime` (vcp-contraction-boxes, gallery 1531d7)
+_COLOUR_FAMILY = {"gray": {"grey", "gray", "silver"}, "grey": {"grey", "gray", "silver"}, "green": {"lime"},
+                  "red": {"maroon"}, "blue": {"navy"}, "purple": {"fuchsia", "violet"}}
+
+
 def _sentences(text: str) -> List[str]:
-    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+    return [s for s in re.split(r"(?<=[.!?])(?<!\d\.)\s+|(?<=\d\.)\s+(?!\d)|\n+", text) if s.strip()]
 
 
 def _said(sentence: str, at: int) -> bool:
@@ -85,7 +91,7 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
         if colours_readable:
             for m in _COLOUR_CLAIM.finditer(sentence):
                 word = (m.group(1) or m.group(2) or "").lower()
-                names = {word, "gray", "grey"} if word in ("gray", "grey") else {word}
+                names = {word} | _COLOUR_FAMILY.get(word, set())
                 if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                     whys.append(f"sets no {word} colour")
         for m in _START.finditer(sentence):
@@ -96,6 +102,173 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
             m = said_rx.search(sentence)
             if m and _said(sentence, m.start()) and not code_rx.search(code):
                 whys.append(f"computes no {stat}")
+        whys += _rule_whys(sentence, code)
+        if whys:
+            out.append({"sentence": sentence.strip(), "why": "; ".join(dict.fromkeys(whys))})
+    return out
+
+
+# ── ⭐⭐ (2026-12-10, house gallery round 3) THE RULE THE REPLY STATES IS THE RULE BUILT ───────────────────────────────
+# up-down-volume-ratio said "green at or above 1.0" over `> 1` (exactly 1.0 is red); trend-template-check said "all nine
+# of your conditions" over a condition of eight. Two claims the program text settles: a BOUNDARY (which side of a number,
+# and whether the number itself counts) and a COUNT ("all N conditions" against the operands of the `and` / `&&` chain).
+
+_NUM = r"(-?\d+(?:\.\d+)?)"
+#: the reply's words for each side of a number: GE / GT (upper side), LE / LT (lower side). The inclusive phrases are
+#: read first; a strict word inside one ("above" in "at or above") is not read again.
+_SAID_BOUNDARY = (
+    ("GE", re.compile(r"\b(?:at\s+or\s+above|at\s+or\s+over|at\s+least|no\s+less\s+than|greater\s+than\s+or\s+equal\s+to)\s+"
+                      + _NUM + r"|\b" + _NUM + r"\s+or\s+(?:above|more|higher|greater|over)\b|(?:≥|>=)\s*" + _NUM, re.I)),
+    ("LE", re.compile(r"\b(?:at\s+or\s+below|at\s+or\s+under|at\s+most|no\s+more\s+than|less\s+than\s+or\s+equal\s+to)\s+"
+                      + _NUM + r"|\b" + _NUM + r"\s+or\s+(?:below|less|lower|under|fewer)\b|(?:≤|<=)\s*" + _NUM, re.I)),
+    ("GT", re.compile(r"\b(?:above|over|greater\s+than|more\s+than|higher\s+than|exceeds?|exceeding)\s+" + _NUM
+                      + r"|(?<![<>=])>\s*" + _NUM, re.I)),
+    ("LT", re.compile(r"\b(?:below|under|less\s+than|lower\s+than|fewer\s+than)\s+" + _NUM + r"|(?<![<>=])<\s*" + _NUM, re.I)),
+)
+_SIDE = {"GE": "up", "GT": "up", "LE": "down", "LT": "down"}
+_CLASS = {">=": "GE", ">": "GT", "<=": "LE", "<": "LT"}
+_FLIP = {">=": "<=", "<=": ">=", ">": "<", "<": ">"}
+_WORDS = {"GE": "at or above {n}", "GT": "above {n}", "LE": "at or below {n}", "LT": "below {n}"}
+#: `x > 1`: a comparison against a bare number -- not `x > 1.3 * low` (a product) nor `sma(close, 50) > x` (an argument)
+_CODE_CMP = re.compile(r"(?<![<>=!])(>=|<=|>|<)(?!=)\s*" + _NUM + r"(?![\w.\[(])(?!\s*[*/+\-%^])")
+_CODE_CMP_LEFT = re.compile(r"(?<![\w.])" + _NUM + r"\s*(>=|<=|>|<)(?![=<>])")
+
+
+def _code_boundaries(code: str) -> Dict[float, set]:
+    """``{number: {GE/GT/LE/LT, ...}}``: every comparison of something against a written number in the program."""
+    out: Dict[float, set] = {}
+    for m in _CODE_CMP.finditer(code):
+        out.setdefault(float(m.group(2)), set()).add(_CLASS[m.group(1)])
+    for m in _CODE_CMP_LEFT.finditer(code):                 # `1 < x` reads as `x > 1`
+        before = code[:m.start()].rstrip()[-1:]
+        if before and before in ",(*/+-%[":                 # an argument or an operand, not the compared number
+            continue
+        out.setdefault(float(m.group(1)), set()).add(_CLASS[_FLIP[m.group(2)]])
+    return out
+
+
+def _boundary_whys(sentence: str, built: Dict[float, set]) -> List[str]:
+    """BOUNDARY: the reply puts a number on one side ("at or above 1.0") that the program tests the other way at the
+    same number (`> 1`). A number the program never compares against says nothing either way."""
+    whys: List[str] = []
+    taken: List[Tuple[int, int]] = []
+    for cls, rx in _SAID_BOUNDARY:
+        for m in rx.finditer(sentence):
+            if any(a <= m.start() < b for a, b in taken):
+                continue
+            taken.append((m.start(), m.end()))
+            if not _said(sentence, m.start()):
+                continue
+            num = next(g for g in m.groups() if g is not None)
+            if re.match(r"\.\s+\d", sentence[m.end():]):
+                continue                                    # "0. 5": a number broken by a stray space is unread
+            tested = {c for c in built.get(float(num), ()) if _SIDE[c] == _SIDE[cls]}
+            if tested and cls not in tested:
+                how = " and ".join(_WORDS[c].format(n=num) for c in sorted(tested))
+                whys.append(f"tests {how} ({'not' if cls in ('GE', 'LE') else 'and'} {num} itself), "
+                            f"not {_WORDS[cls].format(n=num)}")
+    return whys
+
+
+_NUMBER_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve "
+                                            "thirteen fourteen fifteen sixteen".split())}
+_COUNT_SAID = re.compile(r"\ball\s+(\d+|" + "|".join(_NUMBER_WORDS) + r")\s+(?:of\s+(?:your|the|these|its|those)\s+)?"
+                         r"(?:\w+\s+)?(?:conditions|rules|checks|criteria|requirements|tests)\b", re.I)
+
+
+def _most_conditions(code: str) -> int:
+    """The most conditions the program ever requires together: every `and` / `&&` of it composed into one chain (a
+    variable built of a chain and used in another counts its whole). 0 when it joins none. Quoted text joins nothing."""
+    text = re.sub(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`", '""', code)
+    joins = len(re.findall(r"&&|\band\b", text))
+    return joins + 1 if joins else 0
+
+
+def _count_whys(sentence: str, most: int) -> List[str]:
+    """COUNT: "all nine conditions" over a program that never requires nine together. Only an OVER-count is
+    settled: one condition of the ask may honestly be several clauses of the code."""
+    if not most:
+        return []
+    whys: List[str] = []
+    for m in _COUNT_SAID.finditer(sentence):
+        word = m.group(1).lower()
+        n = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+        if _said(sentence, m.start()) and n > most:
+            whys.append(f"requires {most} conditions together, not {n}")
+    return whys
+
+
+#: STYLE (2026-12-10, house gallery d30b49-h: a dashed level called "dotted"): a line style the reply names for a line
+#: the build draws in no such style anywhere. A guide line with no style of its own (a formula level, a Pine or JS
+#: `hline`) is dashed; circles or crosses may be called dotted. "Solid" is every lane's default and is not judged.
+_STYLE_SAID = re.compile(r"\b(dotted|dashed)\s+(?:\w+\s+){0,2}?(?:lines?|levels?|guides?|borders?|outlines?|"
+                         r"boxes|box|trendlines?|stops?)\b", re.I)
+_STYLE_DRAWN = {"dotted": re.compile(r"dot|circle|cross", re.I), "dashed": re.compile(r"dash|hline", re.I)}
+
+
+#: a style named in an offer, a list of what was left out, a question or the picture's own look is not a claim about
+#: the build (recorded replies: "Not included: ... the dotted horizontal guide", "or add a dotted level at 1")
+_STYLE_NOT_CLAIMED = re.compile(r"\b(?:not\s+(?:included|drawn|built|added|shown)|left\s+out|say\s+the\s+word|"
+                                r"if\s+you(?:'d|\s+would)?\s+(?:like|want|rather|prefer)|would\s+you|tell\s+me\s+if|"
+                                r"or\s+add|i\s+can\s+add|rather\s+than|instead\s+of|picture|screenshot|image|handed\s+(?:it\s+)?on)\b", re.I)
+
+
+def _style_whys(sentence: str, drawn: str) -> List[str]:
+    whys: List[str] = []
+    if sentence.rstrip().endswith("?"):
+        return whys
+    for m in _STYLE_SAID.finditer(sentence):
+        word = m.group(1).lower()
+        if _STYLE_NOT_CLAIMED.search(sentence[:m.end()]):
+            continue
+        if _said(sentence, m.start()) and not _STYLE_DRAWN[word].search(drawn):
+            whys.append(f"draws no {word} line")
+    return whys
+
+
+def _rule_whys(sentence: str, code: str, drawn: Optional[str] = None) -> List[str]:
+    return (_boundary_whys(sentence, _code_boundaries(code)) + _count_whys(sentence, _most_conditions(code))
+            + _style_whys(sentence, code if drawn is None else drawn))
+
+
+def tree_text(node: Any) -> str:
+    """A formula envelope's trees as program text, one tree per line (`(a > 1)`, `((a && b) && c)`), so the
+    boundary and count claims read a formula build the way they read a script."""
+    if isinstance(node, list):
+        return "\n".join(t for t in (tree_text(x) for x in node) if t)
+    if not isinstance(node, dict):
+        return ""
+    kind, name = node.get("type"), node.get("name")
+    args = node.get("args") if isinstance(node.get("args"), list) else None
+    if kind == "num":
+        return str(node.get("value"))
+    if kind == "series":
+        return str(name)
+    if kind == "op" and args is not None:
+        if name == "?:" and len(args) == 3:
+            return f"({tree_text(args[0])} ? {tree_text(args[1])} : {tree_text(args[2])})"
+        if len(args) == 2:
+            return f"({tree_text(args[0])} {name} {tree_text(args[1])})"
+        return f"{name}({', '.join(tree_text(a) for a in args)})"
+    if kind in ("call", "offset") and args is not None:
+        return f"{name or kind}({', '.join(tree_text(a) for a in args)})"
+    return "\n".join(t for t in (tree_text(v) for v in node.values() if isinstance(v, (dict, list))) if t)
+
+
+def formula_claims(reply: Any, envelope: Any) -> List[Dict[str, str]]:
+    """The BOUNDARY, COUNT and STYLE claims of a formula reply that its envelope's trees do not back ([] for none). The
+    arrow, colour and start claims stay with the script lanes: a formula's colours and markers are not text."""
+    if not isinstance(reply, str) or not isinstance(envelope, dict) or not reply.strip():
+        return []
+    ops = envelope.get("ops") or []
+    code = tree_text(ops)
+    if not code.strip():
+        return []
+    # the styles a formula build draws: its own set_style values, and a level is the app's dashed guide
+    drawn = json.dumps(ops) + (" hline" if any(isinstance(o, dict) and o.get("op") == "set_levels" for o in ops) else "")
+    out: List[Dict[str, str]] = []
+    for sentence in _sentences(reply):
+        whys = _rule_whys(sentence, code, drawn)
         if whys:
             out.append({"sentence": sentence.strip(), "why": "; ".join(dict.fromkeys(whys))})
     return out
@@ -108,12 +281,12 @@ def repair_note(claims: List[Dict[str, str]]) -> str:
             "it, or say only what the code does. Return the WHOLE program with the corrected reply.")
 
 
-def correction_line(claims: List[Dict[str, str]]) -> str:
-    """UCT's own sentence after a reply whose claims the code does not back (the Pine lane ships it)."""
+def correction_line(claims: List[Dict[str, str]], what: str = "script") -> str:
+    """UCT's own sentence after a reply whose claims the code does not back (the Pine and formula lanes ship it)."""
     if not claims:
         return ""
     whys = "; it ".join(dict.fromkeys(c["why"] for c in claims))
-    return f"A correction to the description above: the script {whys}."
+    return f"A correction to the description above: the {what} {whys}."
 
 
 # ── the step limit ────────────────────────────────────────────────────────────────────────────────────────────────
