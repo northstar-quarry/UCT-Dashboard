@@ -16704,14 +16704,16 @@ def _reply_with_line(reply: Any, line: str) -> str:
 
 def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, chart: Any, cap_usd: float,
                             calls: List[Dict[str, Any]], revision: int, trace: Dict[str, Any],
-                            cancelled: Optional[threading.Event], turns: Any) -> Dict[str, Any]:
+                            cancelled: Optional[threading.Event], turns: Any,
+                            picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The script turn for a handed-on second indicator, written (or repaired, `refused`) from ITS request, never the
     member's original words. A written one carries that request (`script.request`, which the browser echoes back with
     a refusal of it) and says `SECOND_INDICATOR_LINE`; anything else is the script turn's own result."""
     from api.services import script_conversation as sc
     trace["second_indicator"] = True
     written = sc.script_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                             contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled, turns=turns)
+                             contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled, turns=turns,
+                             picture=picture)
     if not written.get("ok") or not isinstance(written.get("script"), Mapping):
         return written
     said = sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)
@@ -16828,14 +16830,17 @@ def js_with_words(js: Any, ask: str) -> Dict[str, Any]:
 def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id: Any = None, chart: Any = None,
                           cap_usd: float = 0.0, calls: Optional[List[Dict[str, Any]]] = None, revision: int = 0,
                           trace: Optional[Dict[str, Any]] = None, cancelled: Optional[threading.Event] = None,
-                          turns: Any = None, bench_empty: bool = False, js_open: bool = False) -> Dict[str, Any]:
+                          turns: Any = None, bench_empty: bool = False, js_open: bool = False,
+                          picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The formula turn's answer, and, when it handed on a second indicator (`second_indicator_ask`), that indicator
     written as a script of its own (the window draws it in one tap; the indicator on the bench is not touched):
       * after an `unsupported` answer, the script IS the answer;
       * after a `change` (the part that belongs here was built), the change stands and carries the script beside it
         (`second_indicator`), which the window offers after applying the change (review of #3851, 6).
     Only with the script lane open and room in the turn for the call (`another_call_fits`). Where it is not written,
-    the formula turn's answer stands and says how to add it (`SECOND_INDICATOR_HOW_LINE`)."""
+    the formula turn's answer stands and says how to add it (`SECOND_INDICATOR_HOW_LINE`).
+    ⭐⭐ (2026-12-10) on a picture turn the second indicator is written WITH the picture (``picture``): a two-part picture
+    (bands on price and a histogram below) is built whole, each part from what the picture shows."""
     ask = second_indicator_ask(result)
     if ask is None:
         return result
@@ -16853,7 +16858,7 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         js_written = sjs.js_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                  calls=calls if calls is not None else [], revision=revision,
                                  contract_id=PATCH_CONTRACT, trace=trace if trace is not None else {},
-                                 cancelled=cancelled, turns=turns)
+                                 cancelled=cancelled, turns=turns, picture=picture)
         if js_written.get("ok") and isinstance(js_written.get("script"), Mapping) and not says_formula_only(js_written):
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
@@ -16861,7 +16866,8 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
     if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
         written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                           calls=calls if calls is not None else [], revision=revision,
-                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns)
+                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
+                                          picture=picture)
         if not written.get("ok") or not isinstance(written.get("script"), Mapping):
             written = None
     if written is None:
@@ -17120,7 +17126,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                                else without_lookback_limit(on_bench_result))
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     js_open=js_open)
+                                     js_open=js_open, picture=picture)
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
         return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
@@ -17274,7 +17280,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # is built as the SMA (the change) with the RSI written beside it, never dropped
         return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True)
+                                     bench_empty=True, picture=picture)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in
