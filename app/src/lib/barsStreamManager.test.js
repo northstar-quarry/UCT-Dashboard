@@ -111,16 +111,14 @@ describe('barsStreamManager', () => {
     last()._open()
     expect(t.mock.calls.map((c) => c[1]), 'a rebuild').toEqual([undefined])
     last()._error()
-    vi.advanceTimersByTime(60_000)
+    vi.advanceTimersByTime(6_000)                          // (its first retry: well inside the silence watchdog)
     last()._open()
     expect(t.mock.calls.map((c) => c[1]), 'after an error').toEqual([undefined, true])
     bars.reconnectNow()                                    // a wake, or the network came back
     last()._open()
     expect(t.mock.calls.map((c) => c[1]), 'after a wake').toEqual([undefined, true, true])
-    bars.subscribe('MSFT', '1', {})
-    bars._flushRebuild()
     last()._open()
-    expect(t.mock.calls.map((c) => c[1]).slice(3).includes(true), 'the loss is told once').toBe(false)
+    expect(t.mock.calls.map((c) => c[1]), 'the loss is told once').toEqual([undefined, true, true, undefined])
     vi.useRealTimers()
   })
 
