@@ -2144,17 +2144,18 @@ export function createPrefetch(o = {}) {
    * reads `unverified` and the copy reads behind the clock (_behindClock). The prepare's contract is to paint it UPDATING
    * once its own ask and the roll hold are spent (_untilClosed); but the switch asked peekDisplayable again, read
    * "behind", and nothing could wake it: no request was due before its 4 s hang guard.
-   * True when the server ANSWERED on this page and its proof (`verified_through`) reaches the START of the newest closed
-   * bucket: every bar before that one is proved held or proved empty, and that one is all that may still come. ⛔ A proof
-   * that stops any earlier (a store that lags, a stream that broke, none) is false: more than one bar could land after
-   * the paint. Read by the switch only once its prepare has reported (useSymbolHandoff), never as "current".
+   * True when the server ANSWERED on this page and its proof (`verified_through`) reaches INTO the last minute before the
+   * newest bar closed: every bar before that one is proved held or proved empty, and the market's data for that minute has
+   * landed (the proof never passes the newest minute the stream delivered for the whole market). ⛔ A proof that stops any
+   * earlier (a store that lags, 7-42 s at the open; a stream that broke; none) is false: a bar could land after the
+   * paint, for any name. Read by the switch only once its prepare has reported (useSymbolHandoff), never as "current".
    */
   function onlyNewestUnproven(sym, tf, opts = {}) { return newestBarWhy(sym, tf, opts) === null }
   /**
    * The rule of onlyNewestUnproven that refuses (the switch's record: `hold`), or null when it holds:
    *   'unserved'   D / W / M, a dated window     'unanswered'  no server answer on this page
    *   'reread'     a full read of it is due, or it failed
-   *   'no-proof'   the server proved nothing     'proof-short' its proof stops before the newest closed bar
+   *   'no-proof'   the server proved nothing     'proof-short' its proof stops a minute or more before the newest bar closed
    *   ⛔ (review of #4554: a name that IS printing would show one bar short, and the bar pop in: the staged paint)
    *   'open'       the newest closed bar is the session's FIRST: a copy ending last session lacks it and the overnight gap
    *                (#2733), and the opening price can rescale the chart
@@ -2176,7 +2177,7 @@ export function createPrefetch(o = {}) {
     const rollMs = _proofRollMs(key, p.tf, showExtended)
     const newest = bucketStartUnix(Math.floor(rollMs / 1000) - 1, p.tf)
     if (!Number.isFinite(s.verifiedThrough) || !Number.isFinite(newest)) return 'no-proof'
-    if (s.verifiedThrough < newest) return 'proof-short'
+    if (s.verifiedThrough * 1000 <= rollMs - 60_000) return 'proof-short'   // (verifiedThrough: unix s; it subsumes `< newest`)
     const opened = _sessionOpenUnix(now(), _viewExt(key, showExtended))
     if (opened != null && newest <= opened) return 'open'
     if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'

@@ -16,6 +16,8 @@
 //      once the bar is proved, shown as ever
 //   G6 the session's first ten bars count as every bar (the overnight gap is no gap); G6b on an extended view the regular
 //      open starts a new session · G6c CONTROL past them, one gap makes it sparse
+//   G7 the store 20 s late at 09:45 (the market's 09:44 minute has not landed): refused, for a name that misses one minute in
+//      ten and for one that prints every other minute; landed, both are released
 //   D1 a dated window is asked for the rows its view draws
 //   R8 a dated window, read once: nothing older is coming once answered; not while it is `filling`
 // Real store, network, persist and facade; synthetic prices.
@@ -81,7 +83,11 @@ describe("a quiet name's answer inside the 30 s the server's proof trails", () =
     expect(w.out(), 'non-vacuity: reported').toBe('authoritative')
     expect(w.newest()).toBe(false)
   })
-  it('R5 CONTROL no proof at all', async () => { expect((await prepared({ vt: null })).newest()).toBe(false) })
+  it('R5 CONTROL no proof at all', async () => {
+    const w = await prepared({ vt: null })
+    expect(w.newest()).toBe(false)
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT)).toBe('no-proof')
+  })
   it('R6 CONTROL a saved copy, no server answer', async () => {
     const w = page()
     const k = w.pf.keyFor('QUIET', '1', EXT)
@@ -98,7 +104,7 @@ describe('a bar that could pop in after the paint is never risked', () => {
   const at = (sec) => vi.setSystemTime(sec * 1000)
   it('G1 a name that prints in some bars, inside the lag of the bar that just closed: false; past it, true', async () => {
     at(ROLL + 1)
-    const w = await prepared({ last: MISSING - 60, vt: MISSING, drop: (t) => t === MISSING - 10 * 60 })   // the tenth back
+    const w = await prepared({ last: MISSING - 60, vt: MISSING + 31, drop: (t) => t === MISSING - 10 * 60 })   // the tenth back
     expect(w.out(), 'non-vacuity: reported').toBe('authoritative')
     expect(w.pf.peekDisplayable('QUIET', '1', EXT), 'non-vacuity: a bar behind').toBe(false)
     expect(w.newest(), 'the 05:49 bar would pop in').toBe(false)
@@ -128,7 +134,7 @@ describe('a bar that could pop in after the paint is never risked', () => {
   })
   it('G4 an answer no roll hold was spent on: a printing name is still refused, a quiet one released', async () => {
     at(ROLL + 1)
-    for (const [o, want] of [[{ last: MISSING - 60, vt: MISSING }, false], [{ vt: ROLL - 29 }, true]]) {
+    for (const [o, want] of [[{ last: MISSING - 60, vt: MISSING + 31 }, false], [{ vt: ROLL - 29 }, true]]) {
       const w = page(o)
       await w.store.ensure(w.pf.keyFor('QUIET', '1', EXT), { session: 'eth', until: [] })
       expect(w.pf.onlyNewestUnproven('QUIET', '1', EXT)).toBe(want)
@@ -161,6 +167,22 @@ describe('a bar that could pop in after the paint is never risked', () => {
     const OPENED = et('2026-12-08', 4, 0)
     at(OPENED + 13 * 60 + 20)                                 // 04:13:20: the 04:12 bar unproved, 04:06 never printed
     expect((await prepared({ last: OPENED + 11 * 60, vt: OPENED + 12 * 60 + 50, drop: (t) => t === OPENED + 6 * 60 })).newest()).toBe(true)
+  })
+  it("G7 the store is late at the open: no name is shown until the market's last minute has landed", async () => {
+    const RTH = et('2026-12-08', 9, 30)
+    const minute = (m) => RTH + m * 60
+    const names = {
+      'misses one minute in ten': { last: minute(13), drop: (t) => t === minute(8) },
+      'prints every other minute': { last: minute(12), drop: (t) => t >= RTH && (t - RTH) % 120 !== 0 },
+    }
+    for (const [name, o] of Object.entries(names)) {
+      at(minute(15) + 8.5)                                    // 09:45:10 once prepared; the 09:44 bar is the one unproved
+      const late = await prepared({ ...o, vt: minute(14) })   // the stream's newest whole minute is 09:43: proved to 09:44:00
+      expect(late.newest(), `${name}: its 09:44 bar would pop in`).toBe(false)
+      expect(late.pf.newestBarWhy('QUIET', '1', EXT), name).toBe('proof-short')
+      at(minute(15) + 8.5)
+      expect((await prepared({ ...o, vt: minute(15) - 20 })).newest(), `${name}, the minute landed`).toBe(true)
+    }
   })
   it('D1 a dated window is asked for the rows its view draws; a live key is asked as before', async () => {
     const barsAsked = async (opts) => {
