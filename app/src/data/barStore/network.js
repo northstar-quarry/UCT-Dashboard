@@ -1845,12 +1845,14 @@ export function createNetwork({
       // (2026-11-30) a tail sent while no chart subscribes the key is a PREFETCH: a chart joining it gets a deadline
       // (`_pressJoin`), and it is aborted as timed out past PREFETCH_TIMEOUT_MS
       // (a window's read, `fetchFn`: the lake / origin race keeps its own head start and ceilings)
-      prefetch: kind === 'tail' && !fetchFn && !(r.refs > 0), own: null, timedOut: false }
+      prefetch: kind === 'tail' && !fetchFn && !(r.refs > 0), own: null, timedOut: false, fullRead }
     rec.sentAt = steady()
     // ⛔ A SHED WARM IS NOT THE CHART'S ERROR. A best-effort `&warm=1` that failed while a chart
     // subscribes to the key says nothing about the chart's data: no REST_ERROR (the chart's own
     // non-warm request, queued behind it, owns the answer).
     const quiet = () => rec.warm && r.refs > 0
+    // (STALE_ASK_MS) a full read's failure is its key's only once the other one asked beside it has not brought it either
+    const fullFailed = () => { if (fullRead && !(side ? r.inflight : r.side)?.fullRead) _fullReadFailed(r) }
     const promise = (async () => {
       let json
       try {
@@ -1861,7 +1863,7 @@ export function createNetwork({
         if (_isAbort(e) || ac?.signal.aborted) return rec.timedOut ? { aborted: true, timedOut: true } : { aborted: true }
         if (!registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: never an error entry for a dropped key)
         notePressure(e?.status)   // (board pre-mount) a 429 tells speculative work to back off (serverPressure.js)
-        if (quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
+        if (quiet()) { fullFailed(); return { error: true, warmShed: true, retryAfterMs: e?.retryAfterMs ?? null } }
         // ⛔⛔ (2026-11-28, the cloud sweep: COV-def-m1-typed LNG, /api/bars/LNG?tf=15 answered 429 three times, and the chart
         // showed the lake copy WITHOUT its tail, a 2-day-stale newest bar, then the fresh tail 100 ms later) A RATE-LIMITED
         // TAIL IS NOT AN ANSWER. A 429 / 503 is asked again after its Retry-After (the loop's backoff for a chart, one timer
@@ -1880,7 +1882,7 @@ export function createNetwork({
           // (review of #3012, LOW) a rate-limited FULL read is still to come: `fullDue` stays until its repeat settles
           return { error: true, limited: true, retryAfterMs: e?.retryAfterMs ?? null }
         }
-        if (fullRead) _fullReadFailed(r)   // (F1) the full read settled (failed): nothing more is coming from it
+        fullFailed()   // (F1) the full read settled (failed): nothing more is coming from it
         // (review of #3012, LOW) the rounds end with the error: the key's next ask starts a fresh count
         limitRounds.delete(r.key)
         const gen = registry.getSnapshot(r.key).gen
@@ -1902,7 +1904,7 @@ export function createNetwork({
       // ⛔ ONLY that read (review of #2989): the edge fallback's side cover, or any other tail, settling while it is still
       // queued is a shallow answer, and clearing on it read the depth done before the full depth landed
       if (fullRead) { r.fullDue = false; r.fullFailed = false }
-      if (json?.error && !json.no_data && quiet()) { if (fullRead) _fullReadFailed(r); return { error: true, warmShed: true, retryAfterSec: json.retry_after ?? null } }
+      if (json?.error && !json.no_data && quiet()) { fullFailed(); return { error: true, warmShed: true, retryAfterSec: json.retry_after ?? null } }
       const out = await onJson(json)
       // ⭐ (review of #2947, M1) a WINDOW the server is still fetching answers with the rows it holds, `filling: true` and
       // Retry-After 3 (bars_fetch `to-filling`): this life is answered, but its rows are not the window yet (`filling`)
@@ -1985,7 +1987,7 @@ export function createNetwork({
       r.side = null                                    // the hedge goes on, and its answer lands if it comes
       if (prev.again) prev.ac?.abort()
     }
-    const asked = _tailJob(r, _rankNow(r), { side: true })
+    const asked = _tailJob(r, _rankNow(r), { side: true, fullRead: old.fullRead })   // (a full read stays one: `fullDue`)
     const rec = r.side
     rec.again = true
     asked.then((res) => {

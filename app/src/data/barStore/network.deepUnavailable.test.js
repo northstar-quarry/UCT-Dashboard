@@ -9,7 +9,7 @@
 //   U5 (re-review of #3381) a view-cover ask cut to the edge tail whose full read fails: released (paints) and unavailable
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, PARTIAL_RETRY_MS } from './network'
+import { createNetwork, PARTIAL_RETRY_MS, LINE_GUARD_KEY, STALE_ASK_MS } from './network'
 import { keyOf } from './types'
 import { fullBarsFor } from '../../utils/barsBackfill'
 
@@ -64,6 +64,36 @@ describe('a deep D/W/M history that failed is not one that settled', () => {
     expect(w.net.deepPending(w.key)).toBe(false)
     expect(w.net.deepUnavailable(w.key), 'a failed full read read as a settled history').toBe(true)
     expect(w.settled, 'nothing woke a chart reading deepPending').toHaveBeenCalled()
+  })
+
+  // (2026-12-10, network STALE_ASK_MS) the full read hangs and a second goes out beside it: that one is the full read too
+  describe('a full read asked again beside a hung one', () => {
+    beforeEach(() => localStorage.setItem(LINE_GUARD_KEY, '1'))
+    afterEach(() => localStorage.removeItem(LINE_GUARD_KEY))
+    const hung = async (second) => {
+      let first
+      const w = world({ history: edgeDown, tail: (i) => (i === 1 ? new Promise((res) => { first = res }) : i === 2 ? second() : null) })
+      w.net.start(w.key, { depth: fullBarsFor('D') })
+      await vi.advanceTimersByTimeAsync(STALE_ASK_MS + 500)
+      expect(w.request.mock.calls.filter((c) => !c[0].startsWith('/api/bars-history/')).length, 'NON-VACUITY: the full read is out').toBe(2)
+      expect(w.net.deepPending(w.key)).toBe(true)
+      w.net.kick(w.key, { again: true })
+      await vi.advanceTimersByTimeAsync(50)
+      expect(w.request.mock.calls.at(-1)[0]).toMatch(/^\/api\/bars\//)
+      return { w, first: () => first() }
+    }
+    it('U6 the second answers: the depth is here, and nothing is due or unavailable', async () => {
+      const { w } = await hung(() => null)
+      expect([w.net.deepPending(w.key), w.net.deepUnavailable(w.key)]).toEqual([false, false])
+      expect(w.registry.getSnapshot(w.key).depth).toBe(3001)
+    })
+    it('U7 the second fails: still due (the first is out), not unavailable; and the first answers', async () => {
+      const { w, first } = await hung(() => { throw Object.assign(new Error('origin down'), { status: 502 }) })
+      expect([w.net.deepPending(w.key), w.net.deepUnavailable(w.key)]).toEqual([true, false])
+      first()
+      await vi.advanceTimersByTimeAsync(50)
+      expect([w.net.deepPending(w.key), w.net.deepUnavailable(w.key)]).toEqual([false, false])
+    })
   })
 
   it('U2 a full read is shed (a warm, a chart subscribed meanwhile): not due, unavailable, woken', async () => {
