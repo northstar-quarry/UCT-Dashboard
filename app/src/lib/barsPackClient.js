@@ -288,7 +288,8 @@ export async function _run(cfg) {
 
   // Verify the pre-seed is ACTUALLY in IDB (not merely stamped). Computed once and reused
   // for the delta gate below, since a delta can't reconstruct a missing/evicted universe.
-  const dataPresent = cfg.light || await _packDataPresent(cfg, manifest)
+  // (PACK_LIGHT names no key to count, so nothing of it is ever missing)
+  const dataPresent = await _packDataPresent(cfg, manifest)
 
   // Already current (same data AND same ticker set) AND the data is really there → skip.
   // A stamped-but-empty store (an _ingestFull that reported success on failed shards, or

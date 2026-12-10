@@ -60,6 +60,7 @@ const filingWatchMock = vi.hoisted(() => ({
 vi.mock('../hooks/useFilingWatch', () => ({ default: () => filingWatchMock }))
 
 import TickerPopup from './TickerPopup'
+import { LIGHT_PACKS_KEY, __resetLightPacksForTests } from '../lib/lightPacks'
 
 test('renders ticker text', () => {
   renderWithProviders(<TickerPopup sym="NVDA" />)
@@ -69,6 +70,26 @@ test('renders ticker text', () => {
 test('renders custom children', () => {
   renderWithProviders(<TickerPopup sym="NVDA">NVIDIA</TickerPopup>)
   expect(screen.getByText('NVIDIA')).toBeInTheDocument()
+})
+
+// (lib/lightPacks.js) a phone without the bar packs: the sheet's chart is asked for at the finger down, not at the tap's end
+test.each([['1', 1], [null, 0]])('the finger goes down on a ticker, uct.lightPacks %s: its daily bars asked for %s time(s)', (key, times) => {
+  const ask = vi.fn()
+  globalThis.__uctStoreWarmers = { prefetchBarOnIntent: ask }
+  if (key) localStorage.setItem(LIGHT_PACKS_KEY, key)
+  Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+  __resetLightPacksForTests()
+  try {
+    renderWithProviders(<TickerPopup sym="NVDA" />)
+    fireEvent.touchStart(screen.getByTestId('ticker-NVDA'))
+    expect(ask).toHaveBeenCalledTimes(times)
+    if (times) expect(ask).toHaveBeenCalledWith('NVDA', 'D', { delay: 0 })
+  } finally {
+    delete globalThis.__uctStoreWarmers
+    localStorage.removeItem(LIGHT_PACKS_KEY)
+    Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true })
+    __resetLightPacksForTests()
+  }
 })
 
 test('shows modal on click', () => {
