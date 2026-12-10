@@ -3008,6 +3008,11 @@ export function createPrefetch(o = {}) {
    *  host's `alsoTfs`), and each of those keys that is already held with its lake depth still due had it joined only after
    *  Enter, by that chart's own subscribe: the same rule as the typing chart's held key (above), per linked intraday key.
    *  Starts nothing for a key not held (no entry to join into) or not carried by the lake. */
+  // ⛔ (2026-12-10, the extended-hours sweep: 47 of 62 typed switches that waited on the lake waited for up to 50,000 rows of
+  // the linked 1h chart, 227 ms against 140) ONLY THE PIECES ITS FRAME DRAWS (`_frameBars` of the charts on the page at that
+  // timeframe), here and in `_fetchLinked`: a switch that presses Enter during the load waits for that load (one load per
+  // key), and the rest of the depth is scroll-back the shown chart reads once the member stays (network `_payShown`).
+  const _linkedFrame = (k) => _frameBars(k, undefined, pageViewNeed(parseKey(k)?.tf))
   function _joinLinked(T, tf, alsoTfs) {
     const own = String(tf)
     const seen = new Set([own, String(fetchTf(own))])
@@ -3018,7 +3023,7 @@ export function createPrefetch(o = {}) {
       const k = keyFor(T, t)
       const p = k ? parseKey(k) : null
       if (!p || p.window || !isIntradayTf(p.tf) || !S().peek(k)) continue
-      if (S().lakePending?.(k)) _joinLake(k)
+      if (S().lakePending?.(k)) _joinLake(k, null, _linkedFrame(k))
     }
   }
 
@@ -3061,7 +3066,7 @@ export function createPrefetch(o = {}) {
       if (lakes >= LINKED_LAKE_MAX || signal.aborted) return
       if (!S().lakePending?.(k)) return
       lakes++
-      _joinLake(k, signal)
+      _joinLake(k, signal, _linkedFrame(k))
     }
     for (const t of Array.isArray(alsoTfs) ? alsoTfs : []) {
       const k0 = String(t)
@@ -3135,6 +3140,8 @@ export function createPrefetch(o = {}) {
       // (up to INTENT_HYDRATE_RACE_MS) nor the lake's index (up to INTENT_LAKE_INDEX_WAIT_MS, ~130 ms cold) is asked to
       // vouch for it. They stay the authorities for text the universe does not hold (an ETF or a name outside it).
       const known = isKnownTicker(T)
+      // (2026-12-10) ...and so are its linked charts' keys: their rows do not wait on this chart's cache read below
+      if (known === true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
       if (known !== true && (known === false || !packIngesting())) {
         const d = await _raced(_hydrate(keyFor(T, 'D')), INTENT_HYDRATE_RACE_MS)
         if (typed !== mine) return 'superseded'
@@ -3151,7 +3158,7 @@ export function createPrefetch(o = {}) {
       if (typed !== mine) return 'superseded'
       _tellTyped(T, tf, alsoTfs)
       _joinLinked(T, tf, alsoTfs)
-      _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
+      if (known !== true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
       const behind = closedBehind(s0)
       // ⭐ (2026-11-26, the owner's cold typed Enter) A local copy that paints answers from memory ONLY when it covers the
       // view (COVER_ROWS: the switch then paints it at once and the depth joins behind the view). The device's copy of a

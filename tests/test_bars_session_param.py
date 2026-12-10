@@ -327,13 +327,13 @@ def test_http_route_and_tier_route_pass_session(monkeypatch):
     assert "session" in inspect.signature(fn).parameters
 
 
-def _held15(st, hours, monkeypatch):
-    """The store holds `hours` whole extended hours of 15m, ending with Tuesday 19:45 (16 a weekday)."""
+def _held15(st, hours, monkeypatch, quarters=range(64)):
+    """The store holds `hours` hours' worth of 15m rows, ending with Tuesday: of each day, the `quarters` from 04:00."""
     rows, d = [], datetime(*TUE, tzinfo=_ET)
     while len(rows) < hours * 4:
         if rth_calendar.is_trading_day(d.date()):
             t0 = et(d.year, d.month, d.day, 4, 0)
-            rows += [(t0 + 900 * i, 10.0, 10.5, 9.5, 10.25, 5) for i in reversed(range(64))]
+            rows += [(t0 + 900 * i, 10.0, 10.5, 9.5, 10.25, 5) for i in reversed(quarters)]
         d -= timedelta(days=1)
     st.by_tf["15"] = sorted(rows[:hours * 4])
     asked = []
@@ -352,8 +352,23 @@ def test_a_first_eth_60m_answer_holds_every_hour_it_was_asked_for(store, monkeyp
     assert max(n for tf, n in asked if tf == "15") < 3000
 
 
+def test_an_ordinary_stock_gets_them_too(store, monkeypatch):
+    # (the sweep of #4544: 40 of a day's 64 quarters, ten hours; it was answered 350-410 of the 600)
+    asked = _held15(store["store"], 1400, monkeypatch, quarters=range(12, 52))
+    body = _body(bars_router.serve_bars("THIN", "60", 600, session="eth"))
+    assert len(body["bars"]) == 600
+    assert all(b["v"] == 20 for b in body["bars"]), "every hour whole"
+    assert max(n for tf, n in asked if tf == "15") == 2408
+
+
+def test_never_more_rows_than_the_store_surely_holds(store, monkeypatch):
+    asked = _held15(store["store"], 800, monkeypatch)        # 3,200 rows, of which a third could be off the session
+    bars_router.serve_bars("THIN", "60", 600, session="eth")
+    assert max(n for tf, n in asked if tf == "15") == 2133, "every one it can be sure of, and no read that could be partial"
+
+
 def test_a_store_that_does_not_plainly_hold_them_is_read_as_before(store, monkeypatch):
-    asked = _held15(store["store"], 620, monkeypatch)        # enough for 600 hours, not by half again
+    asked = _held15(store["store"], 400, monkeypatch)
     bars_router.serve_bars("THIN", "60", 600, session="eth")
     assert max(n for tf, n in asked if tf == "15") == bars_fetch._DEEP_REQUEST_THRESHOLD - 1,         "never a read that could be partial past the deep threshold: the synchronous fetch"
 
@@ -362,7 +377,7 @@ def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, mo
     _held15(store["store"], 1200, monkeypatch)
     cap = bars_fetch._DEEP_REQUEST_THRESHOLD - 1
     rows = bars_router._eth_src_rows
-    assert rows("THIN", 600) == 2408
+    assert rows("THIN", 600) == 2408 and rows("THIN", 1199) == 3200   # (4,800 stored: the surest two thirds)
     assert rows("THIN", 600, since="1") == cap and rows("THIN", 600, to="2026-11-01") == cap
     assert rows("THIN", 100) == 400 and rows("THIN", 3000) == 12000
     monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda *a: 1 / 0)
