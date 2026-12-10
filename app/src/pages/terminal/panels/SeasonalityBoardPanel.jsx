@@ -237,7 +237,7 @@ function SeasonalityBoardBody({ code, measure: measureProp }) {
       <div className={styles.toolbar} role="toolbar" aria-label="Seasonality board controls">
         <label className={own.filter}>
           Show
-          <Select value={measure} onChange={(e) => pick(e.target.value)} options={MEASURE_OPTIONS} data-testid="terminal-seasb-measure" />
+          <Select value={measure} onChange={(e) => pick(e.target.value)} options={MEASURE_OPTIONS} data-testid="terminal-seasb-measure" data-reload-safe="" />
         </label>
         <button type="button" className={styles.chip} aria-pressed={stacked} onClick={() => setStacked((v) => !v)}
           data-testid="terminal-seasb-all-months"

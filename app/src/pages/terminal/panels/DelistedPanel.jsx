@@ -92,7 +92,7 @@ function ListView({ code, inPanel }) {
           <label className={form.field} htmlFor={`${id}-q`}>Search</label>
           <Input id={`${id}-q`} type="search" className={`${form.input} ${form.grow}`} value={q} maxLength={DLST_MAX_QUERY}
             autoComplete="off" spellCheck={false} placeholder="a symbol, a company, a sector"
-            onChange={(e) => table.setView({ filters: { q: e.target.value.slice(0, DLST_MAX_QUERY) } })} data-testid="terminal-dlst-search" />
+            onChange={(e) => table.setView({ filters: { q: e.target.value.slice(0, DLST_MAX_QUERY) } })} data-testid="terminal-dlst-search" data-reload-safe="" />
         </form>
         <PanelColumns table={table} testId="terminal-dlst-columns" />
       </div>

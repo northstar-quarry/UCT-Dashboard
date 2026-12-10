@@ -336,7 +336,7 @@ export default function PerformancePanel({ account: accountProp = null }) {
           <label className={own.filter}>
             Account
             <Select value={pick.mode === 'all' ? 'ALL' : String(pick.ordinal)} onChange={(e) => choose(e.target.value)}
-              data-testid="terminal-perf-account-pick"
+              data-testid="terminal-perf-account-pick" data-reload-safe=""
               options={[...served.accounts.map((acc, i) => ({ value: String(i + 1), label: acc.name })), { value: 'ALL', label: 'All accounts together' }]} />
           </label>
         ) : null}

@@ -68,7 +68,7 @@ export default function FtdMarketPanel({ rank: rankProp }) {
     <div className={form.form} data-testid="terminal-ftdm-form">
       <label className={form.field}>
         Rank by{' '}
-        <Select value={rank} onChange={(e) => choose(e.target.value)} data-testid="terminal-ftdm-rank"
+        <Select value={rank} onChange={(e) => choose(e.target.value)} data-testid="terminal-ftdm-rank" data-reload-safe=""
           options={Object.entries(FTD_RANKS).map(([value, r]) => ({ value, label: r.label }))} />
       </label>
       {view.rows.length ? <PanelColumns table={table} testId="terminal-ftdm-columns" /> : null}

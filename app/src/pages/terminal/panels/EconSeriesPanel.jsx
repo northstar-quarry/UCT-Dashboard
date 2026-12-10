@@ -34,7 +34,7 @@ function Picker({ catalog, symbol, span, onPick }) {
   return (
     <form className={form.form} onSubmit={(e) => e.preventDefault()} aria-label="Pick a series" data-testid="terminal-ecos-picker">
       <label className={form.field} htmlFor={`${id}-s`}>Series</label>
-      <Select id={`${id}-s`} className={`${form.input} ${form.grow}`} value={symbol} data-testid="terminal-ecos-series"
+      <Select id={`${id}-s`} className={`${form.input} ${form.grow}`} value={symbol} data-testid="terminal-ecos-series" data-reload-safe=""
         onChange={(e) => onPick({ symbol: e.target.value, span })}>
         {known ? null : <option value={symbol}>{symbol} (not in the list)</option>}
         {catalog.picker.map((g) => (
@@ -44,7 +44,7 @@ function Picker({ catalog, symbol, span, onPick }) {
         ))}
       </Select>
       <label className={form.field} htmlFor={`${id}-p`}>Span</label>
-      <Select id={`${id}-p`} className={form.input} value={span} data-testid="terminal-ecos-span"
+      <Select id={`${id}-p`} className={form.input} value={span} data-testid="terminal-ecos-span" data-reload-safe=""
         options={ECOS_SPAN_WORDS.map((w) => ({ value: w, label: SPAN_LABELS[w] }))}
         onChange={(e) => onPick({ symbol, span: e.target.value })} />
     </form>

@@ -188,12 +188,12 @@ export default function RevisionBreadthPanel({ window: windowProp = null, metric
       <label className={`${styles.muted} ${styles.pick}`}>
         Window{' '}
         <Select value={String(win)} onChange={(e) => pickWindow(e.target.value)} options={WINDOW_OPTIONS} className={styles.chip}
-          data-testid="terminal-eehsc-window" />
+          data-testid="terminal-eehsc-window" data-reload-safe="" />
       </label>
       <label className={`${styles.muted} ${styles.pick}`}>
         Estimate{' '}
         <Select value={metric} onChange={(e) => pickMetric(e.target.value)} options={METRIC_OPTIONS} className={styles.chip}
-          data-testid="terminal-eehsc-metric" />
+          data-testid="terminal-eehsc-metric" data-reload-safe="" />
       </label>
     </div>
   )

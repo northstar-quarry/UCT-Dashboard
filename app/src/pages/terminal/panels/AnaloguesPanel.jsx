@@ -85,7 +85,7 @@ function AnaloguesRead({ code, count, pick }) {
       <label className={`${styles.muted} ${styles.pick}`}>
         How many{' '}
         <Select value={String(count)} onChange={(e) => pick(e.target.value)} options={COUNT_OPTIONS}
-          className={styles.chip} data-testid="terminal-anlg-count" />
+          className={styles.chip} data-testid="terminal-anlg-count" data-reload-safe="" />
       </label>
       {view.state === 'ok' ? <PanelColumns table={table} testId="terminal-anlg-columns" /> : null}
     </div>

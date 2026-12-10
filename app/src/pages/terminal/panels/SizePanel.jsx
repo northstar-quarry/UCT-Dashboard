@@ -127,7 +127,8 @@ export default function SizePanel({ sym }) {
       <label className={styles.label} htmlFor={`${ids}-${key}`}>{label}</label>
       <Input id={`${ids}-${key}`} className={styles.input} type="text" inputMode="decimal" autoComplete="off"
         aria-describedby={[hint ? `${ids}-${key}-hint` : null, showError ? errorId : null].filter(Boolean).join(' ') || undefined}
-        value={value} onChange={(e) => { set(e.target.value); onEdit?.() }} data-testid={`terminal-size-${key}`} />
+        value={value} onChange={(e) => { set(e.target.value); onEdit?.() }} data-testid={`terminal-size-${key}`}
+        data-reload-safe={key === 'account' || key === 'risk' ? '' : undefined} />
       {hint ? <span className={styles.hint} id={`${ids}-${key}-hint`}>{hint}</span> : null}
     </div>
   )

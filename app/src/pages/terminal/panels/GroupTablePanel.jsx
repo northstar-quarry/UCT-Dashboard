@@ -197,12 +197,12 @@ export default function GroupTablePanel({ kind: kindProp = null, view: viewProp 
       <label className={`${styles.muted} ${styles.pick}`}>
         Groups{' '}
         <Select value={kind} onChange={(e) => pickKind(e.target.value)} options={KIND_OPTIONS} className={styles.chip}
-          data-testid="terminal-grps-kind" />
+          data-testid="terminal-grps-kind" data-reload-safe="" />
       </label>
       <label className={`${styles.muted} ${styles.pick}`}>
         Columns{' '}
         <Select value={view} onChange={(e) => pickView(e.target.value)} options={VIEW_OPTIONS} className={styles.chip}
-          data-testid="terminal-grps-view" />
+          data-testid="terminal-grps-view" data-reload-safe="" />
       </label>
       {tableUp ? <PanelColumns table={cols} label="Hide columns" testId="terminal-grps-columns" /> : null}
     </div>
