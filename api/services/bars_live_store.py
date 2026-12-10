@@ -1241,9 +1241,13 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
     """One transaction for the whole batch, through the store's own write path so the
     impossible-bar gate still applies."""
     from api.services import bars_sqlite
+    from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
     for sym, ts, o, h, l, c, v in rows:
-        by_sym.setdefault(sym, []).append({"t": ts, "o": o, "h": h, "l": l, "c": c, "v": v})
+        # ⛔ (2026-12-10, the ticker sweep) EVERY LIVE ROW AT THE STORE'S GRAIN (`bars_fetch.PRICE_DP`), as every provider
+        # row is. The feed's price went in as received (28.836561), so the served candle differed from the device's own
+        # (28.8366: app/src/data/deviceStore/price.js mirrors this grain) and the chart redrew it after the first paint.
+        by_sym.setdefault(sym, []).append({"t": ts, "o": _px(o), "h": _px(h), "l": _px(l), "c": _px(c), "v": v})
     # ⛔ A row the store refused (the impossible-bar gate) must never be vouched for by the per-ticker proof, and ONE
     # refused ticker must not cost the others theirs (review of #2738: a 1m push is the covered universe in one batch;
     # skipping the whole batch put every liquid name on the 30 s floor). The store names the refused tickers; a store
@@ -1846,6 +1850,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
     """Today's daily bar per ticker from the provider's whole-market snapshot `day`.
     A ticker with no regular-session print yet (zeros) gets no row: its newest stored
     daily bar (yesterday) is then the truth, exactly as the provider's daily series."""
+    from api.services.bars_fetch import _px
     from api.services.vendor_symbols import app_symbol
     out = []
     for t in tickers:
@@ -1858,6 +1863,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
             o, h, l, c, v = (float(day.get(k) or 0) for k in ("o", "h", "l", "c", "v"))
         except (TypeError, ValueError):
             continue
+        o, h, l, c = _px(o), _px(h), _px(l), _px(c)   # the store's grain, so `_seed_last_from_store` compares like with like
         if not sym or min(o, h, l, c) <= 0:
             continue
         out.append((sym, today_ymd, o, h, l, c, int(v)))
