@@ -508,6 +508,60 @@ def test_dry_lists_the_periods(env, monkeypatch):
     assert stored(sq, tf="W") == before
 
 
+# ── the copies that go by history_rev ───────────────────────────────────────────────────────────────────────────
+
+def _revs(sq, sym="XLP") -> dict:
+    return {tf: sq.series_meta(sym, tf)["history_rev"] for tf in "DWM"}
+
+
+@pytest.fixture
+def tick(monkeypatch):
+    """The store's clock stands still, then falls back: a rev must rise all the same."""
+    from api.services import bars_sqlite as sq
+    monkeypatch.setattr(sq, "_now_ms", lambda: 1_900_000_000_000)
+
+
+def test_a_fill_raises_history_rev_of_all_three_and_an_undo_raises_it_again(env, tick, monkeypatch):
+    sq, v = env
+    v["names"] = ["XLP", "ZZZ"]
+    seed(sq)
+    seed(sq, "ZZZ", skip=())                                      # no hole: untouched
+    for s in v["names"]:
+        for tf in "WM":                                             # (already what the filled daily makes: no W / M row changes)
+            sq.put_bars(s, tf, _periods(sq, tf, CAL), date_tf=True)
+    r0, z0 = _revs(sq), _revs(sq, "ZZZ")
+    before = {tf: stored(sq, tf=tf) for tf in "WM"}
+    go(v)
+    assert {tf: stored(sq, tf=tf) for tf in "WM"} == before
+    r1 = _revs(sq)
+    assert all(r1[tf] > r0[tf] for tf in "DWM")
+    monkeypatch.setattr(sq, "_now_ms", lambda: 1_700_000_000_000)
+    dh.undo()
+    r2 = _revs(sq)
+    assert all(r2[tf] > r1[tf] for tf in "DWM") and _revs(sq, "ZZZ") == z0
+
+
+def test_it_rises_after_the_rows_are_in(env, monkeypatch):
+    sq, v = env
+    seed(sq)
+    seen = []
+    real = sq.bump_history_once
+    monkeypatch.setattr(sq, "bump_history_once", lambda acc: seen.append((sorted(acc["hist"]), set(acc["hist"].values()),
+                                                                          HOLE[-1] in stored(sq))) or real(acc))
+    go(v)
+    dh.undo()
+    assert seen == [([("XLP", "D")], {20261101}, True), ([("XLP", "D")], {20261101}, False)]    # (no W or M is held)
+
+
+def test_dry_raises_nothing(env, monkeypatch):
+    sq, v = env
+    monkeypatch.setenv("BARS_DAILY_HOLES", "dry")
+    seed(sq)
+    r = _revs(sq)
+    go(v)
+    assert _revs(sq) == r
+
+
 # ── taken back ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_undo_restores_every_row_and_leaves_the_ticker_alone(env):

@@ -32,8 +32,8 @@ COST: at most READS vendor reads a day for the two (about one a session of the w
 settle's share of the budget.
 
 WHO SEES IT WHEN. /api/bars at once (the edge keeps an answer 5 s); an open chart at its next poll (history_rev rose); the
-history behind a daily chart after midnight ET (its URL names the last session); a device's pack with the next build;
-the browser's saved copies with their next daily update (`recent_fills`, barspack), or their first answer.
+history behind a daily chart after midnight ET (its URL names the last session); a device's copies at its next
+answer (history_rev of D, W and M rose, `_moved`) or with the next night's packs; the browser's saved copies with their next daily update (`recent_fills`, barspack), or their first answer.
 
 ONE SWITCH: BARS_DAILY_HOLES = "dry" (default: reads, counts, logs and lists; writes nothing) | "1" | "0".
 BARS_DAILY_HOLES_ONLY = "XLP,EWY": only those; empty or unset = all.
@@ -302,6 +302,14 @@ def period_plan(sym: str, add: dict) -> dict:
     return out
 
 
+def _moved(sym: str, oldest: int) -> None:
+    """Raise `history_rev` of the ticker's D, W and M, the ones it holds, whichever of them a write or an undo changed: a
+    device keeps a copy of all three until an answer carries a newer one. It only ever rises."""
+    from api.services import bars_sqlite
+    bars_sqlite.bump_history_once({"hist": {(sym, tf): oldest for tf in ("D", "W", "M")
+                                            if bars_sqlite.get_last_ts(sym, tf) is not None}})
+
+
 def _write(sym: str, at_ms: int, add: dict) -> dict:
     """Log, then add (a bar that landed meanwhile wins); then the weeks and months of what was added. {tf: rows}."""
     from api.services import bars_fetch as bf, bars_sqlite
@@ -330,7 +338,13 @@ def _write(sym: str, at_ms: int, add: dict) -> dict:
         if over:
             bf._wm_write(sym, tf, [p for p, _r in over], [r for _p, r in over], at_ms)
         out[tf] = len(new) + len(over)
+    _moved(sym, _oldest(add))
     return out
+
+
+def _oldest(days) -> int:
+    """The first day of the month of the oldest of `days`: nothing of D, W or M before it changed."""
+    return min(days) // 100 * 100 + 1
 
 
 def recent_fills(days: int = 30) -> dict:
@@ -349,7 +363,7 @@ def undo(syms: Sequence[str] = ()) -> dict:
     alone from now on. {removed, kept, periods restored, tickers}."""
     from api.services import bars_fetch as bf, bars_sqlite
     want = {s.upper() for s in syms}
-    by, runs = {}, set()
+    by, runs, oldest = {}, set(), {}
     try:
         logged = bars_sqlite._conn().execute("SELECT at_ms, ticker, tf, ts, o, h, l, c, v FROM daily_holes_log WHERE undone IS "
                                              "NULL ORDER BY at_ms DESC").fetchall()
@@ -359,6 +373,7 @@ def undo(syms: Sequence[str] = ()) -> dict:
         if not want or sym in want:
             by.setdefault((sym, tf), {})[int(r[0])] = tuple(r)
             runs.add((int(at_ms), sym))
+            oldest[sym] = min(oldest.get(sym, 99999999), int(r[0]))
     out = {"removed": 0, "kept": 0, "restored": 0, "tickers": sorted({s for _a, s in runs})}
     for at_ms, sym in sorted(runs, reverse=True):
         for tf in ("W", "M"):
@@ -368,6 +383,8 @@ def undo(syms: Sequence[str] = ()) -> dict:
             "UPDATE daily_holes_log SET undone=? WHERE ticker=? AND tf=? AND ts=?", [(time.time(), _s, _t, k) for k in keys]))
         out["removed"] += len(gone)
         out["kept"] += len(rows) - len(gone)
+    for sym, d in sorted(oldest.items()):
+        _moved(sym, _oldest([d]))
     st = _load()
     st["left"] = sorted({*(st.get("left") or []), *out["tickers"], *want})
     _save(st)
