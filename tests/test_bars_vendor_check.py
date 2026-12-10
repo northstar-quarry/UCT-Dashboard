@@ -267,7 +267,7 @@ def test_undo_puts_back_exactly_and_it_is_not_done_again(sq, monkeypatch):
     out = vc.undo()
     assert everything(s) == was
     assert out == {"tickers": ["AAA", "BBB"], "restored": 4, "kept": 0}
-    assert vc.left_alone() == {"AAA", "BBB"} and vc.undo()["restored"] == 0
+    assert vc.left_alone() == {"AAA", "BBB"} and vc.undo() == {"tickers": [], "restored": 0, "kept": 0}
     v["reads"].clear()
     out = vc.run(NIGHT + 1, clock=lambda: AT, splits=lambda f: set())
     assert out["ended"] == "done" and out["skipped"] == {"left alone": 2} and v["reads"] == []
@@ -404,6 +404,21 @@ def test_errors_in_a_row_stop_it_and_it_gives_up(sq, monkeypatch):
     monkeypatch.setattr(vc, "RETRY_S", 1800.0)
     monkeypatch.setattr(vc, "MAX_ATTEMPTS", 99)
     assert vc.due(AT) is None, "not at once"
+
+
+def test_errors_far_apart_do_not_stop_it_and_the_rest_are_not_read_twice(sq):
+    s, v = sq
+    names = [f"T{i:02d}" for i in range(30)]
+    for sym in names:
+        put(sq, sym, five(D1))
+    v["fail"].update(names[::2])
+    out = run()
+    assert out["ended"] == "done" and out["skipped"] == {"failed": 15}
+    v["reads"].clear()
+    v["fail"].clear()
+    vc._save({**vc._load(), "done": False})
+    run()
+    assert sorted(r[0] for r in v["reads"]) == names[::2]
 
 
 def test_an_unread_split_list_checks_nothing(sq):
