@@ -676,7 +676,9 @@ export function createPersist({
     // `whole_from` (2026-12-09): the server's stated oldest row of the series (the pack's `series_from`, deviceStore/source.js):
     // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
     const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom } })
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom,
+      // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
+      ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)

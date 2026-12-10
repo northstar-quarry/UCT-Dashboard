@@ -35,12 +35,75 @@ export function periodEndOf(t, tf) {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000
 }
 
+/**
+ * ⚡ (2026-12-10) THE SAME BUCKETS BY ARITHMETIC, for D columns as the store holds them (ascending, each `t` the 00:00 UTC of
+ * its label; today's forming row may carry a time of its session, dayLabelOf): utils/resampleBars builds two Dates and two strings per day (10 ms for W from 5,000 days, 30 from 12,000,
+ * in the key task of a switch); this is under 1 ms. Null for anything else (the caller then takes that module's own
+ * path), and held to it value for value (resample.columns.test.js).
+ */
+export function bucketColumns(cols, tf) {
+  const { t, o, h, l, c, v } = cols
+  const n = t.length
+  const ends = new Float64Array(n)                // each bucket's label; `m` of them
+  const at = new Int32Array(n + 1)                // each bucket's first row
+  let m = 0
+  let label = NaN
+  let next = -Infinity                            // the first day after the bucket being built
+  let prev = -Infinity
+  for (let i = 0; i < n; i++) {
+    const x = t[i] % 86400 === 0 ? t[i] : unixOfLabel(dayLabelOf(t[i]))
+    if (!(x > prev)) return null
+    prev = x
+    if (x >= next) {
+      if (tf === 'W') {
+        const day = x / 86400                     // (1970-01-01 was a Thursday: day + 3 counts from a Monday)
+        const monday = day - (((day + 3) % 7) + 7) % 7
+        label = (monday + 4) * 86400
+        next = (monday + 7) * 86400
+      } else {
+        const d = new Date(x * 1000)
+        label = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000
+        next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000
+      }
+      at[m] = i
+      ends[m++] = label
+    }
+  }
+  at[m] = n
+  const res = { t: ends.slice(0, m), o: new Float64Array(m), h: new Float64Array(m), l: new Float64Array(m),
+    c: new Float64Array(m), v: new Float64Array(m) }
+  for (let k = 0; k < m; k++) {
+    const a = at[k]
+    const z = at[k + 1]
+    let hi = h[a]
+    let lo = l[a]
+    let vol = 0
+    for (let i = a; i < z; i++) {
+      if (h[i] > hi) hi = h[i]
+      if (l[i] < lo) lo = l[i]
+      vol += v[i] || 0
+    }
+    res.o[k] = o[a]; res.h[k] = hi; res.l[k] = lo; res.c[k] = c[z - 1]; res.v[k] = vol
+  }
+  return res
+}
+
 /** D columns → W ('W') or M ('M') columns, labels as unix s at 00:00 UTC. Null when nothing whole.
  *  `through`: drop a newest bucket whose period has not ended by then (see the header), unless `forming`:
  *  the D columns end with TODAY'S forming bar (deviceStore/forming.js), so the period in progress is built
  *  from every day of it so far and is kept, as the server's forming week / month is. */
 export function deriveFromDaily(cols, tf, { through = null, forming = false, whole = false } = {}) {
   if (!cols || !cols.t?.length || (tf !== 'W' && tf !== 'M')) return null
+  const fast = bucketColumns(cols, tf)
+  if (fast) {
+    const from = whole ? 0 : 1
+    let to = fast.t.length
+    if (!forming && through != null && to > from && periodEndOf(fast.t[to - 1], tf) > through) to--
+    if (to <= from) return null
+    const out = {}
+    for (const c of COLS) out[c] = from === 0 && to === fast.t.length ? fast[c] : fast[c].slice(from, to)
+    return out
+  }
   const n = cols.t.length
   const rows = new Array(n)
   for (let i = 0; i < n; i++) {
@@ -115,12 +178,14 @@ export function sessionBegunSince(asof, nowMs) {
  *     copy whose period in progress is known (periodKnown) and which holds that period from its first day.
  * Never from a W / M copy that is not the symbol's whole series (the bar store takes no shallow W / M: persist.js).
  * `forming` (the tf) when the newest period has not ended by `nowMs`.
+ * ⭐ (2026-12-10) AN EXCEPTIONS PACK (api/services/ffseed_wm_exceptions.py: not `whole`, its `seriesFrom` the server's history_rev):
+ * the D copy's own weeks / months, with the pack's bars laid over them (`composeExceptions`).
  */
 export function composeServed(w, d, tf, nowMs) {
   if (tf !== 'W' && tf !== 'M') return { cols: null, why: 'tf' }
   if (!w || !w.t?.length) return { cols: null, why: 'no-pack' }
   if (w.pack !== true || typeof w.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(w.asof)) return { cols: null, why: 'wm-not-pack' }
-  if (w.whole !== true) return { cols: null, why: 'wm-shallow' }
+  if (w.whole !== true) return composeExceptions(w, d, tf, nowMs)
   const n = w.t.length
   const key = periodKeyOf(w.asof, tf)
   if (w.t[n - 1] !== key) return { cols: null, why: 'wm-pack-tail' }      // the builder's rule; a file that breaks it serves nothing
@@ -145,17 +210,7 @@ export function composeServed(w, d, tf, nowMs) {
     // ⛔ NO HOLE AFTER THE AS-OF SESSION (review of #3718): every session from the copy's newest row back to the as-of
     // one is in the copy (the calendar's sessions, sessions.js). A D copy missing one would derive a week / month
     // without that day. A symbol that truly did not trade on a session is refused too: the server answers it.
-    {
-      let label = dayLabelOf(d.t[m - 1])
-      let p = m - 1
-      let steps = 0
-      while (label > w.asof) {
-        if (p < 0 || dayLabelOf(d.t[p]) !== label || ++steps > 400) return { cols: null, why: 'wm-daily-hole' }
-        label = prevSessionISO(label)
-        p--
-      }
-      if (label !== w.asof || p < 0 || dayLabelOf(d.t[p]) !== w.asof) return { cols: null, why: 'wm-daily-hole' }
-    }
+    if (!_everySessionSince(d, w.asof)) return { cols: null, why: 'wm-daily-hole' }
     const part = {}
     for (const c of COLS) part[c] = d[c].subarray(i)
     const tail = deriveFromDaily(part, tf, { forming: true, whole: true })
@@ -176,6 +231,59 @@ export function composeServed(w, d, tf, nowMs) {
   return { cols: out, why: 'ok' }
 }
 const COLS = ['t', 'o', 'h', 'l', 'c', 'v']
+
+/** Is every session from the D copy's newest row back to `asof` in the copy (the calendar's sessions, sessions.js)? */
+function _everySessionSince(d, asof) {
+  let p = d.t.length - 1
+  let label = dayLabelOf(d.t[p])
+  let steps = 0
+  while (label > asof) {
+    if (p < 0 || dayLabelOf(d.t[p]) !== label || ++steps > 400) return false
+    label = prevSessionISO(label)
+    p--
+  }
+  return label === asof && p >= 0 && dayLabelOf(d.t[p]) === asof
+}
+
+/**
+ * ⭐ W / M FROM THE D COPY AND THE BARS THE SERVER SERVES DIFFERENTLY (2026-12-10; api/services/ffseed_wm_exceptions.py). `w`: the
+ * ticker's rows of the exceptions pack (every completed bar the server serves and this daily does not give, or, when there
+ * is none, the newest completed one); its presence is the build's proof that daily + these bars IS the server's answer.
+ * The proof was made on the D pack of the SAME build, so any other D copy answers null. `historyRev`: the server's
+ * history_rev those bars were read at (barStore: an answer of another history replaces the copy).
+ */
+function composeExceptions(w, d, tf, nowMs) {
+  if (!Number.isSafeInteger(w.seriesFrom)) return { cols: null, why: 'wm-shallow' }
+  if (!d) return { cols: null, why: 'no-daily' }
+  if (!w.build || w.build !== d.build) return { cols: null, why: 'wm-other-build' }
+  const base = deriveServed(d, tf, nowMs)
+  if (!base.cols) return base
+  if (!_everySessionSince(d, w.asof)) return { cols: null, why: 'wm-daily-hole' }
+  const b = base.cols
+  const n = b.t.length
+  const m = w.t.length
+  let extra = 0
+  for (let i = 0, j = 0; j < m; j++) {
+    while (i < n && b.t[i] < w.t[j]) i++
+    if (i >= n || b.t[i] !== w.t[j]) extra++
+  }
+  const out = {}
+  for (const c of COLS) out[c] = new Float64Array(n + extra)
+  for (let i = 0, j = 0, k = 0; i < n || j < m; k++) {
+    const own = j >= m || (i < n && b.t[i] < w.t[j])
+    const from = own ? b : w
+    const at = own ? i : j
+    for (const c of COLS) out[c][k] = from[c][at]
+    if (own || (i < n && b.t[i] === w.t[j])) i++
+    if (!own) j++
+  }
+  out.through = b.through
+  out.whole = true
+  out.historyRev = w.seriesFrom
+  if (d.build != null) out.build = d.build
+  if (b.forming) out.forming = b.forming
+  return { cols: out, why: 'ok' }
+}
 
 /**
  * ⭐ THE ONE DOOR FOR A DEVICE W / M (tfs.DEVICE_WM_FROM_FULL_D): {cols, why}: W ('W') or M ('M') columns from a D copy

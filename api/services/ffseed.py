@@ -107,8 +107,15 @@ SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: w
 
 
 def wm_enabled() -> bool:
-    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
-    return os.environ.get("FFSEED_WM", "1") != "0"
+    """Does the nightly path build the W and M packs of every served row (`FFSEED_WM=full`, read per build)? Off since
+    2026-12-10: no device read them (a worker's W / M rows are not bars-api's), and the exceptions packs replace them."""
+    return os.environ.get("FFSEED_WM", "1") == "full"
+
+
+def wm_exceptions_enabled() -> bool:
+    """The W / M EXCEPTIONS packs (ffseed_wm_exceptions, after the build is published; wm_served on bars-api): on unless
+    FFSEED_WM is 0 or full."""
+    return os.environ.get("FFSEED_WM", "1") not in ("0", "full")
 
 
 def publish_tfs() -> Tuple[str, ...]:
@@ -1954,9 +1961,24 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf == "D" and wm_exceptions_enabled():
+            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
+    if wm_exceptions_enabled():
+        # after the publish, so nothing waits for it; never raises (the build stands as published)
+        from api.services import ffseed_wm_exceptions
+
+        def dailies():
+            for entry, name in ((m["tfs"].get("D"), "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+                data = _base_pack(entry, m["build"], name) if entry else None
+                if data is not None:
+                    yield data
+        m = ffseed_wm_exceptions.after_publish(m, dailies)
     _prove_no_rows_after_publish()
     return m
 
