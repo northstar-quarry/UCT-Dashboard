@@ -1392,6 +1392,11 @@ def main():
         start_ffseed_builder()
     except Exception as e:
         log.warning(f"ffseed builder failed to start (non-fatal): {e}")
+    try:
+        from api.services import odd_lots
+        odd_lots.start()                      # the packs hide what the server hides (OFF unless BARS_HIDE_ODD_LOTS=1)
+    except Exception as e:
+        log.warning(f"the odd-lot list failed to start (non-fatal): {e}")
 
     # Boot fingerprint — one grep-able line so an operator can confirm which
     # data-integrity guards are live in this worker deploy (mirrors the web's

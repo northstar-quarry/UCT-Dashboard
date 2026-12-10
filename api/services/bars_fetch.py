@@ -349,6 +349,7 @@ def _acquire_heal_slot(interactive: bool):
 # in a 6h window), unlike the per-poll bg-delta. daemon threads, never the
 # request threadpool. Kill-switch: BARS_DEEPFILL_ENABLED=0.
 from api.services import rth_write_budget as _rth  # noqa: E402 - stdlib-only module
+from api.services import odd_lots as _odd_lots  # noqa: E402 - stdlib-only at import
 _DEEPFILL_ENABLED = _os.environ.get("BARS_DEEPFILL_ENABLED", "1") == "1"
 _DEEPFILL_TTL = int(_os.environ.get("BARS_DEEPFILL_TTL_SECONDS", str(6 * 3600)))
 #: A bars-api FOLLOWER's local deep-fill throttle: a burst guard only; the leader's marker is the real throttle.
@@ -1304,6 +1305,8 @@ def _derive_from_stored_base(ticker_up: str, tf: str, from_bucket: int,
             for ts, o, h, l, c, v in _sqlite.get_bars_since(ticker_up, base,
                                                             int(from_bucket) - 1)
             if o is not None and h is not None and l is not None and c is not None]
+    if _odd_lots.enabled() and not _clamp_exempt(ticker_up):
+        rows = _odd_lots.hide(rows, ticker_up)
     return [b for b in _resample_derived(tf, rows) if b["t"] >= int(from_bucket)]
 
 
@@ -3218,6 +3221,8 @@ def _fmt_sqlite_bars(rows: list[tuple], tf: str, ticker: str | None = None) -> l
         # hundred shares of prints at or after the session's end), which drew an extra hour and an extra 20:00 4h bar.
         # Served here, so every reader (the chart, the 4h resample, scans) sees the same session.
         out = _clamp_to_extended_session(out)
+        if ticker and _odd_lots.enabled():
+            out = _odd_lots.hide(out, ticker) or out          # (it never empties an answer)
     if not date_tf and out:
         # ⛔ Grid guard (2026-11-10): an intraday row is keyed on its bucket START. A
         # stored off-grid row (the yfinance live row stamped at a trade time, e.g. SPY
