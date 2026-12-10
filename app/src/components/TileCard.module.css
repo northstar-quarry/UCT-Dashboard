@@ -63,6 +63,30 @@
   gap: 8px;
 }
 
+/* Inside a Journal board widget the frame already draws the card and its title: the tile a piece of the Journal
+   brings with it lies flat (no second box, no second title), keeping only its own actions. */
+:global([data-jboard-part]) > .tile,
+:global([data-jboard-part]) > div > .tile:only-child {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+:global([data-jboard-part]) > .tile > .header,
+:global([data-jboard-part]) > div > .tile:only-child > .header {
+  justify-content: flex-end;
+  padding: 0;
+  border-bottom: 0;
+}
+:global([data-jboard-part]) > .tile > .header > .title,
+:global([data-jboard-part]) > div > .tile:only-child > .header > .title {
+  display: none;
+}
+:global([data-jboard-part]) > .tile > .body,
+:global([data-jboard-part]) > div > .tile:only-child > .body {
+  padding: 0;
+}
+
 /* ── UCT Signature skin (TileCardSkin 'signature', the Settings page) ─────────────────────────────────────────
    docs/uct-signature-style.md: a soft card on a darker panel, a sentence-case 15px title, a grey line icon, no
    decorative edge, no rule under the header. Colours come from the --set-* names Settings.module.css derives from

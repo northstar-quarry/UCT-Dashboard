@@ -43,7 +43,7 @@ export const BUDGET = Object.freeze({
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
     sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 20], pattern: [1, 2, 3, 4, 16], candle: [1, 3, 5, 8, 14],
-    cycle: [2, 4, 6, 9, 24], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
+    cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
     ref: [1, 2, 3, 4, 4],                                 // r19 B3: event AVWAP, anchored AVWAP, a weekly level, the other
     concepts: [1, 3, 8, 20, 40],                          // r19 B7: the live concepts by 3, the window's history by 5
   },
