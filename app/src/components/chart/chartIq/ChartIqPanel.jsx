@@ -139,7 +139,7 @@ export function AreaGlyph({ id }) {
     cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
     gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
     // r19 B3: an anchored VWAP curve over a long-dashed weekly level
-    // r19 B7: a gold diamond (a named setup / signal at its bar)
+    // r19 B7: a diamond (a named setup / signal at its bar)
     concepts: <><path d="M 11 2 L 16 7 L 11 12 L 6 7 Z" fill={STYLE.concepts.bull} /></>,
     ref: <><path d="M 1 10 C 6 9 9 4 13 4 S 19 3 21 2" fill="none" stroke={STYLE.ref.avwap_event} strokeWidth="1.3" /><line x1="1" y1="11" x2="21" y2="11" stroke={STYLE.sr.support} strokeWidth="1.1" strokeDasharray="4 2" /></>,
   }[id]
@@ -415,8 +415,8 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           <span data-testid="chart-iq-not-daily">reads daily charts</span></span>
         {onShowDaily ? (
           <button type="button" onClick={onShowDaily}
-            style={{ background: 'none', border: `1px solid ${gold}`, color: gold, borderRadius: 4, cursor: 'pointer', fontSize: 11,
-              fontWeight: 700, padding: '1px 8px', minHeight: 24 }}>Show daily</button>
+            style={{ background: 'rgba(248,247,243,0.06)', border: 0, color: '#ededed', borderRadius: 7, cursor: 'pointer', fontSize: 12,
+              fontWeight: 600, padding: '0 10px', minHeight: 24 }}>Show daily</button>
         ) : null}
         {closeBtn}
       </div>

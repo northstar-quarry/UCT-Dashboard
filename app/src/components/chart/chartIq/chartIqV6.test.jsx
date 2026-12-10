@@ -427,6 +427,16 @@ describe("the chart's levels (item 2, owner ruling D1)", () => {
     expect(buildPlan({ ...FIX, plan: PLAN }, TIMES, defaultAreas(), { weekly: true }).plan).toBeNull()
     expect(container.querySelector('[data-testid="chart-iq-plan-card"]').textContent).not.toMatch(/odds|win rate|probab|target/i)
   })
+  it('starts folded to its one-line header (owner 12/10: open, it covered a third of the chart); opening it sticks', () => {
+    window.localStorage.removeItem('uct.chartIq.planCardOpen')
+    render(<ChartIqPlanCard plan={PLAN} />)
+    expect(screen.getByTestId('chart-iq-plan-toggle').getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('chart-iq-plan-risk')).toBeNull()
+    expect(screen.getByTestId('chart-iq-plan-card').textContent).toMatch(/trigger/)
+    fireEvent.click(screen.getByTestId('chart-iq-plan-toggle'))
+    expect(window.localStorage.getItem('uct.chartIq.planCardOpen')).toBe('1')
+    window.localStorage.removeItem('uct.chartIq.planCardOpen')
+  })
   it('without a trigger the card says so', () => {
     window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
     render(<ChartIqPlanCard plan={NO_TRIGGER} />)
