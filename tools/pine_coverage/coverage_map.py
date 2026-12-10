@@ -350,11 +350,33 @@ def member_served(prod_row, rt_row, u, src, admission):
     AND the server admits it (`admission`: `parity_roadmap._admission` over the committed registry, the kill list
     applied) AND it uses no capability admitted for closed-bar history only (the member door refuses those on a chart
     whose newest bar is forming, which the census chart is) AND it is not a strategy that places orders."""
-    if transfers_fully(prod_row, u, src):
-        return True
+    return served_by(prod_row, rt_row, u, src, admission) is not None
+
+
+def runtime_admitted(u, admission):
+    """The runtime lane's own gates, shared by its two branches (its own clean result, and a run half): the server
+    admits the script (`admission`: `parity_roadmap._admission`, the kill list applied), it uses no capability
+    admitted for closed-bar history only, and it is not a strategy that places orders."""
     a = admission or {}
-    return (not places_orders(u) and runtime_own_clean(rt_row) and a.get("status") in SERVED_ADMISSION
-            and not a.get("historyOnly"))
+    return not places_orders(u) and a.get("status") in SERVED_ADMISSION and not a.get("historyOnly")
+
+
+def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
+    """⭐⭐ 2026-12-09 — WHICH LANE SERVES THIS SCRIPT on production: `host` (the host lane transfers it fully),
+    `runtime` (the runtime lane's own clean result, admitted), `runtime-run-half` (the HOST document, clean but for
+    the drawings its object program lost, whose RUN HALF the runtime-on census bound served: `cleanByRunHalf`,
+    admitted on the runtime lane's gates, and not on the host known-divergence list, which refuses the host
+    document it rides on), or None. census8 measured the production lane with the pane off, so every run half
+    declined `run-half:pane-off`; production runs the pane on, so the runtime-on row's run half is the answer."""
+    if transfers_fully(prod_row, u, src):
+        return "host"
+    if not runtime_admitted(u, admission):
+        return None
+    if runtime_own_clean(rt_row):
+        return "runtime"
+    if bool((rt_row or {}).get("cleanByRunHalf")) and not host_listed:
+        return "runtime-run-half"
+    return None
 
 
 RUNTIME_KILLLIST = os.path.join(ROOT, "api", "data", "pine_runtime_killlist.json")

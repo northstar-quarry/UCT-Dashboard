@@ -26,16 +26,22 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
     return { dw: createDateWarm({ store: () => store, enabled: true, touch: () => false, now: () => NOW }), ensured, store }
   }
   const keyOf = (s, tf, iso = '2006-03-14') => viewKeyFor(s, tf, { showExtended: false, window: viewWindowOfDate(iso, tf) })
-  it('ONE read: the front symbol on the pane own timeframe, background, a warm, under the draft signal', () => {
+  // ⚡ (2026-12-09, GO TO A DATE: the first row click after a jump waited 94-399 ms on its row's window) the rows warmed
+  // beside the front are READ too, on the pane's own timeframe only: held at Go, as the front's is
+  it('the reads: the front symbol AND the rows warmed beside it, on the pane own timeframe only, background, a warm, under the draft signal', () => {
     const { dw, ensured, store } = rig2()
     dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })
-    expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5')])
-    expect(ensured[0].o).toMatchObject({ priority: 'background', warm: true })
-    expect(ensured[0].o.signal.aborted).toBe(false)
+    expect(DATE_WARM_NEIGHBORS).toBe(2)
+    expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5'), keyOf('BBB', '5'), keyOf('CCC', '5')])
+    expect(ensured.map((e) => e.key), 'never a row past the warmed ones, never another timeframe').not.toContain(keyOf('DDD', '5'))
+    for (const e of ensured) {
+      expect(e.o).toMatchObject({ priority: 'background', warm: true })
+      expect(e.o.signal.aborted).toBe(false)
+    }
     expect(store.primeLake).toHaveBeenCalledTimes(6)                      // the primes are unchanged
     dw.draft(ms('2006-03-15'), { ...ctx, tf: '5' })
-    expect(ensured[0].o.signal.aborted, 'a newer date gives the older read up').toBe(true)
-    expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5'), keyOf('AAA', '5', '2006-03-15')])
+    expect(ensured.slice(0, 3).every((e) => e.o.signal.aborted), 'a newer date gives every older read up').toBe(true)
+    expect(ensured.slice(3).map((e) => e.key)).toEqual([keyOf('AAA', '5', '2006-03-15'), keyOf('BBB', '5', '2006-03-15'), keyOf('CCC', '5', '2006-03-15')])
   })
   it('no read: no pane timeframe told (CONTROL of the rail above), a D pane, a window the lake does not answer, a store without ensure', async () => {
     const a = rig2(); a.dw.draft(ms('2006-03-14'), ctx)

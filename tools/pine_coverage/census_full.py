@@ -700,6 +700,8 @@ def member_served_rows(rows, rt_rows, paths):
     becomes `coverage_map.member_served` (the host verdict, OR the runtime lane's own clean result on a script the
     server admits). The old host-only verdict is kept, unchanged, as `cleanHostOnly`, so history stays comparable.
     A row whose runtime-on row or source is missing keeps its host verdict (no runtime credit without evidence).
+    ⭐ 2026-12-09 (coordinator): a runtime-on row whose RUN HALF served (`cleanByRunHalf`) is credited too, on the
+    same admission, `servedBy: runtime-run-half` (`coverage_map.served_by`).
     {key: jsonl line} in, the same out."""
     import coverage_map as cm
     import parity_roadmap as prm
@@ -711,15 +713,16 @@ def member_served_rows(rows, rt_rows, paths):
     for key, line in rows.items():
         r = json.loads(line)
         host_only = bool(r.get("clean"))
-        served = host_only
+        by = "host" if host_only else None
         p = paths.get(key)
-        if not host_only and key in rt_rows and p and cm.runtime_own_clean(rt_rows[key]):
+        rt_row = rt_rows.get(key)
+        if not host_only and rt_row and p and (cm.runtime_own_clean(rt_row) or rt_row.get("cleanByRunHalf")):
             src = read_text(p)
-            served = cm.member_served(r, rt_rows[key], cm.order_usage_of(src), src,
-                                      prm._admission(src, admitted, allow, history_only))
+            by = cm.served_by(r, rt_row, cm.order_usage_of(src), src,
+                              prm._admission(src, admitted, allow, history_only), cm.is_host_listed(src))
         r["cleanHostOnly"] = host_only
-        r["clean"] = served
-        r["servedBy"] = ("host" if host_only else "runtime") if served else None
+        r["clean"] = by is not None
+        r["servedBy"] = by
         out[key] = json.dumps(r, ensure_ascii=False) + "\n"
     return out
 
