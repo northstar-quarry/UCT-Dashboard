@@ -1764,9 +1764,10 @@ export function createNetwork({
       if (!json || !Array.isArray(json.bars)) return { error: true }
       const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json, oldest))
       // ⭐ (2026-12-10) BOTH SIDES SAID SO: the lake had nothing older than this bar (`lakeDoneAt`: or than a newer one), and the
-      // server's window, whole, holds no row older either. A window refused for its price basis does hold some: no proof.
+      // server's window holds no older row either and is all there is (`window_complete`: the contract's one word for it; a short
+      // or an empty window without it proves nothing). One refused for its price basis does hold older rows: no proof.
       olderNone.delete(r.key)
-      if (r.lakeDoneAt >= oldest && res?.ok && !res.filling && !(res.added > 0) && !json.error
+      if (r.lakeDoneAt >= oldest && json.window_complete === true && res?.ok && !(res.added > 0)
           && !json.bars.some((b) => !(Number(b?.t ?? b?.time) >= oldest))) {
         olderNone.set(r.key, { oldest, gen })
         if (olderNone.size > 2000) olderNone.delete(olderNone.keys().next().value)
@@ -2659,7 +2660,7 @@ export function createNetwork({
       if (!history?.olderBars) return false
       const from = heldFrom.get(key)
       const s = registry.peek(key)
-      // ⭐ (2026-12-10) ...or a scroll-back asked both and neither had one (`olderNone`): a thin name whose lake LOAD failed was
+      // ⭐ (2026-12-10) ...or a scroll-back asked both and both said there is none (`olderNone`): a thin name whose lake LOAD failed was
       // held 4 s for rows that do not exist. Only at that very bar, in that life of the entry, and no load of it out.
       const none = olderNone.get(key)
       if (none && s?.restSeen && s.bars.length > 0 && s.bars[0].t === none.oldest && s.gen === none.gen && !lakeSeeds.has(key)) return true
