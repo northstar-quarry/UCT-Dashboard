@@ -82,6 +82,8 @@ const slim = (last) => ({
     ...(last.spec?.logic ? { logic: last.spec.logic } : {}), ...(last.spec?.rank ? { rank: last.spec.rank } : {}) },
   symbols: (last.symbols || []).slice(0, ROW_CAP), total: Number.isFinite(last.total) ? last.total : null,
   asOf: last.asOf || null, name: last.name || null, savedId: last.savedId != null ? String(last.savedId) : null,
+  // the saved screen it was built from: only when there is one (a plain screen's stored state is byte-identical to before)
+  ...(last.from != null ? { from: String(last.from) } : {}),
 })
 /** Persist the screener's last screen for the member's current conversation. Never throws, never awaited by answers. */
 export function persistLastScreen(last) {
@@ -106,7 +108,7 @@ export async function restoreLastScreen() {
   if (!v || typeof v !== 'object' || !v.spec || !Array.isArray(v.spec.filters)) return null
   return { spec: { filters: v.spec.filters, post: Array.isArray(v.spec.post) ? v.spec.post : [], sort: v.spec.sort || null,
     ...(v.spec.logic ? { logic: v.spec.logic } : {}), ...(v.spec.rank ? { rank: v.spec.rank } : {}) },
-    name: v.name || null, savedId: v.savedId || null, total: Number.isFinite(v.total) ? v.total : 0, asOf: v.asOf || null,
+    name: v.name || null, savedId: v.savedId || null, from: v.from || null, total: Number.isFinite(v.total) ? v.total : 0, asOf: v.asOf || null,
     live: null, symbols: Array.isArray(v.symbols) ? v.symbols : [], ms: 0, restored: true, conversation: id }
 }
 export const NO_LAST_SCREEN = "Which screen should I narrow? Run one first, e.g. “stocks above their 20-day EMA with volume at least twice average”."

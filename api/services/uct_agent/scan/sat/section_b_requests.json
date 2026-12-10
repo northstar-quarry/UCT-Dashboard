@@ -384,6 +384,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -402,6 +411,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -491,7 +501,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -608,17 +618,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -1598,6 +1618,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -1616,6 +1645,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -1705,7 +1735,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -2073,17 +2103,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -3041,6 +3081,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -3059,6 +3108,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -3148,7 +3198,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -4048,17 +4098,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -5119,6 +5179,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -5137,6 +5206,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -5226,7 +5296,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -5343,17 +5413,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -6311,6 +6391,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -6329,6 +6418,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -6418,7 +6508,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -6535,17 +6625,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -7844,6 +7944,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -7862,6 +7971,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -7951,7 +8061,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -8068,17 +8178,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -8966,6 +9086,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -8984,6 +9113,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -9073,7 +9203,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -9190,17 +9320,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -9747,6 +9887,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -9765,6 +9914,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -9854,7 +10004,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -10121,17 +10271,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
@@ -10451,6 +10611,15 @@
         "null"
        ]
       },
+      "remove": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
       "date": {
        "type": [
         "string",
@@ -10469,6 +10638,7 @@
       "logic",
       "rank",
       "base",
+      "remove",
       "date"
      ],
      "additionalProperties": false
@@ -10558,7 +10728,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -10886,17 +11056,27 @@
     "name": "screener.saveAs",
     "domain": "screener",
     "target": "savedScreens",
-    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener. Never replaces an existing one.",
-    "hints": "target = the ref of the savedScreenLibrary entry; name = the name as given. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen.",
+    "summary": "Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member's Screener — or, with over, as the new definition of one of the member's OWN saved screens (its name, view and columns stay; Undo puts the old definition back).",
+    "hints": "target = the ref of the savedScreenLibrary entry. It saves the last screen run here — one run earlier in this conversation, or earlier in this same request. New screen: name = the name as given, over = null. To run a NEW screen and save it in one request: the screen first, then this — it saves that screen. CHANGING one of their saved screens (\"add / remove / tighten … in my X scan\", \"sort my X scan by …\"): screener.run with base = its id and the changes first, then this with over = that id and name = null. Only when they ask to change the saved screen itself; never over a screen they did not name. screener.run remove = field keys whose conditions to take OUT of the screen it starts from (base, or the last screen on refine), else null; a re-stated field is replaced, not removed.",
     "args": {
      "type": "object",
      "properties": {
       "name": {
-       "type": "string"
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "over": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
-      "name"
+      "name",
+      "over"
      ],
      "additionalProperties": false
     },
