@@ -161,7 +161,7 @@ export function noteServerDate(dateHeader, { sentAt, receivedAt, age = null, cac
     if (newest.length === STEP_BACK_SAMPLES && Math.max(...newest) - Math.min(...newest) <= STEP_BACK_AGREE_MS) {
       _settled = true
       const t = _mono() + _offset
-      if (_last - t > STEP_BACK_MIN_MS) _last = t
+      void t
     }
   }
   return true
