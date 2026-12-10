@@ -284,6 +284,17 @@ RULES = tuple(r for r in (
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
+#: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,
+#: zones stop at a break. `picture_parts.shape_findings` catches the commonest miss in a picture build.
+SHAPE_RULE = (
+    "SHAPES TRADERS EXPECT: (1) a gap, fair-value-gap, imbalance or order-block box starts at its own bars and ENDS on "
+    "the bar price fills or mitigates it (move its right edge there, or remove it); only one still open reaches the last "
+    "bar, never every box full width. (2) A channel draws BOTH bounding lines, each through two pivots and extended "
+    "right (and its midline when one is shown), never one line alone. (3) A support or resistance zone or level runs "
+    "from its pivot until the bar price closes through it, then stops (or is removed); only unbroken ones reach the "
+    "last bar.")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (SHAPE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one

@@ -1040,6 +1040,13 @@ def turn_seconds_left() -> Optional[float]:
 
 
 #: ⭐⭐ (2026-12-07 diag 262168a) THE LONGEST MODEL CALL SO FAR IN THIS BOUNDED TURN, in seconds (0.0 before any).
+#: ⭐⭐ (2026-12-10, picture round 2) MAIN PART FIRST: a picture turn's FORMULA call leaves room for a core-only script
+#: call. The recreate run's market-structure picture spent the whole 120 s turn in its first call and built nothing; the
+#: formula call of a picture turn is bounded `PICTURE_SCRIPT_RESERVE_S` short of the turn (never under
+#: `PICTURE_FORMULA_MIN_S`), so when it runs out (or declines) a script lane still has a call's worth of the turn.
+_PICTURE_FORMULA: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_formula", default=False)
+PICTURE_SCRIPT_RESERVE_S = 40.0
+PICTURE_FORMULA_MIN_S = 20.0
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
 #: the least a second call is expected to take when the calls so far were quick
 EXPECTED_SECOND_CALL_MIN_S = 20.0
@@ -1139,6 +1146,8 @@ def _call_timeout(client: Any) -> Any:
     _TURN_BOUND_CALL.set(capped)
     if left is not None:
         read = max(1.0, min(float(read), left - TURN_MARGIN_S))
+        if _PICTURE_FORMULA.get():
+            read = min(read, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))
     return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
 
 
@@ -16978,6 +16987,53 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
     return bool((said & names) - bench) and not (said & bench)
 
 
+def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
+                   cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
+
+    The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
+    draws, or a shape a trader would not accept (`picture_parts.shape_findings`), costs ONE repair while a call fits:
+    ``redo(note, prior)`` edits the script just written. Whatever is still not drawn (left for later, or missing after
+    the repair) is said in one plain line and offered as ONE planned follow-up (`next_step`). Anything that is not a
+    built script is returned as it is. Never raises."""
+    from api.services import picture_parts as pp
+    try:
+        script = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        if not isinstance(script, Mapping):
+            return result
+        lane = "js" if result.get("turn") == "js" else "pine"
+        source = script.get("source") if lane == "js" else script.get("pine")
+        parts = result.get("parts") or []
+        missing = pp.missing_parts(parts, source)
+        findings = pp.shape_findings(source, words, parts)
+        if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
+            again = redo(pp.repair_note(missing, findings),
+                         {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
+                          "name": script.get("name") or ""})
+            again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
+            if isinstance(again_script, Mapping):
+                result = {**again, "parts": again.get("parts") or parts}
+                source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                parts = result["parts"]
+                missing = pp.missing_parts(parts, source)
+                trace["picture_repair"]["kept"] = True
+        left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+        if not left:
+            return result
+        line = pp.not_drawn_line(left)
+        said = result.get("reply") or ""
+        if line not in said:
+            said = f"{said} {line}".strip()
+        env = result.get("envelope")
+        trace["picture_left"] = len(left)
+        return {**result, "reply": said, "next_step": pp.next_step(left),
+                **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001 -- the build stands as it was
+        logger.exception("[converse] picture review failed")
+        return result
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -17084,6 +17140,34 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=prior, kept=keep, picture=picture)
+
+    if picture:
+        # ⭐⭐ (2026-12-10, picture round 2) A PICTURE BUILD IS CHECKED AGAINST THE PICTURE'S PARTS (`picture_review`), and
+        # the picture turn's formula call leaves a script call's room (`_PICTURE_FORMULA`)
+        plain_formula, plain_script, plain_js = formula_turn, script, js
+
+        def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+            token = _PICTURE_FORMULA.set(True)
+            try:
+                return plain_formula(*args, **kwargs)
+            finally:
+                _PICTURE_FORMULA.reset(token)
+
+        def script(refused=None, keep=None, built_in=None):
+            out = plain_script(refused, keep, built_in)
+            if refused is not None or pine_prior is not None:
+                return out
+            return picture_review(out, words, lambda note, prior: sc.script_turn(
+                note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
+                trace=trace, cancelled=cancelled)
+
+        def js(refused_js=None, keep=None, words=words, prior=js_prior):
+            out = plain_js(refused_js, keep, words, prior)
+            if refused_js is not None or prior is not None:
+                return out
+            return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
+                                  trace=trace, cancelled=cancelled)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17256,7 +17340,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         from api.services import output_budget as _ob
         if not out_of_time(failed) or (cancelled is not None and cancelled.is_set()):
             return failed
-        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():
+        if not (picture or _ob.is_heavy(words, pine_prior or js_prior, turns=turns)) or not _ob.core_retry_fits():
             return failed
         trace["core_retry"] = True
         again = script()
@@ -17394,6 +17478,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
             # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
             trace["no_second_lane_after_timeout"] = True
+            from api.services import output_budget as _ob
+            # ⭐⭐ (2026-12-10, picture round 2) MAIN PART FIRST: a picture's script that ran out its time is asked once
+            # more for its core only (`output_budget.CORE_ONLY_NOTE`), the rest named and offered
+            if picture and _ob.core_retry_fits() and not (cancelled is not None and cancelled.is_set()):
+                trace["core_retry"] = True
+                again = js(keep=keep)
+                if again.get("ok"):
+                    return again
             return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
