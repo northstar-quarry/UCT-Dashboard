@@ -573,6 +573,7 @@ export function createNetwork({
   // ⭐ (review of #2935, E1) an entry the registry drops takes its request in flight with it (aborted: its answer is
   // that life's). Its queued jobs stay: one that runs later reads the key's NEW life (no `since=` on an empty entry).
   const offEvict = registry.onEvict?.((key) => {
+    answeredKept.delete(key)
     const r = keys.get(key)
     if (r?.inflight) { try { r.inflight.ac?.abort() } catch { /* gone */ } r.inflight = null }
     if (r?.side) { try { r.side.ac?.abort() } catch { /* gone */ } r.side = null }
@@ -1084,6 +1085,29 @@ export function createNetwork({
     if (h.prime) _raisePrime(h.url, h.prime, priority, want)
     else { try { promote?.(h.url, priority) } catch { /* the lane is best-effort here */ } }
   }
+  /**
+   * ⛔⛔ (2026-12-10, the market-hours sweep: NEXT W, MICC W, CD M held 4.04 s, HANDOFF_HANG_MS, on answers landed in 10-60 ms)
+   * A SWITCH'S ANSWER IS NOT FORGOTTEN WITH THE HIDDEN LAYER THAT ASKED IT. The double buffer's shadow subscribes the pressed
+   * row, its tail answers, the switch's hold rides on that answer, and the layer moves on: `stop` dropped the key's
+   * record, and "the server has answered" (`answered`, what the hold reads) with it. The deep history then joined, "nothing
+   * more is coming" was true, and the hold still read "not answered": nothing could release it but the hang guard.
+   * So a record dropped while a display WAITS on the key leaves the moment of its answer behind, good for DEEP_WANT_MS from
+   * that answer (the same wait's own bound), and only while the registry keeps the entry it filled (offEvict).
+   */
+  const answeredKept = new Map()   // key -> when its dropped record last answered (ms)
+  function _keepAnswered(r) {
+    if (!r.answered || !finite(r.answeredAt) || !_wantedNow(r.key)) return
+    answeredKept.delete(r.key)
+    answeredKept.set(r.key, r.answeredAt)
+    if (answeredKept.size > 200) answeredKept.delete(answeredKept.keys().next().value)
+  }
+  function _keptAnswer(key) {
+    const at = answeredKept.get(key)
+    if (at == null) return false
+    if (now() - at < DEEP_WANT_MS) return true
+    answeredKept.delete(key)
+    return false
+  }
   const _wantedNow = (key) => {
     const until = deepWanted.get(key)
     if (until == null) return false
@@ -1148,6 +1172,11 @@ export function createNetwork({
   }
 
   /** The cover fallback's ask: the view's whole page from the origin, beside the stuck edge request. */
+  // ⛔⛔ (2026-12-10, the market-hours sweep: TAC M, ARLP M held 4.04 s with every answer in hand) AT THE RANK OF WHOEVER WAITS.
+  // A key a switch waits on has no subscriber yet, so its record's own rank is still 'background': the cover queued behind a
+  // slow tail, took the key's one slot when that landed, and sat in the lane behind every background hold, while the history
+  // the switch was waiting for stood behind it, already fetched. (`_queueHistory`: and one already here goes first.)
+  const _rankNow = (r) => (_wantedNow(r.key) ? _best(r.priority, 'visible') : r.priority)
   function _fireEdgeFallback(r) {
     if (r.edgeTimer != null) { clearTimer(r.edgeTimer); r.edgeTimer = null }
     r.edgeFallback = true
@@ -1155,8 +1184,8 @@ export function createNetwork({
     // ⛔ NEVER QUEUED BEHIND THE STUCK EDGE. A key sends one request at a time (`r.inflight`), and the history it waits
     // on IS that request: a cover tail queued behind it ran only once the edge answered, which is the wait this exists
     // to end. With the slot busy, the cover is asked BESIDE it (`r.side`, the only second request a key ever sends).
-    if (r.inflight?.kind === 'scroll' && !r.side) { _tailJob(r, r.priority, { side: true }); return }
-    _queueTail(r, r.priority)
+    if (r.inflight?.kind === 'scroll' && !r.side) { _tailJob(r, _rankNow(r), { side: true }); return }
+    _queueTail(r, _rankNow(r), { ifDue: true })   // (the history joined while it waited its turn: nothing to ask)
     _drain(r)
   }
 
@@ -1189,7 +1218,10 @@ export function createNetwork({
    *  history again while deepPending still read "due". */
   function _queueHistory(r) {
     r.histAsked = true
-    r.queue.push({ run: () => _historyJob(r), resolve: (res) => { if (res?.aborted) r.histAsked = false } })
+    const job = { run: () => _historyJob(r), resolve: (res) => { if (res?.aborted) r.histAsked = false } }
+    // (2026-12-10) a history already fetched (a prime that landed) joins before anything else queued asks the network
+    if (deepPrimes.get(_deepUrl(r.key))?.done) r.queue.unshift(job); else r.queue.push(job)
+    return job
   }
   /**
    * ⛔⛔ (2026-12-10, the 250-switch sweep: TSPA W, NCI W, DNMXU W, UWMC M, BOUT M held 4.04 s, HANDOFF_HANG_MS, on rows the
@@ -1205,8 +1237,7 @@ export function createNetwork({
     if (!_wantedNow(key) || !api.deepPending(key) || !registry.peek(key)?.bars?.length) return
     const r = _rec(key)
     if (r.inflight || r.queue.length || r.splitOff) return
-    _queueHistory(r)
-    const job = r.queue[r.queue.length - 1]
+    const job = _queueHistory(r)
     const settle = job.resolve
     job.resolve = (res) => { settle(res); Promise.resolve().then(() => _gc(r)) }   // (a record nothing holds goes, as fetchOnce's)
     _drain(r)
@@ -1266,7 +1297,7 @@ export function createNetwork({
         // ⛔ (F1, 2026-11-28) the full read it queues is still to come: the depth stays due until it settles (deepPending)
         r.fullDue = true
         r.fullFailed = false
-        _queueTail(r, r.priority, { fullRead: true })   // (only THIS read's settle clears `fullDue`: _send)
+        _queueTail(r, _rankNow(r), { fullRead: true })   // (only THIS read's settle clears `fullDue`: _send)
         _drain(r)
       }
       // A waiting display stops waiting on any outcome but an abort (a failure's full read comes
@@ -1888,7 +1919,7 @@ export function createNetwork({
 
   /** A tail request for `r` — joins the one in flight; queued (its `.job`) behind a scroll-back. */
   function _queueTail(r, priority, opts) {
-    const job = { run: () => _tailJob(r, priority, opts), resolve: null, started: null, waiters: 1, tail: opts || {} }
+    const job = { run: () => (opts?.ifDue && !api.deepPending(r.key) ? Promise.resolve().then(() => { _drain(r); return { ok: true, notDue: true } }) : _tailJob(r, priority, opts)), resolve: null, started: null, waiters: 1, tail: opts || {} }
     _flushIdle(r)   // a background window waiting for idle lands before the tail, in order
     const out = new Promise((resolve) => { job.resolve = resolve; r.queue.push(job) })
     out.job = job
@@ -2090,7 +2121,7 @@ export function createNetwork({
     for (const r of keys.values()) if (r.partialPaused) { r.partialPaused = false; if (_heldNow(r)) { r.queue.push({ run: () => _historyJob(r), resolve: () => {} }); _drain(r) } else _forgetPartial(r) }
   })
 
-  const _gc = (r) => { if (r.refs <= 0 && !r.inflight && !r.side && !r.back && !r.queue.length && keys.get(r.key) === r) keys.delete(r.key) }
+  const _gc = (r) => { if (r.refs <= 0 && !r.inflight && !r.side && !r.back && !r.queue.length && keys.get(r.key) === r) { _keepAnswered(r); keys.delete(r.key) } }
 
   // ── (2026-12-01) THE DEPTH OF A KEY ONLY HIDDEN PANES SHOW: owed until one is shown, or the page is quiet (one window) ──
   const _hiddenOnly = (r) => r.refs > 0 && (r.hiddenRefs || 0) >= r.refs
@@ -2279,6 +2310,10 @@ export function createNetwork({
       // record is collected when it settles (fetchOnce `_gc`). The subscriber's own work (its timer, its depth reads, a
       // queued scroll-back, a non-tail read in flight) still goes now.
       const riding = r.once > 0
+      // (2026-12-10) a history this key's job TOOK from a prime goes back with the job: the switch that asked for it joins
+      // it as it lands (`_joinWanted`), never a second request for the same answer
+      const h = r.hist
+      if (h?.prime && !h.prime.ac?.signal.aborted && !deepPrimes.has(h.url)) deepPrimes.set(h.url, h.prime)
       if (r.inflight && !(riding && r.inflight.kind === 'tail')) { r.inflight.ac?.abort(); r.inflight = null }
       if (r.side && !riding) { r.side.ac?.abort(); r.side = null }
       if (r.back) { r.back.ac?.abort(); r.back = null }
@@ -2289,6 +2324,7 @@ export function createNetwork({
       if (f && !((registry.refs?.(key) ?? 0) > 0)) { if (f.timer != null) clearTimer(f.timer); fillRounds.delete(key) }
       if (riding) { _drain(r); _tellFirstAnswer(); return }
       const spent = _exhausted(r)
+      _keepAnswered(r)
       keys.delete(key)
       _tellFirstAnswer()   // a shown chart that left waits no longer
       _noteBudget(key, spent, false)
@@ -2903,7 +2939,7 @@ export function createNetwork({
      * EARLIER life, taken while no live feed and no poll kept it) is not this life's word.
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
-    answered(key) { return !!keys.get(key)?.answered },
+    answered(key) { return !!keys.get(key)?.answered || _keptAnswer(key) },
     /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
      *  proof of rows: it sets `answered` but never this. */
     answeredAt(key) { const t = keys.get(key)?.answeredAt; return typeof t === 'number' ? t : null },
