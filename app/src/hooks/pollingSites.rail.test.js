@@ -515,7 +515,7 @@ const BARE_POLL_SITES = {
 // ⚡ (2026-12-10) ONE WALK, AND ONLY OF FILES THAT COULD POLL. Each test walked the whole tree and parsed every file twice
 // (four parses of some 4,400 files), which met its 30 s limit on a busy runner. A polling site, and the wrapper's
 // import, both need the letters "swr" in the file: one file in ten has them, parsed once for both questions.
-export const MAY_POLL = /swr/i
+const MAY_POLL = /swr/i
 let _census = null
 function census() {
   if (_census) return _census
@@ -679,5 +679,8 @@ describe('polling sites — the opt-in helper gets a rail', () => {
     const woken = "import useSWR from 'swr'\n"
       + "export default () => useSWR('/api/x', f, { refreshInterval: 1 })\n"
     expect(bareSwrPollSites(woken)).toHaveLength(1)
+
+    // the census reads only files MAY_POLL lets through: every shape of a site must be one
+    for (const s of [planted, renamed, conditional, woken, viaHelper]) expect(MAY_POLL.test(s), s).toBe(true)
   })
 })
