@@ -814,6 +814,41 @@ def _proven_complete(asof: date) -> Callable[[str, str], bool]:
     return ffseed_intraday.known_complete(asof)
 
 
+def set_totals(stats: dict, symbols: int) -> None:
+    """The stats that follow from the per-symbol counts, for a pack of `symbols` symbols."""
+    stats["symbols"] = symbols
+    traded = symbols - stats["quiet"]
+    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
+
+
+def _counted(symbols: Iterable[str], stats: dict, out: dict):
+    """Yield `symbols`; `out[symbol]` = what it added to the counts of `stats`: {("stale", None): 1} or, for a nested
+    counter, {("underived_why", reason): 1}. `move_counts` takes one back or adds it (ffseed_parallel's splice)."""
+    def now() -> dict:
+        got = {}
+        for k, v in stats.items():
+            if isinstance(v, dict):
+                got.update({(k, sub): x for sub, x in v.items()})
+            elif type(v) is int:
+                got[(k, None)] = v
+        return got
+    before = now()
+    for sym in symbols:
+        yield sym
+        after = now()
+        out[sym] = {k: v - before.get(k, 0) for k, v in after.items() if v != before.get(k, 0)}
+        before = after
+
+
+def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
+    """Add (`sign` 1) or take back (-1) one symbol's `_counted` counts."""
+    for (k, sub), v in (counts or {}).items():
+        box, at = (stats, k) if sub is None else (stats.setdefault(k, {}), sub)
+        box[at] = box.get(at, 0) + sign * v
+        if box[at] == 0 and (sub is not None or k == "clipped"):      # counters that exist only once something counts
+            del box[at]
+
+
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
@@ -822,8 +857,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              complete_1m: Optional[Callable[[str], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
-             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
-    """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
+             thin: Optional[Callable[[str], bool]] = None,
+             per_symbol: Optional[dict] = None) -> Tuple[bytes, dict]:
+    """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
+    when given) is told what each symbol added to the stats (`_counted`).
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
     session is proven complete (default: the post-close pass's ledger, so a store nobody completed packs
@@ -884,7 +921,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     # formatter (`read`), the pack encoder (`encode`), the trailer and compression (`finish`). The build took 1h45m to
     # 3h42m for the same work on four nights (12-06..12-09), published 00:53 ET on 12-09: these say which step grew.
     t_read = t_enc = 0.0
-    for sym in symbols:
+    for sym in (symbols if per_symbol is None else _counted(symbols, stats, per_symbol)):
         if gate is not None:
             try:
                 proven = bool(gate(sym, tf))
@@ -984,11 +1021,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["reach_last"] += 1
     if tf == "1" and complete_1m is not None:
         stats["proven"] = True
-    stats["symbols"] = len(pb)
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
-    traded = stats["symbols"] - stats["quiet"]
-    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
+    set_totals(stats, len(pb))
     _f0 = time.perf_counter()
     data = pb.finish()
     stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}

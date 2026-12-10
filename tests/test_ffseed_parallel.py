@@ -459,3 +459,224 @@ def test_a_scheduler_that_is_gone_never_hangs_the_build(store, monkeypatch):
     out = _bounded(lambda: _build(4))
     assert _digest(out) == serial
     assert set(par.LAST["failed"].values()) == {"the scheduler is gone"} and par.LAST["in_child"] == []
+
+
+# --------------------------------------------------------------------------------------------
+# a child reads what the parent reads, and one changed symbol never costs a pack (2026-12-09)
+# --------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def ledger(store, monkeypatch, tmp_path):
+    """The corrections ledger on a volume and loaded in THIS process, as the worker's: BBB (no split list names it) has
+    one corrected daily low, the oldest row's."""
+    from api.services import bars_corrections as cor
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "vol"))
+    monkeypatch.delenv(cor.ENV_SERVE, raising=False)
+    saved = dict(cor._state)
+    ts, _o, _h, low, _c, _v = bars_sqlite.get_bars("BBB", "D", 5000)[0]
+    entry = {"tf": "D", "src": "store", "d": f"{str(ts)[:4]}-{str(ts)[4:6]}-{str(ts)[6:]}", "op": "set",
+             "f": {"l": [low, round(low - 0.11, 4)]}}
+    cor._write_atomic(cor.local_dir() / "v3" / "BBB.json.gz", cor.encode_payload("BBB", 3, [entry]))
+    cor._write_atomic(cor.local_dir() / "manifest.json", json.dumps({"version": 3, "symbols": ["BBB"]}).encode())
+    plain = _digest(_build(1))
+    assert cor.load_local()
+    yield plain
+    cor._state.update(saved)
+    cor._cache.clear()
+
+
+@needs_posix
+def test_a_child_reads_the_corrections_ledger_the_parent_holds(ledger, monkeypatch):
+    """⚰️ Production, as-of 2026-12-09: the children never loaded the ledger, so D, ext/D and W held uncorrected rows
+    (AXG, SKYE) and were all discarded. FFSEED_PARALLEL_AUDIT=0: nothing is audited here, the children alone must be
+    right."""
+    serial = _digest(_build(1))
+    assert serial["D"] != ledger["D"]                     # the ledger does change the pack: the fixture can tell
+    monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+    out = _build(4)
+    assert _digest(out) == serial
+    assert sorted(par.LAST["in_child"]) == sorted(KEYS) and par.LAST["spliced"] == {}
+
+
+@needs_posix
+def test_a_child_reads_the_provider_proofs_the_parent_holds(store, monkeypatch):
+    """A long gap the provider proved empty is drawn across in the parent; a child without the proof cut the series
+    there (bars_fetch `_contiguous_tail`)."""
+    older = _sessions_through(WED, 60)[:3]
+    bars_sqlite.put_bars("BBB", "15", _intraday(older, 15, 40.0), date_tf=False)
+    cut = _digest(_build(1))
+    bars_fetch.note_provider_span("BBB", "15", _ts(older[0], 4, 0), _ts(WED, 20, 0))
+    try:
+        serial = _digest(_build(1))
+        assert serial["15"] != cut["15"]                  # the proof does change the pack
+        monkeypatch.setenv("FFSEED_PARALLEL_AUDIT", "0")
+        assert _digest(_build(4)) == serial
+        assert "15" in par.LAST["in_child"]
+    finally:
+        bars_fetch._proven_cache.clear()
+
+
+def test_the_listing_proofs_reach_a_child(store, tmp_path):
+    from api.services import ffseed_pack_child
+    from api.services.cache import cache
+    cache.set("wmlisting_BBB_20250101", True, ttl=3600)
+    cache.set("something_else", 1, ttl=3600)
+    par._hand_over(str(tmp_path))
+    cache.clear()
+    ffseed_pack_child.load_state(str(tmp_path))
+    assert cache.get("wmlisting_BBB_20250101") is True and cache.get("something_else") is None
+    cache.clear()
+
+
+def _row(sym, i):
+    return bars_sqlite.get_bars(sym, "D", 5000)[i]
+
+
+def _write(sym, row, **over):
+    ts, o, h, l, c, v = row
+    s = str(ts)
+    bars_sqlite.put_bars(sym, "D", [{"t": f"{s[:4]}-{s[4:6]}-{s[6:]}", "o": o, "h": h, "l": l, "c": c, "v": v, **over}],
+                         date_tf=True)
+
+
+def _drop_newest(sym):
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf='D' AND ts=?", (sym, _row(sym, -1)[0]))
+        c.commit()
+
+
+def _rows_change(monkeypatch, change):
+    """`change()` runs once, after EVERY child has built its pack and before the parent looks at the first one."""
+    real, ran = par.PackPool._take, []
+
+    def take(self, key):
+        if not ran:
+            t0 = time.monotonic()
+            while set(self._done) != set(self._file) and time.monotonic() - t0 < 120:
+                time.sleep(0.1)
+            assert set(self._done.values()) == {"ok"}
+            change()
+            ran.append(1)
+        return real(self, key)
+    monkeypatch.setattr(par.PackPool, "_take", take)
+
+
+def _same_as_serial(out):
+    serial = _build(1)
+    assert _digest(out) == _digest(serial)
+    # the counts, the shares and the `absent` claim too, not the bytes alone
+    assert json.dumps(out["manifest"]) == json.dumps(serial["manifest"])
+
+
+@needs_posix
+def test_one_symbol_whose_rows_changed_is_rebuilt_here_and_its_packs_are_kept(store, monkeypatch):
+    """A backfill rewrites one of BBB's old daily rows after the children read it: the parent's BBB goes into the
+    child's pack, which is then the pack a build started now would make."""
+    _rows_change(monkeypatch, lambda: _write("BBB", _row("BBB", 5), l=1.2345))
+    out = _build(4)
+    last = dict(par.LAST)
+    _same_as_serial(out)
+    assert last["spliced"]["D"] == ["BBB"] and last["audit"] == {}
+    assert sorted(last["in_child"]) == sorted(KEYS) and last["in_parent"] == []
+
+
+@needs_posix
+@pytest.mark.parametrize("arrives", [True, False], ids=["a-stale-symbol-arrives", "a-packed-symbol-leaves"])
+def test_a_symbol_that_enters_or_leaves_a_pack_mid_build_costs_no_pack(store, monkeypatch, arrives):
+    """BBB's newest daily row lands (or goes) after the children read it: D gains or loses the symbol, and so do W / M
+    (they need a current daily)."""
+    newest = _row("BBB", -1)
+    if arrives:
+        _drop_newest("BBB")
+        _rows_change(monkeypatch, lambda: _write("BBB", newest))
+    else:
+        _rows_change(monkeypatch, lambda: _drop_newest("BBB"))
+    out = _build(4)
+    last = dict(par.LAST)
+    _same_as_serial(out)
+    assert out["manifest"]["tfs"]["D"]["symbols"] == (3 if arrives else 2)
+    assert {k: v for k, v in last["spliced"].items() if k in ("D", "W", "M")} == {k: ["BBB"] for k in ("D", "W", "M")}
+    assert last["audit"] == {} and last["in_parent"] == []
+
+
+@needs_posix
+def test_many_changed_symbols_still_discard_the_childs_pack(store, monkeypatch):
+    def change():
+        for s in MAIN:
+            _write(s, _row(s, 5), l=1.2345)
+    _rows_change(monkeypatch, change)
+    out = _build(4)
+    last = dict(par.LAST)
+    _same_as_serial(out)
+    assert "3 of the 3 audited symbols differ" in last["audit"]["D"] and "D" in last["in_parent"]
+    assert "D" not in last["spliced"]
+
+
+@needs_posix
+def test_a_ledger_that_moves_during_the_build_discards_the_pack(ledger, monkeypatch):
+    """The symbols nobody audits would keep the old ledger's values, so nothing is spliced."""
+    from api.services import bars_corrections as cor
+
+    def change():
+        cor._set_manifest({"version": 4, "symbols": []})
+    _rows_change(monkeypatch, change)
+    out = _build(4)
+    last = dict(par.LAST)
+    _same_as_serial(out)
+    assert "a ledger moved" in last["audit"]["D"] and "D" in last["in_parent"]
+
+
+def test_too_many_differences():
+    named = [f"N{i}" for i in range(120)]
+    drawn = [f"S{i}" for i in range(12)]
+    must = frozenset(named)
+
+    def verdict(*bad):
+        return par.too_many({s: "x" for s in bad}, named + drawn, must)
+    assert not verdict("N1") and not verdict("S1", "S2") and not verdict(*named[:8])
+    assert verdict("S1", "S2", "S3")                      # a quarter of the drawn ones: the pack is full of it
+    assert verdict(*named[:9])                            # more than FFSEED_PARALLEL_SPLICE_MAX
+    assert not par.too_many({"A": "x"}, ["A", "B"], frozenset()) and par.too_many({"A": "x", "B": "x"}, ["A", "B"],
+                                                                                  frozenset())
+
+
+def test_the_splice_switch_off_discards_on_any_difference(monkeypatch):
+    monkeypatch.setenv("FFSEED_PARALLEL_SPLICE_MAX", "0")
+    assert par.too_many({"A": "x"}, [f"S{i}" for i in range(50)] + ["A"], frozenset())
+
+
+# ---- the splice itself
+
+def _packed(tf, series, partial=(), rth_whole=()):
+    from api.services import ffseed_format as fmt
+    pb = fmt.PackBuilder(tf, asof=WED.isoformat(), build="B", depth=100, whole=tf == "D")
+    for sym, px in series.items():
+        t = WED.isoformat() if tf == "D" else _ts(WED, 10, 0)
+        pb.add_served(sym, [{"t": t, "o": px, "h": px, "l": px, "c": px, "v": 5}])
+    for s in partial:
+        pb.mark_partial(s)
+    for s in rth_whole:
+        pb.mark_rth_whole(s)
+    return pb.finish()
+
+
+@pytest.mark.parametrize("tf,mark", [("D", "partial"), ("15", "rth_whole")])
+def test_a_splice_is_the_pack_one_builder_writes(tf, mark):
+    from api.services import ffseed_format as fmt
+    theirs = _packed(tf, {"A": 1.5, "B": 2.5, "C": 3.5, "E": 5.0}, **{mark: ["A", "B", "E"]})
+    mine = _packed(tf, {"B": 2.123456, "C": 3.25, "D": 9.0}, **{mark: ["C", "D"]})
+    assert par.differing(theirs, mine, ["B", "C", "D", "E", "Z"]).keys() == {"B", "C", "D", "E"}
+    want = _packed(tf, {"A": 1.5, "B": 2.123456, "C": 3.25, "D": 9.0}, **{mark: ["A", "C", "D"]})
+    assert fmt.splice(theirs, mine, ["B", "C", "D", "E"]) == want
+    assert fmt.splice(theirs, mine, []) == theirs
+    # nothing left to name: an intraday pack then carries no rth_whole key, a whole daily keeps its empty partial list
+    assert fmt.splice(_packed(tf, {"A": 1.0}, **{mark: ["A"]}), _packed(tf, {"A": 1.0}), ["A"]) == _packed(tf, {"A": 1.0})
+
+
+def test_differing_sees_the_marks_and_a_splice_refuses_another_timeframe():
+    from api.services import ffseed_format as fmt
+    a, b = _packed("15", {"A": 1.0}, rth_whole=["A"]), _packed("15", {"A": 1.0})
+    assert par.differing(a, b, ["A"]) == {"A": "rth_whole differs"} and par.differing(a, a, ["A"]) == {}
+    with pytest.raises(fmt.SeedError):
+        fmt.splice(a, _packed("5", {"A": 1.0}), ["A"])
