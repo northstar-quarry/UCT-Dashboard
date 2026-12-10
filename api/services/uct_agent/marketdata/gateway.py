@@ -162,6 +162,11 @@ class Kind:
     # Called with the caller ({"user_id", "role"}): it applies the kind's OWN per-user gate and returns [] when that gate
     # refuses (2026-12-02 review: a guide never follows the client's capability list alone).
     guide: Optional[Callable[[dict], list]] = None
+    # 2026-12-05 (COMMON structured context, AGENT-COMMON-ARCHITECTURE §3.3; first instance study.run): (args) -> None, or
+    # a VALUE-FREE skeleton {"what": str, "args": dict} of a request this kind ran, rebuilt from the request's VALIDATED
+    # args only (operators, params, dataset names; never a value, a result date or a count). A later turn's history
+    # replays it (skeleton.replay_text), so "redo that, but ..." can edit the prior request. Pure; never raises.
+    skeleton: Optional[Callable[[dict], Optional[dict]]] = None
 
 
 def model_guide(name: str, caller: Optional[dict] = None) -> list:
@@ -178,6 +183,22 @@ def model_guide(name: str, caller: Optional[dict] = None) -> list:
     except Exception:                       # a guide never breaks a turn: the action stays listed without it
         log.warning("uct_agent.gateway guide failed kind=%s", name)
         return []
+
+
+def model_skeleton(name: str, args: Any) -> Optional[dict]:
+    """The value-free skeleton of a request to the ACTIVATED kind `name` (Kind.skeleton), or None (not activated, not
+    registered, none, unreadable, or it fails: the replay then says only that a result was shown)."""
+    if not kind_enabled(name) or not isinstance(args, dict):
+        return None
+    k = registry().get(name)
+    if k is None or k.skeleton is None:
+        return None
+    try:
+        got = k.skeleton(args)
+    except Exception:                       # noqa: BLE001 -- a skeleton never breaks a turn
+        log.warning("uct_agent.gateway skeleton failed kind=%s", name)
+        return None
+    return got if isinstance(got, dict) else None
 
 
 @dataclass

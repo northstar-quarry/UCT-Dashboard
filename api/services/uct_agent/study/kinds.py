@@ -17,6 +17,7 @@ marketdata/kinds.py and turn.LOCAL_ONLY_ACTIONS are never edited.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -168,6 +169,22 @@ def run_precheck(params) -> "str | None":
     return plan.check(params)
 
 
+#: the browser's own bound on a plan's text (app/src/agent/capabilities/study.js MAX_PLAN_TEXT)
+MAX_PLAN_TEXT = 8000
+
+
+def run_skeleton(args: dict) -> "dict | None":
+    """study.run's Kind.skeleton: the stored request's args.plan (JSON text, read exactly as study.js reads it) through
+    plan.skeleton (VALIDATED, value-free), or None."""
+    from api.services.uct_agent.study import plan
+    raw = args.get("plan") if isinstance(args, dict) else None
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) and len(raw) <= MAX_PLAN_TEXT else None
+    except ValueError:
+        return None
+    return plan.skeleton(parsed) if isinstance(parsed, dict) else None
+
+
 def _guide(caller: dict) -> list:
     """study.run's planner guide (study/guide.py): the armed datasets through the door, the operators, the plan format and
     worked plans; value-free. The gateway hands it to turn._catalog_lines while study.run is activated, and ONLY for a
@@ -189,7 +206,7 @@ def register(registry) -> None:
         description="Dataset and field schema for UCT Agent studies (ids, labels, units, cadence); never a value."))
     registry.register(Kind(
         name=RUN_KIND, fn=_run, freshness="periodic", category="market", owner="agent-lead",
-        validate=run_precheck, model_isolated=True, guide=_guide,
+        validate=run_precheck, model_isolated=True, guide=_guide, skeleton=run_skeleton,
         description="Run a validated study plan on the server; the member sees the answer, the model never does."))
     registry.register(Kind(
         name=EXPLAIN_KIND, fn=_explain, freshness="periodic", category="market", owner="agent-lead",

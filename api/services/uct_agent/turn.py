@@ -1918,6 +1918,21 @@ def _local_requests(data) -> str:
     return ("The member asked for: " + "; ".join(parts) + ".") if parts else ""
 
 
+#: 2026-12-05 R2 (AGENT-COMMON-ARCHITECTURE §3.3): the fixed words before a local row's value-free request skeletons
+PRIOR_REQUEST_NOTE = ("What UCT ran is in the prior_request block below (the request only, never its result): to redo or change "
+                      "it, edit that request and plan it again.")
+
+
+def _prior_requests(data) -> str:
+    """A local row's requests as their capabilities' registered, value-free skeletons (skeleton.py; study.run's is the
+    VALIDATED plan's operators, params and dataset names), each inside an escaped <prior_request> block. "" for none."""
+    from api.services.uct_agent import skeleton
+    items = skeleton.replay_items(data, LOCAL_ONLY_ACTIONS)
+    if not items:
+        return ""
+    return " ".join([PRIOR_REQUEST_NOTE] + [_block("prior_request", sk) for sk in items])
+
+
 def _kn_frame():
     from api.services.uct_agent.knowledge import frame
     return frame
@@ -1930,7 +1945,7 @@ def outcome_for_model(t: dict) -> str:
         return UNREADABLE_OUTCOME
     if is_local_row(t):
         asked = _local_requests(data)
-        return f"{LOCAL_RESULT_NOTE} {asked}".strip()
+        return f"{LOCAL_RESULT_NOTE} {asked} {_prior_requests(data)}".strip()
     if data.get("knowledge") is True or KNOWLEDGE_REF in str(t.get("text") or ""):
         return KNOWLEDGE_REPLAY                            # Brain text is never replayed (W3 coach × Brain)
     # Label what UCT ACTUALLY did. A proposal was never executed, so it
