@@ -40,7 +40,7 @@ export const DEVICE_WM_FROM_FULL_D = false
  * No live rollup feeds these files (they are not STORED_TFS: live.js, liveFeed.js); today reaches them through D.
  * A browser that holds no W / M pack (an older build, a manifest without them) answers null exactly as before.
  *
- * ⛔ THE READS ARE OFF BY DEFAULT UNTIL PARITY IS READ (review of #3716, the lead's ruling 2026-12-02): the packs are
+ * ⛔ THE READS WERE OFF BY DEFAULT UNTIL PARITY WAS READ (review of #3716, the lead's ruling 2026-12-02): the packs are
  * built from the WORKER's store, and what a chart receives comes from the web / bars-api stores; an uncorrected W / M
  * row older than the overlay's back window (8 weeks / 3 months) on the worker would differ. So the FILES are kept and
  * downloaded when the manifest names them (PACK_TFS, so the flip costs no download), and the page asks W / M of the
@@ -49,10 +49,10 @@ export const DEVICE_WM_FROM_FULL_D = false
  * only after `python tools/ffseed_wm_parity.py --packs` has been read against the first published W / M packs.
  * ⭐ (2026-12-10) The packs published now hold only the server's bars the D copy does not give, proven per ticker against what
  * BARS-API serves (api/services/ffseed_wm_exceptions.py): an answer is the D copy's own weeks / months with those laid over
- * (resample.composeServed). The default flips once a sweep with the key set shows no W / M mismatch.
+ * (resample.composeServed). ON only after a sweep of those packs with the key set showed no W / M candle changing or wrong.
  */
 export const DEVICE_WM_STORAGE_KEY = 'uct.deviceWM'
-export const DEVICE_WM_READS_DEFAULT = false
+export const DEVICE_WM_READS_DEFAULT = true
 /** Does this page ask the device for W / M? `read`: the storage read (tests); '1' on, '0' off, anything else the default. */
 export function resolveDeviceWmReads({ dflt = DEVICE_WM_READS_DEFAULT, read = null } = {}) {
   let v = null
