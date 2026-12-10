@@ -10,6 +10,8 @@ accuracy bug, and it keeps W / M off the device, which holds every daily already
 published without it. The dry run (`count`) writes nothing and needs no switch.
 `BARS_WM_FROM_D=dry` runs that count in the nightly slot and LOGS it, every line starting `[wm-dry]` (`railway logs`): the
 counts, then the 20 biggest price changes. It writes nothing to the bars store and publishes nothing.
+`BARS_WM_FROM_D=undo` takes EVERY rewrite of this job back, at once after a restart (`undo_all`, lines `[wm-undo]`), and
+withdraws the devices' list. Nobody runs a command on the servers: those four values are the whole control.
 
 WHAT IS REWRITTEN. A HELD, COMPLETED week / month behind the one in progress whose days the daily holds (from the first
 daily on), to the app's own resample of the SERVED daily (`_fmt_sqlite_bars` -> `_resample_weekly_iso` / `_monthly_iso`:
@@ -23,17 +25,27 @@ A SUSPECT DAILY IS NEVER SPREAD (`suspect`): the whole ticker is skipped and nam
   step            a split-sized one-session step nothing declares
   basis           a completed period whose four prices sit at ONE other ratio to the stored row's (two price bases)
   disagree        a completed period more than DISAGREE_PCT away and not merely a partial stored bar
-The last three are lifted by naming the ticker in `<DATA_DIR>/wm_from_daily_proven.txt` (its daily was proven by hand);
-the first two never are.
+  wide            ...more than DISAGREE_PCT away and it looks like a partial stored bar (the daily is wider, on more volume),
+                  which a bad wide print looks like too, and the vendor's dailies READ AGAIN do not confirm it
+  ledger-unread   this process has not loaded the corrections ledger or the rebuilt history (`ledger`)
+`step`, `basis`, `disagree` and `wide` are lifted by naming the ticker in `<DATA_DIR>/wm_from_daily_proven.txt` (its daily was
+proven by hand); the others never are.
 
-THE WRITE is the overlay's own (`bars_fetch._wm_write`): compare-and-set against the row the plan read, the old and new
-row logged to `wm_rewrite_undo` in the SAME transaction, history_rev moved. `undo(SYM)` restores (`bars_fetch.wm_undo`), and
-an undone period is never rewritten. Nightly, leader only, resumable (`<DATA_DIR>/wm_from_daily.json`), at most
-`BARS_WM_FROM_D_CAP` tickers WRITTEN a night (400).
+THE WRITE is the overlay's own (`bars_fetch._wm_write`): compare-and-set against the row AS STORED, the old and new row
+logged to `wm_rewrite_undo` in the SAME transaction, history_rev moved. `undo(SYM)` restores (`bars_fetch.wm_undo`), and an
+undone period is never rewritten; `undo_all` takes the whole job back (`wm_from_daily_log` names its writes). Nightly, leader
+only, resumable (`<DATA_DIR>/wm_from_daily.json`), at most half the time busy (`_rest`), at most `BARS_WM_FROM_D_CAP`
+tickers WRITTEN a night.
 
-THE DEVICE. A ticker whose served W and M equal its daily's, checked after the write, is recorded (`wm_from_daily` table:
-the history revs it was checked at); the nightly seed build names those still at these revs in the manifest
-(`wm_from_d`), and only for them does a device build W / M from the daily it holds (deviceStore/resample.deriveServed).
+THE SERVED DAILY CARRIES the corrections ledger and the rebuilt history, so the rows written do too. Each ticker's record
+names the ledger it was read under: when that moves (a correction published, or RETIRED) the ticker is read again, and a row
+this job wrote follows its daily back without counting as a disagreement.
+
+THE DEVICE. A ticker whose SERVED W and M equal its served daily's is recorded (`wm_from_daily` table: the history revs and the
+ledger it was checked at, and a digest of that daily). BARS-API, which members read, publishes its list (`publish_served`);
+the worker, whose daily devices hold, names in the seed manifest (`wm_from_d`) only the tickers BOTH have checked, on the SAME
+daily (`named`). Both lists are told again every hour, so a ticker goes live, or is taken back, on its own: only for a ticker named
+does a device build W / M from the daily it holds (deviceStore/resample.deriveServed).
 
     python -m api.services.wm_from_daily count [--out FILE] [SYM ...]     # writes nothing
     python -m api.services.wm_from_daily undo SYM
@@ -44,6 +56,8 @@ import json
 import logging
 import os
 import time
+import zlib
+from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, Iterable, List, Optional
 from zoneinfo import ZoneInfo
@@ -70,11 +84,29 @@ def dry() -> bool:
     return os.environ.get("BARS_WM_FROM_D", "0").strip().lower() == "dry"
 
 
+def undoing() -> bool:
+    return os.environ.get("BARS_WM_FROM_D", "0").strip().lower() == "undo"
+
+
+#: a night's most tickers WRITTEN: the whole universe in two nights (the night's window is the other bound, `night_over`)
+DEFAULT_CAP = 7000
+
+
 def nightly_cap() -> int:
     try:
-        return max(0, int(os.environ.get("BARS_WM_FROM_D_CAP", "400") or 400))
+        return max(0, int(os.environ.get("BARS_WM_FROM_D_CAP") or DEFAULT_CAP))
     except ValueError:
-        return 400
+        return DEFAULT_CAP
+
+
+def _today() -> date:
+    return datetime.now(_ET).date()
+
+
+def _rest(since: float, pause: float) -> None:
+    """Between two tickers: as long as the last one took (so this job is busy half the time at most), `pause` at least. 0: none."""
+    if pause:
+        time.sleep(max(pause, min(5.0, time.monotonic() - since)))
 
 
 def _path(name: str) -> str:
@@ -100,7 +132,7 @@ def vendor_splits(today: Optional[date] = None) -> Optional[Dict[str, list]]:
     """{vendor ticker: [(date, ratio)]} of the last SPLIT_SPAN_DAYS, or None when the vendor did not answer whole."""
     from api.services import ffseed
     from api.services.reference_corp_actions import split_ratio
-    today = today or datetime.now(_ET).date()
+    today = today or _today()
     try:
         rows = ffseed._massive_split_range((today - timedelta(days=SPLIT_SPAN_DAYS)).isoformat(), today.isoformat())
     except Exception as e:  # noqa: BLE001 - no list: tickers with cold metadata are then skipped
@@ -154,13 +186,87 @@ def _step(bars: list) -> bool:
     return False
 
 
+def vendor_days(sym: str, frm: int, to: int) -> Optional[Dict[int, tuple]]:
+    """THE SECOND READ: {YYYYMMDD: (h, l, c)}, the vendor's adjusted dailies of [frm, to] now, or None (no answer)."""
+    from api.services import bars_fetch as bf, reseal_backfill
+    try:
+        reseal_backfill._take()             # a vendor rate token
+        cli = bf._get_client()
+        data = cli._get(f"{bf._REST_BASE}/v2/aggs/ticker/{bf.to_polygon_symbol(sym)}/range/1/day/{_iso(frm)}/{_iso(to)}"
+                        f"?adjusted=true&sort=asc&limit=50000&apiKey={cli._api_key}")
+        if data.get("next_url"):
+            return None                     # more than one page: not whole
+        return {int(datetime.fromtimestamp(int(b["t"]) / 1000 + 43200, _ET).strftime("%Y%m%d")):
+                (float(b["h"]), float(b["l"]), float(b["c"])) for b in data.get("results") or []}
+    except Exception as e:  # noqa: BLE001 - no second read: the ticker is skipped
+        _log.warning("[wm-from-daily] second read of %s: %s", sym, type(e).__name__)
+        return None
+
+
+def _confirmed(sym: str, wide: list, second) -> bool:
+    """Do the vendor's dailies, read again, give every `wide` period [(days, new row)] the daily's own high, low and close?"""
+    got = second(sym, min(d[0] for d, _n in wide), max(d[-1] for d, _n in wide)) if second else None
+    if not got:
+        return False
+    for days, new in wide:
+        rows = [got.get(d) for d in days]
+        if None in rows:
+            return False
+        again = (max(r[0] for r in rows), min(r[1] for r in rows), rows[-1][2])
+        if any(abs(a / n - 1.0) > _ONE_RATIO for a, n in zip(again, new[1:4])):
+            return False
+    return True
+
+
+def ledger(sym: str) -> Optional[str]:
+    """The corrections ledger and the rebuilt history this process serves `sym`'s daily under, as one word; None while it
+    cannot tell (not loaded here yet): that daily is not what members get."""
+    from api.services import bars_corrections as cor, bars_rebuild as reb
+    if not reb.vouches(sym) or (cor.active(sym) and cor._index(sym) is None):      # its payload is not on this volume
+        return None
+    return _word(sym)
+
+
+def _word(sym: str) -> Optional[str]:
+    """`ledger` from the two manifests alone: no payload is read (the hourly list asks it of every ticker)."""
+    from api.services import bars_corrections as cor, bars_rebuild as reb
+    reb._fresh()
+    parts = []
+    for m in (cor, reb):
+        st = m._state
+        if m.enabled() and not st["loaded"]:
+            return None
+        parts.append(f"{m._rev(sym)}" if m.enabled() and (sym in st["symbols"] or sym in st["retired"]) else "0")
+    return ":".join(parts)
+
+
+def _digest(served_d: list, today: date) -> str:
+    """The daily before this year, in one word: its first day and every day's prices. Two stores with the same word hold the
+    same past (this year's days move nightly; a device shows the same ones on its daily chart)."""
+    cut = f"{today.year}-01-01"
+    text = "".join(f"{b['t']},{b['o']:.4f},{b['h']:.4f},{b['l']:.4f},{b['c']:.4f};" for b in served_d if b["t"] < cut)
+    return f"{today.year}:{served_d[0]['t']}:{zlib.crc32(text.encode()):08x}"
+
+
+def _ours(sym: str, tf: str) -> Dict[int, tuple]:
+    """{key: the newest row a W / M rewrite from the daily wrote there and nobody undid}."""
+    from api.services import bars_sqlite
+    try:
+        return {int(r[0]): tuple(r[1:6]) for r in bars_sqlite._conn().execute(
+            "SELECT ts, o2, h2, l2, c2, v2, MAX(at_ms) FROM wm_rewrite_undo WHERE ticker=? AND tf=? AND reverted IS NULL "
+            "GROUP BY ts", (sym, tf)).fetchall()}
+    except Exception:  # noqa: BLE001 - no table yet
+        return {}
+
+
 def _doubt(old, new) -> Optional[str]:
-    """'basis' | 'disagree' | None for one completed period: its stored row against the daily's."""
+    """'basis' | 'disagree' | 'wide' | None for one completed period: its held row against the daily's."""
     ratios = [o / n for o, n in zip(old[:4], new[:4]) if n]
     if max(ratios) - min(ratios) <= _ONE_RATIO and abs(ratios[0] - 1.0) * 100.0 > BASIS_PCT:
         return "basis"
-    partial = old[1] <= new[1] and old[2] >= new[2] and (old[4] or 0) < (new[4] or 0)
-    return "disagree" if _pct(old, new) > DISAGREE_PCT and not partial else None
+    if _pct(old, new) <= DISAGREE_PCT:
+        return None
+    return "wide" if old[1] <= new[1] and old[2] >= new[2] and (old[4] or 0) < (new[4] or 0) else "disagree"
 
 
 def _iso(key: int) -> str:
@@ -168,12 +274,20 @@ def _iso(key: int) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:]}"
 
 
-def plan_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: frozenset = frozenset()) -> dict:
-    """READ ONLY. {"sym", "suspect": reason | None, "tfs": {tf: [[key, old(o,h,l,c,v), new(o,h,l,c,v)]]},
-    "open": {tf: n} periods left as stored that still differ, "older": a W / M row before the daily's first}."""
-    from api.services import bars_fetch as bf, bars_sanitize
+def plan_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: frozenset = frozenset(), *,
+                second=None) -> dict:
+    """READ ONLY. {"sym", "suspect": reason | None, "tfs": {tf: [[key, served(o,h,l,c,v), new(o,h,l,c,v), stored(o,h,l,c,v)]]},
+    "open": {tf: n} periods left as stored that still differ, "older": a served W / M row before the daily's first,
+    "ledger", "digest" (`ledger`, `_digest`)}. JUDGED ON WHAT IS SERVED; `stored` is the write's compare-and-set. Linear in
+    the daily's rows. `second` (`vendor_days`): the second read of a `wide` period."""
+    from api.services import bars_corrections, bars_fetch as bf, bars_sanitize
     S = sym.upper()
-    out = {"sym": S, "suspect": None, "tfs": {}, "open": {}, "older": False}
+    out = {"sym": S, "suspect": None, "tfs": {}, "open": {}, "older": False, "ledger": ledger(S), "digest": None}
+    if out["ledger"] is None:
+        return {**out, "suspect": "ledger-unread"}
+    rec = _recorded(S)
+    moved = bool(rec and rec[4] and rec[4] != out["ledger"])     # the ledger moved under the rows this job wrote
+    wide = []
     with bars_sanitize.suppress_meta_warm():
         raw = bf.read_newest(S, "D", ROWS)
         if not raw:
@@ -189,11 +303,18 @@ def plan_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: fro
             return out
         if S not in trusted and _step(served_d):
             return {**out, "suspect": "step"}
+        out["digest"] = _digest(served_d, _today())
         first, last = int(served_d[0]["t"].replace("-", "")), int(served_d[-1]["t"].replace("-", ""))
+        held_days = [int(r[0]) for r in raw]
         for tf in TFS:
-            rows = {int(r[0]): tuple(r[1:6]) for r in bf.read_newest(S, tf, ROWS) or [] if None not in r[1:5]}
+            with bars_corrections.raw_reads():
+                as_stored = bf.read_newest(S, tf, ROWS) or []
+            stored = {int(r[0]): tuple(r[1:6]) for r in as_stored}
+            rows = {int(p["t"].replace("-", "")): (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                    for p in bf._fmt_sqlite_bars(bars_corrections.apply_rows(S, tf, as_stored), tf, S)}
             if not rows:
                 continue
+            ours = _ours(S, tf) if moved else {}
             rs = bf._resample_weekly_iso(served_d, S) if tf == "W" else bf._resample_monthly_iso(served_d, S)
             new = {int(p["t"].replace("-", "")): (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]),
                                                   int(p["v"] or 0)) for p in rs}
@@ -206,53 +327,60 @@ def plan_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: fro
                 # (the first daily's period may hold sessions from before it: the daily's only when the series starts there)
                 if k < k0 or k >= k1 or (k == k0 and older):
                     continue
-                old, want = rows.get(k), new.get(k)
-                if old is not None and want is not None:
-                    old = (float(old[0]), float(old[1]), float(old[2]), float(old[3]), int(old[4] or 0))
-                    if old == want:
-                        continue
-                days = [r for r in raw if bf._wm_key_of(tf, int(r[0])) == k] if want is not None else []
-                if old is None or want is None or k in reverted or not bf._wm_period_rows_complete(
-                        tf, k, days, last, first if k == k0 else None):
+                old, want, held = rows.get(k), new.get(k), stored.get(k)
+                if old is not None and old == want:
+                    continue
+                days = held_days[bisect_left(held_days, bf._wm_period_start(tf, k)):
+                                 bisect_right(held_days, bf._wm_period_end_ymd(tf, k))]
+                # (a stored row that already IS the daily's is served as something else: no write here changes that)
+                if old is None or want is None or held is None or held == want or k in reverted or not \
+                        bf._wm_period_rows_complete(tf, k, [(d,) for d in days], last, first if k == k0 else None):
                     left += 1
                     continue
-                doubt = None if S in trusted else _doubt(old, want)
-                if doubt:
+                doubt = None if S in trusted or (k in ours and ours[k] == held) else _doubt(old, want)
+                if doubt == "wide":
+                    wide.append((days, want))
+                elif doubt:
                     return {**out, "suspect": doubt, "tfs": {}, "open": {}}
-                todo.append([k, list(old), list(want)])
+                todo.append([k, list(old), list(want), list(held)])
             if todo:
                 out["tfs"][tf] = todo
             if left:
                 out["open"][tf] = left
+    if wide and not _confirmed(S, wide, second):
+        return {**out, "suspect": "wide", "tfs": {}, "open": {}}
     return out
 
 
-def agrees(sym: str) -> bool:
-    """Do the stored W and M of `sym` equal its daily's, row for row, over the whole daily?"""
+def checked(sym: str) -> tuple:
+    """(do the SERVED W and M of `sym` equal its served daily's, row for row, over the whole daily; the plan that says so)"""
     p = plan_symbol(sym, splits={}, trusted=frozenset([sym.upper()]))
-    return not p["suspect"] and not p["tfs"] and not p["open"] and not p["older"]
+    return bool(p["digest"]) and not (p["suspect"] or p["tfs"] or p["open"] or p["older"]), p
 
 
 # ── the dry run ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def count(symbols: Optional[Iterable[str]] = None, *, plan_one: Callable[..., dict] = plan_symbol,
-          splits=vendor_splits, top: int = 20, stop: Callable[[], bool] = lambda: False, pause: float = 0.0) -> dict:
+          splits=vendor_splits, second=vendor_days, top: int = 20, stop: Callable[[], bool] = lambda: False,
+          pause: float = 0.0) -> dict:
     """WRITES NOTHING. What a full run would change: tickers, bars by size, tickers skipped by reason, and the `top`
     biggest price changes (one a ticker) with old and new values. `stop` ends it early (`last`: the last ticker read)."""
     sp, trusted = splits(), proven()
     res = {"tickers": 0, "changed": 0, "same": 0, "skipped": {}, "failed": 0,
            "bars": {tf: {b: 0 for b in BUCKETS} for tf in TFS}, "left": {tf: 0 for tf in TFS}, "top": [],
            "done": True, "last": None}
-    worst = []
+    worst, started = [], time.monotonic()
+    at = started
     for sym in (list(symbols) if symbols is not None else universe()):
         if stop():
             res["done"] = False
             break
+        _rest(at, pause)
+        at = time.monotonic()
         res["tickers"] += 1
         res["last"] = sym
-        time.sleep(pause)
         try:
-            p = plan_one(sym, sp, trusted)
+            p = plan_one(sym, sp, trusted, second=second)
         except Exception as e:  # noqa: BLE001 - one bad series never ends the count
             _log.warning("[wm-from-daily] count %s: %s", sym, type(e).__name__)
             res["failed"] += 1
@@ -265,7 +393,7 @@ def count(symbols: Optional[Iterable[str]] = None, *, plan_one: Callable[..., di
         res["changed" if p["tfs"] else "same"] += 1
         best = None
         for tf, rows in p["tfs"].items():
-            for k, old, new in rows:
+            for k, old, new, _stored in rows:
                 res["bars"][tf][bucket_of(old, new)] += 1
                 pct = _pct(old, new)
                 if pct > 0 and (best is None or pct > best["pct"]):
@@ -273,6 +401,7 @@ def count(symbols: Optional[Iterable[str]] = None, *, plan_one: Callable[..., di
         if best:
             worst.append(best)
     res["top"] = sorted(worst, key=lambda x: -x["pct"])[:top]
+    res["seconds"] = round(time.monotonic() - started)
     return res
 
 
@@ -281,11 +410,12 @@ _DRY_STATE = "wm_from_daily_dry.json"
 DRY_PREFIX = "[wm-dry]"
 
 
-def dry_run(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, pause: float = 0.02) -> dict:
+def dry_run(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, second=vendor_days,
+            pause: float = 0.02) -> dict:
     """One night's count, LOGGED (`DRY_PREFIX`); from where the last unfinished one stopped."""
     cursor = _load_state(_DRY_STATE).get("cursor") or ""
     todo = [s for s in universe() if s > cursor]
-    res = count(todo, splits=splits, stop=stop, pause=pause)
+    res = count(todo, splits=splits, second=second, stop=stop, pause=pause)
     _save_state({"cursor": "" if res["done"] else res["last"] or cursor, "at": time.time()}, _DRY_STATE)
     head = {k: v for k, v in res.items() if k != "top"}
     _log.warning("%s summary after=%s of=%d %s", DRY_PREFIX, cursor or "-", len(todo), json.dumps(head, sort_keys=True))
@@ -298,7 +428,11 @@ def dry_run(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, p
 # ── the nightly run ──────────────────────────────────────────────────────────────────────────────────────────────
 
 _DDL = ("CREATE TABLE IF NOT EXISTS wm_from_daily (ticker TEXT PRIMARY KEY, status TEXT NOT NULL, d_rev INTEGER,"
-        " w_rev INTEGER, m_rev INTEGER, at REAL NOT NULL) WITHOUT ROWID")
+        " w_rev INTEGER, m_rev INTEGER, at REAL NOT NULL, ledger TEXT, digest TEXT) WITHOUT ROWID")
+#: the writes of THIS job in `wm_rewrite_undo` (the read overlay logs its own there too): what `undo_all` takes back
+_LOG_DDL = ("CREATE TABLE IF NOT EXISTS wm_from_daily_log (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL,"
+            " undone REAL, PRIMARY KEY (ticker, tf, at_ms)) WITHOUT ROWID")
+_COLS = "status, d_rev, w_rev, m_rev, ledger, digest"
 
 
 def _revs(c, sym: str) -> tuple:
@@ -307,37 +441,91 @@ def _revs(c, sym: str) -> tuple:
     return tuple(int(got.get(tf) or 0) for tf in ("D", "W", "M"))
 
 
-def _record(sym: str, status: str) -> None:
+def _recorded(sym: str) -> Optional[tuple]:
+    """`sym`'s record (_COLS), or None."""
     from api.services import bars_sqlite
+    try:
+        return bars_sqlite._conn().execute(f"SELECT {_COLS} FROM wm_from_daily WHERE ticker=?", (sym,)).fetchone()
+    except Exception:  # noqa: BLE001 - no table yet
+        return None
+
+
+def _record(sym: str, status: str, plan: Optional[dict] = None) -> None:
+    """`plan`: the plan `status` was judged on. A ticker skipped keeps the ledger its rows were last written under."""
+    from api.services import bars_sqlite
+    was = _recorded(sym)
+    skipped = not plan or bool(plan["suspect"])
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
         c.execute(_DDL)
-        c.execute("INSERT OR REPLACE INTO wm_from_daily VALUES (?, ?, ?, ?, ?, ?)",
-                  (sym, status, *_revs(c, sym), time.time()))
+        c.execute("INSERT OR REPLACE INTO wm_from_daily VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                  (sym, status, *_revs(c, sym), time.time(), (was[4] if was else None) if skipped else plan["ledger"],
+                   None if skipped else plan["digest"]))
         c.commit()
         bars_sqlite._committed(c)
 
 
+def _still(sym: str, rec, revs: tuple) -> bool:
+    """Is the record still true: found in agreement, at these history revs and this ledger, on a digest of this year?"""
+    return bool(rec) and rec[0] == OK and tuple(int(x or 0) for x in rec[1:4]) == revs and bool(rec[4]) \
+        and rec[4] == _word(sym) and str(rec[5]).startswith(f"{_today().year}:")
+
+
 def _checked(sym: str) -> bool:
-    """Was `sym` found in agreement, and has no history of its D, W or M moved since?"""
+    """Was `sym` found in agreement, and has neither the history of its D, W or M nor its ledger moved since?"""
+    from api.services import bars_sqlite
+    return _still(sym, _recorded(sym), _revs(bars_sqlite._conn(), sym))
+
+
+def device_symbols() -> Dict[str, str]:
+    """{ticker: its daily's digest} of THIS store's tickers whose served W and M are their daily's, as checked."""
     from api.services import bars_sqlite
     c = bars_sqlite._conn()
     try:
-        r = c.execute("SELECT status, d_rev, w_rev, m_rev FROM wm_from_daily WHERE ticker=?", (sym,)).fetchone()
-    except Exception:  # noqa: BLE001 - no table yet
-        return False
-    return bool(r) and r[0] == OK and tuple(int(x or 0) for x in r[1:]) == _revs(c, sym)
-
-
-def device_symbols() -> List[str]:
-    """The tickers whose stored W and M are their daily's, as checked: what a device may build from its own daily."""
-    from api.services import bars_sqlite
-    c = bars_sqlite._conn()
-    try:
-        names = [r[0] for r in c.execute("SELECT ticker FROM wm_from_daily WHERE status=? ORDER BY ticker", (OK,)).fetchall()]
+        recs = c.execute(f"SELECT ticker, {_COLS} FROM wm_from_daily WHERE status=?", (OK,)).fetchall()
     except Exception:  # noqa: BLE001 - no table: nobody
+        return {}
+    revs: Dict[str, dict] = {}
+    for t, tf, r in c.execute("SELECT ticker, tf, history_rev FROM series_meta WHERE tf IN ('D', 'W', 'M')").fetchall():
+        revs.setdefault(t, {})[tf] = int(r or 0)
+    return {r[0]: r[6] for r in recs
+            if _still(r[0], r[1:], tuple(revs.get(r[0], {}).get(tf, 0) for tf in ("D", "W", "M")))}
+
+
+# ── who a device may build W / M for: the tickers BOTH bars-api (what members are served) and the worker (what devices hold)
+#    have checked, on one daily ──────────────────────────────────────────────────────────────────────────────────
+
+SERVED_KEY = "wm-from-d/served.json"
+SERVED_MAX_AGE_S = 26 * 3600      # a list older than this is no list
+
+
+def publish_served() -> bool:
+    """BARS-API: its own list, for the worker. An empty one while the switch is not 1."""
+    from api.services import data_sync
+    body = {"at": time.time(), "symbols": device_symbols() if enabled() else {}}
+    return bool(data_sync.put_bytes(SERVED_KEY, json.dumps(body, sort_keys=True).encode(), "application/json"))
+
+
+def named() -> List[str]:
+    """THE WORKER: the tickers the seed manifest names. None unless bars-api's list is here, recent, and on the same daily."""
+    from api.services import data_sync
+    if not enabled():
         return []
-    return [s for s in names if _checked(s)]
+    try:
+        got = json.loads(data_sync.get_bytes(SERVED_KEY) or b"{}")
+        if not 0 <= time.time() - float(got.get("at") or 0) + 300 <= SERVED_MAX_AGE_S:
+            return []
+        served = got["symbols"]
+        return sorted(s for s, d in device_symbols().items() if d and served.get(s) == d)
+    except Exception as e:  # noqa: BLE001 - no list: devices ask the server, as now
+        _log.warning("[wm-from-daily] bars-api's list: %s", type(e).__name__)
+        return []
+
+
+def tell(serves: bool) -> bool:
+    """Every hour: bars-api publishes its list, the worker restates the manifest's."""
+    from api.services import ffseed
+    return publish_served() if serves else ffseed.restate_wm(named())
 
 
 def _load_state(name: str = "wm_from_daily.json") -> dict:
@@ -357,8 +545,8 @@ def _save_state(s: dict, name: str = "wm_from_daily.json") -> None:
     os.replace(tmp, p)
 
 
-def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, splits=vendor_splits,
-        stop: Callable[[], bool] = lambda: False, pause: float = 0.01) -> dict:
+def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, splits=vendor_splits, second=vendor_days,
+        stop: Callable[[], bool] = lambda: False, pause: float = 0.02) -> dict:
     """One night: from the saved ticker on, at most `cap` tickers written. Refuses unless the switch is on."""
     from api.services import bars_api_roles, bars_fetch as bf
     if not enabled():
@@ -366,6 +554,7 @@ def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, split
     if not bf._wm_back_write_enabled():
         return {"refused": "BARS_WM_BACK_WRITE=0"}
     bars_api_roles.leader_only("wm from daily")
+    from api.services import bars_sqlite
     cap = nightly_cap() if cap is None else cap
     state = _load_state()
     cursor = state.get("cursor") or ""
@@ -377,31 +566,38 @@ def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, split
         if res["written"] >= cap or stop():
             res["done"] = False
             break
-        cursor = sym
+        cursor, at = sym, time.monotonic()
         try:
             if _checked(sym):
                 res["agree"] += 1
                 continue
-            p = plan_symbol(sym, sp, trusted)
+            p = plan_symbol(sym, sp, trusted, second=second)
             if p["suspect"]:
                 res["skipped"][p["suspect"]] = res["skipped"].get(p["suspect"], 0) + 1
-                _record(sym, f"suspect:{p['suspect']}")
+                _record(sym, f"suspect:{p['suspect']}", p)
                 continue
             for tf, rows in p["tfs"].items():
-                todo = [{"t": _iso(k), "o": n[0], "h": n[1], "l": n[2], "c": n[3], "v": n[4]} for k, _o, n in rows]
-                res["rows"] += bf._wm_write(sym, tf, todo, [(k, *o) for k, o, _n in rows])
+                todo = [{"t": _iso(k), "o": n[0], "h": n[1], "l": n[2], "c": n[3], "v": n[4]} for k, _o, n, _s in rows]
+                at_ms = int(time.time() * 1000)
+                with bars_sqlite._WRITE_LOCK:        # named BEFORE it is made: no write of this job is ever unknown to undo_all
+                    c = bars_sqlite._conn()
+                    c.execute(_LOG_DDL)
+                    c.execute("INSERT OR IGNORE INTO wm_from_daily_log VALUES (?, ?, ?, NULL)", (sym, tf, at_ms))
+                    c.commit()
+                    bars_sqlite._committed(c)
+                res["rows"] += bf._wm_write(sym, tf, todo, [(k, *s) for k, _o, _n, s in rows], at_ms)
             if p["tfs"]:
                 res["written"] += 1
                 bf.cache.delete_prefix(f"bars_{sym}_")
-            good = agrees(sym)
+            good, q = checked(sym)
             res["agree"] += good
-            _record(sym, OK if good else "older" if p["older"] else "open")
+            _record(sym, OK if good else "older" if q["older"] else "open", q)
         except Exception as e:  # noqa: BLE001 - one bad series never ends the night
             _log.warning("[wm-from-daily] %s: %s: %s", sym, type(e).__name__, e)
             res["failed"] += 1
         finally:
             _save_state({"cursor": cursor, "at": time.time()})
-        time.sleep(pause)
+            _rest(at, pause)
     if res["done"]:
         _save_state({"cursor": "", "at": time.time(), "passes": int(state.get("passes") or 0) + 1})
     _log.warning("[wm-from-daily] %s", res)
@@ -414,8 +610,43 @@ def undo(sym: str) -> dict:
     return {tf: bf.wm_undo(sym, tf) for tf in TFS}
 
 
-NIGHT_MAX_S = 2 * 3600            # one night's work, at most...
-NIGHT_START_MIN, NIGHT_LAST_START_MIN, NIGHT_END_MIN = 190, 300, 360     # ...started 03:10-05:00 ET, over by 06:00
+def undo_all(*, stop: Callable[[], bool] = lambda: False, pause: float = 0.02) -> dict:
+    """EVERY rewrite this job made and nobody took back, newest first: each row that still holds what was written gets its old
+    value again (compare-and-set; `kept`: rows changed since, left alone). Its periods are free to be rewritten later. The
+    tickers' records go first, so no list names them meanwhile. Resumable: a rewrite taken back is never taken twice."""
+    from api.services import bars_api_roles, bars_fetch as bf, bars_sqlite
+    bars_api_roles.leader_only("wm from daily undo")
+    res = {"rewrites": 0, "restored": 0, "kept": 0, "done": True}
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_DDL)
+        c.execute(_LOG_DDL)
+        c.execute("DELETE FROM wm_from_daily")
+        c.commit()
+        bars_sqlite._committed(c)
+    for sym, tf, at_ms in c.execute("SELECT ticker, tf, at_ms FROM wm_from_daily_log WHERE undone IS NULL "
+                                    "ORDER BY at_ms DESC").fetchall():
+        if stop():
+            res["done"] = False
+            break
+        at = time.monotonic()
+        got = bf.wm_undo(sym, tf, at_ms, pin=False)
+        with bars_sqlite._WRITE_LOCK:
+            c.execute("UPDATE wm_from_daily_log SET undone=? WHERE ticker=? AND tf=? AND at_ms=?", (time.time(), sym, tf, at_ms))
+            c.commit()
+            bars_sqlite._committed(c)
+        bf.cache.delete_prefix(f"bars_{sym}_")
+        res["rewrites"] += 1
+        res["restored"] += got.get("restored", 0)
+        res["kept"] += got.get("skipped", 0)
+        _rest(at, pause)
+    _save_state({})
+    _log.warning("[wm-undo] %s", json.dumps(res, sort_keys=True))
+    return res
+
+
+#: The night: from 03:10 ET until the early session opens at 04:00 (a day without one: 08:00), four hours at most.
+NIGHT_START_MIN, NIGHT_END_MIN, NIGHT_END_CLOSED_MIN, NIGHT_MAX_S = 190, 240, 480, 4 * 3600
 
 
 def _pack_building() -> bool:
@@ -427,16 +658,20 @@ def _pack_building() -> bool:
         return False
 
 
+def _night_end(now: datetime) -> int:
+    from api.services import bars_fetch as bf
+    return NIGHT_END_MIN if bf._is_trading_day_ymd(now.date()) else NIGHT_END_CLOSED_MIN
+
+
 def night_due(now: datetime, last: Optional[date]) -> bool:
     """May tonight's work start? Once a day, off-hours, and never beside a pack build: it waits for one to end, and gives
     the night up when none of the window is left."""
-    m = now.hour * 60 + now.minute
-    return last != now.date() and NIGHT_START_MIN <= m < NIGHT_LAST_START_MIN and not _pack_building()
+    return last != now.date() and NIGHT_START_MIN <= now.hour * 60 + now.minute < _night_end(now) and not _pack_building()
 
 
 def night_over(now: datetime, started: float) -> bool:
     """Must the work under way stop? Its time is up, the morning is here, or a pack build has begun."""
-    return (time.monotonic() - started > NIGHT_MAX_S or now.hour * 60 + now.minute >= NIGHT_END_MIN
+    return (time.monotonic() - started > NIGHT_MAX_S or now.hour * 60 + now.minute >= _night_end(now)
             or _pack_building())
 
 
@@ -449,26 +684,42 @@ def night() -> dict:
     return dry_run(stop=stop) if dry() else run(stop=stop)
 
 
-def start_nightly_loop() -> bool:
-    """03:10 ET every day, leader only, low priority (the background lane, off the serving CPU). Not started at all unless
-    BARS_WM_FROM_D is 1 or dry."""
+TELL_EVERY_S = 3600
+
+
+def tick(now: datetime, seen: dict, serves: bool) -> None:
+    """One minute of the loop (`seen`: its memory). The night's work when due; `undo`: everything taken back, at any hour;
+    and every hour, and after either, the list is told (`tell`). `dry` tells nothing."""
+    worked = False
+    told = seen.get("told")
+    due = told is None or time.monotonic() - told >= TELL_EVERY_S
+    if undoing():
+        if due:
+            undo_all()
+    elif night_due(now, seen.get("night")):
+        seen["night"] = now.date()
+        worked = True
+        night()
+    if (due or worked) and not dry():
+        seen["told"] = time.monotonic()
+        tell(serves)
+
+
+def start_nightly_loop(serves: bool = False) -> bool:
+    """03:10 ET every day, leader only, off the serving CPU, busy half the time at most. Not started at all unless
+    BARS_WM_FROM_D is 1, dry or undo. `serves`: this is bars-api, whose store members are served from."""
     from api.services import bars_api_roles, bars_cpu_pin
-    if not (enabled() or dry()) or bars_api_roles.role() == "follower":
+    if not (enabled() or dry() or undoing()) or bars_api_roles.role() == "follower":
         return False
 
     def _loop():
-        last = None
+        seen: dict = {}
         while True:
             time.sleep(60)
-            now = datetime.now(_ET)
-            if night_due(now, last):
-                last = now.date()
-                try:
-                    from api.services import bg_lane
-                    with bg_lane.turn("wm-from-daily"):
-                        night()
-                except Exception as e:  # noqa: BLE001
-                    _log.warning("[wm-from-daily] the night failed: %s", type(e).__name__)
+            try:
+                tick(datetime.now(_ET), seen, serves)
+            except Exception as e:  # noqa: BLE001
+                _log.warning("[wm-from-daily] failed: %s: %s", type(e).__name__, e)
     bars_cpu_pin.background_thread(_loop, "wm-from-daily-nightly").start()
     return True
 

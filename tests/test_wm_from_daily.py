@@ -11,6 +11,12 @@
   W7 the dry run's counts: volume only / under 0.1% / 0.1% to 1% / over 1%, and the biggest changes
   W8 the device's list: only a ticker checked in agreement, and not once its history has moved
   W10 `dry`: the nightly slot counts and logs on one prefix, writes nothing, stops on time and goes on the next night
+  W11 the ledger: a correction published or RETIRED after the check un-checks the ticker, and the rows this job wrote follow
+      their daily back; a daily whose ledger is not loaded here writes nothing; what is judged is what is SERVED
+  W12 a wide daily on more volume past 5% is never taken for a partial stored bar unless the vendor's second read agrees
+  W13 the devices' list: only a ticker bars-api published, recently, on the same daily; told between builds
+  W14 one bulk undo: every rewrite of the job taken back (two on one row too), nothing else touched, free to run again
+  W15 the plan is linear in the daily's rows
   W9 the device's own resample equals the server's, on a fixture both read (wm_from_daily_fixture.json)
 All data synthetic.
 """
@@ -89,11 +95,24 @@ def on(store, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("BARS_WM_FROM_D", "1")
     monkeypatch.delenv("BARS_WM_FROM_D_CAP", raising=False)
     monkeypatch.delenv("BARS_WM_BACK_WRITE", raising=False)
+    monkeypatch.setenv("BARS_CORRECTIONS_SERVE", "0")
+    monkeypatch.setenv("BARS_REBUILD_SERVE", "0")
+    monkeypatch.setattr(wfd, "_today", lambda: LAST)
+    r2 = {}
+    from api.services import data_sync
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: r2.__setitem__(k, b) or True)
+    monkeypatch.setattr(data_sync, "get_bytes", r2.get)
+    monkeypatch.r2 = r2              # {key: bytes}: the bucket
     return monkeypatch
+
+
+def _no_second(*a):
+    raise AssertionError("the vendor was asked again")
 
 
 def _run(**k):
     k.setdefault("splits", lambda: {})
+    k.setdefault("second", _no_second)
     return wfd.run(pause=0, **k)
 
 
@@ -145,7 +164,7 @@ def _suspects(on, reason, *, splits=lambda: {}):
     res = _run(splits=splits)
     assert res["skipped"] == {reason: 1} and res["written"] == 0
     assert {tf: _rows("AAA", tf) for tf in ("D", "W", "M")} == before
-    assert wfd.device_symbols() == []
+    assert wfd.device_symbols() == {}
 
 
 def test_W3_splits_unknown(on):
@@ -204,7 +223,7 @@ def test_W4_rows_older_than_the_daily_stay(on):
         now = _rows("AAA", tf)
         assert now[20190301] == (5, 6, 4, 5, 9)
         assert now[first[tf]] == edge[tf], "the daily's first period may lack days: kept"
-    assert wfd.device_symbols() == []
+    assert wfd.device_symbols() == {}
 
 
 def test_W5_a_period_the_daily_lacks_a_session_of_stays(on):
@@ -215,7 +234,7 @@ def test_W5_a_period_the_daily_lacks_a_session_of_stays(on):
     before = _rows("AAA", "W")[wk]
     assert _run()["written"] == 1, "the other weeks are written"
     assert _rows("AAA", "W")[wk] == before
-    assert wfd.device_symbols() == [], "and the ticker is not the device's"
+    assert wfd.device_symbols() == {}, "and the ticker is not the device's"
 
 
 def test_W6_the_cap_and_the_resume(on):
@@ -233,7 +252,7 @@ def test_W6_the_cap_and_the_resume(on):
         assert set(seen) == {want}, i
         assert res["written"] == 1 and res["done"] is (want == "CCC")
     assert wfd._load_state() == {**wfd._load_state(), "cursor": "", "passes": 1}
-    assert wfd.device_symbols() == ["AAA", "BBB", "CCC"]
+    assert sorted(wfd.device_symbols()) == ["AAA", "BBB", "CCC"]
 
 
 def test_W7_the_dry_run_counts(on):
@@ -259,12 +278,12 @@ def test_W7_the_dry_run_counts(on):
 def test_W8_the_devices_list_follows_the_history(on):
     daily = _seed(spoil=_stale)
     _run()
-    assert wfd.device_symbols() == ["AAA"]
+    assert list(wfd.device_symbols()) == ["AAA"] and wfd.publish_served()
     m = ffseed.build(tfs=("D",), symbols=["AAA"], asof=LAST, comp="raw", min_symbols=1, splits=lambda a, s: None,
                      workers=1)["manifest"]
     assert m["wm_from_d"] == {"symbols": ["AAA"]}
     _put("AAA", "D", [{**daily[20], "c": daily[20]["c"] + 0.2}])       # a correction of an old day
-    assert wfd.device_symbols() == [], "its daily moved after the check"
+    assert wfd.device_symbols() == {}, "its daily moved after the check"
 
 
 def _store_dump():
@@ -315,11 +334,13 @@ def test_W10_the_slot_is_off_hours_bounded_and_never_beside_a_pack_build(on):
     from datetime import datetime
     at = lambda h, m: datetime(2026, 12, 10, h, m)       # noqa: E731
     on.setattr(ffseed, "building", lambda: False)
-    assert [wfd.night_due(at(*x), None) for x in ((3, 9), (3, 10), (4, 59), (5, 0), (12, 0))] == [False, True, True, False, False]
+    assert [wfd.night_due(at(*x), None) for x in ((3, 9), (3, 10), (3, 59), (4, 0), (12, 0))] == [False, True, True, False, False]
+    sat = lambda h, m: datetime(2026, 12, 12, h, m)      # noqa: E731
+    assert [wfd.night_due(sat(*x), None) for x in ((3, 9), (3, 10), (7, 59), (8, 0))] == [False, True, True, False]
     assert wfd.night_due(at(3, 30), date(2026, 12, 10)) is False, "once a day"
     now = _t.monotonic()
     assert wfd.night_over(at(3, 30), now) is False
-    assert wfd.night_over(at(6, 0), now) is True and wfd.night_over(at(3, 30), now - wfd.NIGHT_MAX_S - 1) is True
+    assert wfd.night_over(at(4, 0), now) is True and wfd.night_over(sat(4, 0), now) is False and wfd.night_over(at(3, 30), now - wfd.NIGHT_MAX_S - 1) is True
     on.setattr(ffseed, "building", lambda: True)
     assert wfd.night_due(at(3, 30), None) is False and wfd.night_over(at(3, 30), now) is True
 
@@ -330,17 +351,224 @@ def test_W10_the_switch_picks_the_nights_work(on):
     on.setattr(wfd, "run", lambda **k: ran.append("run") or {})
     import api.services.bars_cpu_pin as pin
     on.setattr(pin, "background_thread", lambda fn, name: type("T", (), {"start": lambda self: started.append(name)})())
-    for v, loop, work in (("dry", True, "dry"), ("DRY", True, "dry"), ("1", True, "run")):
+    on.setattr(wfd, "undo_all", lambda **k: ran.append("undo") or {})
+    on.setattr(wfd, "tell", lambda serves: ran.append("tell"))
+    on.setattr(ffseed, "building", lambda: False)
+    from datetime import datetime
+    night, noon = datetime(2026, 12, 10, 3, 30), datetime(2026, 12, 10, 12, 0)
+    for v, at_night, at_noon in (("dry", ["dry"], []), ("DRY", ["dry"], []), ("1", ["run", "tell"], ["tell"]),
+                                 ("undo", ["undo", "tell"], ["undo", "tell"])):
         on.setenv("BARS_WM_FROM_D", v)
-        ran.clear()
-        assert wfd.start_nightly_loop() is loop
-        wfd.night()
-        assert ran == [work], v
-    assert len(started) == 3
+        assert wfd.start_nightly_loop() is True
+        for now, want in ((night, at_night), (noon, at_noon)):
+            ran.clear()
+            seen = {}
+            wfd.tick(now, seen, True)
+            assert ran == want, (v, now)
+            ran.clear()
+            wfd.tick(now, seen, True)
+            assert ran == [], "once a night, and once an hour"
+    assert len(started) == 4
     for v in ("0", "", "yes"):
         on.setenv("BARS_WM_FROM_D", v)
         assert wfd.start_nightly_loop() is False, v
-    assert len(started) == 3
+    assert len(started) == 4
+
+
+# ── W11: the ledger ──
+
+@pytest.fixture
+def ledgered(on, tmp_path):
+    from api.services import bars_corrections as K
+    on.delenv("BARS_CORRECTIONS_SERVE")
+
+    def publish(version, entries, retired=()):
+        K._cache.clear()
+        d = tmp_path / "bars_corrections" / f"v{version}"
+        d.mkdir(parents=True, exist_ok=True)
+        if entries:
+            (d / "AAA.json.gz").write_bytes(K.encode_payload("AAA", version, entries))
+        (tmp_path / "bars_corrections" / "manifest.json").write_text(json.dumps(
+            {"version": version, "symbols": ["AAA"] if entries else [], "retired": list(retired)}))
+        assert K.load_local()
+    on.publish = publish
+    K._state.update(version=0, symbols=frozenset(), retired=frozenset(), loaded=False)
+    K._cache.clear()
+    yield on
+    K._state.update(version=0, symbols=frozenset(), retired=frozenset(), loaded=False)
+    K._cache.clear()
+
+
+def _corrected(f=1.07):
+    """A daily whose row 60 is `f` times its price, and the ledger entry that says it is not."""
+    good = _daily()
+    b = good[60]
+    bad = {**b, **{k: round(b[k] * f, 4) for k in ("o", "h", "l", "c")}}
+    daily = good[:60] + [bad] + good[61:]
+    entry = {"tf": "D", "src": "store", "d": b["t"], "op": "set", "f": {k: [bad[k], b[k]] for k in ("o", "h", "l", "c")}}
+    return good, daily, entry
+
+
+def test_W11_a_retired_correction_heals(ledgered):
+    good, daily, entry = _corrected()
+    _seed(daily=good, spoil=_stale)
+    _put("AAA", "D", daily)
+    ledgered.publish(2, [entry])
+    wk = bf._wm_key_of("W", _key(good[60]))
+    assert _run()["written"] == 1 and list(wfd.device_symbols()) == ["AAA"]
+    assert _rows("AAA", "W")[wk] == _want("W", good)[wk]
+    assert _run()["agree"] == 1, "nothing moved"
+    ledgered.publish(3, [], ["AAA"])
+    assert wfd.device_symbols() == {}, "the daily it was checked on is gone"
+    assert _want("W", daily)[wk][1] > 1.05 * _want("W", good)[wk][1], "NON-VACUITY: a change the doubts would refuse"
+    res = _run()
+    assert res["written"] == 1 and res["skipped"] == {}
+    for tf in wfd.TFS:
+        k = bf._wm_key_of(tf, _key(good[60]))
+        assert _rows("AAA", tf)[k] == _want(tf, daily)[k]
+    assert list(wfd.device_symbols()) == ["AAA"]
+
+
+def test_W11_only_our_own_rows_and_only_a_moved_ledger_are_trusted(ledgered):
+    good, daily, _entry = _corrected()
+    ledgered.publish(2, [])
+    _seed(daily=good, spoil=_stale)
+    assert _run()["written"] == 1
+    _put("AAA", "D", daily)                      # the same change with no word from the ledger: a doubt as ever
+    assert _run()["skipped"] == {"disagree": 1}
+
+
+def test_W11_a_ledger_not_loaded_here_writes_nothing(ledgered):
+    _seed(spoil=_stale)
+    _suspects(ledgered, "ledger-unread")
+
+
+def test_W11_what_is_served_is_what_is_judged(ledgered):
+    daily = _seed(spoil=_stale)
+    wk = bf._wm_key_of("W", _key(daily[60]))
+    c = _want("W", daily)[wk][3]
+    ledgered.publish(2, [{"tf": "W", "src": "store", "d": wfd._iso(wk), "op": "set", "f": {"c": [c, c - 0.1]}}])
+    assert _run()["written"] == 1
+    assert _rows("AAA", "W")[wk][3] == c - 0.1, "NON-VACUITY: the store's own door serves the corrected weekly close"
+    assert wfd.device_symbols() == {}
+
+
+# ── W12: the second read ──
+
+def _wide():
+    good = _daily()
+    b = good[60]
+    daily = good[:60] + [{**b, "h": b["h"] * 1.09, "c": b["c"] * 1.09, "v": b["v"] * 3}] + good[61:]
+    _seed(daily=good)
+    _put("AAA", "D", daily)
+    return daily
+
+
+def _read_again(daily, f=1.0):
+    return lambda sym, a, z: {_key(b): (b["h"] * f, b["l"] * f, b["c"] * f) for b in daily if a <= _key(b) <= z}
+
+
+@pytest.mark.parametrize("second", [lambda d: None, lambda d: (lambda *a: None), lambda d: (lambda *a: {}),
+                                    lambda d: _read_again(d, 0.98), lambda d: _read_again(_daily())])
+def test_W12_a_wide_daily_is_not_trusted(on, second):
+    daily = _wide()
+    before = _rows("AAA", "W")
+    res = _run(second=second(daily))
+    assert res["skipped"] == {"wide": 1} and res["written"] == 0 and _rows("AAA", "W") == before
+
+
+def test_W12_the_vendors_second_read_confirms_it(on):
+    daily = _wide()
+    assert _run(second=_read_again(daily))["written"] == 1
+    k = bf._wm_key_of("W", _key(daily[60]))
+    assert _rows("AAA", "W")[k] == _want("W", daily)[k]
+
+
+# ── W13: the devices' list ──
+
+def test_W13_only_what_bars_api_serves_on_the_same_daily(on):
+    import time
+    _seed(spoil=_stale)
+    _run()
+    assert wfd.named() == [], "bars-api has said nothing"
+    assert wfd.publish_served() and wfd.named() == ["AAA"]
+    said = json.loads(on.r2[wfd.SERVED_KEY])
+    for other in ({**said, "symbols": {"BBB": "x"}}, {**said, "symbols": {"AAA": "another daily"}},
+                  {**said, "at": time.time() - wfd.SERVED_MAX_AGE_S - 600}, {"at": said["at"]}, [1]):
+        on.r2[wfd.SERVED_KEY] = json.dumps(other).encode()
+        assert wfd.named() == [], other
+    on.setenv("BARS_WM_FROM_D", "0")
+    on.r2[wfd.SERVED_KEY] = json.dumps(said).encode()
+    assert wfd.named() == []
+    assert wfd.publish_served() and json.loads(on.r2[wfd.SERVED_KEY])["symbols"] == {}
+
+
+def test_W13_the_list_is_told_between_builds(on):
+    _seed(spoil=_stale)
+    _run()
+    key = f"{ffseed.PREFIX}/latest.json"
+    m = {"v": 1, "kind": ffseed.fmt.KIND, "build": "20261118T0130Z", "tfs": {"D": {"key": "x"}}}
+    on.r2[key] = json.dumps(m).encode()
+    assert wfd.tell(True) and wfd.tell(False)
+    assert json.loads(on.r2[key]) == {**m, "wm_from_d": {"symbols": ["AAA"]}}
+    assert wfd.tell(False) is False, "already so"
+    on.setenv("BARS_WM_FROM_D", "undo")
+    assert wfd.tell(False) and json.loads(on.r2[key]) == m
+
+
+# ── W14: the bulk undo ──
+
+def test_W14_one_undo_takes_the_whole_job_back(on):
+    for s in ("AAA", "BBB"):
+        daily = _seed(s, spoil=_stale)
+    before = {(s, tf): _rows(s, tf) for s in ("AAA", "BBB") for tf in wfd.TFS}
+    assert _run()["written"] == 2
+    _put("AAA", "D", [{**daily[60], "h": daily[60]["h"] + 0.5}])
+    assert _run()["written"] == 1, "a second rewrite of the same rows"
+    weeks = sorted(before["BBB", "W"])
+    other, moved = weeks[2], weeks[5]
+    row = lambda k, v: [{"t": wfd._iso(k), "o": 100, "h": 101, "l": 99, "c": 100, "v": v}]   # noqa: E731
+    bf._wm_write("BBB", "W", row(other, 7), [(other, *_rows("BBB", "W")[other])])     # the read overlay's, not this job's
+    _put("BBB", "W", row(moved, 9))                                                    # changed since by somebody else
+    res = wfd.undo_all(pause=0)
+    assert res["done"] and res["kept"] == 2 and res["rewrites"] == 6
+    for (s, tf), want in before.items():
+        got = _rows(s, tf)
+        if (s, tf) == ("BBB", "W"):
+            assert (got[other], got[moved]) == ((100, 101, 99, 100, 7), (100, 101, 99, 100, 9))
+            got = {**got, other: want[other], moved: want[moved]}
+        assert got == want, (s, tf)
+    assert wfd.device_symbols() == {}
+    assert wfd.undo_all(pause=0)["rewrites"] == 0, "once"
+    assert _run()["written"] == 2, "and it may run again"
+
+
+def test_W14_an_undo_goes_on_from_where_it_stopped(on):
+    for s in ("AAA", "BBB"):
+        _seed(s, spoil=_stale)
+    before = {(s, tf): _rows(s, tf) for s in ("AAA", "BBB") for tf in wfd.TFS}
+    _run()
+    left = [1]
+
+    def stop():
+        left[0] -= 1
+        return left[0] < 0
+    res = wfd.undo_all(pause=0, stop=stop)
+    assert (res["rewrites"], res["done"]) == (1, False)
+    assert wfd.undo_all(pause=0)["rewrites"] == 3
+    assert {k: _rows(*k) for k in before} == before
+
+
+def test_W15_the_plan_is_linear(on):
+    calls = [0]
+    real, sessions = bf._wm_key_of, bf._wm_period_rows_complete
+    on.setattr(bf, "_wm_key_of", lambda *a: calls.__setitem__(0, calls[0] + 1) or real(*a))
+    on.setattr(bf, "_wm_period_rows_complete", lambda tf, k, rows, *a: calls.__setitem__(0, calls[0] + len(rows)) or sessions(tf, k, rows, *a))
+    n = 780
+    _seed(daily=_daily(n), spoil=_stale)
+    p = wfd.plan_symbol("AAA", {})
+    assert sum(len(x) for x in p["tfs"].values()) > n / 7, "NON-VACUITY: most periods differ"
+    assert calls[0] < 4 * n
 
 
 def _fixture():

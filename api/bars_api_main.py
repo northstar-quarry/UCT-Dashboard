@@ -351,7 +351,7 @@ def _start_background_work() -> None:
     try:
         # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1).
         from api.services import wm_from_daily
-        wm_from_daily.start_nightly_loop()
+        wm_from_daily.start_nightly_loop(serves=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] W/M from the daily did not start (non-fatal): %s", e)
     try:

@@ -1503,7 +1503,7 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
     try:
         from api.services import wm_from_daily
         if wm_from_daily.enabled():
-            names = wm_from_daily.device_symbols()
+            names = wm_from_daily.named()
             if names:
                 manifest["wm_from_d"] = {"symbols": names}
     except Exception:  # noqa: BLE001 - no list: devices ask the server, as now
@@ -1526,11 +1526,34 @@ def _upload_pack(entry: dict, data: bytes) -> None:
         raise SeedBuildError(f"upload failed: {entry['key']}")
 
 
+#: one writer of `latest.json` at a time: a build's publish, and `restate_wm` between builds
+_MANIFEST_LOCK = threading.Lock()
+
+
+def restate_wm(names: list) -> bool:
+    """(2026-12-10) The published manifest's `wm_from_d` list set to `names` (none: the field removed), everything else as it
+    is. A device reads the manifest again within 25 minutes, so a ticker goes live, or is taken back, between builds.
+    Returns whether it was uploaded; nothing is written when it already says so, or could not be read."""
+    from api.services import data_sync
+    with _MANIFEST_LOCK:
+        m = _read_published_manifest()
+        want = {"symbols": list(names)} if names else None
+        if m is None or m.get("wm_from_d") == want:
+            return False
+        m.pop("wm_from_d", None)
+        if want:
+            m["wm_from_d"] = want
+        body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
+        return bool(data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"))
+
+
 def _publish_manifest(m: dict, keep: Iterable[str] = ()) -> dict:
     """Upload the manifest, then prune old builds (never one named in `keep`)."""
     from api.services import data_sync
     body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
-    if not data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"):
+    with _MANIFEST_LOCK:
+        put = data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json")
+    if not put:
         raise SeedBuildError("manifest upload failed")
     try:
         prune(KEEP_BUILDS, m["build"], tuple(keep))
