@@ -707,3 +707,72 @@ def test_the_floor_is_taken_in_ET_and_an_ODD_bucket_size_proves_it():
     mins = [int(l.split(":")[1]) for l in labels]
     assert all(m % 7 == 0 for m in mins), f"not on an ET 7-minute grid: {labels}"
     assert labels[0] == "10:00" and labels[-1] == "10:21"
+
+
+# ── The tape is read through the Massive adapter (one host, one key holder) ──────
+
+class _Vendor:
+    """`api.services.massive`'s HTTP client: records every URL, answers from a list."""
+
+    def __init__(self, *answers):
+        self.urls, self.answers = [], list(answers)
+
+    def get(self, url, timeout=None):
+        self.urls.append(url)
+        got = self.answers.pop(0)
+        if isinstance(got, Exception):
+            raise got
+
+        class R:
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return got
+        return R
+
+
+@pytest.fixture
+def vendor(monkeypatch):
+    from api.services import massive
+
+    def use(*answers):
+        v = _Vendor(*answers)
+        monkeypatch.setenv("MASSIVE_API_KEY", "unit-test-key")
+        monkeypatch.setattr(fpc, "API_KEY", "unit-test-key")
+        monkeypatch.setattr(massive, "_client", None)
+        monkeypatch.setattr(massive, "_http", v)
+        return v
+    return use
+
+
+def test_every_page_of_the_tape_comes_through_the_adapter_with_its_key(vendor):
+    v = vendor({"results": [{"size": 1}], "next_url": "https://api.massive.com/v3/trades/O:X?cursor=abc"},
+               {"results": [{"size": 2}]})
+    assert fpc._fetch_raw("O:X", 1, 2) == [{"size": 1}, {"size": 2}]
+    assert v.urls == ["https://api.massive.com/v3/trades/O%3AX?timestamp.gte=1&timestamp.lte=2&limit=50000"
+                      "&sort=timestamp&order=asc&apiKey=unit-test-key",
+                      "https://api.massive.com/v3/trades/O:X?cursor=abc&apiKey=unit-test-key"]
+
+
+def test_a_failed_page_is_no_tape_never_part_of_one(vendor):
+    vendor({"results": [{"size": 1}], "next_url": "https://api.massive.com/v3/trades/O:X?cursor=abc"},
+           RuntimeError("503"))
+    assert fpc._fetch_raw("O:X", 1, 2) is None
+
+
+@pytest.mark.parametrize("nxt", ["https://evil.example/v3/trades?cursor=1", "https://api.massive.com.evil.example/v3",
+                                 "//evil.example/v3"])
+def test_the_key_is_never_sent_to_another_host(vendor, nxt):
+    v = vendor({"results": [], "next_url": nxt}, {"results": []})
+    assert fpc._fetch_raw("O:X", 1, 2) is None
+    assert len(v.urls) == 1
+
+
+def test_the_quote_behind_a_print_comes_through_the_adapter(vendor):
+    v = vendor({"results": [{"bid_price": 1.0, "ask_price": 1.2}]})
+    assert fpc._fetch_quote_at("O:X", 5) == (1.0, 1.2)
+    assert v.urls == ["https://api.massive.com/v3/quotes/O%3AX?timestamp.lte=5&order=desc&sort=timestamp&limit=1"
+                      "&apiKey=unit-test-key"]
