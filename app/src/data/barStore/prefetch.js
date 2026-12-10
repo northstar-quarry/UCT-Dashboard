@@ -2537,7 +2537,7 @@ export function createPrefetch(o = {}) {
     // (2026-12-10) ...and what the last rest asked for the rows the member has left stops (historyFeed `prime`)
     const out = _restAsked.get(fam) ?? new Map()
     _restAsked.set(fam, out)
-    for (const [k, c] of [...out]) if (!rowKeys.includes(k)) { out.delete(k); c.abort() }
+    for (const [k, c] of [...out]) if (!rowKeys.includes(k)) { out.delete(k) }
     if (!rowKeys.length) return
     const rec = { id, timer: null }
     rec.timer = setTimer(() => {
@@ -2729,7 +2729,7 @@ export function createPrefetch(o = {}) {
       for (const [k, again] of [...liveRefused]) { if (again || !watchRow(k)) { if (again) liveRefused.delete(k); else liveRefused.set(k, true) } }
       armLive()
     }
-    const dropDeep = () => { for (const [k, c] of [...deepCtl]) if (!held.has(k)) { deepCtl.delete(k); c.abort() } }
+    const dropDeep = () => { for (const [k, c] of [...deepCtl]) if (!held.has(k)) { deepCtl.delete(k) } }
     const stopDeep = () => {
       deepGen++
       if (deepTimer != null) { clearTimer(deepTimer); deepTimer = null }

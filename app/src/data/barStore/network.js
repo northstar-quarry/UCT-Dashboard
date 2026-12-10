@@ -2446,7 +2446,7 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
-      if (awaited && !ahead) { lakeWanted.add(key); try { history.raise?.() } catch { /* the lane's own turn */ } }
+      if (awaited) { lakeWanted.add(key); try { history.raise?.() } catch { /* the lane's own turn */ } }
       if (running && !bounded && lakeBounded.has(key)) {
         // the load in flight is a first frame's: this caller's whole depth is asked once it has landed (still due then)
         try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ }

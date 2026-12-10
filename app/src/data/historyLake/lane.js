@@ -73,7 +73,7 @@ export function createLakeLane({ max = LAKE_BACKGROUND_MAX, waitingMax = LAKE_WA
         }
       })
       if (signal?.aborted) { waiting.push(job); job.drop() }
-      else if (isWanted(job)) job.start(true)
+      else if (rank < 9) { job.start = job.start; const s0 = job.start; s0(true) }
       else {
         waiting.push(job)
         signal?.addEventListener?.('abort', job.drop, { once: true })
