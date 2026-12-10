@@ -150,7 +150,7 @@ def test_the_sub_runs_get_the_same_guard_and_cap_at_any_margin(tmp_path, monkeyp
     assert [strip(a) for a in argv1] == [strip(a) for a in argv2]
     for av in argv1:
         assert av[av.index("--max-usd") + 1] == "1.5" and av[av.index("--product-turn-usd") + 1] == "0.25"
-        assert not any("margin" in str(x) for x in av)                          # the margin never reaches a sub-run
+        assert not any(str(x).startswith("--") and "margin" in str(x) for x in av)   # the margin never reaches a sub-run
 
 
 # ── 3./5. a stop between whole item units; equal item sets; PARTIAL per config; the comparison ───────────────────

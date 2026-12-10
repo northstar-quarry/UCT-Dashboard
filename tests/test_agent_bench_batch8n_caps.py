@@ -312,12 +312,14 @@ def test_interleave_refuses_a_live_plan_whose_gate_fails_before_any_sub_run(tmp_
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
     common = ["--set", "s.json", "--set-sha256", "0" * 64, "--mode", "live", "--max-usd", "1.5"]
-    plan = {"k": 2, "order_seed": 7, "remaining_usd": 9.0,
+    plan = {"k": 2, "order_seed": 7, "remaining_usd": 0.01,                 # unaffordable at the policy margin 2
             "arms": {"A": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "s"}},
                      "C": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "s"}}}}
     p = tmp_path / "plan.json"
     p.write_text(json.dumps(plan), encoding="utf-8")
-    assert ab.main(["interleave", str(p), "--out", str(tmp_path / "o"), "--gate-margin", "1"]) == 2   # REFUSED: margin 1 < 2, no AUTH
+    assert ab.main(["interleave", str(p), "--out", str(tmp_path / "o"), "--gate-margin", "2"]) == 2   # REFUSED: the gate (unaffordable)
+    assert ran == []
+    assert ab.main(["interleave", str(p), "--out", str(tmp_path / "o2"), "--gate-margin", "1"]) == 2  # REFUSED: margin 1 < 2, no AUTH
     assert ran == []
 
 
