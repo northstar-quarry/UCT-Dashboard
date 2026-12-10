@@ -13,6 +13,19 @@
 //   3. a pending press's stall timer applies only while that press is still the pending one.
 
 /**
+ * ⭐⭐ (2026-12-10, the ticker sweep: 'Origin' pressed on an intraday chart did nothing for 6 s, FTS 60m, POWI 15m, KR, NWSA,
+ * FISV, AOMN) IS AN INTRADAY CHART'S HISTORY ALL HERE, so that Origin frames its first bar now? On the bar store a press
+ * asks no depth of an intraday chart (useBarSnapshotBars raises D/W/M's only): its older rows come from the lake's load
+ * alone. So it is here when that load is not due (`depthDue`: prefetch lakePending, not failed). It was read off the
+ * legacy source's fetch, which the store never runs: the press waited for rows nobody had asked for, to its 6 s stall
+ * timer. The legacy source keeps its own rule.
+ */
+export function intradayDeepLoaded({ store = false, depthDue = false, barCount = 0, fullTarget = 0, validating = false, rows = 0 } = {}) {
+  if (!(rows > 1)) return false
+  return store ? !depthDue : barCount === fullTarget && !validating
+}
+
+/**
  * What a range press does: 'repeat' (the same press is already pending: nothing), 'frame' (frame it now), 'load' (fetch
  * the history first and frame it when it lands). `supersede`: a different press is pending and must be dropped first.
  * val: a month count, 'ytd' or 'origin'. pending: the pending nav ({kind, target}) or null.

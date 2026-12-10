@@ -82,6 +82,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
+from api.services import ffseed_known_wrong
 # the session calendar lives in its own small module, so bars-api can read it without importing this builder (its threads)
 from api.services.rth_calendar import ET, RTH_CLOSE_MIN, RTH_OPEN_MIN, is_trading_day, rth_close_min
 
@@ -1029,6 +1030,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_whole = ffseed_intraday.whole_series(asof)
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
+        stats["known_wrong"] = 0
     # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
     # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
     # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
@@ -1093,6 +1095,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         if not bars:
             stats["no_bars"] += 1
             continue
+        if gate is not None:
+            bars = ffseed_known_wrong.checked(sym, tf, bars)
+            if bars is None:                        # (2026-12-10) the store's rows are known wrong: the server answers
+                stats["known_wrong"] += 1
+                continue
         is_quiet = False
         if not reaches_asof(bars[-1], tf, asof_ymd):
             q = None
@@ -1224,6 +1231,8 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         "skipped": {k: stats.get(k, 0) for k in ("no_bars", "stale", "old_grid", "inexact", "error", "incomplete")},
         "short": stats["short"],
     }
+    if stats.get("known_wrong"):
+        entry["skipped"]["known_wrong"] = stats["known_wrong"]
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]

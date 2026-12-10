@@ -27,7 +27,7 @@ import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
-import useDeviceAdmission from './useDeviceAdmission'
+import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
 import { createSpike, SPIKE_SYMS } from './gridSpike'
 import { makePeerFiller } from './peerFill'
@@ -35,7 +35,7 @@ import { makeGridWarmer } from './gridWarm'
 import { prefetchGridWarm } from '../../../utils/barsWarm'
 import { fetchPeers, fetchGroupTop, fetchGroups } from './groupsApi'
 import { switchGroup } from './gridGroupActions'
-import { chartKeys, admittedSym } from './symAdmission'
+import { chartKeys, admittedSym, makeDrawnCells, heldBadges } from './symAdmission'
 import { buildCellBadges } from './cellBadge'
 import GroupHeatHeader from './GroupHeatHeader'
 import { humanizeGroupId } from './groupLabel'
@@ -181,6 +181,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const clickedIdRef = useRef(null)
   const changedRef = useRef({ member: null, agent: null, latest: null })
   const agentWritingRef = useRef(false)
+  const admitNowRef = useRef(null)   // the mount queue's (below)
   const onChangeFns = useMemo(
     () => cells.map((_, i) => (next) => {
       if (spikeActive) return
@@ -202,6 +203,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           snapshot: { cells: cellsRef.current, group: state.group },
         })
       } else if (isNewSym) {
+        // ⭐ (2026-12-10) admitted in the press where the queue would admit it in the render after it: the cell shows its new
+        // ticker in ONE render. A copy on this computer that paints whole holds no slot (useDeviceAdmission); with no
+        // slot free the queue decides, as before.
+        if (cur?.id) admitNowRef.current?.(`${cur.id}::${next.sym}`, { free: devicePaintsWhole(next.sym, next.tf), replaces: cur.sym ? `${cur.id}::${cur.sym}` : null })
         mc.updateCellAt(i, next)                    // non-group manual ticker change
       } else {
         // TF / chart-Style / own-settings change: merge the changed fields onto
@@ -297,7 +302,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // like a fresh mount, while the DOM cell key below stays `cell.id` so React
   // never tears down the chart instance. ──
   const keys = useMemo(() => chartKeys(cells), [cells])
-  const { mountedIds, release, admitFree } = useStaggeredMount(keys, { limit: 3, slotTimeoutMs: 5000 })
+  const { mountedIds, release, admitFree, admitNow } = useStaggeredMount(keys, { limit: 3, slotTimeoutMs: 5000 })
+  admitNowRef.current = admitNow
   useDeviceAdmission(cells, mountedIds, admitFree)
 
   // Remember the last admitted sym per cell id so a not-yet-admitted swap
@@ -309,6 +315,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // change (sym == displayed), so a TF click mid-swap can't trigger a peer-fill.
   const displayedSymRef = useRef({})
   const prevSymRef = useRef({})
+  const [drawnCell] = useState(makeDrawnCells)
   useEffect(() => {
     for (const c of cells) {
       if (c.sym && mountedIds.has(`${c.id}::${c.sym}`)) prevSymRef.current[c.id] = c.sym
@@ -451,6 +458,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // typed seed) can rank below the top-16 in the plain ranking — the group-state
   // map is what keeps its engine dot correct. fetchGroupTop's source wins where
   // both exist (same authority, fresher fetch).
+  const badgesRef = useRef(null)
   const cellBadges = useMemo(() => {
     let meta = groupMeta.metaBySym || {}
     const src = state.group?.sources
@@ -462,7 +470,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
         else if (cur.source == null) meta[s] = { ...cur, source: src[s] }
       }
     }
-    return buildCellBadges(cells, meta, livePrices)
+    badgesRef.current = heldBadges(badgesRef.current, buildCellBadges(cells, meta, livePrices))
+    return badgesRef.current
   }, [cells, groupMeta.metaBySym, state.group?.sources, livePrices])
 
   // Cells draw the member's own volume pane height (the main chart's), except in a
@@ -534,7 +543,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
               onPointerDownCapture={() => { clickedIdRef.current = cell.id }}
             >
               <GridChartCell
-                cell={{ ...cell, sym: loadSym }}
+                cell={drawnCell(cell, loadSym)}
                 badge={state.group ? cellBadges[i] : null}
                 rationale={state.group ? cellBadges[i]?.rationale : ''}
                 scanning={state.groupsMode}

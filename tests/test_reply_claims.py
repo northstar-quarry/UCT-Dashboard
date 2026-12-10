@@ -38,14 +38,26 @@ def test_the_pine_correction_line_names_what_the_code_does_not_do():
 
 
 def test_a_profile_loop_near_the_step_limit_is_said():
-    """IM066: 252 bars x 24 rows came to 200,037 steps; the estimate reads its loop bounds from the settings."""
-    pine = ('lookback = input.int(252, "Bars")\nrows = input.int(24, "Rows")\n'
+    """IM066's shape (bars x rows); the estimate reads its loop bounds from the settings. Since the owner's
+    2026-12-10 raise to 25,000,000 per bar, IM066's own 252 x 24 (about 200,000 steps) is far under, so the
+    sentence is said only for a profile three orders larger (5,000 bars x 100 rows ~ 16.5 M)."""
+    pine = ('lookback = input.int(5000, "Bars")\nrows = input.int(100, "Rows")\n'
             'if barstate.islast\n    n = math.min(lookback, bar_index + 1)\n    for i = 0 to n - 1\n'
             '        for r = 0 to rows - 1\n            x = 1\n')
     assert rc.loop_steps(pine) >= rc.STEP_LIMIT * rc.LIKELY_SHARE
-    assert "limit of 200,000" in rc.step_cap_line(pine)
-    small = pine.replace("252", "20")
-    assert rc.step_cap_line(small) == ""
+    assert "limit of 25,000,000" in rc.step_cap_line(pine)
+    # CONTROL: IM066's own bounds, which met the old 200,000 limit, are no longer said.
+    im066 = pine.replace("5000", "252").replace("100,", "24,")
+    assert rc.step_cap_line(im066) == ""
+
+
+def test_the_reply_names_the_limit_the_chart_enforces():
+    """One authority: the reply's STEP_LIMIT is limits.js's INSTRUCTIONS_PER_BAR, read from the file, never restated."""
+    import pathlib, re
+    js = (pathlib.Path(__file__).resolve().parents[1] / "app/src/components/chart/engine/runtime/limits.js").read_text(encoding="utf-8")
+    m = re.search(r"^\s*INSTRUCTIONS_PER_BAR:\s*([\d_]+)\s*,", js, re.M)
+    assert m, "limits.js no longer spells INSTRUCTIONS_PER_BAR as a number"
+    assert int(m.group(1).replace("_", "")) == rc.STEP_LIMIT
 
 
 def test_the_title_follows_a_moved_setting():

@@ -100,7 +100,15 @@ export const DEFAULT_LIMITS = Object.freeze({
   // R-B (2026-10-01): a raise to 250,000 was MEASURED and NOT taken - it moves no graded
   // script today (dual-view and poor-man stop earlier on the host lane, on loop state and a
   // withheld text gate; only the dark runtime pane meets this ceiling). Revisit with R-RT.
-  INSTRUCTIONS_PER_BAR: 200000,
+  // ⭐⭐ OWNER RULING 2026-12-10 — RAISED FROM 200,000 TO 25,000,000, MEASURED FIRST.
+  // The owner overrode standing ruling 1 ("budgets are never raised") for THIS budget only;
+  // every other budget below is unchanged. Measured with the limit lifted (daily 5,000 bars
+  // and 5m 20,208 bars): the heaviest census script peaks at 11.6 M on one bar
+  // (nadaraya-luxalgo), kernel-regression 10.6 M in <= 335 ms, the rest <= 2.9 M; heap
+  // <= 70 MB. A runaway is still stopped BY NAME: a per-bar runaway meets this budget in
+  // 126-152 ms, a 30k-per-bar loop meets LOOP_ITERATIONS in ~430 ms, an array grown in one
+  // bar meets ARRAY_ELEMENTS in ~50 ms (rail: runtime/__tests__/runawayStillStopped.test.js).
+  INSTRUCTIONS_PER_BAR: 25000000,
   TOTAL_INSTRUCTIONS: 200000000,
   // ⭐⭐ UIE PHASE 2 (2026-10-11) — RAISED FROM 100,000 TO 5,000,000, MEASURED FIRST
   // (`runtimeLimitsBudget.measure.test.js`). This is a WHOLE-RUN count, so the old
