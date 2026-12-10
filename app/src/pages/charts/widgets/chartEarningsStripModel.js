@@ -9,8 +9,8 @@
  * that a swing off a loss never earns gold. Nothing re-derives EPS, revenue,
  * YoY or the estimate state.
  */
-import { fmtDateShort, fmtEps, growthCell, shortLabel } from './earningsRows'
-import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
+import { epsIn, fmtDateShort, growthCell, quartersCurrency, shortLabel } from './earningsRows'
+import { formatCompact, isForeignCurrency } from '../../../lib/presentation/presentationPrimitives'
 
 /**
  * Revenue at strip width: ONE decimal, not two.
@@ -95,6 +95,9 @@ export const CELL_PX = 160
  */
 export function stripCells(intel, max) {
   if (!intel) return []
+  const ccy = quartersCurrency(intel)
+  // A code would not fit a cell this narrow, so a foreign filer's figures go bare.
+  const sales = v => isForeignCurrency(ccy) ? stripSales(v).replace('$', '') : stripSales(v)
   const reported = (intel.quarters || [])
     .filter(q => q && q.reported)
     .slice(0, Math.max(0, max))
@@ -104,25 +107,27 @@ export function stripCells(intel, max) {
       label: stripLabel(q.label),
       est: false,
       date: fmtDateShort(q.report_date),
-      eps: fmtEps(q.eps_actual),
+      eps: epsIn(q.eps_actual, ccy),
       epsCell: stripGrowth(growthCell(q.eps_yoy_pct, q.eps_yoy_note)),
-      rev: stripSales(q.revenue_actual),
+      rev: sales(q.revenue_actual),
       revCell: stripGrowth(growthCell(q.rev_yoy_pct, q.rev_yoy_note)),
     }))
-  const estimates = (intel.estimates || []).map(e => ({
+  // At most a third of the strip: four quarters ahead must never push out what happened.
+  const ahead = Math.max(1, Math.floor(max / 3))
+  const estimates = (intel.estimates || []).slice(0, ahead).map(e => ({
     key: `e:${e.label}`,
     label: stripLabel(e.label),
     est: true,
     date: fmtDateShort(e.report_date),
-    eps: fmtEps(e.eps_estimate),
+    eps: epsIn(e.eps_estimate, ccy),
     epsCell: stripGrowth(growthCell(e.eps_yoy_pct, e.eps_yoy_note)),
-    rev: stripSales(e.revenue_estimate),
+    rev: sales(e.revenue_estimate),
     revCell: stripGrowth(growthCell(e.rev_yoy_pct, e.rev_yoy_note)),
   }))
   // Flag the first forecast so the strip can mark where actuals stop without a
   // separate element or a background fill.
   if (estimates.length) estimates[0].firstEst = true
   const all = [...reported, ...estimates]
-  // Trim from the OLD end: a forward estimate is the most valuable cell here.
+  // Trim from the OLD end: the nearest estimates are the most valuable cells here.
   return all.length > max ? all.slice(all.length - max) : all
 }

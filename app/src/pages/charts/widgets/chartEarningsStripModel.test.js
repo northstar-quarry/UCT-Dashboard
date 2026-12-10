@@ -240,3 +240,16 @@ describe('earnings strip directional colours', () => {
     expect(css).not.toMatch(/--dock-down-text\s*:/)
   })
 })
+
+describe('what the strip keeps', () => {
+  it('four quarters ahead never push out the quarters that happened', () => {
+    const est = ['FY2026 Q4', 'FY2027 Q1', 'FY2027 Q2', 'FY2027 Q3'].map(label => ({ label, eps_estimate: 2 }))
+    const cells = stripCells(intel([q('FY2026 Q3'), q('FY2026 Q2')], est), 3)
+    expect(cells.map(c => [c.label, c.est])).toEqual([['FY26 Q2', false], ['FY26 Q3', false], ['FY26 Q4', true]])
+  })
+  it('a foreign filer shows no dollar sign', () => {
+    const [cell] = stripCells({ ...intel([q('FY2026 Q3')]), currency: 'TWD' }, 6)
+    expect(cell.rev).not.toContain('$')
+    expect(cell.eps).not.toContain('$')
+  })
+})

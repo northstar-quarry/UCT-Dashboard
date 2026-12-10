@@ -21,11 +21,14 @@ import re
 from typing import Any, Dict, List, Mapping, Optional
 
 #: the kinds a part may be (what the picture shows it as)
-KINDS = ("line", "band", "fill", "histogram", "marker", "label", "box", "segment", "table", "colour")
+KINDS = ("line", "band", "fill", "histogram", "marker", "label", "box", "segment", "table", "colour",
+         "zone", "channel", "profile")
+#: ⭐⭐ (2026-12-10, round 3) the kinds no formula draws: a picture showing any of them goes straight to a script lane
+SCRIPT_KINDS = frozenset({"box", "segment", "label", "table", "zone", "channel", "profile"})
 PARTS_MAX = 10
 PART_CHARS = 80
 #: a picture with more parts than this is built core first
-CORE_PARTS = 4
+CORE_PARTS = 6
 
 PARTS_FIELD = {
     "type": "array", "maxItems": PARTS_MAX,
@@ -34,7 +37,8 @@ PARTS_FIELD = {
                              "kind": {"type": "string", "enum": list(KINDS)},
                              "drawn": {"type": "boolean"}}},
     "description": ("ONLY when the member attached a picture: every distinct part the picture shows (a line, a band, "
-                    "a fill, a histogram, markers, labels, boxes, line segments between bars, a table, bar colours), "
+                    "a fill, a histogram, markers, labels, boxes, zones, a channel, a volume profile, line segments "
+                    "between bars, a table, bar colours), "
                     "each in a few plain words with its kind, and `drawn`: whether THIS script draws it. Name parts by "
                     "what they do, never by a name or brand in the picture. Omit the field on any other turn."),
 }
@@ -62,6 +66,9 @@ _DRAWS = {
              + _T.format("fill|background|area")),
     "band": (r"\bplot\s*\(|\bfill\s*\(|\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(|\bline\.new\s*\(|"
              + _T.format("line|step|area|fill")),
+    "zone": (r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(|\bfill\s*\(|" + _T.format("fill|background")),
+    "channel": r"\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|\bplot\s*\(|" + _T.format("line|step"),
+    "profile": r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(",
     "line": (r"\bplot\s*\(|\bhline\s*\(|\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(|"
              + _T.format("line|step|area|hline")),
 }
@@ -102,8 +109,17 @@ _GAP_WORDS = re.compile(r"\b(?:fvg|fair[\s-]*value|gaps?|imbalances?|order[\s-]*
                         r"supply|demand|zones?|support|resistance|s/r)\b", re.I)
 _CHANNEL_WORDS = re.compile(r"\bchannels?\b", re.I)
 _BOX_EXTENDS = re.compile(r"extend\s*[=:]\s*(?:extend\.(?:right|both)|['\"](?:right|both)['\"])", re.I)
-_BOX_ENDED = re.compile(r"\bbox\.(?:set_right|delete)\s*\(|\.\s*set_right\s*\(|\bbar\s*\.\s*remove\s*\(|"
-                        r"\bmitigat\w*|\bfilled\b|\bbroken\b|\bbreak\w*\b", re.I)
+#: a box carried to the newest bar: a JavaScript box redrawn each bar with its right edge at `bar.index`, or a Pine box
+#: whose right edge is set to `bar_index` (round 3: the recreate run's gap boxes were drawn this way, not with extend)
+_BOX_TO_NOW = re.compile(r"\bbar\s*\.\s*box\s*\(\s*[^,()]+,\s*[^,()]+,\s*[^,()]+,\s*bar\s*\.\s*index\s*,|"
+                         r"\bbox\.set_right\s*\(\s*[^,()]+,\s*bar_index\s*\)|"
+                         r"\bbox\.new\s*\([^;\n]*\bright\s*=\s*bar_index\b")
+#: what ends a box: deleted / removed, its right edge set to a bar that is not the newest, or a fill / mitigation /
+#: break rule in the code
+_BOX_ENDED = re.compile(r"\bbox\.delete\s*\(|\bbar\s*\.\s*remove\s*\(|"
+                        r"\bbox\.set_right\s*\(\s*[^,()]+,(?!\s*bar_index\s*\))[^)]+\)|"
+                        r"\bmitigat\w*|\bfill(?:ed|s)\b|\bbroken\b|\bbreach\w*|\binvalidat\w*|\bclos(?:ed|es)\s+(?:through|beyond|above|below)",
+                        re.I)
 _LINE_SITES = re.compile(r"\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(")
 #: a channel drawn as two plotted outputs (Pine `plot(`, a JavaScript `line` / `step` output) is two lines
 _PLOT_SITES = re.compile(r"(?<![\w.])plot\s*\(|" + _T.format("line|step"))
@@ -116,8 +132,10 @@ def shape_findings(source: Any, words: Any = "", parts: Any = None) -> List[str]
     said = " ".join([str(words or "")] + [str(p.get("part") or "") for p in (parts or []) if isinstance(p, Mapping)])
     found: List[str] = []
     boxes = re.search(r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(", text)
-    if boxes and _GAP_WORDS.search(said + " " + text) and _BOX_EXTENDS.search(text) and not _BOX_ENDED.search(text):
-        found.append("every box extends to the right edge and none ends where price fills, mitigates or breaks it")
+    carried = _BOX_EXTENDS.search(text) or _BOX_TO_NOW.search(text)
+    if boxes and _GAP_WORDS.search(said + " " + text) and carried and not _BOX_ENDED.search(text):
+        found.append("every box is carried to the newest bar (extended right, or its right edge redrawn at the newest "
+                     "bar) and none ends where price fills, mitigates or breaks it")
     if _CHANNEL_WORDS.search(said) and len(_LINE_SITES.findall(text)) < 2 and len(_PLOT_SITES.findall(text)) < 2:
         found.append("the channel draws one bounding line, not both")
     return found
@@ -152,3 +170,147 @@ def next_step(parts: List[Dict[str, Any]]) -> Optional[Dict[str, str]]:
         return None
     named = "; ".join(f"{p['part']} ({p['kind']})" for p in parts)
     return {"label": NEXT_STEP_LABEL, "message": NEXT_STEP_MESSAGE.format(parts=named)[:NEXT_STEP_MAX_CHARS]}
+
+
+# -- round 3: the picture's parts read BEFORE anything is built ---------------------------------------------------------
+#: ⭐⭐ (2026-12-10, round 3) THE LANE IS CHOSEN FROM THE PICTURE, NOT THE WORDS. "Recreate this indicator" names nothing;
+#: a picture of zones went to the formula lane, which drew step bands, and the script lanes' shape rule never saw it.
+#: One cheap call reads the parts (and any data UCT does not hold); a part no formula draws (`SCRIPT_KINDS`) sends the
+#: turn straight to a script lane, with the parts as its plan.
+PLAN_TOOL_NAME = "read_picture_parts"
+PLAN_MAX_TOKENS = 700
+PLAN_EFFORT = "low"
+PLAN_TIMEOUT_S = 25.0
+NOT_HELD_MAX = 4
+#: data a picture may show that UCT does not hold (`data_catalogue.CLAIMS`' note, and the registry's not-served list)
+NOT_HELD_DATA = ("float (free-float shares)", "a stock borrow fee", "an options chain by strike",
+                 "analysts' forward growth estimates")
+
+
+def _not_held_list() -> List[str]:
+    out = list(NOT_HELD_DATA)
+    try:
+        from api.services import capability_registry
+        out += [str(n.get("what") or "") for n in capability_registry.registry().get("not_served") or [] if n.get("what")]
+    except Exception:                              # noqa: BLE001
+        pass
+    return [o for o in out if o]
+
+
+def plan_tool() -> Dict[str, Any]:
+    return {"name": PLAN_TOOL_NAME,
+            "description": "List the parts of the indicator in the picture, before anything is built.",
+            "input_schema": {"type": "object", "additionalProperties": False, "required": ["parts", "not_held"],
+                             "properties": {
+                                 "parts": {"type": "array", "maxItems": PARTS_MAX, "items": {
+                                     "type": "object", "additionalProperties": False, "required": ["part", "kind"],
+                                     "properties": {"part": {"type": "string", "maxLength": PART_CHARS},
+                                                    "kind": {"type": "string", "enum": list(KINDS)}}}},
+                                 "not_held": {"type": "array", "maxItems": NOT_HELD_MAX,
+                                              "items": {"type": "string", "maxLength": PART_CHARS},
+                                              "description": "data the picture shows that is on the NOT HELD list"}}}}
+
+
+PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, nothing else. Each part: a few plain words "
+               "for what it does (never a name, author or brand shown in the picture) and its kind: line, band (two "
+               "lines with or without a fill), fill, histogram, marker (arrows, dots, shapes on bars), label (text on "
+               "the chart), box (a rectangle between bars), zone (a shaded price range that starts and stops), channel "
+               "(two sloping parallel lines), profile (horizontal volume bars by price), segment (a line between two "
+               "points), table, colour (bar or background colouring). Ignore the candles and the chart's own axes. "
+               "NOT parts: the indicator's title or legend, the value tags on the price scale, a readout of the "
+               "current value, the chart's watermark. A horizontal guide level at a fixed value (an oscillator's 70 / "
+               "30 or zero line) is a `line`, not a segment; a label is text the indicator writes ON the chart at a "
+               "bar, never a tag on the axis.")
+
+
+def plan_ask() -> str:
+    return ("List the parts of the indicator in this picture. Also list in `not_held` any data the picture shows that "
+            "is on this NOT HELD list (UCT does not hold it): " + "; ".join(_not_held_list()) + ". Market cap, shares "
+            "outstanding, earnings, sales and short interest ARE held: never list them.")
+
+
+def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, calls: List[Dict[str, Any]],
+               trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """ONE cheap call: ``{"parts": [{part, kind}], "not_held": [str]}`` read off the picture, or None (no room, the cap,
+    a failed or unreadable call). Charged in the turn's ledger like every call. Never raises."""
+    trace = trace if trace is not None else {}
+    try:
+        import time
+        from api.services.catalyst import cost_guard
+        from api.services import definition_concierge as dc
+        from api.services import definition_conversation as dconv
+        market_date = dc._market_date()
+        if not cost_guard.may_member_spend(market_date) or dc.spend_for(user_id, market_date) >= cap_usd:
+            trace["picture_plan"] = "cap"
+            return None
+        from api.services.engine import _get_anthropic_client
+        left = dconv.turn_seconds_left()
+        timeout = PLAN_TIMEOUT_S if left is None else max(3.0, min(PLAN_TIMEOUT_S, left - dconv.TURN_MARGIN_S))
+        client = _get_anthropic_client().with_options(max_retries=0, timeout=timeout)
+        effort = {"output_config": {"effort": PLAN_EFFORT}} if dc.door_effort_kwargs() else {}
+        started = time.monotonic()
+        try:
+            msg = client.messages.create(model=dc.MODEL, max_tokens=PLAN_MAX_TOKENS, system=PLAN_SYSTEM,
+                                         tools=[plan_tool()], tool_choice={"type": "tool", "name": PLAN_TOOL_NAME},
+                                         messages=[{"role": "user", "content": dconv.picture_content(picture, plan_ask())}],
+                                         **effort)
+        finally:
+            dconv.note_call_seconds(time.monotonic() - started)
+        usage = getattr(msg, "usage", None)
+        ins = int(getattr(usage, "input_tokens", 0) or 0)
+        outs = int(getattr(usage, "output_tokens", 0) or 0)
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs)
+        dc._record_spend(user_id, market_date, spent)
+        calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": 0, "cache_creation_tokens": 0,
+                      "usd": round(spent, 6), "picture_plan": True})
+        got = next((getattr(b, "input", None) for b in (getattr(msg, "content", None) or [])
+                    if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == PLAN_TOOL_NAME), None)
+        if not isinstance(got, Mapping):
+            trace["picture_plan"] = "unread"
+            return None
+        parts = [p for p in parts_of({"parts": [{**p, "drawn": True} for p in got.get("parts") or []
+                                                if isinstance(p, Mapping)]})]
+        not_held = [re.sub(r"\s+", " ", str(n)).strip()[:PART_CHARS] for n in got.get("not_held") or []
+                    if isinstance(n, str) and n.strip()][:NOT_HELD_MAX]
+        trace["picture_plan"] = {"kinds": sorted({p["kind"] for p in parts}), "not_held": len(not_held)}
+        return {"parts": [{"part": p["part"], "kind": p["kind"]} for p in parts], "not_held": not_held}
+    except Exception as exc:                       # noqa: BLE001 -- the ordinary routes answer
+        import logging
+        logging.getLogger(__name__).warning("[converse:picture] parts call failed: %s", type(exc).__name__)
+        trace["picture_plan"] = "failed"
+        return None
+
+
+def needs_script(plan: Any) -> bool:
+    """Does the picture show a part no formula draws (`SCRIPT_KINDS`)?"""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    return any(isinstance(p, Mapping) and p.get("kind") in SCRIPT_KINDS for p in parts or [])
+
+
+def plan_text(plan: Any) -> str:
+    """The parts read off the picture, for the script lane's picture note ("" when there is no plan)."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    if not parts:
+        return ""
+    return (" THE PICTURE'S PARTS, read before this build (build each, core first, and list them in `parts`): "
+            + "; ".join(f"{p['part']} ({p['kind']})" for p in parts) + ".")
+
+
+NOT_HELD_LINE = "The picture also shows {what}, which UCT does not hold, so that part is not drawn; the rest is."
+
+
+def with_not_held(result: Any, plan: Any) -> Any:
+    """⭐⭐ (round 3) DATA HONESTY: a built answer to a picture showing data UCT does not hold says so in ONE plain line."""
+    try:
+        not_held = plan.get("not_held") if isinstance(plan, Mapping) else None
+        if not not_held or not isinstance(result, Mapping) or not result.get("ok"):
+            return result
+        line = NOT_HELD_LINE.format(what=" and ".join(not_held))
+        said = str(result.get("reply") or "")
+        if line in said:
+            return result
+        said = f"{said} {line}".strip()
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001
+        return result

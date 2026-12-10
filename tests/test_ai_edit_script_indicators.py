@@ -605,7 +605,10 @@ def test_a_picture_about_the_working_script_is_said_honestly_with_no_call(conv, 
 
 def test_a_picture_for_a_new_indicator_is_the_picture_turn(conv, clean_env, model, lane, monkeypatch):
     from tests.test_g1_picture_turn import PICTURE
+    from api.services import picture_parts
+    from tests.test_picture_script_lanes import LINE_ONLY
     monkeypatch.setenv("INDICATOR_VISION_ENABLED", "1")
+    monkeypatch.setattr(picture_parts, "read_parts", lambda *a, **k: LINE_ONLY)   # a picture of a plain line
     client = model([emits(env(0, [], disposition="answer", reply="A line over the closes."))])
     r = ask(conv, "build a new indicator from this picture", script=CARRIED, image=PICTURE)
     assert [c["tools"][0]["name"] for c in client.calls] == [conv.TOOL_NAME]
