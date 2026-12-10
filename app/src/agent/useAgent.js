@@ -179,12 +179,34 @@ function argRefsBack(op, refMap, isAlias = () => false) {
 // expects that kind — the model picks alias names freely, and "w1" may also be the short ref
 // of an existing list (measured 2026-10-11: the fill went to the wrong list). Earlier ops, and
 // ops expecting another kind, still read the context ref.
-export function translateRefs(ops, refMap) {
+// ⭐ ONE REF PER CHART (fix 3; owner live tests (h)/(i) 2026-12-05): the model is shown each chart several times — charts (c#),
+// indicators (i#, the one that LISTS the indicator ids) and indicatorEdits (i#) — and every indicator write took only the
+// indicatorEdits ref, so the natural plan (the ref beside the id it names, or the chart's own ref) was "That target is not on the
+// workspace." Any context ref of a chart now names THAT CHART for every action whose target kind has exactly ONE entry per chart:
+// the op is re-addressed to the action's own entry for the same chart. Structural only — a ref that is not chart-backed, a kind
+// with several entries per chart (drawings), or a chart the action's kind does not list is left exactly as sent (and refused
+// as before); the action's own checks, confirm rules, rails and receipts all run on the re-addressed op.
+export function sameChartTarget(op, hit, host) {
+  const cap = getCapability(op?.action)
+  if (!cap || typeof cap.target !== 'string' || !hit || hit.kind === cap.target || !host) return null
+  try {
+    const from = getTargetKind(hit.kind)
+    const to = getTargetKind(cap.target)
+    if (!from || typeof to?.list !== 'function') return null
+    const snap = (typeof from.read === 'function' ? from.read(host, hit.ref) : null) || (from.list?.(host) || []).find(x => x.ref === hit.ref) || null
+    const chart = chartRefOf(from, snap)
+    if (!chart) return null
+    const mine = (to.list(host) || []).filter(x => chartRefOf(to, x) === chart)
+    return mine.length === 1 ? mine[0].ref : null
+  } catch { return null }
+}
+export function translateRefs(ops, refMap, host = null) {
   const aliasKind = {}
   const isAlias = (v, kinds) => typeof v === 'string' && aliasKind[v] != null && (!kinds || [].concat(kinds).includes(aliasKind[v]))
   return (ops || []).map((o) => {
     const cap = getCapability(o?.action)
-    const target = isAlias(o?.target, cap?.target) ? o.target : (refMap[o?.target]?.ref || o?.target)
+    const hit = refMap[o?.target]
+    const target = isAlias(o?.target, cap?.target) ? o.target : (sameChartTarget(o, hit, host) || hit?.ref || o?.target)
     const out = { ...o, target, args: argRefsBack(o, refMap, isAlias) }
     const c = cap?.creates?.(o?.args || {})
     if (c?.alias) aliasKind[c.alias] = c.kind
@@ -3845,7 +3867,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // leaves out an op the first plan asked for never hides it: what it dropped is said as NOT DONE after whatever ran.
       let repairLines = []
       if (nl1 && nl1Body && !rerouted && ['apply', 'propose'].includes(env.disposition) && res.data.usage?.repaired == null) {
-        const firstOps = translateRefs(env.ops || [], refMap)
+        const firstOps = translateRefs(env.ops || [], refMap, host)
         const findings = preflightFindings(host, firstOps, { parts: preflightParts })
         const refused = [...new Set(findings.map(f => f.reason))].slice(0, 5)
         if (refused.length) {
@@ -3994,7 +4016,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (p?.kind === 'proposal') { pendingRef.current = null; patchItem(p.id, { status: 'replaced' }) }
       // A reference that names a context target (a saved list's ref) is bound to
       // that target's own read-only producer before the refs are translated.
-      const bound1 = translateRefs(bindSourceRefs(env.ops, refMap, { host, message: text }), refMap)
+      const bound1 = translateRefs(bindSourceRefs(env.ops, refMap, { host, message: text }), refMap, host)
       // binding v2: the model's UNTARGETED / unresolvable chart ops after a create go on the created chart (explicitly
       // targeted ones never re-targeted) — or asked about
       // ⭐ NLM-1 STRUCTURED STEP PLANS (dark, two keys; nlm1/stepPlans.js): a plan whose steps name earlier steps' RESULTS
