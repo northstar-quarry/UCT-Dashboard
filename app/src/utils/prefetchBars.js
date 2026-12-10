@@ -22,7 +22,6 @@ import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
 import { getTodayBar, todayPackUsable } from '../lib/todayPackClient'
-import { stalledFetch } from './stalledFetch'
 
 // ── What ELSE a chart needs for a symbol whose bars are being warmed ─────────────
 // ⚰️ Measured on production 2026-11-12: scanning a warmed list drew the next symbol's
@@ -48,7 +47,18 @@ export function tellSymbolWarmers(syms, tf, opts = {}) {
 // ⛔ D10 (2026-11-10): a non-OK body is NOT data. `r.json()` on a 404/429/500 handed the
 // error body ({detail:…}) to the caller as if it were bars. Both fetchers now throw the
 // same tagged error StockChart's own fetcher throws (`status`, `warming`, `retryAfterMs`).
-const fetcher = url => _chartLaneFetch(url, undefined, { background: true })
+// ⛔ (2026-12-10) A BACKGROUND READ THAT NEVER ANSWERS IS GIVEN UP. The two background slots (`_MAX_CONCURRENT`) came free only when
+// a read settled, and nothing made one settle: two that never did stopped every background warm until a reload. Given up, its
+// slot goes to the next, and the next ask for it is sent again. Two minutes: the slowest read on record that did answer took
+// 31 s (2026-12-10, 19:24-19:44Z), and the largest here (~350 KB) needs only 3 KB/s. ⛔ Never a chart's own request: it holds
+// no slot, and a member on a slow line waits on that one.
+export const SLOT_GIVE_UP_MS = 120_000
+const _giveUp = (ic) => setTimeout(() => ic?.abort(new Error('no answer')), SLOT_GIVE_UP_MS)
+const fetcher = (url) => {
+  const ic = new AbortController()
+  _giveUp(ic)
+  return _chartLaneFetch(url, ic.signal)
+}
 
 // ── Cold-start flood guard ───────────────────────────────────────────────────
 // On a genuinely fresh browser the universe pack is still downloading + ingesting
@@ -121,7 +131,7 @@ function _holdJob(job) {
 // Warm fetcher: reports the HTTP status a plain `.json()` would hide, so a 503 shed
 // drives the backoff even though its body parses fine. Shares the URL with the
 // chart's own SWR key, so `preload` still dedupes one network request across both.
-const warmFetcher = url => _chartLaneFetch(url, undefined, { background: true })
+const warmFetcher = fetcher
 
 // ── ONE warm request per URL, and NOTHING LEFT BEHIND ───────────────────────
 // ⛔⛔ SWR's `preload` keeps its promise until a hook WITH THAT EXACT KEY consumes it,
@@ -528,10 +538,7 @@ export async function prepareForDisplay(sym, tf) {
 
 // The handoff's one request for a symbol nothing has cached. A 503 rejects tagged exactly as
 // StockChart's fetcher does (`warming`, `retryAfterMs`).
-// `background` (2026-12-10): a read that holds one of the two background slots, or that a slot's job can join, gives up once
-// nothing has come for a minute (utils/stalledFetch). Two that never settled stopped every background warm until a reload. ⛔ A
-// chart's own request is not one: it holds no slot, and what gives up on it is the chart's own rules.
-export async function _chartLaneFetch(url, signal, { background = false } = {}) {
+export async function _chartLaneFetch(url, signal) {
   // ⭐ (2026-11-29, the cold first open) the board's first chart asked as the preferences landed (lib/bootChartBars.js):
   // adopted by its EXACT url, once, with the time it was SENT (its answer's server-clock sample and as-of are that
   // request's); a failed or non-ok early answer is no answer, and this request is sent as it always was
@@ -542,7 +549,7 @@ export async function _chartLaneFetch(url, signal, { background = false } = {}) 
   try { sentServer = serverNow() - (early ? monoNow() - early.sentAt : 0) } catch { sentServer = null }
   if (!r) {
     if (early) { sentAt = monoNow(); try { sentServer = serverNow() } catch { sentServer = null } }
-    r = await (background ? stalledFetch : fetch)(url, signal ? { signal } : undefined)
+    r = await fetch(url, signal ? { signal } : undefined)
   }
   // ⭐ (2026-11-25) a bars answer is a sample of the server's clock (lib/serverClock.js: the roll decisions' `now`), on the
   // monotonic clock, and never one a cache could have served (review of #2733: its Date is the cached answer's, not now)
@@ -656,7 +663,8 @@ function _laneAttach(j, signal) {
 function _laneFetch(url, slot) {
   if (slot) _active++
   const ic = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const req = _chartLaneFetch(url, ic?.signal, { background: slot })
+  if (slot) _giveUp(ic)
+  const req = _chartLaneFetch(url, ic?.signal)
   const entry = { url, req, ic, refs: 0 }
   _laneInflight.set(url, entry)
   const done = () => {
@@ -898,7 +906,7 @@ export function warmTypedSymbol(sym, tf = 'D') {
     // warms an uncached name.
     if (lastT == null && _packStamped()) return 'unknown'
     const startedAt = serverStampNow()
-    const json = await _warmLoad(url, ctl ? ((u) => _chartLaneFetch(u, ctl.signal, { background: true })) : warmFetcher)
+    const json = await _warmLoad(url, ctl ? ((u) => _chartLaneFetch(u, ctl.signal)) : warmFetcher)
     if (!_isAuthoritativeAnswer(json, S, tf).ok || json.delta || !json.bars?.length) return false
     // NEWER WINS, through the ONE monotonic write path (barsMerge `mergeMonotonic`): a set
     // written for this key after this request began (the chart's own fetch, a later warm)
