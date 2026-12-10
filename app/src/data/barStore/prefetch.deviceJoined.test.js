@@ -6,7 +6,7 @@
 // answers. Fri 2026-11-20, 5m, warmed 11:01:30 ET, pressed 11:04:30, the same bucket.
 //   J1 (red first) joined by the lake   J2 (red first) by a deeper saved answer: both paint from the device, forming bar
 //      and all   J3 CONTROL: pressed while still fresh, nothing is vouched
-//   J4 CONTROL: a forming bar read LATER than the device is complete to is kept
+//   J4 CONTROL: a forming bar read LATER than the device is complete to is kept   J5 ...and given up to one complete past it
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -26,16 +26,18 @@ const rth = (iso, n = 78) => Array.from({ length: n }, (_, i) => {
 })
 const T11 = et(11, 0)
 /** The device's copy complete through `through`: every closed bucket, and the 11:00 one as it stands. */
-const copy = (through) => ({ rows: [...rth(THU), ...rth(FRI, 18), { t: T11, o: 60, h: 61, l: 59, c: 60, v: through - T11 }], through, savedAt: through * 1000, formingT: T11 })
+const copy = (through, forming) => (forming
+  ? { rows: [...rth(THU), ...rth(FRI, 18), { t: T11, o: 60, h: 61, l: 59, c: 60, v: through - T11 }], through, savedAt: through * 1000, formingT: T11 }
+  : { rows: [...rth(THU), ...rth(FRI, 18)], through, savedAt: through * 1000 })
 
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
-async function warmed() {
-  const cur = { through: et(11, 1) }
-  const device = { peek: () => null, read: vi.fn(() => { const c = copy(cur.through); return new Promise((res) => setTimeout(() => res(c), 10)) }) }
+async function warmed({ forming = true } = {}) {
+  const cur = { through: et(11, 1), forming }
+  const device = { peek: () => null, read: vi.fn(() => { const c = copy(cur.through, cur.forming); return new Promise((res) => setTimeout(() => res(c), 10)) }) }
   const io = { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} }
   vi.setSystemTime(et(11, 1, 30) * 1000)
   const store = createBarStore({ request: vi.fn(() => new Promise(() => {})), device, io, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
@@ -94,17 +96,25 @@ describe('a device copy another copy joined, pressed in the same bucket two minu
   })
 
   it('J4 CONTROL: a forming bar read later than the device is complete to is not given up for it', async () => {
-    const b = await warmed()
-    saved(b, [...rth(WED), ...rth(THU), ...rth(FRI, 18), { t: T11, o: 60, h: 63, l: 59, c: 62, v: 9999 }], et(11, 1, 50))
-    const dev = b.store.peek(b.key).developing
-    expect(dev, 'NON-VACUITY: the saved forming bar is the one held').toMatchObject({ t: T11, v: 9999 })
-    vi.setSystemTime(et(11, 4, 30) * 1000)
-    b.store.registry.dispatch(b.key, { type: ACTION.IDB_HIT, key: b.key, payload: { sym: 'NEWB', bars: [...rth(THU), ...rth(FRI, 18), { t: T11, o: 60, h: 64, l: 59, c: 63, v: 12000 }],
-      cache_key: 'b1:NEWB:5:rth', history_rev: 3, series_rev: 9001, saved_at: et(11, 4, 20) * 1000 } })
-    const held = b.store.peek(b.key).developing
+    const b = await warmed({ forming: false })                  // (no trade in the bucket yet)
+    vi.setSystemTime(et(11, 4, 25) * 1000)
+    saved(b, [...rth(WED), ...rth(THU), ...rth(FRI, 18), { t: T11, o: 60, h: 64, l: 59, c: 63, v: 12000 }], et(11, 4, 20))
+    const held = b.store.peek(b.key)
+    expect(held, 'NON-VACUITY: the saved copy’s forming bar over the device rows').toMatchObject({ source: 'idb', deviceRows: true, developing: { t: T11, v: 12000 } })
+    b.cur.forming = true
     expect(await press(b, et(11, 4, 30), et(11, 4))).toBe('pending')
-    expect(b.store.peek(b.key).developing).toEqual(held)
-    expect(b.store.peek(b.key).source).toBe('idb')
+    expect(b.device.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
+    expect(b.store.peek(b.key)).toBe(held)
+    b.store.dispose()
+  })
+
+  it('J5 ...and is, for a copy complete past it', async () => {
+    const b = await warmed({ forming: false })
+    vi.setSystemTime(et(11, 2, 25) * 1000)
+    saved(b, [...rth(WED), ...rth(THU), ...rth(FRI, 18), { t: T11, o: 60, h: 64, l: 59, c: 63, v: 12000 }], et(11, 2, 20))
+    b.cur.forming = true
+    expect(await press(b, et(11, 4, 30), et(11, 4))).toBe('current')
+    expect(b.store.peek(b.key).developing).toMatchObject({ t: T11, v: 240 })
     b.store.dispose()
   })
 })
