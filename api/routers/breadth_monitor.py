@@ -2071,6 +2071,9 @@ async def push_breadth_snapshot(request: Request):
     # push is merged UNDER the server-owned keys instead of replacing them.
     from api.services import breadth_eod_source as _eod
     metrics, _source = _eod.on_push(date_str, metrics)
+    # ⛔ The session's membership is decided at its FIRST push and a collapsed list never
+    # becomes it — before the V2 producer can accept it (2026-12-07 withheld otherwise).
+    metrics = _eod.guard_push_membership(date_str, metrics, svc.raw_row(date_str), force=force)
     # ⛔ cboe_putcall is the server's EQUITY ratio (breadth_putcall_backfill); the
     # collector's TOTAL reading never lands in it.
     from api.services import breadth_putcall_backfill as _pcb

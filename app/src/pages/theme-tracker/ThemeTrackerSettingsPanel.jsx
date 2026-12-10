@@ -40,7 +40,7 @@ const BG_MODES = [
 
 export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onReset, onClose, gearEl, hostEl, themeVars = null, widgetType = 'themes' }) {
   const panelRef = useRef(null)
-  const { docked, resetLabel, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
+  const { docked, resetLabel, portalTarget } = useDockedPanel({ onReset })   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)               // settings-menu position (beside the tracker)
   const [activeTarget, setActiveTarget] = useState(null)  // { target, label } — which color is being edited
   const [colorPos, setColorPos] = useState(null)     // ColorPanel position (beside the menu)
@@ -122,7 +122,7 @@ export default function ThemeTrackerSettingsPanel({ settings: s, onChange, onRes
         <div className={styles.head}>
           {!docked && <span className={styles.title}>Theme Tracker settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore theme tracker settings to defaults">{resetLabel}</button>
+            {resetLabel && <button className={styles.uReset} onClick={onReset} title="Restore theme tracker settings to defaults">{resetLabel}</button>}
             {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>

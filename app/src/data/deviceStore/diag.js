@@ -81,6 +81,8 @@ export function clearDeviceDiag() { _log.length = 0 }
 /** window.__uctDeviceDiag = {log, clear, liveTiming}: the read path for the proofs. `liveTiming` (optional): () => Promise
  *  of the leader's feed timing (source.liveTiming), passed in so this module imports nothing. */
 export function exposeDeviceDiag({ liveTiming = null } = {}) {
-  const lt = () => { try { return typeof liveTiming === 'function' ? Promise.resolve(liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) } }
+  // ⛔ (TERM-033) a failed ask answers `{error}` (the proof reads why), never the `null` of "no feed timing yet"
+  const failed = (e) => ({ error: String(e?.message || e || 'error') })
+  const lt = () => { try { return typeof liveTiming === 'function' ? Promise.resolve(liveTiming()).catch(failed) : Promise.resolve(null) } catch (e) { return Promise.resolve(failed(e)) } }
   try { if (typeof window !== 'undefined') window.__uctDeviceDiag = { log: deviceDiagLog, clear: clearDeviceDiag, liveTiming: lt } } catch { /* locked-down host */ }
 }

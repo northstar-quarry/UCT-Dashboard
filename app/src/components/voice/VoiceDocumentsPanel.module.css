@@ -69,8 +69,8 @@
   margin-bottom: 12px;
 }
 .dropzoneActive {
-  border-color: #dcbb5e;
-  background: rgba(220, 187, 94, 0.10);
+  border-color: var(--set-ring, var(--border-accent));
+  background: var(--set-soft, rgba(248, 247, 243, .06));
 }
 .busy {
   opacity: 0.6;
@@ -125,7 +125,7 @@
 }
 .input:focus, .textarea:focus {
   outline: none;
-  border-color: #dcbb5e;
+  border-color: var(--set-outline, var(--border-accent));
 }
 .submitBtn {
   align-self: flex-start;
@@ -149,8 +149,8 @@
   margin: 12px 0 8px;
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  text-transform: none;
+  letter-spacing: 0;
   color: var(--text);
 }
 
@@ -175,7 +175,7 @@
   font-weight: 600;
   color: var(--text-muted);
   font-size: 11px;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .docTitle {
   display: flex;

@@ -9,14 +9,14 @@
   background: rgba(0, 0, 0, 0.42);
 }
 .backdrop .win {
-  /* Grows with the screen (to 1680 x 1000) so the live preview gets the room: 1180 wide on a 1366 laptop,
-     1680 on a 1920 monitor. */
-  width: min(1680px, max(1180px, 88vw), 96vw) !important;
-  height: min(1000px, 90vh) !important;
+  /* Chart settings' size plus a preview column (owner 12-08: "way too big … like the Chart Settings menu,
+     maybe a little bit bigger"): sections rail | options | live preview, 1120 x 660 at most. */
+  width: min(1120px, 96vw) !important;
+  height: min(660px, 90vh) !important;
   display: flex;
   flex-direction: column;
 }
-.side { flex-basis: 214px !important; }
+.side { flex-basis: 200px !important; }
 /* UCT Signature graphite in BOTH app themes: the widgets' own ⚙ settings drawn inside it are graphite cards,
    so the window keeps Chart settings' dark menu tokens even where the light theme would turn its frame white. */
 :global([data-theme='light']) .backdrop .win {
@@ -60,42 +60,56 @@
 }
 .headTitle { font-size: 15px; font-weight: 600; color: var(--menu-text, #ededed); }
 .headSub { font-size: 12px; color: #a9a59b; margin-top: 2px; }
-.boardBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.boardBody { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; }
 
+/* Options on the left, the live preview always the right-hand column — board pages too (owner 12-08). */
 .widgetPage { flex: 1 1 auto; min-height: 0; display: flex; }
+/* The preview column: the label, then a dotted box exactly as tall as the scaled widget (cut at the bottom
+   when the widget is taller than the column) — WidgetSettingsWindow previewFit. */
+.previewCol {
+  flex: 0 0 400px;
+  min-width: 0;
+  min-height: 0;
+  margin: 12px 12px 12px 0;
+  display: flex;
+  flex-direction: column;
+}
+.previewLabel {
+  flex: 0 0 22px;
+  line-height: 14px;
+  padding: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #77736b;
+}
 .previewArea {
   position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 14px;
+  flex: 0 0 auto;
   border-radius: 10px;
   overflow: hidden;
   background:
     radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0) 0 0 / 14px 14px,
     #0b0b0d;
   border: 1px solid var(--menu-divider, #202022);
-}
-.previewLabel {
-  position: absolute;
-  left: 12px;
-  top: 9px;
-  font-size: 11px;
-  color: #77736b;
-  z-index: 1;
+  box-sizing: border-box;
 }
 .previewBoard {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  transform-origin: center;
+  left: 11px;   /* PREVIEW_PAD less the box's 1px border */
+  top: 11px;
+  transform-origin: 0 0;
   display: flex;
 }
 .previewBoard > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
 
+/* A widget page: three short tabs over the options (Look and colors · Layout · Copy look to…), gold underline
+   on the open one (UCT Signature gold mix). */
+.inspectorCol { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .inspector {
-  flex: 0 0 320px;
-  border-left: 1px solid var(--menu-divider, #202022);
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -108,7 +122,7 @@
 .noOwn { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px 6px; font-size: 12.5px; color: #a9a59b; line-height: 1.5; }
 .noOwn b { color: var(--menu-text, #ededed); font-weight: 600; font-size: 13px; }
 
-/* One column, same order for every widget: its own settings, Layout, Copy look to… */
+/* One column for every widget (12-09): Following the board / Back to board, its own settings, Spacing folded. */
 .sec { padding: 6px 14px 14px; border-top: 1px solid var(--menu-divider, #202022); }
 .secHead { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px 6px; font-size: 13px; font-weight: 600; color: var(--menu-text, #ededed); }
 .secAction { background: none; border: none; color: #a9a59b; font-size: 11.5px; cursor: pointer; padding: 0; }
@@ -124,13 +138,6 @@
 .row:last-child { border-radius: 0 0 7px 7px; border-bottom: none; }
 .rowLabel { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ownTag { font-size: 10px; color: var(--ut-gold); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent); border-radius: 4px; padding: 0 4px; line-height: 14px; }
-.copyIntro { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 12px; color: #a9a59b; line-height: 1.45; padding: 0 2px; }
-.copyDone { color: var(--ut-gold); font-size: 11.5px; }
-.copyList { display: flex; flex-direction: column; gap: 2px; }
-.copyRow { display: flex; align-items: center; gap: 8px; padding: 5px 4px; font-size: 12.5px; color: var(--menu-text, #ededed); cursor: pointer; border-radius: 5px; }
-.copyRow:hover { background: #1a1b1f; }
-.copyRow input { accent-color: var(--ut-gold); }
-.copyBtns { display: flex; gap: 8px; padding-top: 8px; }
 .ghostBtn {
   background: transparent; color: var(--menu-text, #ededed); border: 1px solid #2a2b30; border-radius: 6px;
   padding: 5px 11px; font-size: 12px; cursor: pointer; white-space: nowrap;
@@ -143,12 +150,12 @@
 
 .matchRow {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  margin: 0 0 14px; padding: 12px 14px; background: #1a1b1f; border-radius: 8px;
+  margin: 0 0 8px; padding: 12px 14px; background: #1a1b1f; border-radius: 8px;
 }
 .matchTitle { font-size: 13px; font-weight: 600; color: var(--menu-text, #ededed); }
 .matchHint { font-size: 11.5px; color: #a9a59b; margin-top: 2px; line-height: 1.4; }
 
-.railCat { font-size: 10.5px; color: #5f5c56; padding: 8px 10px 2px; }
+
 .railSearch {
   margin: 4px 8px 2px; width: calc(100% - 16px); box-sizing: border-box;
   background: #1a1b1f; border: 1px solid #2a2b30; border-radius: 6px; color: var(--menu-text, #ededed);
@@ -175,3 +182,39 @@
   animation: none !important;
   overflow: visible !important;
 }
+
+/* The ONE row on top of every widget page (WidgetTopRow): "Changed from the board" on the left only when it is,
+   Reset on the right. A quiet toolbar line, the same on every page; gold only on the changed state. */
+.status {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px; margin: 10px 14px 2px; padding: 0 2px;
+  min-height: 28px; font-size: 12px; color: #a9a59b; line-height: 1.4;
+}
+.status b { color: var(--menu-text, #ededed); font-weight: 600; }
+.statusDot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #5f5c56; vertical-align: 1px; }
+.statusOwn .statusDot { background: var(--ut-gold); }
+.statusText { flex: 1 1 auto; min-width: 0; }
+.status .ghostBtn { padding: 4px 11px; }
+.status .ghostBtn:disabled { opacity: 0.4; cursor: default; background: transparent; border-color: #2a2b30; }
+
+/* Spacing, folded under the widget's own settings. */
+.fold { border-top: 1px solid var(--menu-divider, #202022); margin-top: 8px; }
+.foldBtn {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: none; border: none;
+  cursor: pointer; color: var(--menu-text, #ededed); font-size: 13px; font-weight: 600; text-align: left;
+}
+.foldBtn:hover { background: #1a1b1f; }
+.foldBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.foldSub { flex: 1 1 auto; font-size: 11.5px; font-weight: 400; color: #a9a59b; }
+.foldChev { color: #a9a59b; transition: transform 0.14s ease; }
+.foldChevOpen { color: #a9a59b; transform: rotate(180deg); transition: transform 0.14s ease; }
+.fold .sec { border-top: none; padding-top: 0; }
+
+/* Board page: which of the board's widgets the preview shows. */
+.previewPick { display: inline-flex; gap: 2px; margin-left: 8px; vertical-align: middle; }
+.previewPickBtn {
+  height: 18px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer;
+  font-size: 11px; color: #8f8b82;
+}
+.previewPickBtn:hover { color: var(--menu-text, #ededed); }
+.previewPickOn { color: var(--menu-text, #ededed); border-color: #33343a; background: #1c1d21; }
+.previewPickBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }

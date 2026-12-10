@@ -518,9 +518,9 @@ def desc_triangle():
 
 
 def inverse_hs():
-    """A decline from 100 into a left shoulder at 80, a rally to 90, the head at 72, a rally to 90.5, the right shoulder
-    pulling back to 81 and price turning up (84): the right shoulder still forming."""
-    return _bars(_long((100, 100), (100, 20), (80, 30), (90, 12), (72, 15), (90.5, 15), (81, 10), (84, 3)))
+    """A decline from 110 into a left shoulder at 80 (27%: r19 B4 asks 25%+ into it), a rally to 90, the head at 72, a
+    rally to 90.5, the right shoulder pulling back to 81 and price turning up (84): the right shoulder still forming."""
+    return _bars(_long((110, 100), (110, 20), (80, 30), (90, 12), (72, 15), (90.5, 15), (81, 10), (84, 3)))
 
 
 def flat_top():
