@@ -19016,8 +19016,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 if final and attempts < MAX_MODEL_CALLS and schema_repair_fits():
                     final = False                  # (diag a8476a4) a schema repair is smaller: 1.0x, 5 s margin
                 elif (final and attempts >= MAX_MODEL_CALLS and schema_extra < SCHEMA_EXTRA_CALLS
+                      and not any(r["gate"] in SCHEMA_REPAIR_GATES for r in refusals[:-1])
                       and schema_repair_fits()):
-                    schema_extra += 1              # (gallery 1531d7) the last call's schema failure: one more call
+                    # (gallery 1531d7) the last call's schema failure, never repaired yet (the earlier call was another
+                    # gate's repair): one more call. A schema failure already repaired once is refused, as before.
+                    schema_extra += 1
                     trace["schema_extra"] = schema_extra
                     final = False
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
