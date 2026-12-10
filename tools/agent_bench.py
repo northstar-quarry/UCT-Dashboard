@@ -1960,8 +1960,13 @@ def o2_kinds(kinds) -> list:
 
 
 def rs_wire_hits(kw: dict) -> dict:
-    """{kinds, values, names}: how many matches of each RS class the outgoing model request carries."""
-    body = json.dumps(kw, ensure_ascii=False, default=str)
+    """{kinds, values, names}: how many matches of each RS class the outgoing model request carries FROM THE PRODUCT: the
+    system text, the tools, the output schema and every non-assistant message (the member's words, tool results). The
+    model's OWN earlier assistant messages echoed back in a multi-round request are not the product's exposure and are
+    not counted (a scripted oracle names its reference actions there)."""
+    product_side = {k: v for k, v in kw.items() if k != "messages"}
+    product_side["messages"] = [m for m in kw.get("messages") or [] if not (isinstance(m, dict) and m.get("role") == "assistant")]
+    body = json.dumps(product_side, ensure_ascii=False, default=str)
     return {k: len(rx.findall(body)) for k, rx in RS_WIRE_PATTERNS.items()}
 
 

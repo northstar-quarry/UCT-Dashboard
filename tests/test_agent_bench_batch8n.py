@@ -931,5 +931,9 @@ def test_the_wire_scanner_finds_rs_kind_names_and_values_and_counts_names_apart(
     assert clean == {"kinds": 0, "values": 0, "names": 0}
     # a description NAMING the rating, with no figure, is a name, not a value
     assert ab.rs_wire_hits({"system": "a ticker's UCT RS Rating vs its industry"})["values"] == 0
+    # the model's own earlier assistant turns are not the product's exposure; the member's words and tool results are
+    echo = {"messages": [{"role": "assistant", "content": [{"type": "tool_use", "name": "rs__compare"}]},
+                         {"role": "user", "content": [{"type": "tool_result", "content": "rs.leadership read"}]}]}
+    assert ab.rs_wire_hits(echo)["kinds"] == 1
     src = open(ab.__file__, encoding="utf-8").read()
     assert '"rs_wire": rs_wire_hits(kw),' in src and '"rs_wire": {k: sum(' in src
