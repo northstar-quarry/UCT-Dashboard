@@ -46,6 +46,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
+import { createDayKeep, KEEP_FILE } from '../../lib/minuteFrames/dayKeep'
 import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
@@ -142,6 +143,8 @@ export function transferablesOf(res) {
  *  has been asked for FEED_QUIET_MS, at most FEED_QUIET_MAX_MS (the page-load start already waits for the page's own
  *  idle: client.js, the catch-up gate). Until it runs, a read is what it was before the seed landed. */
 export const FEED_QUIET_MS = 2500
+/** Today's frames are kept across a reload (client.js KEEP_TODAY_KEY) only where this much is left free after them. */
+export const KEEP_ROOM_BYTES = 320 * 1024 * 1024
 /** A tab whose pages have not posted a skew for this long no longer counts in the median (a closed tab). */
 export const SKEW_TAB_MAX_AGE_MS = 10 * 60_000
 export const FEED_QUIET_MAX_MS = 90_000
@@ -174,6 +177,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null) } = {}) {
   let engine = null
+  let disk = null            // the engine's files (io.js), the leader's
   let ready = null
   let made = null            // resolves once the engine exists (a read then waits only for its timeframe's open)
   let ingesting = null
@@ -334,7 +338,22 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
    *  flight (so the overlay knows the seed's symbols); the app's visibility recorded on every ask. */
-  function _live(visible, { atOpen = false, openedAt = null, sentAt = null } = {}) {
+  /** Today's frames, kept across a page reload (lib/minuteFrames/dayKeep.js; off: what an earlier page kept goes). */
+  function _dayKeep(on) {
+    if (!disk) return null
+    if (on !== true) { Promise.resolve(disk.remove(KEEP_FILE)).catch(() => {}); return null }
+    const room = async () => {
+      try {
+        const pc = engine.space().disk
+        if (pc && pc.free - KEEP_ROOM_BYTES < pc.floor) return false
+        const e = engineOpts.estimate ? await engineOpts.estimate() : await navigator.storage.estimate()
+        return !(e.quota - e.usage < KEEP_ROOM_BYTES)
+      } catch { return true }
+    }
+    return createDayKeep({ io: disk, room, yieldTo: _yieldBehindUrgent })
+  }
+
+  function _live(visible, { atOpen = false, openedAt = null, sentAt = null, keepToday = false } = {}) {
     if (!engine) return { status: 'unsupported' }
     if (gate.askedAt == null) { gate.askedAt = now(); gate.askAtOpen = atOpen === true; gate.sentAt = Number.isFinite(sentAt) ? sentAt : null }
     if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
@@ -344,7 +363,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       overlay = createLiveOverlay({ nameOf, eth: ethOn, ethNames: () => engine.ethNames() })
       engine.attachLive(overlay)
       const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), ...liveOpts, consumerOpts })
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), keep: _dayKeep(keepToday), ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
     // (an extended pack is held, and no page has wanted one: the switch or the account's extended hours went off)
@@ -529,7 +548,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
       case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true)
-      case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt })
+      case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
@@ -579,6 +598,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     onLeader: () => {
       made = (async () => {
         const io = await makeIO()
+        disk = io
         if (!io) { post({ type: 'status', role: 'leader', supported: false }); return }
         engine = createDeviceEngine({
           io, fetchFn, now: clock,
@@ -608,7 +628,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
           const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
-            ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
+            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })
