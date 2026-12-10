@@ -2961,6 +2961,26 @@ def get_last_ts(ticker: str, tf: str) -> int | None:
     return row[0] if row and row[0] is not None else None
 
 
+def ts_bounds(ticker: str, tf: str) -> tuple[int, int] | None:
+    """(oldest, newest) stored ts of (ticker, tf), or None if no rows (bars_rth_window). Two index seeks: ONE query
+    asking MIN and MAX together cannot use sqlite's min/max optimisation and walks the whole series (0.83 ms on AAPL 5m,
+    against ~0.01 ms for the two)."""
+    lo = get_first_ts(ticker, tf)
+    if lo is None:
+        return None
+    hi = get_last_ts(ticker, tf)
+    return (lo, hi) if hi is not None else None
+
+
+def count_from(ticker: str, tf: str, from_ts: int) -> int:
+    """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window)."""
+    row = _conn().execute(
+        "SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+        (ticker.upper(), tf, int(from_ts)),
+    ).fetchone()
+    return int(row[0]) if row and row[0] is not None else 0
+
+
 def has_daily_trade_after(ticker: str, after_ymd: int) -> bool:
     """Does the store hold a daily row for `ticker` dated AFTER `after_ymd` (YYYYMMDD) with a
     trade in it (v > 0)? One index seek, at most a few rows walked. A zero-volume row is a

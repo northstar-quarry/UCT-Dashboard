@@ -682,6 +682,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-06 exam class F) `check_date_setting_asked`
     "envelope:date-setting-asked": (
         "the assistant asked you for the date instead of giving you a date setting, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-09 frontier run) `check_asked_twice`
+    "envelope:asked-twice": (
+        "the assistant asked its question a second time instead of building with its first choice, so nothing was "
+        "offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -1092,6 +1096,86 @@ def bounded_client(shared: Any) -> Any:
     timeout = _call_timeout(shared)
     return (shared.with_options(max_retries=dc.MAX_HTTP_RETRIES) if timeout is None
             else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
+
+
+# ⭐⭐ (2026-12-09 speed, class A) A DOOR CALL IS STREAMED, AND ITS BOUND IS THE TURN, NOT A FLAT MINUTE. Every class-A
+# failure since 12-06 was a generation-heavy answer that was still being written when the client's 60 s read bound cut it
+# (healthy calls reach ~5k output tokens in 58-60 s), so the member got nothing while 25-30 s of the 90 s turn were left
+# unused. Unstreamed, the read bound is the whole call's length; streamed, it is only the longest SILENCE, so the call
+# now writes until `STREAM_RESERVE_S` before the turn's ceiling (a timer closes the stream there) and a call that stops
+# sending bytes for the client's own bound is still cut as before. Outside a bounded turn, with `DOOR_STREAM=0`, or for
+# a client with no `messages.stream` (a test stub), the call is exactly the unstreamed one it was.
+#: kill switch: `DOOR_STREAM=0` puts every door call back on the unstreamed path
+DOOR_STREAM_ENV = "DOOR_STREAM"
+#: seconds of the turn a streamed call leaves for the door's own work after it (self-verify, gates, the reply)
+STREAM_RESERVE_S = 8.0
+#: a streamed call cut this close to its end was cut by the turn's bound (the timer and a rig's own cut can race)
+_STREAM_CUT_SLACK_S = 1.0
+
+
+def door_streaming() -> bool:
+    """Are door model calls streamed (`DOOR_STREAM`, on unless 0/false/off/no)? Never raises."""
+    try:
+        return (os.environ.get(DOOR_STREAM_ENV) or "1").strip().lower() not in ("0", "false", "off", "no")
+    except Exception:                               # noqa: BLE001
+        return True
+
+
+def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
+    import anthropic
+    import httpx
+    err = anthropic.APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+    err.__cause__ = cause
+    return err
+
+
+def door_create(shared: Any, **request: Any) -> Any:
+    """ONE door model call, in ANY lane: the answer message, or the SDK's error (an `APITimeoutError` when the turn's
+    bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
+    unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
+    left = turn_seconds_left()
+    stream = getattr(getattr(shared, "messages", None), "stream", None)
+    if left is None or not door_streaming() or not callable(stream):
+        return bounded_client(shared).messages.create(**request)
+    import httpx
+    wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    base = getattr(shared, "timeout", None)
+    read = base.read if isinstance(base, httpx.Timeout) else base
+    silence = float(read) if isinstance(read, (int, float)) and not isinstance(read, bool) and read > 0 else wall
+    silence = max(1.0, min(silence, wall))
+    client = shared.with_options(max_retries=dc.MAX_HTTP_RETRIES,
+                                 timeout=httpx.Timeout(silence, connect=min(CONNECT_TIMEOUT_S, silence)))
+    ends = time.monotonic() + wall
+    fired = threading.Event()
+    _TURN_BOUND_CALL.set(False)
+    with client.messages.stream(**request) as live:
+        def cut() -> None:
+            fired.set()
+            try:
+                live.close()
+            except Exception:                       # noqa: BLE001 -- the reader sees the closed stream
+                pass
+        timer = threading.Timer(wall, cut)
+        timer.daemon = True
+        timer.start()
+        cause: Optional[BaseException] = None
+        try:
+            for _event in live:
+                if time.monotonic() >= ends:
+                    fired.set()
+                    break
+            if not fired.is_set():
+                return live.get_final_message()
+        except Exception as exc:                    # noqa: BLE001 -- re-raised, classified
+            if not (fired.is_set() or time.monotonic() >= ends - _STREAM_CUT_SLACK_S):
+                if isinstance(exc, httpx.TimeoutException):     # a SILENCE past the client's bound: as unstreamed
+                    raise _turn_cut_error(exc) from exc
+                raise
+            cause = exc
+        finally:
+            timer.cancel()
+    _TURN_BOUND_CALL.set(True)                      # the TURN's bound ended it: the turn's timeout, as unstreamed
+    raise _turn_cut_error(cause)
 
 
 def _timed_out(exc: BaseException) -> bool:
@@ -2462,6 +2546,27 @@ def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
     qs = [q.get("text") for q in (envelope.get("questions") or []) if isinstance(q, Mapping)]
     if qs and all(isinstance(t, str) and re.search(r"\b(?:date|day|when)\b", t, re.I) for t in qs):
         raise _Refused("envelope:date-setting-asked", DATE_SETTING_RULE)
+
+
+#: what the model is told when it asked again while its own question from the last turn was still open
+ASKED_TWICE_RULE = (
+    "your question from the last turn is still open and the member answered with something else, so do not ask "
+    "again: build it now. Take the first choice of your earlier question (or its most common reading), apply the "
+    "member's new words to it, disclose that choice in `assumptions` (as a setting where it is a number), and offer "
+    "the other readings in one sentence of `reply`.")
+
+
+def check_asked_twice(envelope: Mapping[str, Any], state: Any) -> None:
+    """⭐⭐ (2026-12-09 frontier run, "unneeded question" class: 5 of 26 failures) A QUESTION IS ASKED ONCE. "Average the
+    last 5 breakouts" was asked what a breakout is; the member answered "use median instead" and was asked AGAIN, and
+    nothing was ever built. A clarify sent while the last turn's question is still open (`authoring.openQuestions`,
+    which the dock carries from a question turn to the next) is refused; the repair builds with the first choice
+    (`ASKED_TWICE_RULE`). Never raises on a malformed state."""
+    if envelope.get("disposition") != "clarify" or not isinstance(state, Mapping):
+        return
+    still_open = state.get("openQuestions")
+    if isinstance(still_open, list) and any(isinstance(q, Mapping) and q.get("text") for q in still_open):
+        raise _Refused("envelope:asked-twice", ASKED_TWICE_RULE)
 
 
 def check_date_numbers(envelope: Mapping[str, Any], supplied: Mapping[int, str]) -> None:
@@ -14421,8 +14526,8 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
     """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants. ⭐⭐ (T199 / T165) inside a bounded turn its read
     bound is what is left of the turn, and its connect phase is short (`_call_timeout`)."""
     from api.services.engine import _get_anthropic_client
-    client = bounded_client(_get_anthropic_client())
-    msg = client.messages.create(
+    msg = door_create(
+        _get_anthropic_client(),
         model=dc.MODEL,
         max_tokens=dc.MAX_TOKENS,
         system=system_blocks(),
@@ -18644,6 +18749,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
             if not final:
                 check_date_setting_asked(envelope, message)   # a date the member sets is a setting (exam F)
+                check_asked_twice(envelope, state)             # a question is asked once (frontier 12-09)
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
