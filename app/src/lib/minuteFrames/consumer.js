@@ -125,6 +125,9 @@ export const FIRST_RETRY_MS = 1000
 export const LATE_TRIES = 6
 /** ...and the longest wait between two of them (ms). */
 export const LATE_WAIT_MAX_MS = 16_000
+/** The least wait after a step that found nothing new (ms). The clock can stand still (the worker's holds while a fast PC
+ *  is corrected, up to minutes), and one standing just short of a due minute asked again every few hundred ms. */
+export const STEP_MIN_MS = 1000
 /** A head's grace is taken only inside this (ms): anything else keeps the fixed timing. */
 export const MAX_HEAD_GRACE_MS = 30_000
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
@@ -430,10 +433,14 @@ export function createMinuteFrameConsumer({
   }
 
   /** Caught up to the head: the file due now too, when it is the next one (the head is published after it, so it can still
-   *  name the minute before: see the header). Not out yet: asked again. More than one behind: the publisher is, and the
-   *  next minute's head says where it is. */
+   *  name the minute before: see the header). Not out yet: asked again. Two behind (the minute between was skipped, and
+   *  the head does not name the new one yet: the edge keeps it 2 s): the head is read again. Further behind: the publisher
+   *  is, and the next minute's head says where it is. */
   async function newestDue() {
-    if (lastSeq == null || lastSeq !== dueSeq(now()) - 1) return { current: true }
+    if (lastSeq == null) return { current: true }
+    const behind = dueSeq(now()) - lastSeq
+    if (behind === 2) return { retry: true, wait: retryMs }
+    if (behind !== 1) return { current: true }
     const f = await fetchFrame(lastSeq + 1)
     if (!f) return { retry: true }
     applyChecked(f, true)
@@ -508,7 +515,7 @@ export function createMinuteFrameConsumer({
     const t = now()
     if (result?.retry && tailOnly) return retryMs              // (its own bound: `tailRetries`)
     if (result?.retry && ++misses <= LATE_TRIES) {
-      const wait = misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : Math.min(retryMs * 2 ** Math.max(0, misses - 3), LATE_WAIT_MAX_MS)
+      const wait = result.wait && misses === 1 ? result.wait : misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : Math.min(retryMs * 2 ** Math.max(0, misses - 3), LATE_WAIT_MAX_MS)
       return Math.min(wait + (misses > 2 ? Math.floor(random() * jitterMs) : 0), untilNextDue(t))
     }
     misses = 0
@@ -525,7 +532,7 @@ export function createMinuteFrameConsumer({
     // is in: a step taken in a minute's first seconds (the first one, a wake, one whose clock had moved back a moment: see
     // the header) applied the minute BEFORE the one that just ended, and that one's file is due in a moment, not a minute
     // from now. Without it the run skips a minute at every such step: a gap of its own making.
-    return untilNextDue(t)
+    return tailOnly ? untilNextDue(t) : Math.max(STEP_MIN_MS, untilNextDue(t))
   }
 
   /** ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
