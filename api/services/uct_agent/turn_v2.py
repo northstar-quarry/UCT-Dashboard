@@ -445,6 +445,15 @@ def undo_claim_unbacked(steps: list[dict], text: str) -> bool:
     return not undos or any(s.get("status") != "done" for s in undos)
 
 
+def _count_refused(state: dict, use: dict, result: dict) -> None:
+    """#4068 follow-up (v2 arming blocker #3): a capability call the SERVER refused (unknown action, args off schema,
+    unknown target, a change after research, the step limit) never reaches the browser, so only the server knows the
+    model tried to act. Tool search, the action index and research are not capability calls."""
+    name = str(use.get("name") or "") if isinstance(use, dict) else ""
+    if result.get("is_error") and name and name not in (LOAD_TOOL, RESEARCH_TOOL) and name not in DOMAIN_TOOLS             and not name.startswith("tool_search_tool"):
+        state["refused_calls"] = state.get("refused_calls", 0) + 1
+
+
 def _final(state: dict, reply: str, usage_note: str | None = None) -> dict:
     usage = state["usage"]
     _rails(state)
@@ -460,8 +469,18 @@ def _final(state: dict, reply: str, usage_note: str | None = None) -> dict:
         text = t1.NOTHING_DONE                          # nothing ran: a claim never reaches the member
     if undo_claim_unbacked(state["steps"], text):
         text = UNDO_NOT_DONE                            # v2-readiness-2: only doUndo's receipts may say something was undone
+    # #4068 follow-up (v2 arming blocker #3), server -> browser only (no prompt text): how the browser accounts a turn in
+    # which NO step ran. `answered`: a clean information answer (no stop, no server-refused call, the model's own words
+    # kept) -> done/answered, as v1's talk answer. `unplanned`: the model tried to act and nothing was done (a call the
+    # server refused, or a claim replaced by NOTHING_DONE) -> not-planned; `unplanned_said` when the reply already says so.
+    stepless = not state["steps"]
+    said_nothing_done = text in (t1.NOTHING_DONE, UNDO_NOT_DONE)
+    unplanned = stepless and (bool(state.get("refused_calls")) or said_nothing_done)
+    answered = stepless and not unplanned and not usage_note and bool(text)
     envelope = {"disposition": "answer", "reply": text, "question": None, "ops": [],
                 "unsupported_category": None, "planner": "v2",
+                **({"answered": True} if answered else {}),
+                **({"unplanned": True, **({"unplanned_said": True} if said_nothing_done else {})} if unplanned else {}),
                 "steps": [{k: s[k] for k in ("id", "action", "target", "mode", "status")} for s in state["steps"]]}
     return {"envelope": envelope, "usage": usage, "title": None, "paused": False, "turn_token": state["token"]}
 
@@ -696,8 +715,10 @@ def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | N
     ordinary single step. Grouping happens ONLY when the browser declared support (`step_groups`, TurnIn.stepGroups):
     any other client gets one step at a time, exactly as before (review #782)."""
     while state["pending_uses"]:
-        item = _prepare(state, state["pending_uses"].pop(0), meter)
+        use = state["pending_uses"].pop(0)
+        item = _prepare(state, use, meter)
         if item[0] == "result":
+            _count_refused(state, use, item[1])
             state["results"].append(item[1])
             continue
         group = [item[1:]]
@@ -707,8 +728,10 @@ def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | N
                 nxt = str(state["pending_uses"][0].get("name") or "")
                 if nxt in (LOAD_TOOL, RESEARCH_TOOL) or nxt in DOMAIN_TOOLS:
                     break
-                it2 = _prepare(state, state["pending_uses"].pop(0), meter, frozenset(aliases))
+                use2 = state["pending_uses"].pop(0)
+                it2 = _prepare(state, use2, meter, frozenset(aliases))
                 if it2[0] == "result":
+                    _count_refused(state, use2, it2[1])
                     state["results"].append(it2[1])         # a refused member of the group is told; the group goes on
                     continue
                 if not _plannable(it2[3]):

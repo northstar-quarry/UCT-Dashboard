@@ -450,11 +450,20 @@ export function createStepRunner() {
     // card, a refusal, a card), so only a turn with none gets UCT's fixed sentence; useAgent accounts it as ONE
     // not-planned step (ENVELOPE_MAP.unplanned).
     const results = turn?.results || []
-    if ((!reply || BARE_ACK.test(reply)) && !results.length) {
+    if (results.length) return null                    // every step accounts itself (its receipt, result, refusal or card)
+    // v2 arming blocker #3: a turn in which NO step ran is accounted by what the SERVER saw (turn_v2._final) — the model
+    // tried to act and nothing was done (`unplanned`: a call the server refused, or a claim replaced by NOTHING_DONE) →
+    // not-planned, with UCT's sentence unless the reply already says it; then a bare acknowledgement (or nothing) →
+    // not-planned with the sentence (#4068); then a clean information answer (`answered`) → done/answered, as v1's talk.
+    if (env.unplanned) {
+      if (!env.unplanned_said) push({ role: 'refusal', text: FAILED })
+      return { unplanned: true }
+    }
+    if (!reply || BARE_ACK.test(reply)) {
       push({ role: 'refusal', text: FAILED })
       return { unplanned: true }
     }
-    return null
+    return env.answered === true ? { answered: true } : null
   }
 
   return {

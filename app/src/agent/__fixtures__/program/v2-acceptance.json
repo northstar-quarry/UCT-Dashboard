@@ -2128,7 +2128,8 @@
       "say": "dig up nvda headlines and bring it up",
       "script": [
         {
-          "reply": "No changes after a web lookup in the same turn — ask for the chart on its own."
+          "reply": "No changes after a web lookup in the same turn — ask for the chart on its own.",
+          "unplanned": true
         }
       ],
       "expect": {

@@ -132,6 +132,7 @@ describe('PR-A: an apply/propose the model left empty is said, and accounted not
     expect(p.turns()).toBe(0)
     expect(plain(p.transcript())).toContain('Happy to help with your setup.')
     expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf()).toEqual([['done', 'answered']])
   })
 })
 
@@ -237,7 +238,7 @@ describe('PR-A (AUDIT-2 a/b/c): a v2 turn with no step that SAYS something is ne
     expect(p.turns()).toBe(0)
     expect(plain(p.transcript())).toContain(reply)
     expect(count(p.transcript(), FAILED)).toBe(0)
-    expect(stepsOf().flat()).not.toContain(NOT_PLANNED_CAUSE)
+    expect(stepsOf()).toEqual([['done', 'answered']])          // v2 arming blocker #3: ONE step, answered (as v1's talk answer)
   }
   afterEach(() => { localStorage.removeItem('uct.agent.routingV2') })
 
@@ -260,6 +261,42 @@ describe('PR-A (AUDIT-2 a/b/c): a v2 turn with no step that SAYS something is ne
     for (const t of ['Yes, it’s above its 50-day.', 'Yes.', 'No.', 'Sure, NVDA is above its 50-day.', 'Done: RSI is 55.', 'OK, the 20 EMA is above the 50.',
       'It is above its 50-day.', 'Above.', 'Sure — it closed higher.', 'Got it, 3 charts are open.'])
       expect(BARE_ACK.test(t), t).toBe(false)
+  })
+})
+
+describe('v2 arming blocker #3: a v2 turn with no step is accounted by what the server saw', () => {
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+  const turn = async (item) => {
+    srv = installStepServer(p, [item])
+    const { say } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    expect(p.turns()).toBe(0)
+  }
+
+  it('pin v2-unplanned-refused-call: the server refused the model’s change (unplanned) → the sentence once, ONE not-planned step, never answered', async () => {
+    await turn({ reply: 'I couldn’t make that change.', unplanned: true })
+    expect(count(p.transcript(), FAILED)).toBe(1)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
+  })
+
+  it('pin v2-unplanned-said: the server replaced a claim with NOTHING_DONE (unplanned_said) → no second sentence, ONE not-planned step', async () => {
+    await turn({ reply: NOTHING_DONE, unplanned: true, unplanned_said: true })
+    expect(count(p.transcript(), 'nothing in UCT changed')).toBe(1)
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
+  })
+
+  it('pin v2-stop-not-answered: a turn the server stopped before any step (no `answered`) is never accounted answered', async () => {
+    await turn({ reply: 'I stopped there: that request reached one turn’s AI budget. What is done is shown above; ask for the rest on its own.', stop: true })
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf().flat()).not.toContain('answered')
+  })
+
+  it('pin v2-bare-ack-still-not-planned: a bare acknowledgement is not-planned even though it carries no server flag of its own', async () => {
+    await turn({ reply: 'Okay.' })
+    expect(count(p.transcript(), FAILED)).toBe(1)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
   })
 })
 
