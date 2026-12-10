@@ -190,6 +190,16 @@ const ICONS = {
     </>
   ),
   moon: <path d="M20.5 14.8A8.2 8.2 0 1 1 9.2 3.5a6.6 6.6 0 0 0 11.3 11.3z" />,
+  // Appearance (Settings): a painter's palette, the four wells on its face.
+  palette: (
+    <>
+      <path d="M12 3.2a8.8 8.8 0 1 0 0 17.6c1.3 0 2-.9 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8h2.1a4.3 4.3 0 0 0 4.3-4.3c0-3.9-4-7.1-9.2-7.1z" />
+      <circle cx="7.6" cy="11.4" r="1.2" />
+      <circle cx="10" cy="7.4" r="1.2" />
+      <circle cx="14.6" cy="7.4" r="1.2" />
+      <circle cx="17.1" cy="11" r="1.2" />
+    </>
+  ),
   sun: (
     <>
       <circle cx="12" cy="12" r="4" />

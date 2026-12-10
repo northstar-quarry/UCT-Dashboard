@@ -2697,6 +2697,12 @@
   .uctHeader:has(> .uctSlot:not(:empty)) .uctTitle { display: none; }
 }
 .uctSlot:not(:empty) { margin-right: 6px; }
+/* A widget at its narrowest (a 2-column rail, ~164px) cannot fit five window buttons: the last, Close, went past the
+   edge where nothing could reach it (owner QA 12-09, Calendar). Below 240px, + Add a tab and the two pop-outs step
+   aside so the widget's ⚙ and ✕ always fit; widening the widget brings them back. */
+@container uctw (max-width: 240px) {
+  .ctrlGroup .wtabAdd, .ctrlGroup .popOutBtn { display: none; }
+}
 /* Gear slot (uctHeaderSlot.js controls): a widget's settings ⚙ leads the window controls,
    in the same grey, size and hover as + · float · pop out · close (the chart's cluster). */
 .uctCtrlSlot { display: inline-flex; align-items: center; }

@@ -679,6 +679,9 @@ const AWAITING_A_DECISION = {
     + 'report); a no-op with no imports otherwise. Tooling.',
   'app/src/agent/ledger/__gen__/accountingShapes.js':
     'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
+  'app/src/components/chart/engine/ast/censusCause.js':
+    'NOT AN ORPHAN — the Pine census row\'s structured cause fields (causeOf, dropCausesOf), imported only by '
+    + 'coverageMapDoorCensus.measure.test.js and its own censusCause.test.js; measurement tooling, never shipped. Tooling.',
   'app/src/pages/optionsFlow/flowBootstrap.js':
     'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
     + 'its own flowBootstrap.test.js. It is reached through a build-side entry '

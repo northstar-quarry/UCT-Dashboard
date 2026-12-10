@@ -109,13 +109,13 @@ function _weekdaysBetween(fromMs, toMs) {
 }
 
 let _onPaint = null
-/** The one listener of member charts' passes: `fn(member, sym, bars, mode)`, or null for none. */
+/** The one listener of member charts' passes: `fn(member, sym, bars, mode, tf)`, or null for none. */
 export function onChartPaint(fn) { _onPaint = typeof fn === 'function' ? fn : null }
 
 const _PAINT_LOG_MAX = 120
 export function recordPaint(sym, tf, bars, mode, member = null) {
   if (member && _onPaint) {
-    try { _onPaint(member, sym, bars, mode) } catch { /* a measurement never costs a paint */ }
+    try { _onPaint(member, sym, bars, mode, tf) } catch { /* a measurement never costs a paint */ }
   }
   if (typeof window === 'undefined') return
   try {

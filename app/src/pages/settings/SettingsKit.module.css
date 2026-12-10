@@ -1,0 +1,82 @@
+/* The Settings kit: rows, soft squares, groups (UCT Signature). Colours are the --set-* names Settings.module.css
+   derives from the member's app theme; the fallbacks are the spec's own dark values. */
+
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  min-height: 52px; padding: 10px 0;
+  border-top: 1px solid var(--set-line, #26282c);
+}
+.row:first-child { border-top: 0; }
+.rowTop { align-items: flex-start; }
+.text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.label { font-size: 13.5px; font-weight: 550; line-height: 1.35; color: var(--set-text, #ededed); }
+.hint { font-size: 12px; line-height: 1.5; color: var(--set-faint, #93939a); max-width: 62ch; }
+.control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
+
+/* ── On/off: the soft square, left of the label; the whole row toggles ── */
+.checkRow { padding: 0; }
+.checkHit {
+  display: flex; align-items: flex-start; gap: 12px; flex: 1 1 auto; min-width: 0;
+  padding: 14px 0; margin: 0; border: 0; background: none; cursor: pointer; text-align: left; font: inherit; color: inherit;
+}
+.checkHit .text { padding-top: 0; }
+.checkHit:focus-visible { outline: none; }
+.checkHit:focus-visible .square { box-shadow: 0 0 0 2px var(--set-ring, rgba(248, 247, 243, .45)); }
+.checkHit:hover .square:not(.squareOn) { box-shadow: inset 0 0 0 1.5px var(--set-square-hover, rgba(248, 247, 243, .5)); }
+.checkHit[aria-busy='true'] { cursor: progress; }
+
+.square {
+  flex: none; width: 18px; height: 18px; margin-top: 0; border-radius: 5px;
+  display: inline-grid; place-items: center;
+  box-shadow: inset 0 0 0 1.5px var(--set-square-ring, rgba(248, 247, 243, .22));
+  color: var(--set-bright, #f8f7f3);
+  transition: box-shadow .14s, background-color .14s;
+}
+.squareOn { background: var(--set-selected, #2c2e33); box-shadow: inset 0 0 0 1px var(--set-square-on, rgba(248, 247, 243, .28)); }
+.squareOn svg { animation: tick .16s cubic-bezier(.2, .8, .2, 1); }
+@keyframes tick { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.mixed { width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
+.checkHit .square { margin-top: 1px; }
+
+.disabled { opacity: .45; }
+.disabled .checkHit, .soft.disabled { cursor: default; }
+
+/* compact soft square + label, laid out in a grid of related on/offs */
+.grid { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 2px 14px; }
+.soft {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 2px;
+  border: 0; background: none; cursor: pointer; text-align: left; font: inherit; font-size: 13px; color: var(--set-text, #ededed);
+}
+.soft:hover .square:not(.squareOn) { box-shadow: inset 0 0 0 1.5px var(--set-square-hover, rgba(248, 247, 243, .5)); }
+.soft:focus-visible { outline: none; }
+.soft:focus-visible .square { box-shadow: 0 0 0 2px var(--set-ring, rgba(248, 247, 243, .45)); }
+
+/* a small sentence-case label over a run of rows (spec: "small sentence-case label over a card of rows") */
+.group + .group { margin-top: 8px; }
+.groupHead {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--set-rest, #c9c6be);
+}
+.groupBody .row:first-child { border-top: 1px solid var(--set-line, #26282c); }
+
+.note { font-size: 12px; line-height: 1.45; color: var(--set-faint, #93939a); padding: 2px 0 6px; }
+.note_good { color: var(--set-good, #3fbf9a); }
+.note_bad { color: var(--set-bad, #e8665a); }
+
+@media (max-width: 640px) {
+  .row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .control { justify-content: flex-start; }
+  .checkRow { flex-direction: row; align-items: center; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .soft { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 1024px) {
+  .checkHit { min-height: var(--tap-min, 44px); }
+  .soft { min-height: var(--tap-min, 44px); }
+}
+@media (prefers-reduced-motion: reduce) { .squareOn svg { animation: none; } }
+
+/* An inline run of small fields beside a row's label (quiet hours' from/to, a time and its zone) */
+.inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inline input[type='time'] { width: 112px; }
+.inlineWord { font-size: 12.5px; color: var(--set-faint, #93939a); }

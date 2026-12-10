@@ -1,5 +1,6 @@
 import { WidgetIdContext } from './density/widgetDock'
 import { widgetDensityAttrs } from './density/boardDensity'
+import { useFrameHold } from './density/frameHold'
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext, startTransition } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
@@ -499,6 +500,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
     mark('data-uct-merged', mergedOn)   // (`.widgetMerged` on this root: the merged board's square corners)
     return () => { try { item.removeAttribute('data-uct-frame'); item.removeAttribute('data-uct-merged') } catch { /* gone */ } }
   }, [uctFramed, mergedOn])
+  useFrameHold(widgetRootRef, uctFramed)   // the hover bars' keep-open state (density/frameHold.js)
   const integratedChromeNow = integrated
     ? {
         left: cloneElement(header, { part: 'dot' }),
