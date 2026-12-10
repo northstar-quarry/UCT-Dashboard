@@ -17,7 +17,7 @@
 //     layout's value is shown and the press is forgotten;
 //   * if a write of this widget's options made from before the press lands on top of the press's, the layout is back at
 //     `base` with the press still shown: the press is handed to the board again.
-// A host with no such queue (the notebook's frozen charts, the breadth drill, a hidden board slot) writes at once
+// A host with no such queue (the notebook's frozen charts, a hidden board slot) writes at once
 // through `onOptsChange`, as every press did before.
 import { useCallback, useEffect, useState } from 'react'
 import { patchChartTab } from '../chartTabs'
