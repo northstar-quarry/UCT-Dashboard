@@ -103,7 +103,8 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     }, { once: true })
   }
 
-  async function olderBars(key, beforeT, { bars: want = 2000, signal, yieldTask } = {}) {
+  // `wanted`: is a chart waiting on these rows now (historyLake/source `loadBars`)? One that says nothing: yes.
+  async function olderBars(key, beforeT, { bars: want = 2000, signal, yieldTask, wanted } = {}) {
     const ls = lakeSeriesOfKey(key)
     if (!ls || !ls.series || !Number.isFinite(beforeT)) return { bars: [], exhausted: true }
     // (2026-12-04) the index promise is shared with every reader of the symbol (windowBars' rule, below): now that a
@@ -111,14 +112,14 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // index request would fail another chart's read of the same symbol. The pieces still take it (`barsBefore`).
     const index = await source.loadIndex(ls.sym)
     if (!index) return { bars: [], exhausted: true }
-    return barsBefore(ls, index, beforeT, want, signal, yieldTask)
+    return barsBefore(ls, index, beforeT, want, signal, yieldTask, wanted)
   }
 
   /** How many periods the index holds for a series (0: the lake does not carry it). */
   function periodsAll(index, series) { return periodsFor(index, series).length }
 
   /** The newest `want` bars strictly older than `beforeT` (plus the one AT it, the seam bar), from the newest pieces. */
-  async function barsBefore(ls, index, beforeT, want, signal, yieldTask) {
+  async function barsBefore(ls, index, beforeT, want, signal, yieldTask, wanted) {
     const periods = periodsFor(index, ls.series, { to: beforeT })
     // Newest first, take pieces until they hold `want` bars older than beforeT. A piece that
     // reaches beforeT holds only part of its bars before it: counted as half, so a short count
@@ -135,7 +136,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // taken, so these rows are ALL the lake holds before it (a missing index or a failed load is never complete)
     // (an index without this series, a symbol the lake does not carry at this timeframe, is never complete)
     if (!pick.some((e) => e.first < beforeT)) return { bars: [], exhausted: true, complete: periodsAll(index, ls.series) > 0 }
-    const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to: beforeT, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}) })
+    const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to: beforeT, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...(wanted ? { wanted } : {}) })
     if (!got || !got.t.length) return { bars: [], exhausted: true }
     const { t, o, h, l, c, v } = got
     // the last index with t <= beforeT, and the first of the newest `want` strictly older
@@ -279,7 +280,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       return err?.status === 401 || err?.status === 403 ? -1 : 0
     })
   }
-  return { olderBars, windowBars, prime, hasSymbol, edgeWarm }
+  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, raise: () => source.raise?.() }
 }
 
 /** The newest bar time the lake holds for `series` (null: none). */

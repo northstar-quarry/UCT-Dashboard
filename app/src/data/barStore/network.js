@@ -384,6 +384,9 @@ export function createNetwork({
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
+  /** keys whose lake load a CHART waits on now (`awaited`, but a row ahead's, `ahead`): its pieces go first, at high priority
+   *  (historyLake/lane.js); every other load's wait their turn behind them, at low */
+  const lakeWanted = new Set()
   const lakeBounded = new Set()    // keys whose load in flight is a BOUNDED one (lakeSeed `bars`: a first frame's pieces)
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
@@ -2276,7 +2279,11 @@ export function createNetwork({
         if (history?.prime && _lakeCarries(r)) {
           if (_hiddenOnly(r)) _owe(r, 'prime')
           else if (registry.peek(key)?.bars?.length) _deferShown(r, 'prime')
-          else { try { history.prime(key) } catch { /* a warm only */ } }
+          else {
+            // (2026-12-10) ...ended when the last chart leaves the key (`_leaveSignal`), as the rest of its depth is
+            const signal = _leaveSignal(r)
+            try { if (signal) history.prime(key, { signal }); else history.prime(key) } catch { /* a warm only */ }
+          }
         }
       } else {
         if (!hid) _payOwed(r)
@@ -2419,7 +2426,8 @@ export function createNetwork({
     // nothing older (`complete`): the depth stays DUE (`lakePending`), so the shown chart's own load reads the rest once
     // the member stays (`_payShown`), and scroll-back, the neighbour hold and a subscribe load it as if never asked. A
     // caller that wants the whole depth while a bounded load is in flight gets its own load after that one.
-    lakeSeed(key, { awaited = false, signal = null, own = false, bars = 0 } = {}) {
+    // `ahead` (with `awaited`): a row the member has not reached: its rows join at once when they land, but no chart waits.
+    lakeSeed(key, { awaited = false, signal = null, own = false, bars = 0, ahead = false } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
       const depth = lakeTargetBars(parseKey(key)?.tf)
@@ -2438,10 +2446,11 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
+      if (awaited && !ahead) { lakeWanted.add(key); try { history.raise?.() } catch { /* the lane's own turn */ } }
       if (running && !bounded && lakeBounded.has(key)) {
         // the load in flight is a first frame's: this caller's whole depth is asked once it has landed (still due then)
         try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ }
-        const opts = { awaited, signal, own }
+        const opts = { awaited, signal, own, ahead }
         return running.then(() => api.lakeSeed(key, opts), () => api.lakeSeed(key, opts))
       }
       if (running) {
@@ -2496,7 +2505,7 @@ export function createNetwork({
       let complete = false
       let joined = false
       const p = Promise.resolve()
-        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
+        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, wanted: () => lakeWanted.has(key), ...(loadSignal ? { signal: loadSignal } : {}) }))
         // ⚡ (2026-12-08) a load nothing waits on builds its rows BEFORE the quiet gate, in short tasks (reducer
         // `preIngestLocal`): the join's one task then only merges them. An awaited load builds them in its dispatch, as
         // before (no extra turn before a paint that waits).
@@ -2539,7 +2548,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key); lakeBounded.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWanted.delete(key); lakeWake.delete(key); lakeBounded.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
