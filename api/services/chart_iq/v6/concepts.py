@@ -74,7 +74,7 @@ KIND_LABELS = {"ma_pullback": "MA pullback", "launch_pad": "Launch pad", "reclai
                "stage1": "Stage 1 base", "power_trend": "Power trend", "shakeout3": "Shakeout +3",
                "dr_buyback": "DR buyback", "stalling": "Stalling", "slingshot_setup": "Slingshot setup",
                "delayed_er": "Delayed ER", "rubber_band": "Rubber band", "capitulation": "Capitulation",
-               "rs_new_high": "RS line new high"}
+               "rs_new_high": "RS line new high", "oops_trigger": "Oops trigger"}
 
 
 def _e(S, n):
@@ -283,6 +283,20 @@ def delayed_er(S, j, ers):
     return None
 
 
+OOPS_LIVE = 2      # sessions: an Oops is a trigger on today's (or yesterday's) bar; older ones fire on most charts
+                  # (lab, half A: any Oops in the window 95% calls / 80% random dates; the last 2 bars 25/40 vs 4/40)
+
+
+def oops_trigger(S, j):
+    """r20 B9: the trader's Oops (Larry Williams): opened under the prior session's low and traded back over it. Called
+    intraday, so the close need not hold (the candle area's Oops reversal is the strict closing version). Lab, half A:
+    25/40 Oops calls vs 4/40 on the same tickers' random dates (the closing version: 4/40 calls)."""
+    if j < 1:
+        return False
+    pl = S.l[j - 1]
+    return bool(S.o[j] < pl < S.h[j])
+
+
 def rubber_band(S, j):
     a = S.atr[j]
     if not a or j < 60 or S.s50[j] is None:
@@ -365,6 +379,9 @@ def find(S, ctx, prev=None) -> dict:
             add("rubber_band", j, "Rubber band", "bull",
                 "Stretched %.0f%% under the 50-day and far under the 21 EMA: the snap-back setup."
                 % (100 * (1 - S.c[j] / S.s50[j])))
+        if j >= k - OOPS_LIVE + 1 and oops_trigger(S, j):
+            add("oops_trigger", j, "Oops trigger", "bull",
+                "Opened under the prior low (%s) and traded back over it." % C.px(S.l[j - 1]))
         if capitulation(S, j):
             add("capitulation", j, "Capitulation", "bull",
                 "A new %d-day low on %.1fx volume, far under the 21 EMA, that closed in the upper half of its range."

@@ -3,7 +3,8 @@
 The log lives on the WEB service's volume (it is written by /converse there); the worker has its own volume and cannot
 read it. So the worker owns the CLOCK and the web pod does the work: every night at ``FIRE_ET`` the worker POSTs the
 web's ``/api/internal/indicator-demand/run`` (PUSH_SECRET bearer) with ``job=replay``, and on ``DIGEST_WEEKDAY`` with
-``job=all`` (the replay, then the weekly digest stored on the web volume). Both jobs are small SQLite reads plus the
+``job=all`` (the replay, then the weekly digest stored on the web volume). Both also rebuild the learning
+items (``indicator_demand.refresh_learning_items``). Both jobs are small SQLite reads plus the
 door's pure $0 path: no model call, no provider call.
 
 Armed by default (an admins-only phase); ``INDICATOR_DEMAND_JOBS_ENABLED=0`` stops it. Without PUSH_SECRET it logs
