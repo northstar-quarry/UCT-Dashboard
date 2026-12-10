@@ -39,16 +39,19 @@ export const NAV_ITEMS = [
   // MARKETS
   // ⚰️ Dashboard HIDDEN (owner 2026-11-11): no entry here, and /dashboard redirects to
   // /charts (App.jsx). The page and its code are kept, to be brought back later.
-  { to: '/ai-search',    label: 'AI Search',     icon: 'sparkle' },
-  { to: '/uct-20',       label: 'UCT 20',        icon: 'star' },
+  // ⚰️ HIDDEN FROM THE MENU (owner 2026-12-10): AI Search, UCT 20, Catalysts History and
+  // Formula Reference. Only the rail entries are gone: the routes, pages, APIs and data
+  // are all kept, so bringing one back is restoring its line here (and in MoreSheet.jsx):
+  //   { to: '/ai-search',    label: 'AI Search',     icon: 'sparkle' },
+  //   { to: '/uct-20',       label: 'UCT 20',        icon: 'star' },
+  //   { to: '/catalysts/history', label: 'Catalysts History', icon: 'clock' },
+  //   { to: '/formulas/reference', label: 'Formula Reference', icon: 'chart' },
   { to: '/screener',     label: 'Screener',      icon: 'screener' },
   { to: '/options-flow', label: 'Options Flow',  icon: 'flow' },
   { to: '/flow-scoreboard', label: 'Flow Record',  icon: 'flag' },
   { to: '/live-massive', label: 'Live Flow',     icon: 'bolt' },
-  { to: '/catalysts/history', label: 'Catalysts History', icon: 'clock' },
   // CHARTS
   { to: '/model-book',   label: 'Model Book',    icon: 'book' },
-  { to: '/formulas/reference', label: 'Formula Reference', icon: 'chart' },
   // JOURNAL
   { to: '/desk',         label: 'The Desk',      icon: 'desk' },
   { to: '/journal',      label: 'Journal',       icon: 'journal' },
