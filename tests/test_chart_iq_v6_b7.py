@@ -176,3 +176,39 @@ def test_higher_low_never_shows_at_the_default_level():
     assert all(m["sens"] >= 4 for m in res["extra"] if m["detail"]["kind"] == "higher_low")
     assert not any(m["detail"]["kind"] == "higher_low" for m in res["marks"])
     assert CX.MIN_LEVEL["higher_low"] == 4
+
+
+# ---- r20 B9: Oops trigger ---------------------------------------------------------------------------------------------
+
+def _oops_bars(last_open, last_high, last_close):
+    b = _bars(_path((120, 80), start=100), wiggle=0)
+    pl = b[-1]["l"]
+    ds = _dates(len(b) + 1)
+    b.append({"t": ds[-1], "o": pl * last_open, "h": pl * last_high, "l": pl * last_open * 0.99,
+              "c": pl * last_close, "v": 1e6})
+    return b
+
+
+def test_oops_trigger_opened_under_the_prior_low_and_traded_back_over_it():
+    S = _S(_oops_bars(0.97, 1.01, 0.99))           # back over the low intraday, closed under it: still the trigger
+    ms = [m for m in CX.find(S, _ctx(S))["marks"] if (m.get("detail") or {}).get("kind") == "oops_trigger"]
+    assert ms and ms[-1]["d0"] == S.t(S.n - 1)                 # a level-3 (default) mark on today's bar
+    assert C.LABEL_RES["concepts"].match(ms[-1]["label"])
+
+
+def test_no_oops_trigger_when_price_never_got_back_to_the_prior_low():
+    S = _S(_oops_bars(0.97, 0.995, 0.98))
+    ms = [m for m in _all(CX.find(S, _ctx(S))) if (m.get("detail") or {}).get("kind") == "oops_trigger"
+          and m["d0"] == S.t(S.n - 1)]
+    assert ms == []
+
+
+def test_an_old_oops_is_not_a_trigger():
+    b = _oops_bars(0.97, 1.01, 0.99)
+    ds = _dates(len(b) + 4)
+    for i in range(4):                               # four quiet sessions after it, each inside the one before
+        p = b[-1]
+        b.append({"t": ds[len(b)], "o": p["c"], "h": p["h"] * 0.999, "l": p["l"] * 1.001, "c": p["c"], "v": 1e6})
+    S = _S(b)
+    assert not [m for m in _all(CX.find(S, _ctx(S))) if (m.get("detail") or {}).get("kind") == "oops_trigger"
+                and m["d0"] == S.t(S.n - 5)]
