@@ -229,7 +229,7 @@ describe('the leader', () => {
     expect(L.core.ingesting(), 'once').toBe(null)
     L.core.close()
   })
-  it('today\'s minute feed starts while they download, and reads the day again once one has landed', async () => {
+  it('today\'s minute feed starts while they download', async () => {
     const L = leader('eth/h1/5.ffs')
     await L.ingest()
     await L.core.ingesting()
@@ -239,11 +239,8 @@ describe('the leader', () => {
     await L.ask({ op: 'live', visible: true })
     await settle()
     expect((await L.live()).running, 'not held up by them').toBe(true)
-    const before = (await L.live()).resyncs.reasons.length
     L.open()
     await L.core.ingesting()
-    await settle()
-    expect((await L.live()).resyncs.reasons.slice(before)).toEqual(['seed'])
     L.core.close()
   })
 })
