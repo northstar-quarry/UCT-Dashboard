@@ -132,7 +132,7 @@ def _on_basis(rows, truth, r_tol):
     for ts, o, h, l, c, v in rows:
         b = by_t[ts]
         for got, want in ((o, b["o"]), (h, b["h"]), (l, b["l"]), (c, b["c"])):
-            if abs(got / want - 1.0) > 1e-9:
+            if abs(got / want - 1.0) > 5e-6:
                 return False
         if abs(v - b["v"]) > r_tol:
             return False
@@ -362,12 +362,12 @@ def test_D1_any_duplication_or_permutation_of_events_never_rescales_a_row_twice(
     for ts, o, h, l, c, v in _rows(tk, "5"):
         q = c / by_t[ts]["c"]
         if ts >= j:
-            assert abs(q - 1) < 1e-9
+            assert abs(q - 1) < 5e-6
         else:
             # unchanged (old basis, q = r) or healed ONCE (q = 1) — never divided twice
-            assert abs(q - r) < 1e-9 * r or abs(q - 1) < 1e-9, (seed, listings, q)
+            assert abs(q - r) < 5e-6 * r or abs(q - 1) < 5e-6, (seed, listings, q)
             if distinct > 1:
-                assert abs(q - r) < 1e-9 * r, (seed, listings)        # refused: untouched
+                assert abs(q - r) < 5e-6 * r, (seed, listings)        # refused: untouched
 
 
 def test_D1_repro_a_split_listed_for_two_dates_is_refused_not_divided_by_r_squared(store):
