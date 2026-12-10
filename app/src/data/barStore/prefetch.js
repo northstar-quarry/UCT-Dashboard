@@ -1373,8 +1373,12 @@ export function createPrefetch(o = {}) {
     // AN INTRADAY KEY COUNTS THE ROWS IT DRAWS, whatever session the key names: the chart's view keeps only those rows
     // (chartDerived.sessionBarsOf -> barTime.keepRthBars), and this count is the same rule (barTime.rthRowCount). The
     // `rth` key (1h) was counted whole, so a copy of pre-market rows read as rows the view would draw.
-    const rthView = !ext && !!p && !p.window && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
+    const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
     if (!rthView) return all
+    // ...unless it holds what a read for this many rows asks (coverRows windowReadRows): an ordinary jump's first page draws
+    // about 468 of the 600 the switch names, and going back to it would read it again for nothing
+    if (p.window && all >= windowReadRows(upTo)) return Math.max(upTo, 1)
     const n = rthRowCount(s.bars, s.developing, upTo)
     // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds
     // every regular-session bar the server can serve of it (the pack says so: persist.deviceRthWhole), so there is
@@ -1600,7 +1604,7 @@ export function createPrefetch(o = {}) {
       const stillShort = () => short() && !_wholeSeries(key)
       // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
       // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
-      const depth = viewWindow && !date ? windowReadRows(need) : 0
+      const depth = viewWindow && !date ? windowReadRows(need, extOf(showExtended)) : 0
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)

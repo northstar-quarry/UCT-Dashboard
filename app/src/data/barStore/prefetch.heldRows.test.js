@@ -59,7 +59,22 @@ describe('prefetch.heldRows', () => {
     store.held.set(windowed, { bars: rows(900), developing: null, restSeen: true })
     expect(pf.heldRows('AAA', '30', { showExtended: true, viewWindow: w })).toBe(900)
     expect(pf.heldRows('AAA', '30', { showExtended: true })).toBe(150)      // at the present: the plain key, as before
+    // (2026-12-10) ...and a regular-hours view of it, the rows it draws: counted whole, a view 40% drawn read as covered
+    const { isRthBar } = await import('../../components/chart/barTime')
+    const rthKey = pf.keyFor('AAA', '30', { showExtended: false, window: w })
+    store.held.set(rthKey, { bars: rows(900), developing: null, restSeen: true })
+    const drawn = rows(900).filter((b) => isRthBar(b.t)).length
+    expect(drawn, 'NON-VACUITY').toBeLessThan(500)
+    expect(pf.heldRows('AAA', '30', { showExtended: false, viewWindow: w })).toBe(drawn)
+    // ...but one that holds what a read for the view asks covers it: an ordinary jump's first page (1,152 rows, about 468
+    // drawn) is not read again for the 600 the switch names, and a wide one still is
+    const { COVER_ROWS } = await import('./coverRows')
+    store.held.set(rthKey, { bars: rows(1152), developing: null, restSeen: true })
+    expect(rows(1152).filter((b) => isRthBar(b.t)).length, 'NON-VACUITY: it draws fewer').toBeLessThan(COVER_ROWS)
+    expect(pf.heldRows('AAA', '30', { showExtended: false, viewWindow: w, upTo: COVER_ROWS })).toBe(COVER_ROWS)
+    expect(pf.heldRows('AAA', '30', { showExtended: false, viewWindow: w, upTo: 6843 })).toBeLessThan(6843)
     store.held.delete(windowed)
+    store.held.delete(rthKey)
     expect(pf.heldRows('AAA', '30', { showExtended: true, viewWindow: w })).toBe(0)   // the window not held: nothing
   })
 
