@@ -351,6 +351,10 @@ _DAILY_OK_DDL = ("CREATE TABLE IF NOT EXISTS live_daily_ok ("
                  "id INTEGER PRIMARY KEY CHECK (id = 1), wall REAL NOT NULL)")
 #: seconds between saves (the poll succeeds every DAILY_POLL_S)
 DAILY_OK_SAVE_S = 60.0
+#: ⛔ seconds the save may wait, for the store's write lock and again for SQLite's. It runs in the thread that takes the
+#: poll's reports: a wait of DAILY_ALIVE_S there (the tier's busy timeout alone is 30 s) would read as a dead poll and
+#: turn daily coverage off mid-session. A save that cannot have the lock is dropped; the next report tries again.
+DAILY_OK_WAIT_S = 1.0
 #: seconds a read of the saved value is held (a process that does not poll asks on every W/M read)
 DAILY_OK_READ_S = 30.0
 _daily_ok = {"saved_mono": None, "read_mono": None, "read": None}
@@ -362,14 +366,26 @@ def _save_daily_ok(wall: float) -> bool:
     last = _daily_ok["saved_mono"]
     if last is not None and now - last < DAILY_OK_SAVE_S:
         return False
-    _daily_ok["saved_mono"] = now
     from api.services import bars_sqlite
     try:
-        with bars_sqlite._WRITE_LOCK:
+        if not bars_sqlite._WRITE_LOCK.acquire(timeout=DAILY_OK_WAIT_S):
+            return False
+        c = busy = None
+        try:
             c = bars_sqlite._conn()
+            busy = int(c.execute("PRAGMA busy_timeout").fetchone()[0])
+            c.execute(f"PRAGMA busy_timeout={int(DAILY_OK_WAIT_S * 1000)}")
             c.execute(_DAILY_OK_DDL)
             c.execute("INSERT OR REPLACE INTO live_daily_ok(id, wall) VALUES (1, ?)", (float(wall),))
             c.commit()
+        finally:
+            try:
+                bars_sqlite._rollback_quietly(c)       # a save that failed leaves no transaction open on this thread
+                if busy is not None:
+                    c.execute(f"PRAGMA busy_timeout={busy}")
+            finally:
+                bars_sqlite._WRITE_LOCK.release()
+        _daily_ok["saved_mono"] = now
         return True
     except Exception as e:  # noqa: BLE001 - this process still knows; only a later one would not
         _log.warning("[bars-live] daily success save failed: %s", e)
