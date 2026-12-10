@@ -59,7 +59,7 @@ describe('two hung background reads', () => {
     lane.prefetchBars(syms, '5')
     await vi.advanceTimersByTimeAsync(STALL_MS - 5000)
     const held = askedFor().size
-    expect(held, 'NON-VACUITY: some wait behind the hung ones').toBeLessThan(syms.length)
+    expect(held, 'NON-VACUITY: the two slots are held').toBe(2)
     await vi.advanceTimersByTimeAsync(STALL_MS * 8)
     expect(askedFor()).toEqual(new Set(syms))
   })
