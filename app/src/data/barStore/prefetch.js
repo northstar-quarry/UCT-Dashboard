@@ -2645,11 +2645,13 @@ export function createPrefetch(o = {}) {
     for (const tf of tfs) prefetchBarsToIDB(list, tf)
   }
 
-  /** Multi-Chart grid: every cell × every tf at `grid` (shares the lane's slots). */
+  /** Multi-Chart grid: every cell × every tf, behind everything else in the lane.
+   *  ⛔ (2026-12-10) It asked at `grid`, up to 64 `&warm=1` origin reads in arrival order through the lane's two slots, so
+   *  the timeframes of the cell being worked in (useWorkedCellWarm, `grid`) waited behind all of them. */
   function prefetchGridWarm(tickers) {
     if (!tickers?.length) return
     const list = [...new Set(tickers.filter(Boolean))].slice(0, SCAN_WARM_CAP)
-    for (const tf of GRID_WARM_TFS) _many(list, tf, 'grid', { warm: true })
+    for (const tf of GRID_WARM_TFS) _many(list, tf, 'background', { warm: true })
   }
 
   /**
