@@ -6,23 +6,13 @@
 // (ETH_PACKS_DEFAULT flips it for everyone) AND the ACCOUNT shows extended hours: no other member's device downloads a byte.
 import { ETH_TFS, ethSlot, deviceServesTf } from './tfs'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
+import { ethSwitchOn, _setEthSwitch } from './ethSwitch'
 
-export const ETH_PACKS_KEY = 'uct.deviceStore.eth'
-export const ETH_PACKS_DEFAULT = false
+export { ethSwitchOn, ETH_PACKS_KEY, ETH_PACKS_DEFAULT } from './ethSwitch'
 
-let _switch = null           // read once per page load
 let _account = false         // does the member's own chart show extended hours (components/AccountHours.jsx)?
 const _listeners = new Set()
 
-/** Is the switch on in this browser? */
-export function ethSwitchOn() {
-  if (_switch == null) {
-    let v = null
-    try { v = localStorage.getItem(ETH_PACKS_KEY) } catch { v = null }
-    _switch = v === '1' ? true : v === '0' ? false : ETH_PACKS_DEFAULT
-  }
-  return _switch
-}
 /** Does this device keep the extended-hours packs? */
 export function ethPacksWanted() { return _account && ethSwitchOn() }
 export function setAccountHours(on) {
@@ -60,4 +50,4 @@ export function deviceTfOf(cacheTf, key = null) {
 }
 
 /** (tests) */
-export function _resetExtHours({ on = null, account = false } = {}) { _switch = on; _account = account; _listeners.clear(); _asker.clear() }
+export function _resetExtHours({ on = null, account = false } = {}) { _setEthSwitch(on); _account = account; _listeners.clear(); _asker.clear() }

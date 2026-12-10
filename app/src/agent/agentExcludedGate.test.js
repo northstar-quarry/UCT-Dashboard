@@ -4,6 +4,7 @@
 // LOCAL / SIMULATED (BROWSER-MOCK-MODEL): unit, a scripted board.
 import { describe, it, expect } from 'vitest'
 import { withoutExcludedCharts } from './spatialCheck'
+import { gateLeftOut } from './steps'
 
 const W = 8, H = 10
 const IDS = [['TL', 'TM', 'TR'], ['ML', 'MM', 'MR'], ['BL', 'BM', 'BR']]
@@ -37,6 +38,20 @@ describe('the excluded-chart gate', () => {
     expect(g.dropped).toBe(1)
     expect(g.ops[0].args.addTo).toEqual(['MM', 'ixe:MR'])
     expect(op.args.addTo).toEqual(['ML', 'MM', 'ixe:MR'])                    // the plan it was given is not mutated
+  })
+  // AUDIT-2 E5 (12-09): what the gate LEFT OUT (useAgent execute → onExcluded → steps.runGroup's EXCLUDED_NOT_RUN) — an indicator
+  // Save whose addTo named the excluded chart is KEPT as a trimmed copy (a different object), so it is never reported left out
+  it('gateLeftOut: the dropped op only — never the Save kept as an addTo-trimmed copy', () => {
+    const save = { action: 'indicator.saveDraft', target: 'd1', args: { name: null, addTo: ['ML', 'MM'] } }
+    const ops = [scale('ML'), save, scale('MM')]
+    const g = withoutExcludedCharts(ops, ['log and save it to this row except the TSLA one'], deps('MM'))
+    expect(g.ops.map(o => o.action)).toEqual(['indicator.saveDraft', 'chart.setScale'])
+    expect(g.ops[0]).not.toBe(save)                                           // the copy
+    expect(g.ops[0].args.addTo).toEqual(['MM'])
+    expect(gateLeftOut(ops, g.ops)).toEqual([ops[0]])
+    expect(gateLeftOut(ops, g.ops)[0]).toBe(ops[0])                           // the caller's own object, by identity
+    expect(gateLeftOut(ops, ops)).toEqual([])
+    expect(gateLeftOut(ops, [])).toEqual(ops)
   })
   it('a follow-up add on an excluded chart (target ixe:<chart>) is dropped', () => {
     const g = withoutExcludedCharts([{ action: 'indicator.add', target: 'ixe:ML', args: { defId: 'x' } }], ['add it to this row except the TSLA one'], deps('MM'))

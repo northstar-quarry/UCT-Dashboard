@@ -295,6 +295,19 @@ DOORS: dict[str, Door] = {
         "model definition_concierge.MODEL, max_tokens 200, effort low, 0 HTTP retries, timeout 20 s cut to the "
         "turn's time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
+    # 2026-12-10 (plan "capable of anything", step 1): the intent spec of a /converse turn, one call, behind
+    # DOOR_SPEC (unset = off in production). HOUSE COST: UCT checking its own work is never charged to the member's
+    # `concierge:<user>` allowance; it is written under its own BACKGROUND ledger ticker and listed in the turn's usage.
+    "api/services/door_spec.py": Door(
+        "background", "the intent-spec call of a turn inside POST /api/user-definitions/converse "
+        "(definition_conversation.converse -> door_spec.start_for_turn), made only when DOOR_SPEC is shadow, "
+        "check or describe (unset = off); no call on the fast path (door_spec.fast_path)",
+        "HOUSE cost: catalyst cost_guard.may_synthesize (the background limit of the shared $15 ceiling) checked "
+        "before the call; ledger ticker `_DOOR_SPEC` (door_spec.HOUSE_TICKER), NEVER the member's `concierge:<user>` "
+        "allowance; ONE call per turn, only inside a /converse turn the door admitted; model "
+        "definition_concierge.MODEL, max_tokens 3000, effort low (DOOR_SPEC_EFFORT), 0 HTTP retries, timeout 45 s",
+        gap="no ai_meters key and no population cap: one call per admitted /converse turn, under the background "
+            "limit"),
     "api/services/uct_agent/turn.py": Door(
         "operator", "POST /api/agent/turn (require_paid + require_admin: ADMIN-ONLY while UCT Agent "
         "is dark, 2026-10-07); opt-in research via the shared Perplexity client",
