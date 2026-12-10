@@ -411,8 +411,7 @@ describe('C47 — measured: the KNN vote against INSTRUCTIONS_PER_BAR', () => {
     expect(knnConf).toBe(80)
     expect([20, 80]).toContain(knnVal)
     // the count the task asked for: the worst bar of the whole run
-    expect(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR).toBe(200000)
-    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeLessThan(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR)
-    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(4944)     // 2.5% of the ceiling
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeLessThan(200000)   // inside even the pre-2026-12-10 ceiling
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(4944)
   }, 120000)
 })

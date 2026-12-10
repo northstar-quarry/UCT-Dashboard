@@ -175,8 +175,12 @@ describe('T17: the candidates the model reads never hold a chart the step wrote'
     await say('retune the NVDA panel for me')
     await settled()
     const r = refusals()[0]
+    // (V2-GAPS-1210 (iii), 12-10: "the NVDA panel" names a ticker BOTH charts show, so no rail LOCATES a chart: only the rail that
+    // asks fires, and its choices are options, not candidates. The objection says the words do not say which chart, and it never
+    // offers the written chart as the one meant. Before 12-10 it said "point at <the other NVDA chart>", which the words never did)
+    expect(r.startsWith("Target check: the member's words do not say which chart to change, and this step changes ")).toBe(true)
+    expect(r).not.toContain('point at')
     const pointAt = (/point at (.*?), not /.exec(r) || [])[1] || ''
-    expect(pointAt.length).toBeGreaterThan(0)
     expect(pointAt.split(', ').map(x => x.split(' ')[0])).not.toContain(wroteRef)
   }, 30000)
 })

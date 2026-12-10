@@ -60,12 +60,12 @@ export default function PositionPanel({
       <div className={styles.configGroup}>
         <label>
           <span>Account $</span>
-          <input type="number" step="100" value={accountSize}
+          <input type="number" step="100" value={accountSize} data-reload-safe=""
             onChange={ev => onConfigChange({ accountSize: ev.target.value, riskPct })} />
         </label>
         <label>
           <span>Risk %</span>
-          <input type="number" step="0.1" min="0.1" max="100" value={riskPct}
+          <input type="number" step="0.1" min="0.1" max="100" value={riskPct} data-reload-safe=""
             onChange={ev => onConfigChange({ accountSize, riskPct: ev.target.value })} />
         </label>
       </div>

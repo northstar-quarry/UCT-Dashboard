@@ -1,0 +1,12 @@
+//@version=6
+indicator("UCTPROBE_VW_INPUT_TIME_FORMS_TZARG", overlay = false)
+
+// PROVENANCE: written 2026-12-10, split out of `vw-input-time-forms.pine` (Q-D4). F05 alone (with the
+// F00 control): `timestamp("UTC", y, m, d, h, m)` as an `input.time` default. A compile error is the answer.
+// CAPTURE: AMEX:SPY 1D, inputs at defaults.
+
+f0 = input.time(timestamp("18 May 2022 00:00 +0000"), "F00")
+f5 = input.time(timestamp("UTC", 2022, 5, 18, 0, 0), "F05")
+
+plot(f0 / 86400000.0, "F00_T16_FORM_CONTROL_DAYS")
+plot(f5 / 86400000.0, "F05_tzarg_utc_DAYS")
