@@ -58,6 +58,7 @@ import {
 import { deriveStatus } from './status'
 import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
+import { serverPrice } from '../deviceStore/price'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -426,12 +427,26 @@ function _mergeRows(state, rows, span, skip) {
     } else {
       if (_wins(r, h, state) && !_sameBar(r, h)) {
         if (_restates(r, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(r.rev))); out.push(h) }
-        else { out.push(strip(r)); changed = true }
+        else { out.push(strip(_asDrawn(r, h))); changed = true }
       } else out.push(h)
       i++; j++
     }
   }
   return changed ? out : held
+}
+
+/**
+ * ⛔ A CANDLE IS NOT REDRAWN FOR A DIFFERENCE BELOW THE SERVER'S OWN GRAIN (2026-12-10). The grain is 4 decimals
+ * (bars_fetch PRICE_DP) and the device packs hold it, but bars-api's store kept the live feed's longer prices until #4497
+ * and still holds those rows: AEIS 222.9513 from the device, 222.951321 in the answer 0.2 s later (60 of one sweep's 89
+ * redraws). The answer's row `inc` takes the place of the LOCAL one `held`, with the prices already drawn where all four
+ * are the same price at that grain. A price under 1 has none to spare: it is compared as it is.
+ */
+function _asDrawn(inc, held) {
+  if (held.src !== 'local') return inc
+  const same = (a, b) => a === b || (a >= 1 && b >= 1 && serverPrice(a) === serverPrice(b))
+  return same(inc.o, held.o) && same(inc.h, held.h) && same(inc.l, held.l) && same(inc.c, held.c)
+    ? { ...inc, o: held.o, h: held.h, l: held.l, c: held.c } : inc
 }
 
 /**
