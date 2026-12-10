@@ -61,8 +61,11 @@ describe("Z-1 a member's Off reaches the page load it was picked in", () => {
     expect(ds.peek('AAPL', 'D')).toBeNull()
     const read = ds.read('AAPL', 'D')
     await settle()
-    // ...and it answers nothing, at once (a read sent to a worker would wait for its answer: 'pending')
-    expect(await Promise.race([read, new Promise((r) => setTimeout(() => r('pending'), 50))])).toBeNull()
+    // ...and it answers nothing (a read sent to a worker would wait for an answer that never comes: the test times out).
+    // ⛔ (2026-12-09, review of #4419) THE READ ITSELF IS AWAITED, never raced against a real 50 ms timer: its lazy
+    // `import('./client')` after resetModules can take longer on a loaded runner ('pending', E1 red), and a read still in
+    // flight when E1 ended created its worker inside E2's page load (E2: two workers).
+    expect(await read).toBeNull()
     expect(workers).toHaveLength(0)                                     // no worker: no request, no pack download
     expect(localStorage.getItem(FILES_KEY)).toBeNull()                  // nothing to clean up later either
     expect(speed.deviceStoreKillSeen()).toBe(true)                      // device rows refuse to paint (#2580)
