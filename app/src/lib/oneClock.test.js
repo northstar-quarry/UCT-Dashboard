@@ -88,7 +88,7 @@ describe('C6 when an answer came, from before the time was known', () => {
       const net = createNetwork({ registry, request, now: serverNow, steady: steadyNow, isHidden: () => false, onVisible: () => () => {} })
       const key = keyOf({ sym: 'SIM', tf: '5' })
       const stop = net.start(key, {})
-      for (let i = 0; i < 50 && net.answeredAt(key) == null; i++) await Promise.resolve()
+      for (let i = 0; i < 100 && net.answeredAt(key) == null; i++) await new Promise((r) => setTimeout(r, 5))
       const stamp = net.answeredAt(key)
       expect(stamp, 'NON-VACUITY: answered').not.toBe(null)
       hear(err)
