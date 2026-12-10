@@ -39,13 +39,11 @@ doubling it is harmless (contrast the per-process locks CLAUDE.md lists).
 from __future__ import annotations
 
 import concurrent.futures
-import json
 import logging
 import os
 import threading
 import time
 import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -54,9 +52,7 @@ logger = logging.getLogger(__name__)
 
 _ET = ZoneInfo("America/New_York")
 
-BASE = os.environ.get("MASSIVE_REST_BASE", "https://api.massive.com").rstrip("/")
 API_KEY = os.environ.get("MASSIVE_API_KEY", "")
-UA = {"User-Agent": "UCT-Massive/1.0 (+https://uctintelligence.com)"}
 
 #: ⛔ The vendor's own cancel definition: `update_rules.consolidated.updates_volume
 #: == false` is exactly 201-207. Pulled live from
@@ -117,42 +113,35 @@ def _et_day_bounds_ns(date_iso: str) -> tuple[int, int]:
     return int(start.timestamp() * 1e9), int(end.timestamp() * 1e9) - 1
 
 
-def _http_json(url: str) -> Optional[dict]:
+def _http_json(path: str) -> Optional[dict]:
+    """One page of Massive's answer through the adapter (`api/services/massive.py`, the one module that holds the
+    vendor's host and adds the key), or None. Imported here: it pulls in `httpx`, which the flow-worker container
+    does not have, and this module must stay importable there (the read then answers None)."""
     try:
-        req = urllib.request.Request(url, headers=UA)
-        with urllib.request.urlopen(req, timeout=12.0) as r:
-            if r.status != 200:
-                return None
-            return json.loads(r.read().decode("utf-8"))
+        from api.services.massive import _get_client
+        return _get_client().get_rest_json(path, timeout=12.0)
     except Exception:  # noqa: BLE001 - a vendor problem is a None, never a 500 here
         return None
 
 
 def _fetch_raw(occ: str, start_ns: int, end_ns: int) -> Optional[list]:
-    """Every print for the contract over the window, ascending, paginated.
-
-    ⚠️ `apiKey=` QUERY PARAM, not a Bearer header: that is this vendor's auth on
-    the REST surface and what every other caller in this repo uses. stdlib
-    urllib, because `httpx` is absent from the flow-worker container and this
-    module must stay importable there.
-    """
+    """Every print for the contract over the window, ascending, paginated."""
     if not API_KEY:
         return None
     out: list = []
-    url = (f"{BASE}/v3/trades/{urllib.parse.quote(occ)}"
-           f"?timestamp.gte={start_ns}&timestamp.lte={end_ns}"
-           f"&limit=50000&sort=timestamp&order=asc&apiKey={API_KEY}")
+    page = (f"/v3/trades/{urllib.parse.quote(occ)}"
+            f"?timestamp.gte={start_ns}&timestamp.lte={end_ns}"
+            f"&limit=50000&sort=timestamp&order=asc")
     for _ in range(20):  # page guard, same as backfill_rest
-        d = _http_json(url)
+        d = _http_json(page)
         if d is None:
             # A failed page mid-walk would make a PARTIAL day look complete, and
             # a partial day understates the multi-leg share. Nothing is better.
             return None
         out.extend(d.get("results") or [])
-        nxt = d.get("next_url")
-        if not nxt:
+        page = d.get("next_url")
+        if not page:
             break
-        url = nxt + ("" if "apiKey=" in nxt else f"&apiKey={API_KEY}")
     return out
 
 
@@ -384,10 +373,8 @@ def _fetch_quote_at(occ: str, ns: int) -> Optional[tuple]:
     """
     if not API_KEY or int(ns or 0) <= 0:
         return None
-    url = (f"{BASE}/v3/quotes/{urllib.parse.quote(occ)}"
-           f"?timestamp.lte={int(ns)}&order=desc&sort=timestamp"
-           f"&limit=1&apiKey={API_KEY}")
-    d = _http_json(url)
+    d = _http_json(f"/v3/quotes/{urllib.parse.quote(occ)}"
+                   f"?timestamp.lte={int(ns)}&order=desc&sort=timestamp&limit=1")
     res = (d or {}).get("results") or []
     if not res:
         return None
