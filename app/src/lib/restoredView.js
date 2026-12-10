@@ -53,6 +53,10 @@ function _mapOf(views) {
   return m
 }
 
+function _session() {
+  try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null } catch { return null }
+}
+
 function _readNote(store, now) {
   try {
     const r = JSON.parse(store?.getItem(NOTE_KEY) || 'null')
@@ -63,8 +67,7 @@ function _readNote(store, now) {
 
 /** The view date a quiet reload left for `chartId`, ONCE (null: none). */
 export function takeRestoredViewDate(chartId, {
-  store = (() => { try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null } catch { return null } })(),
-  now = Date.now(),
+  store = _session(), now = Date.now(),
 } = {}) {
   if (!chartId) return null
   if (!_restored) _restored = _readNote(store, now)
