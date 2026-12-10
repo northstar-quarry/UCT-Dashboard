@@ -1,0 +1,173 @@
+// ⛔⛔ (2026-12-10, the market-hours sweeps: about ten charts in 1,800) AN ANSWER THAT LACKS TODAY'S CANDLES DOES NOT TAKE THEM
+// AWAY. NPFD 5m lost its seven, NPKI 1m its whole session, SXC 60m its one, at the first server answer, and got them back at a
+// later one. Synthetic prices. The reducer alone (persist's half: persist.keptBars.test.js).
+//   K1 NPFD (5m, 7 bars): the branches that deleted them, one by one: a risen history, an unproven basis
+//   K2 NPKI (1m, the whole session): the same
+//   K3 SXC (60m): the device's forming bar, its stamp past the bar's start; CONTROL a stamp that is not
+//   K4 the server wins on PROOF, at a later answer: complete_through or verified_through past the bar's end, and it still lacks
+//      it; CONTROL an `unverified` answer proves nothing, nor does a proof short of the end, nor a delta that did not ask
+//   K5 the server's own bar for the bucket replaces the kept one, and the entry is whole again
+//   K6 CONTROL replaced as today: a split (no shared close agrees), another basis, no shared bar; bars nothing proved; D
+//   K7 CONTROL no false alarm: after-hours bars under a regular-hours answer, an empty since= answer, a bar inside the range
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { reduce, initialState } from './reducer'
+import { keyOf, ACTION, STATUS, DEV_SRC } from './types'
+import { etUnix } from './__fixtures__/seededSeries'
+
+const TUE = '2026-11-17', WED = '2026-11-18'
+const at = (day, m) => etUnix(day, m)
+const hm = (h, m) => h * 60 + m
+const NOW = (at(WED, hm(10, 46)) + 10) * 1000
+const ctx = { nowMs: NOW, streamLive: true }
+const px = (t, k = 1) => { const i = (t / 60) % 37; return { o: (100 + i) * k, h: (101.5 + i) * k, l: (99 + i) * k, c: (100.5 + i) * k, v: 100 + i } }
+const row = (t, k = 1, over = {}) => ({ t, ...px(t, k), ...over })
+const run = (day, from, to, step) => { const o = []; for (let m = from; m <= to; m += step) o.push(row(at(day, m))); return o }
+const ENV = { contract: 1, grid: 'eth-clock', session: 'rth', series_rev: 1000, tail_status: 'unverified', developing: null }
+
+/** a saved copy: yesterday and today's `mins`, the server's proof through the newest */
+function saved(tf, mins, { vt = at(WED, hm(10, 46)), hist = 5, over = {} } = {}) {
+  const K = keyOf({ sym: 'THIN', tf })
+  const yest = run(TUE, hm(9, 30), hm(15, 55), Number(tf))
+  const today = mins.map((m) => row(at(WED, m)))
+  const s = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { sym: 'THIN', bars: [...yest, ...today], cache_key: `b1:THIN:${tf}:eth-clock`, history_rev: hist,
+    series_rev: 900, verified_through: vt, saved_at: NOW - 5000, ...over } }, ctx)
+  expect(s.restSeen).toBe(false)
+  return { s, K, yest, today }
+}
+const full = (tf, bars, over = {}) => ({ type: ACTION.REST_FULL, neverShrink: true, payload: { ticker: 'THIN', tf, bars, ...ENV, cache_key: `b1:THIN:${tf}:eth-clock`, history_rev: 5, ...over } })
+const delta = (tf, bars, since, over = {}) => ({ type: ACTION.REST_DELTA, payload: { ticker: 'THIN', tf, bars, since, ...ENV, cache_key: `b1:THIN:${tf}:eth-clock`, history_rev: 5, series_rev: 1100, ...over } })
+const todays = (s) => s.bars.filter((b) => b.t >= at(WED, 0)).map((b) => b.t)
+
+const NPFD = [hm(9, 35), hm(9, 40), hm(9, 50), hm(10, 5), hm(10, 15), hm(10, 20), hm(10, 40)]
+const NPKI = Array.from({ length: 29 }, (_, i) => hm(9, 30) + i)
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
+afterEach(() => { vi.useRealTimers() })
+
+// the same closes, with highs and lows that differ bar by bar, as a thin name's live and stored minutes do: the basis is not
+// proved, and an answer that names its own drops every row of the copy
+const uneven = (bars) => bars.map((b, i) => ({ ...b, o: b.o * (1 + (i % 5) * 0.004), h: b.h * (1.01 + (i % 3) * 0.02), l: b.l * (1 - (i % 4) * 0.02), c: i % 6 === 0 ? b.c : b.c * 1.02 }))
+const BRANCHES = [
+  ['a risen history (the answer replaces the copy)', (tf, yest) => full(tf, yest, { history_rev: 6 })],
+  ['an unproven basis (every row of the copy goes)', (tf, yest) => full(tf, uneven(yest), { adj_basis: 'a2' })],
+]
+for (const [name, tf, mins] of [['K1 NPFD 5m, seven bars', '5', NPFD], ['K2 NPKI 1m, the whole session', '1', NPKI]]) {
+  describe(name, () => {
+    for (const [why, answer] of BRANCHES) {
+      it(`kept under ${why}, as local rows, UPDATING`, () => {
+        const w = saved(tf, mins)
+        const s = reduce(w.s, answer(tf, w.yest), ctx)
+        expect(s.restSeen, 'the answer is applied').toBe(true)
+        expect(todays(s)).toEqual(w.today.map((b) => b.t))
+        expect(s.bars.filter((b) => b.t >= at(WED, 0)).map((b) => [b.src, b.c])).toEqual(w.today.map((b) => ['local', b.c]))
+        expect(s.keptFrom).toBe(w.today[0].t)
+        expect(s.status).toBe(STATUS.UPDATING)
+      })
+    }
+    it('kept under a plain answer (no branch deletes them), and marked', () => {
+      const w = saved(tf, mins)
+      const s = reduce(w.s, full(tf, w.yest), ctx)
+      expect(todays(s)).toEqual(w.today.map((b) => b.t))
+      expect([s.keptFrom, s.status]).toEqual([w.today[0].t, STATUS.UPDATING])
+    })
+  })
+}
+
+describe('K3 SXC 60m: the device\'s forming bar', () => {
+  const K = keyOf({ sym: 'THIN', tf: '60' })
+  const yest = run(TUE, hm(9, 30), hm(15, 30), 60)
+  const device = (through) => reduce(initialState(K, ctx), { type: ACTION.DEVICE_HIT, payload: { sym: 'THIN', bars: [...yest, row(at(WED, hm(10, 30)))], saved_at: NOW, forming_t: at(WED, hm(10, 30)), through } }, ctx)
+  const ans = () => full('60', yest, { grid: 'rth-tv', cache_key: 'b1:THIN:60:rth-tv' })
+  it('kept: the device is complete past its start', () => {
+    const s0 = device(at(WED, hm(10, 45)))
+    expect(s0.developing?.src, 'NON-VACUITY').toBe(DEV_SRC.LOCAL)
+    const s = reduce(s0, ans(), ctx)
+    expect(s.developing?.t).toBe(at(WED, hm(10, 30)))
+    expect(s.developing.src).toBe(DEV_SRC.LOCAL)
+    expect([s.keptFrom, s.status]).toEqual([at(WED, hm(10, 30)), STATUS.UPDATING])
+  })
+  it('CONTROL the stamp holds no minute of it, or there is none: it goes, as today', () => {
+    for (const through of [at(WED, hm(10, 30)), null]) {
+      const s = reduce(device(through), ans(), ctx)
+      expect([s.developing, s.keptFrom ?? null]).toEqual([null, null])
+    }
+  })
+})
+
+describe('K4 the server wins on proof', () => {
+  const start = () => { const w = saved('5', NPFD); return { ...w, s: reduce(w.s, full('5', w.yest), ctx) } }
+  const from = at(WED, hm(9, 35))
+  it('a later answer whose complete_through, or verified_through, passes a bar\'s end and still lacks it', () => {
+    for (const over of [{ complete_through: at(WED, hm(10, 46)) }, { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) }]) {
+      const w = start()
+      const s = reduce(w.s, delta('5', [], from, over), ctx)
+      expect(todays(s), JSON.stringify(over)).toEqual([])
+      expect(s.keptFrom ?? null).toBe(null)
+      expect(s.status).not.toBe(STATUS.PROVISIONAL)
+    }
+  })
+  it('only the bars its proof passes', () => {
+    const w = start()
+    const s = reduce(w.s, delta('5', [], from, { tail_status: 'verified', verified_through: at(WED, hm(10, 30)) }), ctx)
+    expect(todays(s)).toEqual([at(WED, hm(10, 40))])
+    expect(s.keptFrom).toBe(at(WED, hm(10, 40)))
+  })
+  it('CONTROL no proof: `unverified`, or a since= that did not ask for them', () => {
+    const w = start()
+    const all = w.today.map((b) => b.t)
+    expect(todays(reduce(w.s, delta('5', [], from, { verified_through: at(WED, hm(10, 46)) }), ctx)), 'unverified').toEqual(all)
+    expect(todays(reduce(w.s, delta('5', [], at(WED, hm(10, 45)), { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) }), ctx)), 'not asked').toEqual(all)
+  })
+})
+
+describe('K5 the server sends them', () => {
+  it('its own bars replace the kept ones; nothing is marked any more', () => {
+    const w = saved('5', NPFD)
+    const s1 = reduce(w.s, full('5', w.yest), ctx)
+    const fixed = w.today.map((b) => ({ ...b, c: b.c + 0.3 }))
+    const s = reduce(s1, delta('5', fixed, at(WED, hm(9, 35)), { tail_status: 'current' }), ctx)
+    expect(s.bars.filter((b) => b.t >= at(WED, 0)).map((b) => [b.src, b.c])).toEqual(fixed.map((b) => ['rest', b.c]))
+    expect(s.keptFrom ?? null).toBe(null)
+    expect(s.status).not.toBe(STATUS.UPDATING)
+  })
+})
+
+describe('K6 CONTROL replaced as today', () => {
+  const gone = (s0, a) => { const s = reduce(s0, a, ctx); expect(todays(s)).toEqual([]); expect(s.keptFrom ?? null).toBe(null) }
+  it('a split: no shared close agrees', () => { const w = saved('5', NPFD); gone(w.s, full('5', w.yest.map((b) => row(b.t, 0.5, { v: b.v * 2 })), { history_rev: 6 })) })
+  it('another price basis', () => { const w = saved('5', NPFD, { over: { adj_basis: 'a1' } }); gone(w.s, full('5', w.yest, { adj_basis: 'a2' })) })
+  it('no shared bar', () => { const w = saved('5', NPFD); gone(w.s, full('5', run('2026-11-16', hm(9, 30), hm(15, 55), 5), { history_rev: 6 })) })
+  it('bars nothing proved: no stamp on the saved copy', () => { const w = saved('5', NPFD, { vt: null }); gone(w.s, full('5', w.yest, { history_rev: 6 })) })
+  it('D: as before', () => {
+    const K = keyOf({ sym: 'THIN', tf: 'D' })
+    const s0 = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { bars: [row('2026-11-16'), row('2026-11-17')].map((b, i) => ({ ...b, t: ['2026-11-16', '2026-11-17'][i], o: 10, h: 11, l: 9, c: 10, v: 5 })), cache_key: 'x', history_rev: 5, verified_through: at(WED, 600) } }, ctx)
+    const s = reduce(s0, { type: ACTION.REST_FULL, payload: { ticker: 'THIN', tf: 'D', contract: 1, cache_key: 'x', history_rev: 6, series_rev: 2, bars: [{ t: '2026-11-16', o: 10, h: 11, l: 9, c: 10, v: 5 }] } }, ctx)
+    expect(s.keptFrom ?? null).toBe(null)
+    expect(s.bars.length).toBe(1)
+  })
+})
+
+describe('K7 CONTROL no false alarm', () => {
+  it('after-hours bars held under a regular-hours answer are not missing candles', () => {
+    const w = saved('5', [])
+    const K = w.K
+    const s0 = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { sym: 'THIN', bars: [...w.yest, ...run(TUE, hm(16, 0), hm(19, 55), 5)], cache_key: 'b1:THIN:5:eth-clock', history_rev: 5, verified_through: at(WED, hm(9, 0)) } }, ctx)
+    const s = reduce(s0, full('5', w.yest), ctx)
+    expect(s.bars.some((b) => b.t >= at(TUE, hm(16, 0))), 'NON-VACUITY: still held').toBe(true)
+    expect(s.keptFrom ?? null).toBe(null)
+  })
+  it('an empty since= answer marks nothing', () => {
+    const w = saved('5', NPFD)
+    const s1 = reduce(w.s, full('5', [...w.yest, ...w.today], { tail_status: 'current' }), ctx)
+    const s = reduce(s1, delta('5', [], at(WED, hm(10, 40)), { tail_status: 'current' }), ctx)
+    expect(s.keptFrom ?? null).toBe(null)
+    expect(todays(s)).toEqual(w.today.map((b) => b.t))
+  })
+  it('a bar inside the answer\'s range that it seals without is still removed', () => {
+    const w = saved('5', NPFD)
+    const less = [...w.yest, ...w.today.filter((b) => b.t !== at(WED, hm(10, 5)))]
+    const s = reduce(w.s, full('5', less, { complete_through: at(WED, hm(10, 45)), tail_status: 'current' }), ctx)
+    expect(todays(s)).toEqual(less.filter((b) => b.t >= at(WED, 0)).map((b) => b.t))
+    expect(s.keptFrom ?? null).toBe(null)
+  })
+})
