@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 2198,
+  "passed": 2191,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 692.6,
+  "failed_files": [
+    "tests/test_strategy_serve_arming.py",
+    "tests/test_stream_event_ids.py",
+    "tests/test_synthetic_session_signout.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 2191 passed, 4 skipped, 4 warnings in 692.60s (0:11:32)",
+  "ok": true
+}

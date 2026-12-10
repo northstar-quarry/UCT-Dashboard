@@ -1,0 +1,151 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  4%]
+........................................................................ [  9%]
+....................................................................F... [ 14%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 28%]
+........................................................................ [ 33%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+.................................................s...................... [ 47%]
+........................................................................ [ 52%]
+........................................................................ [ 57%]
+........................................................................ [ 61%]
+........................................................................ [ 66%]
+........................................................................ [ 71%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+______ test_the_importers_of_this_module_are_EXACTLY_the_converted_roster ______
+
+    def test_the_importers_of_this_module_are_EXACTLY_the_converted_roster():
+        """⛔ BOTH DIRECTIONS, which is what makes this the successor to step 2's
+        "no consumer" rail rather than its deletion.
+    
+        MORE: a producer was converted and did not update this roster, so nobody can
+        say what step 3's blast radius is. FEWER: a conversion was reverted and the
+        invariant above is now being proved about a module nothing calls.
+        """
+        derived = {rel for rel, source in _api_sources()
+                   if rel != "api/services/alert_destination.py"
+                   and imports_module(source, "alert_destination")}
+>       assert derived == CONVERTED, (
+            f"step 3's consumer roster has moved.\n"
+            f"  pinned but no longer importing : {sorted(CONVERTED - derived)}\n"
+            f"  importing but not pinned       : {sorted(derived - CONVERTED)}")
+E       AssertionError: step 3's consumer roster has moved.
+E           pinned but no longer importing : []
+E           importing but not pinned       : ['api/services/chart_iq/pack_v6.py']
+E       assert {'api/auth_su...erts.py', ...} == {'api/auth_su...erts.py', ...}
+E         
+E         Extra items in the left set:
+E         'api/services/chart_iq/pack_v6.py'
+E         
+E         Full diff:
+E           {
+E               'api/auth_surface_check.py',
+E               'api/event_loop_watchdog.py',
+E               'api/flow_backup.py',
+E               'api/flow_gap_autofill.py',
+E               'api/services/alerts.py',
+E               'api/services/breadth_alerts.py',
+E               'api/services/catalyst/digest.py',
+E               'api/services/chart_health_alerts.py',
+E               'api/services/chart_iq/pack.py',
+E         +     'api/services/chart_iq/pack_v6.py',
+E               'api/services/chart_monitor/alerting.py',
+E               'api/services/desk_daily_session.py',
+E               'api/services/desktop_events.py',
+E               'api/services/journal_two/books_audit.py',
+E               'api/services/journal_two/broker/mirror_check.py',
+E               'api/services/journal_two/broker/notifications.py',
+E               'api/services/journal_two/notebook_slo.py',
+E               'api/services/liveflow_monitor.py',
+E               'api/services/llm_budget.py',
+E               'api/services/llm_provider_alert.py',
+E               'api/services/measurement_window.py',
+E               'api/services/session_guard.py',
+E               'api/services/trade_exchange_news/ops_alerts.py',
+E               'api/terminal_next_monitor_main.py',
+E               'api/worker_main.py',
+E           }
+
+tests/test_alert_destination.py:1269: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_alert_taxonomy_price_level_projection.py:968
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_alert_taxonomy_price_level_projection.py:968: SyntaxWarning: invalid escape sequence '\d'
+    incident reached `C:\data\auth.db` while reporting a clean start. A tool
+
+tests/test_alert_delivery_surfaces.py::test_the_latency_route_carries_the_measurement_AND_the_stated_bound
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_alert_destination.py: 3 warnings
+tests/test_alert_erasure.py: 2 warnings
+tests/test_alert_ledger_admission.py: 3 warnings
+tests/test_alert_taxonomy_catalyst_match_compare.py: 1 warning
+tests/test_alert_taxonomy_event_proximity_schema.py: 1 warning
+tests/test_alert_taxonomy_indicator_condition_schema.py: 2 warnings
+tests/test_alert_taxonomy_position_risk_compare.py: 1 warning
+tests/test_alert_taxonomy_position_risk_schema.py: 1 warning
+tests/test_alert_taxonomy_price_level_schema.py: 1 warning
+tests/test_alert_taxonomy_regime_change_compare.py: 1 warning
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_alert_ledger_admission.py::test_the_door_has_EXACTLY_ONE_production_call_site
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_alert_replay.py:625: walks 1,845 bars; set ALERT_REPLAY_FULL=1 (or run `python tools/alert_replay.py --check`)
+FAILED tests/test_alert_destination.py::test_the_importers_of_this_module_are_EXACTLY_the_converted_roster - AssertionError: step 3's consumer roster has moved.
+    pinned but no longer importing : []
+    importing but not pinned       : ['api/services/chart_iq/pack_v6.py']
+assert {'api/auth_su...erts.py', ...} == {'api/auth_su...erts.py', ...}
+  
+  Extra items in the left set:
+  'api/services/chart_iq/pack_v6.py'
+  
+  Full diff:
+    {
+        'api/auth_surface_check.py',
+        'api/event_loop_watchdog.py',
+        'api/flow_backup.py',
+        'api/flow_gap_autofill.py',
+        'api/services/alerts.py',
+        'api/services/breadth_alerts.py',
+        'api/services/catalyst/digest.py',
+        'api/services/chart_health_alerts.py',
+        'api/services/chart_iq/pack.py',
+  +     'api/services/chart_iq/pack_v6.py',
+        'api/services/chart_monitor/alerting.py',
+        'api/services/desk_daily_session.py',
+        'api/services/desktop_events.py',
+        'api/services/journal_two/books_audit.py',
+        'api/services/journal_two/broker/mirror_check.py',
+        'api/services/journal_two/broker/notifications.py',
+        'api/services/journal_two/notebook_slo.py',
+        'api/services/liveflow_monitor.py',
+        'api/services/llm_budget.py',
+        'api/services/llm_provider_alert.py',
+        'api/services/measurement_window.py',
+        'api/services/session_guard.py',
+        'api/services/trade_exchange_news/ops_alerts.py',
+        'api/terminal_next_monitor_main.py',
+        'api/worker_main.py',
+    }
+1 failed, 1512 passed, 1 skipped, 20 warnings in 544.81s (0:09:04)

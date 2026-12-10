@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1453,
+  "passed": 1452,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 430.77,
+  "failed_files": [
+    "tests/test_runtime_server_stage.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1452 passed, 12 warnings in 430.77s (0:07:10)",
+  "ok": true
+}

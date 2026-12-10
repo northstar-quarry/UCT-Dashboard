@@ -1,0 +1,136 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 18%]
+........................................................................ [ 36%]
+........................................................................ [ 54%]
+........................................................................ [ 72%]
+........................................................................ [ 90%]
+...................F...................                                  [100%]
+=================================== FAILURES ===================================
+________________ test_the_real_tree_matches_the_ratchet_exactly ________________
+
+    def test_the_real_tree_matches_the_ratchet_exactly():
+        counts = cen.counts(cen.census(BASE))
+        baseline = cen.load_baseline(BASE)
+        grew, new, slack = cen.compare(counts, baseline)
+>       assert new == [], (
+            "a NEW file reaches a vendor outside its adapter -- route it through the "
+            f"adapter (api/services/massive_adapter.py for Massive): {new}")
+E       AssertionError: a NEW file reaches a vendor outside its adapter -- route it through the adapter (api/services/massive_adapter.py for Massive): [('fmp', 'api/services/member_series.py', 0, 1), ('massive', 'api/flow_print_conditions.py', 0, 2), ('massive', 'api/services/breadth_custom_backfill.py', 0, 4), ('massive', 'api/services/reseal_cleanup.py', 0, 3), ('massive', 'api/services/ticker_logos.py', 0, 2), ('polygon_direct', 'api/services/breadth_custom_backfill.py', 0, 1), ('polygon_direct', 'api/services/ticker_logos.py', 0, 1)]
+E       assert [('fmp', 'api...', 0, 1), ...] == []
+E         
+E         Left contains 7 more items, first extra item: ('fmp', 'api/services/member_series.py', 0, 1)
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     (
+E         +         'fmp',
+E         +         'api/services/member_series.py',
+E         +         0,
+E         +         1,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/flow_print_conditions.py',
+E         +         0,
+E         +         2,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/services/breadth_custom_backfill.py',
+E         +         0,
+E         +         4,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/services/reseal_cleanup.py',
+E         +         0,
+E         +         3,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/services/ticker_logos.py',
+E         +         0,
+E         +         2,
+E         +     ),
+E         +     (
+E         +         'polygon_direct',
+E         +         'api/services/breadth_custom_backfill.py',
+E         +         0,
+E         +         1,
+E         +     ),
+E         +     (
+E         +         'polygon_direct',
+E         +         'api/services/ticker_logos.py',
+E         +         0,
+E         +         1,
+E         +     ),
+E         + ]
+
+tests/test_vendor_callsite_census.py:58: AssertionError
+=============================== warnings summary ===============================
+tests/test_vendor_callsite_census.py::test_the_real_tree_matches_the_ratchet_exactly
+tests/test_vendor_callsite_census.py::test_the_census_is_not_blind_on_the_real_tree
+tests/test_vendor_callsite_census.py::test_the_census_sees_what_the_literal_census_is_blind_to
+tests/test_vendor_callsite_census.py::test_the_census_sees_what_the_literal_census_is_blind_to
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_vendor_callsite_census.py::test_the_real_tree_matches_the_ratchet_exactly - AssertionError: a NEW file reaches a vendor outside its adapter -- route it through the adapter (api/services/massive_adapter.py for Massive): [('fmp', 'api/services/member_series.py', 0, 1), ('massive', 'api/flow_print_conditions.py', 0, 2), ('massive', 'api/services/breadth_custom_backfill.py', 0, 4), ('massive', 'api/services/reseal_cleanup.py', 0, 3), ('massive', 'api/services/ticker_logos.py', 0, 2), ('polygon_direct', 'api/services/breadth_custom_backfill.py', 0, 1), ('polygon_direct', 'api/services/ticker_logos.py', 0, 1)]
+assert [('fmp', 'api...', 0, 1), ...] == []
+  
+  Left contains 7 more items, first extra item: ('fmp', 'api/services/member_series.py', 0, 1)
+  
+  Full diff:
+  - []
+  + [
+  +     (
+  +         'fmp',
+  +         'api/services/member_series.py',
+  +         0,
+  +         1,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/flow_print_conditions.py',
+  +         0,
+  +         2,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/services/breadth_custom_backfill.py',
+  +         0,
+  +         4,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/services/reseal_cleanup.py',
+  +         0,
+  +         3,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/services/ticker_logos.py',
+  +         0,
+  +         2,
+  +     ),
+  +     (
+  +         'polygon_direct',
+  +         'api/services/breadth_custom_backfill.py',
+  +         0,
+  +         1,
+  +     ),
+  +     (
+  +         'polygon_direct',
+  +         'api/services/ticker_logos.py',
+  +         0,
+  +         1,
+  +     ),
+  + ]
+1 failed, 398 passed, 4 warnings in 540.83s (0:09:00)

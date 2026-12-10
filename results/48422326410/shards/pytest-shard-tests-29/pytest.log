@@ -1,0 +1,56 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+E....................................................................... [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale _
+
+    @pytest.fixture(scope="module")
+    def audited():
+        try:
+>           return A.audit(DATA["cases"], lambda src, c: _every_window_one_longer(src, SHORT_WINDOWS.get(c["id"])))
+
+tests/test_value_cases_blind_ratchet.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/value_cases/audit.py:104: in audit
+    unseen = sum(1 for f in flips if G.grade_case({**c, "answer": f}, f)["verdict"] == "right")
+tools/value_cases/audit.py:104: in <genexpr>
+    unseen = sum(1 for f in flips if G.grade_case({**c, "answer": f}, f)["verdict"] == "right")
+tools/value_cases/grade.py:309: in grade_case
+    edged = grade(case['id'], answer, case.get('chart', 'daily'))
+tools/value_cases/grade.py:142: in grade
+    cols = [(name, *evaluate(tree, inputs, chart, calc)) for name, tree in built]
+tools/value_cases/grade.py:103: in evaluate
+    return _interpret(tree, c['bars'], inputs, c['tf'], c['symbols'], _daily_frames(c)), None
+tools/value_cases/grade.py:81: in _interpret
+    return [_num(x) for x in ast_interpret.interpret(call_expansions.expand_calls(tree), bars, inputs, None, None, opts)]
+api/services/ast_interpret.py:5281: in interpret
+    column = _interpret_column(ast, bars, inputs, budget, scalars, opts)
+api/services/ast_interpret.py:10087: in _interpret_column
+    return _to_column(eval_node(ast), length)
+api/services/ast_interpret.py:9127: in eval_node
+    _value = _eval_raw(n)
+api/services/ast_interpret.py:9345: in _eval_raw
+    return apply_op(n, [eval_node(a) for a in n["args"]])
+api/services/ast_interpret.py:9127: in eval_node
+    _value = _eval_raw(n)
+api/services/ast_interpret.py:9358: in _eval_raw
+    return run_recurrence(n, spec)
+api/services/ast_interpret.py:9887: in run_recurrence
+    nxt = step(body, j, history)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+x = {'args': [{'args': [{'args': [{...}], 'type': 'offset', 'value': 1}, {'type': 'num', 'value': 1788235200}], 'name': '<... {'args': [{...}, {...}, {...}], 'name': '?:', 'type': 'op'}], 'name': '+', 'type': 'op'}], 'name': '?:', 'type': 'op'}
+j = 526, history = [1.0]
+
+>   def step(x: Any, j: int, history: list) -> float:
+E   Failed: Timeout (>120.0s) from pytest-timeout.
+
+api/services/ast_interpret.py:9615: Failed
+---------------------------- Captured stdout setup -----------------------------
+[notebook-migration] migrated=0 skipped=0 errored=0
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+ERROR tests/test_value_cases_blind_ratchet.py::test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale - Failed: Timeout (>120.0s) from pytest-timeout.
+71 passed, 1 error in 398.95s (0:06:38)

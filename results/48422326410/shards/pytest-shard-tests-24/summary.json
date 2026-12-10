@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 1010,
+  "passed": 1008,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 262.12,
+  "failed_files": [
+    "tests/test_shelf_widgets_router.py",
+    "tests/test_skill_whitelist.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 1008 passed, 36 warnings in 262.12s (0:04:22)",
+  "ok": true
+}

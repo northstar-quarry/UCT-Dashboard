@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3917,
+  "passed": 3916,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 681.34,
+  "failed_files": [
+    "tests/test_user_definitions_auth.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3916 passed, 2 xfailed, 6 warnings in 681.34s (0:11:21)",
+  "ok": true
+}

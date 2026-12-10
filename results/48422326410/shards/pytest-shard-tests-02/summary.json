@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1514,
+  "passed": 1512,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 544.81,
+  "failed_files": [
+    "tests/test_alert_destination.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1512 passed, 1 skipped, 20 warnings in 544.81s (0:09:04)",
+  "ok": true
+}
