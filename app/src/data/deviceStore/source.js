@@ -20,8 +20,8 @@
 // read waits for it.
 
 import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
-import { SERVED_TFS, PACK_TFS, isEthSlot } from './tfs'
-import { composeServed, sessionBegunSince } from './resample'
+import { SERVED_TFS, PACK_TFS, wmNamedTf, isEthSlot } from './tfs'
+import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
 import { serverNow } from '../../lib/serverClock'
@@ -152,9 +152,28 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     try { joined.set(w, { minute, d, cols: out }) } catch { /* not cacheable */ }
     return out
   }
+  // ⭐ (2026-12-10) W / M FROM THE D COPY, for a ticker the build names (tfs.wmNamedTf, client.wmFromDaily): the server's own
+  // W / M there are its daily resampled, so the same resample of the same daily is its answer (resample.deriveServed: a
+  // whole D copy whose period in progress is known, anything else null). Kept per D copy and minute, as `_join`.
+  const derived = new WeakMap()     // D cols → { minute, W, M }
+  const _derive = (d, tf) => {
+    if (!d) return null
+    const at = now()
+    const minute = Math.floor(at / 60_000)
+    let hit = null
+    try { hit = derived.get(d) } catch { hit = null }
+    if (!hit || hit.minute !== minute) { hit = { minute }; try { derived.set(d, hit) } catch { /* not cacheable */ } }
+    if (!(tf in hit)) hit[tf] = deriveServed(d, tf, at).cols
+    return hit[tf]
+  }
+  const _named = (c, sym) => { try { return typeof c?.wmFromDaily === 'function' && c.wmFromDaily(sym) === true } catch { return false } }
   return {
     peek(sym, tf) {
       const T = String(tf)
+      if (sym && wmNamedTf(T) && !tfs.has(T)) {
+        const c = current()
+        try { return _named(c, sym) ? _hit(_derive(c.peekBars(sym, 'D'), T)) : null } catch { return null }
+      }
       const eth = isEthSlot(T)
       if (!sym || !(eth || tfs.has(T))) return null
       const c = current()
@@ -168,6 +187,12 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     },
     // `newerThan`: a copy no newer than this `through` is not the answer (client.getBars; review of #2558, P4-L2)
     read(sym, tf, { urgent = false, newerThan = null } = {}) {
+      if (sym && wmNamedTf(String(tf)) && !tfs.has(String(tf))) {
+        const c = current()
+        if (!_named(c, sym)) return Promise.resolve(null)
+        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}) }
+        return Promise.resolve().then(() => c.getBars(sym, 'D', o)).then((d) => _hit(_derive(d, String(tf)))).catch(_readFailed)
+      }
       const eth = isEthSlot(String(tf))
       if (!sym || !(eth || tfs.has(String(tf)))) return Promise.resolve(null)
       const newer = Number.isFinite(newerThan)

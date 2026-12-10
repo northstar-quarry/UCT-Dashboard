@@ -648,7 +648,8 @@ window cannot build them). The D pack now holds every symbol's WHOLE served seri
   `/api/bars` warm path and the real `serve_bars_history`, a deep split included.
 
 **Whole.** A symbol whose store read returned fewer than `n` rows holds nothing older: its window starts at the
-series' first served bar. The trailer says `whole: true` and lists any other symbol in `partial` (section 3).
+series' first served bar. The trailer says `whole: true` and lists any other symbol in `partial` (section 3). A symbol whose
+oldest prices cannot be held exactly beside its newest (huge reverse splits) is packed from where they can, as `partial`.
 On the device a whole copy carries `whole` (engine.js), the bar store records its first bar (`wholeFrom`,
 source.js / persist.js) and asks no deep history join for an entry that still starts there
 (`network.deepPending`); its tail asks only the newest 30 rows. An entry the server's answer rebuilds onto

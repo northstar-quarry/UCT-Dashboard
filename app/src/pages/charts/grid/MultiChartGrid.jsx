@@ -27,6 +27,7 @@ import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
+import useDeviceAdmission from './useDeviceAdmission'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
 import { createSpike, SPIKE_SYMS } from './gridSpike'
 import { makePeerFiller } from './peerFill'
@@ -296,7 +297,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // like a fresh mount, while the DOM cell key below stays `cell.id` so React
   // never tears down the chart instance. ──
   const keys = useMemo(() => chartKeys(cells), [cells])
-  const { mountedIds, release } = useStaggeredMount(keys, { limit: 3, slotTimeoutMs: 5000 })
+  const { mountedIds, release, admitFree } = useStaggeredMount(keys, { limit: 3, slotTimeoutMs: 5000 })
+  useDeviceAdmission(cells, mountedIds, admitFree)
 
   // Remember the last admitted sym per cell id so a not-yet-admitted swap
   // keeps rendering the previous chart (no remount, no skeleton flash) until
@@ -313,13 +315,26 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     }
   }, [mountedIds, cells])
 
+  // ⛔ (2026-12-10) A SLOT IS FREED WHEN ITS CELL SHOWS THE SYMBOL ASKED FOR. The chart's own ready signal fires once per
+  // mount (StockChart onBarsReady), and a ticker change keeps the chart mounted, so every swap held its slot for the whole
+  // 5 s safety timeout: eight charts given new tickers loaded three, then three more at 5 s, then two at 10 s. A cell
+  // now says which symbol it shows (GridChartCell), each time that changes; the slot of a cell showing what it was asked
+  // for is freed then, or the moment it is admitted (a ticker typed and typed back never changes what is shown).
+  const shownRef = useRef({})   // cell id -> the symbol its chart shows with its bars in
   const onBarsReadyFns = useMemo(
-    () => cells.map((_, i) => () => {
+    () => cells.map((_, i) => (shown) => {
       const c = cellsRef.current[i]
-      if (c?.id && c?.sym) release(`${c.id}::${c.sym}`)
+      if (!c?.id) return
+      shownRef.current[c.id] = shown || null
+      if (c.sym && shown === c.sym) release(`${c.id}::${c.sym}`)
     }),
     [cells.length, release],   // eslint-disable-line react-hooks/exhaustive-deps
   )
+  useEffect(() => {
+    for (const c of cells) {
+      if (c.sym && shownRef.current[c.id] === c.sym) release(`${c.id}::${c.sym}`)
+    }
+  }, [mountedIds, cells, release])
 
   // Spike instrumentation: stamp mountAt when the queue actually admits a
   // cell's chart (post-commit, so the cell's DOM node exists for the

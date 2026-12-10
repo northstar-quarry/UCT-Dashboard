@@ -343,11 +343,23 @@ def _start_background_work() -> None:
     bars_cpu_pin.background_thread(_offgrid_sweep_after_install, "bars-api-offgrid-sweep-wait").start()
     _start_periodic_pull()
     try:
+        # The market's split list on this pod's disk, so a chart's first answer already knows its ticker's splits.
+        from api.services import split_known
+        split_known.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the split list did not start (non-fatal): %s", e)
+    try:
         # The daily split repair's nightly sweep on THIS store (OFF unless BARS_SPLIT_REPAIR_NIGHTLY=1).
         from api.services import split_repair_sweep
         split_repair_sweep.start_nightly_loop()
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] split repair nightly did not start (non-fatal): %s", e)
+    try:
+        # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1).
+        from api.services import wm_from_daily
+        wm_from_daily.start_nightly_loop(serves=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] W/M from the daily did not start (non-fatal): %s", e)
     try:
         from api.services import bars_wal_checkpointer
         bars_wal_checkpointer.start_bars_wal_checkpointer()

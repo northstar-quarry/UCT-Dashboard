@@ -172,10 +172,13 @@ def test_when_the_script_declines_too_its_own_reason_is_the_answer(conv, clean_e
 def test_a_script_the_assistant_declines_is_said_in_its_words(conv, clean_env, model, lane):
     # (2026-12-02, sweep T148: an EARNINGS ask goes to the formula lane first, so the script lane's own decline is
     # shown on a request only a script is asked for)
-    model([writes(disposition="unsupported", reply="This engine has no earnings data, so a table of earnings cannot be built.")])
+    # (2026-12-10, capability registry) the decline is a TRUE limit: the old one ("no earnings data, so a table cannot be
+    # built") is false twice over (UCT serves earnings; Pine draws tables) and now gets its repair
+    # (tests/test_capability_registry.py::test_THE_PINE_LANE_*)
+    model([writes(disposition="unsupported", reply="A dividend not yet announced has no date or amount anywhere, so it cannot be labelled.")])
     r = ask(conv, "Show a label of the last four dividends")
     assert r["ok"] is False and r["gate"] == sc.DECLINED_GATE and r["disposition"] == "unsupported"
-    assert r["reason"] == "This engine has no earnings data, so a table of earnings cannot be built."
+    assert r["reason"] == "A dividend not yet announced has no date or amount anywhere, so it cannot be labelled."
 
 
 def test_a_script_of_the_wrong_shape_is_sent_back_once_in_the_same_turn(conv, clean_env, model, lane):

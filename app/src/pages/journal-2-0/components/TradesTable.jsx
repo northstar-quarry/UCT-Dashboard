@@ -25,9 +25,9 @@ export function buildTradesColumns() {
     { key: 'result', label: 'Result', align: 'left', tooltip: 'Win / Loss / BE per settings.breakevenRange.' },
     { key: 'shares', label: 'Shares', align: 'right', tooltip: 'Shares closed in this trade record.' },
     { key: 'entryPrice', label: 'Entry $', align: 'right', tooltip: 'Entry price.' },
-    { key: 'entryDate', label: 'Entry Date', align: 'left', tooltip: 'Entry date. Default sort (newest first).' },
+    { key: 'entryDate', label: 'Entry date', align: 'left', tooltip: 'Entry date. Default sort (newest first).' },
     { key: 'exitPrice', label: 'Exit $', align: 'right', tooltip: 'Exit price.' },
-    { key: 'exitDate', label: 'Exit Date', align: 'left', tooltip: 'Exit date.' },
+    { key: 'exitDate', label: 'Exit date', align: 'left', tooltip: 'Exit date.' },
     { key: 'pnlDollar', label: 'P&L $', align: 'right', tooltip: 'Gross (exit − entry) × shares (Long); sign-flipped for Short.' },
     { key: 'pnlDollarNet', label: 'Net P&L', align: 'right', tooltip: 'P&L minus fees/commissions.' },
     { key: 'fees', label: 'Fees', align: 'right', tooltip: 'Commissions and fees for this trade.', hiddenByDefault: true },
@@ -270,7 +270,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
       <div className={styles.empty}>
         <p>No trades yet.</p>
         <p className={styles.emptyHint}>
-          Close a position or use <strong>+ Add Trade</strong> to record one.
+          Close a position or use <strong>+ Add trade</strong> to record one.
         </p>
         <p className={styles.emptyHint}>
           Or <a href="/settings?section=connections">connect your brokerage</a> to auto-import every trade.

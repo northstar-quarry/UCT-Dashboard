@@ -118,3 +118,14 @@ describe('a board window on a phone, and a widget\'s menu without a pointer', ()
     expect(block('@media (max-width: 12345px)')).toBe('')
   })
 })
+
+describe('a narrow card (a tablet) fits its figures', () => {
+  const views = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/components/notebook/widgets/builtViews/builtViews.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  it('the widget\'s inner box is a size container, and a narrow one drops the "from n trades" lines', () => {
+    expect(rules.find(r => r.selector === '.wInner' && /container-type:\s*inline-size/.test(r.body))).toBeTruthy()
+    expect(views).toMatch(/\.metricCount\s*\{\s*display:\s*var\(--jb-count, block\)/)
+    const at = views.indexOf('@container (max-width: 250px)')
+    expect(at).toBeGreaterThan(-1)
+    expect(views.slice(at, at + 200)).toMatch(/\.numbers:not\(\[data-lone\]\)\s*\{[^}]*--jb-count:\s*none/)
+  })
+})

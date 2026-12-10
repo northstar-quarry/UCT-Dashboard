@@ -256,6 +256,13 @@ function _splitsOf(m) {
  * named in two lists is claimed by neither (the build never does that: a list that does is not believed).
  */
 export const ABSENT_FILE = 'absent.json'
+/** (2026-12-10) the tickers whose W / M a device builds from its D copy (manifest `wm_from_d`; tfs.js setDeviceWmNamed) */
+export const WM_FILE = 'wm-from-d.json'
+/** The list in a manifest's `wm_from_d`, or null: anything but a non-empty list of names is none. */
+function _wmOf(m) {
+  const a = m?.wm_from_d?.symbols
+  return Array.isArray(a) && a.length && a.every((s) => typeof s === 'string' && s) ? a : null
+}
 function _absentOf(m) {
   const a = m?.absent
   if (!a || typeof a.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.asof) || !Array.isArray(a.tfs) || !Array.isArray(a.symbols)) return null
@@ -309,6 +316,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
    *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
   let absent = null
+  /** (2026-12-10) the manifest's `wm_from_d` list, or null (WM_FILE) */
+  let wmNamed = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
   /** live.js overlay of today's bars (attachLive), or null */
@@ -636,6 +645,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (all.includes(SPLITS_FILE)) {
           try { const j = await _readJson(SPLITS_FILE); splits = _splitsOf({ splits: j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) } }) } catch { splits = null }
         }
+        if (all.includes(WM_FILE)) {
+          try { wmNamed = _wmOf({ wm_from_d: await _readJson(WM_FILE) }) } catch { wmNamed = null }
+        }
         if (all.includes(ABSENT_FILE)) {
           try { absent = _absentOf({ absent: await _readJson(ABSENT_FILE) }) } catch { absent = null }
         }
@@ -712,6 +724,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await _writeJson(ABSENT_FILE, file) } catch { /* memory still holds it */ }
       try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
     },
+
+    /** (2026-12-10) The manifest's `wm_from_d` list, kept as the absent list is: none in the manifest clears the one held. */
+    async setWmNamed(manifest) {
+      const a = _wmOf(manifest)
+      if (a === wmNamed || (a && wmNamed && a.length === wmNamed.length && a.every((s, i) => s === wmNamed[i]))) return
+      wmNamed = a
+      try { await _writeJson(WM_FILE, a ? { symbols: a } : null) } catch { /* memory still holds it */ }
+      try { onEvent?.({ type: 'wm' }) } catch { /* listener */ }
+    },
+    /** The tickers whose W / M a page may build from its D copy, or null. */
+    wmNamed: () => wmNamed,
 
     /**
      * (2026-12-06) THE SYMBOLS PROVED TO HAVE NO BARS AT `tf`, as this engine can vouch for them NOW:
@@ -924,6 +947,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (d && d.free < diskFloorOf(d.total)) await _evictExt('disk')
       await api.setSplits(manifest)
       await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
+      await api.setWmNamed(manifest)
       const out = []
       for (const tf of SLOTS) {
         const x = isExtSlot(tf)

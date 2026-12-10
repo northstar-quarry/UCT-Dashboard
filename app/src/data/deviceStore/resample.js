@@ -35,12 +35,75 @@ export function periodEndOf(t, tf) {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000
 }
 
+/**
+ * ⚡ (2026-12-10) THE SAME BUCKETS BY ARITHMETIC, for D columns as the store holds them (ascending, each `t` the 00:00 UTC of
+ * its label; today's forming row may carry a time of its session, dayLabelOf): utils/resampleBars builds two Dates and two strings per day (10 ms for W from 5,000 days, 30 from 12,000,
+ * in the key task of a switch); this is under 1 ms. Null for anything else (the caller then takes that module's own
+ * path), and held to it value for value (resample.columns.test.js).
+ */
+export function bucketColumns(cols, tf) {
+  const { t, o, h, l, c, v } = cols
+  const n = t.length
+  const ends = new Float64Array(n)                // each bucket's label; `m` of them
+  const at = new Int32Array(n + 1)                // each bucket's first row
+  let m = 0
+  let label = NaN
+  let next = -Infinity                            // the first day after the bucket being built
+  let prev = -Infinity
+  for (let i = 0; i < n; i++) {
+    const x = t[i] % 86400 === 0 ? t[i] : unixOfLabel(dayLabelOf(t[i]))
+    if (!(x > prev)) return null
+    prev = x
+    if (x >= next) {
+      if (tf === 'W') {
+        const day = x / 86400                     // (1970-01-01 was a Thursday: day + 3 counts from a Monday)
+        const monday = day - (((day + 3) % 7) + 7) % 7
+        label = (monday + 4) * 86400
+        next = (monday + 7) * 86400
+      } else {
+        const d = new Date(x * 1000)
+        label = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000
+        next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000
+      }
+      at[m] = i
+      ends[m++] = label
+    }
+  }
+  at[m] = n
+  const res = { t: ends.slice(0, m), o: new Float64Array(m), h: new Float64Array(m), l: new Float64Array(m),
+    c: new Float64Array(m), v: new Float64Array(m) }
+  for (let k = 0; k < m; k++) {
+    const a = at[k]
+    const z = at[k + 1]
+    let hi = h[a]
+    let lo = l[a]
+    let vol = 0
+    for (let i = a; i < z; i++) {
+      if (h[i] > hi) hi = h[i]
+      if (l[i] < lo) lo = l[i]
+      vol += v[i] || 0
+    }
+    res.o[k] = o[a]; res.h[k] = hi; res.l[k] = lo; res.c[k] = c[z - 1]; res.v[k] = vol
+  }
+  return res
+}
+
 /** D columns → W ('W') or M ('M') columns, labels as unix s at 00:00 UTC. Null when nothing whole.
  *  `through`: drop a newest bucket whose period has not ended by then (see the header), unless `forming`:
  *  the D columns end with TODAY'S forming bar (deviceStore/forming.js), so the period in progress is built
  *  from every day of it so far and is kept, as the server's forming week / month is. */
 export function deriveFromDaily(cols, tf, { through = null, forming = false, whole = false } = {}) {
   if (!cols || !cols.t?.length || (tf !== 'W' && tf !== 'M')) return null
+  const fast = bucketColumns(cols, tf)
+  if (fast) {
+    const from = whole ? 0 : 1
+    let to = fast.t.length
+    if (!forming && through != null && to > from && periodEndOf(fast.t[to - 1], tf) > through) to--
+    if (to <= from) return null
+    const out = {}
+    for (const c of COLS) out[c] = from === 0 && to === fast.t.length ? fast[c] : fast[c].slice(from, to)
+    return out
+  }
   const n = cols.t.length
   const rows = new Array(n)
   for (let i = 0; i < n; i++) {
