@@ -15,13 +15,13 @@ What is true today, read from the code (each held below):
 Review of #3804 (each finding held below). Re-review, H1': a reply suppresses the line ONLY by already holding that
 family's own declined phrase verbatim (case ignored); what it seems to say ("Don't worry, it will send an SMS", or an
 honest "I can't send you a text") never does, so a sentence said twice is accepted and silence under a false claim is
-not. A "This does not:" line of another family never suppresses one and both join ONE line (H2, L4); the words no
+not. A "Not included:" line of another family never suppresses one and both join ONE line (H2, L4); the words no
 longer reach an order block, an order-flow alert, where others placed orders, an order named as advice (M1),
 Discord as a SOURCE (M2), a label "by text" or the phone push UCT sends (M3), a member's uploaded CSV or UCT's own
 exports (M4), or the profile named as a place (L1).
 
 Now (`data_catalogue.IMPOSSIBLE_ACTIONS`, `actions_asked`, `with_actions_line`; the door's `with_actions_said`): when the
-member's words ask for one of those actions and a lane BUILDS (patch, script, js), the reply carries "This does not:
+member's words ask for one of those actions and a lane BUILDS (patch, script, js), the reply carries "Not included:
 <the action> (<where UCT alerts do arrive>)". Appended, never a gate: nothing is refused, cut or rewritten. The words
 are narrow ("text label", "show the text 'BUY'", "alert me", "notify me", "email me", "volume profile", "call options"
 and "call volume" ask for none of these). Texts are paraphrases (the repo is public).
@@ -44,7 +44,7 @@ from tests.test_p2_truth_server import conv, emits, empty_view, model  # noqa: F
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
 DAILY = {"sym": "AAPL", "tf": "D"}
-TEXT_LINE = "This does not: send a text message or make a phone call"
+TEXT_LINE = "Not included: send a text message or make a phone call"
 
 
 def ids(words):
@@ -243,25 +243,25 @@ SEEMS = [
 def test_REREVIEW_H1_a_reply_never_suppresses_the_line_by_what_it_seems_to_say(words, reply, family):
     real = next(r[2] for r in cat.IMPOSSIBLE_ACTIONS if r[0] == family)
     got = cat.with_actions_line(reply, cat.actions_asked(words))
-    assert got.startswith(reply) and ("This does not: " + real) in got, got
+    assert got.startswith(reply) and ("Not included: " + real) in got, got
 
 
 @pytest.mark.parametrize("family", [r[0] for r in cat.IMPOSSIBLE_ACTIONS])
 def test_REREVIEW_H1_only_the_familys_own_phrase_verbatim_suppresses_it_case_ignored(family):
     real = next(r[2] for r in cat.IMPOSSIBLE_ACTIONS if r[0] == family)
     asked = [{"id": family, "real": real}]
-    said = "Built. This does not: " + real + "."
+    said = "Built. Not included: " + real + "."
     assert cat.with_actions_line(said, asked) == said
     shouted = "Built. THIS DOES NOT: " + real.upper() + "."
     assert cat.with_actions_line(shouted, asked) == shouted
-    near = "Built. This does not: " + real.split(" (")[0] + "."            # the action without its own words: added
+    near = "Built. Not included: " + real.split(" (")[0] + "."            # the action without its own words: added
     assert cat.with_actions_line(near, asked) != near
 
 
 # ── review of #3804, H2 + L4: unrelated words and another family's line never suppress; one line ──────────────────
 
 def test_REVIEW_H2_another_familys_this_does_not_line_never_suppresses_and_the_order_line_joins_it():
-    reply = "Built. This does not: tick data (no order is sent to the book)."
+    reply = "Built. Not included: tick data (no order is sent to the book)."
     got = cat.with_actions_line(reply, cat.actions_asked("place a buy order on the cross"))
     assert got == reply[:-1] + "; place an order or trade in a brokerage account (an indicator draws and alerts only).", got
 
@@ -272,14 +272,14 @@ def test_REVIEW_H2_a_stand_in_line_naming_trades_never_suppresses_the_order_line
              "envelope": {"reply": "Built a bar-based estimate.", "ops": [{"op": "create"}]}}
     got = dc.with_actions_said(dc.with_stand_in_said(built, words), words)
     assert "tick-by-tick trades" in got["reply"] and "place an order or trade in a brokerage account" in got["reply"]
-    assert got["reply"].count("This does not:") == 1, got["reply"]
+    assert got["reply"].count("Not included:") == 1, got["reply"]
     assert got["reply"].endswith("(an indicator draws and alerts only).")
     assert got["envelope"]["reply"] == got["reply"]
 
 
 def test_the_line_is_one_this_does_not_line_whose_items_the_held_data_gate_keeps():
     got = cat.with_actions_line("Built.", cat.actions_asked("text me, use my profile, and place an order"))
-    assert got.count("This does not:") == 1
+    assert got.count("Not included:") == 1
     assert cat.false_claims(got) == []
 
 
@@ -345,7 +345,7 @@ def test_AT_THE_DOOR_CONTROL_an_alert_with_a_text_label_carries_no_line(conv, cl
     r = conv.converse("alert me when price closes above the 20 EMA and add a text label", user_id="u1",
                       view=empty_view(0), chart=DAILY, accepts=["note.by"])
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("diagnostic"))
-    assert "This does not" not in r["reply"], r["reply"]
+    assert "This does not" not in r["reply"] and "Not included" not in r["reply"], r["reply"]
 
 
 def test_AT_THE_DOOR_the_script_lane_build_says_it_too(conv, clean_env, model, monkeypatch):
@@ -360,7 +360,7 @@ def test_AT_THE_DOOR_the_script_lane_build_says_it_too(conv, clean_env, model, m
     assert r["reply"].startswith(SCRIPT_BUILT["reply"] + " " + TEXT_LINE), r["reply"]
 
 
-# ── (door follow-ups 2026-12-03) the ONE "This does not:" line, however the lane laid it out ───────────────────────
+# ── (door follow-ups 2026-12-03) the ONE "Not included:" line, however the lane laid it out ───────────────────────
 
 def _text_real():
     """The text family's own words. Read when a test runs, never at import: a mutant that stops reading "text me"
@@ -372,20 +372,20 @@ NL = chr(10)
 
 
 @pytest.mark.parametrize("reply", [
-    "Built a bar-based estimate." + NL + NL + "This does not: tick data.",     # the line opens a paragraph of its own
-    "Built a bar-based estimate." + NL + "This does not: tick data.",
-    "Built a bar-based estimate. This does not: tick data",           # no closing stop
-    "Built a bar-based estimate. This does not: tick data (e.g. bid and ask).",   # an abbreviation's stop
+    "Built a bar-based estimate." + NL + NL + "Not included: tick data.",     # the line opens a paragraph of its own
+    "Built a bar-based estimate." + NL + "Not included: tick data.",
+    "Built a bar-based estimate. Not included: tick data",           # no closing stop
+    "Built a bar-based estimate. Not included: tick data (e.g. bid and ask).",   # an abbreviation's stop
 ])
 def test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits(reply):
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
-    assert got.count("This does not:") == 1, got
+    assert got.count("Not included:") == 1, got
     assert got.endswith("tick data" + (" (e.g. bid and ask)" if "e.g." in reply else "") + "; " + _text_real() + "."), got
     assert got.startswith("Built a bar-based estimate.")
 
 
 def test_FOLLOWUP_a_line_written_as_a_list_gets_one_more_item():
-    reply = NL.join(["Built it.", "This does not:", "- tick data", "- the order book"])
+    reply = NL.join(["Built it.", "Not included:", "- tick data", "- the order book"])
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
     assert got == reply + NL + "- " + _text_real(), got
 
@@ -396,20 +396,20 @@ def test_FOLLOWUP_a_line_written_as_a_list_gets_one_more_item():
     ("Built it.", ["* tick data"], ["", "It marks each cross."], "* "),
 ])
 def test_FOLLOWUP_REVIEW_a_numbered_list_or_a_list_before_a_paragraph_gets_one_more_item(head, items, after, want):
-    reply = NL.join([head, "This does not:"] + items + after)
+    reply = NL.join([head, "Not included:"] + items + after)
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
-    assert got.count("This does not:") == 1, got
-    assert got == NL.join([head, "This does not:"] + items + [want + _text_real()] + after), got
+    assert got.count("Not included:") == 1, got
+    assert got == NL.join([head, "Not included:"] + items + [want + _text_real()] + after), got
 
 
 def test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own():
     got = cat.with_actions_line("Built it." + NL + "It marks each cross.", cat.actions_asked("text me"))
-    assert got == "Built it." + NL + "It marks each cross." + NL + "This does not: " + _text_real() + ".", got
+    assert got == "Built it." + NL + "It marks each cross." + NL + "Not included: " + _text_real() + ".", got
     # CONTROL: a one-line reply keeps the line after a space, as before
-    assert cat.with_actions_line("Built it.", cat.actions_asked("text me")) == "Built it. This does not: " + _text_real() + "."
+    assert cat.with_actions_line("Built it.", cat.actions_asked("text me")) == "Built it. Not included: " + _text_real() + "."
 
 
 def test_FOLLOWUP_CONTROL_a_this_does_not_sentence_with_more_after_it_is_not_joined():
-    reply = "Built. This does not: tick data. It marks each cross."
+    reply = "Built. Not included: tick data. It marks each cross."
     got = cat.with_actions_line(reply, cat.actions_asked("text me"))
-    assert got == reply + " This does not: " + _text_real() + ".", got
+    assert got == reply + " Not included: " + _text_real() + ".", got
