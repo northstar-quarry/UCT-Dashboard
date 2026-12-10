@@ -23,6 +23,7 @@ import {
   runtimeAdmissionOf, requestRuntimeAdmission, __resetRuntimeAdmission, runtimeSourceHash,
   runtimeFormingRefusalOf, runtimeNotGradedOf, RUNTIME_FORMING_GUARD,
 } from '../runtimeKill'
+import { chartClockReport } from '../astColumns'
 
 const SRC = '//@version=5\nindicator("rt")\nplot(barstate.isconfirmed ? close : open)\n'
 const H = runtimeSourceHash(SRC)
@@ -198,5 +199,67 @@ describe('G6 — a runtime document, at every run', () => {
   it('CONTROL: the same script admitted without the restriction is drawn on a forming bar', () => {
     latchRuntimeAdmission(H, { admitted: true })
     expect(run(true).value).toEqual([42])
+  })
+})
+
+// ─── ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served") ──────────────────────────────────
+// A history-only runtime document on a chart of MORE than one bar is no longer refused whole while the newest bar
+// forms: it is run on the closed bars before it (told they are closed history) and the newest bar is withheld by
+// name. Hand-unrolled: the lane is a stub that returns its own rows' closes, so every value drawn is the bar it was
+// computed on, and the ctx it was handed is recorded.
+describe('owner ruling 2026-12-10 — a history-only runtime document draws its CLOSED bars on a forming chart', () => {
+  const BARS3 = [1, 2, 3].map((c) => ({ t: c * 86400, o: c, h: c, l: c, c, v: 1 }))
+  let seen
+  beforeEach(() => {
+    seen = []
+    lane = vi.fn((def, rows, inputs, ctx) => {
+      seen.push({ n: rows.length, forming: ctx && ctx.newestBarIsForming, rows })
+      return { value: rows.map((b) => b.c) }
+    })
+    registerRuntimeLane(lane)
+  })
+  const run3 = (newestBarIsForming) => computeFor(DEF, BARS3, {}, { tf: 'D', newestBarIsForming })
+
+  it.each([[true, /drawn through the last finished bar; the bar still forming is drawn once it has closed/],
+    [null, /cannot say yet whether its newest bar has finished, so the script is drawn through the bar before it/]])(
+    'forming=%s: bars 1-2 drawn from a closed-history run, bar 3 withheld by name, no error', (forming, said) => {
+      latchRuntimeAdmission(H, { admitted: true, historyOnly: true, historyOnlyIds: ['realtime-state'] })
+      const out = run3(forming)
+      expect(out.value).toEqual([1, 2, NaN])
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).toMatchObject({ n: 2, forming: false })           // the run never saw the newest bar
+      expect(columnErrors(out)).toEqual({})
+      const held = chartClockReport(out).withheld
+      expect(held).toHaveLength(1)
+      expect(held[0].code).toBe(RUNTIME_FORMING_GUARD)
+      expect(held[0].reason).toMatch(said)
+      expect(held[0].reason).toContain('reads the state of the bar as it forms')
+      expect(held[0].reason).not.toMatch(/\b(pane|runtime):[a-z]/)
+      // a repaint over the same bars hands the lane the SAME closed rows (its memo is keyed on that array)
+      run3(forming)
+      expect(seen[1].rows).toBe(seen[0].rows)
+    })
+
+  it('CONTROL: the newest bar closed — the whole chart is run as it is, nothing withheld', () => {
+    latchRuntimeAdmission(H, { admitted: true, historyOnly: true })
+    const out = run3(false)
+    expect(out.value).toEqual([1, 2, 3])
+    expect(seen[0]).toMatchObject({ n: 3, forming: false })
+    expect(chartClockReport(out)).toBeNull()
+  })
+
+  it('CONTROL: a script admitted without the restriction runs every bar on a forming chart, the forming one included', () => {
+    latchRuntimeAdmission(H, { admitted: true })
+    const out = run3(true)
+    expect(out.value).toEqual([1, 2, 3])
+    expect(seen[0]).toMatchObject({ n: 3, forming: true })
+    expect(chartClockReport(out)).toBeNull()
+  })
+
+  it('CONTROL: an off-thread run in flight (`{}`) stays pending, never a withheld picture', () => {
+    latchRuntimeAdmission(H, { admitted: true, historyOnly: true })
+    registerRuntimeLane(vi.fn(() => ({})))
+    const out = run3(true)
+    expect(Object.getOwnPropertyNames(out)).toEqual([])
   })
 })
