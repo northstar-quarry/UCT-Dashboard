@@ -187,13 +187,13 @@ export function Budgets({ rows, doorOptions, onChanged }) {
               <td>
                 <select aria-label={`mode for ${budgetLabel(b.door)}`} value={b.mode} disabled={busy}
                   onChange={(e) => guardedSave({ door: b.door, daily_usd: b.daily_usd, mode: e.target.value, note: b.note })}>
-                  <option value="alert">alert</option><option value="block">block</option>
+                  <option value="alert">Alert</option><option value="block">Block</option>
                 </select>
               </td>
               <td>{usd(b.spent)}<div className={styles.share}><div style={{ width: pct(Math.min(1, b.pct)) }} /></div></td>
               <td>{usd(b.projected)}</td>
               <td><span className={`${styles.level} ${styles[`level_${b.level}`] || ''}`}>{b.blocking ? 'blocking' : b.level}</span></td>
-              <td><button type="button" className={styles.linkBtn} disabled={busy} onClick={() => remove(b.door)}>remove</button></td>
+              <td><button type="button" className={styles.linkBtn} disabled={busy} onClick={() => remove(b.door)}>Remove</button></td>
             </tr>
           ))}
         </tbody>
@@ -212,9 +212,9 @@ export function Budgets({ rows, doorOptions, onChanged }) {
         <input aria-label="daily budget in dollars" type="number" min="0.01" step="0.01" placeholder="$ / day"
           value={form.daily_usd} onChange={(e) => setForm({ ...form, daily_usd: e.target.value })} />
         <select aria-label="budget mode" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>
-          <option value="alert">alert</option><option value="block">block</option>
+          <option value="alert">Alert</option><option value="block">Block</option>
         </select>
-        <input aria-label="note" placeholder="note (optional)" value={form.note} maxLength={300}
+        <input aria-label="note" placeholder="Note (optional)" value={form.note} maxLength={300}
           onChange={(e) => setForm({ ...form, note: e.target.value })} />
         <button type="submit" className={styles.dayBtnActive} disabled={busy}>Set budget</button>
       </form>
@@ -244,7 +244,7 @@ export default function AiSpend() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div>
-          <h1 className={styles.h1}>AI Spend</h1>
+          <h1 className={styles.h1}>AI spend</h1>
           <p className={styles.sub}>
             Every Claude API call the site makes, named by the feature that made it. Recorded at the SDK, so a new
             feature shows up here the day it ships. Prices include cache reads/writes, web searches and the batch discount.

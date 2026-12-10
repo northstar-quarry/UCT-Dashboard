@@ -12,6 +12,13 @@ describe('recordPaint', () => {
     expect(window.__uctPaints[0]).toMatchObject({ sym: 'AAA', tf: '60', bars: 100 })
   })
 
+  it('(2026-12-09) a pass on a hidden layer is logged as hidden; a shown one carries no flag', () => {
+    recordPaint('AAA', '60', 100, 'full', null, true)
+    recordPaint('AAA', '60', 100, 'full', null)
+    expect(window.__uctPaints[0].hidden).toBe(true)
+    expect('hidden' in window.__uctPaints[1]).toBe(false)
+  })
+
   it('keeps only the newest 120', () => {
     for (let i = 0; i < 300; i++) recordPaint('AAA', '60', i, 'noop')
     expect(window.__uctPaints.length).toBe(120)

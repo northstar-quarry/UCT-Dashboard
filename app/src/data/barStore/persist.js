@@ -148,7 +148,7 @@ export function __resetEncodeMemoForTests() { _lastEnc.clear(); _encRows = 0 }
 registerBarHolder('persistEnc', () => ({ bars: _encRows, entries: _lastEnc.size, budget: ENC_ROWS_MAX }))
 export function __encodeMemoSize() { return _lastEnc.size }
 function _cacheRowOf(b, date) {
-  return Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+  return Object.freeze({ t: date ? unixToDateLabel(b.t) : b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.vu ? null : b.v })
 }
 function _indexOfT(arr, t) {
   let lo = 0, hi = arr.length - 1
