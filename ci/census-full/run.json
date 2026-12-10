@@ -1,0 +1,47 @@
+{
+ "label": "census10 2026-12-10: master + #4609 #4660 #4680 #4681 #4684 (time defaults r3, other-symbol state, chart.point line.new, array na size, void method tail), 8 shards, clear-counts artifact, no harness",
+ "shards": 8,
+ "harness": false,
+ "libraries": [
+  {
+   "path": "TradingView/RelativeValue/2",
+   "pubId": "PUB;6833441ada4d4ec3b4d4d90904e5e21a",
+   "sha256": "ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2"
+  },
+  {
+   "path": "TradingView/RelativeValue/3",
+   "pubId": "PUB;6833441ada4d4ec3b4d4d90904e5e21a",
+   "sha256": "44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d"
+  },
+  {
+   "path": "TradingView/ta/11",
+   "pubId": "PUB;77c0f0012daa4ff09d68b6f3bed95a7f",
+   "sha256": "da37dca4bc18ce3b825d1d9c8b682f97859508cc5bb8bd3e51e1a28713edee80"
+  },
+  {
+   "path": "TradingView/ta/7",
+   "pubId": "PUB;77c0f0012daa4ff09d68b6f3bed95a7f",
+   "sha256": "c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+  },
+  {
+   "path": "theEccentricTrader/PubLibCandleTrend/2",
+   "pubId": "PUB;aaf7d551b29e44ce850fededc7f6ed97",
+   "sha256": "1d42daae07346debbf5b9b5a151a4862c0b173b3ea342e95a4db33271a2d5b52"
+  },
+  {
+   "path": "theEccentricTrader/PubLibPattern/4",
+   "pubId": "PUB;c6fe4108e07c478b9e7bd21650084545",
+   "sha256": "9a75c2736c3911de262ef1dacc78fa82b5010177a3d31bbf2744f391ec177327"
+  },
+  {
+   "path": "theEccentricTrader/PubLibSwing/3",
+   "pubId": "PUB;eeb0eb003673491796482c34c8809179",
+   "sha256": "3cbd09d934016a46d43c8097857bc3fae7af23111e22a414f671db740fc8551f"
+  },
+  {
+   "path": "theEccentricTrader/PubLibTrend/3",
+   "pubId": "PUB;3ed984445dec49c08ee5b53b3d152b3b",
+   "sha256": "7f31c58b74ea16895550afcaa830a3ce96190b5fea34bab62275389c10688d1e"
+  }
+ ]
+}
