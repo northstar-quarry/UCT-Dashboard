@@ -6,12 +6,20 @@
 //   R1 the cause, pinned: the prepare reports it ('authoritative'), and peekDisplayable still refuses it
 //   R2 only its newest bar is unproved: true · R3 5m the same · R4 a proof two bars short: false · R5 none: false
 //   R6 a saved copy, no server answer: false · R7 a failed answer: false
+//   (review of #4554: never a bar that pops in after the paint)
+//   G1 the name is PRINTING (its newest row is the bar just before the missing one), 2.5 s after the roll: false; past
+//      TAIL_LAG_WINDOW_MS, true · G1b CONTROL the quiet name at that same instant: true
+//   G2 the session's first bar is the missing one: false; the next one, true
+//   G3 the missing bar goes in before a forming one, or the copy has a live gap: false
+//   G4 no prepare spent its roll hold on this answer (a saved / lake / device copy reported first): the same rules
+//   D1 a dated window is asked for the rows its view draws
 //   R8 a dated window, read once: nothing older is coming once answered; not while it is `filling`
 // Real store, network, persist and facade; synthetic prices.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
 import { COVER_ROWS } from './coverRows'
+import { TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -30,11 +38,12 @@ beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystem
 afterEach(() => { vi.useRealTimers() })
 
 const EXT = { showExtended: true }
-function page({ tf = '1', vt = NOW - 30, fail = false, extra = {} } = {}) {
+function page({ tf = '1', vt = NOW - 30, fail = false, extra = {}, last = null } = {}) {
   const step = Number(tf) * 60
+  const end = last ?? CLOSE - (CLOSE % step)
   const request = vi.fn(async (url) => {
     if (fail) throw Object.assign(new Error('500'), { status: 500 })
-    return { ticker: 'QUIET', tf, bars: /[?&]since=/.test(String(url)) ? [] : rowsOf(COVER_ROWS + 100, step, CLOSE - (CLOSE % step)), contract: 1, grid: 'eth-clock',
+    return { ticker: 'QUIET', tf, bars: /[?&]since=/.test(String(url)) ? [] : rowsOf(COVER_ROWS + 100, step, end), contract: 1, grid: 'eth-clock',
       session: 'eth', cache_key: `b1:QUIET:${tf}:eth-clock`, series_rev: 7000, history_rev: 7, verified_through: vt,
       complete_through: null, tail_status: 'unverified', retry_after: 4, developing: null, ...extra }
   })
@@ -77,6 +86,60 @@ describe("a quiet name's answer inside the 30 s the server's proof trails", () =
     expect(w.pf.onlyNewestUnproven('QUIET', '1', EXT)).toBe(false)
   })
   it('R7 CONTROL a failed answer', async () => { expect((await prepared({ fail: true })).newest()).toBe(false) })
+})
+
+describe('a bar that could pop in after the paint is never risked', () => {
+  const ROLL = NOW - 21                                        // the newest closed 1m bar ended here (05:50:00 ET)
+  const MISSING = ROLL - 60
+  const at = (sec) => vi.setSystemTime(sec * 1000)
+  it('G1 a name that is printing, inside the lag of the bar that just closed: false; past it, true', async () => {
+    at(ROLL + 1)
+    const w = await prepared({ last: MISSING - 60, vt: MISSING })
+    expect(w.out(), 'non-vacuity: reported').toBe('authoritative')
+    expect(w.pf.peekDisplayable('QUIET', '1', EXT), 'non-vacuity: a bar behind').toBe(false)
+    expect(w.newest(), 'the 05:49 bar would pop in').toBe(false)
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT)).toBe('printing')
+    await vi.advanceTimersByTimeAsync(TAIL_LAG_WINDOW_MS)
+    expect(w.newest()).toBe(true)
+  })
+  it('G1b CONTROL the quiet name (no bar since yesterday) at that same instant', async () => {
+    at(ROLL + 1)
+    expect((await prepared({ vt: ROLL - 29 })).newest()).toBe(true)
+  })
+  it("G2 the session's first bar is the one missing: false; the next one, true", async () => {
+    const OPENED = et('2026-12-08', 4, 0)
+    at(OPENED + 65)                                           // 04:01:05: the first bar (04:00) has just closed
+    const w = await prepared({ vt: OPENED + 35 })
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT)).toBe('open')
+    at(OPENED + 125)
+    expect((await prepared({ vt: OPENED + 95 })).newest()).toBe(true)
+  })
+  it('G3 the missing bar goes in before a forming one, or the copy has a live gap: false', async () => {
+    const w = await prepared()
+    const s = w.store.peek(w.pf.keyFor('QUIET', '1', EXT))
+    const held = (o) => { vi.spyOn(w.store, 'peek').mockReturnValue({ ...s, ...o }); return w.newest() }
+    expect(held({}), 'CONTROL').toBe(true)
+    expect(held({ developing: { t: ROLL, o: 10, h: 10, l: 10, c: 10, v: 1 } }), 'inserted before the forming bar').toBe(false)
+    expect(held({ liveGapFrom: MISSING })).toBe(false)
+  })
+  it('G4 an answer no roll hold was spent on: a printing name is still refused, a quiet one released', async () => {
+    at(ROLL + 1)
+    for (const [o, want] of [[{ last: MISSING - 60, vt: MISSING }, false], [{ vt: ROLL - 29 }, true]]) {
+      const w = page(o)
+      await w.store.ensure(w.pf.keyFor('QUIET', '1', EXT), { session: 'eth', until: [] })
+      expect(w.pf.onlyNewestUnproven('QUIET', '1', EXT)).toBe(want)
+    }
+  })
+  it('D1 a dated window is asked for the rows its view draws; a live key is asked as before', async () => {
+    const barsAsked = async (opts) => {
+      const w = page()
+      w.pf.prepareForDisplay('QUIET', '1', { ...EXT, ...opts })
+      await vi.advanceTimersByTimeAsync(1500)
+      return Number(/[?&]bars=(\d+)/.exec(String(w.request.mock.calls[0][0]))[1])
+    }
+    expect(await barsAsked({ viewWindow: { to: CLOSE }, need: 6000 })).toBe(6000)
+    expect(await barsAsked({ need: 6000 }), 'CONTROL').toBeLessThan(2000)
+  })
 })
 
 describe('R8 a chart at a past date: its window is read once', () => {

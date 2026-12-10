@@ -254,6 +254,17 @@ function viewDrawsNone(sym, tf, sess) {
 function nothingOlder(sym, tf, sess) {
   try { return storePrefetch.nothingOlder?.(sym, fetchTf(tf), sess) === true } catch { return false }
 }
+/** (diagnostics, the switch record's `hold`) why the intraday prepare's rows were not shown: 'unreported' (the prepare had not
+ *  reported: the record's `wait` names its await), 'short:<rows>/<need>', 'behind:<rule>' (a bar behind the clock, and the
+ *  rule of prefetch.newestBarWhy that refused it), or null. Read by no decision. */
+function holdReason(sym, tf, sess, need, reported) {
+  try {
+    if (!reported) return 'unreported'
+    const rows = storePrefetch.heldRows?.(sym, fetchTf(tf), { ...sess, upTo: need }) ?? 0
+    if (rows < need) return `short:${rows}/${need}`
+    return peekDisplayable(sym, tf, sess) ? null : `behind:${storePrefetch.newestBarWhy?.(sym, fetchTf(tf), sess) ?? 'unknown'}`
+  } catch { return null }
+}
 /** (the intraday prepare) the server's answer is held, it covers the view, and only its newest closed bar is unproved
  *  (prefetch.onlyNewestUnproven); false for a source without the read, or a failure */
 function coversButNewest(sym, tf, sess, need) {
@@ -369,7 +380,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // (a switch LEFT before its commit painted nothing: 'none', and it asks the worker nothing more, so a sweep's left
     // records never queue engine questions ahead of the switches that do paint)
     const left = outcome === 'left'
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), shown: null, outcome: out, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops })
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -681,6 +692,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       let noted = false
       let rec = null        // (this switch's diagnostics record, once noted: its `shown` is stamped at show())
       let routeNow = null   // (the record's `route`, once decided below)
+      let holdNow = null    // (the record's `hold`, of a commit the clock forced: the intraday prepare's, below)
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
       // (deviceRuleBeforeAnswer); asked wherever the switch itself asks the rule, never on a timer of its own
       let pre = null
@@ -690,6 +702,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         noted = true
         const g = gateRef.current
         rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
+        if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
       }
       const commit = () => {
         if (genRef.current !== gen) return
@@ -851,6 +864,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // prepare has reported, a thin name's rows are shown when neither the server nor the lake has an older one
       // (prefetch nothingOlder): nothing is coming that the hold could wait for. paintsWholeNow's proof rule is unchanged.
       let reported = false
+      holdNow = () => holdReason(requestedSym, rv.tf, sess, rv.need, reported)
       // ⭐⭐ (2026-12-10, the extended-hours sweep's 4 s freezes: FTI, MOH, TAP, SF...) ...and a quiet name's answer that covers
       // the view is shown although the copy reads a bar behind the clock: the server proves "no trade" 30 s late, the
       // prepare has spent its own ask and its roll hold on that bar, and nothing else was due before the hang guard.

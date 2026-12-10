@@ -22,7 +22,8 @@ vi.mock('../data/barStore/prefetch', () => ({
   prepareErrorWhy: () => st.errWhy,
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
-  heldRows: () => 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
+  newestBarWhy: () => st.newestWhy ?? 'no-proof',
+  heldRows: () => st.rows ?? 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../components/chart/engine/serverCompute', () => ({
@@ -54,7 +55,7 @@ const switchTo = (tf, to = 'B') => {
 }
 
 beforeEach(() => {
-  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null })
+  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null, rows: 0 })
   sw.on = true
   why.mockClear()
   liveTiming.mockReset()
@@ -100,6 +101,20 @@ describe('the switch records whether the device painted it', () => {
     expect(h.result.current).toBe('E')
     expect(window.__uctDeviceDiag.log().filter((r) => r.sym === 'E').map((r) => r.outcome), 'the last switch\'s outcome').toEqual([null])
     expect(forcedCommitUntil('E', '5')).toBeNull()
+  })
+  it('(2026-12-10) a hang says what kept its rows off the screen: `hold`', async () => {
+    vi.useFakeTimers()
+    const hung = async (over) => {
+      Object.assign(st, { displayable: false, device: false, verdict: { paints: false, reason: 'held:rest', held: 'rest' }, prepared: 'authoritative', rows: 1005, ...over })
+      await load()
+      switchTo('5')
+      await act(async () => { await vi.advanceTimersByTimeAsync(4100) })
+      return window.__uctDeviceDiag.log().map((r) => [r.outcome, r.hold])
+    }
+    expect(await hung({})).toEqual([['hang', 'behind:no-proof']])
+    expect(await hung({ rows: 468 })).toEqual([['hang', 'short:468/600']])
+    expect(await hung({ prepared: null })).toEqual([['hang', 'unreported']])
+    expect(await hung({ displayable: true, verdict: { paints: true, reason: 'paints', held: 'device' } }), 'CONTROL: a switch that was not forced').toEqual([[null, null]])
   })
   it('a device-painted switch: one record, painted device, no worker question', async () => {
     await load()
