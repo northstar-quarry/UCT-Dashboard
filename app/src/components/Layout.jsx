@@ -28,7 +28,7 @@ import usePreferences from '../hooks/usePreferences'
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 const PREF_KEYS = ['theme']
 import { initBarsPack } from '../lib/barsPackClient'
-import { ethSwitchOn } from '../data/deviceStore/extHours'
+import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
