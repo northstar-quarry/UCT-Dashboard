@@ -512,7 +512,7 @@ describe("the double buffer's decisions (`buf`)", () => {
     for (const why of given) expect(RUM_BUFFER, why).toContain(why)
     // APPEND ONLY: an index keeps its meaning, so 'other' stays where it was and newer reasons follow it
     expect(RUM_BUFFER[30]).toBe('other')
-    expect(RUM_BUFFER.slice(31)).toEqual(['shadow-abandoned', 'device-hold', 'date-replay'])
+    expect(RUM_BUFFER.slice(31)).toEqual(['shadow-abandoned', 'device-hold', 'date-replay', 'saved-hold'])
     expect(new Set(RUM_BUFFER).size).toBe(RUM_BUFFER.length)
   })
 })
