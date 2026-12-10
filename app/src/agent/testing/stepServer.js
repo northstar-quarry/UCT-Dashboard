@@ -13,7 +13,7 @@
 // `askEndsTurn`: play turn_v2 with ask_member offered — a group whose result says `asked` ends the turn (an empty answer)
 // `pauseError`: the stream that showed a card ends in an ERROR event instead of the paused final (the browser then drops
 // the turn it was serving; "do it" resumes the card from what the card itself carries — steps.js resumedTurn)
-export function installStepServer(harness, script, { planner = 'v2', board = null, askEndsTurn = false, pauseError = false } = {}) {
+export function installStepServer(harness, script, { planner = 'v2', board = null, askEndsTurn = false, pauseError = false, config = {} } = {}) {
   const prev = globalThis.fetch
   const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board, turnSteps: [], pauseError }
   const enc = new TextEncoder()
@@ -71,7 +71,7 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url)
     const body = init.body ? JSON.parse(init.body) : null
-    if (u === '/api/agent/config') return json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner })
+    if (u === '/api/agent/config') return json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner, ...config })
     if (u === '/api/agent/turn/stream') {
       srv.bodies.push(body)
       const r = openStream()

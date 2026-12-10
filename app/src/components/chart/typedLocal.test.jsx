@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
@@ -94,6 +94,46 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     expect(typedLocalList('cr', { sym: 'AAPL' })).toEqual(['CRM', 'CRWD', 'CRBG'])
     expect(typedLocalList('cr', { sym: 'CRM' })).toEqual(['CRWD', 'CRBG', 'CRS'])
     expect(typedLocalList('', { sym: 'AAPL' })).toEqual([])
+  })
+})
+
+// (2026-12-10) every linked chart reads its own timeframe for the name told here, so only what Enter would open NOW is told
+describe('TE the typed text that IS a ticker is told once it held', () => {
+  const HELD = TYPED_EXACT_HOLD_MS + 25
+  const type = (input, v) => fireEvent.change(input, { target: { value: v } })
+
+  it('told once, sooner than the fetch lane; never before it held', async () => {
+    expect(TYPED_EXACT_HOLD_MS).toBeLessThan(TYPED_CANDIDATES_DEBOUNCE_MS)
+    const onTypedExact = vi.fn()
+    const { input } = await openSearch({ onTypedExact })
+    type(input, 'crwd'); await wait(10)
+    expect(onTypedExact).not.toHaveBeenCalled()
+    await wait(HELD)
+    expect(onTypedExact.mock.calls).toEqual([['CRWD']])
+    type(input, 'crwd '); await wait(HELD)
+    expect(onTypedExact).toHaveBeenCalledTimes(1)
+  })
+
+  it('a guess is never told: a prefix, however long it holds, nor a ticker typed straight through', async () => {
+    const onTypedExact = vi.fn()
+    const { input, onTypedLocal } = await openSearch({ onTypedExact })
+    type(input, 'cr'); await wait(HELD)
+    type(input, 'crb'); await wait(HELD)
+    expect(onTypedLocal, 'NON-VACUITY: its completions were').toHaveBeenCalled()
+    type(input, 'f'); await wait(5)
+    type(input, 'fa'); await wait(HELD)
+    expect(onTypedExact.mock.calls).toEqual([['FA']])
+  })
+
+  it('nor the symbol on the chart, nor after Enter; a new search tells again', async () => {
+    const onTypedExact = vi.fn()
+    const { input } = await openSearch({ onTypedExact })
+    type(input, 'aapl'); await wait(HELD)
+    type(input, 'crm'); fireEvent.keyDown(input, { key: 'Enter' }); await wait(HELD)
+    expect(onTypedExact).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i })); await wait(10)
+    type(screen.getByRole('textbox', { name: 'Search symbol or company' }), 'crs'); await wait(HELD)
+    expect(onTypedExact.mock.calls).toEqual([['CRS']])
   })
 })
 
