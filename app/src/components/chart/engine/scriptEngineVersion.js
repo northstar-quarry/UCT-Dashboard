@@ -407,6 +407,11 @@
  *  the counter's type word; `fill(plot1 = p, plot2 = q, …)` takes its sides by Pine's own parameter names. Census 9:
  *  29 servable scripts declined `runtime:statement` on these three shapes. Rail:
  *  runtime/__tests__/censusStatementWall.test.js (hand-unrolled, with controls). */
+/** NUMBER PENDING = (owner ruling 2026-12-10; feat/history-only-closed-bars) A HISTORY-ONLY RUNTIME DOCUMENT (G6: it reads
+ *  `barstate.*`, the clock, another symbol, or keeps a `varip`) on a chart whose newest bar is forming or not known to be
+ *  closed is drawn on every CLOSED bar (run on the bars before the newest, as closed history) and only the newest bar is
+ *  withheld by name; it was refused whole. A run half and a run colour still wait whole. Rails:
+ *  runtime/__tests__/historyOnlyClosedBars.test.js, __tests__/runtimeFormingRefusal.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

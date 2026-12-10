@@ -179,7 +179,8 @@ import { serverColumnsFor, notifyColumnsLanded, scalarsFor, customTfDepthSignatu
 // ⭐ U2b — the live forming-bar tail of a server definition (`plots[].liveTail`):
 // `computeSignature` carries the benchmark tail's version into the binder's memo.
 import { definitionHasLiveTail, liveTailSignature } from './liveTail'
-import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf, RUNTIME_FORMING_GUARD, runtimeFormingIdsOf } from './runtimeKill'
+import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf, RUNTIME_FORMING_GUARD, runtimeFormingIdsOf, runtimeFormingCutSentenceOf } from './runtimeKill'
+import { withOvernightTail } from './runtime/overnightTail.js'
 import { formingReasonOf } from './formingReason.js'
 import { HOST_KNOWN_DIVERGENCE_STAMP } from './hostKnownDivergence'
 import { HELD_DIVERGENCE_STAMP } from './heldWithholds'
@@ -2609,7 +2610,30 @@ export const RUNTIME_LOAD_FAILED_GUARD = 'runtime:load-failed'
 export const RUNTIME_SWITCHED_OFF_GUARD = 'runtime:switched-off'
 export const RUNTIME_KILLED_GUARD = 'runtime:killed'
 
+// ─── ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served") — A HISTORY-ONLY SCRIPT ON A FORMING BAR ──
+// G6 admits `realtime-state` / `request-*` / `varip` on CLOSED-BAR evidence only. Until this ruling a runtime document
+// using one was refused WHOLE while the chart's newest bar was forming or not known to be closed: every closed bar
+// blank for the whole session. Now the run takes the bars BEFORE the newest, told they are closed history
+// (`newestBarIsForming: false`, the state every capture graded), and the newest bar is withheld by name
+// (`withOvernightTail`'s record, which the strip reads through `chartClockReport`). The drawings stand where the
+// closed run put them: the picture TradingView held when the last bar closed.
+// ⛔ Nothing is computed on, carried onto or drawn at the forming bar. ⛔ The prefix is ONE array per bars array, so
+// the lane's memo (keyed on the rows array) answers a repaint, and an off-thread run lands for the next paint.
+const _closedPrefix = new WeakMap()
+function closedBarsOf(bars) {
+  let prefix = _closedPrefix.get(bars)
+  if (!prefix) { prefix = bars.slice(0, -1); _closedPrefix.set(bars, prefix) }
+  return prefix
+}
+function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
+  const cols = _runtimeLane(def, closedBarsOf(bars), inputs, { ...(ctx || {}), newestBarIsForming: false })
+  // an off-thread run in flight answers `{}` (nothing at all): left as it is, the chart repaints when it lands
+  if (!cols || typeof cols !== 'object' || Object.getOwnPropertyNames(cols).length === 0) return cols
+  return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
+}
+
 function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
+  let closedCut = null
   const keys = Object.keys((def.compute && def.compute.outputs) || {})
   const reasonFor = (guard, message) => withColumnErrors({},
     Object.fromEntries(keys.map((k) => [k, { guard, message }])))
@@ -2638,9 +2662,17 @@ function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
     const forming = runtimeFormingRefusalOf({
       source: def.compute && def.compute.source, newestBarIsForming: ctx ? ctx.newestBarIsForming : null,
     })
-    if (forming) {
+    // ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served") — the CLOSED bars are drawn: the run takes
+    // every bar before the newest, as closed history, and the newest bar is withheld by name (`closedBarsAnswer`).
+    // ⛔ A chart of one bar has no closed bar to draw: refused whole, as before.
+    if (forming && bars.length < 2) {
       return reasonFor(RUNTIME_FORMING_GUARD, `${forming}. The chart is unaffected and the saved `
         + 'definition is kept; it is drawn again once the bar has finished.')
+    }
+    if (forming) {
+      closedCut = runtimeFormingCutSentenceOf({
+        source: def.compute && def.compute.source, newestBarIsForming: ctx ? ctx.newestBarIsForming : null,
+      })
     }
   }
   if (!_runtimeLane) {
@@ -2654,6 +2686,7 @@ function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
       'the per-bar runtime lane is not loaded in this client, so this definition computes nothing')
   }
   try {
+    if (closedCut) return closedBarsAnswer(def, bars, inputs, ctx, closedCut)
     return _runtimeLane(def, bars, inputs, ctx)
   } catch (err) {
     // ⭐⭐ C43 — THE SCRIPT'S OWN `runtime.error`, REACHED BY THE RUN (C35's
