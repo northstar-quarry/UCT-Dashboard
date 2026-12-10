@@ -46,3 +46,36 @@ export function anchorInGap(dateMs, barMs, tf) {
   const days = unit === 'months' ? 31 * n + 31 : unit === 'weeks' ? 7 * n + 14 : unit === 'days' ? n + 10 : 10
   return dateMs - barMs > days * 86_400_000
 }
+
+/**
+ * ⛔ (review of #4626) ...AND IS IT PROVED? The chart may say "no bars at the date" only from rows whose silence means
+ * something: a window still filling, a failed read, a saved copy's first draw and intraday rows we simply lack leave the
+ * same gap on the screen. So: the rows of this chart are settled, and a series of whole days (its own, or an intraday
+ * chart's held D) has a bar on EACH side of the date and the same gap between them; an intraday chart's own newest bar
+ * must be of that last day. Anything else says nothing.
+ * @param {object} o
+ * @param {number} o.dateMs  the date gone to
+ * @param {number} o.barMs   the bar the view ends on
+ * @param {string} o.tf
+ * @param {Array|null} o.ownRows  a host's own bars, all of them in (no store), or null
+ * @param {(tf: string) => Array|null} o.settledRows  the rows held for a timeframe, only where settled (prefetch settledRows)
+ * @param {(t: any) => number} o.toMs  a bar's time in ms
+ */
+export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows, toMs }) {
+  const intraday = !['days', 'weeks', 'months'].includes(parseTf(tf)?.unit)   // (a custom one too: 2h, 4h)
+  if (!anchorInGap(dateMs, barMs, tf)) return false
+  const own = ownRows ?? settledRows?.(tf)
+  if (!own?.length) return false
+  const days = !intraday ? own : ownRows ? null : settledRows?.('D')
+  if (!days?.length) return false
+  let before = NaN
+  let after = NaN
+  for (const b of days) {
+    const ms = toMs(b?.t)
+    if (!Number.isFinite(ms)) continue
+    if (ms <= dateMs) before = ms
+    else { after = ms; break }
+  }
+  if (!Number.isFinite(before) || !Number.isFinite(after) || !anchorInGap(dateMs, before, intraday ? 'D' : tf)) return false
+  return !intraday || barMs >= before
+}

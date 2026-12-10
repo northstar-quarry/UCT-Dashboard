@@ -189,7 +189,7 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     const note = () => document.querySelector('[data-view-date-note]')
     const view = render(<Chart sym="GAP" bars={GAP} />)
     await framedAt(GAP, '2005-06-30', 120)
-    expect(note()?.textContent).toBe('No D bars at 1/3/2006: showing the last before it, 6/30/2005')
+    expect(note()?.textContent).toBe('No 1D bars at 1/3/2006: showing the last before it, 6/30/2005')
     view.rerender(<Chart sym="GAP" bars={GAP} date="2007-01-01" />)          // a holiday: no note
     await framedAt(GAP, '2006-12-29', 120)
     expect(note()).toBe(null)

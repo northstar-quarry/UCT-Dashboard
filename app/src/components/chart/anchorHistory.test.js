@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { anchorHistoryDone, anchorInGap } from './anchorHistory'
+import { anchorHistoryDone, anchorInGap, anchorGapProved } from './anchorHistory'
 
 const base = { anchorEarliest: true, hasOverride: false, overridePending: false, intraday: false, validating: false, fetchDepth: 12500, fullTarget: 12500, store: true, deepPending: () => false }
 
@@ -35,6 +35,28 @@ describe('anchorHistoryDone', () => {
     expect([gap('2018-10-14', '2018-10-12', 'W'), gap('2018-10-18', '2018-10-19', 'W'), gap('2018-10-14', '2018-09-14', 'W')]).toEqual([false, false, true])
     expect([gap('2018-10-31', '2018-10-01', 'M'), gap('2018-12-31', '2018-10-01', '3M'), gap('2018-10-31', '2018-07-01', 'M')]).toEqual([false, false, true])
     expect([anchorInGap(NaN, 1, 'D'), anchorInGap(1, NaN, 'D')]).toEqual([false, false])
+  })
+  it('anchorGapProved: only with settled rows, and days held on both sides of the date', () => {
+    const at = (iso) => Date.parse(`${iso}T00:00:00Z`)
+    const days = (...isos) => isos.map((t) => ({ t }))
+    const DAYS = days('2016-05-10', '2016-05-11', '2025-02-13', '2025-02-14')
+    const HOURS = [{ t: at('2016-05-11') / 1000 + 19 * 3600 }]
+    const say = (o) => anchorGapProved({ dateMs: at('2018-10-14'), barMs: at('2016-05-11') + 19 * 3600e3, tf: '60',
+      toMs: (v) => (typeof v === 'number' ? v * 1000 : at(v)), settledRows: (tf) => (tf === 'D' ? DAYS : HOURS), ...o })
+    expect(say({}), 'SNDK 1h').toBe(true)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? DAYS : null) }), 'its window filling, failed or a saved copy').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? null : HOURS) }), 'its days not settled, or not held').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? days('2016-05-11', '2018-10-12', '2025-02-13') : HOURS) }), 'it traded then: intraday rows we lack').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? days('2016-05-10', '2016-05-11', '2016-06-01', '2025-02-13') : HOURS) }), 'it traded after the bar shown').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? days('2016-05-11') : HOURS) }), 'no later day held').toBe(false)
+    const d = { tf: 'D', barMs: at('2016-05-11') }
+    expect(say({ ...d, settledRows: () => DAYS }), 'D').toBe(true)
+    expect(say({ tf: '240', settledRows: (tf) => (tf === 'D' ? null : DAYS) }), 'a custom intraday one').toBe(false)
+    expect(say({ ...d, settledRows: () => null })).toBe(false)
+    expect(say({ ...d, settledRows: () => days('2016-05-11') }), 'D, nothing later held').toBe(false)
+    expect(say({ ...d, settledRows: () => null, ownRows: DAYS }), 'a host that brought its own bars').toBe(true)
+    expect(say({ settledRows: null, ownRows: HOURS }), '...intraday ones prove nothing').toBe(false)
+    expect(say({ ...d, dateMs: at('2016-05-14'), settledRows: () => DAYS }), 'a weekend').toBe(false)
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
