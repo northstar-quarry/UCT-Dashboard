@@ -10,9 +10,10 @@ import io
 import json
 import re
 import sqlite3
+from datetime import datetime, timezone
 from typing import Literal, Optional
 import uuid
-from fastapi import APIRouter, HTTPException, Request, Response, Depends, UploadFile
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
 from api.services import request_body_cap as body_cap
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel, EmailStr, StrictBool
@@ -95,6 +96,7 @@ from api.services.email_service import (
     send_verification_email,
     send_password_reset_email,
     send_welcome_email,
+    send_support_reply_email,
 )
 from api.services.stripe_service import create_checkout_session, create_portal_session, annual_available
 from api.middleware.auth_middleware import get_current_user, get_session_token, PAID_PLANS
@@ -2925,9 +2927,41 @@ class AdminReplyRequest(BaseModel):
     message: str
 
 
+# A member hears about a reply by email: without it a reply sat unread until they happened to open Support again.
+# One email per burst: a second admin message within REPLY_EMAIL_QUIET_S of the last one, with no member message in
+# between, is part of the same reply and sends nothing.
+REPLY_EMAIL_QUIET_S = 10 * 60
+
+
+def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bool:
+    """True unless the thread's latest message (before this reply) is ours and recent."""
+    if not messages:
+        return True
+    last = messages[-1]
+    if last.get("sender_role") != "admin":
+        return True
+    try:
+        stamp = datetime.fromisoformat(str(last.get("created_at")).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return True
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    return (now - stamp).total_seconds() >= REPLY_EMAIL_QUIET_S
+
+
+def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str) -> None:
+    if not email:
+        return
+    try:
+        send_support_reply_email(email, display_name or "", subject or "", text, f"{DASHBOARD_URL}/support?t={ticket_id}")
+    except Exception as e:  # never let a mail hiccup surface as a failed reply
+        print(f"[support] reply email for {ticket_id} failed: {e}", file=sys.stderr)
+
+
 @router.post("/admin/tickets/{ticket_id}/reply")
-def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, user: dict = Depends(get_current_user)):
-    """Admin-only: add an admin reply to a ticket."""
+def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Admin-only: add an admin reply to a ticket, and email the member that we replied."""
     _require_admin(user)
     if not req.message.strip():
         raise HTTPException(400, "Message is required")
@@ -2937,7 +2971,12 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, user: dict = Depe
         raise HTTPException(404, "Ticket not found")
     if thread["ticket"]["status"] == "open":
         update_ticket_status(ticket_id, "in_progress")
-    return add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
+    result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
+    if _should_email_reply(thread.get("messages") or []):
+        t = thread["ticket"]
+        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
+                            req.message.strip(), ticket_id)
+    return result
 
 
 class TicketStatusRequest(BaseModel):
