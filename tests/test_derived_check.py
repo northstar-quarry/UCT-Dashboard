@@ -15,7 +15,7 @@ W = (ts(4, 0, D1), ts(20, 0, D1))
 @pytest.fixture
 def sq(env, monkeypatch):
     s, _v = env
-    monkeypatch.delenv("BARS_LIVE_DERIVE_CHECK", raising=False)
+    monkeypatch.setenv("BARS_LIVE_DERIVE_CHECK", "1")
     monkeypatch.setenv("BARS_NIGHT_FILL", "0")
     dc._reset_for_tests()
     yield s
@@ -149,12 +149,12 @@ def test_two_neighbouring_bars_lost(sq):
 # ---- the night ----------------------------------------------------------------------------------------------------
 
 def test_due_once_the_settle_is_done_and_once(sq, monkeypatch):
-    assert dc.due(AT) == [NIGHT, 0]
+    assert dc.due(AT) == [NIGHT, 0, "on"]
     dc.run(dc.due(AT), clock=lambda: AT)
     assert dc.due(AT) is None
     monkeypatch.setattr(bls, "_settle_due", lambda now: False)
     monkeypatch.setitem(bls._settle, "done_ymd", NIGHT + 1)
-    assert dc.due(AT) == [NIGHT + 1, 0]
+    assert dc.due(AT) == [NIGHT + 1, 0, "on"]
 
 
 def test_it_waits_for_the_fill_and_follows_it(sq, monkeypatch):
@@ -165,13 +165,13 @@ def test_it_waits_for_the_fill_and_follows_it(sq, monkeypatch):
     dc.run(dc.due(AT), clock=lambda: AT)
     assert dc.due(AT) is None
     monkeypatch.setattr(nf, "_load", lambda night, how: {"inserted": 12})
-    assert dc.due(AT) == [NIGHT, 12], "bars filled since: the ones built from them are looked at again"
+    assert dc.due(AT) == [NIGHT, 12, "on"], "bars filled since: the ones built from them are looked at again"
 
 
 def test_never_in_the_day_and_never_beside_the_settle(sq, monkeypatch):
     for h in (4, 9, 12, 16, 20):
         assert dc.due(AT.replace(hour=h, minute=0)) is None, h
-    assert dc.due(AT + timedelta(hours=5)) == [NIGHT, 0], "03:00"
+    assert dc.due(AT + timedelta(hours=5)) == [NIGHT, 0, "on"], "03:00"
     monkeypatch.setitem(bls._settle, "done_ymd", 0)
     assert dc.due(AT) is None
     monkeypatch.setitem(bls._settle, "done_ymd", NIGHT)
@@ -201,7 +201,33 @@ def test_the_morning_cuts_it_and_it_starts_again(sq):
     short(sq, "AAA"), short(sq, "BBB")
     out = dc.run([NIGHT, 0], clock=lambda: AT.replace(hour=12))
     assert out["ended"] == "out of time" and out["rewritten"] == 0
-    assert dc.due(AT) == [NIGHT, 0]
+    assert dc.due(AT) == [NIGHT, 0, "on"]
+
+
+@pytest.mark.parametrize("value", [None, "", "dry", "DRY", "maybe"])
+def test_dry_is_the_default_it_says_each_bar_and_writes_nothing(sq, monkeypatch, caplog, value):
+    want = short(sq)
+    was = {tf: stored(sq, "XYZ", tf) for tf in want}
+    all_rows = everything(sq)
+    monkeypatch.delenv("BARS_LIVE_DERIVE_CHECK") if value is None else monkeypatch.setenv("BARS_LIVE_DERIVE_CHECK", value)
+    assert dc.due(AT) == [NIGHT, 0, "dry"]
+    with caplog.at_level("INFO"):
+        out = dc.run(dc.due(AT), clock=lambda: AT)
+    assert out["rewritten"] == 3 and out["mode"] == "dry" and everything(sq) == all_rows
+    tables = {r[0] for r in sq._conn().execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "reseal_changes" not in tables
+    t = ts(9, 30, D1)
+    o, h, l, c, v = was["60"][t]
+    whole = next(b for b in want["60"] if b["t"] == t)
+    said = [r.getMessage() for r in caplog.records if "derived-check" in r.getMessage()]
+    assert len(said) == 4
+    assert (f"[derived-check] (dry) XYZ 60m 2026-12-10 09:30 ET: o {o:.8g} h {h:.8g} l {l:.8g} c {c:.8g} v {v} -> "
+            f"o {whole['o']:.8g} h {whole['h']:.8g} l {whole['l']:.8g} c {whole['c']:.8g} v {whole['v']}") in said
+    assert said[-1] == "[derived-check] (dry) 20261210 done: 1 tickers, 3 bars would be rebuilt"
+    assert dc.due(AT) is None
+    monkeypatch.setenv("BARS_LIVE_DERIVE_CHECK", "1")
+    dc.run(dc.due(AT), clock=lambda: AT)
+    assert same(sq, "XYZ", want) == {"15": True, "30": True, "60": True}, "turned on the same night, it does it"
 
 
 def test_the_settle_loop_runs_it(sq, monkeypatch):

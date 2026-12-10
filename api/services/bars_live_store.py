@@ -3308,7 +3308,7 @@ def _settle_loop() -> None:
             _ymd_due = _night.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _night.run_night(_ymd_due)
-            # then the bars built from a 5m bar that came back after them (off: BARS_LIVE_DERIVE_CHECK=0)
+            # then the bars built from a 5m bar that came back after them (BARS_LIVE_DERIVE_CHECK: dry, 1 or 0)
             from api.services import derived_check
             _derive_due = derived_check.due(datetime.now(_ET))
             if _derive_due is not None:
