@@ -682,7 +682,7 @@ together, and the page's synchronous cache is bounded by bytes as well as keys (
 ## 12. The extended-hours packs (2026-12-10)
 
 Section 1's packs hold the regular session only, so an intraday chart showing extended hours waits for the server.
-`api/services/ffseed_eth.py` (worker, `FFSEED_ETH_ENABLED=1`, dark) also builds, for the 600 most traded symbols of the main universe, the newest 1000
+`api/services/ffseed_eth.py` (worker, `FFSEED_ETH_ENABLED=1`, dark) also builds, for the 1,500 most traded symbols (`FFSEED_ETH_SYMBOLS`) of the main universe, the newest 1000
 rows of BOTH sessions at 1 / 5 / 15 / 30 / 60 minutes, in this same format (the trailer's `grid` still says `rth`; the
 manifest says `"session": "eth"`, and its 60 is the extended clock grid, the chart's `60e`).
 

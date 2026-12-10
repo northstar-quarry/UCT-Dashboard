@@ -61,6 +61,30 @@ const hist = (w) => w.server.calls.filter((c) => c.q.history)
 const what = (c) => (c.q.history ? `${c.q.sym} history ${c.q.tf} d=${c.q.d}` : `${c.q.sym} tail ${c.q.tf} bars=${c.q.bars}`)
 const COVER = 2000   // a zoomed-out daily view (paintLog viewNeed): the chart's own cover
 
+describe('a ticker the universe knows: its linked charts do not wait on its own cache read', () => {
+  it('they are asked while it is still being read', async () => {
+    const w = await boot()
+    const read = w.store.persist.hydrate
+    w.store.persist.hydrate = (key, o) => (key === w.k('COLD', '5') ? new Promise((resolve) => setTimeout(() => resolve(read(key, o)), 50)) : read(key, o))
+    w.pf.warmTypedSymbol('COLD', '5', { alsoTfs: ['15'] })
+    await settle(w)
+    const tfs = () => w.server.calls.filter((c) => !c.q.history).map((c) => c.q.tf)
+    expect(tfs()).toEqual(['15'])
+    await vi.advanceTimersByTimeAsync(60)
+    await settle(w)
+    expect(tfs().sort()).toEqual(['15', '5'])
+  })
+
+  it('text it does not know still asks nothing for them before it is vouched for', async () => {
+    const w = await boot()
+    w.pf.warmTypedSymbol('ZZQ', '5', { alsoTfs: ['15'] })
+    await settle(w)
+    await vi.advanceTimersByTimeAsync(500)
+    await settle(w)
+    expect(w.server.calls).toEqual([])
+  })
+})
+
 describe('a cold typed D ticker the universe knows: the edge history and a short tail leave at the keystroke', () => {
   it('both on the wire before either answers; joined before Enter; Enter then sends nothing', async () => {
     const w = await boot()
