@@ -35,22 +35,32 @@ logger = logging.getLogger(__name__)
 
 SERIES = frozenset({"open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"})
 
-#: identity functions: a part that names one is not built without it. Each maps to the names a build may use for it.
-IDENTITY: Dict[str, frozenset] = {
-    "sma": frozenset({"sma", "sum", "average", "mean"}), "ema": frozenset({"ema"}), "wma": frozenset({"wma"}), "rma": frozenset({"rma"}),
-    "hma": frozenset({"hma"}), "vwma": frozenset({"vwma"}), "vwap": frozenset({"vwap"}),
-    "rsi": frozenset({"rsi"}), "atr": frozenset({"atr", "tr", "truerange"}), "adx": frozenset({"adx", "dmi"}),
-    "macd": frozenset({"macd"}), "obv": frozenset({"obv"}), "cci": frozenset({"cci"}), "mfi": frozenset({"mfi"}),
-    "stoch": frozenset({"stoch"}), "stdev": frozenset({"stdev", "dev", "variance", "bb", "bbands", "bollinger"}),
-    "highest": frozenset({"highest", "max", "highestbars", "pivothigh"}),
-    "lowest": frozenset({"lowest", "min", "lowestbars", "pivotlow"}),
-    "pivothigh": frozenset({"pivothigh", "highest", "highestbars"}),
-    "pivotlow": frozenset({"pivotlow", "lowest", "lowestbars"}),
-    "percentrank": frozenset({"percentrank", "percentile", "percentile_nearest_rank", "percentile_linear_interpolation",
-                              "rank"}),
+#: (2026-12-10) WHICH FUNCTIONS ARE TRACED is not a hand list: a function is traced when the formula lane's own
+#: vocabulary (`ast_interpret.FN` / `FN_PINE`) holds it, so the checker knows what a build can call. A build satisfies it
+#: by the same name or a variant of it (`atrPine`). A window function over a DERIVED series (an average of up days) is
+#: not traced: it has many honest shapes (a sum over a length).
+#: past-value fallbacks for a window read: a build may write the window by its own extreme
+WINDOW_FALLBACK: Dict[str, frozenset] = {
+    "highest": frozenset({"max", "highestbars", "pivothigh"}),
+    "lowest": frozenset({"min", "lowestbars", "pivotlow"}),
+    "stdev": frozenset({"dev", "variance"}),
 }
-#: functions satisfied by a past value of the same series (``roc(close, 1)`` is ``close / close[1]``)
-CHANGE_FUNCS = frozenset({"roc", "change", "mom"})
+
+
+def known_funcs() -> frozenset:
+    """The formula lane's function names, lower-cased (derived from `ast_interpret`). Empty when it cannot be read."""
+    global _KNOWN
+    if _KNOWN is None:
+        try:
+            from api.services import ast_interpret
+            names = set(getattr(ast_interpret, "FN", {}) or {}) | set(getattr(ast_interpret, "FN_PINE", {}) or {})
+            _KNOWN = frozenset(n.lower() for n in names if isinstance(n, str))
+        except Exception:                          # noqa: BLE001
+            _KNOWN = frozenset()
+    return _KNOWN
+
+
+_KNOWN: Optional[frozenset] = None
 
 #: spec visual kind -> the build's visual kinds that honour it
 VISUAL_OK: Dict[str, frozenset] = {
@@ -117,7 +127,7 @@ class Artifact:
 
 # ── operands ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-_TOKEN = re.compile(r"\$?[A-Za-z_][\w.]*|\d+(?:\.\d+)?|\[\s*\d+\s*\]|[()]")
+_TOKEN = re.compile(r"\$?[A-Za-z_][\w.]*|\d+(?:\.\d+)?|\[\s*\d+\s*\]|[(),]")
 
 
 def _canon(name: str) -> str:
@@ -148,11 +158,15 @@ def needs_of(operand: Any) -> Needs:
     toks = _TOKEN.findall(re.sub(r"\bsym\([^)]*\)", "", operand))
     for i, t in enumerate(toks):
         nxt = toks[i + 1] if i + 1 < len(toks) else ""
-        if t.startswith("$") or t[0].isdigit() or t in "()" or t.startswith("["):
+        if t.startswith("$") or t[0].isdigit() or t in "()," or t.startswith("["):
             continue
         name = _canon(t)
         if nxt == "(":
-            out.funcs.add(name)
+            # traced only over a plain source (`ema(close, 21)`, `atr(14)`), never over a derived series
+            after = toks[i + 2:i + 4]
+            if not after or after[0] in (")",) or (after[0].lower() in SERIES | {"$"} or after[0].startswith("$")
+                                                    or after[0][0].isdigit()) and (len(after) < 2 or after[1] in (",", ")")):
+                out.funcs.add(name)
         elif name in SERIES:
             out.series.add(name)
             if nxt.startswith("["):
@@ -183,7 +197,7 @@ def _walk(node: Any, art: Artifact) -> None:
         for a in node.get("args") or []:
             if isinstance(a, Mapping) and a.get("type") == "series" and isinstance(a.get("name"), str):
                 art.lags.add((a["name"].lower(), int(node["value"])))
-    if kind == "call" and isinstance(name, str) and _canon(name) in ("change", "rising", "falling", "roc", "mom"):
+    if kind == "call" and isinstance(name, str) and _canon(name) in ("change", "rising", "falling"):
         args = node.get("args") or []
         if args and isinstance(args[0], Mapping) and args[0].get("type") == "series":
             n = 1
@@ -522,8 +536,8 @@ def _self_lags(part: Mapping[str, Any]) -> Set[Tuple[str, int]]:
 
 
 def _has_func(name: str, funcs: Set[str]) -> bool:
-    """A build computes ``name`` (one of its names, or a variant of one: `atrPine`, `atrp`)."""
-    return any(f == alias or f.startswith(alias) for alias in IDENTITY[name] for f in funcs)
+    """A build computes ``name``: the same name, a variant of it (`atrPine`), or a window fallback."""
+    return any(f == name or f.startswith(name) for f in funcs) or bool(WINDOW_FALLBACK.get(name, frozenset()) & funcs)
 
 
 def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> List[Finding]:
@@ -545,7 +559,7 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
                 if s not in art.series and not any(s == ls for ls, _n in art.lags):
                     missing.append(f"it never reads {_SERIES_WORDS.get(s, s)}")
             for f in sorted(need.funcs):
-                if f in IDENTITY and not _has_func(f, art.funcs):
+                if f in known_funcs() and not _has_func(f, art.funcs):
                     missing.append(f"it never computes `{f}`")
             for sym in sorted(need.symbols):  # noqa: B007
                 if not re.search(r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])", text_upper):
