@@ -91,4 +91,14 @@ describe('resampleOvernight', () => {
     expect(three[0]).toBe(at('2026-12-08T20:00'))                         // anchored at 04:00 it would be 19:00
     for (const t of three) expect(inExtendedSession(t)).toBe(false)       // never the time of an extended bar
   })
+  it.each([2, 3, 10, 15, 30, 45, 60, 65, 120, 195, 240])('%s-minute buckets run from 20:00 straight across midnight', (m) => {
+    const open = at('2026-12-08T20:00')
+    const src = m % 5 ? 1 : 5
+    const rows = []
+    for (let t = at('2026-12-08T21:00'); t < at('2026-12-09T04:00'); t += src * 60) rows.push({ t, o: 10, h: 11, l: 9, c: 10, v: 1 })
+    const want = [...new Set(rows.map((r) => open + Math.floor((r.t - open) / (m * 60)) * m * 60))]
+    const got = resampleOvernight(rows, m, src)
+    expect(got.map((b) => b.t)).toEqual(want)
+    expect(got.reduce((s, b) => s + b.v, 0)).toBe(rows.length)
+  })
 })

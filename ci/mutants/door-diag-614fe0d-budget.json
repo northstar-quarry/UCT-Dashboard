@@ -33,8 +33,8 @@
       "id": "BU-5",
       "mutant": "the note caps the reply again",
       "file": "api/services/output_budget.py",
-      "from": "    \"never repeat the code in the reply. The reply is REQUIRED and is one to three plain sentences: state the key rule \"",
-      "to": "    \"never repeat the code in the reply; the reply is at most three plain sentences. Do not state the key rule \"",
+      "from": "    \"and never repeat the code in the reply. The reply is REQUIRED and is two to four plain sentences: what it draws \"",
+      "to": "    \"and never repeat the code in the reply; the reply is at most four plain sentences. Do not say what it draws \"",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_budget.py",
       "expectRed": "requires_a_reply"
     },

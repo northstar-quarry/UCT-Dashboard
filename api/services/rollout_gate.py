@@ -675,6 +675,14 @@ def pine_runtime_admission(script, registry) -> list[str]:
 #     it BY NAME on a chart whose newest bar is forming or not known to be closed
 #     (`runtime_definitions.runtime_admission` -> `historyOnly`, `runtimeKill.js::
 #     runtimeFormingRefusalOf`).
+#     ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served"): on that chart a
+#     RUNTIME DOCUMENT is no longer refused whole. It is run on every bar before the newest,
+#     as closed history (the evidence this scope admits), and the newest bar alone is withheld
+#     by name (`nativeRegistry.js::closedBarsAnswer`, `runtimeKill.js::
+#     runtimeFormingCutSentenceOf`; rail `runtime/__tests__/historyOnlyClosedBars.test.js`).
+#     The census credits that closed-bar result (`coverage_map.runtime_admitted`,
+#     `closed_bars_served`). A run half and a run colour are still refused whole there, and
+#     are not credited. Nothing the forming bar computes is drawn.
 #
 # Pure: no env, no I/O, never raises; a malformed row admits nothing. Whether an
 # evidence id is a real capture graded MATCH is held by the rail
