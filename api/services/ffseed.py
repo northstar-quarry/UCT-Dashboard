@@ -428,21 +428,32 @@ def select_window(served: List[dict], tf: str, n: int, asof_ymd: int) -> List[di
     return out[-n:] if n > 0 else []
 
 
+#: `store_read`'s row count for a copy CUT at a gap (see there): more than any ask, so it never reads as every stored row.
+CUT = 1 << 62
+
+
 def store_read(sym: str, tf: str, count: int) -> Tuple[List[dict], int]:
-    """(served bars, raw stored rows read) through the `/api/bars` warm path. Zero provider calls:
+    """(served bars, stored rows read: fewer than `count` ONLY when they are every stored row) through the `/api/bars`
+    warm path. ⛔ (2026-12-10) An intraday series is cut at the first gap of over 7 days that nothing proves empty
+    (`bars_fetch.read_newest`): the rows behind the gap are stored, and the served chart holds them as soon as the
+    server has asked the provider about the gap. Counted after the cut, such a copy read as every stored row and was
+    named the whole series (`rth_whole`), so a device drew the short copy at once and the chart then filled in. It
+    counts `CUT` rows instead: no claim is made of it, and no deeper read is tried (the same run ends every one).
+    Zero provider calls:
     `suppress_meta_warm` keeps a cold-metadata daily sanitize on the metadata-free path (the same
     path the serve takes for that request) instead of scheduling a vendor fetch, exactly as the
     barspack builder does."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
-    rows = bars_fetch.read_newest(sym, tf, count)   # the serve path's read (no island spliced in)
+    rows, stored = bars_fetch.read_newest(sym, tf, count, with_raw=True)   # the serve path's read (no island spliced in)
     if not rows:
         return [], 0
+    read = CUT if len(rows) < stored else len(rows)
     if tf == "60" and any(bars_sqlite.is_old_grid_60m_ts(r[0]) for r in rows):
         # `/api/bars` never serves the pre-2026-11-10 clock-hour layout: it REBUILDS the series from
         # 15m/30m first (a store write). The seed never writes: it leaves the symbol out.
         raise OldGridSeries(sym)
     with bars_sanitize.suppress_meta_warm():
-        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), len(rows)
+        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), read
 
 
 def seed_window(sym: str, tf: str, n: int, asof_ymd: int,
@@ -457,12 +468,13 @@ def seed_window_all(sym: str, tf: str, n: int, asof_ymd: int,
                     read: Callable[[str, str, int], Tuple[List[dict], int]] = store_read,
                     read_max: int = READ_MAX) -> Tuple[List[dict], bool]:
     """(`seed_window`'s bars, were they selected from EVERY stored row?). True only when the last read came back
-    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max` proves nothing."""
+    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max`, or at a gap (`CUT`),
+    proves nothing."""
     count = FIRST_PAINT_READ[tf]
     while True:
         served, raw = read(sym, tf, count)
         sel = select_window(served, tf, n, asof_ymd)
-        if len(sel) >= n or raw < count or count >= read_max:
+        if len(sel) >= n or raw < count or raw == CUT or count >= read_max:
             return sel, raw < count
         count = min(read_max, count * 2)
 
