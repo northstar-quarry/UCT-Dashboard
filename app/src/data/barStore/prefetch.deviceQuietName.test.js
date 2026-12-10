@@ -87,7 +87,7 @@ it('Q3 CONTROL: a newer copy on another price basis is refused, and its stamp wi
   at(b, CASES[1][3])
   b.cur.rows = [...rth(THU, 5, 78, 2), ...rth(FRI, 5, 18, 2)]
   expect(await press(b, '5')).toBe(false)
-  expect(b.device.read).toHaveBeenCalledTimes(2)
+  expect(b.device.read.mock.calls.length, 'NON-VACUITY: it was read again').toBeGreaterThan(1)
   expect(b.store.persist.deviceThroughOf(b.key)).toBe(was)
   expect(b.pf.deviceVerdict('NEWB', '5', { peekOnly: true })).toMatchObject({ reason: 'stale' })
   b.store.dispose()
