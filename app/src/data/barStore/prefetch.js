@@ -68,7 +68,7 @@ import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../util
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
-import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
+import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timeframes'
 import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
@@ -3008,6 +3008,16 @@ export function createPrefetch(o = {}) {
    *  host's `alsoTfs`), and each of those keys that is already held with its lake depth still due had it joined only after
    *  Enter, by that chart's own subscribe: the same rule as the typing chart's held key (above), per linked intraday key.
    *  Starts nothing for a key not held (no entry to join into) or not carried by the lake. */
+  // ⛔ (2026-12-10, the extended-hours sweep: 47 of 62 typed switches that waited on the lake waited for up to 50,000 rows of
+  // the linked 1h chart, 227 ms against 140) ONLY THE PIECES ITS FRAME DRAWS (`_frameBars` of the charts on the page at that
+  // timeframe), here and in `_fetchLinked`: a switch that presses Enter during the load waits for that load (one load per
+  // key), and the rest of the depth is scroll-back the shown chart reads once the member stays (network `_payShown`).
+  // ⛔ SIZED BY THE CHARTS' OWN TIMEFRAMES (`tfs`), never the key's: a custom one (2h, 4h, 10m) reads its base's key and needs
+  // several of its rows a bar (the switch's own count: useSymbolHandoff routeView). Two charts on one key: the larger.
+  const _linkedFrame = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
+    .map((t) => _frameBars(k, showExtended, baseBarsFor(String(t), pageViewNeed(t)))))
+  /** The lake's pieces for that frame, into the browser (the index, then the newest pieces). */
+  const _primeFrame = (k, frame) => { try { if (frame > 0) S().primeLake?.(k, { bars: frame, pieces: 1 }); else S().primeLake?.(k) } catch { /* a warm only */ } }
   function _joinLinked(T, tf, alsoTfs) {
     const own = String(tf)
     const seen = new Set([own, String(fetchTf(own))])
@@ -3018,7 +3028,7 @@ export function createPrefetch(o = {}) {
       const k = keyFor(T, t)
       const p = k ? parseKey(k) : null
       if (!p || p.window || !isIntradayTf(p.tf) || !S().peek(k)) continue
-      if (S().lakePending?.(k)) _joinLake(k)
+      if (S().lakePending?.(k)) _joinLake(k, null, _linkedFrame(T, k, [tf, ...alsoTfs]))
     }
   }
 
@@ -3061,7 +3071,7 @@ export function createPrefetch(o = {}) {
       if (lakes >= LINKED_LAKE_MAX || signal.aborted) return
       if (!S().lakePending?.(k)) return
       lakes++
-      _joinLake(k, signal)
+      _joinLake(k, signal, _linkedFrame(T, k, [tf, ...alsoTfs]))
     }
     for (const t of Array.isArray(alsoTfs) ? alsoTfs : []) {
       const k0 = String(t)
@@ -3070,7 +3080,8 @@ export function createPrefetch(o = {}) {
       if (n >= LINKED_TYPED_MAX) break
       const k = keyFor(T, t)
       const p = k ? parseKey(k) : null
-      if (!p || p.window) continue
+      if (!p || p.window || seen.has(k)) continue
+      seen.add(k)                                  // (a 1h and a 4h chart read one key: asked once, at the larger frame)
       const held = S().peek(k)
       const date = !isIntradayTf(p.tf)
       if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)) { if (!date) joinDepth(k); continue }
@@ -3078,7 +3089,7 @@ export function createPrefetch(o = {}) {
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
-        try { S().primeLake?.(k) } catch { /* a warm only */ }
+        _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]))
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
@@ -3104,6 +3115,9 @@ export function createPrefetch(o = {}) {
     // answer is usually held by Enter.
     const closedBehind = (s) => _behindClock(key, s)
     const held = S().peek(key)
+    // (2026-12-10) the extended 1h chart's own depth is up to 50,000 rows, and no device copy covers Enter meanwhile: its
+    // frame's pieces only, as a linked key's (_linkedFrame). Every other timeframe's whole depth, as below.
+    const ownFrame = p.session === 'eth' ? _linkedFrame(T, key, [tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])]) : 0
     // the flip paints it as it is; or, behind, it was answered a moment ago (Enter asks for itself: prepareForDisplay)
     // ⭐ ...WITH ITS WHOLE DEPTH (2026-11-26, typed vs arrow on a board with a list). A typed LIST member is held this way
     // (the list's warm answered it, ~500-1,100 bars) and nothing joined its lake depth before Enter: the first frame drew
@@ -3113,7 +3127,7 @@ export function createPrefetch(o = {}) {
     // smaller depth) has it joined now, the same load the chart's subscribe makes after Enter (store.lakeSeed: the same
     // rows, the same reducer rule), while the member is still typing. No bar request; nothing for a key already whole.
     if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && (!closedBehind(held) || _justAnswered(key))) {
-      if (S().lakePending?.(key)) _joinLake(key)
+      if (S().lakePending?.(key)) _joinLake(key, null, ownFrame)
       _joinLinked(T, tf, alsoTfs)
       _fetchLinked(T, tf, alsoTfs, null, cover)
       return null
@@ -3130,11 +3144,13 @@ export function createPrefetch(o = {}) {
       // While the pack ingests it cannot vouch either way, so its read is skipped.
       // The lake's index and newest pieces are fetched NOW, before anything is decided (a prefix's
       // index is a cheap 404): by Enter the pieces are in the browser for the lake paint.
-      try { S().primeLake?.(key) } catch { /* a warm only */ }
+      _primeFrame(key, ownFrame)
       // ⭐ (2026-11-28, cold-arch 3.3 item 2) A TICKER THE UNIVERSE HOLDS IS ASKED AT ONCE: neither the pack's daily read
       // (up to INTENT_HYDRATE_RACE_MS) nor the lake's index (up to INTENT_LAKE_INDEX_WAIT_MS, ~130 ms cold) is asked to
       // vouch for it. They stay the authorities for text the universe does not hold (an ETF or a name outside it).
       const known = isKnownTicker(T)
+      // (2026-12-10) ...and so are its linked charts' keys: their rows do not wait on this chart's cache read below
+      if (known === true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
       if (known !== true && (known === false || !packIngesting())) {
         const d = await _raced(_hydrate(keyFor(T, 'D')), INTENT_HYDRATE_RACE_MS)
         if (typed !== mine) return 'superseded'
@@ -3151,14 +3167,14 @@ export function createPrefetch(o = {}) {
       if (typed !== mine) return 'superseded'
       _tellTyped(T, tf, alsoTfs)
       _joinLinked(T, tf, alsoTfs)
-      _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
+      if (known !== true) _fetchLinked(T, tf, alsoTfs, ctl.signal, cover)
       const behind = closedBehind(s0)
       // ⭐ (2026-11-26, the owner's cold typed Enter) A local copy that paints answers from memory ONLY when it covers the
       // view (COVER_ROWS: the switch then paints it at once and the depth joins behind the view). The device's copy of a
       // never-opened ticker holds ~300 newest 5m rows: it painted no request, the switch then waited for the lake's join
       // after Enter (owner board: 51-110 ms, the newest lake piece landing late), so a short copy is now asked from the
       // server too, here, like a ticker with no copy at all: by Enter its answer covers the view and the switch paints it.
-      if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key); return 'cache' }
+      if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key, null, ownFrame); return 'cache' }
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)
       const s = await ensure(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: s0 || {} })
       if (ctl.signal.aborted && !mine.kept) return false
@@ -3166,7 +3182,7 @@ export function createPrefetch(o = {}) {
       // key held with only the answer's ~1,150 bars painted shallow and the depth joined a blink later
       // (production A/B: first frame ~1,100 bars, the lake's depth ~250 ms after). The lake's whole
       // depth joins it now, while the member is still typing.
-      if (typed === mine) _joinLake(key)
+      if (typed === mine) _joinLake(key, null, ownFrame)
       // (an intraday answer early in a bucket can be the forming bar alone: still the server's answer)
       return s?.restSeen && !s.error && (s.depth || s.developing) ? 'network' : false
     })().catch(() => false).finally(() => { if (typed === mine) typed = null })
@@ -3349,7 +3365,8 @@ export function createPrefetch(o = {}) {
           return
         }
         if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'visible', signal }); return }   // the edge's history
-        try { S().primeLake?.(k) } catch { /* a warm only */ }   // the edge's lake pieces
+        // the edge's lake pieces (2026-12-10: an extended 1h key's, as the typed warm's that follows: one prime per key)
+        _primeFrame(k, p.session === 'eth' ? _linkedFrame(String(p.sym), k, [tf], showExtended) : 0)
       }).catch(() => {})
     }
     return n
