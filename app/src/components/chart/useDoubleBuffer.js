@@ -39,7 +39,7 @@ import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport } from './flipReady'
-import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
+import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -436,6 +436,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       let hold = null
       try { hold = deviceHold(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), peekOnly: true }) } catch { hold = null }
       if (hold) d = { flip: false, why: 'device-hold' }
+    }
+    // ⛔⛔ (2026-12-10) ...AND OF A SAVED COPY NO SERVER ANSWER HAS CONFIRMED (prefetch.savedHold): one behind the clock is the
+    // normal switch, which asks first; flipped to, its newer bars came in after the paint.
+    if (d.flip && BARSTORE && report) {
+      let hold = null
+      try { hold = savedHold(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report) }) } catch { hold = null }
+      if (hold) d = { flip: false, why: 'saved-hold' }
     }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the
     // list's next row moved, the member reversed), or on this row with no committed pass yet (its chart still loading)
