@@ -126,7 +126,10 @@ def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
                              # (2026-12-06, coordinator ruling, a7d0f39) lines on scales 10x apart in one new pane
                              "envelope:mixed-scale",
                              # (2026-12-07, self-verification) a new build that does not do what was asked on real bars
-                             "envelope:self-verify"}
+                             "envelope:self-verify",
+                             # (2026-12-10, capability registry) a limit the registry proves false: the sentence is
+                             # cut on the last attempt and what UCT serves is said
+                             "envelope:false-limit"}
 
 
 def test_FAIL_SOFT_a_first_claim_on_the_last_attempt_ships_with_the_claim_taken_out():

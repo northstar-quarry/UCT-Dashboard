@@ -1,5 +1,5 @@
 /**
- * Goal Progress — per-account Daily/Weekly/Monthly/Yearly targets.
+ * Goal progress — per-account Daily/Weekly/Monthly/Yearly targets.
  * Shows current P&L vs target as bar + percent. Edit pencil opens
  * inline number input.
  */
@@ -77,7 +77,7 @@ export default function GoalProgress({ account, progress: progressProp = null })
     <section className={styles.section}>
       <div className={styles.header}>
         <span className={styles.dot}><UIcon name="patterns" size={14} /></span>
-        <h3 className={styles.title}>Goal Progress</h3>
+        <h3 className={styles.title}>Goal progress</h3>
         <span className={styles.acct}>{account?.name}</span>
       </div>
 

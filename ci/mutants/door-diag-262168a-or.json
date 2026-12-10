@@ -6,10 +6,10 @@
       "id": "OR-1",
       "mutant": "a lookback-budget refusal is not read as a lane limit",
       "file": "api/services/definition_conversation.py",
-      "from": "            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)]",
-      "to": "            if _LANE_LIMIT_SENTENCE.match(s)]",
+      "from": "            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)\n",
+      "to": "            if _LANE_LIMIT_SENTENCE.match(s)\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a.py",
-      "expectRed": "budget_refusal_goes_to_the_script_lane"
+      "expectRed": "test_R_a_formula_lookback_budget_refusal_is_a_lane_limit"
     }
   ]
 }
