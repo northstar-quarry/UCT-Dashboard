@@ -709,16 +709,26 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || !storePrefetch.deepPending?.(requestedSym, tf)
         // (2026-12-09) ...nor on a copy the chart refuses: the watcher below lands the answer (HANDOFF_HANG_MS the guard)
         const refused = () => copyRefused(requestedSym, tf)
-        const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || (whole() && !refused())) land(outcome) }
-        P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
-        // (a refused copy still reads as prepared, so that prepare asks nothing: the answer is asked for here, at a shown
-        // chart's rank. One that settled with no answer leaves the copy refused: shown, as any failure is)
-        if (refused()) {
+        // ⛔ (review of #4502) ...AND IT IS ASKED FOR WHEREVER IT IS FOUND. A copy only in IndexedDB (a returning member's usual
+        // case) is not in memory when this hold starts; the prepare loads it, counts it as prepared and asks nothing, so
+        // asked only at the start the switch sat to the hang guard. Asked once, at the start, the report or the bound,
+        // whichever first sees it, at a shown chart's rank. One that settles with no answer is shown, as any failure is.
+        let asked = false
+        const askRefused = () => {
+          if (asked || !live) return
+          asked = true
           try {
             Promise.resolve(storePrefetch.askForDisplay(requestedSym, tf, { signal: ctl.signal }))
               .then(() => landWhole(refused() ? 'error' : 'current'), () => land('error'))
           } catch { land('error') }
         }
+        const landWhole = (outcome) => {
+          if (outcome === 'error' || outcome === 'nodata') { land(outcome); return }
+          if (!whole()) return
+          if (refused()) askRefused(); else land(outcome)
+        }
+        P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
+        if (refused()) askRefused()
         const bound = setTimeout(() => landWhole('hold-timeout'), DAILY_HOLD_MAX_MS)
         // ⛔ (2026-11-28, #3034) NEVER A 30-ROW CUT AS THE CHART: at the guard, a cut tail still short of its cover asks it
         // (or finds it still out) and the hold waits for it (the watcher lands it), bounded by HANG_COVER_GRACE_MS; past
