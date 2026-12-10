@@ -28,7 +28,7 @@ describe('the switch', () => {
     expect(['1', '5', '15', '30', '60', 'D', '60e'].map((t) => deviceTfOf(t))).toEqual(['e1', 'e5', 'e15', 'e30', '60', 'D', 'e60'])
   })
 
-  it('a browser's own 0 turns it off, whatever the account shows', () => {
+  it('this browser set to 0 turns it off, whatever the account shows', () => {
     vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceStore.eth' ? '0' : null) })
     setViewShowExtended(true)
     setAccountHours(true)
