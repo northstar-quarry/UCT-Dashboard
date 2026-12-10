@@ -1558,13 +1558,13 @@ def _wm_stored_daily_current(ticker_up: str, d_last=_D_UNREAD) -> bool:
 
 def _wm_daily_poll_settled(now) -> bool:
     """The live daily poll succeeded AFTER the close of the latest session (`_wm_required_daily_ymd`), on the wall
-    clock: the stored daily then holds that session's settled bar. Unknown (no success in this process, e.g. after a
-    restart) = not settled.
+    clock: the stored daily then holds that session's settled bar. Unknown (no success in this process, none of the
+    leader's, none saved in this bars.db: `bars_live_store.daily_last_ok_wall`) = not settled.
     ⛔⛔ (review of #3001, residual) a poll that died mid-session while the pod stayed up left TODAY's 11:00 partial
     row as the stored daily's tail; from 20:00 and all weekend the stored path derived W/M from it with no
     revalidation (`_fresh_needed = False`)."""
     from api.services import bars_live_store as _bls
-    wall = _bls._state.get("daily_last_ok_wall")
+    wall = _bls.daily_last_ok_wall()
     if wall is None:
         return False
     ymd = str(_wm_required_daily_ymd(now))
