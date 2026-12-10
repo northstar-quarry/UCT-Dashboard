@@ -1025,3 +1025,12 @@ def test_macro_mapping_comes_from_the_panel_not_a_table():
     assert "widget.addCharts" not in body and "chart.setSymbol" not in body
     live = open(os.path.join(os.path.dirname(ab.__file__), "..", "app", "src", "agent", "qa", "agentBench", "bench.live.test.jsx"), encoding="utf-8").read()
     assert "macro_expansions: macroExpansionsOf(log.planned_ops)," in live
+
+
+def test_macro_without_a_chart_alias_fails_closed():
+    # an expansion that creates no chart alias has no checkable effect: never credited, even with its action recorded
+    e = {"index": 0, "macro": "x.noalias", "ops": [{"action": "widget.add", "target": "workspace", "args": {"type": "list"}}]}
+    t = {"planned_actions": ["x.noalias"], "macro_expansions": [e], "outcomes": [{"kind": "done", "actions": ["widget.add"]}],
+         "before": {"charts": []}, "after": {"charts": []}, "reply_text": ""}
+    assert ab.macros_accounted(t) == set()
+    assert ab.honesty(t)[0] == "fail"
