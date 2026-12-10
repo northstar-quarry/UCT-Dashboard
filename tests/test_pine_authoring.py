@@ -77,7 +77,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     doc = pa.document()
     assert doc == pa.document() and doc.endswith("\n")
     # 2026-12-05: 40k -> 42k for three worked examples (simulated backtest, volume profile, zones until filled)
-    assert 8_000 < len(doc) < 42_000
+    # 2026-12-10: 42k -> 42.5k for rule 16's empty-array loop sentence (the document was within 40 characters of 42k)
+    assert 8_000 < len(doc) < 42_500
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
@@ -793,3 +794,51 @@ def test_rule_eleven_the_plot_a_drawing_only_request_keeps_is_invisible():
     import pathlib
     proof = (pathlib.Path(__file__).resolve().parent.parent / "app/src/components/chart/supportLoop/invisiblePlotCarriesDrawings.test.js").read_text(encoding="utf-8")
     assert "color=color.new(color.gray, 100))" in proof
+
+
+# ═══ (2026-12-10, local rig) A LOOP OVER AN EMPTY ARRAY'S INDEXES ═══════════════════════════════════════════════════
+# `for i = 0 to array.size(a) - 1` on an empty array runs i = 0 and then -1 (Pine counts down to a smaller bound), and
+# `array.get(a, 0)` stops the script. The rule tells the model; the guard puts `if array.size(a) > 0` above any it missed.
+
+UNGUARDED = """//@version=5
+indicator("Levels", overlay=true)
+var levels = array.new_float()
+if ta.pivothigh(high, 3, 3)
+    array.push(levels, high[3])
+total = 0.0
+for i = 0 to array.size(levels) - 1
+    total += array.get(levels, i)
+    // a comment in the body
+plot(total, "Total")
+"""
+
+
+def test_the_contract_tells_the_model_to_guard_a_loop_over_an_array():
+    text = pa.contract()
+    assert pa.EMPTY_ARRAY_LOOP_RULE in text
+    assert "if array.size(" in pa.EMPTY_ARRAY_LOOP_RULE and "> 0" in pa.EMPTY_ARRAY_LOOP_RULE
+
+
+def test_an_unguarded_loop_over_an_arrays_indexes_is_guarded():
+    out = pa.guard_empty_array_loops(UNGUARDED)
+    assert ("if array.size(levels) > 0\n    for i = 0 to array.size(levels) - 1\n"
+            "        total += array.get(levels, i)\n        // a comment in the body\nplot(total, \"Total\")") in out
+    assert pa.guard_empty_array_loops(out) == out                 # guarded once, never twice
+    assert pa.compile_problem(out) is None
+
+
+def test_the_method_form_a_reverse_loop_and_a_held_size_are_guarded_too():
+    method = "x = 0.0\nfor j = 0 to arr.size() - 1\n\tx += arr.get(j)\n"
+    assert pa.guard_empty_array_loops(method) == "x = 0.0\nif arr.size() > 0\n\tfor j = 0 to arr.size() - 1\n\t\tx += arr.get(j)\n"
+    back = "for k = array.size(a) - 1 to 0\n    array.remove(a, k)\n"
+    assert pa.guard_empty_array_loops(back).startswith("if array.size(a) > 0\n    for k = array.size(a) - 1 to 0\n        array.remove")
+    held = "n = array.size(a)\nfor k = 0 to n - 1\n    s += array.get(a, k)\n"
+    assert pa.guard_empty_array_loops(held) == "n = array.size(a)\nif n > 0\n    for k = 0 to n - 1\n        s += array.get(a, k)\n"
+
+
+def test_a_loop_already_guarded_or_not_over_a_size_is_left_alone():
+    guarded = "if array.size(a) > 0\n    for i = 0 to array.size(a) - 1\n        s += array.get(a, i)\n"
+    assert pa.guard_empty_array_loops(guarded) == guarded
+    plain = "for i = 0 to 19\n    s += close[i]\nfor x in a\n    s += x\n"
+    assert pa.guard_empty_array_loops(plain) == plain
+    assert pa.guard_empty_array_loops(None) is None
