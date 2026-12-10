@@ -335,3 +335,53 @@ describe('planGroupPlacement — several new widgets of one type, equal cells, e
     expect(planGroupPlacement([], 'chart', 1, COLS, ROWS)).toBeNull()
   })
 })
+
+// ⛔ INVARIANT (owner QA 12-09): a new widget never lands on top of another. A gap in a NARROW rail (a 2-column
+// Calendar) is narrower than some widgets' minimum (Notebook 3); clampPlace widened the slot to that minimum and slid
+// it left over the neighbouring column, and every later move then repacked an already-overlapping board.
+describe('planPlacement — never on top of another widget', () => {
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  const apply = (layout, plan, id, type) => {
+    const byId = Object.fromEntries((plan.mutations || []).map(m => [m.id, m]))
+    return [...layout.map(w => (byId[w.id] ? { ...w, ...byId[w.id] } : w)), { id, type, ...plan.place }]
+  }
+
+  test('a Notebook does not squeeze into the gap under a 2-column Calendar', () => {
+    const layout = [
+      { id: 'a', type: 'watchlist', x: 0, y: 0, w: 6, h: 20 },
+      { id: 'b', type: 'breadth', x: 6, y: 0, w: 8, h: 20 },
+      { id: 'c', type: 'nhnl', x: 14, y: 0, w: 8, h: 20 },
+      { id: 'd', type: 'calendar', x: 22, y: 0, w: 2, h: 10 },
+    ]
+    const { place, mutations } = planPlacement(layout, 'notebook', COLS, ROWS)
+    if (place) {
+      const after = apply(layout, { place, mutations }, 'n', 'notebook')
+      for (const w of after.slice(0, -1)) expect(overlaps(w, after.at(-1))).toBe(false)
+    }
+  })
+
+  test('random boards built one add at a time: every add lands clear, in the grid, at its minimum or more', async () => {
+    const { WIDGET_REGISTRY } = await import('../../../widgets/registry')
+    const types = Object.keys(WIDGET_REGISTRY).filter(t => WIDGET_REGISTRY[t]?.defaults)
+    let seed = 12345
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+    for (let board = 0; board < 300; board++) {
+      let layout = []
+      for (let i = 0; i < 12; i++) {
+        const type = types[Math.floor(rnd() * types.length)]
+        const plan = planPlacement(layout, type, COLS, ROWS)
+        if (!plan.place) continue                       // a refused add is fine; an overlapping one is not
+        const d = WIDGET_REGISTRY[type].defaults
+        const p = plan.place
+        const where = `board ${board} add ${i} ${type} at ${JSON.stringify(p)} onto ${JSON.stringify(layout)}`
+        expect(p.w, where).toBeGreaterThanOrEqual(d.minW || 2)
+        expect(p.h, where).toBeGreaterThanOrEqual(d.minH || 3)
+        expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= COLS && p.y + p.h <= ROWS, where).toBe(true)
+        layout = apply(layout, plan, `w${i}`, type)
+        for (let a = 0; a < layout.length; a++) for (let b = a + 1; b < layout.length; b++) {
+          expect(overlaps(layout[a], layout[b]), `${where}: ${layout[a].id} x ${layout[b].id}`).toBe(false)
+        }
+      }
+    }
+  })
+})

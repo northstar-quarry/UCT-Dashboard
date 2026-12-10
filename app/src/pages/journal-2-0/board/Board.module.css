@@ -96,6 +96,9 @@
 .search { margin: 0 4px; width: auto; }
 .quiet { appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
 .quiet:hover { color: #ededed; }
+.ask { display: flex; gap: 8px; padding: 0 4px 6px; }
+.ask .input { flex: 1; min-width: 0; }
+.askFoot { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 10px 10px; }
 .said { color: #a9a59b; font-size: 12.5px; margin: 0; padding: 0 14px 8px; }
 
 @media (max-width: 640px) {

@@ -67,7 +67,7 @@ export default function CompanyLogo({ sym, size = 38, round = false, tile = fals
   // the hooks above so hook order is unconditional — rules-of-hooks.)
   if (brandMark) {
     return (
-      <span className={`${styles.wrap}${rc}${tc}`} style={{ width: px, height: px, background: 'var(--bg-elevated)' }} aria-label={`${s || 'UCT'} logo`}>
+      <span className={`${styles.wrap}${rc}${tc}`} style={{ width: px, height: px, background: 'var(--bg-elevated)' }} aria-label={`${s || 'UCT'} logo`} data-company-logo="">
         {/* scale(1.35) fills the circle: the compass PNG carries transparent margin, so
             even at padding 0 it renders small — the transform enlarges the visible mark. */}
         <img className={styles.imgFill} style={{ opacity: 1, objectFit: 'contain', transform: 'scale(1.35)' }}
@@ -113,7 +113,7 @@ export default function CompanyLogo({ sym, size = 38, round = false, tile = fals
   const src = `/api/ticker-logo/${s}?${q.join('&')}`
 
   return (
-    <span className={`${styles.wrap}${rc}${tc}`} style={{ width: px, height: px }} aria-label={`${s || '?'} logo`}>
+    <span className={`${styles.wrap}${rc}${tc}`} style={{ width: px, height: px }} aria-label={`${s || '?'} logo`} data-company-logo="">
       {/* Monogram base — ALWAYS present; the real logo fades over it when it loads. */}
       <span className={styles.base} style={{ background: bgFor(s), fontSize: size * 0.4, opacity: loaded ? 0 : 1 }}>
         {s.slice(0, 1) || '?'}

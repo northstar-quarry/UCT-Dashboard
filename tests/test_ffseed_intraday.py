@@ -1721,6 +1721,14 @@ def test_an_answer_on_another_price_basis_is_never_joined_to_the_rows_stored_bef
     assert st.rows[("SPLIT", "5")] == before                          # nothing of the other basis was written
     assert stats["tfs"]["5"]["basis"] == 1 and stats["tfs"]["15"]["basis"] == 1
     assert all(proven(s, tf) for s in ("SAME", "ONEFIX") for tf in ffseed.GATED_TFS)   # one moved bucket is not a basis
+    # ...and the pass log names it with its ratio, the split factor, for the store's one basis authority (the heal)
+    for tf in ("5", "15"):
+        assert [(e["sym"], e["ratio"]) for e in stats["basis_samples"][tf]] == [("SPLIT", 10.0)], tf
+        assert stats["basis_samples"][tf][0]["tail"].startswith("2026-09-21")
+    assert intraday.basis_ratio([{"t": 10, "o": 4.0}, {"t": 20, "o": 5.0}], [{"t": 10, "o": 2.0}, {"t": 20, "o": 2.5}]) == 0.5
+    assert intraday.basis_ratio([{"t": 10, "o": 4.0}], [{"t": 30, "o": 2.0}]) is None
+    stored, answer = [{"t": 20, "o": 5.0}, {"t": 10, "o": 4.0}], [{"t": 10, "o": 2.0}, {"t": 20, "o": 50.0}]
+    assert intraday.basis_ratio(stored, answer) == 10.0             # the NEWEST bucket both hold
     # the rule itself
     tail = [{"t": 10, "o": 5.0}, {"t": 20, "o": 5.0}]
     assert intraday.same_basis(tail, [{"t": 20, "o": 5.02}]) is True

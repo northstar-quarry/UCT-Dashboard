@@ -4,6 +4,7 @@
 // nothing at all when the read failed: boards drawn from defaults must never replace stored ones.
 // The Screener scan board's hook (screener/focus/board/useScanBoard.js) is the pattern.
 import { lookOf } from './workspaceSettings'
+import { sessionNow } from './sessionNow'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import * as model from './boardModel'
@@ -18,10 +19,14 @@ export const UNDO_DEPTH = 30
 const CTX = { presets: PRESETS, types: TYPES }
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 
-// "Open the Journal on my first board" (Journal settings): applied once, to the boards as they are first read.
-// Anything else opens on the board the member was last on, which is what is stored.
-const opened = state => (lookOf(state.settings).openOn === 'first' && state.boards[0] && state.boardId !== state.boards[0].id
-  ? { ...state, boardId: state.boards[0].id } : state)
+// Where the Journal opens (Journal settings), applied once, to the boards as they are first read: the first board,
+// or the board for the part of the trading day it is now (when one is set for it). Anything else opens on the
+// board the member was last on, which is what is stored.
+function opened(state) {
+  const openOn = lookOf(state.settings).openOn
+  const want = openOn === 'first' ? state.boards[0] : openOn === 'session' ? model.sessionBoard(state, sessionNow()) : null
+  return want && state.boardId !== want.id ? { ...state, boardId: want.id } : state
+}
 
 export default function useJournalBoards(enabled, tier = null) {
   const { prefs, setPref, loading, readFailed } = usePreferences()
@@ -112,6 +117,7 @@ export default function useJournalBoards(enabled, tier = null) {
     addPresetBoard: preset => apply(model.addPresetBoard, [preset, seed(), TYPES]),
     duplicateBoard: id => apply(model.duplicateBoard, [id, seed()]),
     renameBoard: (id, name) => apply(model.renameBoard, [id, name]),
+    setBoardSession: (id, session) => apply(model.setBoardSession, [id, session]),
     deleteBoard: id => apply(model.deleteBoard, [id]),
     moveBoard: (id, to) => apply(model.moveBoard, [id, to]),
     resetBoard: id => apply(model.resetBoard, [id, PRESETS, TYPES]),

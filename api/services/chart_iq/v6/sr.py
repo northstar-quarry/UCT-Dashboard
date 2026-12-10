@@ -74,6 +74,7 @@ from typing import Optional
 
 from . import common as C
 from . import contract as K
+from . import vprofile as VP
 
 USES_PREV = True            # the composer passes yesterday's S/R marks as `prev` (stickiness, BUILD-PLAN 1.5)
 
@@ -113,7 +114,23 @@ BIG_BONUS = 1.0
 CROSS_PEN = 0.4
 AGE_PEN, AGE_DIV = 0.75, 250.0
 STICKY_BONUS = 0.5
+RECENT_REACT_BONUS = 0.0    # r19 B2 item 9: a real reaction (a pivot, SEED_REACT+) in the last RECENT_REACT_BARS sessions
+RECENT_REACT_BARS = 63      # ... would rank a level over an equal one whose last reaction is older. MEASURED at 0.4: the
+                            # truth gate's Focus S/R credit fell 81.70 -> 80.00 (over its one-object limit), so it is OFF;
+                            # touch count and recency already rank through the recency-weighted count (_w) and AGE_PEN
 STICKY_TOL = 0.25           # ATR: yesterday's line or band within this of today's
+# r19 B3 item 14: volume-by-price shelves (v6/vprofile.py, the port of the chart's own volume profile) as S/R candidates:
+# the point of control and the top 1-2 high-volume nodes of the last year. A shelf within VP_MERGE_ATR (or the cluster
+# tolerance) of a level already found JOINS it (a tag, a hover phrase, the bonus): never a second line at that price.
+# A shelf with no level near it becomes its own candidate (one 'P' touch at the latest session that traded through it)
+# and competes in select() like every other level. The bonus is the shelf's only strength term (sr's own Profile above
+# stays the internal heavy-volume bonus, a different, log-binned measure; both read the same bars).
+USE_VP = True
+VP_MERGE_ATR = 0.5
+VP_BONUS = {"vp-poc": 2.0, "vp-node": 1.5}
+VP_HOST_BONUS = {"vp-poc": 1.0, "vp-node": 0.5}   # a level a shelf joined gains this much (the full VP_BONUS is a
+                            # lone shelf's whole strength). Measured: the full bonus on hosts +1.7 truth objects but it
+                            # re-ranked a few levels the rotation then found drawn off their touches; none: +0
 MIN_SCORE = 3.0
 MIN_NEAR = 2.5              # the nearest level per side (and an anchor) may be a little weaker
 NEAR_LOSES = 1.4           # ... unless a clashing one is this much stronger
@@ -652,10 +669,72 @@ def _score(lv: Level, k: int) -> float:
          + (STRUCT_BONUS if any(t.startswith("structure") for t in tags)
             else BROKEN_BONUS if any(t.startswith("broken") for t in tags) else 0.0)
          + (EXT_BONUS if any(t.startswith(("52w", "ath")) for t in tags) else 0.0)
+         + _vp_bonus(lv)
          + (BIG_BONUS if "big" in tags else 0.0)
          - CROSS_PEN * max(0, lv.crosses - 1)
-         - AGE_PEN * (k - last) / AGE_DIV)
+         - AGE_PEN * (k - last) / AGE_DIV
+         + (RECENT_REACT_BONUS if any(t.kind in PIV and t.react >= SEED_REACT and k - t.k <= RECENT_REACT_BARS
+                                      for t in tests) else 0.0))
     return s
+
+
+def _vp_bonus(lv: "Level") -> float:
+    """r19 B3: a volume shelf's strength (the POC over a node); a joined level only when VP_HOST_BONUS."""
+    host = any(t.kind != "P" for t in lv.tests)
+    table = (VP_HOST_BONUS or {}) if host else VP_BONUS
+    return max((table.get(t, 0.0) for t in lv.tags), default=0.0)
+
+
+def add_shelves(S: C.Series, k: int, start: int, out: list, env: "Env", prof: "Profile") -> None:
+    """r19 B3 item 14: join each volume shelf to the level at its price, else add it as its own candidate (in place)."""
+    a = env.a or 1e-9
+    for sh in VP.shelves(S, k, start):
+        tag, p = "vp-" + sh["kind"], sh["price"]
+        reach = max(env.tol_pct * p, VP_MERGE_ATR * a)
+
+        def dist(lv):
+            lo, hi = lv.band if lv.band else (lv.lo, lv.hi)
+            return 0.0 if lo <= p <= hi else min(abs(p - lo), abs(p - hi))
+
+        near = [lv for lv in out if dist(lv) <= reach]
+        if near:
+            host = max(near, key=lambda lv: (lv.score, -dist(lv)))   # the strongest level there (the one drawn),
+                                                                         # never a weaker one the bonus would promote
+            if not any(t.startswith("vp-") for t in host.tags):
+                host.tags = host.tags + [tag]
+                _rescore(host, k)
+            continue
+        # a lone shelf is drawn on a real price (the chart's lines sit on a high or a low, never a row's middle): the
+        # high or low of the last year inside the row nearest its middle, from the latest session that made it
+        j0 = max(start, k - VP.SHELF_BARS + 1)
+        real = [(abs(x - p), -j, j, x) for j in range(j0, k + 1) for x in (S.h[j], S.l[j]) if sh["lo"] <= x <= sh["hi"]]
+        if not real:
+            continue
+        _, _, j, p = min(real)
+        sw = Swing(j, p, "P", 0.0, 0.0, 0, fresh=k - j < SIDE, vm=0.0)
+        lv = Level(price=p, lo=p, hi=p, tests=[sw], ep0={sw.key: j}, tags=[tag])
+        lv.band = (p, p)
+        tol = env.tol_pct * p
+        lv.crosses = len(_cross_bars(S, p, CROSS_FRAC * tol, j, k))
+        lv.hvn = prof.ratio(p - tol / 2, p + tol / 2)
+        lv.chop = _chop(S, lv, env)
+        _rescore(lv, k)
+        out.append(lv)
+
+
+def touch_facts(x: "Level", k: int) -> dict:
+    """r19 B2 item 9: the level's history as numbers: touches (episodes), reactions (pivot turns among them), the last
+    touch and how many sessions ago it was."""
+    tests = sorted(x.tests, key=lambda t: t.k)
+    last = tests[-1].k if tests else None
+    return {"touches": len(tests), "reactions": sum(1 for t in tests if t.kind in PIV),
+            "last_k": last, "last_ago": (k - last) if last is not None else None}
+
+
+def _ago(n: Optional[int]) -> str:
+    if n is None:
+        return ""
+    return "today" if n == 0 else "1 session ago" if n == 1 else "%d sessions ago" % n
 
 
 def _band_of(prices: list, center: float, a_here: float) -> tuple:
@@ -818,6 +897,8 @@ def candidates(S: C.Series, k: Optional[int] = None, prev: Optional[list] = None
                     lv = min(hit, key=lambda x: abs(x.price - p))
                     if tag not in lv.tags:
                         lv.tags = lv.tags + [tag]
+    if USE_VP:
+        add_shelves(S, k, start, out, env, prof)
     return out, env
 
 
@@ -1272,15 +1353,22 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
     asof = S.t(k)
     tests = sorted(x.tests, key=lambda t: t.k)
     piv = [t for t in tests if t.kind in PIV]
+    tf = touch_facts(x, k)
     if len(tests) >= 2:
-        head = "Tested %d times since %s" % (len(tests), _day(S.t(tests[0].k), asof))
+        r = tf["reactions"]
+        head = "Tested %d times since %s%s, last %s" % (
+            len(tests), _day(S.t(tests[0].k), asof),
+            " (%d reaction%s)" % (r, "" if r == 1 else "s") if r and r != len(tests) else "", _ago(tf["last_ago"]))
     else:
         t = tests[0]
         word = {"H": "Swing high", "L": "Swing low", "G": "Gap edge", "V": "Heaviest-volume close",
+                "P": "Volume shelf",
                 "D": "Gap-day low" if "gap-low" in x.tags else "Gap-day high"}[t.kind]
         if "big" in x.tags and t.kind in PIV:
             word = "Major high" if t.kind == "H" else "Major low"
         head = "%s of %s" % (word, _day(S.t(t.k), asof))
+        if t.kind == "P":
+            head = "Volume shelf at the %s %s" % ("high of" if S.h[t.k] == t.p else "low of", _day(S.t(t.k), asof))
     bits = []
     ew = _ext_words(x, S, k, start)
     if ew:
@@ -1313,7 +1401,11 @@ def _hover_text(x: Level, S: C.Series, k: int, start: int) -> str:
     gaps = [t for t in tests if t.kind == "G"]
     if gaps:
         bits.append("edge of the %s gap" % _day(S.t(gaps[-1].k + 1), asof))
-    if x.hvn >= HVN_RATIO:
+    if "vp-poc" in x.tags:
+        bits.insert(0, "the most traded price of the last year (volume shelf)")
+    elif "vp-node" in x.tags:
+        bits.insert(0, "a high-volume shelf of the last year")
+    elif x.hvn >= HVN_RATIO:
         bits.append("heavy volume traded here")
     lo, hi = x.band
     if lo <= S.c[k] <= hi and hi > lo:
@@ -1410,6 +1502,12 @@ def to_mark(x: Level, S: C.Series, k: int, start: int, priority: int) -> dict:
     detail = {"tests": [S.t(t.k) for t in tests], "flip": x.flip, "tags": sorted(x.tags),
               "strength": round(x.score, 2), "near": C.rp(near), "touch_prices": [C.rp(t.p) for t in tests],
               "first_test": S.t(tests[0].k)}
+    tf = touch_facts(x, k)                     # r19 B2 item 9: touch count + recency (hover history, card)
+    detail.update({"touches": tf["touches"], "reactions": tf["reactions"],
+                   "last_touch": S.t(tf["last_k"]) if tf["last_k"] is not None else None, "last_ago": tf["last_ago"]})
+    vp = next((t[3:] for t in x.tags if t.startswith("vp-")), None)
+    if vp:
+        detail["shelf"] = vp                   # r19 B3: a volume shelf sits at this level ("poc" | "node")
     if x.sticky:
         detail["held_over"] = True
     if x.beyond:
@@ -1609,7 +1707,8 @@ def trigger_level(S: C.Series, k: int) -> Optional[dict]:
     return K.mark("sr", "level", "resistance", label, anchors=(C.rp(p), "trigger"), price=p, priority=PRIORITIES[-1],
                   hover_title="Resistance %s" % label[2:], hover_text=text, d0=S.t(j),
                   detail={"tests": [S.t(j)], "flip": False, "tags": ["trigger"], "trigger": kind,
-                          "structural": "pressing", "reason": kind})
+                          "structural": "pressing", "reason": kind,
+                          "touches": 1, "reactions": 0, "last_touch": S.t(j), "last_ago": k - j})
 
 
 STRUCT_TAG_ATR = 0.35       # v11: a drawn level this near a structural one (or within 1%) carries its kind

@@ -39,7 +39,7 @@ import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
 import { deviceStoreEnabled } from '../data/deviceStore/switch'
-import { deviceSource } from '../data/deviceStore/source'
+import { deviceSource, deviceStoreDs } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from '../lib/serverClock'
@@ -47,7 +47,7 @@ import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
-import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE } from '../lib/switchSpeed'
+import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
@@ -89,7 +89,7 @@ const deviceWhy = (sym, tf) => { const src = deviceSource(); return src ? src.wh
 // ⭐ DIAGNOSTICS FOR A TESTER ONLY (review of #2537, L2: diag.deviceDiagOn): a record costs a worker lookup per switch
 // the device did not paint, which no member on the default should pay. Read once per page load, like DEVICE.
 const DIAG = DEVICE && deviceDiagOn()
-if (DIAG) exposeDeviceDiag()
+if (DIAG) exposeDeviceDiag({ liveTiming: () => deviceSource()?.liveTiming?.() ?? null })
 // ⭐ THE FIELD INSTRUMENT FOR SWITCH SPEED (lib/switchSpeed.js, 2026-11-23), wired once per page load: it is told
 // of each key press by the group (handoffGroups.beginGroupSwitch), of each member chart's paint record
 // (chart/paintLog), and of this page's two facts (the device store's one answer, the regular session). It counts
@@ -97,7 +97,9 @@ if (DIAG) exposeDeviceDiag()
 observeGroupSwitches(switchObserver)
 onChartPaint(chartPainted)
 // (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
-setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()) })
+// `ds` (2026-12-08): the device store's state for the finest chart, by the timeframe its rows are read under (a custom
+// timeframe's native base: fetchTf); a cached read (source.deviceStoreDs), field data only
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))) })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -188,9 +190,19 @@ function lakeDue(sym, tf, sess) {
  *  bars instantly and then the rest shortly after, definitely in 2 phases"): a shallow held set (the pack's ~300
  *  rows) whose deep history has not joined goes through the same bounded prepare, which waits for the join. */
 function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
-  if (!(isNativeTf(tf) && !INTRADAY.has(String(tf)) && DAILY_SYM.test(String(sym)))) return false
-  if (!holdsDailySet(sym, tf)) return true
-  if (!BARSTORE) return false
+  return dailyHoldWhy(sym, tf, need) !== null
+}
+/** (2026-12-09, members' field data: `daily-hold` 2/24 within 60 ms) WHICH RULE HELD IT, one of SWITCH_HOLD_WHY
+ *  (lib/switchSpeed), or null when the D/W/M switch need not hold: the switch route record (noteSwitchRoute) and a
+ *  tester's DIAG gate (`route:daily-hold:<why>`) both name it. The one rule; dailyHoldNeeded is this being non-null.
+ *    'promote'        (a) the set is not held in memory yet: promoted or fetched first
+ *    'deep-uncounted' (b) a source that cannot count rows, the deep history due and the device's copy not painting
+ *    'deep-device'    (b) the deep history due, no answered rows covering the view, and the device's copy not painting
+ *    'deep-short'     (b) the same, the device's copy painting but holding fewer rows than the view draws */
+function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
+  if (!(isNativeTf(tf) && !INTRADAY.has(String(tf)) && DAILY_SYM.test(String(sym)))) return null
+  if (!holdsDailySet(sym, tf)) return 'promote'
+  if (!BARSTORE) return null
   // ⭐⭐ (2026-11-27, the owner's repro: a daily chart zoomed out to ~1,000 bars, a cold ticker typed) A HELD SET PAINTS
   // AT ONCE ONLY WHEN IT COVERS THE VIEW (`need`, viewNeed). The device's daily copy (350 rows) painted at once whatever
   // the view (`devicePaints`), and the deep history then filled the screen in. Short of the view, the switch holds while
@@ -198,14 +210,15 @@ function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
   const rows = storePrefetch.heldRows?.(sym, tf, {}) ?? 0
   const deep = !!storePrefetch.deepPending(sym, tf)
   // (a count of zero: a source that cannot count rows, so the rule before this one decides, unchanged)
-  if (!rows) return deep && !devicePaints(sym, tf)
+  if (!rows) return deep && !devicePaints(sym, tf) ? 'deep-uncounted' : null
   // nothing more is coming (the deep history joined or settled): what is held is the set
-  if (!deep) return false
+  if (!deep) return null
   // the deep history still due: shown now only on rows that cover the view and that the chart paints: this life's
   // answer (a saved copy alone may be behind, and the chart refuses it), or the device's current copy
-  if (covers(sym, tf, { answered: true }, need)) return false
-  if (devicePaints(sym, tf) && rows >= need) return false
-  return true
+  if (covers(sym, tf, { answered: true }, need)) return null
+  if (!devicePaints(sym, tf)) return 'deep-device'
+  if (rows >= need) return null
+  return 'deep-short'
 }
 
 /** ⭐ ONE PAINT, THE WHOLE CHART (2026-11-17, owner: "a good chunk, then the rest a quick blink later"). A held
@@ -228,11 +241,19 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
   // failed, painted short; the prepare now asks that copy's full read, and the switch commits on it. The proof stands in
   // for "the server answered this life": a thin name proved whole and reloaded paints at once, with no request.
   const rows = BARSTORE ? (storePrefetch.heldRows?.(sym, ftf, { ...sess, upTo: need }) ?? 0) : 0
-  // (a displayable key always holds rows in the store: a count of zero is a source that cannot count them, so the rule
-  // before this one decides, unchanged)
-  if (!rows) return !(lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
+  // (a count of zero from a source that cannot count rows: the rule before this one decides, unchanged)
+  // ⛔ (2026-12-09, the 12-09 miss ledger: NDII, JUDB, IQEI committed in 7 ms, never painted) ...BUT A ZERO THE STORE
+  // COUNTED IS NO SUCH SOURCE: the key holds rows and the view draws none of them (prefetch.viewDrawsNone, the chart's own
+  // regular-hours rule: barTime.rthRowCount), and the chart drew nothing. It is a copy short of the view like any other:
+  // shown at once only on proof that nothing more is coming (the chart then says it has no bars yet), else prepared.
+  if (!rows && !viewDrawsNone(sym, ftf, sess)) return !(lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
   if (rows >= need) return true
   return !lakeDue(sym, ftf, sess) && holdsWholeSeries(sym, ftf, sess)
+}
+/** (paintsWholeNow) the store counted the rows the view draws and it is none (prefetch.viewDrawsNone); false for a source
+ *  without the read */
+function viewDrawsNone(sym, tf, sess) {
+  try { return storePrefetch.viewDrawsNone?.(sym, tf, sess) === true } catch { return false }
 }
 /** (paintsWholeNow) the store's proof that it holds the name's whole series for the key; false for a source without it */
 function holdsWholeSeries(sym, tf, sess) {
@@ -301,7 +322,7 @@ function sameTaskRoute(sym, viewTf, sess, viewNeedRows = COVER_ROWS, member = nu
  *  its commit, of what the first frame is built
  *  from and, when it is not the device copy, which rule refused it (data/deviceStore/diag.js). Read by no
  *  decision; a failure here never costs the switch. */
-function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
+function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
   if (!DIAG) return
   try {
     const intraday = INTRADAY.has(String(tf))
@@ -315,7 +336,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
     let queue = null
     try { queue = deviceSource()?.inFlight?.() ?? null } catch { queue = null }
     // `gate` (2026-11-23): the key handler's decision for this chart: null = it could show it in the key task;
-    // 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
+    // 'settle' | 'route:daily-hold:<why>' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
     // earlier chart of the group failed first, so this one was not asked
     // (2026-12-08) an 'error' names the prepare's reason, 'error:<reason>' (prefetch.prepareErrorWhy): the record said only
     // 'error' for 22 production switches whose every bars read answered 200 (the request was aborted under the prepare)
@@ -325,7 +346,34 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
       try { why = storePrefetch.prepareErrorWhy?.(sym, vtf, intraday ? sess : {}) ?? null } catch { why = null }
       out = `error:${why ?? 'unknown'}`
     }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome: out, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, join: k?.join ?? null })
+    // ⭐ (2026-12-09, the 12-09 miss ledger: 4 s hangs, FBLLU 4016 ms and LTGR 4026 ms, and 5 switches with no record) WHAT
+    // THE SWITCH WAS WAITING ON AT ITS COMMIT, named: `route` (sameTaskRoute: 'now' | 'flip-wait' | 'daily-hold' | 'prepare'),
+    // `wait` (prefetch.prepareWaitOf: the await the intraday prepare still sits on, {on, ms, answered}; a hang commits while
+    // it waits, so this names it: 'hydrate' | 'race' | 'roll' | 'join' | 'full-ask'; null once the prepare reported), and
+    // `ops` (the device client's unanswered worker messages in the order sent, client.pendingOps, with `mine`: the position
+    // of this chart's own read among them, or null when it is not one of them)
+    let wait = null
+    try { wait = INTRADAY.has(String(tf)) ? (storePrefetch.prepareWaitOf?.(sym, vtf, sess) ?? null) : null } catch { wait = null }
+    let ops = null
+    try {
+      const o = deviceSource()?.pendingOps?.(6) ?? null
+      if (o) {
+        const S = String(sym).toUpperCase()
+        const m = (o.sent || []).find((x) => String(x.sym ?? '').toUpperCase() === S && String(x.tf) === String(vtf))
+        ops = { ...o, mine: m ? m.pos : null }
+      }
+    } catch { ops = null }
+    // (a switch LEFT before its commit painted nothing: 'none', and it asks the worker nothing more, so a sweep's left
+    // records never queue engine questions ahead of the switches that do paint)
+    const left = outcome === 'left'
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome: out, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join: k?.join ?? null })
+    if (left) return
+    // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
+    const wall = Date.now()
+    try {
+      const lt = deviceSource()?.liveTiming?.()
+      if (lt && typeof lt.then === 'function') lt.then((o) => { if (o && Number.isFinite(o.through)) rec.lag = Math.round(wall / 1000 - o.through) }, () => {})
+    } catch { /* diagnostics only */ }
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
     // a key the device is never asked for (an extended 60m chart reads '60e'): the worker's rule for the plain key ('ext:ok')
@@ -352,7 +400,7 @@ function deviceRuleBeforeAnswer(sym, tf, sess) {
  *  rules the effect below applies, in the same order: the settle rule says apply, and the switch would commit at
  *  once (an economic series; or displayable and whole with its panes' columns landed). Pure.
  *  ⭐ (2026-11-23, review of #2624 2d) ONE ANSWER THAT NAMES THE RULE THAT SAID NO: null when the chart can show `sym`
- *  in this task; else 'no-symbol' | 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns'. The member's canShowNow
+ *  in this task; else 'no-symbol' | 'settle' | 'route:daily-hold:<why>' | 'route:prepare' | 'columns'. The member's canShowNow
  *  is this answer being null (the same checks in the same order as before); a tester's device diagnostics record it
  *  per switch (`gate`), so a measurement can say which member and which gate sent a group down the round. */
 function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = null) {
@@ -360,6 +408,8 @@ function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = 
   if (st && st.debounceMs > 0 && settleAction({ now: settle.now, lastRequestAt: settle.lastRequestAt, lastAppliedAt: settle.lastAppliedAt, warm: settleWarm(st, sym, tf, sess) }) !== 'apply') return 'settle'
   const route = sameTaskRoute(sym, tf, sess, need, member)
   if (route === 'econ') return null
+  // (2026-12-09) a daily hold names its rule: 'route:daily-hold:<why>' (dailyHoldWhy)
+  if (route === 'daily-hold') { const rv = routeView(tf, need); return `route:daily-hold:${dailyHoldWhy(sym, rv.tf, rv.need) ?? 'unknown'}` }
   if (route !== 'now') return `route:${route}`
   // (2026-12-06) a no-data chart draws no pane: its columns are not waited for (noDataFor)
   return columnsReadyFor(sym, tf) || noDataFor(sym, routeView(tf, need).tf, sess) ? null : 'columns'
@@ -597,12 +647,21 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const commitNow = () => { if (genRef.current === gen) groupReady(group, requestedSym, memberIdRef.current, show, String(tf), holds) }
       // what this switch leaves behind when it is left (a newer symbol, unmount) or done: no waiter, and a hold's request
       // aborted unless the chart was shown (then the chart owns that request)
-      const leaveHold = () => { stopHold(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } }
+      // ⭐ (diagnostics, 2026-12-09: 5 switches of the 12-09 ledger left no record) a switch LEFT before it committed (a
+      // newer symbol, unmount) still leaves one: outcome 'left', with its route and what it waited on (noteDeviceFor)
+      const noteLeft = () => {
+        if (noted || shown || genRef.current === gen) return
+        noted = true
+        const g = gateRef.current
+        noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow)
+      }
+      const leaveHold = () => { stopHold(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
       // ⭐ ONE PAINT, PANES INCLUDED (2026-11-17): every path below commits through here, and B is
       // shown only once the server columns its panes draw have landed (serverCompute.columnsReadyFor),
       // waiting at most COLUMNS_WAIT_MS. Landed (or stored in this browser) commits in the same tick.
       // one device diagnostics record per switch, at its commit (noteDeviceFor)
       let noted = false
+      let routeNow = null   // (the record's `route`, once decided below)
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
       // (deviceRuleBeforeAnswer); asked wherever the switch itself asks the rule, never on a timer of its own
       let pre = null
@@ -611,7 +670,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted) return
         noted = true
         const g = gateRef.current
-        noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined)
+        noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow)
       }
       const commit = () => {
         if (genRef.current !== gen) return
@@ -627,7 +686,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const need = viewNeed(member, tf)   // the rows the view this member shows will draw, back through a member date (D/W/M)
       const route = sameTaskRoute(requestedSym, tf, sess, need, member)
       const rv = routeView(tf, need)   // the key and rows the intraday prepare below waits on (a custom code: its base)
-      if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW)
+      routeNow = route
+      // (2026-12-09) a daily hold's rule rides with its route (SWITCH_HOLD_WHY): the members' report counts each
+      if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW,
+        route === 'daily-hold' ? SWITCH_HOLD_WHY.indexOf(dailyHoldWhy(requestedSym, rv.tf, rv.need)) : -1)
       if (route === 'econ') { commitNow(); return leaveHold }
 
       // The panes' server columns leave NOW, beside the bars (the prepare below, or the daily one), so
@@ -755,7 +817,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // (its lake wait ran out first) does not commit; the watcher commits the moment they cover it, and the hang guard
         // below stays. A failure or an empty answer commits (the chart shows its own honest state).
         const failed = outcome === 'error' || outcome === 'nodata' || outcome === 'hang'
-        // (zero rows counted: a source that cannot count them, so the report commits as before)
+        // (zero rows counted: a source that cannot count them, so the report commits as before; and a key whose view
+        // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
         if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) commitHere()
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })

@@ -220,7 +220,27 @@ export class PineRefusal extends Error {
     this.suggest = suggest || null
     /** `[start, end)` source offsets a `suggest` replaces, or null. */
     this.span = span || null
+    /** ⭐ CENSUS-CAUSE — a short structured cause code (`request:tf-unservable`) and the
+     *  identifier it is about (`timeframe.in_seconds`), set by the site whose guard
+     *  DECIDED, never parsed back out of the message. Null where no site set one. */
+    this.cause = null
+    this.subject = null
   }
+
+  /** Stamp the cause code and subject identifier (see `causeSubject`); returns this. */
+  withCause(cause, subject) {
+    this.cause = cause || null
+    this.subject = causeSubject(subject)
+    return this
+  }
+}
+
+/** ⭐ CENSUS-CAUSE — a subject is an IDENTIFIER (`request.economic`, `lower-tf:session`,
+ *  `240`), never prose: anything else is dropped to null, so a census row can carry it. */
+export function causeSubject(v) {
+  if (v == null) return null
+  const t = String(v).trim()
+  return /^[A-Za-z0-9_][\w.:-]{0,79}$/.test(t) ? t : null
 }
 
 /** guard → the sentence it always refuses with.
@@ -1048,6 +1068,17 @@ function requestDataCallWhy(name, args) {
   if (name === 'request.quandl') return `it reads a Nasdaq Data Link (Quandl) dataset${asked}, not a symbol's bars, ${held}`
   if (name === 'request.currency_rate') return `it reads a currency conversion rate${asked}, not a symbol's bars, ${held}`
   return `it reads${asked} a data source this engine does not hold: ${held.replace(/^and /, '')}`
+}
+
+/** ⭐ CENSUS-CAUSE — a request argument as a cause SUBJECT: a name, a call's name, or a
+ *  literal string's value when it is an identifier (`causeSubject`); null otherwise. */
+function requestCauseSubject(node) {
+  if (!node) return null
+  if (node.type === 'name') return causeSubject(node.name)
+  if (node.type === 'call' && typeof node.name === 'string') return causeSubject(`${node.name}()`.slice(0, -2))
+  if (node.type === 'string') return causeSubject(node.value)
+  if (node.type === 'ternary') return 'ternary'
+  return null
 }
 
 /** ⭐ e97 U1 — how a request argument is QUOTED in a refusal: what the member wrote, a call shortened to its
@@ -10068,13 +10099,18 @@ export class Resolver {
           // listing (a foreign exchange, `BRK/B`): the one sentence both lanes say.
           const lower = this.lowerTfDeclineOf(bound.call)
           const spelled = lower ? null : this.otherSymbolSpellingDeclineOf(bound.call)
-          if (spelled) throw new PineRefusal('pine:request', spelled.message, bound.at || locate(tok))
+          if (spelled) {
+            throw new PineRefusal('pine:request', spelled.message, bound.at || locate(tok))
+              .withCause('request:symbol-unservable', spelled.code)
+          }
           // ⭐ e97 U1 — and every other decline names its argument, as the call's own refusal does.
           const declined = lower ? null : this.requestWordsQuietly(() => this.securityDeclineReason(bound.call), null)
           const why = lower ? lower.why : declined ? declined.why : null
           throw new PineRefusal('pine:request',
             `${REFUSALS['pine:request']} — \`${name}\`${why ? `: ${why}` : ''}`,
             bound.at || locate(tok))
+            .withCause(lower ? `request:${lower.code}` : (declined && declined.cause) || 'request:declined',
+              lower ? null : declined && declined.subject)
         }
         return out
       } finally { this.env = prevEnv }
@@ -11552,6 +11588,34 @@ export class Resolver {
     }
   }
 
+  /** ⭐⭐ CENSUS-WAVE2 — a `str.split` array (`vectorFromRhs`): its pieces, one string slot each, or the
+   *  refusal by name when the text or the separator is not fixed before bar 0, or the split is not pinned. */
+  foldSplitVector(vec) {
+    const prevEnv = this.env
+    this.env = vec.env || this.env
+    let texts = null
+    try {
+      texts = vec.splitNodes.map((n) => {
+        const f = this.formatTextOf(n)
+        return f && typeof f.text === 'string' ? f.text : null
+      })
+    } catch { texts = null } finally { this.env = prevEnv }
+    const pieces = texts && texts.every((t) => t !== null) ? splitPieces(texts[0], texts[1]) : null
+    if (!pieces) {
+      throw new PineRefusal('pine:collection',
+        `${REFUSALS['pine:collection']} — \`${vec.arrayName}\` splits a text this engine does not hold before the`
+        + ' chart runs (a text read per bar, an empty separator, or an empty piece)', vec.at)
+    }
+    if (pieces.length > VEC.MAX_VECTOR_SLOTS) {
+      throw new PineRefusal('pine:collection',
+        `${REFUSALS['pine:collection']} — \`${vec.arrayName}\` splits into ${pieces.length} pieces and`
+        + ` this engine unrolls at most ${VEC.MAX_VECTOR_SLOTS}`, vec.at)
+    }
+    vec.slots = pieces.map((t) => exprBinding({ type: 'string', value: t, tok: null }, vec.env, vec.at))
+    vec.sizeFolded = true
+    return pieces.length
+  }
+
   /** ⭐⭐ THE ONE PLACE A VECTOR'S SIZE IS SETTLED. Returns the slot count, or throws
    *  the foreclosure by name.
    *
@@ -11560,6 +11624,7 @@ export class Resolver {
    *  defect this engine keeps paying for, and the two callers must never be able to
    *  disagree about whether a size is settleable. */
   foldVectorSize(vec) {
+    if (vec.splitNodes) return this.foldSplitVector(vec)
     const prevEnv = this.env
     this.env = vec.env || this.env
     let n = null
@@ -12310,7 +12375,7 @@ export class Resolver {
 
     // The size folds through the ONE folder, with the whole environment in hand.
     let size = vec.slots.length
-    if (vec.sizeNode && !vec.sizeFolded) size = this.foldVectorSize(vec)
+    if ((vec.sizeNode || vec.splitNodes) && !vec.sizeFolded) size = this.foldVectorSize(vec)
 
     // ⭐⭐ a3 — APPLY EVERY PENDING UNROLL BEFORE ANY SLOT IS READ.
     if (vec.pending && vec.pending.length) this.applyUnrolls(vec)
@@ -14214,6 +14279,7 @@ export class Resolver {
         `\`${name}\` is a Pine built-in this engine holds no COLUMN for, though it `
         + `holds its siblings: ${BUILTIN_TIMEFRAME_RULED[name]}`,
         locate(node.tok))
+        .withCause('builtin:timeframe-ruled', name)
     }
     // ⭐⭐ C38 — A COLOUR'S COMPONENT IS A NUMBER, AND A NUMBER IS A COLUMN.
     // `color.r(c)` / `.g` / `.b` (0-255) and `color.t(c)` (0-100) are served for
@@ -14242,6 +14308,7 @@ export class Resolver {
           throw new PineRefusal(guard,
             decline.message || `${REFUSALS[guard]} — \`${name}\`: ${decline.why}`,
             locate(node.tok), decline.suggest)
+            .withCause(decline.cause || 'request:declined', decline.subject)
         }
       }
       // ⭐ C27 — the intrabar ARRAY form names its reason too (`lowerTf.js`).
@@ -14253,14 +14320,19 @@ export class Resolver {
           : (PINE_TF_SPELLING[String(raw).trim().toUpperCase()] || String(raw))
         const refusal = lowerTfRefusal({ code, base: this.basePeriod, array: true })
         throw new PineRefusal(guard, `${REFUSALS[guard]} — \`${name}\`: ${refusal.why}`, locate(node.tok))
+          .withCause(`request:${refusal.code}`, code)
       }
       // ⭐ e97 U1 — any other `request.*` call says what it reads, by its own arguments, never a bare name.
       const dataWhy = guard === 'pine:request' ? requestDataCallWhy(name, node.args || []) : null
+      // ⭐ CENSUS-CAUSE — a namespace this door holds no node for: `request:data-unservable` for a
+      // `request.*` data call, `<ns>:unheld` for every other namespace, the call's name the subject.
       throw new PineRefusal(guard, `${REFUSALS[guard]} — \`${name}\`${dataWhy ? `: ${dataWhy}` : ''}`, locate(node.tok))
+        .withCause(guard === 'pine:request' ? 'request:data-unservable' : `${ns}:unheld`, name)
     }
     if (ns && !VALUE_NAMESPACES.has(ns)) {
       throw new PineRefusal('pine:builtin',
         `${REFUSALS['pine:builtin']} — \`${name}\``, locate(node.tok))
+        .withCause('builtin:namespace-call', name)
     }
     // ⛔ ONLY A `f(x) =>` DEFINITION SHADOWS A TABLE NAME, AND A VALUE NEVER DOES.
     // `rsi = rsi(src, length)` is ordinary Pine — the variable and the function
@@ -14280,6 +14352,18 @@ export class Resolver {
 
     if (own(LEGACY_BARE_NAMESPACE, name)) {
       const guard = NAMESPACE_GUARD[LEGACY_BARE_NAMESPACE[name]]
+      // ⭐ CENSUS-CAUSE — a v3/v4 bare `security(…)` that `securityAsNode` declined names WHY, by the
+      // same reader `request.security` uses (one door, one sentence): it refused here unstamped, so 74
+      // census8 scripts read as one undifferentiated `pine:request|security` group.
+      if (name === 'security') {
+        const decline = this.securityDeclineReason(node)
+        if (decline) {
+          throw new PineRefusal(guard,
+            decline.message || `${REFUSALS[guard]} — \`${name}\`: ${decline.why}`,
+            locate(node.tok), decline.suggest)
+            .withCause(decline.cause || 'request:declined', decline.subject)
+        }
+      }
       throw new PineRefusal(guard, `${REFUSALS[guard]} — \`${name}\``, locate(node.tok))
     }
     return this.resolveTableCall(name, base, node.args, node.tok)
@@ -14358,6 +14442,7 @@ export class Resolver {
         + `\`${this.requestPeriod}\` answers for that request's context, which no capture `
         + 'has measured, so it is not folded to this chart\'s own timeframe',
         tok ? locate(tok) : null)
+        .withCause('request:period-in-context', name)
     }
     return this.basePeriod
   }
@@ -15439,6 +15524,7 @@ export class Resolver {
       const IDENTITY = new Set(['na', 'currency.NONE', 'currency.USD', 'syminfo.currency'])
       if (!(spelled && IDENTITY.has(spelled))) {
         return {
+          cause: 'request:arg-currency',
           why: `\`currency = ${spelled || 'an expression'}\` asks TradingView to convert the series `
             + 'into another currency, and this engine serves prices unconverted, in US dollars — '
             + 'the plot would show dollar numbers under a converted name. Remove the argument to '
@@ -15449,6 +15535,7 @@ export class Resolver {
     const cbc = slot('calc_bars_count')
     if (cbc !== undefined && nameOf(cbc) !== 'na') {
       return {
+        cause: 'request:arg-calc-bars-count',
         why: '`calc_bars_count =` makes TradingView compute the requested series on its last bars '
           + 'only (nothing before them, and any average seeded where they start); this engine '
           + 'computes it on all of the history it holds, so the values would differ. Remove the '
@@ -15458,6 +15545,7 @@ export class Resolver {
     const gaps = slot('gaps')
     if (gaps !== undefined && this.requestGapsOf(gaps) !== 'off' && this.requestIsOtherPeriod(placed[1])) {
       return {
+        cause: 'request:arg-gaps-on',
         why: '`gaps = barmerge.gaps_on` makes TradingView answer `na` on every bar where no new '
           + 'higher-timeframe value arrived; this engine carries the last value forward, so a '
           + 'condition reading it would be true or false where TradingView’s is unknown. '
@@ -15511,13 +15599,13 @@ export class Resolver {
     const placed = positionaliseSecurityArgs(args)
     // ⭐ e97 U1 — even a call whose arguments cannot be placed says which, never a bare name.
     if (!placed) {
-      return { why: 'its arguments could not be matched to `symbol`, `timeframe` and `expression` (an argument '
+      return { cause: 'request:args-unplaced', why: 'its arguments could not be matched to `symbol`, `timeframe` and `expression` (an argument '
         + 'is named twice, named after something `request.security` does not take, or written positionally after a named one)' }
     }
     const positional = placed.slice(0, 3)
     const missing = REQUEST_SECURITY_ARGS.slice(0, 3).filter((_, i) => positional[i] === undefined)
     if (missing.length) {
-      return { why: `it is given no ${missing.map((m) => `\`${m}\``).join(' and no ')} argument, and a request needs all three of `
+      return { cause: 'request:args-missing', subject: missing[0], why: `it is given no ${missing.map((m) => `\`${m}\``).join(' and no ')} argument, and a request needs all three of `
         + '`symbol`, `timeframe` and `expression`' }
     }
     // ⭐ P0 0H — a value-changing argument this door cannot honour, named first.
@@ -15528,7 +15616,7 @@ export class Resolver {
     // turn into a listing (`XAUUSD`, `SPX`) never reaches here: it is a `sym` node, and the
     // bind refuses only the plots that read it (review M1).
     const spelled = this.otherSymbolSpellingDeclineOf(node)
-    if (spelled) return { why: spelled.why, message: spelled.message }
+    if (spelled) return { cause: 'request:symbol-unservable', subject: spelled.code, why: spelled.why, message: spelled.message }
 
     // 1. THE SESSION. `ticker.new(prefix, sym, session.extended)` asks for pre- and
     //    post-market prints; `sym` serves the regular session. The rewrite keeps
@@ -15548,6 +15636,8 @@ export class Resolver {
         const spelled = a.value && a.value.type === 'name' ? a.value.name : null
         if (spelled && spelled !== 'session.regular') {
           return {
+            cause: 'request:session',
+            subject: spelled,
             suggest: 'session.regular',
             why: `\`${spelled}\` asks for pre- and post-market prints and this engine `
               + 'serves the REGULAR session, so folding it would answer a real but '
@@ -15560,7 +15650,7 @@ export class Resolver {
 
     // 1b. ⭐ e97 U4 — THE ADJUSTMENT, by the argument and the basis our bars are (`requestAdjustmentDecline`).
     const adjusted = this.adjustedTickerCallIn(positional[0])
-    if (adjusted) return { why: this.requestAdjustmentDecline(adjusted).why }
+    if (adjusted) return { cause: 'request:adjustment', why: this.requestAdjustmentDecline(adjusted).why }
 
     // 2. THE TIMEFRAME. A spelling this table recognises but cannot resample from
     //    the bars it holds. `timeframe.period` is Pine's own name for "the chart's
@@ -15597,6 +15687,8 @@ export class Resolver {
       if (code === 'D' && (this.basePeriod === 'W' || this.basePeriod === 'M') && this.ownSymbolNameOf(positional[0]) !== null) {
         const period = this.basePeriod === 'W' ? 'week' : 'month'
         return {
+          cause: 'request:tf-daily-on-period',
+          subject: this.basePeriod,
           why: `on a ${period}ly chart a daily read of this chart’s own symbol is served for a bare \`close\` only `
             + `(a ${period}’s last daily close is its close: witnessed on NYSE:RDDT 1W and 1M, capture-queue rows `
             + 'Q-RS7 and Q-RS-M); this one reads another expression or looks ahead, which needs the symbol’s daily bars, '
@@ -15614,6 +15706,9 @@ export class Resolver {
         // sentence uses (`lesson_a_second_authority_over_one_value`).
         const names = servableTimeframesText()
         return {
+          // ⭐ CENSUS-CAUSE — the timeframe decided (a lower read names its own lower-tf code).
+          cause: lower ? `request:${lower.code}` : symbolWhy ? 'request:symbol-computed' : 'request:tf-unservable',
+          subject: symbolWhy ? requestCauseSubject(positional[0]) : String(raw),
           suggest: 'timeframe.period',
           // ⭐ e97 U1 — and when the symbol did not fold either, it is named too, first.
           why: `${symbolWhy ? `${symbolWhy}; and ` : ''}this engine resamples ${names} from the daily bars it holds, and `
@@ -15628,7 +15723,13 @@ export class Resolver {
     // and nothing after it (ai-supertrend-x-pivot's `input.timeframe('360')`, ot-mtf-trend-dashboard's
     // `ticker.heikinashi`, the reference's `ticker.modify(t1, session.extended)` at "2D"): a refusal that
     // names no argument leaves a member guessing which of three to change.
+    // ⭐ CENSUS-CAUSE — the argument that did not fold: the symbol when it was asked and refused, else the
+    // timeframe — a literal this door reads but does not serve (`2D`), or one it cannot read at all (computed).
+    const tfLiteral = symbolWhy ? null : this.requestWordsQuietly(() => this.timeframeLiteralOf(tfNode, 0, reach), null)
     return {
+      cause: symbolWhy ? 'request:symbol-computed' : tfLiteral !== null ? 'request:tf-unservable' : 'request:tf-computed',
+      subject: symbolWhy ? requestCauseSubject(positional[0])
+        : tfLiteral !== null ? causeSubject(String(tfLiteral)) : requestCauseSubject(positional[1]),
       why: this.requestWordsQuietly(() => this.requestUnfoldedArgsWhy(node, placed, positional, symbolWhy),
         (err) => `one of its symbol \`${requestArgSpelling(positional[0])}\` and timeframe \`${requestArgSpelling(positional[1])}\` `
           + `does not fold, and reading back which one stopped on: ${String((err && err.message) || err).slice(0, 160)}`),
@@ -21767,9 +21868,112 @@ function firstBarPushesOf(stmt, env, invariant) {
   return out
 }
 
+/** ⭐⭐ CENSUS-WAVE2 — may a BLOCK-LOCAL non-`var` array declared at `list[i]` be read as a vector
+ *  rebuilt each time the block runs? Only when every later mention of `name` in the block is a
+ *  read (`array.get(name, …)` / `array.size(name)` / `name.get(…)` / `name.size()`), or is a whole
+ *  sibling statement `array.push(name, e)` / `name.push(e)` the fold models in order
+ *  (`perBarPushOf`). ⛔ Anything else (a push in a nested block or loop, a `set`, a `clear`, a
+ *  reassignment, the array handed to a function that might write it) → false: the declaration
+ *  keeps the reading it had, and the shape keeps its refusal. */
+function blockVectorReadsOnly(list, i, name, returns = false) {
+  const READS = new Set(['array.get', 'array.size'])
+  const isPush = (st) => {
+    const h = st.header || []
+    if ((st.sub && st.sub.length) || !h.length || h[0].kind !== 'ident') return false
+    if (h[0].value === 'array.push') return isPunct(h[1], '(') && h[2] && h[2].kind === 'ident' && h[2].value === name
+    return h[0].value === `${name}.push`
+  }
+  for (let k = i + 1; k < list.length; k += 1) {
+    const st = list[k]
+    if (isPush(st)) continue
+    // ⭐ a function body's LAST statement, the bare name: the body returns the array (`fnReturnedVector`)
+    if (returns && k === list.length - 1 && !(st.sub && st.sub.length) && (st.header || []).length === 1
+        && st.header[0].kind === 'ident' && st.header[0].value === name) continue
+    const toks = stmtTokens([st])
+    for (let j = 0; j < toks.length; j += 1) {
+      const t = toks[j]
+      if (!t || t.kind !== 'ident') continue
+      const v = String(t.value)
+      if (v === name) {
+        const ok = isPunct(toks[j - 1], '(') && toks[j - 2] && toks[j - 2].kind === 'ident'
+          && READS.has(String(toks[j - 2].value)) && (isPunct(toks[j + 1], ',') || isPunct(toks[j + 1], ')'))
+        if (!ok) return false
+      } else if (v.startsWith(`${name}.`)) {
+        const m = v.slice(name.length + 1)
+        if (m !== 'get' && m !== 'size') return false
+      }
+    }
+  }
+  return true
+}
+
+/** ⭐ THE ONE RULE FOR `str.split` OF A FIXED TEXT (the static folder's and a split array's): the pieces,
+ *  or null where Pine's answer is not pinned — an empty separator, or an empty piece (two separators
+ *  together, one at an end). */
+function splitPieces(text, sep) {
+  if (typeof text !== 'string' || typeof sep !== 'string' || sep === '') return null
+  const parts = text.split(sep)
+  return parts.some((p) => p === '') ? null : parts
+}
+
+/** ⭐⭐ CENSUS-WAVE2 — `r = f(args)` AT THE TOP LEVEL, where the script's function `f` builds an array in its
+ *  own body and returns it by name (`a = array.new_float(0)` / `array.push(a, …)` / `a`): the body's fold made
+ *  `a` a vector (`fnArrays`, the block-local reading), and the call is THAT vector with each parameter bound to
+ *  its argument as written at the call (a fresh copy per call, nothing shared). → a vector, or null (the shape
+ *  keeps the reading it had). ⛔ Positional arguments only, exactly one per parameter; a body value that is not
+ *  a bare name of such a vector, a window, or a pending unroll: null. */
+function fnReturnedVector(rhs, env) {
+  if (!rhs || rhs.length < 3 || rhs[0].kind !== 'ident' || !isPunct(rhs[1], '(') || matchBracket(rhs, 1) !== rhs.length - 1) return null
+  const fn = env.get(String(rhs[0].value))
+  if (!fn || fn.kind !== 'fn' || !Array.isArray(fn.params) || !fn.value || fn.value.kind !== 'expr') return null
+  const ret = fn.value.node
+  if (!ret || ret.type !== 'name' || !fn.value.env) return null
+  const v = fn.value.env.get(ret.name)
+  if (!v || v.kind !== 'vector' || !v.blockVector || v.window || (v.pending && v.pending.length)) return null
+  let call = null
+  try { call = parseWholeExpression(rhs) } catch { return null }
+  if (!call || call.type !== 'call' || (call.args || []).some((a) => a.name) || (call.args || []).length !== fn.params.length) return null
+  const callerEnv = new Map(env)
+  const bind = (e) => {
+    const m = new Map(e)
+    fn.params.forEach((p, k) => {
+      const b = m.get(p)
+      if (b && b.kind === 'param') m.set(p, { kind: 'expr', node: call.args[k].value, env: callerEnv })
+    })
+    return m
+  }
+  return {
+    ...v,
+    env: bind(v.env),
+    slots: [],
+    sizeFolded: false,
+    tailApplied: false,
+    tail: (v.tail || []).map((t) => ({ ...t, env: bind(t.env) })),
+  }
+}
+
 function vectorFromRhs(rhs, nameTok, isVar, env, notes, markOpaque) {
   if (!rhs || !rhs.length || !nameTok) return null
   const head = rhs[0]
+  // ⭐⭐ CENSUS-WAVE2 — `parts = str.split(text, sep)` IS AN ARRAY OF TEXT whose pieces are settled where its
+  // size is (`Resolver.foldVectorSize`): both arguments must be texts fixed before bar 0 (`formatTextOf`: a
+  // literal, a text input at the value this translation holds, names and joins of those), split by
+  // `splitPieces`. Anything else is refused there by name, never guessed.
+  if (head && head.kind === 'ident' && head.value === 'str.split' && isPunct(rhs[1], '(')
+      && matchBracket(rhs, 1) === rhs.length - 1) {
+    const parts = splitTopLevel(rhs.slice(2, rhs.length - 1), ',')
+    if (parts.length !== 2 || parts.some((p) => !p.length)) return null
+    let splitNodes = null
+    try { splitNodes = parts.map((p) => parseWholeExpression(p)) } catch { return null }
+    const at = locate(nameTok)
+    notes.push(noteOf('pine:vector',
+      `\`${nameTok.value}\` is an array this engine reads as a PLAN-TIME VECTOR of \`string\` slots, the pieces of`
+      + ' a text fixed before the chart runs', nameTok))
+    return {
+      ...VEC.makeVector({ size: 0, elemType: 'string', persists: !!isVar, at, line: at && at.line, env: new Map(env) }),
+      sizeNode: null, initNode: null, elementNodes: null, splitNodes, member: 'split', arrayName: nameTok.value,
+    }
+  }
   // ⚠️ MEASURED: the tokeniser gives `array.new` as ONE ident, not three tokens.
   if (!head || head.kind !== 'ident' || !String(head.value).startsWith('array.')) return null
   const member = String(head.value).slice('array.'.length)
@@ -22121,6 +22325,28 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     // ⭐ C11c — a block `var` bound at the top level (`hoistBlockVars`) is not a
     // second, block-local variable: its declaration is passed over here.
     if (ctx && ctx.hoisted && ctx.hoisted.has(st)) { i += 1; continue }
+    // ⭐⭐ CENSUS-WAVE2 — A PUSH ONTO A BLOCK-LOCAL ARRAY THE FOLD MADE A VECTOR (below) rebinds it
+    // with one more slot, in statement order, as the top-level walk does (`perBarPushOf`). ⛔ The
+    // object lane's harvest only (`ctx.loopStepOver`); a value whose call keeps its own history
+    // under a guard that does not run every bar (`condCallMark`) is not modelled: the vector is
+    // then refused by name where it is read.
+    if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !(st.sub && st.sub.length)) {
+      const pb = perBarPushOf(toks, env, false)
+      const prior = pb && env.get(pb.name)
+      if (prior && prior.blockVector) {
+        if (condCallMark(ctx, pb.argToks, pb.name) || (prior.tail || []).length + 1 > VEC.MAX_PER_BAR_SLOTS) {
+          env.set(pb.name, { kind: 'opaque', guard: 'pine:collection', isFunction: false, at: locate(pb.tok),
+            message: `${REFUSALS['pine:collection']} — \`${pb.name}\` is pushed a value this engine cannot read where`
+              + ` the block runs, or more than ${VEC.MAX_PER_BAR_SLOTS} times` })
+        } else {
+          env.set(pb.name, { ...prior, slots: prior.slots.slice(),
+            tail: (prior.tail || []).concat([{ node: pb.node, env: new Map(env), at: locate(pb.tok) }]) })
+        }
+        record(st, pb.name)
+        i += 1
+        continue
+      }
+    }
     if (first.kind === 'ident' && STATE_KEYWORDS.has(first.value)) {
       // ⭐ `var x = seed` BINDS A RECURRENCE, IT NO LONGER REFUSES. The seed is
       // whatever follows the `=`; the update starts as the value's own past, so
@@ -22565,6 +22791,22 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       // then carries a second binding — the right-hand side as it reads on that
       // one run (`oneExecutionTokens`) — and the object lane reads it instead.
       const mark = condCallMark(ctx, rhs, nameTok.value)
+      // ⭐⭐ CENSUS-WAVE2 — A NON-`var` ARRAY DECLARED IN A BLOCK is made again each time the block
+      // runs: `v = array.new_string(0)` / `v = array.from(close, open)` then pushes and reads in
+      // the same block (`blockVectorReadsOnly`). The object lane's harvest binds it as the vector
+      // the top level would (`vectorFromRhs`); its pushes rebind it above. ⛔ Harvest only, no
+      // history-keeping call under a varying guard (`mark`), and nothing else may write it.
+      if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !mark && first.value !== 'var'
+          && blockVectorReadsOnly(stmts, i, nameTok.value, !!(ctx.fnArrays && declarationIsValue))) {
+        const vec = vectorFromRhs(rhs, nameTok, false, env, [], () => {})
+        // ⛔ a `str.split` array is the top level's alone: in a block or a body its text is not fixed
+        if (vec && !vec.splitNodes) {
+          env.set(nameTok.value, { ...vec, writers: [], blockVector: true })
+          record(st, nameTok.value)
+          i += 1
+          continue
+        }
+      }
       const declEnv = new Map(env)
       env.set(nameTok.value, markSelfDeclaration(exprBinding(
         stampInputName(parseWholeExpression(rhs), nameTok.value),
@@ -22971,10 +23213,9 @@ function staticBuiltin(name, v) {
       return { s: S(0).slice(0, at) + S(2) + S(0).slice(at + S(1).length) }
     }
     case 'str.split': {
-      if (v.length !== 2 || S(0) === null || S(1) === null || S(1) === '') return null
-      const parts = S(0).split(S(1))
-      // ⛔ an empty piece (two separators together, one at an end) is not pinned: not folded
-      return parts.some((p) => p === '') ? null : { arr: parts.map((s) => ({ s })) }
+      if (v.length !== 2 || S(0) === null || S(1) === null) return null
+      const parts = splitPieces(S(0), S(1))
+      return parts ? { arr: parts.map((s) => ({ s })) } : null
     }
     case 'str.tostring':
       // ⛔ only what needs no number format: a string, or a whole number
@@ -26045,6 +26286,11 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
         return staticEnumValue(b.node, b.env || scope, sub, depth + 1)
       }
       if (b.kind === 'switch') return staticSwitch(b, sub, depth + 1)
+      // ⭐ CENSUS-WAVE2 — a `str.split` array (`vectorFromRhs`; a written one is a `mutableNames` name, above) is the split it was made by
+      if (b.kind === 'vector' && b.splitNodes) {
+        const vals = b.splitNodes.map((n) => staticEnumValue(n, b.env || scope, sub, depth + 1))
+        return vals.every(Boolean) ? staticBuiltin('str.split', vals) : null
+      }
       // a top-level `var x = switch [s]` (its switch hung on the binding, `varSwitch`)
       if (!local && b.varSwitch && neverReassigned(node.name)) return staticSwitch(b.varSwitch, null, depth + 1)
       // a `var` NOTHING reassigns holds its initializer on every bar (enumWordOf's rule)
@@ -28089,6 +28335,22 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     const e = `${op.k}@${op.line === undefined ? '?' : op.line}: ${guard}${subject ? ` ${subject}` : ''}`
     if (!diagnostics.guardRefusals.includes(e)) diagnostics.guardRefusals.push(e)
     noteWhy('guardRefusalWhy', `${e} :: ${msg}`)
+    noteDropCause(op.k, op, err)
+  }
+  /** ⭐ CENSUS-CAUSE — THE DROP, STRUCTURED: `{op, line, guard, cause, subject}`, identifiers only.
+   *  `cause` is the deciding site's code (`PineRefusal.withCause`) or, where none was set, the guard;
+   *  `subject` is the site's subject or the refusal's own token when that is an identifier
+   *  (`causeSubject`). Diagnostics only: nothing reads it to decide what is drawn. */
+  const noteDropCause = (opKey, op, r) => {
+    const list = diagnostics.dropCauses || (diagnostics.dropCauses = [])
+    if (list.length >= 60) return
+    const guard = (r && r.guard) || 'unrecorded'
+    const token = r ? (r.subject || r.token || (r.at && r.at.token)) : null
+    const entry = {
+      op: opKey, line: op && op.line !== undefined ? op.line : null, guard,
+      cause: (r && r.cause) || guard, subject: causeSubject(token),
+    }
+    if (!list.some((x) => x.op === entry.op && x.line === entry.line && x.cause === entry.cause && x.subject === entry.subject)) list.push(entry)
   }
   /** ⭐ O1 (step 67) — THE SENTENCE BEHIND A COUNT. `guardRefusals` names the
    *  guard and its subject; a `create:<family>` drop named nothing at all. Both
@@ -28128,6 +28390,9 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     if (drawn) return drawn
     return {
       guard: 'pine:text-value',
+      // ⭐ CENSUS-CAUSE — the shape decided here: its node kind, and a call's or name's identifier.
+      cause: `text-value:${(node && node.type) || 'none'}`,
+      subject: node && (node.type === 'call' || node.type === 'name') && typeof node.name === 'string' ? causeSubject(node.name) : null,
       message: `this text (\`${node ? spellNode(node) : '?'}\`) is a shape this chart's drawing reader does not compute yet`,
     }
   }
@@ -28143,6 +28408,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return r
   }
   const noteCreateDrop = (op, slot, r) => {
+    noteDropCause(`create:${op.family}`, op, r)
     noteWhy('createDropWhy', `create ${op.family}@${op.line === undefined ? '?' : op.line} ${slot}: `
       + (r ? `${r.guard || 'refused'} ${String(r.message || '').slice(0, 200)}` : 'no refusal recorded'))
   }
@@ -28416,6 +28682,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           // ⭐ DRAW-1 — never head-less: a term that threw no guard is `pine:object-condition`
           const e = `${op.k}@${op.line === undefined ? '?' : op.line}: ${(partial.why && partial.why.guard) || OBJECT_CONDITION_GUARD}`
           if (!diagnostics.guardPartial.includes(e)) diagnostics.guardPartial.push(e)
+          noteDropCause('partial', op, partial.why && partial.why.guard ? partial.why : { guard: OBJECT_CONDITION_GUARD })
           liveParts.push(latchOf(g.toks, partial.live))
           unknownGuard = true
           continue
@@ -29262,6 +29529,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           // ⛔ HONESTY-SWEEP item 1 (and r1 N1) — a cell whose size or alignment can be `na`, or is
           // computed by a helper called with a named argument, is withheld by name.
           noteWhy('cellTextWhy', `cell@${op.line === undefined ? '?' : op.line}: ${ENUM_DROPS[enumNaDrop].guard} ${ENUM_DROPS[enumNaDrop].sentence.slice(0, 200)}`)
+          noteDropCause('cell:text', op, { guard: ENUM_DROPS[enumNaDrop].guard, cause: `cell:enum-${enumNaDrop}`, subject: k })
           badCell = ENUM_DROPS[enumNaDrop].drop
           noteWithheld(op, 'table', enumNaDrop)
           break
@@ -29282,6 +29550,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
               : lastTextRefusal !== textRefusalBefore ? lastTextRefusal : null)
             noteWhy('cellTextWhy', `cell@${op.line === undefined ? '?' : op.line}: `
               + `${r.guard || 'refused'} ${String(r.message || '').slice(0, 200)}`)
+            noteDropCause('cell:text', op, r)
           }
           // ⛔⛔ THE TEXT *IS* THE CELL. A cell whose text this door cannot read
           // is dropped, never emitted blank: an empty cell in a dashboard reads
@@ -29292,6 +29561,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           // withholds the cell by name (`ENUM_DROPS.value`), never drawn at the default.
           withheldProp('cell', k, node)
           noteWhy('cellTextWhy', `cell@${op.line === undefined ? '?' : op.line}: ${ENUM_DROPS.value.guard} ${k}: ${ENUM_DROPS.value.sentence.slice(0, 200)}`)
+          noteDropCause('cell:prop', op, { guard: ENUM_DROPS.value.guard, cause: 'cell:prop-unreadable', subject: k })
           noteWithheld(op, 'table', 'value')
           badCell = ENUM_DROPS.value.drop
           break
@@ -31305,13 +31575,13 @@ function translatePineResult(source, opts = {}) {
       // disclosed as a chart-only note, never silently dropped.
       const declTf = declarationTimeframe(toks)
       if (declTf) {
-        hardRefusals.push(refusalValue('pine:request',
+        hardRefusals.push(Object.assign(refusalValue('pine:request',
           `${REFUSALS['pine:request']} — \`${word}(timeframe = ${declTf.text})\` computes the `
           + 'whole script on that timeframe’s bars, and this engine computes an imported '
           + 'script on the chart’s own bars, so every value would be a different number '
           + 'under the same name. Remove the argument to compute on the chart’s timeframe, '
           + 'or wrap the values you need in `request.security`.',
-          locate(declTf.tok)))
+          locate(declTf.tok)), { cause: 'request:declaration-tf', subject: causeSubject(word) }))
       }
       for (const argName of DECLARATION_PRESENTATION_ARGS) {
         const a = callNamedArgToks(toks, argName)
@@ -31649,7 +31919,7 @@ function translatePineResult(source, opts = {}) {
         const beforeFn = new Map(fnEnv)
         const bodyTrace = {}
         let value = arrow === toks.length - 1
-          ? foldStatements(stmt.sub, { ...ctx, condAware: guardVariesIn(nameTok.value, params) }, fnEnv, bodyTrace, { declarationIsValue: true })
+          ? foldStatements(stmt.sub, { ...ctx, condAware: guardVariesIn(nameTok.value, params), fnArrays: true }, fnEnv, bodyTrace, { declarationIsValue: true })
           : exprBinding(parseWholeExpression(toks.slice(arrow + 1)), fnEnv, locate(toks[arrow]))
         // ⭐ A BODY WHOSE LAST STATEMENT IS A DECLARATION RETURNS WHAT IT DECLARES
         // — see `trailingDeclarationName`. The binding read here is the one the
@@ -31945,7 +32215,7 @@ function translatePineResult(source, opts = {}) {
       // over the same tokens, which is the rule this engine keeps paying for.
       // ⭐⭐ WAVE 2 (a) — a non-`var` `name = array.new…(n)` becomes a vector.
       {
-        const vec = vectorFromRhs(rhs, nameTok, false, env, notes, markOpaque)
+        const vec = vectorFromRhs(rhs, nameTok, false, env, notes, markOpaque) || fnReturnedVector(rhs, env)
         if (vec) {
           env.set(nameTok.value, withWriters(vec, nameTok.value))
           recordTop(stmt, nameTok.value)
@@ -38295,6 +38565,9 @@ function fromError(err) {
     // ⭐ ONLY WHEN SET, so every refusal with no other lane keeps exactly the
     // shape the doors share (see `refusalValue`).
     if (err.route) value.route = err.route
+    // ⭐ CENSUS-CAUSE — only when the deciding site set one (the shared shape stays as it was).
+    if (err.cause) value.cause = err.cause
+    if (err.subject) value.subject = err.subject
     return value
   }
   return refusalValue('pine:statement',

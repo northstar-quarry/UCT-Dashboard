@@ -460,10 +460,12 @@ describe('⛔ the writer census (2a-12)', () => {
       .sort()
     // ⚠️ PINNED BY NAME, not by number alone: a renamed writer and a new one both show here.
     expect(writers).toEqual([
-      'setInstanceAppearance', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
+      'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
       'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceHidden', 'setInstanceInput',
       'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
     ])
+    // setInstanceAvoidLabelOverlap (visual step 16, 2026-12-09): the opt-in "Avoid label overlap", railed in
+    // labelOverlapOptIn.test.jsx.
     // setInstancePlotLineStyle (visual step 7, 2026-12-08): one output's own Line style in the settings panel,
     // railed in plotLineStyle.test.js.
     // setInstancePinScale (#2828, 2026-11-27): the legend's "Pin to scale" (TradingView's Right / Left / No scale),

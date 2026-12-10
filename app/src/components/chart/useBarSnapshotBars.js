@@ -32,7 +32,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibil
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -42,7 +42,7 @@ import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
-import { isRthBar } from './barTime'
+import { isRthBar, rthRowCount } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -539,7 +539,19 @@ export function useBarSnapshotBars({
   const _lakeAge = Date.now() - _lakeSwitchRef.current.t0
   // a clock that stepped backwards reads as expired, and the timer below ends the hold whatever the
   // clock says, so the bound holds on any clock (review of #1795)
-  const _lakeHold = _lakeDue && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
+  // ⚡ (2026-12-09, "every switch under 60 ms") ...AND A KEY THAT ALREADY COVERS THE VIEW NEVER WAITS FOR THE LAKE. The lake's
+  // depth is OLDER rows: once the held rows reach the view the press keeps (its zoom width plus the averages' lookback, the
+  // symbol switch's own rule: paintLog viewNeedOfSpan, useSymbolHandoff paintsWholeNow `rows >= need`, and `_viewShort`
+  // below), the join lands behind the left edge and changes nothing on screen. A warm key (the device's pack, a dwell's
+  // copy) painted up to LAKE_JOIN_WAIT_MS late for nothing. Short of the view, the hold is unchanged. The right edge's own
+  // proof (`_edgeWait`) still decides on its own.
+  // ⛔ (review of #4442) THE ROWS THE VIEW DRAWS, never the rows held: counted by the symbol switch's OWN reader (the store's
+  // heldRows -> prefetch._viewRows -> barTime.rthRowCount on a regular-hours view, the pack's whole-series name included),
+  // the one the double buffer's press uses too. A 5m key holding 1,152 rows of which a regular-hours view draws 468 is
+  // short of a 600-row view: it holds for the lake as before.
+  const _lakeNeed = _lakeDue && Array.isArray(chosen) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _lakeCovers = _lakeNeed > 0 && heldRows(sym, resolvedTf, { showExtended, viewWindow, upTo: _lakeNeed }) >= _lakeNeed
+  const _lakeHold = _lakeDue && !_lakeCovers && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
   useEffect(() => {
     if (!_lakeHold) return undefined
     let alive = true
@@ -786,7 +798,16 @@ export function useBarSnapshotBars({
   // (StockChart's labelled skeleton), never a chart with holes.
   const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
   const _gappedExpired = _behindExpired && !heldRowsWhole(chosen, resolvedTf, _viewNeedRows, snap)
-  const bars = (_tfSwitchHold || _gappedExpired) ? null : chosen
+  // ⛔ (2026-12-09, the 12-09 miss ledger: NDII, JUDB, IQEI committed in 7 ms and never painted) A COPY THE VIEW DRAWS NO
+  // ROW OF IS NOT HANDED TO THE CHART AS ITS BARS. A regular-hours view keeps only regular-session rows (chartDerived
+  // sessionBarsOf -> barTime.keepRthBars), so a listing whose only trades so far are pre-market, or a copy of extended-hours
+  // rows, reached the chart as rows and left it nothing to draw: a black frame, no note, no paint, ever. The rule is the
+  // switch's own count (barTime.rthRowCount, prefetch.viewDrawsNone): the chart shows its loading state, and once this
+  // life's answer holds the rows, its honest note ("No 5m bars for X yet", `data` below); the first regular-session row
+  // paints at once.
+  const _viewDrawsNone = _intradayLike && !showExtended && !_hasOverride && !replayCutoff
+    && Array.isArray(chosen) && chosen.length > 0 && rthRowCount(chosen, null, 1) === 0
+  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
@@ -888,6 +909,8 @@ export function useBarSnapshotBars({
     }
     // (`dated`: a window the member went to; else a live chart whose key has no rows yet: the note says which)
     if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!parseKey(key)?.window }
+    // (2026-12-09) the server answered and the view draws none of its rows (`_viewDrawsNone`): the chart's no-bars note
+    if (_viewDrawsNone && snap.restSeen) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: false }
     if (!snap.restSeen) return undefined
     const rows = legacyBars(snap)
     const dev = snap.developing ? rows[rows.length - 1] : null
@@ -905,7 +928,7 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap, _emptyWindowNote, _foreignVerdict])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined

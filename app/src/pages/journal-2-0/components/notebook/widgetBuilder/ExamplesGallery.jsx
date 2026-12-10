@@ -6,7 +6,7 @@ import { withInsertDoor } from '../../../lib/notebookUsage'
 import { WIDGET_KINDS } from '../../../lib/notebookWidgets'
 import { dedicatedSnapshotKind, loadTrades, tradeLabel } from '../../../lib/notebookWidgetsFetch'
 import { recordUse, shelfSnapshotKind } from '../../../lib/builtInWidgets'
-import { snapshotCommand } from '../SlashMenu'
+// The / menu's insert arrives through the door (`door.snapshot`). Never import the / menu in this file.
 import { BuilderDoor } from './builderDoor'
 import useMediaQuery from '../../../../../hooks/useMediaQuery'
 import { useIsPhone } from '../../../../../hooks/useBreakpoint'
@@ -160,7 +160,9 @@ function ExamplesGallery({
   const placing = useRef(false)
   // Wave 10: the builder was opened from a note it can write into, so a ready-made card can go straight in.
   const editor = door?.editor || null
-  const canPlace = !!editor && !editor.isDestroyed && editor.isEditable !== false && typeof editor.chain === 'function'
+  // The / menu's insert arrives through the door (openWidgetBuilder's `snapshot`); without it nothing can be placed.
+  const snapshot = typeof door?.snapshot === 'function' ? door.snapshot : null
+  const canPlace = !!snapshot && !!editor && !editor.isDestroyed && editor.isEditable !== false && typeof editor.chain === 'function'
 
   const cardsList = useMemo(() => (canPlace ? [...shelf.list, ...shelf.dedicated] : shelf.list),
     [canPlace, shelf.list, shelf.dedicated])
@@ -370,7 +372,7 @@ function ExamplesGallery({
     if (!canPlace || !kind || placing.current) return
     placing.current = true
     const uid = editor.storage?.uctJournalWidgets?.uid
-    const go = () => Promise.resolve(snapshotCommand(kind, params)({ editor, range: null }))
+    const go = () => Promise.resolve(snapshot(kind, params)({ editor, range: null }))
       .then((r) => { if (r && r.ok) recordUse(uid, id) }, () => {})
     if (typeof door?.close === 'function') {
       door.close(editor.view?.dom || null)

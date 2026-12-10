@@ -325,6 +325,60 @@ def transfers_fully(census_row, u, src=None):
         places_orders(u))
 
 
+def runtime_own_clean(rt_row):
+    """⭐ 2026-12-09 (owner decision, delegated): did the RUNTIME lane itself draw this script cleanly at step 0?
+    Attached by the runtime lane, installed, nothing lost or withheld, and no refusal of the runtime lane's own
+    (`runtime:*`). The host lane's refusals the row carries (`pine:state`, `pine:reassign`, ...) do not count:
+    the runtime lane is what replaced them."""
+    r = rt_row or {}
+    st = (r.get("steps") or [{}])[0]
+    return (bool(r.get("attached")) and st.get("lane") == "runtime" and st.get("installed") is not False
+            and st.get("lossVerdict") in ("clean", None) and not st.get("withheldObjects")
+            and not (st.get("withheldPaints") or 0) > 0
+            and not any(str((x or {}).get("guard") or "").startswith("runtime:") for x in st.get("refusals") or []))
+
+
+#: The admission statuses under which production's runtime lane serves a script (`parity_roadmap._admission`).
+SERVED_ADMISSION = ("allowlisted", "capability")
+
+
+def member_served(prod_row, rt_row, u, src, admission):
+    """⭐⭐ 2026-12-09 — THE PRODUCTION LANE AS PRODUCTION RUNS IT. Since 2026-11-17 production runs the runtime pane
+    for every member (PINE_RUNTIME_STAGE=all, VITE_PINE_RUNTIME_PANE_ENABLED=1, PINE_RUNTIME_CAPABILITY_ADMISSION=on;
+    read live 2026-12-09). A script is served when the HOST lane transfers it fully (`transfers_fully`, the old
+    headline, kept as `cleanHostOnly`), OR the runtime lane draws it cleanly by its own result (`runtime_own_clean`)
+    AND the server admits it (`admission`: `parity_roadmap._admission` over the committed registry, the kill list
+    applied) AND it uses no capability admitted for closed-bar history only (the member door refuses those on a chart
+    whose newest bar is forming, which the census chart is) AND it is not a strategy that places orders."""
+    return served_by(prod_row, rt_row, u, src, admission) is not None
+
+
+def runtime_admitted(u, admission):
+    """The runtime lane's own gates, shared by its two branches (its own clean result, and a run half): the server
+    admits the script (`admission`: `parity_roadmap._admission`, the kill list applied), it uses no capability
+    admitted for closed-bar history only, and it is not a strategy that places orders."""
+    a = admission or {}
+    return not places_orders(u) and a.get("status") in SERVED_ADMISSION and not a.get("historyOnly")
+
+
+def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
+    """⭐⭐ 2026-12-09 — WHICH LANE SERVES THIS SCRIPT on production: `host` (the host lane transfers it fully),
+    `runtime` (the runtime lane's own clean result, admitted), `runtime-run-half` (the HOST document, clean but for
+    the drawings its object program lost, whose RUN HALF the runtime-on census bound served: `cleanByRunHalf`,
+    admitted on the runtime lane's gates, and not on the host known-divergence list, which refuses the host
+    document it rides on), or None. census8 measured the production lane with the pane off, so every run half
+    declined `run-half:pane-off`; production runs the pane on, so the runtime-on row's run half is the answer."""
+    if transfers_fully(prod_row, u, src):
+        return "host"
+    if not runtime_admitted(u, admission):
+        return None
+    if runtime_own_clean(rt_row):
+        return "runtime"
+    if bool((rt_row or {}).get("cleanByRunHalf")) and not host_listed:
+        return "runtime-run-half"
+    return None
+
+
 RUNTIME_KILLLIST = os.path.join(ROOT, "api", "data", "pine_runtime_killlist.json")
 #: ⭐ 2026-11-17 — the HOST lane's known-divergence list (one authority: the browser imports it, the server
 #: reads it: `engine/hostKnownDivergence.js`, `api/services/host_known_divergence.py`).

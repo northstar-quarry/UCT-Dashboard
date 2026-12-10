@@ -514,14 +514,24 @@ class IngestRuntime:
 
     def _wm_vendor_carries(self, sym: str, epoch, now_ms: int) -> bool:
         """(review B1) PROOF THE VENDOR CARRIES `sym` ON THIS STREAM, beyond its spelling. Never for a name the bars
-        routes serve from a non-vendor source (bars_fetch.routed_to_non_vendor: VIX, IXIC, a breadth series, a crypto
-        pair, a remapped name). Then either (a) this vendor epoch routed an AM under exactly `sym`, or (b) `sym` is in the
+        route does not answer from the vendor's own path: `routers.bars.serve_family`, THE table the route dispatches
+        on (VIX, IXIC, a breadth series, a crypto pair, an index, a member series, any family added later), never a copy
+        of it; a remapped spelling never gets here (ingest_core.spelling_proven). Then either (a) this vendor epoch routed an AM under exactly `sym`, or (b) `sym` is in the
         vendor's grouped-daily list of the LAST CLOSED session (its own statement that it aggregates the name). A missing
         or older list proves nothing."""
-        route_ok = self._wm_route_ok.get(sym)
+        ck = (epoch, sym)                       # asked again each vendor epoch: a family can be added at runtime
+        route_ok = self._wm_route_ok.get(ck)
         if route_ok is None:
-            from api.services import bars_fetch
-            route_ok = self._wm_route_ok[sym] = not bars_fetch.routed_to_non_vendor(sym)
+            if len(self._wm_route_ok) > 20_000:
+                self._wm_route_ok.clear()
+            try:
+                from api.routers import bars as bars_router
+                fam, served_as = bars_router.serve_family(sym)
+                route_ok = fam == bars_router.PROVIDER and served_as == sym
+            except Exception as e:  # noqa: BLE001 - unknown is never the vendor's
+                log.warning("[stream-ingest] serve_family(%s) failed: %s", sym, type(e).__name__)
+                route_ok = False
+            self._wm_route_ok[ck] = route_ok
         if not route_ok:
             return False
         if self._wm_am_seen[0] == epoch and sym in self._wm_am_seen[1]:

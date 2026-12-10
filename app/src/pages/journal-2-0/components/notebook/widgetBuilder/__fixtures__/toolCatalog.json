@@ -490,6 +490,66 @@
       "unit": "days"
     },
     {
+      "key": "expectancy_low",
+      "kind": "average",
+      "label": "Expectancy, low end",
+      "meaning": "The low end of the range your true average per trade likely sits in (95 in 100).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "expectancy_high",
+      "kind": "average",
+      "label": "Expectancy, high end",
+      "meaning": "The high end of the range your true average per trade likely sits in (95 in 100).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "sim_loss_chance",
+      "kind": "rate",
+      "label": "Chance of a losing 100 trades",
+      "meaning": "Replaying your own trades at random: how often the next 100 trades end in a loss.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "sim_drawdown",
+      "kind": "extreme",
+      "label": "Drawdown to expect",
+      "meaning": "Replaying your own trades at random: the drop from a high that a typical 100 trades holds.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "sim_drawdown_bad",
+      "kind": "extreme",
+      "label": "Drawdown in a bad stretch",
+      "meaning": "Replaying your own trades at random: the drop that only 1 run in 20 goes beyond in 100 trades.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
       "key": "day_spread",
       "kind": "extreme",
       "label": "Day-to-day swing",
@@ -1498,6 +1558,8 @@
         "day_spread",
         "days_traded",
         "expectancy",
+        "expectancy_high",
+        "expectancy_low",
         "expectancy_r",
         "fees",
         "gross_pnl",
@@ -1514,6 +1576,9 @@
         "r_spread",
         "recovery_factor",
         "risk_variation",
+        "sim_drawdown",
+        "sim_drawdown_bad",
+        "sim_loss_chance",
         "sqn",
         "top_win_share",
         "total_r",

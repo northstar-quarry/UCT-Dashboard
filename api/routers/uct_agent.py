@@ -277,7 +277,12 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
-            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; turn.target_roles_enabled): ABSENT while off
+            **({"target_roles": True} if turn.target_roles_enabled() else {}),
+            # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
+            # while off, so the browser's v2 step path is unchanged
+            **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {})}
 
 
 def _study_config(user: dict) -> dict:
@@ -602,6 +607,11 @@ def agent_turn_stream(body: TurnIn, background: BackgroundTasks, user: dict = De
                              background=background)
 
 
+def _with_conversation(on_event, cid: str):
+    """planner v2's event sink with the turn's conversation id on every `step` event (other events unchanged)."""
+    return lambda e: on_event({**e, "conversationId": cid} if isinstance(e, dict) and e.get("t") == "step" else e)
+
+
 def _turn(body: TurnIn, background: BackgroundTasks, user: dict, on_event=None, on_expired=None) -> dict:
     """⭐ PHASE 0B ADMISSION, in order: the member's in-flight slot and the request-rate windows
     (limits.py — a reroute continues its request and takes no new window place), then the existing
@@ -744,6 +754,10 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
         token, v2 = _v2_register(uid)
         v2["step_groups"] = body.stepGroups is True
         clock.on_expire(lambda: _v2_unregister(token))
+        # CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): each step event names the chat, so the receipts the browser records WHILE
+        # the turn runs land in it (on a new chat the browser has no id until the final event; a record without one opens
+        # another chat, and the next turn's history would miss what this turn did)
+        on_event = _with_conversation(on_event, cid)
     # The browser's NL-1 repair (useAgent.js) IGNORES a failed repair and goes on with its first plan: the member never
     # sees that failure, so it is never written to the transcript (the chat on reload and the next turn's history must
     # match what the member saw). Every other failure is shown to the member and stored.
