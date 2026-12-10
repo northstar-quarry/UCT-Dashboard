@@ -411,8 +411,10 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
     ticker_up = ticker.upper()
     _t0 = _time.time()                    # this fetch's provider check instant
     raw = _fetch_intraday(ticker_up, tf, bars)
+    if _last_intraday_fetch_was_fallback():
+        return 0              # (2026-12-10) another vendor's rows never fill what Massive omits (the docstring's rule)
     fetched = [b for b in (raw or []) if isinstance(b.get("t"), (int, float))]
-    if not fetched or _is_intraday_stale(raw):
+    if not fetched or _stale_fetch(raw):
         return 0
     oldest = min(int(b["t"]) for b in fetched)
     stored_ts = {int(r[0]) for r in _sqlite.get_bars_since(ticker_up, tf, oldest - 1)}
@@ -3744,8 +3746,16 @@ _intraday_src = _threading.local()
 _FALLBACK_INTRADAY_SOURCES = frozenset({"fmp", "yfinance"})
 
 
-def _set_intraday_source(source) -> None:
+def _set_intraday_source(source, quiet: bool = False) -> None:
     _intraday_src.name = source
+    _intraday_src.quiet = quiet
+
+
+def _stale_fetch(bars) -> bool:
+    """Is the latest `fetch_with_validation` answer on this thread too old to store (`_is_intraday_stale`)? ⛔ Not when a
+    second vendor SAID the name has not traded since its last bar (its own rows reach the session and every newer one
+    carries volume 0): that answer is whole, however old. A second vendor's silence says nothing, and the age rule holds."""
+    return _is_intraday_stale(bars) and not (bars and getattr(_intraday_src, "quiet", False))
 
 
 def last_intraday_source():
@@ -4049,7 +4059,7 @@ def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
         # 15-min source, applying per-bar validation at each hop.
         bars_src = fetch_with_validation(ticker, "15", src, prior_close=prior_close, expected_session=expected_session,
                                          validate_for=_valid15)
-        if bars_src and not _is_intraday_stale(bars_src):
+        if bars_src and not _stale_fetch(bars_src):
             out = _resample_derived("60", bars_src)[-max_bars:]
             _logger.warning(
                 f"[bars-resample] {ticker} tf=60 src={src} validated_15m={len(bars_src)} resampled_to={len(out)}"
@@ -4073,7 +4083,7 @@ def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
         # clock floor IS TradingView's 30m grid on both session views.
         bars_src = fetch_with_validation(ticker, "15", max_bars * 2, prior_close=prior_close, expected_session=expected_session,
                                          validate_for=_valid15)
-        if bars_src and not _is_intraday_stale(bars_src):
+        if bars_src and not _stale_fetch(bars_src):
             return _resample_derived("30", bars_src)[-max_bars:]
         _logger.warning(
             "[bars] %s 15m(for 30m): all sources failed validation, returning empty", ticker
@@ -4083,7 +4093,7 @@ def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
     # 1/5/15-min: validating fetch chain
     validated = fetch_with_validation(ticker, tf, max_bars, prior_close=prior_close, expected_session=expected_session,
                                       validate_for=_valid)
-    if validated and not _is_intraday_stale(validated):
+    if validated and not _stale_fetch(validated):
         return validated
 
     # All clean sources rejected — do NOT fall back to raw Massive. That
@@ -6544,7 +6554,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
         _deep = _is_deep_request(bars)
         _t0 = _time.time()                # this fetch's provider check instant
         raw, _clean = _cold_fetch_raw(ticker_up, tf, bars, _deep)
-        if raw and (date_tf or not _is_intraday_stale(raw)):
+        if raw and (date_tf or not _stale_fetch(raw)):
             if date_tf:
                 _sqlite.put_bars(ticker_up, tf, raw, date_tf=date_tf)
             else:
@@ -6951,7 +6961,7 @@ def _start_bounded_fetch_intraday(ticker_up: str, tf: str, bars: int):
         try:
             _t0 = _time.time()            # this fetch's provider check instant
             raw = _fetch_intraday(ticker_up, tf, bars)
-            if raw and not _is_intraday_stale(raw):
+            if raw and not _stale_fetch(raw):
                 with _provider_write(_t0):
                     _put_fetched_intraday(ticker_up, tf, raw)   # fallback = add-only
                 _record_full_cover(ticker_up, tf, raw, _t0)
@@ -7702,7 +7712,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                             # Mirror cold-fetch guard: don't persist stale
                             # intraday fallback (yfinance returning hours-old
                             # data) since it'd be served as fresh next time.
-                            if new and (_dtf or not _is_intraday_stale(new)):
+                            if new and (_dtf or not _stale_fetch(new)):
                                 if _dtf:
                                     _sqlite.put_bars(_sym, _tf, new, date_tf=_dtf)
                                 else:
@@ -7911,7 +7921,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                     # Don't persist stale intraday fallback data to SQLite — it would
                     # be served as fresh on subsequent requests since _needs_fresh
                     # checks last_ts age, not data age.
-                    if date_tf or not _is_intraday_stale(raw):
+                    if date_tf or not _stale_fetch(raw):
                         _sqlite.put_bars(ticker_up, tf, raw, date_tf=date_tf)
                         if _deep:
                             _mark_history_complete(ticker_up, tf, bars)
@@ -8116,6 +8126,16 @@ def fetch_with_validation(
     floor), and without this the chart would freeze on stale-but-valid Massive
     data while FMP/yfinance had the fresh session. Validation still gates every
     candidate — a stale source never licenses admitting a corrupt one.
+
+    ⛔⛔ MASSIVE IS THE VENDOR OF RECORD (2026-12-10, the ticker sweep: the packs, a chart's first answer and its next
+    one disagreed on thin names). A name that did not trade in the expected session reads as "lagging" too, and the
+    escalation then took ANOTHER vendor's whole answer: Yahoo and FMP draw bars for prints that set no consolidated
+    price (odd lots; Yahoo's volume-0 rows), and stored add-only they filled every bucket Massive leaves empty, for
+    weeks back, at whichever moment a member asked. Massive's own minute files hold no bar under one share (0 of
+    1,891,320 on 2026-12-08), by its rule that a trade whose conditions do not update the last price makes no bar
+    (`trade_conditions`). So once Massive has answered VALID rows, another vendor may only ADD bars newer than Massive's
+    newest, and only ones that carry volume. It never fills a hole behind it, and silence proves nothing either way: the
+    answer is Massive's rows, with no claim about what came after.
     """
     _roles.leader_only("provider fetch")   # a follower hands this request to the leader
     from api.services import source_circuit_breaker as _scb
@@ -8142,6 +8162,22 @@ def fetch_with_validation(
             return payload  # valid AND fresh — best case
         if best_stale is None or sess > best_stale[0]:
             best_stale = (sess, payload, source)
+        return None
+
+    massive_rows = None                   # Massive's valid answer, when it stops before the expected session
+    quiet = False                         # another vendor said so: nothing traded after `massive_rows`
+
+    def _offer(payload, source):
+        """Another vendor's valid answer: as it is when Massive gave none, else only what it adds AFTER Massive's."""
+        nonlocal quiet
+        if not massive_rows:
+            return _accept(payload, source)
+        last = int(massive_rows[-1]["t"])
+        tail = [b for b in payload if int(b["t"]) > last and _safe_volume(b.get("v")) > 0]
+        if tail:
+            return _accept(list(massive_rows) + tail, source)
+        if _payload_last_session_yyyymmdd(payload) >= expected_session:
+            quiet = True
         return None
 
     def _ask(fn):
@@ -8172,6 +8208,7 @@ def fetch_with_validation(
                 chosen = _accept(payload)
                 if chosen is not None:
                     return chosen
+                massive_rows = payload
             elif payload:
                 _note_provider_fault()   # it HAD bars; we refused them — not "nothing"
         except Exception as _e:
@@ -8190,7 +8227,7 @@ def fetch_with_validation(
             if valid and not _payload_has_extended_hours(payload):
                 fmp_rth = payload          # RTH-only: yfinance first, this only if it fails
             elif valid:
-                chosen = _accept(payload, "fmp")
+                chosen = _offer(payload, "fmp")
                 if chosen is not None:
                     return chosen
             elif payload:
@@ -8209,7 +8246,7 @@ def fetch_with_validation(
                      else _payload_passes_validation(payload, prior_close))
             _record("yfinance", payload, _clean, valid)
             if valid:
-                chosen = _accept(payload, "yfinance")
+                chosen = _offer(payload, "yfinance")
                 if chosen is not None:
                     return chosen
             elif payload:
@@ -8221,7 +8258,7 @@ def fetch_with_validation(
         _note_provider_fault()       # breaker open: the source was never asked
 
     if fmp_rth is not None:
-        chosen = _accept(fmp_rth, "fmp")
+        chosen = _offer(fmp_rth, "fmp")
         if chosen is not None:
             return chosen
 
@@ -8229,7 +8266,7 @@ def fetch_with_validation(
     # payload we saw (better a few sessions behind than a blank chart). The
     # caller's _is_intraday_stale guard still rejects absurdly old (>5d) data.
     if best_stale:
-        _set_intraday_source(best_stale[2])
+        _set_intraday_source(best_stale[2], quiet=quiet and best_stale[2] == "massive")
         return best_stale[1]
     return None
 
