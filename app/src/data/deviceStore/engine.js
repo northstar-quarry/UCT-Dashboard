@@ -628,7 +628,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Resolves once `tf`'s EXT pack is open (a read waits for it only for a symbol its main pack does not hold). */
     openExt(tf) {
       const o = api.open()
-      return tfOpening.get(extSlot(DERIVED_TFS[tf] || tf)) || o
+      return tfOpening.get(extSlot(EXT_TFS.includes(String(tf)) ? String(tf) : DERIVED_TFS[tf] || tf)) || o
     },
     /** Does the MAIN pack of `tf` hold `sym`? (workerCore: such a read never waits for the ext pack's open.) */
     inMain(sym, tf) {
