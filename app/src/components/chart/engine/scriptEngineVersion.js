@@ -391,6 +391,15 @@
  *  it was refused `runtime:clock-zone` unless New York or a fixed UTC offset. An abbreviation or an unknown name
  *  stays refused; the fall-back / spring-forward rules are New York's. Rail:
  *  runtime/__tests__/runtimeClockCalls.test.js (offsets written out by hand). */
+/** NUMBER PENDING = (census wave 1; feat/census-wave1-state) A v1/v2 SELF-REFERENCE WITH A BARE OR FILLED HISTORY
+ *  READ RUNS ON THE RUN (`col = c ? 1 : c2 ? -1 : col[1]`, `up = close[1] > up[1] ? max(lb, up[1]) : lb`,
+ *  `k = nz(k[1], close) + …`): `v2SelfReferenceStatements` rewrote only `nz(x[k])` / `nz(x[k], 0)` and the runtime lane
+ *  declined the rest `pine:state`, waiting on capture row W34-I4-S1. That capture (our v2 probe, AMEX:SPY 1D from the
+ *  listing) answers: the series starts at `na` and propagates it, the rewritten pair's own seed. Every history read
+ *  `x[k]` (k a whole literal >= 1) is rewritten now; offset 0, a dynamic offset, a read without `[]`, v3+ and the C18
+ *  object door keep master's answer. Census 9: 11 servable v1/v2 scripts declined `pine:state` by the runtime lane.
+ *  Rail: runtime/__tests__/censusW1V2SelfRef.test.js (every plot of the S1 capture, every bar; synthetic shapes by
+ *  hand from bar 0). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
