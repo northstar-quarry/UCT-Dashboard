@@ -616,7 +616,8 @@ def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]
 #:   no-period     the daily derives no period at or after the stored tail's
 #:   tail-period   the newest derived period is not the as-of session's
 #:   ahead-range   the stored row of the period in progress has a higher high or a lower low than the daily derives
-#:   ahead-volume  that row has only more volume than the daily derives (its range is inside the daily's)
+#:   ahead-volume  that row has more volume than the daily derives, its range inside the daily's, and another open, high,
+#:                 low or close (the same four prices are packed: `keep_volume`)
 #:   basis         the first derived period opens a split-sized step away from its stored row
 #:   error         the overlay raised
 #:   unknown       it answered None and told no reason (a path this list does not know: a rail fails first)
@@ -671,7 +672,12 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
             _why(why, "stale-tail")
         else:
             said: List[str] = []
-            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append)
+            # ⛔ (2026-12-10) `keep_volume`: the M pack of 2026-12-10 was REFUSED (1,133 symbols, floor 1,500): 2,385 symbols
+            # left out as `overlay-ahead-volume`, a stored month with more volume than its stored days. The worker re-buys
+            # the month until 20:00 ET and the day once (~17:00), so one after-hours share was enough. The same prices
+            # with only more volume are the same sessions: packed, with the stored (later, larger) volume.
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append,
+                                        keep_volume=True)
             if ov is not None:
                 rows, derived = ov[0], True
             else:
