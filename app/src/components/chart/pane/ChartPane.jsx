@@ -24,6 +24,10 @@ const TRIGGER_TYPED = 2
 function hintSwitchTrigger(code) {
   try { if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL]?.hint?.(code) } catch { /* a measurement only */ }
 }
+/** (2026-12-09) A timeframe press on this pane's chart, timed to its first paint of that timeframe (switchSpeed chartPress). */
+function noteTfPress(member, code) {
+  try { if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL]?.chart?.('tf', member, code) } catch { /* a measurement only */ }
+}
 import SymbolActionsMenu from './SymbolActionsMenu'
 // /charts integrated header: at or above this pane width the timeframe row joins the
 // title row (one header row); below it, two rows. Measured pane width, px.
@@ -1250,7 +1254,17 @@ function ChartPane({
   // Null-safe for the TF BAR only. StockChart keeps the raw prop: several of its
   // behaviors key off whether an onTfChange exists at all, and a surface that
   // omits it is saying "this chart's timeframe is not the user's to change".
-  const handleTf = useCallback((code) => { onTfChange?.(code) }, [onTfChange])
+  // (2026-12-09) the press is timed to the chart's first paint of `code` (the switch-speed report's `tf` trigger); a press of
+  // the timeframe already shown changes nothing and is not timed
+  // (review of #4441) timed only where the chart draws the code pressed, verbatim: StockChart records its paints under
+  // `effectiveTf`, which is `tf` itself, custom codes ('120', '240', '45') included. A breadth, indicator-series, economic
+  // or theme-index pane draws another series' timeframe (synthDailyOnly): not timed.
+  const tfTimedRef = useRef(null)
+  tfTimedRef.current = synthDailyOnly ? null : tf
+  const handleTf = useCallback((code) => {
+    if (onTfChange && tfTimedRef.current != null && String(code) !== String(tfTimedRef.current)) noteTfPress(paintMemberRef.current, code)
+    onTfChange?.(code)
+  }, [onTfChange])
   // (follow-up of #3033) the chart holds the previous frame after a press: the pressed button shows it is pending
   const [tfPending, setTfPending] = useState(false)
 

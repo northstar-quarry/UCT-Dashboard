@@ -43,7 +43,7 @@ export const SWITCH_VERSION = 1
 export const SWITCH_BUCKET_EDGES_MS = [16, 25, 33, 40, 50, 60, 100, 150, 250, 500]
 export const SWITCH_UNDER_MS = 40
 export const SWITCH_TF = ['intraday-1m', 'intraday-other', 'daily-plus']
-export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other']
+export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other', 'tf', 'range']
 export const SWITCH_ROUTE = ['other', 'decision', 'now', 'deferred', 'daily-hold', 'prepare']
 /**
  * ⭐ (2026-12-08) THE DEVICE STORE'S STATE FOR THE SWITCH (`ds`), per sample, for the group's finest chart (data/deviceStore
@@ -86,6 +86,14 @@ export const TRIGGER_LIST_KEY = 0
 export const TRIGGER_CLICK = 1
 export const TRIGGER_TYPED = 2
 export const TRIGGER_OTHER = 3
+// ⭐ (2026-12-09) ONE CHART'S OWN PRESS, the owner's "every switch" beyond the symbol (APPENDED: the four above keep their
+// codes). The same sample: the input event's timeStamp to the first frame after the chart drew the answer.
+//   tf      a timeframe button or menu choice on a pane (ChartPane handleTf): drawn = the chart's first paint record WITH
+//           bars of the timeframe pressed (a full pass or a double-buffer flip)
+//   range   a range button (StockChart applyRange: 3M ... Origin): drawn = the chart's view moved (its visible-range
+//           change, which the library paints in its next frame); an Origin that must load history first counts its wait
+export const TRIGGER_TF = 4
+export const TRIGGER_RANGE = 5
 // route codes (indexes of SWITCH_ROUTE), slowest last; a group's route is the highest any chart reported
 //   other       nothing reported how it was shown (a member that paints itself)
 //   decision    decided in the press (handoffGroups.decideGroupShow): one synchronous render
@@ -196,6 +204,38 @@ function _onVisibility() {
 }
 
 /**
+ * ⭐ (2026-12-09) ONE CHART'S PRESS: `kind` 'tf' (TRIGGER_TF, `tf` the code pressed) or 'range' (TRIGGER_RANGE, `tf` the
+ * chart's own timeframe), on the chart painting under `member` (chart/paintLog PaintMemberContext). Called in the
+ * handler's own task; the event in flight is the press. Waits under the member itself as its group: a newer press on the
+ * same chart supersedes it, a symbol switch's group never meets it. A chart with no identity cannot be seen drawing.
+ */
+function chartPress(kind, member, tf) {
+  const trig = kind === 'tf' ? TRIGGER_TF : kind === 'range' ? TRIGGER_RANGE : -1
+  if (trig < 0) return
+  if (!member || tf == null) { _bump(C_UNTRACKED); return }
+  if (_pending.size && _pending.delete(member)) _bump(C_SUPERSEDED)
+  const ev = _eventInFlight()
+  if (ev && typeof ev.key === 'string' && typeof ev.repeat === 'boolean' && String(ev.type).endsWith('up')) { _bump(C_RELEASED); return }
+  const evKind = ev ? _kindOf(ev) : 0
+  if (!evKind) { _bump(C_UNPRESSED); return }
+  const t0 = ev.timeStamp
+  if (typeof t0 !== 'number' || !(t0 > 0)) { _bump(C_UNCLOCKED); return }
+  const code = String(tf)
+  _pending.set(member, { sym: null, chart: trig, want: code, t0, trig, kind: evKind, route: ROUTE_OTHER, members: [{ key: member, tf: () => code }], drawn: 0, all: 1, ready: false })
+  if (!_listening) {
+    _listening = true
+    try { document.addEventListener('visibilitychange', _onVisibility) } catch { /* no document */ }
+  }
+}
+
+/** A range press's chart moved its view (StockChart's visible-range change): the library draws it in its next frame. */
+function viewMoved(member) {
+  if (!_pending.size || !member) return
+  const p = _pending.get(member)
+  if (p && p.chart === TRIGGER_RANGE && !p.ready) { p.ready = true; _armFrame() }
+}
+
+/**
  * THE PRESS (handoffGroups.beginGroupSwitch calls this before it decides, in the handler's own task).
  * `members`: the group's registered members (a Map of { key, tf() }): `key` is the identity its chart paints
  * under (chart/paintLog PaintMemberContext). Reads no clock and asks for no frame.
@@ -234,6 +274,9 @@ function switchDecided(group, sym) {
   const p = _pending.get(group)
   if (p && p.sym === sym && p.route < ROUTE_DECISION) p.route = ROUTE_DECISION
 }
+
+/** (tests, and the page through SWITCH_SPEED_GLOBAL `chart` / `moved`) */
+export { chartPress, viewMoved }
 
 /** What the handoff hands to handoffGroups.observeGroupSwitches. */
 export const switchObserver = { press: switchPress, decided: switchDecided }
@@ -278,10 +321,13 @@ function _rthNow(now) {
  * ⭐ (2026-11-27) 'flip': the double buffer showed a pane already painted with the symbol (chart/useDoubleBuffer.js),
  * recorded in the flip's commit, so the stamp is the flip's own frame.
  */
-export function chartPainted(key, sym, bars, mode) {
+export function chartPainted(key, sym, bars, mode, tf = null) {
   if (!_pending.size || (mode !== 'full' && mode !== 'flip') || !(bars > 0)) return
+  // a timeframe press waits for its own chart's paint OF THE TIMEFRAME PRESSED (a pass of the old one is not the answer)
+  const own = key ? _pending.get(key) : null
+  if (own && own.chart === TRIGGER_TF && !own.ready && tf != null && String(tf) === own.want) { own.ready = true; _armFrame() }
   for (const p of _pending.values()) {
-    if (p.ready || p.sym !== sym) continue
+    if (p.ready || p.chart || p.sym !== sym) continue
     const ms = p.members
     for (let i = 0; i < ms.length; i++) {
       if (ms[i].key === key) { p.drawn |= 1 << i; break }
@@ -318,7 +364,8 @@ function _count(p, now) {
   if (!(dt >= 0) || dt > MAX_SWITCH_MS) { _bump(C_UNCLOCKED); return }
   // (the interaction instrument's own caps decide what it keeps: this report's are not its)
   const rum = _rum()
-  if (rum) { try { rum.content(p.trig, dt, p.kind) } catch { /* a measurement only */ } }
+  // (a range press is no content type of the interaction report's: its own `switches` cell only)
+  if (rum && p.chart !== TRIGGER_RANGE) { try { rum.content(p.trig, dt, p.kind) } catch { /* a measurement only */ } }
   let tf = N_TF - 1
   let code = null   // the finest chart's own timeframe code (the `ds` is its)
   const ms = p.members
@@ -391,7 +438,8 @@ export function takeSwitchCounts() { return _snapshot(true) }
 export function peekSwitchCounts() { return _snapshot(false) }
 
 try {
-  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }) }
+  // `chart` / `moved` (2026-12-09): a chart's own timeframe / range press, and its view moving (ChartPane, StockChart)
+  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }), chart: chartPress, moved: viewMoved }
 } catch { /* a locked-down host: nothing is sent */ }
 
 /** Tests: forget everything counted and waiting. The page's facts (setSwitchEnv) are kept: the handoff sets them

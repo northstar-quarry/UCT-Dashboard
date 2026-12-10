@@ -453,7 +453,8 @@ def test_the_servers_switch_lists_are_the_pages_own():
         return json.loads(m.group(1).replace("'", '"'))
 
     assert tuple(js("SWITCH_TF")) == pb.SWITCH_TF
-    assert tuple(js("SWITCH_TRIGGER")) == pb.SWITCH_TRIGGER == ("list-key", "click", "typed", "other")
+    # (2026-12-09) tf and range APPENDED: the first four keep their codes (stored cells are read by index)
+    assert tuple(js("SWITCH_TRIGGER")) == pb.SWITCH_TRIGGER == ("list-key", "click", "typed", "other", "tf", "range")
     assert tuple(js("SWITCH_ROUTE")) == pb.SWITCH_ROUTE
     assert tuple(js("SWITCH_COUNTERS")) == pb.SWITCH_COUNTERS
     assert pb.SWITCH_COUNTERS[-1] == "released"       # appended: the six before it keep their places

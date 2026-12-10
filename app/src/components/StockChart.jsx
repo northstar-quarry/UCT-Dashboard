@@ -11311,7 +11311,11 @@ function StockChartBody({
       try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: off ? false : defaultVolTag() }) } catch { /* */ }
     }
     visLabelApplyRef.current = apply
-    const onRange = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(apply) }
+    const onRange = () => {
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(apply)
+      // (2026-12-09) a range press waiting on this chart: its view moved, drawn in the library's next frame (switch-speed)
+      try { if (typeof window !== 'undefined') window.__uctSwitchSpeed?.moved?.(paintMemberRef.current) } catch { /* a measurement only */ }
+    }
     try { ts.subscribeVisibleLogicalRangeChange(onRange) } catch { /* older API */ }
     apply()
     return () => {
@@ -21097,6 +21101,8 @@ function StockChartBody({
       _plan = rangePressPlan({ val, pending: pendingNavRef.current, historyComplete: _complete, deepLoaded: _deepLoaded0,
         cutoffMs: _cut, firstMs: _first, fetchDepth, fullTarget: _fullTarget, intraday: isIntraday })
       if (_plan.action === 'repeat') return
+      // (2026-12-09) the member's range press, timed to the frame after this chart's view moves (switch-speed `range`)
+      try { if (typeof window !== 'undefined') window.__uctSwitchSpeed?.chart?.('range', paintMemberRef.current, resolvedTf) } catch { /* a measurement only */ }
       if (_plan.supersede) { pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false) }
     }
     if (val === 'origin') {

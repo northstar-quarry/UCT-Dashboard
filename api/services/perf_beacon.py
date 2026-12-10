@@ -208,7 +208,8 @@ EW_AUTHED_PREFIX = "ew:"
 EW_ANON_PREFIX = "ewanon:"
 SWITCH_VERSION = 1
 SWITCH_TF = ("intraday-1m", "intraday-other", "daily-plus")
-SWITCH_TRIGGER = ("list-key", "click", "typed", "other")
+#: (2026-12-09) `tf` and `range` APPENDED: a chart's own timeframe / range press (app lib/switchSpeed.js TRIGGER_TF / _RANGE)
+SWITCH_TRIGGER = ("list-key", "click", "typed", "other", "tf", "range")
 SWITCH_ROUTE = ("other", "decision", "now", "deferred", "daily-hold", "prepare")
 SWITCH_BUCKET_EDGES_MS = (16, 25, 33, 40, 50, 60, 100, 150, 250, 500)
 SWITCH_UNDER_MS = 40
@@ -1397,6 +1398,10 @@ SWITCH_LEGEND: dict[str, Any] = {
         "typed": "a key pressed in a text field (the Enter of a typed ticker), or the chart header's search, a picked "
                  "result included",
         "other": "any other input event (a hotkey outside a text field)",
+        "tf": "(2026-12-09 onward) a timeframe button or menu choice on one chart: press to the first frame after that "
+              "chart drew the timeframe pressed WITH bars. One chart, not a linked group; the symbol is unchanged",
+        "range": "(2026-12-09 onward) a range button on one chart (3M ... Origin): press to the first frame after the "
+                 "chart's view moved; an Origin that loads history first counts its wait. The symbol is unchanged",
     },
     "route": {
         "other": "nothing reported how the charts were shown",
