@@ -137,6 +137,8 @@ describe('headline formatting', () => {
     expect(sessionClause({ market_closed: true }, { isOpen: true })).toBe('at last close')
     expect(sessionClause({ ext_session: 'premarket' }, { isOpen: false, isPremarket: true })).toBe('pre-market')
     expect(sessionClause({ ext_session: 'afterhours' }, { isOpen: false, isExtended: true })).toBe('after hours')
+    expect(sessionClause({ ext_session: 'post_market', overnight: true }, { isOpen: false, isExtended: false })).toBe('overnight')
+    expect(sessionClause({ ext_session: 'post_market', overnight: false }, { isOpen: false, isExtended: true })).toBe('after hours')
     expect(sessionClause({}, { isOpen: false })).toBe('at last close')
   })
 })

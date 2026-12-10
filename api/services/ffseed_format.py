@@ -351,6 +351,11 @@ class PackBuilder:
     def __len__(self) -> int:
         return len(self._items)
 
+    def record_bytes(self, symbol: str) -> int:
+        """The compressed size of one added symbol's record (0: not in the pack). Counting only."""
+        it = self._items.get(symbol)
+        return len(it[0]) if it else 0
+
     def finish(self) -> bytes:
         parts, entries, off = [], {}, 0
         for sym in sorted(self._items):
