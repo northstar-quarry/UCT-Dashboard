@@ -1849,6 +1849,26 @@ PICTURE_CLEAN_ROOM = (
     "pressure histogram'). Keep every colour the picture shows, as many as it has: never cut them to a few; when "
     "your lane cannot hold that many, say so as your lane's limit")
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A VOLUME PROFILE IS THE BARS' OWN VOLUME, BINNED BY PRICE. A picture of a
+#: sideways volume-by-price histogram was declined as "volume at price is data UCT does not hold": the NOT SERVED order
+#: flow entry is volume at each price INSIDE a bar, not a profile across bars, which every script lane bins from the bars'
+#: own volume (`cookbook_blocks.json` volume_profile_slice). Read by the formula lane's instructions and the picture notes.
+VOLUME_PROFILE_FACT = (
+    "A VOLUME PROFILE (volume by price over many bars, a sideways histogram with its point of control and value area) "
+    "is NOT order flow and NOT data UCT lacks: it is binned from the bars' own volume, which UCT holds (each bar's "
+    "volume spread over its high-low range into price bins). Never say volume at price is data UCT does not have")
+VOLUME_PROFILE_RULE = VOLUME_PROFILE_FACT + (
+    ". A formula does not draw it (its rows are boxes): answer `unsupported` naming the boxes, and a script lane draws "
+    "it")
+#: ⭐⭐ (2026-12-10) A PICTURE OF TWO PARTS IS BUILT WHOLE. A picture of bands on price with a histogram and dots below
+#: was answered with the bands alone, the histogram "handed off" to the member. The part that belongs here is the change
+#: and the other is the door's second indicator (`SAME_PANE_RULE`, `with_second_indicator`, written with the picture).
+PICTURE_WHOLE_RULE = (
+    "A PICTURE WITH PARTS IN TWO PLACES (lines, bands or markers on price AND a histogram, oscillator or dots in a pane "
+    "below) is built WHOLE in this one turn: make the change for the part that belongs here and hand the other on in "
+    "`note` as \"" + SECOND_INDICATOR_NOTE + " \" with every number, colour and shape it needs; never build one part and "
+    "leave the other out or ask the member to add it")
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -2357,6 +2377,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
     "currency pair's price, the order book). When nothing buildable is left to offer, answer `unsupported` and say by "
     "name what UCT does not hold.\n"
+    "  * " + VOLUME_PROFILE_RULE + ".\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
@@ -8055,7 +8076,7 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
 
 PICTURE_NOTE = (
     "the member attached a picture of a chart with this request. Build what the picture shows, in this engine's "
-    "grammar. EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
+    "grammar. " + PICTURE_WHOLE_RULE + ". EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
     "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
     "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
     "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM)

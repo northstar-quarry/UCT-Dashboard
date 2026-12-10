@@ -140,3 +140,28 @@ def test_the_rule_reaches_the_script_call_itself(conv, clean_env, model, vision_
     ask(conv, image=PICTURE)
     assert dc.PICTURE_CLEAN_ROOM in first_content(client.calls[1])[1]["text"]
     assert dc.PICTURE_CLEAN_ROOM in str(first_content(client.calls[0])[1]["text"])
+
+
+# ── a picture of two parts is built whole; a volume profile is the bars' own volume (2026-12-10) ──
+
+from tests.test_g1_picture_turn import ema_change  # noqa: E402
+
+
+def test_a_two_part_picture_writes_its_second_part_with_the_picture(conv, clean_env, model, vision_on, lane):
+    part_here = {**ema_change([{"slot": "value#1", "text": "21, read from the picture"}]),
+                 "note": dc.SECOND_INDICATOR_NOTE + " a momentum histogram in its own pane, length 20, with dots "
+                         "on the zero line"}
+    client = model([emits(part_here), writes()])
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["disposition"] == "change" and r["second_indicator"]["script"]["companion"] is True
+    second = first_content(client.calls[1])
+    assert second[0]["type"] == "image" and second[0]["source"]["data"] == PNG
+    assert "momentum histogram" in second[1]["text"]
+
+
+def test_the_two_part_rule_and_the_volume_profile_fact_reach_every_lane():
+    assert dc.PICTURE_WHOLE_RULE in dc.PICTURE_NOTE and dc.SECOND_INDICATOR_NOTE in dc.PICTURE_WHOLE_RULE
+    assert dc.VOLUME_PROFILE_RULE in dc.system_prompt()
+    assert dc.VOLUME_PROFILE_FACT in sc.script_picture_note()
+    assert "Never say volume at price is data UCT does not have" in dc.VOLUME_PROFILE_FACT

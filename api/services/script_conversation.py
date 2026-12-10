@@ -722,7 +722,8 @@ def script_picture_note() -> str:
     """`SCRIPT_PICTURE_NOTE` with the one clean-room rule every picture lane reads
     (`definition_conversation.PICTURE_CLEAN_ROOM`)."""
     from api.services import definition_conversation as _dconv
-    return SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
+    return (SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
+            + " " + _dconv.VOLUME_PROFILE_FACT + ": draw its rows as boxes.")
 
 
 def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
