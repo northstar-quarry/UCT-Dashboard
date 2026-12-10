@@ -151,8 +151,11 @@ describe('a shown key that paints rows reads the lake only once the member stays
     const key = keyOf({ sym: 'AAA', tf: '5' })
     const stop = w.net.start(key, {})
     expect(w.history.prime, 'a key with nothing to paint must prime the lake at its open').toHaveBeenCalledTimes(1)
-    expect(w.history.prime.mock.calls[0]).toEqual([key])
+    const [k, o] = w.history.prime.mock.calls[0]
+    expect(k).toBe(key)
+    expect([o.wanted(), o.signal.aborted], 'its chart waits on it').toEqual([true, false])
     stop()
+    expect([o.wanted(), o.signal.aborted], 'and leaves').toEqual([false, true])
   })
 
   it('P5 CONTROL a scroll the member makes during the wait reads its older window at once', async () => {
