@@ -25,3 +25,18 @@
 @media (max-width: 640px) {
   .surface { grid-template-columns: 1fr; gap: 2px; }
 }
+
+.more { margin-top: 4px; }
+.moreSummary {
+  cursor: pointer; width: fit-content; min-height: var(--tap-min, 44px); display: flex; align-items: center;
+  font-size: 13px; font-weight: 600; color: var(--set-text, #ededed);
+}
+.moreSummary:hover { text-decoration: underline; }
+.more[open] > .moreSummary { margin-bottom: 8px; }
+.moreSummary { list-style: none; gap: 8px; }
+.moreSummary::-webkit-details-marker { display: none; }
+.moreSummary::before {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform 120ms ease;
+}
+.more[open] > .moreSummary::before { transform: rotate(45deg); }
