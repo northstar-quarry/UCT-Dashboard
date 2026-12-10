@@ -325,6 +325,7 @@ def test_only_the_hours_over_a_changed_bar_are_made_again_and_none_is_added(real
     late = et(THU, 14, 30)
     for tf in ("5", "15"):
         spoil("AMD", tf, late, v=9)
+    again("AMD")
     bs.delete_rows("AMD", "60", [bars_fetch._derived_bucket_start("60", late)])
     spoil("AMD", "60", et(THU, 12, 30), v=7)                      # between the two, and not over either
     stats = run()
