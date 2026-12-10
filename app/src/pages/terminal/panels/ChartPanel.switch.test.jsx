@@ -3,6 +3,7 @@
 //      prepare reports; the chart is the same one (never rebuilt)
 //   T2 a currency pair is untouched: drawn as it is asked, nothing held, nothing reported
 //   T3 a security about to be picked (a row under the pointer, the command line) is read from the device, with no network
+//   T5 a pointer swept down a list queues one background read at a time, never one per row
 //   T4 a frame render that changes nothing the chart reads does not render the chart
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
@@ -70,6 +71,16 @@ describe('GP switches security', () => {
     unmount()
     primeSoloCharts('SPY')
     expect(deviceWarm).toHaveBeenCalledTimes(1)
+  })
+
+  it('T5 a pointer swept down a list: one background read at a time, the newest row kept, the ones passed dropped', async () => {
+    let done = null
+    deviceWarm.mockImplementationOnce(() => new Promise((r) => { done = r }))
+    render(el({ sym: 'NVDA' }))
+    for (let i = 0; i < 30; i++) primeSoloCharts(`ROW${i}`)
+    expect(deviceWarm.mock.calls.map((c) => [c[0], c[2].background])).toEqual([['ROW0', true]])
+    await act(async () => { done(false); await Promise.resolve(); await Promise.resolve() })
+    expect(deviceWarm.mock.calls.map((c) => c[0])).toEqual(['ROW0', 'ROW29'])
   })
 
   it('T4 a frame render with the same props does not render the chart (CONTROL: a new security does)', () => {
