@@ -89,7 +89,8 @@ const TYPED_INTENT_SAME_MS = 10_000
 import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
-import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
+import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '../../../utils/viewSession'
+import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
 
@@ -581,6 +582,12 @@ function ChartPane({
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
     writeActiveSettings(sessionToggleWrite(canvasCs, on))
+  }, [canvasCs, writeActiveSettings])
+  // The toggle's third state, 24H: extended hours plus the overnight session (a US stock only; the chart decides
+  // whether it can draw it). RTH and EXT both clear it (`sessionToggleWrite`).
+  const overnightOn = resolveShowOvernight(canvasCs)
+  const setOvernight = useCallback(() => {
+    writeActiveSettings(sessionToggleWrite(canvasCs, true, true))
   }, [canvasCs, writeActiveSettings])
 
   // ── UCT breadth line-chart quick-toggle ──
@@ -1617,7 +1624,8 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev,
+        ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
   // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
   // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing

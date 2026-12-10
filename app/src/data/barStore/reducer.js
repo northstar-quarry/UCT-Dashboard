@@ -169,7 +169,9 @@ function toBar(r, tf, extra) {
   // dropped) is the server's (`bars_fetch._fmt_sqlite_bars`); a breadth count is signed, and the positive-only rule here
   // dropped 3,307 of NYAD's 4,399 days. Not by registry: a row must not depend on whether the registry has landed.
   if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
-  return { t, o, h, l, c, v: _vol(r.v ?? r.volume), ...extra }
+  const v = r.v ?? r.volume
+  // (`vu`: the copy does not know this bar's volume, which is not the same as none: `_noTradeDay`)
+  return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
 const freezeBar = (b) => (Object.isFrozen(b) ? b : Object.freeze(b))
@@ -202,7 +204,9 @@ function devToRow(d) {
   // A forming row restored from the caches (LOCAL) closes as a local row: it never ranks 'rest'.
   const rank = d.src === DEV_SRC.TICK || d.provisional || d.ticked ? 'tick'
     : (d.src === DEV_SRC.SERVER ? 'rest' : (d.src === DEV_SRC.LOCAL ? 'local' : 'push'))
-  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank })
+  // a bar ticks made or touched TRADED: no volume on it means unknown (`vu`), never none
+  const vu = rank === 'tick' && !(d.v > 0) ? { vu: true } : null
+  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank, ...vu })
 }
 
 // ── closed-row merge (the one rule for `bars`) ───────────────────────────────
@@ -557,8 +561,34 @@ function _sameFields(a, b) {
   return ka.every((k) => a[k] === b[k] || (Number.isNaN(a[k]) && Number.isNaN(b[k])))
 }
 
+/**
+ * ⛔ (2026-12-10, the ticker sweep: RDACU and BTCK drew 2-3 days their stock did not trade) A DAY WITH NO TRADE IS NO
+ * CANDLE, HERE AS ON THE SERVER. The server drops a daily bar of volume 0 whose four prices are equal from every answer,
+ * except the NEWEST (api/services/bars_fillers.py: a session not traded yet is the chart's present). So each evening the
+ * device's pack and the saved copy rightly end with one, and the next day it stayed behind, a flat candle for a day
+ * that never traded. Once a later day is held (a row, or the forming bar) it goes. Read over the newest rows only: an
+ * older one can only come from an answer, which the server has cleaned. ⛔ A series that shows no volume at all there (an
+ * index, a breadth line) is never read for it. ⛔ UNKNOWN IS NOT ZERO (review of #4504): only a row a copy or an answer
+ * STATES as volume 0 counts. A day ticks opened while the stream was down carries no volume and did trade (`vu`, which
+ * the saved copy keeps as a null volume); a live feed's row (push, final, tick) is never one.
+ */
+const NO_TRADE_LOOK = 32
+function dropNoTradeDays(bars, dev) {
+  const lo = Math.max(0, bars.length - NO_TRADE_LOOK)
+  const end = dev ? bars.length : bars.length - 1        // (exclusive: the newest bar stays)
+  let traded = false, found = false
+  for (let i = lo; i < bars.length; i++) {
+    const b = bars[i]
+    if (b.v > 0) traded = true
+    else if (i < end && _noTradeDay(b)) found = true
+  }
+  return found && traded ? bars.filter((b, i) => i < lo || i >= end || !_noTradeDay(b)) : bars
+}
+const _noTradeDay = (b) => b.v === 0 && !b.vu && (b.src === 'rest' || b.src === 'local') && b.o === b.c && b.h === b.c && b.l === b.c
+
 function finalize(prev, next, ctx) {
   const n = { ...prev, ...next }
+  if (n.tf === 'D' && n.bars.length > 1 && (n.bars !== prev.bars || n.developing?.t !== prev.developing?.t)) n.bars = dropNoTradeDays(n.bars, n.developing)
   // the closed bucket the switch painted this copy without: settled once the copy holds it (a row at or after it, or a
   // developing bar of a later bucket)
   if (n.awaitingClosed != null) {

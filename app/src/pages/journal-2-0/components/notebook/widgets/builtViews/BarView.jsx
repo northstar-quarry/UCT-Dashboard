@@ -1,4 +1,4 @@
-import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE } from './builtModel'
+import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import { useChartWidth, useHitFloor, clipText, clamp, textW } from './svg'
 import styles from './builtViews.module.css'
@@ -74,7 +74,8 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const barH = THICKNESS[look?.thick] || BAR
   const plain = look?.tone === 'plain'
   const p = params || {}
-  const model = tableModelOf(p)
+  const raw = tableModelOf(p)
+  const model = board ? boardModel(raw) : raw
   const ms = measuresOf(p)
   const [boxRef, width] = useChartWidth(forced)
   const floor = useHitFloor()
