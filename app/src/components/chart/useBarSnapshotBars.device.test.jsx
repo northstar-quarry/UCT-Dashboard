@@ -427,7 +427,7 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     expect(h.result.current.bars.at(-1).t).toBe(et(10, 7))             // the answer: whole, to its forming minute
   })
 
-  it('TFD4 a current 1m device copy (rows to the forming minute) paints in the press's render', async () => {
+  it('TFD4 a current 1m device copy (rows to the forming minute) paints in the press render', async () => {
     vi.setSystemTime(et(10, 7, 30) * 1000)
     const FORMING = { t: et(10, 7), ...px(et(10, 7)) }
     const w = world({ 1: { rows: [...prior(1, 2), ...rows(1, et(9, 30), et(10, 7)), FORMING], through: et(10, 7), formingT: et(10, 7) } })
