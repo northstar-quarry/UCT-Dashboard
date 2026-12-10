@@ -7,11 +7,15 @@
 //   R2 only its newest bar is unproved: true · R3 5m the same · R4 a proof two bars short: false · R5 none: false
 //   R6 a saved copy, no server answer: false · R7 a failed answer: false
 //   (review of #4554: never a bar that pops in after the paint)
-//   G1 the name is PRINTING (its newest row is the bar just before the missing one), 2.5 s after the roll: false; past
-//      TAIL_LAG_WINDOW_MS, true · G1b CONTROL the quiet name at that same instant: true
+//   G1 the name is PRINTING (its newest row is the bar just before the missing one) in some bars but not all (one gap in the
+//      last ten), 2.5 s after the roll: false; past TAIL_LAG_WINDOW_MS, true · G1b CONTROL the quiet name at that same instant: true
 //   G2 the session's first bar is the missing one: false; the next one, true
 //   G3 the missing bar goes in before a forming one, or the copy has a live gap: false
 //   G4 no prepare spent its roll hold on this answer (a saved / lake / device copy reported first): the same rules
+//   G5 (the owner: never a staged newest bar) a name that prints in EVERY bar, 20 s after the roll: refused, no time limit;
+//      once the bar is proved, shown as ever
+//   G6 the session's first ten bars count as every bar (the overnight gap is no gap); G6b on an extended view the regular
+//      open starts a new session · G6c CONTROL past them, one gap makes it sparse
 //   D1 a dated window is asked for the rows its view draws
 //   R8 a dated window, read once: nothing older is coming once answered; not while it is `filling`
 // Real store, network, persist and facade; synthetic prices.
@@ -38,12 +42,12 @@ beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystem
 afterEach(() => { vi.useRealTimers() })
 
 const EXT = { showExtended: true }
-function page({ tf = '1', vt = NOW - 30, fail = false, extra = {}, last = null } = {}) {
+function page({ tf = '1', vt = NOW - 30, fail = false, extra = {}, last = null, drop = () => false } = {}) {
   const step = Number(tf) * 60
   const end = last ?? CLOSE - (CLOSE % step)
   const request = vi.fn(async (url) => {
     if (fail) throw Object.assign(new Error('500'), { status: 500 })
-    return { ticker: 'QUIET', tf, bars: /[?&]since=/.test(String(url)) ? [] : rowsOf(COVER_ROWS + 100, step, end), contract: 1, grid: 'eth-clock',
+    return { ticker: 'QUIET', tf, bars: /[?&]since=/.test(String(url)) ? [] : rowsOf(COVER_ROWS + 100, step, end).filter((b) => !drop(b.t)), contract: 1, grid: 'eth-clock',
       session: 'eth', cache_key: `b1:QUIET:${tf}:eth-clock`, series_rev: 7000, history_rev: 7, verified_through: vt,
       complete_through: null, tail_status: 'unverified', retry_after: 4, developing: null, ...extra }
   })
@@ -92,9 +96,9 @@ describe('a bar that could pop in after the paint is never risked', () => {
   const ROLL = NOW - 21                                        // the newest closed 1m bar ended here (05:50:00 ET)
   const MISSING = ROLL - 60
   const at = (sec) => vi.setSystemTime(sec * 1000)
-  it('G1 a name that is printing, inside the lag of the bar that just closed: false; past it, true', async () => {
+  it('G1 a name that prints in some bars, inside the lag of the bar that just closed: false; past it, true', async () => {
     at(ROLL + 1)
-    const w = await prepared({ last: MISSING - 60, vt: MISSING })
+    const w = await prepared({ last: MISSING - 60, vt: MISSING, drop: (t) => t === MISSING - 10 * 60 })   // the tenth back
     expect(w.out(), 'non-vacuity: reported').toBe('authoritative')
     expect(w.pf.peekDisplayable('QUIET', '1', EXT), 'non-vacuity: a bar behind').toBe(false)
     expect(w.newest(), 'the 05:49 bar would pop in').toBe(false)
@@ -129,6 +133,34 @@ describe('a bar that could pop in after the paint is never risked', () => {
       await w.store.ensure(w.pf.keyFor('QUIET', '1', EXT), { session: 'eth', until: [] })
       expect(w.pf.onlyNewestUnproven('QUIET', '1', EXT)).toBe(want)
     }
+  })
+  it('G5 a name that prints in every bar, 20 s after the roll: refused, with no time limit; proved, it shows', async () => {
+    at(ROLL + 20)
+    const w = await prepared({ last: MISSING - 60, vt: MISSING + 31, drop: (t) => t === MISSING - 11 * 60 })   // (a gap before the ten is none of theirs)
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT)).toBe('active')
+    at(ROLL + 50)
+    expect(w.newest(), 'the 05:49 bar would pop in').toBe(false)
+    at(ROLL + 20)
+    const proved = await prepared({ last: MISSING - 60, vt: ROLL + 12, extra: { tail_status: 'verified' } })
+    expect(proved.pf.peekDisplayable('QUIET', '1', EXT), 'the server proved the bar empty').toBe(true)
+  })
+  it("G6 the session's first ten bars count as every bar, the overnight gap none", async () => {
+    const OPENED = et('2026-12-08', 4, 0)
+    at(OPENED + 6 * 60 + 20)                                  // 04:06:20: rows 04:00-04:04, the 04:05 bar unproved
+    const w = await prepared({ last: OPENED + 4 * 60, vt: OPENED + 5 * 60 + 50, drop: (t) => t > CLOSE + 3600 && t < OPENED })
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT)).toBe('active')
+    expect(w.store.peek(w.pf.keyFor('QUIET', '1', EXT)).bars.at(-6).t, 'NON-VACUITY: the sixth row back is yesterday').toBeLessThanOrEqual(CLOSE + 3600)
+  })
+  it('G6b the regular open starts a new session on an extended view', async () => {
+    const RTH = et('2026-12-08', 9, 30)
+    at(RTH + 6 * 60 + 20)
+    const thinPre = (t) => t < RTH && t % 420 !== 0           // one pre-market print every seven minutes
+    expect((await prepared({ last: RTH + 4 * 60, vt: RTH + 5 * 60 + 50, drop: thinPre })).pf.newestBarWhy('QUIET', '1', EXT)).toBe('active')
+  })
+  it('G6c CONTROL past the first ten, one gap makes it sparse: released past the lag', async () => {
+    const OPENED = et('2026-12-08', 4, 0)
+    at(OPENED + 13 * 60 + 20)                                 // 04:13:20: the 04:12 bar unproved, 04:06 never printed
+    expect((await prepared({ last: OPENED + 11 * 60, vt: OPENED + 12 * 60 + 50, drop: (t) => t === OPENED + 6 * 60 })).newest()).toBe(true)
   })
   it('D1 a dated window is asked for the rows its view draws; a live key is asked as before', async () => {
     const barsAsked = async (opts) => {

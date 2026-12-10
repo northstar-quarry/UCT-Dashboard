@@ -363,6 +363,9 @@ export const TAIL_LAG_RETRY_MS = 1000
 export const TAIL_LAG_RETRIES = 2
 // (2026-12-09) defined beside the one currentness rule that reads it too (marketSession intradayBarCurrentness)
 export { TAIL_LAG_WINDOW_MS }
+/** (2026-12-10) A name holding this many bars in a row, up to the one the server has not proved, trades in every bar
+ *  (createPrefetch `_tradesEveryBar`). */
+export const ACTIVE_BARS = 10
 /** ⭐ (review of #2721; owner: "no lag, proper instant feeling") The longest a switch holds the previous chart for a copy
  *  lacking a closed bar (_untilClosed): its own ask or the row's push stream, whichever brings the bar first; then what the
  *  server answered paints, under its honest status (UPDATING while it still lacks the bar). */
@@ -2156,8 +2159,10 @@ export function createPrefetch(o = {}) {
    *   'open'       the newest closed bar is the session's FIRST: a copy ending last session lacks it and the overnight gap
    *                (#2733), and the opening price can rescale the chart
    *   'gap'        the missing bar goes in BEFORE a forming one on screen (a live gap: reducer liveGapStart)
-   *   'printing'   the newest row is the bar just before the missing one, less than TAIL_LAG_WINDOW_MS after the roll: the
-   *                name trades, and the store has not landed the bar that just closed (_ownGrace's rule)
+   *   the newest row is the bar just before the missing one, so the name is PRINTING and the store may not have landed the
+   *   bar that just closed (_ownGrace's rule; 7-42 s late at the open). Split by how it trades (_tradesEveryBar):
+   *   'active'     in every bar: refused, with no time limit, until the bar lands or is proved
+   *   'printing'   in some bars: refused less than TAIL_LAG_WINDOW_MS after the roll
    * All are read when they are ASKED, on the copy held then: the same answer whichever path the prepare reported on (a saved,
    * lake or device copy reports before the server's answer lands, with no roll hold spent on that answer).
    */
@@ -2176,8 +2181,30 @@ export function createPrefetch(o = {}) {
     if (opened != null && newest <= opened) return 'open'
     if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'
     const tail = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
-    if (bucketEndUnix(tail, p.tf) >= newest && now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
+    if (bucketEndUnix(tail, p.tf) >= newest) {
+      if (_tradesEveryBar(s, p.tf, newest, _viewExt(key, showExtended))) return 'active'
+      if (now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
+    }
     return null
+  }
+  /**
+   * Does the name trade in EVERY bar: are all the ACTIVE_BARS buckets before `missing` (a bucket's start, unix s) held? Only
+   * buckets of the session `missing` is in count, so the overnight gap never makes a busy name look sparse; on an extended
+   * view the pre-market, the regular session and the after-hours are three (a busy name's thin pre-market says nothing
+   * of it at 09:35). Fewer than ACTIVE_BARS of them so far: not known, so true (the safe side).
+   */
+  function _tradesEveryBar(s, tf, missing, ext) {
+    const from = Math.max(...[_sessionOpenUnix(missing * 1000, ext), _sessionOpenUnix(missing * 1000, false), closedSessionCloseUnix(missing, false)]
+      .filter((t) => Number.isFinite(t) && t <= missing))
+    let i = s.bars.length - 1
+    let t = missing
+    for (let n = 0; n < ACTIVE_BARS; n++) {
+      t = bucketStartUnix(t - 1, tf)
+      if (!(t >= from)) return true
+      while (i >= 0 && s.bars[i].t > t) i--
+      if (!(i >= 0 && s.bars[i].t === t) && s.developing?.t !== t) return false
+    }
+    return true
   }
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
