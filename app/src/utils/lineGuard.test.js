@@ -63,8 +63,9 @@ describe('the guard', () => {
     set(null)
     const ctl = new AbortController()
     let sig = null
+    const timers = vi.getTimerCount()
     const s = state(guardedFetch((signal) => { sig = signal; return never() }, (r) => r, ctl.signal))
-    expect([sig === ctl.signal, vi.getTimerCount()]).toEqual([true, 0])
+    expect([sig === ctl.signal, vi.getTimerCount() - timers]).toEqual([true, 0])
     await run(600_000)
     expect(s.v).toBe('PENDING')
   })
