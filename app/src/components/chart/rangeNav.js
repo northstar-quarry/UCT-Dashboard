@@ -16,13 +16,16 @@
  * ⭐⭐ (2026-12-10, the ticker sweep: 'Origin' pressed on an intraday chart did nothing for 6 s, FTS 60m, POWI 15m, KR, NWSA,
  * FISV, AOMN) IS AN INTRADAY CHART'S HISTORY ALL HERE, so that Origin frames its first bar now? On the bar store a press
  * asks no depth of an intraday chart (useBarSnapshotBars raises D/W/M's only): its older rows come from the lake's load
- * alone. So it is here when that load is not due (`depthDue`: prefetch lakePending, not failed). It was read off the
- * legacy source's fetch, which the store never runs: the press waited for rows nobody had asked for, to its 6 s stall
- * timer. The legacy source keeps its own rule.
+ * alone. It was read off the legacy source's fetch, which the store never runs: the press waited for rows nobody had
+ * asked for, to its 6 s stall timer. The legacy source keeps its own rule.
+ * ⛔ (review of #4567) On the store, never by its rows alone: the lake's load is bounded (1m, 5m), so a chart whose load is
+ * done still has older bars, and framing its first loaded bar in the centre left a blank half those bars then filled in. Only
+ * the PROOF that nothing is older (`historyComplete`, rangePressPlan) frames at once; else the press asks for the rows the
+ * view will show and frames when they are in (StockChart startIntradayOrigin).
  */
-export function intradayDeepLoaded({ store = false, depthDue = false, barCount = 0, fullTarget = 0, validating = false, rows = 0 } = {}) {
+export function intradayDeepLoaded({ store = false, barCount = 0, fullTarget = 0, validating = false, rows = 0 } = {}) {
   if (!(rows > 1)) return false
-  return store ? !depthDue : barCount === fullTarget && !validating
+  return !store && barCount === fullTarget && !validating
 }
 
 /**
@@ -49,6 +52,10 @@ export function rangePressPlan({ val, pending = null, historyComplete = false, d
 export function wholeAsDrawn({ storeComplete = false, storeFirstMs = null, chartFirstMs = null } = {}) {
   return !!storeComplete && Number.isFinite(storeFirstMs) && Number.isFinite(chartFirstMs) && storeFirstMs === chartFirstMs
 }
+
+/** (2026-12-10) The older windows one Origin press on an intraday chart asks for (a lake window is 6,000 rows, a view's left
+ *  half and its lookback seldom over 4,000). */
+export const ORIGIN_OLDER_READS = 3
 
 /** May a pending press's stall timer apply it? Only while that very press is still the pending one. */
 export const stallStillOurs = (pendingNow, nav) => !!nav && pendingNow === nav
