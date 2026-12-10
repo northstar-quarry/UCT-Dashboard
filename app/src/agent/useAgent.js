@@ -36,7 +36,7 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
-import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
+import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, gateLeftOut, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
@@ -1890,7 +1890,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         // AUDIT-2 P2 (12-09, planner v2): the caller learns WHICH ops this gate left out (the same objects it passed in), so a
         // v2 plan group tells the server those steps did not run — never that they wait on the card or were done (steps.js)
-        onExcluded?.((opsIn || []).filter(o => !g.ops.includes(o) && !g.ops.some(k => k?.action === o?.action && k?.target === o?.target)))
+        onExcluded?.(gateLeftOut(opsIn, g.ops))
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
         // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card

@@ -303,7 +303,9 @@ export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = f
 
 export const NOT_RUN = 'UCT did not run this part of the plan (the reply above says why); the rest of the plan ran'
 /** AUDIT-2 P2 (12-09): the step result of a group member the executor's excluded-chart gate (useAgent execute, #988) left out
- *  before anything ran — it neither waits on the card nor ran, so the server never settles it as done when the card is approved */
+ *  before anything ran — it neither waits on the card nor ran, so the server never settles it as done when the card is approved.
+ *  The result carries the distinct marker `excluded: true` (turn_v2._settle_step): the gate's own panel line already told the
+ *  member, so the server's Not-done lines skip it — this text is the MODEL's step result, never a member line. */
 export const EXCLUDED_NOT_RUN = 'UCT left this step out before it ran: it would have changed a chart the member’s request leaves alone (the member was told). Nothing changed there'
 export function groupOutcomes(bodies, ops, final) {
   if (ops.length <= 1 || final.status !== 'done') return ops.map(() => final)
@@ -476,7 +478,7 @@ export function createStepRunner() {
       }
       // the members the gate left out did not run; the rest share the group's outcome, credited op by op among THEMSELVES
       const sub = groupOutcomes(bodies, keptIdx.map(i => ops[i]), res)
-      const each = run.map((_, i) => (leftOut[i] ? { status: 'refused', refusal: EXCLUDED_NOT_RUN } : sub[keptIdx.indexOf(i)]))
+      const each = run.map((_, i) => (leftOut[i] ? { status: 'refused', refusal: EXCLUDED_NOT_RUN, excluded: true } : sub[keptIdx.indexOf(i)]))
       if (active.stepLog) {
         // each step from its OWN result (never the group's): ran = its own status is done; an explicit no-op is known only
         // for a step that was its group alone (a group's records do not say which op found nothing to do)

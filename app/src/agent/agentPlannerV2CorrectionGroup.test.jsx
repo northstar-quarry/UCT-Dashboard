@@ -87,6 +87,26 @@ describe('a correction group: set A, put B back (B excluded by the words)', () =
     expect(srv.resumes.map(r => [r.id, r.status])).toEqual([['s2', 'done']])
   }, 60000)
 
+  // AUDIT-2 E3 (12-09): the kept members are credited op by op AMONG THEMSELVES (groupOutcomes over the kept ops only) — with
+  // the left-out member FIRST and a DIFFERENT action, crediting over every op would hand the kept member the left-out op's
+  // outcome. Here the kept op changes nothing (AMD is already daily), so the plan applies at once and its outcome is `done`.
+  it('the left-out member FIRST with another action: the kept member is credited by its OWN op (done), the left-out one refused', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ group: [{ action: 'chart.setType', target: chart(c, 0), args: { type: 'line' } }, { action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'D' } }] }),
+      { reply: 'ok' },
+    ])
+    const m = p.mount(...TWO())
+    await m.say('make the NVDA chart weekly')
+    await m.say('sorry I meant AMD, not NVDA')
+    await settled()
+    expect(statuses()).toEqual([['s1', 'refused'], ['s2', 'done']])
+    expect(srv.results[0].refusal).toBe(EXCLUDED_NOT_RUN)
+    expect(srv.results[0].excluded).toBe(true)
+    expect(srv.results[1].refusal).toBeUndefined()
+    expect(srv.results[1].excluded).toBeUndefined()
+    expect(p.proposals()).toHaveLength(0)
+  }, 60000)
+
   it('control: a group no words exclude runs as one plan, every step done (unchanged)', async () => {
     srv = installStepServer(p, [
       (c) => ({ group: [{ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'W' } }, { action: 'chart.setTimeframe', target: chart(c, 0), args: { timeframe: 'W' } }] }),
