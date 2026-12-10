@@ -682,9 +682,9 @@ BUDGET = {
     # gap ladder climbs 3 -> 6 -> 50 (the level-4 jump was 3 -> 12 key and hairline gaps at once)
     # r19 B6 (owner 12/09 "even the highest sensitivity misses a lot"): pattern level 5 = every shape a detector found
     # (pattern.L5_MAX more); B7: the concepts' own ladder (live ones by level 3, the window's history by 5)
-    "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 16],
+    "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 20], "pattern": [1, 2, 3, 4, 16],
              "concepts": [1, 3, 8, 20, 40], "candle": [1, 3, 5, 8, 14],
-             "cycle": [2, 4, 6, 9, 14], "gap": [1, 2, 3, 6, 50],
+             "cycle": [2, 4, 6, 9, 24], "gap": [1, 2, 3, 6, 50],
              # r19 B3: level 1 the event AVWAP, 2 the anchored AVWAP, 3 one weekly level, 4 the other weekly level
              "ref": [1, 2, 3, 4, 4]},
 }
