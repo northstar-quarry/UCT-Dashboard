@@ -53,7 +53,7 @@ function lakeOf({ ms = 0, deaf = false } = {}) {
   return { olderBars, prime: vi.fn(), hasSymbol: vi.fn(async () => true), calls }
 }
 
-async function boot({ lake }) {
+async function boot({ lake, extended }) {
   vi.resetModules()
   const server = installFakeBarsServer()
   const { createBarStore } = await import('./index')
@@ -64,7 +64,7 @@ async function boot({ lake }) {
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: lake,
   })
-  const pf = createPrefetch({ store, tickerMeta: () => {} })
+  const pf = createPrefetch({ store, tickerMeta: () => {}, ...(extended ? { extended } : {}) })
   return { server, store, pf, LINKED_LAKE_MAX, TYPED_JOIN_QUIET_MS, k: (sym, tf) => keyOf({ sym, tf }) }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
@@ -150,6 +150,24 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
       const got = asks(lake, k30)
       expect(got.length, `${typed} ${held}`).toBe(1)
       expect(bounded(got[0], '30'), `${typed} ${held}: ${got[0]}`).toBe(true)
+    }
+  })
+
+  it('L10 an extended 1h chart typed into: its own pieces are its frame's too, held or not; a regular one's are the depth, as before', async () => {
+    const { COVER_ROWS } = await import('./coverRows')
+    for (const [showExtended, held] of [[true, false], [true, true], [false, false]]) {
+      const lake = lakeOf()
+      const w = await boot({ lake, extended: () => showExtended })
+      const { keyOf } = await import('./types')
+      const key = keyOf({ sym: 'REAL', tf: '60', session: showExtended ? 'eth' : 'rth' })
+      await holdAnswered(w, held ? [w.k('REAL', 'D'), key] : [w.k('REAL', 'D')])
+      w.pf.warmTypedSymbol('REAL', '60', { alsoTfs: [], showExtended })
+      await tick(80)
+      await w.server.drain()
+      await tick(80)
+      const asks = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+      expect(asks.length, `${showExtended} ${held}`).toBe(1)
+      if (showExtended) { expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS); expect(asks[0]).toBeLessThan(1000) } else expect(asks[0]).toBeGreaterThan(10000)
     }
   })
 

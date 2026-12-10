@@ -3109,6 +3109,9 @@ export function createPrefetch(o = {}) {
     // answer is usually held by Enter.
     const closedBehind = (s) => _behindClock(key, s)
     const held = S().peek(key)
+    // (2026-12-10) the extended 1h chart's own depth is up to 50,000 rows, and no device copy covers Enter meanwhile: its
+    // frame's pieces only, as a linked key's (_linkedFrame). Every other timeframe's whole depth, as below.
+    const ownFrame = p.session === 'eth' ? _linkedFrame(key) : 0
     // the flip paints it as it is; or, behind, it was answered a moment ago (Enter asks for itself: prepareForDisplay)
     // ⭐ ...WITH ITS WHOLE DEPTH (2026-11-26, typed vs arrow on a board with a list). A typed LIST member is held this way
     // (the list's warm answered it, ~500-1,100 bars) and nothing joined its lake depth before Enter: the first frame drew
@@ -3118,7 +3121,7 @@ export function createPrefetch(o = {}) {
     // smaller depth) has it joined now, the same load the chart's subscribe makes after Enter (store.lakeSeed: the same
     // rows, the same reducer rule), while the member is still typing. No bar request; nothing for a key already whole.
     if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && (!closedBehind(held) || _justAnswered(key))) {
-      if (S().lakePending?.(key)) _joinLake(key)
+      if (S().lakePending?.(key)) _joinLake(key, null, ownFrame)
       _joinLinked(T, tf, alsoTfs)
       _fetchLinked(T, tf, alsoTfs, null, cover)
       return null
@@ -3165,7 +3168,7 @@ export function createPrefetch(o = {}) {
       // never-opened ticker holds ~300 newest 5m rows: it painted no request, the switch then waited for the lake's join
       // after Enter (owner board: 51-110 ms, the newest lake piece landing late), so a short copy is now asked from the
       // server too, here, like a ticker with no copy at all: by Enter its answer covers the view and the switch paints it.
-      if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key); return 'cache' }
+      if (!behind && _localPaints(s0, fetchTf(String(tf))) && _viewRows(s0, key, extOf(undefined)) >= COVER_ROWS) { _joinLake(key, null, ownFrame); return 'cache' }
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)
       const s = await ensure(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: s0 || {} })
       if (ctl.signal.aborted && !mine.kept) return false
@@ -3173,7 +3176,7 @@ export function createPrefetch(o = {}) {
       // key held with only the answer's ~1,150 bars painted shallow and the depth joined a blink later
       // (production A/B: first frame ~1,100 bars, the lake's depth ~250 ms after). The lake's whole
       // depth joins it now, while the member is still typing.
-      if (typed === mine) _joinLake(key)
+      if (typed === mine) _joinLake(key, null, ownFrame)
       // (an intraday answer early in a bucket can be the forming bar alone: still the server's answer)
       return s?.restSeen && !s.error && (s.depth || s.developing) ? 'network' : false
     })().catch(() => false).finally(() => { if (typed === mine) typed = null })
