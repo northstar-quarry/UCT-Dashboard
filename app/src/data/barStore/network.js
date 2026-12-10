@@ -407,6 +407,9 @@ export function createNetwork({
   /** (follow-up of #3391, F1) keys whose last lake load FAILED (not aborted): nothing more is coming from it now, which is
    *  not "the lake has no more" (lakeUnavailable). Cleared when a load settles or a new one starts. */
   const lakeFailed = new Set()
+  /** (2026-12-10) keys whose last settled lake load left NOTHING OUT: every row the lake gave is held, or it gave none. A load
+   *  whose rows the reducer refused (no bar in common with the held ones) settles too, and is not in here (`nothingOlder`). */
+  const lakeAllHeld = new Set()
   /** (review of #3038) key -> the depth at which the deep D/W/M history joined from a SEALED, NON-PARTIAL answer */
   const deepComplete = new Map()
   const LAKE_SETTLED_MAX = 2000
@@ -2385,6 +2388,9 @@ export function createNetwork({
           lakeSettled.delete(key)
           lakeSettled.set(key, depth)
           if (lakeSettled.size > LAKE_SETTLED_MAX) lakeSettled.delete(lakeSettled.keys().next().value)
+          lakeAllHeld.delete(key)
+          if (joined) lakeAllHeld.add(key)
+          if (lakeAllHeld.size > LAKE_SETTLED_MAX) lakeAllHeld.delete(lakeAllHeld.values().next().value)
           lakeComplete.delete(key)
           // complete only when the rows joined (or added nothing new) on an entry the server answered in this life: a
           // seed before the answer can be discarded by it (another basis), so it never stamps the key
@@ -2430,7 +2436,9 @@ export function createNetwork({
     /**
      * ⭐ (2026-12-10) IS THERE NOTHING OLDER TO COME for intraday `key`, by both sources that could bring it? The held rows reach
      * back to the first row the SERVER holds (`heldFrom`: its full answer was not cut), and the history LAKE loaded and
-     * brought all it has (not due, and not a failed load, which says nothing). False without a lake, on any doubt.
+     * brought all it has: not due, not a failed load (which says nothing), and ⛔ NO ROW OF IT REFUSED (`lakeAllHeld`): a
+     * server holding only today's few rows while it backfills shares no bar with a lake that ends yesterday, the
+     * reducer keeps none of it, and the history that exists would fill in after the paint. False without a lake.
      * ⛔ Not the proof of a whole series (reducer `wholeFrom`, historyComplete): the server may still be fetching more.
      */
     nothingOlder(key) {
@@ -2439,7 +2447,7 @@ export function createNetwork({
       const from = heldFrom.get(key)
       const s = registry.peek(key)
       return from != null && !!s?.restSeen && s.bars.length > 0 && s.bars[0].t <= from
-        && !api.lakePending(key) && !api.lakeUnavailable(key)
+        && !api.lakePending(key) && !api.lakeUnavailable(key) && lakeAllHeld.has(key)
     },
     /**
      * Is the deep sealed history of D/W/M `key` still DUE (see `deepPrimes`)? The split applies, the

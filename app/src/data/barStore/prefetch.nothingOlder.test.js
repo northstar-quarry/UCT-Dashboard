@@ -10,6 +10,9 @@
 //   N5 CONTROL a server that states nothing (an older one): never
 //   N6 CONTROL the lake brings older rows: they are held, and the statement still holds only for what is held
 //   N7 CONTROL no lake on this page: never
+//   N8 the server holds only today's rows while it backfills, the lake ends yesterday (no bar in common: the reducer refuses
+//      its rows): never, whichever of the two lands first
+//   N9 CONTROL the lake's rows share the held bars: joined, and the view is covered
 // Real store, network, persist and facade; synthetic prices.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -107,6 +110,24 @@ describe('nothing older is coming for a thin name', () => {
     const rows = rthRows(4)
     const w = await page({ rows, from: rows[0].t - 300 })
     expect(w.older()).toBe(false)
+  })
+  // ⛔ (review of #4491) the lake LOADED, and did not fail: its older rows were refused, not absent
+  const YESTERDAY = et('2026-12-07', 15, 55)
+  it.each([['after the answer', 300], ['before the answer', 0]])('N8 today's rows only, a lake ending yesterday, landing %s: never', async (_w, ms) => {
+    const rows = rthRows(4)
+    const older = rthRows(900, YESTERDAY)
+    const lake = vi.fn(async () => { if (ms) await new Promise((resolve) => setTimeout(resolve, ms)); return { bars: older, exhausted: false, complete: true } })
+    const w = await page({ rows, from: rows[0].t, lake, wait: 3000 })
+    expect(lake, 'non-vacuity: the lake answered').toHaveBeenCalled()
+    expect(w.held(), 'non-vacuity: its rows were refused').toBe(4)
+    expect(w.pf.lakeUnavailable('THIN', '5', SESS), 'non-vacuity: it did not fail').toBe(false)
+    if (ms) expect(w.pf.lakePending('THIN', '5', SESS), 'non-vacuity: and it is not due').toBe(false)
+    expect(w.older(), 'a short chart, then a fill-in').toBe(false)
+  })
+  it('N9 CONTROL: a lake that shares the held bars joins and covers the view', async () => {
+    const rows = rthRows(4)
+    const w = await page({ rows, from: rows[0].t, lake: async () => { await new Promise((resolve) => setTimeout(resolve, 300)); return { bars: rthRows(900), exhausted: false, complete: true } }, wait: 3000 })
+    expect(w.held()).toBeGreaterThan(COVER_ROWS)
   })
   it('N7 CONTROL: no lake on this page: never', async () => {
     const w = await page({ lake: null })
