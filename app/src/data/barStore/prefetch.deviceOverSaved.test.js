@@ -158,7 +158,7 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     store.dispose()
   })
 
-  it('V6 a tester sees what became of the device copy: joined, or the rule that refused it; a member's page keeps nothing', async () => {
+  it('V6 a tester sees what became of the device copy: joined, or the rule that refused it; any other page keeps nothing', async () => {
     vi.setSystemTime(NOW)
     const trailOf = async (through, tester) => {
       memClear()
