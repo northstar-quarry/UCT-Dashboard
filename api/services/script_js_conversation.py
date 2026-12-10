@@ -25,6 +25,7 @@ from api.services import code_paste, cookbook
 from api.services import door_self_verify
 from api.services import output_budget
 from api.services import script_reply
+from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
 
@@ -60,10 +61,12 @@ TOOL = {
             # ⭐⭐ (2026-12-07, empty-reply class) `reply` BEFORE the code: written last, after a long script, it came back
             # empty; generated first, the model states the rule before it spends its budget on code
             "reply": {"type": "string", "minLength": 1,
-                      "description": ("REQUIRED and never empty; write it FIRST, before the program. Two or three plain "
-                                      "sentences for the member: what it draws, the key rule it follows (when it marks, "
-                                      "fills, groups or resets), whether it repaints or reads another timeframe with "
-                                      "look-ahead, and any ambiguity resolved.")},
+                      # ⭐⭐ (2026-12-09, communication audit) how to read it, the defaults, plain words, ONE offer
+                      "description": ("REQUIRED and never empty; write it FIRST, before the program. Two to four plain "
+                                      "sentences for the member: what it draws and how to read it, the key rule it "
+                                      "follows (when it marks, fills, groups or resets), whether it repaints or reads "
+                                      "another timeframe with look-ahead, and any ambiguity resolved. "
+                                      + reply_voice.SCRIPT_REPLY_RULES + " " + reply_voice.EDIT_SHORT_RULE)},
             "name": {"type": "string", "description": "a short indicator name"},
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
             # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
@@ -73,11 +76,9 @@ TOOL = {
                                           "the script, a proxy for data UCT does not serve), each in a few plain "
                                           "words: what it is and what it stands in for. An empty list when every "
                                           "number is read as it is. UCT adds these to the reply itself.")},
+            # ⭐⭐ (2026-12-09, communication audit D5) only what the member's OWN words asked for: never padding
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
-                          "description": ("EVERY part of the member's request this script does NOT do (a message or "
-                                          "delivery it cannot send, data it cannot read, a capability this engine "
-                                          "lacks), each in a few plain words. An empty list only when the script does "
-                                          "everything asked. UCT adds these to the reply itself.")},
+                          "description": reply_voice.NOT_BUILT_RULE},
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -223,7 +224,6 @@ _LIMIT_CLAIM = re.compile(
     r"|\b(\d{1,5})\s*(?:[-\s]\s*)?" + _DRAW_NOUN + r"\b[^.!?\n]{0,40}?\b(?:limit|cap|max(?:imum)?|at\s+(?:a\s+)?time)\b"
     r"|\b" + _DRAW_NOUN + r"\b[^.!?\n]{0,30}?\b(?:limited|capped|restricted)\s+(?:to|at)\s+(\d{1,5})\b",
     re.I)
-_CAP_SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
 
 
 def without_false_drawing_limit(reply: Any, source: Any) -> Any:
@@ -235,13 +235,19 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
         cap = int(ssl.drawing_caps()["maxDrawings"])
         code = str(source or "")
         kept = []
-        for s in _CAP_SENTENCE.findall(reply):
+        dropped = False
+        # ⭐⭐ (2026-12-09, communication audit D8) split digit- and name-safe (`sentences_of`: "0.5" and "bar.alert()" are
+        # never sentence ends), and the reply comes back UNCHANGED when no sentence was dropped
+        for _start, _end, s in sentences_of(reply):
             m = _LIMIT_CLAIM.search(s)
             n = (m.group(1) or m.group(2) or m.group(3)) if m else None
             if n is not None and int(n) != cap and not re.search(r"(?<![\w.])" + n + r"(?![\w.])", code):
+                dropped = True
                 continue
             kept.append(s)
-        out = re.sub(r"\s+", " ", " ".join(x.strip() for x in kept)).strip()
+        if not dropped:
+            return reply
+        out = re.sub(r"[ \t]+", " ", " ".join(x.strip() for x in kept)).strip()
         return out or reply
     except Exception:                               # noqa: BLE001 -- the reply as written
         return reply
@@ -1193,7 +1199,8 @@ AFTER_PINE_NOTE = (
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              handoff: bool = False, core_only: bool = False, after_pine: bool = False) -> List[dict]:
+              handoff: bool = False, core_only: bool = False, after_pine: bool = False,
+              picture: Optional[Mapping[str, str]] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
@@ -1201,6 +1208,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
+    out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1329,7 +1337,7 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
             cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
-            kept: Optional[str] = None) -> Dict[str, Any]:
+            kept: Optional[str] = None, picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
@@ -1351,7 +1359,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
-                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")))
+                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
+                             picture=picture)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -1389,6 +1398,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
                 reply = got["reply"]
+            reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
@@ -1398,7 +1408,19 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
-            said = _sc.with_not_built(said, answer)
+            # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
+            drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
+            legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
+                                                     if i not in drawn_before])
+            if legend:
+                trace["js"]["legend"] = True
+                said = _sc.said_with_line(said, legend, REPLY_MAX_CHARS)
+            if not prior:
+                chosen = reply_voice.settings_line(source, message, reply, "js")
+                if chosen:
+                    trace["js"]["settings_said"] = True
+                    said = _sc.said_with_line(said, chosen, REPLY_MAX_CHARS)
+            said = _sc.with_not_built(said, answer, message, REPLY_MAX_CHARS)
             said = dconv.with_release_bar_note(said, message, source)   # (2026-12-07 ruling) N bars, as asked
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
                 trace["js"]["ttm_quarter_soft"] = True
@@ -1418,7 +1440,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
-            said = _sc.with_kept_line(said, prior, source)
+            said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
@@ -1445,7 +1467,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if dc.spend_for(user_id, market_date) >= cap_usd:
                 return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
-            request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
+            from api.services import definition_conversation as _dcn
+            request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:
                 call_started = time.monotonic()
                 try:
@@ -1482,7 +1505,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if answer is not None:
                     trace["js"]["salvaged"] = True
             reply = answer.get("reply") if isinstance(answer, dict) else None
-            reply = reply.strip()[:REPLY_MAX_CHARS] if isinstance(reply, str) else ""
+            reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
             # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
             # gets its repair while a call is left: the series, by id, and the order to build with it
             claims = data_catalogue.false_claims(" ".join([reply] + _not_built_texts(answer)))
@@ -1595,7 +1618,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if answered:
                 trace["js"]["answered"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
-                                              cap=REPLY_MAX_CHARS)
+                                              cap=REPLY_MAX_CHARS, prior=prior)
             if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
@@ -1603,7 +1626,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
-                                              cap=REPLY_MAX_CHARS)
+                                              cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")

@@ -3308,6 +3308,11 @@ def _settle_loop() -> None:
             _ymd_due = _night.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _night.run_night(_ymd_due)
+            # then the 15m / 30m / 60m bars that reach past our own 5m (BARS_OWN_WICKS: dry, the default; 1; undo; or 0)
+            from api.services import bars_own_wicks as _own
+            _ymd_due = _own.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _own.run(_ymd_due)
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))
