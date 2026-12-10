@@ -140,6 +140,26 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: python -m pytest tests/test_corp_actions_census.py -q -p no:cacheprovider
 
+      # 2026-12-10 (owner: "a check that exists but never runs is insufficient"). The three registration rails for
+      # model and vendor calls ran in NO pull-request or merge-queue job, only in the report-only nightly, and two sat
+      # red on master unseen: tests/test_vendor_callsite_census.py from about 2026-11-28 and
+      # tests/test_ai_doors_census.py (the nightly of 2026-12-09, run 48422326410, failed both) until #4481 registered
+      # the missing rows. Static: each parses the tree's Python with `ast` (no network, no keys, no git history; the
+      # vendor rail's `git show` is its operator entry only). Measured nightly times (tools/pytest_shard_timings.json):
+      # doors 49 s, vendor 121 s, LLM timeouts 26 s, about 3.3 min on a job that took 9.6 min (run 48481736646) under
+      # its 15 min timeout.
+      - name: Every module that calls a model is in the AI door table
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_ai_doors_census.py -q -p no:cacheprovider
+
+      - name: Every vendor call site matches the ratchet baseline
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_vendor_callsite_census.py -q -p no:cacheprovider
+
+      - name: No LLM client is built without an explicit timeout
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m pytest tests/test_llm_timeout_census.py -q -p no:cacheprovider
+
       # 2026-11-20: 2,741 of 3,450 test files ran in no lane; tools/domain_test_census.py maps every one to a
       # domain by its own imports and this rail holds that each lands in a lane, a queued domain, or EXEMPT
       - name: Every test file lands in a lane, a queued domain, or EXEMPT
@@ -188,5 +208,6 @@ jobs:
           echo "  python tools/check_repo_hygiene.py"
           echo "  python -m pytest tests/test_no_shadowed_definitions.py -q"
           echo "  python -m pytest tests/test_tools_pin_the_root.py tests/test_queue_dispositions.py tests/test_corp_actions_census.py -q"
+          echo "  python -m pytest tests/test_ai_doors_census.py tests/test_vendor_callsite_census.py tests/test_llm_timeout_census.py -q"
           echo ""
           echo "This run checks out the MERGE with master: a red this PR did not cause means master is red. Fix master forward."
