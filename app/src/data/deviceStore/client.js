@@ -110,6 +110,13 @@
 // the thread back every slice, never waiting on a read's I/O (workerCore FEED_AT_OPEN). `localStorage['uct.deviceStore.feedAtOpen'] = '0'` turns the at-open ask off in this
 // browser (an A/B: the gate alone, as before), read once per page load.
 //
+// ⭐ THE FIRST EXTENDED-HOURS DOWNLOAD WAITS ITS TURN (2026-12-10, ethFirst.js). A browser that holds none of those packs asks
+// for them at its own moment, 0 to 10 minutes after a page that wants them first settled (kept across reloads), and then
+// only once the member has paused: no press or typing for ETH_QUIET_MS, at most ETH_QUIET_MAX_MS of waiting, never while
+// hidden. The ask is its own re-check, so the leader takes it after the main packs (workerCore `ethNext`), and the download
+// itself pauses under the member's chart reads like every pack's. Afterwards, and where it was switched on by hand, the ask
+// rides the main one as before.
+//
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
@@ -119,8 +126,10 @@ import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
-import { WORKER_SERVED_TFS, FIRST_SEED_TFS, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, setDeviceWmNamed } from './tfs'
+import { WORKER_SERVED_TFS, FIRST_SEED_TFS, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
 import { ethPacksWanted, onEthPacksWanted } from './extHours'
+import { ethFirstWait, noteEthHeld } from './ethFirst'
+import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
@@ -143,6 +152,10 @@ export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
  *  goes out exactly as before (same message, same tick). */
 export const DISK_ASK_MS = 2000
 const _desktopDisk = () => (hasDesktopFeature('disk-space') ? getDesktopDiskSpace() : null)
+/** The first extended-hours download starts once the member has pressed and typed nothing for this long... */
+export const ETH_QUIET_MS = 5000
+/** ...or has kept at it for this long since its moment came (the download itself gives way to their chart reads). */
+export const ETH_QUIET_MAX_MS = 2 * 60_000
 export const SYNC_CACHE_MAX = 96
 /** ⭐ ...AND A BYTE BOUND (2026-11-28, the full-depth daily pack). A full-depth D copy is up to ~12,600 rows (six Float64
  *  columns: ~0.6 MB), so 96 of them could hold ~58 MB of one page's heap. The least recently read go first once the
@@ -226,6 +239,9 @@ export function createDeviceClient({
   extPacks = _extPacks,
   ethPacks = ethPacksWanted,
   onEthPacks = onEthPacksWanted,
+  ethFirst = ethFirstWait,
+  ethHeld = noteEthHeld,
+  lastInput = () => Math.max(lastPress(PRESS), lastPress(PRESS_OR_TYPE)),
   feedAtOpen = _feedAtOpen,
   openedAt = _openedAt,
   diskSpace = _desktopDisk,
@@ -248,6 +264,35 @@ export function createDeviceClient({
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
   /** `eth: true` on an ask while this device keeps the extended-hours packs (extHours.js); else nothing. */
   const _eth = () => { try { return ethPacks() === true ? { eth: true } : null } catch { return null } }
+  let ethOpen = false            // this page may ask for the extended-hours packs (the header: the first download's turn)
+  let ethTimer = null            // ...or waits for it
+  /** `_eth` on an ingest ask: nothing until this browser's first download of them may start. */
+  const _ethAsk = () => {
+    const e = _eth()
+    if (!e || ethOpen) return e
+    let left = null
+    try { left = ethFirst(now()) } catch { left = null }
+    if (left == null) { ethOpen = true; return e }
+    if (ethTimer == null) _ethWait(left)
+    return null
+  }
+  /** Wait `left` ms more, then for the member to pause, then ask. Never two waits; none outlives the client. */
+  function _ethWait(left, since = null) {
+    ethTimer = setTimer(() => {
+      ethTimer = null
+      if (dead || !_eth()) return              // (not wanted any more: wanted again, it is asked for again)
+      let more = null
+      try { more = ethFirst(now()) } catch { more = null }
+      if (more > 0) { _ethWait(more); return }                       // (a timer is cut short: the page slept, the bound below)
+      if (!_visibleNow()) { _ethWait(ETH_QUIET_MS); return }
+      const from = since ?? now()
+      let last = -Infinity
+      try { last = lastInput() } catch { last = -Infinity }
+      if (now() - last < ETH_QUIET_MS && now() - from < ETH_QUIET_MAX_MS) { _ethWait(1000, from); return }
+      ethOpen = true
+      idle(() => { if (!dead && _eth()) _askIngest(true) })
+    }, Math.min(left, 60_000))
+  }
   let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
   const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
@@ -417,6 +462,7 @@ export function createDeviceClient({
         if (r) { pending.delete(m.id); r(m.ok ? (m.res ?? null) : null) }
       } else if (m.type === 'event') {
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
+        if (m.event?.type === 'gen' && m.event.build && isEthSlot(m.event.tf)) ethHeld()
         // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
         if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
         if (m.event?.type === 'wm') _refreshWm()
@@ -425,6 +471,7 @@ export function createDeviceClient({
         status = m
         if (m.supported === false) dsFacts = { supported: false }
         if (_holdsSeed(m.info)) { _maybePersist(); _noteFiles() }
+        if (m.info?.eth && Object.keys(m.info.eth).length) ethHeld()
       }
     }
     worker.onerror = () => {
@@ -561,7 +608,7 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._eth() }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk() }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -585,7 +632,7 @@ export function createDeviceClient({
   function _noteInView(tf) {
     if (inView.has(tf) || !FIRST_SEED_TFS.includes(tf)) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._eth() })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -807,6 +854,7 @@ export function createDeviceClient({
       api.dispose()
     },
     dispose() {
+      if (ethTimer != null) { clearTimer(ethTimer); ethTimer = null }
       const left = []
       for (const ask of asks) for (const w of ask.values()) left.push(w)
       asks.length = 0
@@ -835,7 +883,8 @@ let _default = null
 export function getDeviceClient() {
   if (!_default) {
     _default = createDeviceClient()
-    try { if (typeof window !== 'undefined') window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null) } catch { /* locked-down host */ }
+    // ...and `window.__uctDeviceInfo()`: all of it (the packs held; `live`: today's feed and its `resyncs`)
+    try { if (typeof window !== 'undefined') { window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null); window.__uctDeviceInfo = () => _default.info() } } catch { /* locked-down host */ }
   }
   return _default
 }

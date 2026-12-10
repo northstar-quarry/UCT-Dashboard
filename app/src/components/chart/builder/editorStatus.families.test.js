@@ -86,6 +86,8 @@ describe('refusal families', () => {
     expect(familyOf('pine:objects-only').id).toBe('shape')
     // a chart-period read is not data from another symbol
     expect(familyOf('bind:period-reads').id).toBe('period')
+    // a confirm input waiting for the member's pick on the chart is an input, not a fault
+    expect(familyOf('runtime:awaiting-pick').id).toBe('input')
   })
 
   it('pine:function is a built-in refusal (every throw site is a TradingView built-in), not your own function', () => {

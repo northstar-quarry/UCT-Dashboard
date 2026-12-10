@@ -71,7 +71,7 @@ describe('what the member sees: the control, and the state of THIS page load', (
     const { Card } = await pageLoad({ desktop: true })
     render(<Card />)
     expect(screen.getByText(TITLE)).toBeTruthy()
-    expect(screen.getByText('Keeps recent chart data on this device (about 80 MB) so charts open instantly.')).toBeTruthy()
+    expect(screen.getByText('Keeps recent chart data on this device (about 600 MB) so charts open instantly.')).toBeTruthy()
     expect(control().textContent).toMatch(/Automatic/)
     expect(stateText()).toBe(ON)
     expect(nextText()).toBe('')

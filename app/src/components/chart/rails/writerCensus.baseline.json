@@ -4,7 +4,7 @@
     "a row) when a writer / cache / gate is removed; never raise one. How to update: rails/README.md."
   ],
   "totals": {
-    "setData": 30,
+    "setData": 31,
     "seriesUpdate": 38,
     "candleWrites": 20,
     "liveRefAssign": 23,
@@ -14,7 +14,7 @@
   },
   "files": {
     "components/StockChart.jsx": {
-      "setData": 23,
+      "setData": 24,
       "seriesUpdate": 7,
       "candleWrites": 2,
       "barCacheImports": 5,

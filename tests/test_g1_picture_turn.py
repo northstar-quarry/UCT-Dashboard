@@ -6,8 +6,9 @@ A member attaches a screenshot and says "build this". Held here:
   * it answers to the picture reader's switch and file rules (`indicator_from_image`), refused by that door's own gates
     BEFORE any model call: switched off, no data, a type outside the list, bytes that are not the type they claim, over
     the size ceiling;
-  * every number of a picture-turn change is said as an assumption (on its slot, or in its words); one that is not is
-    refused (`envelope:picture-number-unstated`) and repaired, and a number the member typed is never asked for;
+  * every number of a picture-turn change is said as an assumption (on its slot, or in its words); one the model left
+    unsaid is said by the door on its slot (`mend_picture_numbers`, 2026-12-10: no longer refused), and a number the
+    member typed is never asked for;
   * a turn with no picture is exactly what it was (the guard does not run, nothing is added);
   * a failed call is charged the picture's worst case in tokens, never megabytes of base64;
   * the route carries the picture through.
@@ -80,6 +81,7 @@ def test_a_turn_with_NO_picture_is_what_it_always_was(conv, clean_env, model, vi
     assert isinstance(client.calls[0]["messages"][0]["content"], str)
     assert "<uct_language_notes>" in client.calls[0]["messages"][0]["content"]
     assert '"picture"' not in client.calls[0]["messages"][0]["content"]
+    assert r["envelope"]["assumptions"] == []                 # and the door says no number for it
 
 
 # ── every number is said ──
@@ -90,45 +92,63 @@ def test_a_number_from_the_picture_said_on_its_slot_passes(conv, clean_env, mode
     assert r["ok"] is True and r["envelope"]["assumptions"][0]["slot"] == "value#1"
 
 
+def unstated(envelope, message=WORDS):
+    return dc._unstated_picture_numbers(envelope, message)
+
+
 def test_a_number_said_in_the_words_of_an_assumption_passes():
-    dc.check_picture_numbers(ema_change([{"text": "a 21-bar exponential average, read from the picture"}]), WORDS)
+    envelope = ema_change([{"text": "a 21-bar exponential average, read from the picture"}])
+    assert unstated(envelope) == [] and dc.mend_picture_numbers(envelope, WORDS) == (envelope, 0)
 
 
 def test_a_number_the_member_TYPED_is_theirs_and_needs_no_assumption():
-    dc.check_picture_numbers(ema_change([]), "build this, it is the 21 ema")
+    assert unstated(ema_change([]), "build this, it is the 21 ema") == []
 
 
-def test_a_number_used_silently_is_refused_and_repaired(conv, clean_env, model, vision_on):
-    client = model([emits(ema_change([])), emits(ema_change(SAID))])
+def test_a_number_used_silently_is_SAID_BY_THE_DOOR_and_the_turn_goes_on(conv, clean_env, model, vision_on):
+    """(2026-12-10) once refused (`envelope:picture-number-unstated`) for a second paid call, and the build lost when
+    that call also left one unsaid: the door writes the line, on the number's slot, and the change ships."""
+    client = model([emits(ema_change([]))])
     r = conv.converse(WORDS, user_id="u1", view=empty_view(0), image=PICTURE)
-    assert r["ok"] is True and len(client.calls) == 2 and r["attempts"] == 2
-    assert r["refused_attempts"][0]["gate"] == "envelope:picture-number-unstated"
-    # the repair turn still has the picture in front of it
-    assert client.calls[1]["messages"][0]["content"][0]["type"] == "image"
+    assert r["ok"] is True and r["turn"] == "patch" and len(client.calls) == 1 and r["attempts"] == 1
+    said = r["envelope"]["assumptions"]
+    assert [a["slot"] for a in said] == ["value#1"]
+    assert said[0]["text"] == "assumed 21 for value#1, not readable in the picture"
+    assert dc.MEND_PICTURE_NUMBERS in r["usage"]["mended"]
 
 
-def test_a_number_used_silently_twice_tells_the_member_what_happened(conv, clean_env, model, vision_on):
-    model([emits(ema_change([])), emits(ema_change([]))])
-    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), image=PICTURE)
-    assert r["ok"] is False and r["gate"] == "envelope:picture-number-unstated"
-    assert r["reason"] == dc.GUARD_REFUSALS["envelope:picture-number-unstated"] and "envelope" not in r
+def test_the_mend_keeps_what_the_model_said_and_adds_only_the_unsaid():
+    two = env(0, [{"op": "create", "name": "Two", "outputs": [{"key": "value", "tree": EMA21},
+                                                          {"key": "slow", "tree": call("sma", CLOSE, num(50))}]}],
+              assumptions=SAID, reply="Built two averages.")
+    got, n = dc.mend_picture_numbers(two, WORDS)
+    assert n == 1 and got["assumptions"][0] == SAID[0]
+    assert [a.get("slot") for a in got["assumptions"]] == ["value#1", "slow#1"]
+    assert "50" in got["assumptions"][1]["text"] and "not readable in the picture" in got["assumptions"][1]["text"]
+    assert two["assumptions"] == SAID                         # the model's envelope itself is untouched
 
 
-def test_the_guard_names_the_slot_and_the_number_to_the_model():
-    with pytest.raises(dc._Refused) as got:
-        dc.check_picture_numbers(ema_change([{"text": "an exponential average"}]), WORDS)
-    assert got.value.gate == "envelope:picture-number-unstated" and "value#1 is 21" in got.value.detail
+def test_past_the_ceiling_the_rest_share_one_line():
+    many = [{"key": f"m{n}", "tree": call("sma", CLOSE, num(n))} for n in range(2, 17)]
+    envelope = env(0, [{"op": "create", "name": "Many", "outputs": many}], reply="Built them.")
+    got, n = dc.mend_picture_numbers(envelope, WORDS)
+    assert n == 15 and len(got["assumptions"]) == dc._ASSUMPTIONS_MAX
+    assert "slot" not in got["assumptions"][-1] and "assumed 16 for" in got["assumptions"][-1]["text"]
+
+
+def test_the_unsaid_number_is_named_with_its_slot():
+    assert unstated(ema_change([{"text": "an exponential average"}])) == [("value#1", 21.0)]
 
 
 def test_a_zero_line_and_the_bar_before_are_the_grammars_not_the_pictures():
     tree = {"type": "op", "name": ">", "args": [CLOSE, {"type": "offset", "value": 1, "args": [CLOSE]}]}
-    dc.check_picture_numbers(env(0, [{"op": "create", "name": "Up", "outputs": [{"tree": tree}]}]), WORDS)
+    assert unstated(env(0, [{"op": "create", "name": "Up", "outputs": [{"tree": tree}]}])) == []
     zero = {"type": "op", "name": ">", "args": [CLOSE, num(0)]}
-    dc.check_picture_numbers(env(0, [{"op": "create", "name": "Pos", "outputs": [{"tree": zero}]}]), WORDS)
+    assert unstated(env(0, [{"op": "create", "name": "Pos", "outputs": [{"tree": zero}]}])) == []
 
 
 def test_an_answer_or_a_question_is_never_held_to_it():
-    dc.check_picture_numbers(env(0, [], disposition="answer", reply="It looks like a 21 EMA."), WORDS)
+    assert unstated(env(0, [], disposition="answer", reply="It looks like a 21 EMA.")) == []
 
 
 # ── refused by the picture reader's own gates, before anything is spent ──
