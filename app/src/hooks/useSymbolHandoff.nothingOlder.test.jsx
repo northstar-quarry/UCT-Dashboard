@@ -13,7 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, wake: null }
+const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, wake: null, next: null, asks: [], ask: async () => {} }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.shows,
   lakePending: () => false,
@@ -29,6 +29,8 @@ vi.mock('../data/barStore/prefetch', () => ({
   prefetchBarsToIDB: () => {},
   heldRows: (s, t, o = {}) => (o.answered && !st.answered ? 0 : st.rows),
   onlyNewestUnproven: () => st.newest,
+  recheckBehind: () => st.next,
+  recheckTail: (...a) => { st.asks.push(a); return st.ask() },
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../components/chart/engine/serverCompute', () => ({
@@ -36,7 +38,7 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 }))
 import useSymbolHandoff from './useSymbolHandoff'
 
-beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true }); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 const switchTo = (to) => {
   const h = renderHook(({ s }) => useSymbolHandoff(s, '1'), { initialProps: { s: 'A' } })
@@ -98,5 +100,57 @@ describe('a quiet name just after a bar closed (the server proves "no trade" 30 
     st.answered = true
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     expect(result.current).toBe('FTI')
+  })
+})
+
+// (2026-12-10, the follow-up of #4554) a switch held only on its newest closed bar looks again when that bar is due
+describe('a switch held a bar behind looks again before its hang guard', () => {
+  const held = (over = {}) => Object.assign(st, { prepared: 'authoritative', shows: false, rows: 1005, newest: false, ...over })
+  const to = (s) => { const h = switchTo(s); return h }
+  const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  it('W1 the bar lands on the re-ask: shown then, not at the guard', async () => {
+    held({ next: { inMs: 500, ask: true }, ask: async () => { st.newest = true; st.next = null } })
+    const { result } = to('FTI')
+    await wait(480)
+    expect(st.asks.length, 'asked before its time').toBe(0)
+    expect(result.current).toBe('A')
+    await wait(60)
+    expect(st.asks.length).toBe(1)
+    expect(result.current, 'held to the 4 s hang guard').toBe('FTI')
+  })
+  it('W2 the lag rule ending needs no request: only a look', async () => {
+    held({ next: { inMs: 1000, ask: false } })
+    const { result } = to('FTI')
+    await wait(900)
+    st.newest = true; st.next = null
+    await wait(150)
+    expect(result.current).toBe('FTI')
+    expect(st.asks.length).toBe(0)
+  })
+  it('W3 the re-ask brings nothing: still held, and it never shows the chart by itself', async () => {
+    held({ next: { inMs: 500, ask: true }, ask: async () => { st.next = null } })
+    const { result } = to('FTI')
+    await wait(2000)
+    expect(st.asks.length).toBe(1)
+    expect(result.current).toBe('A')
+  })
+  it('W4 a switch left before its re-ask asks nothing', async () => {
+    held({ next: { inMs: 500, ask: true } })
+    const h = to('FTI')
+    await wait(100)
+    st.prepared = null
+    act(() => { h.rerender({ s: 'MOH' }) })
+    await wait(1500)
+    expect(st.asks.length).toBe(0)
+  })
+  it('W5 CONTROL held for anything else (short of the view, nothing due, due past the guard): no ask', async () => {
+    for (const over of [{ rows: 468, next: { inMs: 500, ask: true } }, { next: null }, { next: { inMs: HANDOFF_HANG_MS, ask: true } }]) {
+      held(over)
+      const h = to('FTI')
+      await wait(3000)
+      expect(h.result.current).toBe('A')
+      h.unmount()
+    }
+    expect(st.asks.length).toBe(0)
   })
 })
