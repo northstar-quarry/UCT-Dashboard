@@ -56,7 +56,7 @@ def test_a_picture_the_formula_lane_declines_is_drawn_by_the_javascript_lane_whi
     assert r["ok"] is True and r["turn"] == "js"
     content = first_content(client.calls[1])
     assert content[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}
-    assert content[1]["type"] == "text" and content[1]["text"].endswith(sc.SCRIPT_PICTURE_NOTE)
+    assert content[1]["type"] == "text" and content[1]["text"].endswith(sc.script_picture_note())
     assert "<member_request>" in content[1]["text"]
 
 
@@ -65,7 +65,7 @@ def test_words_that_name_a_script_object_go_to_the_pine_lane_with_the_picture(co
     r = ask(conv, "Show a label in the corner like this picture", image=PICTURE, accepts=["note.by", "offer", "script"])
     assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
     content = first_content(client.calls[0])
-    assert content[0]["type"] == "image" and content[1]["text"].endswith(sc.SCRIPT_PICTURE_NOTE)
+    assert content[0]["type"] == "image" and content[1]["text"].endswith(sc.script_picture_note())
 
 
 def test_a_refused_picture_is_refused_before_any_lane_the_script_lanes_included(conv, clean_env, model, vision_on, lane):
@@ -86,7 +86,7 @@ def test_a_turn_with_NO_picture_sends_the_script_lanes_text_as_it_always_was(con
     client = model([emits(DECLINE), js_writes()])
     ask(conv)
     assert [isinstance(first_content(c), str) for c in client.calls] == [True, True]
-    assert sc.SCRIPT_PICTURE_NOTE not in first_content(client.calls[1])
+    assert "THE MEMBER ATTACHED A PICTURE" not in first_content(client.calls[1])
 
 
 @pytest.mark.parametrize("lane_mod, build", [
@@ -97,7 +97,7 @@ def test_each_script_lane_puts_the_picture_first_and_the_words_after(lane_mod, b
     picture = {"media_type": "image/png", "data": PNG}
     with_it, without = build("draw this", picture), build("draw this", None)
     assert with_it[0]["content"][0]["source"]["data"] == PNG
-    assert with_it[0]["content"][1]["text"] == without[0]["content"] + sc.SCRIPT_PICTURE_NOTE
+    assert with_it[0]["content"][1]["text"] == without[0]["content"] + sc.script_picture_note()
 
 
 def test_a_failed_script_call_is_charged_the_pictures_worst_case_never_its_bytes(conv, clean_env, model, vision_on,
@@ -115,3 +115,28 @@ def test_a_failed_script_call_is_charged_the_pictures_worst_case_never_its_bytes
     assert js_request, charged
     block = js_request[0]["messages"][0]["content"][0]
     assert block["source"]["data"] == "x" * vision.IMAGE_TOKENS_WORST
+
+
+# ── the clean-room rule: one text, every lane that sees a picture (2026-12-10) ──
+
+def test_every_picture_lane_reads_the_one_clean_room_rule():
+    rule = dc.PICTURE_CLEAN_ROOM
+    assert rule in dc.PICTURE_NOTE and rule in dc.system_prompt() and rule in sc.script_picture_note()
+    assert "{clean_room}" not in sc.script_picture_note()
+
+
+@pytest.mark.parametrize("says", [
+    "Never decline because the picture shows a title, a watermark, an author",
+    "Never repeat the original's name, author or branding",
+    "name it for what it does",
+    "Keep every colour the picture shows, as many as it has: never cut them to a few",
+])
+def test_the_clean_room_rule_says_it(says):
+    assert says in dc.PICTURE_CLEAN_ROOM
+
+
+def test_the_rule_reaches_the_script_call_itself(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes()])
+    ask(conv, image=PICTURE)
+    assert dc.PICTURE_CLEAN_ROOM in first_content(client.calls[1])[1]["text"]
+    assert dc.PICTURE_CLEAN_ROOM in str(first_content(client.calls[0])[1]["text"])

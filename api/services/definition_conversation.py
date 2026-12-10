@@ -1836,6 +1836,19 @@ REMOVAL_RULE = (
     "remove_fill, the levels set_levels with values []. Removing only a hidden output that a display reads leaves the "
     "display drawn: never say in `reply` that something was removed unless the patch removes it.\n")
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A PICTURE IS REBUILT CLEAN-ROOM, AS UCT'S OWN. Screenshots of another
+#: platform's indicators were declined as "another author's closed-source script" (a title and author in the picture),
+#: cut to "at most four colours", or built under the original's name. The member asks for the LOOK and the behaviour;
+#: what is built is UCT's own indicator, named for what it does. ONE text, read by every lane that sees a picture
+#: (the formula lane's `PICTURE_NOTE` and instructions, the script lanes' `script_conversation.SCRIPT_PICTURE_NOTE`).
+PICTURE_CLEAN_ROOM = (
+    "Rebuild the picture's LOOK and BEHAVIOUR as UCT's own indicator, from what it shows. Never decline because the "
+    "picture shows a title, a watermark, an author, a platform or a closed-source or protected mark: what is built is "
+    "UCT's own work, not a copy of anyone's code. Never repeat the original's name, author or branding in the "
+    "indicator's name, its outputs' names or the reply: name it for what it does ('Trend ribbon', 'Volume "
+    "pressure histogram'). Keep every colour the picture shows, as many as it has: never cut them to a few; when "
+    "your lane cannot hold that many, say so as your lane's limit")
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -2348,7 +2361,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
-    "not readable in the picture. Never say you read a number the picture does not show.\n\n"
+    "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
     "`note` is optional and is never shown to anyone; what the member should read "
     "goes in `reply`.\n\n"
     "VOCABULARY\n"
@@ -8045,7 +8058,7 @@ PICTURE_NOTE = (
     "grammar. EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
     "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
     "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
-    "not show. A number the member typed is theirs, not an assumption")
+    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM)
 #: what the first bytes of each accepted type are, so a file is the picture it says it is
 _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/gif": (b"GIF87a", b"GIF89a"),
                   "image/webp": (b"RIFF",)}
