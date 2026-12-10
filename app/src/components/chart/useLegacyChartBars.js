@@ -28,7 +28,7 @@ import { prependOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS, historyRe
 import { memPeek, memPut, memPeekSavedAt } from '../../utils/barsMemCache'
 import { timingMark } from '../../utils/intradayTiming'
 import { classifyIntradayTail, isCacheCurrentForView, expectedFormingBar, isDailyTodayBarStaleForPaint, dailyCachePaintVerdict } from '../../utils/marketSession'
-import { serverNow } from '../../lib/serverClock'
+import { serverNow, serverStampNow } from '../../lib/serverClock'
 import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs, livePollOf, dailyPollMs, dailyDedupMs } from '../../utils/intradayTailPoll'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, spliceDeepLeftOfFresh } from '../../utils/barsBackfill'
@@ -179,7 +179,7 @@ export function resolveDailyTodaySeed({ sym, resolvedTf, _developingBarISO, _eff
         l: Math.min(_snap.day_low, _px),
         c: _px,
         src: 'live-store',
-        ageMs: Number.isFinite(_obs) && _obs > 0 ? Math.max(0, Date.now() - _obs * 1000) : null,
+        ageMs: Number.isFinite(_obs) && _obs > 0 ? Math.max(0, serverNow() - _obs * 1000) : null,
       }
     }
   } catch { /* fall through to the pack */ }
@@ -1039,7 +1039,7 @@ export function useLegacyChartBars({
       idbBarsRef.current = merged
       setIdbBars(merged)
       idbSinceRef.current = merged[merged.length - 1]?.t ?? idbSinceRef.current
-      idbSavedAtRef.current = Date.now()
+      idbSavedAtRef.current = serverStampNow()
       idbRepairFromRef.current = null
       idbReadyForRef.current = _dataKey
       setIdbLoaded(true)
@@ -1077,7 +1077,7 @@ export function useLegacyChartBars({
       // this browser first wrote the entry. Without this re-stamp the daily
       // intra-session age gate would keep calling a freshly-merged set stale and the
       // chart would drop its own deep history one commit after healing it.
-      idbSavedAtRef.current = Date.now()
+      idbSavedAtRef.current = serverStampNow()
       idbPut(sym, _barsTf, merged)
       memPut(sym, _barsTf, merged)
     } else if (!data.delta && data.bars.length) {
@@ -1106,7 +1106,7 @@ export function useLegacyChartBars({
       idbBarsRef.current = next        // keep the mirror current for any same-tick re-run
       setIdbBars(next)
       idbSinceRef.current = next[next.length - 1]?.t ?? null
-      idbSavedAtRef.current = Date.now()        // healed from the server — see above
+      idbSavedAtRef.current = serverStampNow()        // healed from the server — see above
       if (_idbPendingRef.current === _dataKey) {
         // ⚡ The device read for this key is still out (the request did not wait for it:
         // IDB_DWM_GRACE_MS). What it holds may be DEEPER than this answer, so nothing is
@@ -1149,7 +1149,7 @@ export function useLegacyChartBars({
       // screen unexamined. That is the stale-paint bypass reopening through a second
       // door. The set is genuinely fresh FROM THE SERVER, so the recency stamp is now.
       idbSinceRef.current = histData.bars[histData.bars.length - 1]?.t ?? null
-      idbSavedAtRef.current = Date.now()
+      idbSavedAtRef.current = serverStampNow()
       idbPut(sym, _barsTf, histData.bars)
       memPut(sym, _barsTf, histData.bars)
       return
@@ -1268,7 +1268,7 @@ export function useLegacyChartBars({
           } else {
             // D/W: 24 h; M: 4 h — unchanged.
             const maxAge = (['D', 'W'].includes(tf) ? 86400 : 14400) * 1000
-            if (entry?.bars?.length && Date.now() - (entry.savedAt || 0) < maxAge) continue
+            if (entry?.bars?.length && serverStampNow() - (entry.savedAt || 0) < maxAge) continue
           }
           // Per-tf first-paint budget — the SAME count the chart will request for
           // this tf (session-aware), or this warm writes a cache key the chart never reads.
@@ -1590,7 +1590,7 @@ export function useLegacyChartBars({
   const _composedBars = useMemo(() => {
     if (!_localLayer) return null
     const session = showExtended ? 'extended' : 'rth'
-    const nowMs = Date.now()
+    const nowMs = serverNow()
     if (expectedFormingBar(resolvedTf, nowMs, { session }) == null) return null   // nothing forming → nothing to complete
     const rth = (b) => !showExtended ? isRthBar(b.t) : true
     const sources = []
@@ -1618,7 +1618,7 @@ export function useLegacyChartBars({
   // cache that holds the forming bucket and was written during it paints at once, as before.
   const _localTailComplete = (() => {
     if (!_localLayer) return true
-    const forming = expectedFormingBar(resolvedTf, Date.now(), { session: showExtended ? 'extended' : 'rth' })
+    const forming = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     if (forming == null) return true
     const lt = _barsChosen[_barsChosen.length - 1]?.t
     if (typeof lt !== 'number' || lt < forming) return false
@@ -1676,7 +1676,7 @@ export function useLegacyChartBars({
   const _barsTailT = (Array.isArray(bars) && bars.length)
     ? (typeof bars[bars.length - 1]?.t === 'number' ? bars[bars.length - 1].t : null)
     : null
-  const _barsTailSecs = (typeof _barsTailT === 'number') ? (Date.now() / 1000 - _barsTailT) : 0
+  const _barsTailSecs = (typeof _barsTailT === 'number') ? (serverNow() / 1000 - _barsTailT) : 0
   provisionalStaleRef.current = isIntraday && ((_barsTailT != null && _barsTailSecs > 8 * 3600)
     // …and while stale-but-sound CONTEXT is what is on screen (see `_staleContext`).
     || (!!bars && bars === _staleContext))

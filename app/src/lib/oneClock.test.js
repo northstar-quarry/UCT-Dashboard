@@ -107,6 +107,7 @@ const MODULES = {
   'utils/extSession.js': [],
   'components/chart/tradingTodayMemo.js': [],
   'components/chart/CountdownTimer.jsx': [],
+  'components/chart/useLegacyChartBars.js': [],
   'pages/charts/widgets/ChartMarketClock.jsx': [],
   'data/barStore/status.js': [/ctx\.nowMs \?\? Date\.now\(\)/],
   'data/barStore/reducer.js': [/ctx\??\.nowMs \?\? Date\.now\(\)/],
