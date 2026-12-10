@@ -5715,7 +5715,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         refuseObject('line.new', 'a `chart.point` given as an expression, not a name, is not one this lane carries', tok)
       }
     }
-    const xlocArg = named('xloc') || (named('first_point') ? null : positional[2])
+    // the tail is what is left positionally once the two points are taken (either may have been named)
+    const posRest = positional.filter((a) => a !== first && a !== second)
+    const xlocArg = named('xloc') || posRest[0]
     const xv = xlocArg ? valueOf(xlocArg) : null
     let xField = 'index'
     if (xv) {
@@ -5726,7 +5728,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const field = (a, f) => ({ name: null, value: { type: 'name', name: `${valueOf(a).name}.${f}`, tok: valueOf(a).tok || tok } })
     const rest = []
-    const posRest = named('first_point') ? positional : positional.slice(2)
     // the point overload's positional tail (`xloc, extend, color, style, width, force_overlay`) is the coordinate
     // overload's from its fifth parameter, so it is appended positionally after the four coordinates
     for (const a of posRest) rest.push(a)

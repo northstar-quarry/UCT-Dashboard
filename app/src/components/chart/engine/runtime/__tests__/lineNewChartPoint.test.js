@@ -54,6 +54,26 @@ describe('line.new over two chart.points is the coordinate line', () => {
     expect(lines(viaPoints).map(pick)).toEqual(lines(viaCoords).map(pick))
   })
 
+  it('a positional first point with a named second keeps the positional tail (its `xloc`) in place', () => {
+    const viaPoints = run('if barstate.islast\n'
+      + '    a = chart.point.from_time(time[5], close[5])\n'
+      + '    b = chart.point.from_time(time, close)\n'
+      + '    line.new(a, xloc.bar_time, second_point = b, width = 2)\n')
+    const viaCoords = run('if barstate.islast\n'
+      + '    line.new(time[5], close[5], time, close, xloc.bar_time, width = 2)\n')
+    expect(viaPoints.refusal, JSON.stringify(viaPoints.refusal)).toBeUndefined()
+    expect(lines(viaPoints).map(pick)).toEqual(lines(viaCoords).map(pick))
+    expect(lines(viaPoints)[0].xloc).toBe(lines(viaCoords)[0].xloc)
+  })
+
+  it('the LRC-200 shape: `var line l = na, l.delete(), l := line.new(p1, p2, xloc.bar_index, extend.right, …)`', () => {
+    const r = run('p1 = chart.point.new(na, bar_index - 9, close[9])\np2 = chart.point.new(na, bar_index, close)\n'
+      + 'if barstate.islast\n'
+      + '    var line m = na, m.delete(), m := line.new(p1, p2, xloc.bar_index, extend.right, color.red, line.style_dashed, 1)\n')
+    expect(r.refusal, JSON.stringify(r.refusal)).toBeUndefined()
+    expect(lines(r).map((p) => [p.x1, p.y1, p.x2, p.y2])).toEqual([[N - 10, SYN[N - 10].c, N - 1, SYN[N - 1].c]])
+  })
+
   it('⛔ CONTROLS refused BY NAME at build, never a stop mid-run', () => {
     const notName = run('if barstate.islast\n    line.new(chart.point.from_index(bar_index, low), chart.point.from_index(bar_index - 1, high))\n')
     expect(notName.refusal).toBeTruthy()
