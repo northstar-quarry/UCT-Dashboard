@@ -3746,16 +3746,27 @@ _intraday_src = _threading.local()
 _FALLBACK_INTRADAY_SOURCES = frozenset({"fmp", "yfinance"})
 
 
-def _set_intraday_source(source) -> None:
+def _set_intraday_source(source, record: bool = False) -> None:
     _intraday_src.name = source
+    _intraday_src.record = record
 
 
 def _stale_fetch(bars) -> bool:
     """Is the latest `fetch_with_validation` answer on this thread too old to store (`_is_intraday_stale`)? ⛔ Never when
-    it is MASSIVE's valid answer (review of #4511): a thin name's real bars are its chart however old they are, and
-    refusing them left a cold ticker blank and negative-cached, where Yahoo's rows used to stand in for them. Nothing is
-    claimed about what came after. The age rule stays on another vendor's answer, which is what it was made for."""
-    return not bars or (last_intraday_source() != "massive" and _is_intraday_stale(bars))
+    it carries MASSIVE's valid rows (`record`; review of #4511): a thin name's real bars are its chart however old they
+    are, and refusing them left a cold ticker blank and negative-cached, where Yahoo's rows used to stand in for them.
+    Nothing is claimed about what came after. The age rule stays on another vendor's answer, and on an old Massive one
+    that holds a bar the validity gate refuses (that gate passes a payload half of whose bars are bad)."""
+    return not bars or (_is_intraday_stale(bars) and not getattr(_intraday_src, "record", False))
+
+
+def _every_bar_valid(bars) -> bool:
+    pc = None
+    for b in bars:
+        if not _bar_validation.validate_bar(b, prior_close=pc)[0]:
+            return False
+        pc = b.get("c", pc)
+    return True
 
 
 def last_intraday_source():
@@ -8202,7 +8213,8 @@ def fetch_with_validation(
                 chosen = _accept(payload)
                 if chosen is not None:
                     return chosen
-                massive_rows = payload
+                if not _is_intraday_stale(payload) or _every_bar_valid(payload):
+                    massive_rows = payload
             elif payload:
                 _note_provider_fault()   # it HAD bars; we refused them — not "nothing"
         except Exception as _e:
@@ -8259,10 +8271,8 @@ def fetch_with_validation(
     # No source reached the expected session — return the freshest valid
     # payload we saw (better a few sessions behind than a blank chart). The
     # caller's _is_intraday_stale guard still rejects absurdly old (>5d) data.
-    if massive_rows and _is_intraday_stale(best_stale[1]):
-        best_stale = (0, massive_rows, "massive")   # (an old tail another vendor added is dropped, never all of it)
     if best_stale:
-        _set_intraday_source(best_stale[2])
+        _set_intraday_source(best_stale[2], record=bool(massive_rows))
         return best_stale[1]
     return None
 

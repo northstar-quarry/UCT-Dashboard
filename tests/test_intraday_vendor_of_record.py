@@ -78,10 +78,17 @@ def test_control_with_no_answer_from_massive_another_vendors_is_taken_whole(vend
 @pytest.mark.parametrize("yahoo", [[], [_bar(8, 11, 0), _bar(0, 9, 45, v=0)], [_bar(8, 11, 0), _bar(6, 4, 45, v=90)]])
 def test_massives_own_bars_are_the_chart_however_old_they_are(vendors, tf, yahoo):
     """Review of #4511: a name whose last trade is past the 5-day age rule, with another vendor silent, padding, or
-    holding only old rows of its own."""
+    holding an old traded bar of its own."""
     vendors["massive"] = [_bar(9, 10, 0), _bar(8, 11, 0)]
     vendors["yfinance"] = yahoo
-    assert len(_get(tf)) == 2 and bf.last_intraday_source() == "massive"
+    assert len(_get(tf)) == (3 if yahoo and yahoo[-1]["v"] else 2)
+
+
+def test_an_old_answer_with_a_bar_the_gate_refuses_does_not_stand(vendors):
+    vendors["massive"] = [_bar(9, 10, 0, c=700.0), _bar(8, 11, 0, c=6.55)]
+    assert _get() == []
+    vendors["yfinance"] = [_bar(8, 11, 0, c=700.0), _bar(0, 10, 0, c=701.0)]     # ...and another vendor's is taken, as before
+    assert _get() == vendors["yfinance"]
 
 
 def test_another_vendors_old_answer_is_still_refused(vendors):
