@@ -941,7 +941,7 @@ def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
     for (k, sub), v in (counts or {}).items():
         box, at = (stats, k) if sub is None else (stats.setdefault(k, {}), sub)
         box[at] = box.get(at, 0) + sign * v
-        if box[at] == 0 and (sub is not None or k == "clipped"):      # counters that exist only once something counts
+        if box[at] == 0 and (sub is not None or k in ("clipped", "shortened")):   # counters that exist only once something counts
             del box[at]
 
 
@@ -1112,7 +1112,21 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         _e0 = time.perf_counter()
         try:
-            facts = pb.add_served(sym, bars)
+            try:
+                facts = pb.add_served(sym, bars)
+            except fmt.InexactError:
+                # (2026-12-10) HUGE OLD PRICES (NUWE, TOPS, UVXY ...: reverse splits): the daily is packed from the first
+                # bar the rest of it can be held exactly with, and named PARTIAL, as a symbol that filled the depth is:
+                # its older history joins from the server. Never fewer bars than the chart's first paint reads (a
+                # shorter copy would draw and then fill in), and never in a shallow pack, which cannot say partial.
+                kept = fmt.newest_exact(bars, tf, FIRST_PAINT_READ["D"]) if full and tf == "D" else []
+                if not kept:
+                    raise
+                log.info("[ffseed] %s tf=D: the %d oldest of %d bars are not exact beside the rest: left out (partial)",
+                         sym, len(bars) - len(kept), len(bars))
+                bars, whole = kept, False
+                stats["shortened"] = stats.get("shortened", 0) + 1
+                facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
             log.warning("[ffseed] %s tf=%s not encodable: %s", sym, tf, exc)
             stats["inexact"] += 1
