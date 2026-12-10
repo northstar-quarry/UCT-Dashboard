@@ -2120,12 +2120,16 @@ function _keepNewerProved(before, out, action, kind, ctx) {
   // what an answer proves of the bars kept above an earlier one
   const says = p.tail_status !== 'unverified'
   const ct = says ? numOrNull(p.complete_through) : null, vt = says ? numOrNull(p.verified_through) : null
-  const proof = Math.max(ct ?? -Infinity, vt != null ? vt - TAIL_LAG_WINDOW_MS / 1000 : -Infinity)
+  // (NEW proof only, one past what was held: the same answer again, or an older one, says nothing it had not said)
+  const proof = Math.max(ct != null && ct > (before.completeThrough ?? -Infinity) ? ct : -Infinity,
+    vt != null && vt > (before.verifiedThrough ?? -Infinity) ? vt - TAIL_LAG_WINDOW_MS / 1000 : -Infinity)
   const since = numOrNull(p.since)
-  const gone = (t) => from != null && t >= from && (kind === 'full' || (since != null && since <= t)) && ends(t) <= proof
+  const gone = (t) => before.keptFrom != null && t >= before.keptFrom && (kind === 'full' || (since != null && since <= t)) && ends(t) <= proof
   if (from != null) {
     if (bars.some((b) => b.src === 'local' && gone(b.t))) bars = bars.filter((b) => !(b.src === 'local' && gone(b.t)))
     if (developing?.src === DEV_SRC.LOCAL && gone(developing.t)) developing = null
+    from = (bars.find((b) => b.t >= before.keptFrom && b.src === 'local')
+      ?? (developing?.src === DEV_SRC.LOCAL && developing.t >= before.keptFrom ? developing : null))?.t ?? null
   }
   if (kind === 'full' && p.bars.length) {
     let top = p.developing ? normT(p.developing.t, out.tf) : -Infinity

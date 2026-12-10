@@ -25,7 +25,7 @@ const run = (day, from, to, step) => { const o = []; for (let m = from; m <= to;
 const ENV = { contract: 1, grid: 'eth-clock', session: 'rth', series_rev: 1000, tail_status: 'unverified', developing: null }
 
 /** a saved copy: yesterday and today's `mins`, the server's proof through the newest */
-function saved(tf, mins, { vt = at(WED, hm(10, 46)), hist = 5, over = {} } = {}) {
+function saved(tf, mins, { vt = at(WED, hm(10, 45)) + 30, hist = 5, over = {} } = {}) {
   const K = keyOf({ sym: 'THIN', tf })
   const yest = run(TUE, hm(9, 30), hm(15, 55), Number(tf))
   const today = mins.map((m) => row(at(WED, m)))
@@ -115,10 +115,19 @@ describe('K4 the server wins on proof', () => {
     }
   })
   it('only the bars its proof passes', () => {
-    const w = start()
+    const w = saved('5', NPFD, { vt: null })
+    w.s = reduce(w.s, full('5', w.yest), ctx)
+    expect(todays(w.s).length, 'NON-VACUITY').toBe(7)
     const s = reduce(w.s, delta('5', [], from, { tail_status: 'verified', verified_through: at(WED, hm(10, 30)) }), ctx)
     expect(todays(s)).toEqual([at(WED, hm(10, 40))])
     expect(s.keptFrom).toBe(at(WED, hm(10, 40)))
+  })
+  it('CONTROL the same answer again is no new proof', () => {
+    const w = saved('5', NPFD)
+    const a = full('5', w.yest, { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) })
+    const s1 = reduce(w.s, a, ctx)
+    expect(todays(s1), 'the first answer takes none').toEqual(w.today.map((b) => b.t))
+    expect(reduce(s1, a, ctx)).toBe(s1)
   })
   it('CONTROL no proof: `unverified`, or a since= that did not ask for them', () => {
     const w = start()
