@@ -355,7 +355,7 @@ export function createPersist({
   // wait until the page has had no press or text input for `quietMs`, `holdMaxMs` at most. Nothing a display waits on is
   // ever held: see `hydrate` (which reads are warm, and every door that ends a held one) and `_put` (the save).
   try { ensurePressClock() } catch { /* no window: nothing presses */ }
-  const gate = createQuietGate({ lastInput, now: pressNow, setTimer, clearTimer, hidden: _pageHidden, quietMs, holdMaxMs })
+  const gate = createQuietGate({ lastInput, now, setTimer, clearTimer, hidden: _pageHidden, quietMs, holdMaxMs })
   /** key -> the hydrates of it in flight that something WAITS on (not warm): a warm read of the key woken meanwhile joins
    *  them instead of reading the same record a second time */
   const awaitedReads = new Map()
