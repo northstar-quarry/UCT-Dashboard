@@ -462,6 +462,12 @@
  *  column 0, no leading `na` cell). It stopped the run ("a size is a whole number of elements, got NaN"). An `na` size
  *  with an initial value, negative / fractional sizes and `matrix.new`'s `na` counts still stop by name.
  *  Rail: runtime/__tests__/arrayNewNaSize.test.js. */
+/** NUMBER PENDING = (fix/void-drawing-method-end) A FUNCTION ENDING IN A VOID DRAWING CALL WRITTEN AS A METHOD
+ *  (`L.set_y2(y)`, `al.lb.set_text(t)`, directly or in every arm of a trailing `if`) is VALUELESS, as the name form
+ *  `line.set_y2(L, y)` already was (R1): it was lowered as the function's value, the setter pushed nothing, and a call
+ *  statement popped a value no one pushed ("the program left -1 value(s) on the stack", census, equal-highs-and-lows).
+ *  A call that reads the result refuses by name; `l.copy()` keeps its value. Rail:
+ *  runtime/__tests__/voidDrawingMethodEnd.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

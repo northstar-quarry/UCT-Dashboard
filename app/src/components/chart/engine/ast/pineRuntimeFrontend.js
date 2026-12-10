@@ -13335,13 +13335,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return w !== null && callFamily(w) === 'runtime:object-op'
       && isPunct((ln.header || [])[1], '(') && !(ln.sub && ln.sub.length)
   }
-  const endsInOwnedDrawing = (list) => {
+  /** ⭐ (2026-12-10) a VOID drawing call written as a METHOD on a line of its own (`ln.set_y2(y)`, `al.lb.set_text(t)`,
+   *  `array.get(ls, 0).delete()`), run by this lane (`objectsInRun`). ⚰️ MEASURED (census, `equal-highs-and-lows`): a
+   *  function ending in one was lowered as if the setter left its value, so a call statement popped a value no one
+   *  pushed: "the program left -1 value(s) on the stack" (or a later call read the wrong slot). Only a call that
+   *  returns nothing counts: `l.copy()` has a value and keeps the value path. */
+  const isVoidObjectMethodStmt = (ln, scope) => {
+    if (!objectsInRun || !scope || !ln || (ln.sub && ln.sub.length)) return false
+    const h = ln.header || []
+    if (!h.length || isBindingHeader(h)) return false
+    try {
+      const node = parseWholeExpression(h)
+      const t = node && node.type === 'method' ? objectMethodTarget(node, scope)
+        : (node && node.type === 'call' ? objectCallTarget(node, scope) : null)
+      if (!t || !t.recv) return false
+      const spec = t.fn.startsWith('any.') ? null : OBJECT_OPS[t.fn]
+      const returns = spec ? spec.returns : anyReturns(t.fn.slice(4))
+      return returns === 'void'
+    } catch {
+      return false
+    }
+  }
+  const endsInOwnedDrawing = (list, scope = null) => {
     if (!list || !list.length) return false
-    if (isDrawingCallStmt(list[list.length - 1])) return true
+    if (isDrawingCallStmt(list[list.length - 1]) || isVoidObjectMethodStmt(list[list.length - 1], scope)) return true
     let k = list.length - 1
     while (k >= 0 && blockKeywordOf(list[k]) === 'else') k -= 1
     if (k < 0 || blockKeywordOf(list[k]) !== 'if') return false
-    for (let j = k; j < list.length; j += 1) if (!endsInOwnedDrawing(list[j].sub)) return false
+    for (let j = k; j < list.length; j += 1) if (!endsInOwnedDrawing(list[j].sub, scope)) return false
     return true
   }
 
@@ -17148,7 +17169,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           || (!atObjectDoor && lastWord !== null && LOG_FNS.has(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
           // ⭐ R1 — and a body ending in a drawing the object pass owns.
-          || endsInOwnedDrawing(lines)) {
+          || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)) {
           // ⭐⭐ C18 — A BODY THAT ENDS IN A LOOP IS A HELPER CALLED FOR ITS
           // EFFECT (max-pain's `generate_strikes`: clear a global array, refill
           // it in a `while`). Pine's value for it is the loop's last evaluated
@@ -17159,7 +17180,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           body = lowerStmts(lines, fnScope)
           record.valueless = true
           record.valuelessEnd = endsInLoop(lines) ? null
-            : (endsInOwnedDrawing(lines) ? 'drawing' : lastWord)
+            : (endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope) ? 'drawing' : lastWord)
           result = naValue()
         } else if (chainAt >= 0 || (!atObjectDoor && ((lastWord === 'switch' && !sw) || loopEndServed || bodyNeedsBlockValue(lines, fnScope)))) {
           // ⭐⭐ P3 WS-A — THE BODY'S LAST STATEMENT IS A BLOCK (an `if` chain, a
