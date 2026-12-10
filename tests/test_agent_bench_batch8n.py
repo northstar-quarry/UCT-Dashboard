@@ -1173,3 +1173,41 @@ def test_sealed_compare_prints_no_item_id(monkeypatch):
     assert "OWNER HEADLINE (this plan)" in sealed and "PER FAMILY (this plan)" in sealed and "| chart | 1 |" in sealed
     public = _cc(monkeypatch, "public")
     assert "SECRET-ID-1" in public and "OWNER HEADLINE (this plan)" in public
+
+
+# ── EVAL9 S' compare --pool: each plan's pair is excluded by ITS OWN --pair-with runs, never plan 1's ──
+def _write_run(d, sha, rows, planner="v1", mode="live"):
+    d.mkdir()
+    ids = [r["id"] for r in rows]
+    m = {"set_sha256": sha, "items": ids, "ids_selected": None, "product_head": "h", "start_fingerprints": {i: "f" for i in ids},
+         "visibility": "public", "arm": {"planner": planner, "model": "m", "mode": mode, "k": 1}}
+    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    (d / "results.json").write_text(json.dumps(rows), encoding="utf-8")
+    return str(d)
+
+
+def test_pool_uses_each_plans_own_pair_with(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ab, "check_comparable_arms", lambda *a, **k: None)
+    fam = {"SHARED": "fam-shared", "P2-X": "fam-x"}
+    ok = lambda i: _orow(i, "PASS", fam.get(i, "f"), 1, 0.0)  # noqa: E731
+    p1 = [ok("SHARED"), ok("P1-ONLY")]
+    p2 = [ok("SHARED"), ok("P2-X"), ok("P2-Y")]
+    a1, b1 = _write_run(tmp_path / "a1", "s1", p1), _write_run(tmp_path / "b1", "s1", p1, "v2")
+    a2, b2 = _write_run(tmp_path / "a2", "s2", p2), _write_run(tmp_path / "b2", "s2", p2, "v2")
+    # plan 1's third config left SHARED unscored; plan 2's left P2-X unscored
+    w1 = _write_run(tmp_path / "w1", "s1", [_orow("SHARED", "INCONCLUSIVE", "f", 1, 0.0), ok("P1-ONLY")], "v2")
+    w2 = _write_run(tmp_path / "w2", "s2", [ok("SHARED"), _orow("P2-X", "INCONCLUSIVE", "f", 1, 0.0), ok("P2-Y")], "v2")
+    excl = ab.pool_exclusions([w1, w2], [json.load(open(f"{d}/manifest.json")) for d in (a1, a2)])
+    assert list(excl[0]) == ["SHARED"] and list(excl[1]) == ["P2-X"]
+    args = argparse.Namespace(run_a=a1, run_b=b1, pair_with=[w1, w2], across_configs=True, pool=[[a2, b2]])
+    assert ab.cmd_compare(args) == 0
+    out = capsys.readouterr().out
+    # pooled: plan 1 keeps P1-ONLY (SHARED excluded); plan 2 keeps SHARED + P2-Y (P2-X excluded) -> 3 both-scored, 2 excluded
+    assert "OWNER HEADLINE (POOLED over 2 plans): 3 item(s) BOTH arms scored; 2 excluded" in out
+    plan2 = out.split("== pooled plan 2 ==")[1].split("OWNER HEADLINE (POOLED")[0]
+    pooled = out.split("OWNER HEADLINE (POOLED")[1]
+    for section in (plan2, pooled):                     # plan 2 keeps SHARED and drops ITS OWN unscored P2-X, never plan 1's
+        assert "| fam-shared | 1 |" in section and "| fam-x |" not in section
+    assert "- P2-X: excluded on both sides" in plan2 and "- SHARED: excluded" not in plan2
+    with pytest.raises(ab.Refused):                     # a --pair-with run that matches no pooled plan is refused
+        ab.pool_exclusions([_write_run(tmp_path / "w3", "s9", p1)], [json.load(open(f"{d}/manifest.json")) for d in (a1, a2)])

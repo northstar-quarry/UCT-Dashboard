@@ -5596,6 +5596,33 @@ def pair_with_exclusions(dirs: list, ref_manifest: dict) -> dict:
     return out
 
 
+def _same_set(m: dict, ref: dict) -> bool:
+    return m.get("set_sha256") == ref.get("set_sha256") and sorted(m.get("items") or []) == sorted(ref.get("items") or [])
+
+
+def pool_exclusions(dirs: list, refs: list) -> list:
+    """EVAL9 S' (`compare --pool`): each plan's pair gets the exclusions of ITS OWN --pair-with runs (a third
+    configuration's run over that plan's set and items), never another plan's. Every --pair-with run must match exactly
+    one plan (refused otherwise). → [{id: why}] in the order of `refs`."""
+    owner = []
+    for d in dirs:
+        with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+            m = json.load(fh)
+        hits = [i for i, ref in enumerate(refs) if _same_set(m, ref)]
+        if len(hits) != 1:
+            raise Refused(f"--pair-with {d}: matches {len(hits)} of the pooled plans' sets (must be exactly one)")
+        owner.append(hits[0])
+    return [pair_with_exclusions([d for d, o in zip(dirs, owner) if o == i], ref) for i, ref in enumerate(refs)]
+
+
+def _load_run(d: str) -> tuple:
+    with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+        m = json.load(fh)
+    with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+        r = json.load(fh)
+    return m, r
+
+
 def cmd_compare(a) -> int:
     ms, rs = [], []
     for d in (a.run_a, a.run_b):
@@ -5606,24 +5633,24 @@ def cmd_compare(a) -> int:
     for m in ms:
         if m["arm"]["mode"] in ("stub", "oracle"):
             raise Refused(f"a {m['arm']['mode']} run is not an arm: compare refuses it")
-    exclude = pair_with_exclusions(getattr(a, "pair_with", None) or [], ms[0])
+    pool = (getattr(a, "pool", None) or []) if getattr(a, "across_configs", False) else []
+    pooled = [tuple(_load_run(d) for d in pair) for pair in pool]          # [((ma2, ra2), (mb2, rb2)), ...]
+    if pool:                                              # EVAL9 S': each plan's own --pair-with exclusions
+        excl = pool_exclusions(getattr(a, "pair_with", None) or [], [ms[0]] + [pa[0] for pa, _ in pooled])
+        exclude = excl[0]
+    else:
+        exclude = pair_with_exclusions(getattr(a, "pair_with", None) or [], ms[0])
     if getattr(a, "across_configs", False):              # batch 8m (M5): two configs over the same inputs
         print("\n".join(compare_configs(ms[0], ms[1], rs[0], rs[1], exclude)))
-        pool = getattr(a, "pool", None) or []
         if pool:                                          # EVAL9 S': the owner tables POOLED over every plan's pair
             pairs = [(rs[0], rs[1], exclude)]
-            for da, db in pool:
-                pm, pr = [], []
-                for d in (da, db):
-                    with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
-                        pm.append(json.load(fh))
-                    with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
-                        pr.append(json.load(fh))
-                for m in pm:
+            for k, ((ma2, ra2), (mb2, rb2)) in enumerate(pooled, start=1):
+                for m in (ma2, mb2):
                     if m["arm"]["mode"] in ("stub", "oracle"):
                         raise Refused(f"a {m['arm']['mode']} run is not an arm: compare refuses it")
-                compare_configs(pm[0], pm[1], pr[0], pr[1], exclude)          # the same checks; its lines are printed per plan
-                pairs.append((pr[0], pr[1], exclude))
+                print(f"\n== pooled plan {k + 1} ==")                              # each plan's own tables, with ITS exclusions
+                print("\n".join(compare_configs(ma2, mb2, ra2, rb2, excl[k])))
+                pairs.append((ra2, rb2, excl[k]))
             print("\n".join(owner_tables(pairs, title=f"(POOLED over {len(pairs)} plans)")))
         return 0
     # batch 8k: within one arm or across arms (compare_mode, C-2 ancestor check); items paired by id, an item failing the
