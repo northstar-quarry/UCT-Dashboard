@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import useSWR from 'swr'
+import { lastGoodOptions } from '../../../lib/lastGood'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PANEL_POINT_LIMIT } from './intradayPanels'
@@ -28,22 +29,22 @@ export default function useIntradaySession(rows, live) {
     ? rows.find(r => r && !r._live && r.date < topDate)?.date ?? null
     : null
 
-  const primary = useMobileSWR(pathKey(topDate), jsonFetcher, {
+  // (owner 2026-12-10) the session's last path paints at once (lib/lastGood); the server is asked behind it
+  const primary = useMobileSWR(pathKey(topDate), jsonFetcher, lastGoodOptions(pathKey(topDate), {
     refreshInterval: marketOpen ? 60_000 : 0,
     revalidateOnFocus: marketOpen,
     revalidateIfStale: marketOpen,
     keepPreviousData: true,
-    shouldRetryOnError: false,
-  })
+  }, d => !!d?.ok))
   const primaryOk = !!primary.data?.ok
   const livePath = isLive && Object.keys(live?.path ?? {}).length > 0 ? live.path : null
   const primaryDone = primary.data !== undefined || primary.error !== undefined
 
   // A finished session never changes; a missing one stays missing.
   const wantPrev = primaryDone && !primaryOk && !livePath && !!prevDate
-  const previous = useSWR(wantPrev ? pathKey(prevDate) : null, jsonFetcher, {
-    revalidateOnFocus: false, revalidateIfStale: false, shouldRetryOnError: false,
-  })
+  const previous = useSWR(wantPrev ? pathKey(prevDate) : null, jsonFetcher, lastGoodOptions(wantPrev ? pathKey(prevDate) : null, {
+    revalidateOnFocus: false, revalidateIfStale: false,
+  }, d => !!d?.ok))
 
   if (primaryOk) {
     return { date: topDate, path: primary.data.path ?? {}, live: isLive, previous: false, pending: false }
@@ -62,13 +63,13 @@ const universeKey = (date, u) =>
   (date ? `/api/breadth-monitor/session-path/${date}?limit=${PANEL_POINT_LIMIT}&universe=${u}` : null)
 
 function useUniverseFeed(u, wanted, date, poll) {
-  const { data, error } = useMobileSWR(wanted ? universeKey(date, u) : null, jsonFetcher, {
+  const key = wanted ? universeKey(date, u) : null
+  const { data, error } = useMobileSWR(key, jsonFetcher, lastGoodOptions(key, {
     refreshInterval: poll ? 60_000 : 0,
     revalidateOnFocus: poll,
     revalidateIfStale: poll,
     keepPreviousData: true,
-    shouldRetryOnError: false,
-  })
+  }, d => !!d?.ok))
   return useMemo(() => ({
     ok: !!data?.ok,
     path: data?.ok ? data.path ?? {} : {},

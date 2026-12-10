@@ -13,7 +13,8 @@ BOTH COMPARE FIRST, to 4 decimals, so nothing here outlives its reason: a bar th
 is not touched, and a ticker whose listed bars are all gone is packed again. A ticker left out is one the device does not
 hold, so the server answers it (missing is better than wrong).
 
-Off: `FFSEED_KNOWN_WRONG=0`. An unreadable list is an empty one (logged): the packs are then what they were before it.
+Off: `FFSEED_KNOWN_WRONG=0`. An unreadable list is an empty one, and a ticker whose entry cannot be read has none (both
+logged): the packs are then what they were before it.
 """
 from __future__ import annotations
 
@@ -45,7 +46,15 @@ def _same(bar: dict, ohlc) -> bool:
 
 def checked(sym: str, tf: str, bars: List[dict]) -> Optional[List[dict]]:
     """`bars` as the pack may hold them: the same list when nothing of it is listed, a copy with the listed bars
-    corrected, or None when the ticker is left out of `tf`."""
+    corrected, or None when the ticker is left out of `tf`. Never raises."""
+    try:
+        return _checked(sym, tf, bars)
+    except Exception as e:  # noqa: BLE001 - one bad entry never fails the night's build
+        log.warning("[ffseed] the known-wrong entry of %s tf=%s could not be used: %s", sym, tf, type(e).__name__)
+        return bars
+
+
+def _checked(sym: str, tf: str, bars: List[dict]) -> Optional[List[dict]]:
     if os.environ.get("FFSEED_KNOWN_WRONG", "1") == "0":
         return bars
     data = _load(PATH)

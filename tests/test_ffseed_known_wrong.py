@@ -89,6 +89,19 @@ def test_the_off_switch_and_an_unreadable_list_change_nothing(listed, tmp_path, 
         assert build()[1]["symbols"] == 2
 
 
+@pytest.mark.parametrize("entry", [
+    7, "x", [7], [[BAD["t"]]], [["noon", OHLC(BAD), OHLC(TRUE)]], [[BAD["t"], ["x"], OHLC(TRUE)]],
+    [[BAD["t"], OHLC(BAD), 5]], [[BAD["t"], [None] * 4, OHLC(TRUE)]]])
+def test_one_bad_entry_costs_that_ticker_its_correction_and_nothing_else(listed, entry):
+    listed(fix={"15": {"AAA": entry, "BBB": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}}, out={"5": {"AAA": entry}})
+    pack, st, _ = build()
+    assert st["symbols"] == 2 and high_at(pack, "AAA", BAD["t"])[0] == 140.0
+    assert high_at(pack, "BBB", BAD["t"])[0] == TRUE["h"]
+    listed(out={"15": {"AAA": entry, "BBB": [[BAD["t"], OHLC(BAD)]]}})
+    _pack, st, _ = build()
+    assert st["symbols"] == 1 and st["known_wrong"] == 1
+
+
 def test_the_manifest_says_how_many_were_left_out(listed):
     listed(out={"15": {"AAA": [[BAD["t"], OHLC(BAD)]]}})
     data, st = ffseed.build_tf("15", ["AAA", "BBB"], ASOF, "B", depth=300,

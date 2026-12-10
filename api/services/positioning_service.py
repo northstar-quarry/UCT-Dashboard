@@ -285,11 +285,34 @@ _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 
 
+_refreshing: set = set()
+
+
+def _refresh(key: str, fn: Callable[[], object]) -> None:
+    try:
+        val = fn()
+        with _cache_lock:
+            _cache[key] = (time.monotonic(), val)
+    except Exception as exc:  # noqa: BLE001 - the stale answer stays; the next ask tries again
+        _log.warning("positioning: refresh %s failed (%s)", key, type(exc).__name__)
+    finally:
+        with _cache_lock:
+            _refreshing.discard(key)
+
+
 def _cached(key: str, fn: Callable[[], object], ttl: float = CACHE_TTL_S):
+    """(owner 2026-12-10, "load instantly") STALE WHILE REVALIDATE: an expired answer is still returned at once and
+    rebuilt on a background thread (one at a time per key), so a member never waits on the rebuild; only the very
+    first ask of a process builds in the request (`warm()` does that at boot)."""
     now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < ttl:
+            return hit[1]
+        if hit and key not in _refreshing:
+            _refreshing.add(key)
+            threading.Thread(target=_refresh, args=(key, fn), name=f"positioning-{key}"[:30], daemon=True).start()
+        if hit:
             return hit[1]
     val = fn()
     with _cache_lock:
@@ -297,9 +320,19 @@ def _cached(key: str, fn: Callable[[], object], ttl: float = CACHE_TTL_S):
     return val
 
 
+def warm() -> None:
+    """Build the overview (and every series behind it) once, off the request path: after one of web's restarts the
+    first member to open Positioning is answered from memory."""
+    try:
+        overview()
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("positioning: warm failed (%s)", type(exc).__name__)
+
+
 def clear_cache() -> None:
     with _cache_lock:
         _cache.clear()
+        _refreshing.clear()
 
 
 def full_series(key: str) -> list[dict]:

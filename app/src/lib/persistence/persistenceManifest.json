@@ -1663,6 +1663,18 @@
       ]
     },
     {
+      "key": "uct.lastGood.v1:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Last loaded Today, Charts and Positioning data (instant tab open)",
+      "pattern": true,
+      "files": [
+        "app/src/lib/lastGood.js"
+      ]
+    },
+    {
       "key": "tipo:*",
       "store": "localStorage",
       "scope": "device-local",
