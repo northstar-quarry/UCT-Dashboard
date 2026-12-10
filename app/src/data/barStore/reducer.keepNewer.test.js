@@ -113,6 +113,18 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
     s = reduce(s, push({ v: 520 }, 2500), ctx)
     expect(s.developing?.h).toBe(hi)
   })
+  it('a forming bar an earlier answer brought: the next answer for it, and the frame after, never bring its high down', () => {
+    const w = saved('5', NPFD)
+    const t = at(WED, hm(10, 45))
+    const hi = px(t).h + 5
+    let s = reduce(w.s, full('5', [...w.yest, ...w.today], { developing: row(t, 1, { h: hi, v: 500 }) }), ctx)
+    s = reduce(s, full('5', [...w.yest, ...w.today], { history_rev: 6, series_rev: 1001 }), ctx)
+    expect([s.developing?.t, s.developing?.src, s.developing?.h], 'NON-VACUITY: kept').toEqual([t, DEV_SRC.LOCAL, hi])
+    s = reduce(s, full('5', [...w.yest, ...w.today], { history_rev: 6, series_rev: 2000, developing: row(t, 1, { v: 120 }) }), ctx)
+    expect(s.developing?.h).toBe(hi)
+    s = reduce(s, { type: ACTION.PUSH_BAR, event: { sym: 'THIN', tf: '5', bar: { ...row(t, 1, { v: 520 }), t: t * 1000 }, rev: 2500 } }, ctx)
+    expect(s.developing?.h).toBe(hi)
+  })
   it('CONTROL the stamp holds no minute of it, or there is none: it goes, as today', () => {
     for (const through of [at(WED, hm(10, 30)), null]) {
       const s = reduce(device(through), ans(), ctx)
