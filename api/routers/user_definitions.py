@@ -1329,7 +1329,7 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
 
 
 class _VersionLabelBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra='forbid')   # a version label body carries nothing else
     #: ``None`` or blank clears the name. The bound here is a transport cap only: the store cleans
     #: the text and refuses a name over `svc.MAX_VERSION_LABEL_CHARS` with the member's sentence.
     label: Optional[str] = Field(None, max_length=1000)
