@@ -422,7 +422,7 @@ describe('typed warm: the lake vouches for a real ticker the daily pack lacks', 
     const w = await boot({ lake })
     const typed = w.pf.warmTypedSymbol('REAL', '5')
     await vi.advanceTimersByTimeAsync(100)
-    expect(lake.prime).toHaveBeenCalledWith(w.k('REAL', '5'))
+    expect(lake.prime).toHaveBeenCalledWith(w.k('REAL', '5'), expect.objectContaining({ pieces: 1 }))
     expect(ofTf(w.server.open(), '5')).toEqual(['REAL'])
     await w.server.drain()
     await expect(typed).resolves.toBe('network')

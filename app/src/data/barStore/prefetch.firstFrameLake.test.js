@@ -224,7 +224,7 @@ describe('the first frame reads only the lake pieces it draws', () => {
     off()
   })
 
-  it('F15 a thin name, Enter 155 ms after its last letter: it waits for the two pieces its frame draws', async () => {
+  it('F15 a thin name, Enter 155 ms after its last letter: two pieces, never fifteen', async () => {
     const w = await boot(lake({ per: 7, ms: 80 }))
     w.pf.warmTypedSymbol('COLD', '5', { alsoTfs: [] })
     await vi.advanceTimersByTimeAsync(100); await w.server.drain(); await vi.advanceTimersByTimeAsync(55)
