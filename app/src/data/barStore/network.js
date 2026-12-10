@@ -548,6 +548,7 @@ export function createNetwork({
         cover: 0,                 // D/W/M: the rows a view of this key will draw (barsCountFor `cover`)
         inflight: null,           // { ac, kind, promise }
         side: null,               // the edge fallback's cover tail, beside `inflight` (see _armEdgeFallback)
+        back: null,               // a scroll-back / history read a chart's own tail took the slot from (see _takeSlot)
         queue: [],                // pending scroll-back jobs
         timer: null, paused: false, lastStart: -Infinity, errors: 0,
         pollSt: createTailPollState(),
@@ -565,6 +566,7 @@ export function createNetwork({
     const r = keys.get(key)
     if (r?.inflight) { try { r.inflight.ac?.abort() } catch { /* gone */ } r.inflight = null }
     if (r?.side) { try { r.side.ac?.abort() } catch { /* gone */ } r.side = null }
+    if (r?.back) { try { r.back.ac?.abort() } catch { /* gone */ } r.back = null }
     _dropPartial(r)   // (review of #3050) an evicted key's partial retry goes with it
     // (review of #3445, N1) and its floor pager's pages: the chain stops at its next page, nothing is kept
     const st = pageRuns.get(key)
@@ -714,7 +716,7 @@ export function createNetwork({
         livePairKeys.add(r.key)
         if (livePairKeys.size > 1000) livePairKeys.delete(livePairKeys.values().next().value)
       } else livePairKeys.delete(r.key)
-      return { ok: true, delta, retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}),
+      return { ok: true, delta, ...(refused === 'gen' ? { stale: true } : {}), retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}),
         // (2026-12-04) the server's live cadence for THIS answer (breadth intraday): present only while its candle forms
         livePollMs: json.live_poll_ms ?? null }
     }, { front, side, fullRead, ...(viaLake || {}) })
@@ -1572,7 +1574,7 @@ export function createNetwork({
   function _deepenAfterStage(r, staged) {
     const opts = { bars: Math.min(stageDeepMaxBars, Math.max(HISTORY_WINDOW_BARS, staged.want || 0)), priority: 'background' }
     const run = staged.why === 'history_rev' || staged.why === 'basis' ? () => _serverScrollJob(r, opts) : () => _scrollJob(r, opts)
-    if (r.inflight) r.queue.push({ run, resolve: () => {} })
+    if (r.inflight || r.back) r.queue.push({ run, resolve: () => {} })
     else Promise.resolve().then(run).catch(() => {})
   }
 
@@ -1618,7 +1620,7 @@ export function createNetwork({
     }
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
-      const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json, oldest))
       if (res?.added > 0) olderDone.delete(noteKey)
       else if (res?.ok && (res.refused || res.filling)) {
         // a window still filling that added nothing is not asked again before its Retry-After, and after
@@ -1634,9 +1636,14 @@ export function createNetwork({
   }
 
   /** A server window's join (the store's SCROLL_BACK), read against the entry as it is when it lands. */
-  function _joinServerWindow(r, gen, json) {
+  function _joinServerWindow(r, gen, json, askedAt = null) {
     {
       const before = registry.getSnapshot(r.key)
+      // ⛔ (2026-12-09) THE WINDOW MUST STILL MEET THE CHART. It ends at the oldest bar the key held when it was ASKED; a
+      // chart's own read runs beside it now (`_takeSlot`), and an answer of another series can leave the key starting
+      // LATER than that. Joined there, every bar between the two is a hole. Not "nothing older": a later scroll asks.
+      const first = before.bars.length ? before.bars[0].t : before.developing?.t
+      if (askedAt != null && !(finite(first) && first <= askedAt)) return { error: true }
       // ⛔ `filling` IS NOT "NOTHING OLDER". The server answers a window it is still fetching
       // with the rows it holds, `filling: true` and Retry-After 3 (bars_fetch `to-filling`).
       // Read as refused/exhausted it ended the chart's deep history for good: production
@@ -1760,6 +1767,7 @@ export function createNetwork({
       if (rec.hedgeT != null) { clearTimer(rec.hedgeT); rec.hedgeT = null }
       if (r.inflight?.promise === promise) r.inflight = null
       if (r.side?.promise === promise) r.side = null
+      if (r.back?.promise === promise) r.back = null
       _drain(r)
     })
     // (2026-12-08, diagnostics) a tail that ended without reaching the store (the answered / refused / failed ends are
@@ -1783,18 +1791,51 @@ export function createNetwork({
   /** Run the next queued job once the slot is free. */
   function _drain(r) {
     if (r.inflight || !r.queue.length) return
-    const job = r.queue.shift()
+    // (one scroll-back per key: while one runs beside the slot, `back`, only a tail takes it)
+    const at = r.back ? r.queue.findIndex((j) => j.tail) : 0
+    if (at < 0) return
+    const job = r.queue.splice(at, 1)[0]
     job.started = job.run()
     job.started.then(job.resolve, job.resolve)
   }
 
   /** A tail request for `r` — joins the one in flight; queued (its `.job`) behind a scroll-back. */
   function _queueTail(r, priority, opts) {
-    const job = { run: () => _tailJob(r, priority, opts), resolve: null, started: null, waiters: 1 }
+    const job = { run: () => _tailJob(r, priority, opts), resolve: null, started: null, waiters: 1, tail: opts || {} }
     _flushIdle(r)   // a background window waiting for idle lands before the tail, in order
     const out = new Promise((resolve) => { job.resolve = resolve; r.queue.push(job) })
     out.job = job
     return out
+  }
+
+  /**
+   * ⛔⛔ (2026-12-09, the rig: LPSV's 60m request left the page 16.6 s after its switch) A CHART'S OWN READ NEVER WAITS
+   * BEHIND A SCROLL-BACK OF ITS KEY. A key sends one request at a time, and the one out was older history: a neighbour's or
+   * a hidden layer's window, waiting in the lane behind two slots and the 503 backoff (up to 30 s), or a cold name's window
+   * the server was still fetching. The chart's newest rows queued behind it: unsent, so never hedged, with no deadline.
+   * The scroll-back moves aside (`r.back`) and goes on; the tail takes the slot, with everything a chart's own request has.
+   * The same two requests as before, at once instead of in turn. They never touch the same rows: a window only PREPENDS
+   * rows older than the oldest held (reducer applyScrollBack), and only where it still meets it (_joinServerWindow).
+   * A tail already queued behind the scroll-back (a warm's) is THIS request: its callers get this answer, never a second read.
+   */
+  function _takeSlot(r, priority, opts) {
+    r.back = r.inflight
+    r.inflight = null
+    const jobs = r.queue.filter((j) => j.tail)
+    for (const j of jobs) r.queue.splice(r.queue.indexOf(j), 1)
+    const any = (k) => !!opts[k] || jobs.some((j) => j.tail[k])
+    const out = _tailJob(r, priority, { warm: false, front: any('front'), full: any('full'), fullRead: any('fullRead') })
+    for (const j of jobs) { j.started = out; out.then(j.resolve, j.resolve) }
+    return out
+  }
+
+  /** A key whose subscribers now ask at a better rank, or are shown again, while its tail still WAITS (in the lane at a
+   *  worse rank, held by the 503 backoff, or queued behind a scroll-back): the waiting tail takes that rank now. */
+  function _raiseWaiting(r) {
+    const inf = r.inflight
+    const worse = inf?.kind === 'tail' && _best(inf.priority, r.priority) !== inf.priority
+    const queued = inf?.kind === 'scroll' && r.priority === 'visible' && !r.idleLand && r.queue.some((j) => j.tail)
+    if (worse || queued) Promise.resolve(_tail(r)).catch(() => {})
   }
 
   /** ⛔ (2026-11-30) A chart joining a PREFETCH still in flight: it waits PRESS_JOIN_DEADLINE_MS at most, then its own
@@ -1883,7 +1924,16 @@ export function createNetwork({
       }
       return inf.promise
     }
-    if (inf) return _queueTail(r, priority, opts)
+    if (inf) {
+      // a chart's own read (the `visible` rank, never a warm): at once, beside the scroll-back (`_takeSlot`). A window whose
+      // rows are already here, waiting for idle, lands first instead (`_queueTail` flushes it: no request to wait for).
+      if (priority === 'visible' && !opts.warm && !r.idleLand && !r.back) {
+        // (the edge fallback's cover tail is already out beside it: that IS this key's newest rows)
+        if (r.side) return r.side.promise
+        return _takeSlot(r, priority, opts)
+      }
+      return _queueTail(r, priority, opts)
+    }
     return _tailJob(r, priority, opts)
   }
 
@@ -1916,8 +1966,9 @@ export function createNetwork({
       return Math.max(backoff, Math.min(ra, ERROR_RETRY_MAX_MS))
     }
     r.errors = 0
-    // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it).
-    if (res?.delta && s.needsFull) return 0
+    // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it). ...and so does an answer
+    // dropped because a scroll-back beside it found one first (`stale`: that window's landing moved the entry's life on).
+    if ((res?.delta || res?.stale) && s.needsFull) return 0
     // a windowed (replay / at-a-date) key is read ONCE, whole (a `filling` answer is asked again by `_armFillRetry`)
     // ⭐ (2026-12-05) A CRYPTO PAIR'S DAY BAR FOLLOWS ITS SERVER'S LIVE CADENCE. A pair's D/W/M answer carries
     // `live_poll_ms` while its forming bar is fed by the live price (api/crypto_bars.py `_live_fields`); without this the
@@ -1952,7 +2003,7 @@ export function createNetwork({
     for (const r of keys.values()) if (r.partialPaused) { r.partialPaused = false; if (_heldNow(r)) { r.queue.push({ run: () => _historyJob(r), resolve: () => {} }); _drain(r) } else _forgetPartial(r) }
   })
 
-  const _gc = (r) => { if (r.refs <= 0 && !r.inflight && !r.side && !r.queue.length && keys.get(r.key) === r) keys.delete(r.key) }
+  const _gc = (r) => { if (r.refs <= 0 && !r.inflight && !r.side && !r.back && !r.queue.length && keys.get(r.key) === r) keys.delete(r.key) }
 
   // ── (2026-12-01) THE DEPTH OF A KEY ONLY HIDDEN PANES SHOW: owed until one is shown, or the page is quiet (one window) ──
   const _hiddenOnly = (r) => r.refs > 0 && (r.hiddenRefs || 0) >= r.refs
@@ -2095,7 +2146,10 @@ export function createNetwork({
           else if (registry.peek(key)?.bars?.length) _deferShown(r, 'prime')
           else { try { history.prime(key) } catch { /* a warm only */ } }
         }
-      } else if (!hid) _payOwed(r)
+      } else {
+        if (!hid) _payOwed(r)
+        _raiseWaiting(r)
+      }
       let done = false
       const stop = () => {
         if (done) return
@@ -2111,7 +2165,7 @@ export function createNetwork({
         if (done || !!next === hid) return
         hid = !!next
         r.hiddenRefs = Math.max(0, (r.hiddenRefs || 0) + (hid ? 1 : -1))
-        if (!hid) _payOwed(r)
+        if (!hid) { _payOwed(r); _raiseWaiting(r) }
         // a key that polled at the hidden pace asks now that it is shown (its own cadence resumes from that answer)
         if (!hid && r.hiddenSlowed && r.refs > 0 && keys.get(key) === r && !r.paused) { r.hiddenSlowed = false; _schedule(r, 0) }
       }
@@ -2140,6 +2194,7 @@ export function createNetwork({
       const riding = r.once > 0
       if (r.inflight && !(riding && r.inflight.kind === 'tail')) { r.inflight.ac?.abort(); r.inflight = null }
       if (r.side && !riding) { r.side.ac?.abort(); r.side = null }
+      if (r.back) { r.back.ac?.abort(); r.back = null }
       _dropPartial(r)
       for (const j of r.queue.splice(0)) { if (riding && j.waiters > 0) r.queue.push(j); else j.resolve({ aborted: true }) }
       // (review of #2947, LOW) the last chart left: a window's filling repeat goes with it unless the entry is still pinned
@@ -2539,17 +2594,17 @@ export function createNetwork({
       if (want && isDateTf(parseKey(key)?.tf)) { const rw = _rec(key); if (!rw.edgeFallback) _armEdgeFallback(rw) }
       // The depth was lost since the key's last join (the entry was evicted and rebuilt): ask again.
       const r = keys.get(key)
-      if (r?.histAsked && !(r.inflight?.kind === 'scroll') && deepSettled.has(key)) r.histAsked = false
+      if (r?.histAsked && !r.back && !(r.inflight?.kind === 'scroll') && deepSettled.has(key)) r.histAsked = false
       const url = _deepUrl(key)
       if (!url) return Promise.resolve(false)
       // (2026-12-02) the key's history job is already out on this URL: it is raised to this caller's rank, never asked twice
       // beside itself (the second answer was nobody's: the job kept waiting on its own request)
-      if (r?.hist && r.hist.url === url && r.inflight?.kind === 'scroll') {
+      if (r?.hist && r.hist.url === url && (r.back || r.inflight?.kind === 'scroll')) {
         _raiseHistory(r, priority, want)
         // ⛔ (review of #3665) the job is the KEY's: when the key's last subscriber leaves (a hidden layer that held it
         // alone), `stop` aborts it, and a caller with no subscription of its own (the symbol hand-off) would lose the
         // answer it was promised. It then asks for itself, as it did before it could join the job.
-        return r.inflight.promise.then((res) => {
+        return (r.back || r.inflight).promise.then((res) => {
           if (res?.aborted && !signal?.aborted && api.deepPending(key)) return api.deepPrime(key, { priority, want, signal, wantSignal })
           return !!res?.ok
         }, () => false)
@@ -2634,6 +2689,7 @@ export function createNetwork({
       const r = keys.get(key)
       if (!r || r.refs <= 0) return
       if (abort && r.inflight) { r.inflight.ac?.abort(); r.inflight = null }   // its answer is dropped
+      if (abort && r.back) { r.back.ac?.abort(); r.back = null }
       // (#3034 a1) a retry of a cut short needs no mark of its own: the tail it asks is deeper than EDGE_TAIL_BARS, and
       // ANY such answer ends the cut short (_tailJob). One guard, not two: a mark here was a second copy (mutant S13
       // survived it) that hid the one that matters (mutant S2 survived that).
@@ -2686,7 +2742,7 @@ export function createNetwork({
       const r = _rec(key)
       const run = () => _scrollJob(r, { bars, priority })
       _flushIdle(r)   // a window waiting for idle lands first (its rows are what this scroll reads its oldest bar from)
-      const out = r.inflight ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
+      const out = r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
       out.finally(() => _gc(r))
       return out
     },
@@ -2751,10 +2807,10 @@ export function createNetwork({
       set.add(cb)
       return () => { set.delete(cb); if (!set.size && answerSubs.get(key) === set) answerSubs.delete(key) }
     },
-    /** Requests in flight for `key` (0|1, or 2 while the edge fallback's cover runs beside a stuck history: `r.side`), or
-     *  across all keys. */
+    /** Requests in flight for `key` (0|1, or 2 while the edge fallback's cover runs beside a stuck history: `r.side`, or a
+     *  chart's own read beside a scroll-back: `r.back`), or across all keys. */
     inflight(key) {
-      const of = (r) => (r?.inflight ? 1 : 0) + (r?.side ? 1 : 0)
+      const of = (r) => (r?.inflight ? 1 : 0) + (r?.side ? 1 : 0) + (r?.back ? 1 : 0)
       if (key != null) return of(keys.get(key))
       let n = 0
       for (const r of keys.values()) n += of(r)
