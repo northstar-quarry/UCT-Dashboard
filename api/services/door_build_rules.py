@@ -271,6 +271,15 @@ def regular_session_rule(lane: str = "script") -> str:
     return REGULAR_SESSION_RULE.format(start=start, inside=inside, never=never)
 
 
+#: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A RUNNING VALUE SEEDED FROM A WARM-UP SERIES. The
+#: stop was seeded on bar 0 from the ATR, which is na until it has its bars, and max(na, x) kept it na for good.
+FORMULA_SEED_RULE = (
+    "A RUNNING VALUE SEEDED FROM A SERIES THAT IS BLANK WHILE IT WARMS UP (atr, ema, sma, rsi: na until they have "
+    "their bars) starts on the first bar that series has a value: read the previous value as nz(self, D) inside the "
+    "update (accum(D, max(nz(self, D), D), 300) with D = close - 3 * atr(high, low, close, 14)), never self alone: "
+    "max or min with a blank value is blank, and the line would never draw.")
+
+
 # --------------------------------------------------------------------------- #
 # The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
 # --------------------------------------------------------------------------- #
@@ -284,6 +293,8 @@ RULES = tuple(r for r in (
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: (2026-12-10, house gallery atr-trailing-stop) a running value seeded from a warm-up series, formula terms
+ONLY_IN["formula"] += (FORMULA_SEED_RULE,)
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one

@@ -1164,6 +1164,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
 
         # ⭐⭐ (2026-12-10, house gallery vcp) and a read of an array that can be empty (`array.first/last/get/pop/shift`),
         # where Pine v5's eager `and` does not protect it: put under a lazy `?:` arm or an `if`, with no call
+        # ⭐⭐ (2026-12-10, house gallery atr-trailing-stop) and a `var` seeded on bar 0 from a warm-up series is seeded
+        # again until it has a value (rule 5 tells the model), with no call
+        seeded = pine_authoring.seed_var_after_warmup(pine)
+        if seeded != pine:
+            trace["script"]["var_seed"] = True
+            pine = seeded
         read_guarded = pine_authoring.guard_empty_array_reads(pine)
         if read_guarded != pine:
             trace["script"]["empty_array_reads"] = True
