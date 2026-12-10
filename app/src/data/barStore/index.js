@@ -176,7 +176,9 @@ export function createBarStore(o = {}) {
       if (--a.n > 0) { _fitLive(key, a); return }
       for (const f of a.stops.splice(0).reverse()) { try { f?.() } catch { /* ignore */ } }
       active.delete(key)
-      registry.release(key)
+      // ⛔ (2026-12-10) at idle, never in this task: a chart that moves between layers leaves and comes back in one commit, and a
+      // page over its bar budget dropped the key in between (it came back holding one live candle)
+      registry.release(key, { soon: true })
       if (!active.size && statusTimer != null) { clearTimer(statusTimer); statusTimer = null }
     }
     /**

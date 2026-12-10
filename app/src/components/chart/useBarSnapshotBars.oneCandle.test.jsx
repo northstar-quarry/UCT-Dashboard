@@ -1,0 +1,43 @@
+// (2026-12-10: POWL M shown as one candle, then 562) THE LIVE FEED'S ONE FORMING CANDLE IS NOT A CHART. A key holding nothing
+// else, and no answer, gives the chart no bars (its loading state); the first bars or answer do.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { renderHook, act } from '@testing-library/react'
+import { useBarSnapshotBars } from './useBarSnapshotBars'
+import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
+import { ACTION, keyOf } from '../../data/barStore/types'
+import { memClear } from '../../utils/barsMemCache'
+
+beforeEach(() => { _resetBarStoreForTests(); memClear(); vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))) })
+function params(tf) {
+  const ref = (v = null) => ({ current: v })
+  return {
+    sym: 'POWL', resolvedTf: tf, _barsTf: tf, _econId: null, showExtended: false, isIntraday: tf === '60',
+    breadthSeries: false, replayCutoff: null, compareSymbol: null, backgroundWarm: true, deepWarm: false,
+    barsOverride: null, barsOverridePending: false, _liveSane: () => true, _gridQ: '', instFetcher: vi.fn(),
+    _pinnedFull: false, _overlayActive: false, barCount: 600,
+    axisWidthRatchetRef: ref(0), barsMutateRef: ref(), _timingIdRef: ref(),
+    activeTfRef: ref(tf), _onScreenSrcRef: ref(), tfSwitchHoldRef: ref(false), provisionalStaleRef: ref(false),
+    _developingBarISO: () => null, _effLivePrice: () => null,
+    _intradayDeepBackfillEnabled: () => true, _intradaySmoothSwitchEnabled: () => false,
+  }
+}
+const px = { o: 10, h: 11, l: 9, c: 10.5, v: 100 }
+const today = new Date().toISOString().slice(0, 10)
+const month = `${today.slice(0, 7)}-01`
+const hour = Math.floor(Date.now() / 3600000) * 3600
+
+describe('a key holding only the live forming candle', () => {
+  for (const [tf, t, older] of [['M', month, ['2025-01-01', '2025-02-01', '2025-03-01']], ['60', hour, [hour - 3 * 86400, hour - 2 * 86400, hour - 86400]]]) {
+    it(`${tf}: no bars; then the answer`, () => {
+      const K = keyOf({ sym: 'POWL', tf })
+      const st = getBarStore()
+      const { result } = renderHook((p) => useBarSnapshotBars(p), { initialProps: params(tf) })
+      act(() => { st.registry.dispatch(K, { type: ACTION.PUSH_BAR, key: K, event: { sym: 'POWL', t, ...px, rev: 1 } }) })
+      expect(st.peek(K)?.developing, 'NON-VACUITY: it holds the candle').toBeTruthy()
+      expect(st.peek(K).bars.length).toBe(0)
+      expect(result.current.bars).toBeNull()
+      act(() => { st.registry.dispatch(K, { type: ACTION.REST_FULL, key: K, gen: st.peek(K).gen, payload: { ticker: 'POWL', tf, bars: older.map((x) => ({ t: x, ...px })), developing: { t, ...px } } }) })
+      expect(result.current.bars?.length).toBeGreaterThanOrEqual(3)
+    })
+  }
+})
