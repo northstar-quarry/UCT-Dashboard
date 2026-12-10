@@ -585,7 +585,7 @@ def _annual(sym: str) -> dict:
             "label": f"FY{r['year']}",
             "estimate": est,
             **{k: r[k] for k in ("eps_low", "eps_high", "eps_analysts", "revenue_low", "revenue_high",
-                                 "revenue_analysts") if r.get(k) is not None},
+                                 "revenue_analysts", "eps_revision", "sales_revision") if r.get(k) is not None},
             "eps": r.get("eps"),
             "revenue": r.get("sales"),
             "eps_yoy_pct": eps_pct, "eps_yoy_note": eps_note,

@@ -15,7 +15,8 @@ const OPTIONS = { revalidateOnFocus: false, dedupingInterval: 300000 }
  */
 export default function useEarningsIntel(sym, { fetcher = sectionFetcher } = {}) {
   const packed = sym ? packedEarnings(sym) : undefined
-  const { data, error, isLoading, mutate } = useSWR(earningsIntelKey(sym), fetcher, OPTIONS)
+  const { data: got, error, isLoading, mutate } = useSWR(earningsIntelKey(sym), fetcher, OPTIONS)
+  const data = got?.paywalled ? null : got
   // A server answer with no quarters is a build that failed halfway: it never blanks a table.
   const answer = data?.quarters?.length || !packed ? data : undefined
   const intel = useMemo(() => newerEarnings(answer, packed), [answer, packed])
