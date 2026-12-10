@@ -82,6 +82,78 @@
       "to": "  gap_detection_gone: {\n    returns:",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
       "expectRed": "every block in the cookbook has a harness"
+    },
+    {
+      "id": "CJ-10",
+      "mutant": "six of seven trend-template rules read as all pass",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "passed === 7",
+      "to": "passed >= 6",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "trend_template"
+    },
+    {
+      "id": "CJ-11",
+      "mutant": "RS leading counts a close AT its high",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "bar.close < closeHigh",
+      "to": "bar.close <= closeHigh",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "rs_line_new_high"
+    },
+    {
+      "id": "CJ-12",
+      "mutant": "a deeper pullback counts as a contraction",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "d < s.vcpDepth",
+      "to": "d > s.vcpDepth",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "contraction_pullbacks"
+    },
+    {
+      "id": "CJ-13",
+      "mutant": "a fair value gap is measured from the wrong wick",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "bar.low > h2) s.fvgBull",
+      "to": "bar.low > l2) s.fvgBull",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "fair_value_gap"
+    },
+    {
+      "id": "CJ-14",
+      "mutant": "a follow-through day may come on day 2",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "s.day >= bar.input.ftdDay",
+      "to": "s.day >= 2",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "market_state_ftd"
+    },
+    {
+      "id": "CJ-15",
+      "mutant": "forward returns read a signal whose outcome is not in yet",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "const was = bar.past('fwdSig', H)",
+      "to": "const was = bar.past('fwdSig', 0)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "forward_returns_table"
+    },
+    {
+      "id": "CJ-16",
+      "mutant": "the pocket pivot window is one bar short",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "k <= bar.input.lookback",
+      "to": "k < bar.input.lookback",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "pocket_pivot"
+    },
+    {
+      "id": "CJ-17",
+      "mutant": "the opening range breaks out again every bar",
+      "file": "api/data/cookbook_blocks.json",
+      "from": "done && !s.orUp && bar.close > s.orHi",
+      "to": "done && bar.close > s.orHi",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/cookbookJs.values.test.js",
+      "expectRed": "opening_range"
     }
   ]
 }
