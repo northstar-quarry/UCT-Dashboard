@@ -66,9 +66,12 @@ export const asOfWhen = (session) => `as of the close of ${dayWord(session)}`
 // a saved screen is said by its name; an ad-hoc screen (screener.run, name null) as "your screen"
 const called = (name, start = false) => (name != null ? `“${name}”` : start ? 'Your screen' : 'your screen')
 export const refusedLine = (name, day, why) => `I didn't run ${called(name)} as of ${dayWord(day)}: ${String(why).replace(/\.$/, '')}.`
-export const asOfCard = (name, day) => `Run your screen “${name}” ${asOfWhen(day)} — that day's matches, not today's; read when you apply`
+export const asOfCard = (name, day, order = null) => `Run your screen “${name}” ${asOfWhen(day)} — that day's matches, not today's; read when you apply${order ? `; ${order}` : ''}`
 /** The card for an ad-hoc screen (screener.run) as of a past day: its conditions in words, and AS OF that day. */
-export const asOfRunCard = (words, day) => `Screen for ${words} ${asOfWhen(day)} — that day's matches, not today's; read when you apply`
+export const asOfRunCard = (words, day, order = null) => `Screen for ${words} ${asOfWhen(day)} — that day's matches, not today's; read when you apply${order ? `; ${order}` : ''}`
+/** ⭐ B3: a past-day screen with no sort or rank comes back in NO set order (asof_scan.evaluate has no ORDER BY then), so
+ *  a first-N of it is said as such, never as market cap or any ranking. */
+export const AS_OF_NO_ORDER = 'in no set order (no order was asked for)'
 
 // the entry rule's sentence ("Screened on …, entered at …'s close; every later return is measured from that entry.")
 const isEntryNote = (n) => /every later return is measured from that entry/.test(n)
@@ -95,9 +98,9 @@ export function asOfAnswer(name, res, show) {
 }
 
 /** The producer's set: that session's names in the server's order (the screen's own sort / rank on that day). */
-export function asOfSymbols(name, res, cap) {
+export function asOfSymbols(name, res, cap, order = null) {
   const symbols = (res.rows || []).map(x => x?.ticker).filter(Boolean)
   // the notes travel APART from the summary: compose gives each its own receipt line, so a restored receipt (present.js
   // itemFromTurn cuts a line at 300 characters) still holds every one in full
-  return { symbols, count: res.total, cap, summary: `${called(name, true)} ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)`, notes: receiptNotes(res) }
+  return { symbols, count: res.total, cap, summary: `${called(name, true)} ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)${order ? `, ${order}` : ''}`, notes: receiptNotes(res) }
 }

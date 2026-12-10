@@ -80,12 +80,12 @@ describe('(b) AS OF that session, plainly: Symbol + that day\'s close; never tod
     expect(JSON.stringify(a)).not.toMatch(/fwd_|since_pct|entry_move|3\.1|-4\.2|7\.7|2\.25|every later return/i)
   })
   it('the card says AS OF that day, with the screen\'s conditions, before anything runs', () => {
-    expect(cap().describeProduce(ARGS({ date: 'nov 20' }))).toMatch(/^Screen for .*Price.* as of the close of Fri, Nov 20 — that day's matches, not today's; read when you apply$/)
+    expect(cap().describeProduce(ARGS({ date: 'nov 20' }))).toMatch(/^Screen for .*Price.* as of the close of Fri, Nov 20 — that day's matches, not today's; read when you apply; in no set order \(no order was asked for\)$/)    // B3: + its order
   })
   it('as a producer: that session\'s names in the server\'s order, a short summary, the notes apart', async () => {
     const r = await cap().produce(ARGS({ date: 'nov 20', as: 's1' }))
     expect(r.symbols).toEqual(['ZQA', 'ZQB'])
-    expect(r.summary).toBe('Your screen as of the close of Fri, Nov 20: 2 matches (that session\'s, not today\'s)')
+    expect(r.summary).toBe('Your screen as of the close of Fri, Nov 20: 2 matches (that session\'s, not today\'s), in no set order (no order was asked for)')
     expect(r.notes).toEqual([VALUES, FUND, STATICS, SURVIVORS])
     expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
   })
