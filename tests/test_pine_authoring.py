@@ -79,7 +79,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-05: 40k -> 42k for three worked examples (simulated backtest, volume profile, zones until filled)
     # 2026-12-10: 42k -> 42.5k for rule 16's empty-array loop sentence (the document was within 40 characters of 42k)
     # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
-    assert 8_000 < len(doc) < 44_500
+    # 2026-12-10: 44.5k -> 45k for the plot-title sentence (rule 4; weekly-ma-on-daily's legend read "script")
+    assert 8_000 < len(doc) < 45_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
@@ -960,3 +961,8 @@ def test_a_read_in_a_plot_is_guarded_in_place_never_put_under_an_if():
     assert "plot((array.size(a) > 0 ? array.get(a, 0) : na), \"First\")\n" in out
     assert "plot(n > 0 ? array.last(a) : na, \"Last\")\n" in out          # the held size already guards it
     assert pa.compile_problem(out) is None
+
+
+def test_rule_4_says_a_plot_title_is_a_plain_string():
+    """(2026-12-10, house gallery weekly-ma-on-daily) `str.tostring(l1) + "W SMA"` as a title came out as "script"."""
+    assert pa.PLOT_TITLE_RULE in pa.contract() and "str.tostring(len)" in pa.PLOT_TITLE_RULE

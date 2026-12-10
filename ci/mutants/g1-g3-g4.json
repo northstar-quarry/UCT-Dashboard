@@ -132,8 +132,8 @@
    "id": "G4-7",
    "mutant": "a question about the word is answered with the door's question",
    "file": "api/services/definition_conversation.py",
-   "from": "    if term_hits and not understood_turn.get(\"advisory\") and not (refusal or {}).get(\"preflight\"):",
-   "to": "    if term_hits and not (refusal or {}).get(\"preflight\"):",
+   "from": "    if term_hits and not picture and not understood_turn.get(\"advisory\") and not (refusal or {}).get(\"preflight\"):",
+   "to": "    if term_hits and not picture and not (refusal or {}).get(\"preflight\"):",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
    "expectRed": "test_a_question_ABOUT_the_word_is_the_assistants_to_answer"
   },

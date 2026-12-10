@@ -35,6 +35,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import door_self_verify
+from api.services import picture_parts
 from api.services import pine_authoring, strategy_authoring
 from api.services import cookbook
 from api.services import output_budget
@@ -145,6 +146,8 @@ TOOL = {
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": reply_voice.NOT_BUILT_RULE},
             # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
+            # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
+            "parts": picture_parts.PARTS_FIELD,
             "use_built_in": {"type": "boolean",
                              "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
                                              "built-in covers everything asked (no script is then needed).")},
@@ -714,7 +717,17 @@ SCRIPT_PICTURE_NOTE = (
     "table and colour you can see, placed where the picture places it (on price or in a pane of its own). Every number "
     "you take from the picture (a length, a level, a multiple) is a setting with that default; a number the picture "
     "does not show clearly is the usual default. Say in `reply` which numbers were read from the picture and which were "
-    "assumed because the picture does not show them, and never say you read a number the picture does not show.")
+    "assumed because the picture does not show them, and never say you read a number the picture does not show. "
+    "{clean_room}.")
+
+
+def script_picture_note() -> str:
+    """`SCRIPT_PICTURE_NOTE` with the one clean-room rule every picture lane reads
+    (`definition_conversation.PICTURE_CLEAN_ROOM`)."""
+    from api.services import definition_conversation as _dconv
+    return (SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
+            + " " + _dconv.VOLUME_PROFILE_FACT + ": draw its rows as boxes. "
+            + picture_parts.PICTURE_CORE_RULE + ".")
 
 
 def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
@@ -724,7 +737,7 @@ def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
     if not picture:
         return content
     from api.services import definition_conversation as _dconv
-    return _dconv.picture_content(picture, content + SCRIPT_PICTURE_NOTE)
+    return _dconv.picture_content(picture, content + script_picture_note())
 
 
 def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
@@ -1102,8 +1115,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if checked and checked not in said:
             said = said_with_line(said, checked)
         facts = door_self_verify.public_facts(verdict)
+        parts = picture_parts.parts_of(answer) if picture else []
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
-                **({"verified": facts} if facts else {}),
+                **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                 "script": script_out,
                 "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                              "reply": said},

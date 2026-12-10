@@ -67,7 +67,7 @@ def test_an_approved_entry_sent_as_placed_gets_its_verified_build(quiet_verify):
         assert got["gallery_build"] == {"id": gid, "sha": BUILDS[gid]["sha"]}
 
 
-def test_CONTROL_never_served_when_any_condition_fails(quiet_verify):
+def test_CONTROL_never_served_when_any_condition_fails(quiet_verify, tmp_path):
     gid = SERVED
     b = BUILDS[gid]
     assert _ask(gid) is not None                                              # the condition set that serves
@@ -75,8 +75,12 @@ def test_CONTROL_never_served_when_any_condition_fails(quiet_verify):
     assert _ask(gid, message=b["prompt"] + " Use 30 bars.") is None           # an edited ask is built live
     assert _ask(gid, view=view(1, [out("value", RSI_GT_70)])) is None         # not a fresh conversation
     assert _ask(gid, script={"lane": "pine", "source": "x"}) is None          # a carried script
-    unapproved = next(i for i in BUILDS if i not in APPROVED)                 # the owner rule
-    assert _ask(unapproved) is None
+    doc = house_gallery.load()                                                # the owner rule: the same
+    for e in doc["entries"]:                                                  # build, its entry unapproved
+        e["approved"] = e["approved"] and e["id"] != gid
+    unapproved = tmp_path / "house_gallery.json"
+    unapproved.write_text(json.dumps(doc), encoding="utf-8")
+    assert _ask(gid, gallery_path=unapproved) is None
     script_gid = next(i for i in sorted(set(APPROVED) & set(BUILDS)) if BUILDS[i]["lane"] != "formula")
     assert _ask(script_gid, accepts=["note.by", "offer"]) is None             # this browser cannot run a script
 
