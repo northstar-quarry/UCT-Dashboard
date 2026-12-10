@@ -64,4 +64,15 @@ describe('useEarningsIntel', () => {
     expect(f).toHaveBeenCalledTimes(2)                   // never a loop
     earningsChangedAt.mockReturnValue(0)
   })
+
+  it('a report already in the record on screen is not asked for again', async () => {
+    packedEarnings.mockReturnValue(undefined)
+    earningsChangedAt.mockReturnValue(5)
+    const f = vi.fn(async () => rec(1, 10))
+    run(f)
+    await waitFor(() => expect(f).toHaveBeenCalled())
+    await new Promise(r => setTimeout(r, 60))
+    expect(f).toHaveBeenCalledTimes(1)
+    earningsChangedAt.mockReturnValue(0)
+  })
 })
