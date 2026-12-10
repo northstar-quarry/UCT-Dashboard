@@ -13,7 +13,7 @@ import { cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { pinClock } from './qa/capabilityRegression/testing/clock'
 import { mountCase, faithful, refusals, resolveOps, BOARDS } from './qa/capabilityRegression/testing/harness'
-import { _resetAgentConfig, loadAgentConfig } from './agentClient'
+import { _resetAgentConfig, loadAgentConfig, serverRevertException } from './agentClient'
 import { screenModelOps } from './capabilities/indicatorAuthoring'
 import { spatialConstraints } from './spatialCheck'
 import { previousTurnApplied, revertOps, forStateRail, excludedLine } from './railStructure'
@@ -379,4 +379,37 @@ describe('AUDIT-2 B1: the count excuses only the ops it covers', () => {
     expect(askedOrCarded(last(B1)), last(B1)).toBe(true)
     nothingWritten(m)
   }, 60000)
+})
+
+// ── AUDIT-2 hold (12-09) B10: the covering action is the one whose charts match the stated count — never the plan's FIRST action ──
+const B10 = 'set both top charts to weekly and the bottom right one to log'
+describe('AUDIT-2 B10: plan order never decides which action the count covers', () => {
+  for (const [name, ops] of [['TF first', [TF('c1', 'W'), TF('c2', 'W'), SCALE('c4')]], ['scale first', [SCALE('c4'), TF('c1', 'W'), TF('c2', 'W')]]]) {
+    it(`v1, ${name}: both top weekly + the bottom right one on log (all identified) → applied, no card`, async () => {
+      const m = await playV1('FOUR', [[B10, ops]])
+      expect(last(B10), last(B10)).not.toMatch(/You said 2 charts|check this first|Which/)
+      expect(screen.queryAllByTestId('agent-proposal').length).toBe(0)
+      expect([tfOf(m, 'c1'), tfOf(m, 'c2'), tfOf(m, 'c3'), tfOf(m, 'c4')]).toEqual(['W', 'W', null, null])
+      expect(optsOf(m, 'c4')).not.toBe(optsOf(m, 'c3'))                                     // the log scale landed on c4
+    }, 60000)
+  }
+  it('v1, scale FIRST on a chart the words never name: still asked or carded, nothing written (a first-action count would excuse it)', async () => {
+    const m = await playV1('FOUR', [[B1, [SCALE('c4'), TF('c1', 'W'), TF('c2', 'W')]]])
+    expect(askedOrCarded(last(B1)), last(B1)).toBe(true)
+    nothingWritten(m)
+  }, 60000)
+})
+
+// ── AUDIT-2 hold (12-09) GAP 2: the revert-exception config reader takes boolean true ONLY ──
+describe('GAP 2 config: revert_exception is on for `true` only', () => {
+  for (const v of [1, '1', 'true', 'yes', {}]) {
+    it(`revert_exception: ${JSON.stringify(v)} → off`, async () => {
+      mountCase('ONE', {}); configOn({ revert_exception: v }); await loadAgentConfig()
+      expect(serverRevertException()).toBe(false)
+    })
+  }
+  it('revert_exception: true → on', async () => {
+    mountCase('ONE', {}); configOn({ revert_exception: true }); await loadAgentConfig()
+    expect(serverRevertException()).toBe(true)
+  })
 })

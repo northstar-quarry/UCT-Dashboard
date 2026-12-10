@@ -118,20 +118,14 @@ registerBuiltins()
 setExceptSetReader((text, charts, sel) => everyExceptSet(text, charts, sel) || timeframeSetOf(text, charts))
 // (AUDIT-2 B1, 12-09) F5's "the plural is the plan's other changes": the adds must be identified by the words on their own (the
 // unnamed rail with the count set aside); unset in indicatorAuthoring = never identified (F5 asks, as before)
-// IDENTIFIED BY THE WORDS (AUDIT-2 B1: "named, a position the spatial rail checks, or the subject"): the unnamed rail passes these ops
-// with the stated count set aside, or the positions the words state (spatialConstraints.allowed) place every op's chart. Fail closed.
+// IDENTIFIED BY THE WORDS (AUDIT-2 B1): the unnamed rail passes these ops with the stated count set aside (it reads names, the
+// positions and lines the words state, and the subject). Any throw = NOT identified (fail closed: the count card / F5 ask stands).
+// (AUDIT-2 hold, B6/B7, 12-09) a position fallback (spatialConstraints.allowed) was removed: no reachable sentence had the
+// positions place an op that this rail did not already pass (26 probed shapes), so it was dead code that could only widen.
 function wordsIdentify(host, ops, text, { subject = null, context = null, pickedRefs = [] } = {}) {
   try {
     if (!(ops || []).length) return true
-    if (!screenUnnamedTargets({ host, ops, text, context, pickedRefs, getTargetKind, getCapability, subject, ignoreCount: true })) return true
-    const allowed = spatialConstraints(String(text || ''), host?.charts?.list?.() || [], selectedChart(host), { subject })?.allowed
-    if (!allowed?.size) return false
-    return ops.every(o => {
-      const cap = getCapability(o?.action)
-      const kind = cap && !cap.query ? getTargetKind(cap.target) : null
-      const snap = kind ? (kind.list(host) || []).find(x => x.ref === o.target) : null
-      return !!snap && allowed.has(chartRefOf(kind, snap))
-    })
+    return !screenUnnamedTargets({ host, ops, text, context, pickedRefs, getTargetKind, getCapability, subject, ignoreCount: true })
   } catch { return false }
 }
 setAddsIdentifiedReader((host, ops, text) => wordsIdentify(host, ops, text))
