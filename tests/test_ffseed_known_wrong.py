@@ -11,7 +11,7 @@ from tests.test_ffseed import _ALL, _eth_day, _fake_read, _offline_split_sources
 ASOF = date(2026, 11, 18)
 DAYS = _trading_days(date(2026, 11, 2), 13)
 ROWS = [b for d in DAYS for b in _eth_day(d, 15)]
-BAD = dict(next(b for b in ROWS if ffseed.is_rth_bar(b["t"])), h=140.0)          # one bar with a phantom wick
+BAD = dict([b for b in ROWS if ffseed.is_rth_bar(b["t"])][-60], h=140.0)          # one bar with a phantom wick
 WRONG = [BAD if b["t"] == BAD["t"] else b for b in ROWS]
 OHLC = lambda b: [b["o"], b["h"], b["l"], b["c"]]        # noqa: E731
 TRUE = next(b for b in ROWS if b["t"] == BAD["t"])
