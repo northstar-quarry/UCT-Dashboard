@@ -39,7 +39,7 @@ import { recipeBars, recipeContext, RECIPE_HISTORIES } from '../supportLoop/assi
 import RECIPES from '../supportLoop/assistantRecipes.json'
 import REFERENCE from '../supportLoop/assistantPineReference.json'
 import { steadyRunClock } from '../supportLoop/testing/steadyRunClock'
-import { runHere, verdictOnChart, RUN, WAITS_FOR_THE_BAR, WAITING_HEADLINE, WAITING_LINE, STOPPED_HEADLINE } from './runsHere'
+import { runHere, verdictOnChart, RUN, WAITS_FOR_THE_BAR, WAITING_HEADLINE, WAITING_LINE, STOPPED_HEADLINE, CLOSED_BARS_HEADLINE, CLOSED_BARS_LINE } from './runsHere'
 import { setOffListingCurtainEnabled as __e102Curtain } from '../engine/runtime/runtimeColumns.js'
 import { beforeAll as __e102BeforeAll, afterAll as __e102AfterAll } from 'vitest'
 // ⛔ (e102, 2026-11-27) the off-listing curtain is OFF in production (`runtimeCurtainOff.rail.test.js`): these rails
@@ -131,14 +131,18 @@ describe('on a chart whose newest bar is still forming', () => {
         expect(out.state, `${s.id} ${history}: ${JSON.stringify(out.stops)}`).toBe(RUN.RAN)
         expect(out.stops).toEqual([])
         expect(out.waiting.map((w) => w.guard)).toEqual([RUNTIME_FORMING_GUARD])
-        expect(out.waiting[0].sentence).toMatch(/newest bar is still forming/)
+        // ⭐⭐ (owner ruling 2026-12-10) a runtime document is drawn through the last finished bar and waits for the
+        // newest one alone (`closedBars`); a run half still waits whole
+        const closedBars = out.waiting[0].closedBars === true
+        expect(closedBars, s.id).toBe(pane.definition.compute.kind === 'runtime')
+        expect(out.waiting[0].sentence).toMatch(closedBars ? /drawn through the last finished bar/ : /newest bar is still forming/)
         // what the dock and the builder's box say, and that no repair is asked for
         const said = verdictOnChart(pasteVerdict(s.source, pane), out)
         expect(said.runs).toBe(true)
         expect(said.waits).toBe(true)
-        expect(said.headline).toBe(WAITING_HEADLINE)
+        expect(said.headline).toBe(closedBars ? CLOSED_BARS_HEADLINE : WAITING_HEADLINE)
         expect(said.headline).not.toBe(STOPPED_HEADLINE)
-        expect(said.notes[0]).toBe(WAITING_LINE)
+        expect(said.notes[0]).toBe(closedBars ? CLOSED_BARS_LINE : WAITING_LINE)
         expect(said.notes[1]).toBe(out.waiting[0].sentence)
         expect(said.errors).toEqual([])
         expect(refusalOf({ pine: s.source, round: 0 }, said)).toBe(null)
@@ -158,6 +162,7 @@ describe('on a chart whose newest bar is still forming', () => {
     expect(out.state).toBe(RUN.RAN)
     expect(out.waiting.map((w) => w.guard)).toEqual([RUNTIME_FORMING_GUARD])
     expect(out.waiting[0].sentence).toMatch(/cannot say yet whether its newest bar has finished/)
+    expect(out.waiting[0].sentence).toMatch(/drawn through the bar before it/)
   }, 300_000)
 
   it('CONTROL: a real stop on a forming bar is still a stop, and is not hidden behind "waiting"', () => {
