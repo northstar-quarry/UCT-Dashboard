@@ -18,7 +18,26 @@
 // the gate's change that un-pauses it runs the loop on the next frame, never synchronously, so the show of a hidden
 // board pays no measuring pass in its own task. No gate: exactly as before.
 //
+// PREPARED WHILE HIDDEN (2026-11-29, the arrow profile 46324869901: StockChart's placement tick ran 13-17 ms inside the
+// frame that showed EVERY arrow flip). A double-buffered chart is prepared on a hidden layer; its loop was parked there,
+// so the first frame after the flip had to place its range bar and legends before it could paint. Now a parked loop's
+// `wake()` (the hidden chart's data or view changed) runs ONE placement pass after a paint (`afterPaint`, never inside a
+// frame or an input task), retried while the tick says it is still settling (null), up to PREPARE_TRIES. A loop so
+// prepared, when its gate opens, takes its first pass AFTER the first painted frame: that frame already shows the
+// placement the hidden pass made. A loop never prepared keeps the rule above (the next frame), so nothing is ever drawn
+// unplaced.
+//
 // Timers are injected so every rule is unit-tested without a browser.
+import { afterPaint as _afterPaint } from '../../utils/afterPaint'
+
+export const PREPARE_TRIES = 4
+// (review of #3339, F3) one hidden placement pass per loop at most this often: a live tape wakes hidden charts constantly
+export const PREPARE_MIN_GAP_MS = 500
+// (diagnostics) how often a loop shown by its gate took the prepared path (no measurement in the first frame) and how
+// often it measured in the next frame; the speed rig reads them off window.__uctFrameLoop per pass
+const _flStats = { preparedShows: 0, plainShows: 0 }
+export function frameLoopStats() { return _flStats }
+try { if (typeof window !== 'undefined') window.__uctFrameLoop = _flStats } catch { /* no window */ }
 
 // ⭐ (2026-11-29, the wheel's late arrival, traced) A HOVER MUST NOT LEAVE A FRAME LOOP RUNNING. While a page keeps
 // frames coming, Chromium aligns its input to them: the browser forwards a wheel at the next BeginFrame and the main
@@ -66,6 +85,12 @@ export function createAdaptiveFrameLoop({
   idleAfterFrames = IDLE_AFTER_FRAMES,
   idleIntervalMs = IDLE_INTERVAL_MS,
   gate = null,
+  afterPaint = _afterPaint,
+  now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+  docHidden = () => typeof document !== 'undefined' && document.hidden === true,
+  // (review of #3339, R2) placing while hidden is OPT-IN: only a loop whose owner invalidates it on every commit (StockChart's
+  // chrome placement) may be trusted across a flip; every other gated loop keeps the plain rule
+  prepare: prepareOptIn = false,
 }) {
   let frameId = null
   let timerId = null
@@ -77,6 +102,23 @@ export function createAdaptiveFrameLoop({
   let unGate = null
   // an `inFrame` start whose first measurement has not run yet
   let firstPending = false
+  // parked and placed: a hidden pass measured the current state (`prepared`); one is waiting (`preparing`)
+  let prepared = false
+  let preparing = false
+  let prepGen = 0
+  let lastPrepAt = -Infinity
+  // (review F3) only a handle about to be shown is prepared (the double buffer's hidden slot: `gate.preparable()`)
+  const mayPrepare = () => { if (!prepareOptIn) return false; try { return !!(gate && typeof gate.preparable === 'function' && gate.preparable()) } catch { return false } }
+  // schedule the hidden placement passes (the gap rule: at most one per PREPARE_MIN_GAP_MS)
+  const schedPrepare = () => {
+    if (preparing || !mayPrepare() || docHidden()) return
+    preparing = true
+    const g = ++prepGen
+    const go = () => { if (g === prepGen) prepare(PREPARE_TRIES, undefined) }
+    const wait = lastPrepAt + PREPARE_MIN_GAP_MS - now()
+    if (wait > 0) setTimer(() => afterPaint(go), wait)
+    else afterPaint(go)
+  }
 
   const clearPending = () => {
     if (frameId !== null) { caf(frameId); frameId = null }
@@ -96,7 +138,35 @@ export function createAdaptiveFrameLoop({
     same = 0
     idle = false
     clearPending()
+    prepGen++; preparing = false
+    if (prepared && !docHidden()) {
+      // placed while hidden: the first painted frame already shows it; measure again only after that frame
+      _flStats.preparedShows += 1
+      prepared = false
+      const g = prepGen
+      afterPaint(() => { if (!stopped && !parked && g === prepGen && frameId === null && timerId === null) run() })
+      return
+    }
+    _flStats.plainShows += 1
+    prepared = false
     frameId = raf(run)
+  }
+  // a parked loop's one placement pass, after a paint (retried while the tick is still settling)
+  const prepare = (tries, prevSig) => {
+    if (stopped || !parked || docHidden()) { preparing = false; return }
+    let sig = null
+    try { sig = tick() } catch { sig = null }
+    lastPrepAt = now()
+    // (review F2) settled = the same non-null signature twice in a row, as the visible loop asks before it idles
+    if (sig !== null && sig === prevSig) { preparing = false; lastSig = sig; prepared = true; return }
+    if (tries > 1) {
+      const g = prepGen
+      afterPaint(() => { if (g === prepGen) prepare(tries - 1, sig) })
+      return
+    }
+    preparing = false
+    lastSig = sig
+    prepared = false
   }
 
   const schedule = () => {
@@ -115,6 +185,7 @@ export function createAdaptiveFrameLoop({
     if (paused) {
       // parked: nothing measured, nothing scheduled, until the gate lets it run again (onGate)
       parked = true
+      prepared = false
       if (!unGate) unGate = gate.subscribe(onGate)
       return
     }
@@ -160,7 +231,13 @@ export function createAdaptiveFrameLoop({
     },
     /** Something may be moving: measure every frame again, starting with the next frame. */
     wake() {
-      if (stopped || parked) return
+      if (stopped) return
+      if (parked) {
+        // the hidden chart changed: its placement is stale until a pass after a paint places it again
+        prepared = false
+        schedPrepare()
+        return
+      }
       same = 0
       if (!idle && frameId !== null) return // already every frame
       idle = false
@@ -182,10 +259,21 @@ export function createAdaptiveFrameLoop({
     stop() {
       stopped = true
       parked = false
+      prepared = false
+      preparing = false
+      prepGen++
       firstPending = false
       clearPending()
       dropGate()
     },
     isIdle: () => idle,
+    /** (review of #3339, F1) the chart committed or swapped a series: a placement made while hidden is stale. */
+    invalidate() {
+      prepared = false
+      // (review R1a) a hidden commit RE-ARMS: the chart is placed again after a paint (the gap rule), not left unplaced
+      if (parked && !stopped) { if (preparing) { prepGen++; preparing = false } schedPrepare() }
+    },
+    /** (tests) a hidden placement is trusted now */
+    isPrepared: () => prepared,
   }
 }
