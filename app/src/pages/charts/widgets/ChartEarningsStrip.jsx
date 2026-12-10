@@ -18,14 +18,13 @@
  */
 import { useMemo } from 'react'
 
-import useMobileSWR from '../../../hooks/useMobileSWR'
-import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
+import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import { CELL_PX, stripCells } from './chartEarningsStripModel'
 import styles from './ChartEarningsStrip.module.css'
 
 // ⛔ A FAILURE MUST NOT READ AS "STILL LOADING". The old fetcher turned a non-OK
 // response into `null`, which this component rendered as `Loading earnings…`
-// for ever. `sectionFetcher` THROWS, so SWR reports `error` and the strip can say
+// for ever. The hook's fetcher THROWS, so SWR reports `error` and the strip can say
 // the data is unavailable. (`null` is still honoured below: the Company panel's
 // Earnings tab shares this SWR key and its own fetcher may be the one that
 // populated it.)
@@ -48,11 +47,7 @@ function Metric({ k, value, cell, est }) {
 }
 
 export default function ChartEarningsStrip({ sym, width }) {
-  const { data: intel, error } = useMobileSWR(
-    sym ? `/api/earnings-intel/${encodeURIComponent(sym)}` : null,
-    sectionFetcher,
-    { refreshInterval: 0, dedupingInterval: 300000, revalidateOnFocus: false },
-  )
+  const { data: intel, error } = useEarningsIntel(sym)
 
   // How many cells the measured column can hold. Driven by the CHART's width,
   // never the browser's — the panel opening changes one and not the other.

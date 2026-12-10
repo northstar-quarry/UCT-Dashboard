@@ -348,7 +348,7 @@ def test_the_client_text_states_the_owners_numbers():
     from tests.test_screener_filters import _column_def_block as block
     streak = block("eps_beat_streak")
     assert f"above {EC.IN_LINE_PCT:g}% is a beat" in streak and f"within {EC.IN_LINE_PCT:g}% either way" in streak
-    assert f"at most the {EI._QUARTERS_BACK} quarters" in streak
+    assert f"at most the {EI._SUMMARY_QUARTERS} quarters" in streak
     assert f"in the last {BIF.INSIDER_DAYS} days" in block("insider_buys_30d")
     assert f"the {BIF.INSIDER_DAYS} calendar days ending on the last session" in block("insider_buys_30d")
 

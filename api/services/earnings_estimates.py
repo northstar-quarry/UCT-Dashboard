@@ -892,7 +892,12 @@ def get_year_earnings(ticker: str, year: int, data_symbol: str = None, fresh: bo
     closed = int(year) < datetime.now(timezone.utc).year
     by_q: dict[int, dict] = {}
 
-    def _fill(rows):
+    # Each leg's `date` means something different, so the row says which leg it came from
+    # and what its date IS: an announcement ("report"), the quarter's own "period_end", or
+    # (Finnhub) the CALENDAR quarter end the fiscal quarter closes inside: Micron's 31 Aug
+    # quarter reads 09-30, NVIDIA's 31 Oct one 12-31. Only the first may be read as the day
+    # the company reported.
+    def _fill(rows, leg, date_kind):
         for r in rows:
             q = r.get("quarter")
             try:
@@ -900,17 +905,16 @@ def get_year_earnings(ticker: str, year: int, data_symbol: str = None, fresh: bo
             except (TypeError, ValueError):
                 q = None
             if q in (1, 2, 3, 4) and q not in by_q:
-                r["quarter"] = q
-                by_q[q] = r
+                by_q[q] = {**r, "quarter": q, "leg": leg, "date_kind": date_kind}
 
     # Gather all sources for one provider symbol.
     def _gather(prov):
         prov = (prov or "").upper().strip()
         if not prov:
             return
-        _fill(_year_earnings_from_fmp(prov, year))
+        _fill(_year_earnings_from_fmp(prov, year), "fmp", "report")
         if len(by_q) < 4:
-            _fill(_year_earnings_from_stock(prov, year))
+            _fill(_year_earnings_from_stock(prov, year), "finnhub", "calendar_quarter_end")
         # FMP's quarterly income statement — same vendor, same key, a different
         # endpoint that carries reports `stable/earnings` has dropped. Ahead of
         # yfinance on purpose: it has revenue (Finnhub does not), it is the same
@@ -919,7 +923,7 @@ def get_year_earnings(ticker: str, year: int, data_symbol: str = None, fresh: bo
         # so a richer `stable/earnings` row (which carries estimates and a real
         # surprise %) is never overwritten by an actuals-only one.
         if len(by_q) < 4:
-            _fill(_year_earnings_from_fmp_income(prov, year))
+            _fill(_year_earnings_from_fmp_income(prov, year), "fmp-income", "period_end")
         # yfinance (Yahoo) covers international markets the US providers miss,
         # AND is the only remaining source when FMP and Finnhub both have a hole
         # in a year that is still on screen.
@@ -938,7 +942,7 @@ def get_year_earnings(ticker: str, year: int, data_symbol: str = None, fresh: bo
         # call, which is the cost the old gate was really protecting. Foreign
         # shapes keep reaching Yahoo at any age — it is their only source.
         if len(by_q) < 4 and (_is_foreign_shaped(prov) or _is_recent_year(year)):
-            _fill(_year_earnings_from_yf(prov, year))
+            _fill(_year_earnings_from_yf(prov, year), "yfinance", "period_end")
 
     # 1. The admin's explicit provider symbol (e.g. 005930.KS) wins; else the
     #    bare display ticker (the US-stock common case).
