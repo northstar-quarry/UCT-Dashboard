@@ -3287,6 +3287,11 @@ def _settle_loop() -> None:
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)
+            # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
+            from api.services import bars_night_fill as _night
+            _ymd_due = _night.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _night.run_night(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3663,6 +3668,11 @@ def status() -> dict:
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
+        try:
+            from api.services import bars_night_fill as _night
+            s["night_fill"] = _night.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
         try:
             from api.services import split_auto

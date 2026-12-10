@@ -1,4 +1,4 @@
-import { tableModelOf, SMALL_SAMPLE } from './builtModel'
+import { tableModelOf, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
@@ -8,8 +8,9 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  * A plain HTML `<table>` of the SAME rows the view draws (`tableModelOf`), with a caption a screen reader reads.
  * Task 8.14: its rows drill like the chart's marks (one Tab stop, arrows move, Enter opens the rows behind it).
  */
-export default function TableAlt({ params, onDrill, look = null }) {
-  const model = tableModelOf(params || {})
+export default function TableAlt({ params, onDrill, look = null, board = false }) {
+  const raw = tableModelOf(params || {})
+  const model = board ? boardModel(raw) : raw
   const group = useCellGroup()
   const title = typeof params?.title === 'string' && params.title ? params.title : 'Widget'
   return (
@@ -17,7 +18,7 @@ export default function TableAlt({ params, onDrill, look = null }) {
       <table className={s.table}>
         <caption className={styles.altCaption}>{`${title}, as a table`}</caption>
         <thead>
-          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr>
+          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && /^n\d+$/.test(c.key) ? 'From' : c.label}</th>)}</tr>
         </thead>
         <tbody {...group.groupProps}>
           {model.rows.length === 0 ? (

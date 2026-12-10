@@ -112,12 +112,16 @@ describe('2 — v1/v2 from the listing: the rule-dependent bars are withheld, by
       else expect(x, `bar ${i}`).toBe(naRule[i])
     })
   })
-  it.each([1, 2, null])('runtime lane, v%s: withheld where the rules differ, the Pine value elsewhere', (v) => {
+  // ⭐⭐ CENSUS WAVE 1 (2026-12-10) — THE RUNTIME LANE IS PINNED BY THE CAPTURE. Row W34-I4-S1 is captured
+  // (`vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16`, graded plot by plot in `runtime/__tests__/censusW1V2SelfRef.test.js`):
+  // a v1/v2 self-reference enters bar 0 with `x[1]` as `na`, so the run (`v2SelfReferenceStatements`, the `x = na` +
+  // `x := …` pair) draws the na rule on EVERY bar, the rule-dependent ones included. ⚰️ It withheld bars 0-4 here while
+  // the fill form was a columnar fold. The HOST lane still withholds them (it reads `listingSeedIsUnpinned`, unchanged):
+  // withholding a witnessed value is not a wrong one, and pinning the host fold is a separate change.
+  it.each([1, 2, null])('runtime lane, v%s: the witnessed na rule on every bar (bars 0-4 included)', (v) => {
     const col = runtimeColumn(srcOf(v, 5), true)
-    col.forEach((x, i) => {
-      if (disagree[i]) expect(Number.isNaN(x), `bar ${i} drew ${x}, a guessed seed`).toBe(true)
-      else expect(x, `bar ${i}`).toBe(naRule[i])
-    })
+    expect(col).toEqual(naRule)
+    expect(col.slice(0, 5)).toEqual([5, 5, 5, 5, 5])
   })
   it('⭐ no over-refusal: where the fill IS 0 both rules agree, and bar 0 is drawn on both lanes', () => {
     const ref = pine(0, NaN)
@@ -155,7 +159,11 @@ describe('4 — v1 off the listing: unchanged', () => {
     expect(col.every((x, i) => Object.is(x, bare[i]))).toBe(true)
     expect(col.every(Number.isNaN)).toBe(true)
   })
-  it('runtime lane: the same bounded window', () => {
-    expect(runtimeColumn(srcOf(1, 5), false).every(Number.isNaN)).toBe(true)
+  // ⭐ CENSUS WAVE 1 — the v1 definition is the v4 slot now (`x = na` + `x := …`), so off the listing the run is
+  // exactly the v4 spelling's run (from the chart's first bar); the member door refuses a listing-history document
+  // off the listing by name for both (`runtimeColumns.js`), never a guessed start.
+  it('runtime lane: the v4 slot spelling\'s own run, bar for bar', () => {
+    const v4 = `${header(4)}\nx = float(na)\nx := close > open ? nz(x[1], 5) : close\nplot(x)\n`
+    expect(runtimeColumn(srcOf(1, 5), false)).toEqual(runtimeColumn(v4, false))
   })
 })
