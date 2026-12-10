@@ -999,6 +999,14 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
                 return _final(state, TURN_DEADLINE, "turn_deadline")
             return _final(state, STEP_TIMEOUT, "step_timeout")
         results.append(dict(res))
+    # ONE QUESTION A TURN (V2-FUNDAMENTALS double-question gap; with ask_member offered): a browser screen already ASKED the
+    # member (the step result says `asked`) — the turn ends here with no reply of the model's, so the member never gets a
+    # second question in the same turn. Their answer is the next message. (Without the ask tool: the loop goes on, as before.)
+    if state.get("ask") and any(r.get("asked") is True for r in results):
+        for (uid, cap, step), r in zip(group, results):
+            _settle_step(state, step, cap, r)
+        _rails(state)["asked_by_ui"] = _rails(state).get("asked_by_ui", 0) + 1
+        return _final(state, "", "asked_by_ui")
     if any(r.get("status") == "proposed" for r in results):
         # the group (or one step of it) became ONE approval card: the loop pauses; the card's outcome settles every
         # step that waits on it
