@@ -458,7 +458,8 @@ def store_read(sym: str, tf: str, count: int) -> Tuple[List[dict], int]:
     path the serve takes for that request) instead of scheduling a vendor fetch, exactly as the
     barspack builder does."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
-    rows, stored = bars_fetch.read_newest(sym, tf, count, with_raw=True)   # the serve path's read (no island spliced in)
+    # the serve path's read (no island spliced in); counted with its odd-lot bars, which are stored, then packed without
+    rows, stored = bars_fetch.read_newest(sym, tf, count, with_raw=True, odd_lots=True)
     if not rows:
         return [], 0
     read = CUT if len(rows) < stored else len(rows)
@@ -466,6 +467,7 @@ def store_read(sym: str, tf: str, count: int) -> Tuple[List[dict], int]:
         # `/api/bars` never serves the pre-2026-11-10 clock-hour layout: it REBUILDS the series from
         # 15m/30m first (a store write). The seed never writes: it leaves the symbol out.
         raise OldGridSeries(sym)
+    rows = bars_fetch._drawn(rows, tf, sym)
     with bars_sanitize.suppress_meta_warm():
         return bars_fetch._fmt_sqlite_bars(rows, tf, sym), read
 

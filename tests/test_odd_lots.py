@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from api.services import bars_fetch, bars_sqlite as bs, odd_lots as ol
+from tests.test_bars_no_splice import _body
 
 ET = ZoneInfo("America/New_York")
 DAY = date(2026, 11, 10)
@@ -91,6 +92,12 @@ def test_only_the_days_another_vendor_was_read(sq, d, hidden):
     assert (t[1] not in served("AAOI", "15")) is hidden
 
 
+def test_from_the_day_after_the_last_of_them_on_no_bar_is_hidden_beside_one_that_is(sq):
+    t = [ts(15, 30, date(2026, 12, 10)), ts(15, 45, date(2026, 12, 10)), ts(9, 30, date(2026, 12, 11)), ts(9, 45, date(2026, 12, 11))]
+    sq.put_bars("AAOI", "15", [bar(t[0]), bar(t[1], 5), bar(t[2], 5), bar(t[3])])
+    assert served("AAOI", "15") == [t[0], t[2], t[3]]
+
+
 def test_an_answer_is_never_emptied(sq):
     put(sq, small=range(5))
     assert served("AAOI", "15") == T
@@ -98,7 +105,7 @@ def test_an_answer_is_never_emptied(sq):
 
 def test_dailies_are_not_read(sq):
     sq.put_bars("AAOI", "D", [{**bar(0, v), "t": d} for d, v in (("2026-11-09", 5000), ("2026-11-10", 40))], date_tf=True)
-    assert len(bars_fetch._fmt_sqlite_bars(sq.get_bars("AAOI", "D", 5), "D", "AAOI")) == 2
+    assert len(bars_fetch.read_newest("AAOI", "D", 5)) == 2
 
 
 def test_a_bar_without_a_volume_stays(sq):
@@ -129,11 +136,6 @@ def test_a_name_that_is_not_listed_is_left_alone(sq, sym):
 def test_a_class_share_is_one_name(sq):
     put(sq, "BRK.B")
     assert served("BRK.B", "15") == [T[0], T[2], T[4]]
-
-
-def test_rows_of_no_named_series_are_left_alone(sq):
-    put(sq)
-    assert len(bars_fetch._fmt_sqlite_bars(sq.get_bars("AAOI", "15", 9), "15")) == 5
 
 
 @pytest.mark.parametrize("how", ["no file", "not json", "no splits", "old"])
@@ -191,13 +193,44 @@ def test_the_longer_bars_are_as_they_were(sq, monkeypatch, sym, env):
     assert [b["t"] for b in bars_fetch._derive_from_stored_base(sym, "30", 0)] == [T[0], T[2], T[4]]
 
 
+# ---- scrolling back ----------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def window(sq, monkeypatch):
+    """A `to=` read of 2026-11-10, its store whole: no vendor."""
+    from api.services.cache import cache
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda *a, **k: pytest.fail("the vendor was asked"))
+    cache.delete_prefix("towin_AAOI_")
+
+    def read():
+        return [b["t"] for b in _body(bars_fetch._get_bars_to_response("AAOI", "15", 5, "2026-11-10"))["bars"]]
+    yield read
+    cache.delete_prefix("towin_AAOI_")
+
+
+def test_scrolling_back_does_not_show_it(sq, window):
+    put(sq)
+    assert window() == [T[0], T[2], T[4]]
+
+
+def test_a_window_of_odd_lots_alone_is_not_an_empty_one(sq, window):
+    put(sq, small=range(5))
+    assert window() == T
+
+
+def test_the_earliest_bars_held(sq):
+    put(sq)
+    assert [b["t"] for b in bars_fetch._earliest_held("AAOI", "15", 9)["bars"]] == [T[0], T[2], T[4]]
+
+
 # ---- the packs ---------------------------------------------------------------------------------------------------
 
 def test_the_packs_hide_what_the_server_hides(sq):
     from api.services import ffseed
     put(sq)
     got, read = ffseed.store_read("AAOI", "15", 500)
-    assert [b["t"] for b in got] == served("AAOI", "15") == [T[0], T[2], T[4]] and read == 5
+    assert [b["t"] for b in got] == served("AAOI", "15") == [T[0], T[2], T[4]]
+    assert read == 5, "every stored row was read: the copy is still named whole"
 
 
 # ---- the list ----------------------------------------------------------------------------------------------------

@@ -1302,11 +1302,9 @@ def _derive_from_stored_base(ticker_up: str, tf: str, from_bucket: int,
                              base: str = _DERIVED_BASE_TF) -> list[dict]:
     """Derived `tf` buckets from `from_bucket` onward, built from the STORED base."""
     rows = [{"t": int(ts), "o": o, "h": h, "l": l, "c": c, "v": v}
-            for ts, o, h, l, c, v in _sqlite.get_bars_since(ticker_up, base,
-                                                            int(from_bucket) - 1)
+            for ts, o, h, l, c, v in _without_odd_lots(
+                _sqlite.get_bars_since(ticker_up, base, int(from_bucket) - 1), base, ticker_up)
             if o is not None and h is not None and l is not None and c is not None]
-    if _odd_lots.enabled() and not _clamp_exempt(ticker_up):
-        rows = _odd_lots.hide(rows, ticker_up)
     return [b for b in _resample_derived(tf, rows) if b["t"] >= int(from_bucket)]
 
 
@@ -3221,8 +3219,6 @@ def _fmt_sqlite_bars(rows: list[tuple], tf: str, ticker: str | None = None) -> l
         # hundred shares of prints at or after the session's end), which drew an extra hour and an extra 20:00 4h bar.
         # Served here, so every reader (the chart, the 4h resample, scans) sees the same session.
         out = _clamp_to_extended_session(out)
-        if ticker and _odd_lots.enabled():
-            out = _odd_lots.hide(out, ticker) or out          # (it never empties an answer)
     if not date_tf and out:
         # ⛔ Grid guard (2026-11-10): an intraday row is keyed on its bucket START. A
         # stored off-grid row (the yfinance live row stamped at a trade time, e.g. SPY
@@ -5396,7 +5392,22 @@ def _contiguous_tail(ticker_up: str, tf: str, rows):
     return rows
 
 
-def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
+def _without_odd_lots(rows, tf: str, ticker: str):
+    """Stored rows of one intraday series without the odd lots another vendor left (`odd_lots`; OFF: as they are).
+    ⛔ Not inside `_fmt_sqlite_bars`: what it does is pinned into every browser's copy (`serve_epoch`), so even switched
+    off it would cost each of them one full re-read."""
+    if not rows or not _odd_lots.enabled() or tf not in _INTRADAY_TFS_SET or _clamp_exempt(ticker):
+        return rows
+    return _odd_lots.hide(rows, ticker)
+
+
+def _drawn(rows, tf: str, ticker: str):
+    """What of the stored `rows` an answer shows (`_without_odd_lots`). Never an empty answer for that alone: to a chart
+    scrolling back, no bars means no older ones."""
+    return _without_odd_lots(rows, tf, ticker) or rows
+
+
+def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False, odd_lots: bool = False):
     """THE chart read of a series' newest `n` rows: `bars_sqlite.get_bars` cut at the first
     unproven gap (`_contiguous_tail`). Every path that SERVES (or seeds, or caches for serving)
     a newest-N intraday window reads through this, never `get_bars` directly.
@@ -5441,6 +5452,8 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     if kept and len(kept) > n:
         kept = kept[-n:]
     rows = _contiguous_tail(t, tf, kept)
+    if not odd_lots:                       # (a hidden bar is not missing depth: `stored_n` counts it)
+        rows = _drawn(rows, tf, t)
     return (rows, len(kept or ())) if with_raw else rows
 
 
@@ -5824,7 +5837,7 @@ def _earliest_held(ticker_up: str, tf: str, bars: int):
         return None
     if not rows:
         return None
-    return {"bars": _fmt_sqlite_bars(rows, tf, ticker_up), "proven": False}
+    return {"bars": _fmt_sqlite_bars(_drawn(rows, tf, ticker_up), tf, ticker_up), "proven": False}
 
 
 #: (review of #3190) the earliest rows a pre-listing window carries beside its empty answer, at most
@@ -6045,7 +6058,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 # ⛔ NEVER EMPTY-HANDED WHEN OLDER DATA EXISTS. The stored part of the
                 # window is real and in order: serve it now, flagged `filling`, and tell
                 # the client when the rest should be there.
-                return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up), ticker_up)
+                return _to_window_filling_response(resp_ticker, tf,
+                                                   _fmt_sqlite_bars(_drawn(rows, tf, ticker_up), tf, ticker_up), ticker_up)
         except Exception:
             rows = rows or []
     # ⛔⛔ (2026-11-28) A WINDOW ANSWER IS COMPLETE ONLY WHEN IT HOLDS WHAT WAS ASKED OR THE STORE IS PROVEN TO HOLD ALL
@@ -6082,9 +6096,10 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         if _intraday_window_missing:
             # only another era is stored and nothing has proven the window empty: warming, never the wrong era
             return _window_warming(resp_ticker, tf, ticker_up, bars, _win_key)
-        return _to_window_filling_response(resp_ticker, tf, _fmt_sqlite_bars(rows, tf, ticker_up), ticker_up)
+        return _to_window_filling_response(resp_ticker, tf,
+                                           _fmt_sqlite_bars(_drawn(rows, tf, ticker_up), tf, ticker_up), ticker_up)
     _mark_serve("sqlite")
-    payload = {"ticker": resp_ticker, "tf": tf, "bars": _fmt_sqlite_bars(rows, tf, ticker_up)}
+    payload = {"ticker": resp_ticker, "tf": tf, "bars": _fmt_sqlite_bars(_drawn(rows, tf, ticker_up), tf, ticker_up)}
     if not date_tf:
         # (2026-11-30) COMPLETE only on proof: the fill ended FINAL (the provider's floor, a listing's start), nothing older
         # was cut at a gap, the window is this era's, and it holds fewer rows than asked (all there is before the cutoff)

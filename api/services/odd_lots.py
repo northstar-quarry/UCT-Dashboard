@@ -83,19 +83,19 @@ def _from(ticker: str) -> Optional[int]:
                                                                      tzinfo=_ET).timestamp()))
 
 
-def hide(bars: list, ticker: str) -> list:
-    """`bars` ({t, o, h, l, c, v}, oldest first, one intraday series) without the odd lots. Never raises."""
+def hide(rows: list, ticker: str) -> list:
+    """`rows` (stored: (t, o, h, l, c, v), oldest first, one intraday series) without the odd lots. Never raises."""
     try:
-        if not bars or int(bars[0]["t"]) >= END:
-            return bars
+        if not rows or int(rows[0][0]) >= END:
+            return rows
         lo = _from(ticker)
         if lo is None:
-            return bars
-        return [b for b in bars
-                if not (b["v"] is not None and b["v"] < SHARES and b["c"] < PRICE and lo <= int(b["t"]) < END)]
+            return rows
+        return [r for r in rows
+                if not (r[5] is not None and r[5] < SHARES and r[4] is not None and r[4] < PRICE and lo <= r[0] < END)]
     except Exception as e:  # noqa: BLE001 - a chart is never blanked for this
         _log.warning("[odd-lots] %s: %s", ticker, type(e).__name__)
-        return bars
+        return rows
 
 
 # ---- the list ---------------------------------------------------------------------------------------------------
