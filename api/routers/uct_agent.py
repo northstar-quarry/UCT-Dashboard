@@ -282,7 +282,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"target_roles": True} if turn.target_roles_enabled() else {}),
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
             # while off, so the browser's v2 step path is unchanged
-            **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {})}
+            **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {}),
+            # MODEL-FACING-1209 (UCT_AGENT_V2_TARGETING_RULE_ENABLED, default OFF; turn_v2.targeting_rule_enabled): the browser then
+            # names the expected target kind in a v2 wrong-kind refusal (steps.js kindHint); ABSENT while off
+            **({"v2_targeting_rule": True} if turn_v2.targeting_rule_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

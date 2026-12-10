@@ -1,6 +1,8 @@
 """Planner v2: what the MODEL sees (C:/w/pl-notes/MODEL-FACING-1209.md; coordinator-approved build 12-09). Every model reply is
 SCRIPTED; no network, no paid call. Pins:
-  (a) UCT_AGENT_V2_TARGETING_RULE_ENABLED: off (default) = the system prompt is master's byte for byte (hash pins); exactly "1" =
+  ONE FLAG, UCT_AGENT_V2_TARGETING_RULE_ENABLED, gates (a), (b) and (c) (AUDIT-2 HOLD 12-09): off (default), every v2 request,
+  tool result and browser refusal is master's byte for byte (WIRE pins against merge-base f434547f, each with its flag-on twin).
+  (a) off (default) = the system prompt is master's byte for byte (hash pins); exactly "1" =
       the MEMORY (V2_MEMORY_RULE) and TARGETS (V2_TARGETS_RULE) paragraphs, once each, before HOW TO WORK, both layouts.
   (b) colliding action-index stubs are told apart, never wider (the group's bytes never grow), the rest unchanged.
   (c) error-path feedback: a query result cut at MAX_RESULT_CHARS says so inside the same bound; an off-schema call names
@@ -29,6 +31,15 @@ GOLDEN = os.path.join(os.path.dirname(__file__), "..", "app", "src", "agent", "c
 #: sha256 of master's (0a9e30525f4) prompt constants: flag OFF must send exactly these
 MASTER_V2_SYSTEM_SHA = "82518a03768c26eedc37c76f341488ee9d01775f55cd6283e1e7bf5b58ff8257"
 MASTER_V2_INDEX_HOW_SHA = "08cc24c397fd814400a19ee0a8bd73c982162d33c29af94b43e7199d1e0eb1d4"
+#: WIRE pins (AUDIT-2 HOLD 12-09): sha256 of master's (merge-base f434547f, turn_v2.py loaded from git) wire bytes for the
+#: scenarios below, json.dumps(sort_keys=True, default=str) of what the caller received. Flag OFF must send exactly these.
+MASTER_GOLDEN_ACTION_INDEX_SHA = "249139a1bc03bad617cc590f9df8a8c4f86438a68bf732d66c2a7a7c3eca2ca2"   # 10,630 B
+MASTER_WIRE = {
+    "index_r1": "98e093ee9cbf7122738682da1e77f6ad1d50021e907687e30925e99b394bc1e3",     # round 1, index layout, golden manifest
+    "flat_r1": "bff5cc580606e05c83692393b5356a4651ca9c3ef364079daa0db106ecef4613",      # round 1, flat (search) layout, golden
+    "long_query": "116c9ec453d618a3ec82334bf2592f8ad4dd36b0cbaf9a21fdde5a78b9484577",   # round 2 after a 2,500-char query result
+    "off_schema": "b1da632285b41699feb0bb39b977b1aa3855cbb979aa94c3705dac4f65e97c8b",   # round 2 after an off-schema call
+}
 
 
 def tool_use(name, inp, id_="tu1"):
@@ -170,14 +181,20 @@ def test_a_group_whose_rewrite_cannot_fit_the_budget_keeps_its_stubs():
     assert v2.index_stubs(grp) == {"a.z": "A…", "b.z": "A…"}
 
 
-def test_the_index_uses_the_disambiguated_stubs(monkeypatch):
+def test_the_index_uses_the_disambiguated_stubs_only_under_the_flag(monkeypatch):
     caps = _golden()
-    idx = v2.action_index(caps)
-    assert "watchlist__delete: Delete saved watchlists" in idx and "Delete one of the member's…" not in idx
+    off = v2.action_index(caps)
+    assert hashlib.sha256(off.encode()).hexdigest() == MASTER_GOLDEN_ACTION_INDEX_SHA and len(off.encode()) == 10_630
+    assert "watchlist__delete: Delete one of the member's…" in off
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    on = v2.action_index(caps)
+    assert "watchlist__delete: Delete saved watchlists" in on and "Delete one of the member's…" not in on
+    assert len(on.encode()) <= len(off.encode())
 
 
 # ── (c) error-path feedback ───────────────────────────────────────────────────────────────────
-def test_an_uncut_query_result_is_byte_identical_and_a_cut_one_says_so_inside_the_same_bound():
+def test_an_uncut_query_result_is_byte_identical_and_a_cut_one_says_so_inside_the_same_bound(monkeypatch):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
     small = {"status": "query", "result": "AAA BBB"}
     assert v2.step_result_text(CAPS[1], small) == ("result: AAA BBB", False)
     exact = "x" * v2.MAX_RESULT_CHARS
@@ -189,12 +206,18 @@ def test_an_uncut_query_result_is_byte_identical_and_a_cut_one_says_so_inside_th
     assert not err and "[cut: " in t and len(t) <= len("result: ") + v2.MAX_RESULT_CHARS
 
 
+def test_flag_OFF_a_cut_query_result_is_masters_silent_cut():
+    long_ = "y" * (v2.MAX_RESULT_CHARS + 500)
+    assert v2.step_result_text(CAPS[1], {"status": "query", "result": long_}) == ("result: " + "y" * v2.MAX_RESULT_CHARS, False)
+
+
 @pytest.mark.parametrize("args, says", [
     ({"timeframe": "weekly"}, "`timeframe` must be one of: D, W, M"),
     ({}, "Missing `timeframe` (one of: D, W, M)"),
     ({"timeframe": "W", "colour": "red"}, "`colour` is not an argument of this action"),
 ])
 def test_an_off_schema_call_names_the_offending_key_and_what_it_accepts(monkeypatch, args, says):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
     monkeypatch.setenv(v2.TOOLS_ENV, "search")                       # every capability callable without a load round
     c = scripted(resp(tool_use("chart__setTimeframe", {"target": "c1", "args": args})), resp(text("ok")))
     run(c, wait_step=lambda sid: {"id": sid, "status": "done", "receipt": "ok"})
@@ -211,3 +234,68 @@ def test_args_detail_reads_unions_and_bounds_long_enums():
     assert v2.args_miss_detail({"type": "object", "properties": {"n": {"type": ["integer", "null"]}}, "required": ["n"],
                                 "additionalProperties": False}, {"n": "x"}) == ". `n` must be integer or null"
     assert v2.args_miss_detail({"type": "object", "properties": {}, "additionalProperties": False}, "not a dict") == ""
+
+
+# ── WIRE identity, flag OFF = master (merge-base f434547f) byte for byte; each with its flag-ON twin ──────────────────
+def _h(o):
+    return hashlib.sha256(json.dumps(o, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _wire(monkeypatch, name):
+    if name in ("index_r1", "flat_r1"):
+        monkeypatch.setenv(v2.TOOLS_ENV, "index" if name == "index_r1" else "search")
+        if name == "flat_r1":
+            monkeypatch.setenv(v2.TURN_USD_ENV, "5")      # the whole golden manifest flat; every reply is scripted (no spend)
+        c = scripted(resp(text("ok")))
+        run(c, caps=_golden())
+        k = c.calls[0]
+        return _h({"system": k["system"], "tools": k["tools"], "messages": k["messages"]}), k
+    monkeypatch.setenv(v2.TOOLS_ENV, "search")
+    if name == "long_query":
+        c = scripted(resp(tool_use("screener__run", {"target": "sc", "args": {"show": None}})), resp(text("ok")))
+        run(c, wait_step=lambda sid: {"id": sid, "status": "query", "result": "y" * 2500}, message="run it")
+    else:
+        c = scripted(resp(tool_use("chart__setTimeframe", {"target": "c1", "args": {"timeframe": "weekly"}})), resp(text("ok")))
+        run(c, wait_step=lambda sid: {"id": sid, "status": "done", "receipt": "ok"}, message="switch")
+    return _h(c.calls[1]["messages"]), c.calls[1]
+
+
+@pytest.mark.parametrize("name", sorted(MASTER_WIRE))
+def test_flag_OFF_the_wire_is_masters_byte_for_byte(monkeypatch, name):
+    assert _wire(monkeypatch, name)[0] == MASTER_WIRE[name]
+
+
+@pytest.mark.parametrize("name", sorted(MASTER_WIRE))
+def test_flag_ON_twin_the_wire_differs_from_master_by_this_change_set(monkeypatch, name):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    h, k = _wire(monkeypatch, name)
+    assert h != MASTER_WIRE[name]
+    if name in ("index_r1", "flat_r1"):
+        sys_text = "".join(b.get("text", "") for b in k["system"])
+        assert v2.V2_TARGETS_RULE in sys_text and v2.V2_MEMORY_RULE in sys_text
+        if name == "index_r1":
+            assert "watchlist__delete: Delete saved watchlists" in sys_text
+    elif name == "long_query":
+        assert "[cut: " in k["messages"][-1]["content"][0]["content"]
+    else:
+        assert "`timeframe` must be one of: D, W, M" in k["messages"][-1]["content"][0]["content"]
+
+
+def test_flag_OFF_an_off_schema_refusal_carries_no_detail(monkeypatch):
+    _, k = _wire(monkeypatch, "off_schema")
+    told = k["messages"][-1]["content"][0]["content"]
+    assert told.startswith("args off schema for chart.setTimeframe: give exactly {timeframe}") and "must be one of" not in told
+
+
+@pytest.mark.parametrize("val", [None, "", "0", "true", "on", " 1"])
+def test_flag_OFF_the_config_key_is_absent(monkeypatch, val):
+    from api.routers import uct_agent as rx
+    if val is not None:
+        monkeypatch.setenv(v2.TARGETING_RULE_ENV, val)
+    assert "v2_targeting_rule" not in rx.agent_config(user={"id": 1})
+
+
+def test_flag_ON_twin_the_config_says_boolean_true(monkeypatch):
+    from api.routers import uct_agent as rx
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    assert rx.agent_config(user={"id": 1})["v2_targeting_rule"] is True

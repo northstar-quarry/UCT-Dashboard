@@ -344,7 +344,8 @@ def index_stubs(caps: list[dict]) -> dict[str, str]:
 def action_index(caps: list[dict]) -> str:
     """Every action the member has, by domain: its EXACT tool name and a short summary (the model's map for load_actions)."""
     by: dict[str, list[str]] = {}
-    stubs = index_stubs(caps)
+    # 12-09 AUDIT-2 HOLD: the told-apart stubs only under the flag; off, every stub is master's cut summary byte for byte
+    stubs = index_stubs(caps) if targeting_rule_enabled() else {a["name"]: _short(a["summary"], INDEX_SUMMARY_CHARS) for a in caps}
     for a in caps:
         by.setdefault(domain_for(a["name"]), []).append(f"{tool_name(a['name'])}: {stubs[a['name']]}")
     out = []
@@ -512,7 +513,8 @@ def step_result_text(cap: dict | None, res: dict) -> tuple[str, bool]:
         if isolated:
             return ISOLATED_NOTE, False
         r = res.get("result")
-        body = _bounded(r if isinstance(r, str) else json.dumps(r, separators=(",", ":"), ensure_ascii=False, default=str))
+        raw = r if isinstance(r, str) else json.dumps(r, separators=(",", ":"), ensure_ascii=False, default=str)
+        body = _bounded(raw) if targeting_rule_enabled() else _clean(raw)   # off: master's silent cut (AUDIT-2 HOLD 12-09)
         if body and cap is not None:
             from api.services.uct_agent.knowledge import frame as kn_frame   # KN-1 review B2
             if kn_frame.is_knowledge_action(cap.get("name")):
@@ -917,7 +919,7 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         # W1.1 R-01: the capability's own exact-shape example (manifest `shape`), when it declares one
         ex = f", e.g. {_clean(cap.get('shape'), 600)}" if cap.get("shape") else ""
         _note_refused(state, cap, target, NOT_DONE_ARGS)
-        return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}{args_miss_detail(cap['args'], args)}", True))
+        return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}{args_miss_detail(cap['args'], args) if targeting_rule_enabled() else ''}", True))
     if not isinstance(target, str) or target not in state["valid_refs"] | state["aliases"] | extra_aliases:
         _note_refused(state, cap, target, NOT_DONE_TARGET)
         return ("result", _tool_result(uid, "unknown target: use a ref from <workspace_context> (or an `as` name declared earlier in this turn)", True))

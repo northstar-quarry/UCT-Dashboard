@@ -504,7 +504,8 @@ export function createStepRunner() {
     }
     for (const ev of evs) {
       const o = out.get(ev.id)
-      const hint = o?.status === 'refused' ? kindHint({ action: ev.action, target: ev.target }, active.refMap, host) : ''
+      // dark (UCT_AGENT_V2_TARGETING_RULE_ENABLED -> deps.kindHints): off, the refusal is master's byte for byte
+      const hint = o?.status === 'refused' && deps.kindHints?.() === true ? kindHint({ action: ev.action, target: ev.target }, active.refMap, host) : ''
       await agentStepResult({ turnId: ev.turnId, id: ev.id, ...o, ...(hint ? { refusal: `${o.refusal || 'UCT did not run that step'}${hint}` } : {}) })
     }
   }

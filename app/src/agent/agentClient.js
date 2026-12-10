@@ -106,7 +106,7 @@ export function streamingEnabled() {
 }
 // Whether THIS server streams turns (GET /api/agent/config, read once when the Agent opens). Until it
 // has answered yes, every turn is asked the old way — a server with streaming off sees no change at all.
-let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, failed: false, inflight: null, at: 0 }
+let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2TargetingRule: false, failed: false, inflight: null, at: 0 }
 const CONFIG_TTL_MS = 5 * 60 * 1000
 export function loadAgentConfig() {
   if (serverStream.inflight) return serverStream.inflight
@@ -129,6 +129,7 @@ export function loadAgentConfig() {
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
+      serverStream.v2TargetingRule = !!(c && c.v2_targeting_rule === true)  // MODEL-FACING-1209 (UCT_AGENT_V2_TARGETING_RULE_ENABLED): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
     .catch(() => { serverStream.failed = true; return serverStream.on })
@@ -148,7 +149,7 @@ export const serverDataKinds = () => (serverStream.data === true && Array.isArra
 // News -> Agent (UCT_AGENT_NEWS): true / false once the config has answered (false on any error, or an Agent this
 // server does not serve), null while it has not.
 export const serverNewsState = () => (serverStream.at ? serverStream.news === true : (serverStream.failed ? false : null))
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, failed: false, inflight: null, at: 0 } }
+export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2TargetingRule: false, failed: false, inflight: null, at: 0 } }
 // carry-over tools (UCT_AGENT_CARRYOVER -> config `carryover`, default OFF): false until the config has answered true, and on
 // any error. Off, every request is master's (carryover.js routeWith).
 export const serverCarryover = () => serverStream.carryover === true
@@ -160,6 +161,8 @@ export const serverChooseLines = () => serverStream.chooseLines === true
 export const serverV2TargetCheck = () => serverStream.v2TargetCheck
 // target vs reference (config `target_roles`, default OFF): false until the config has answered true, and on any error
 export const serverTargetRoles = () => serverStream.targetRoles === true
+// MODEL-FACING-1209 (config `v2_targeting_rule`, default OFF): false until the config has answered exactly true, and on any error
+export const serverV2TargetingRule = () => serverStream.v2TargetingRule === true
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true
