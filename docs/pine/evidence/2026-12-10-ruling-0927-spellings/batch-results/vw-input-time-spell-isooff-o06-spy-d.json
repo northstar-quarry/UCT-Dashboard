@@ -1,0 +1,73 @@
+{
+ "schema": "uct.vendor-batch-result/v1",
+ "runId": "20261210-113411",
+ "slug": "vw-input-time-spell-isooff-o06-spy-d",
+ "path": "tools/visual_conformance/probes/vw-input-time-spell-isooff-o06.pine",
+ "sha256": "3b78ba177e62c09ff2abccfb29b388b45689192092fc158ad8f9ea80cd7b7dc4",
+ "startedAtUTC": "2026-12-10T17:43:29+00:00",
+ "outcome": "REFUSED_BY_TV",
+ "reason": "TradingView: Compilation error: timestamp(s): unrecognized datetime format",
+ "detail": {
+  "found": true,
+  "rows": 0,
+  "status": {
+   "type": 3,
+   "error": "timestamp(s): unrecognized datetime format",
+   "title": "Compilation error"
+  }
+ },
+ "cleanup": {
+  "steps": [
+   "cleanup:state",
+   "remove:p9NnG4",
+   "cleanup:state",
+   "cleanup:restore",
+   "globals"
+  ],
+  "removed": [
+   "p9NnG4"
+  ],
+  "ok": true,
+  "problems": []
+ },
+ "provenance": {
+  "runId": "20261210-113411",
+  "account": "no-salt",
+  "profile": "tradingview",
+  "rigLayout": "B8PyGuX3",
+  "engineSha": "cf4dcddbf7533952fc6955cc8a8d8d7f8a3e33fa",
+  "symbol": "AMEX:SPY",
+  "tf": "1D",
+  "queueTargetId": "vw-input-time-spell-isooff-o06@AMEX:SPY@D",
+  "rows": [
+   "capture-queue-2026-09-27#Q-D2"
+  ],
+  "localOnly": false,
+  "operator": "owner"
+ },
+ "steps": [
+  "gate:script start",
+  "signin",
+  "state_before",
+  "state",
+  "open_editor",
+  "models",
+  "title",
+  "click:title",
+  "menu:Create new",
+  "hover:Create new",
+  "menu:Indicator",
+  "click:Indicator",
+  "models",
+  "binding_gate:settle",
+  "binding_gate",
+  "set_source",
+  "gate:before add",
+  "add",
+  "state",
+  "state",
+  "compute",
+  "cleanup:state"
+ ],
+ "finishedAtUTC": "2026-12-10T17:43:32+00:00"
+}

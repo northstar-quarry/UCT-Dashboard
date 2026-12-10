@@ -28,6 +28,7 @@ import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
 import { flipsOf, readingsBody } from './assumptionFlips'
 import { scriptCarrierBlock } from './workingScript'
+import { galleryIdFor } from '../../../indicatorKit/gallerySeed'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -217,6 +218,9 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // (`definition_conversation.conversation_usage`). Omitted when not well-formed.
   const id = state && state.lineage
   if (typeof id === 'string' && CONVERSATION_ID_RE.test(id)) body.conversationId = id
+  // ⭐⭐ (2026-12-10) the house gallery entry the library placed, when it is sent unedited on a fresh conversation
+  const galleryId = galleryIdFor(body.message, state, { script })
+  if (galleryId) body.gallery_id = galleryId
   const refused = browserRefusalBlock(browserRefusal)
   if (refused) body.browser_refusal = refused
   // ⭐ which of UCT's own built-in indicators this window can add to the chart right now: the
