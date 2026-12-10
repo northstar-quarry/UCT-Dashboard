@@ -369,10 +369,9 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
   // while the deep history is still due. Not before FIRST_NOTE_DELAY_MS (a normal join lands inside it, never a flash);
   // shown once still due past it; gone when the deep rows land.
   it('R7 a symbol switch painting short while due: no note before the delay, "Loading full history…" past it, gone when the rows land', async () => {
-    // (2026-12-09, never a staged paint) the short page is held off the screen TF_SWITCH_EMPTY_HOLD_MS; past it, as below
     const { FIRST_NOTE_DELAY_MS } = await import('./chart/useBarSnapshotBars')
     // (backgroundWarm on, as a production host: it is what asks a plain switch's deep history; off, nothing asks it here)
-    serve({ historyLatency: (s) => (s === 'SY2' ? TF_SWITCH_EMPTY_HOLD_MS + 3000 : 0) })
+    serve({ historyLatency: (s) => (s === 'SY2' ? 3000 : 0) })
     const calls = []
     const onTfHold = (v) => calls.push(v)
     const view = render(<StockChart sym="SYN" tf="D" backgroundWarm forceExtendedHours={false} onTfHold={onTfHold} />)
@@ -382,7 +381,7 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
     const t0 = Date.now()
     view.rerender(<StockChart sym="SY2" tf="D" backgroundWarm forceExtendedHours={false} onTfHold={onTfHold} />)
     let paintedAt = null, noteAt = null, goneAt = null
-    while (Date.now() - t0 < TF_SWITCH_EMPTY_HOLD_MS + 6000 && goneAt == null) {
+    while (Date.now() - t0 < 6000 && goneAt == null) {
       await wait(50)
       const at = Date.now() - t0
       if (paintedAt == null && realCandles().length && frame()?.last?.includes('2026-11-11')) paintedAt = at
@@ -390,7 +389,6 @@ describe('a cold 1m -> D press under a zoomed-out view paints once, covering it 
       if (noteAt != null && !note()) goneAt = at
     }
     expect(paintedAt, 'the new symbol painted').not.toBeNull()
-    expect(paintedAt, 'short candles before the bound').toBeGreaterThanOrEqual(TF_SWITCH_EMPTY_HOLD_MS - 100)
     expect(noteAt, 'a short first paint still due past the delay read as complete').not.toBeNull()
     expect(noteAt - paintedAt, 'the note flashed before the delay').toBeGreaterThanOrEqual(FIRST_NOTE_DELAY_MS - 100)
     expect(note()?.textContent ?? 'Loading full history…').toBe('Loading full history…')

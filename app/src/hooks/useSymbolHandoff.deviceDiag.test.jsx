@@ -83,12 +83,23 @@ describe('the switch records whether the device painted it', () => {
     expect(h.result.current, 'C was forced younger than CHAIN_MIN_OWN_MS').toBe('A')
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
     expect(h.result.current).toBe('C')
+    const { forcedCommitUntil } = await import('./forcedCommit')   // (this load's own copy: load() resets the modules)
+    // (hooks/forcedCommit) the chart is told its one clock: 4 s after C was asked (1.1 s ago)
+    expect(Math.round((forcedCommitUntil('C', '5') - Date.now()) / 100)).toBe(29)
     const forced = window.__uctDeviceDiag.log().filter((r) => r.sym === 'C')
     expect(forced.map((r) => r.outcome)).toEqual(['chain'])
     act(() => { h.rerender({ s: 'D' }) })                               // a run that was shown: D's own guard
     await act(async () => { await vi.advanceTimersByTimeAsync(4100) })
     expect(h.result.current).toBe('D')
     expect(window.__uctDeviceDiag.log().filter((r) => r.sym === 'D').map((r) => r.outcome)).toEqual(['hang'])
+    expect(forcedCommitUntil('D', '5'), "a 'hang' still had time left to wait").toBeLessThanOrEqual(Date.now())
+    // a switch shown at once after it is its OWN: never recorded as the last one's 'hang', never marked forced
+    Object.assign(st, { displayable: true, device: true, verdict: { paints: true, reason: 'paints', held: 'device' } })
+    act(() => { h.rerender({ s: 'E' }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(h.result.current).toBe('E')
+    expect(window.__uctDeviceDiag.log().filter((r) => r.sym === 'E').map((r) => r.outcome), 'the last switch\'s outcome').toEqual([null])
+    expect(forcedCommitUntil('E', '5')).toBeNull()
   })
   it('a device-painted switch: one record, painted device, no worker question', async () => {
     await load()

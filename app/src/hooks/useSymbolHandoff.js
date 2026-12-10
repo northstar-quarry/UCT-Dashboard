@@ -49,6 +49,7 @@ import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS } from './handoffBudget'
+import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS } from './handoffBudget'
@@ -586,7 +587,15 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const ownAt = Date.now()
       const guardAt = Math.min(ownAt + HANDOFF_HANG_MS, Math.max(startedAt + HANDOFF_HANG_MS, ownAt + CHAIN_MIN_OWN_MS))
       const hangIn = () => Math.max(0, guardAt - Date.now())   // what is left of the hang guard
-      const forcedWhy = () => (Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain')
+      // (the chart learns it was shown on this switch's clock, and when that clock ends: hooks/forcedCommit)
+      const forcedWhy = () => {
+        noteForcedCommit(requestedSym, tf, ownAt + HANDOFF_HANG_MS)
+        return Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
+      }
+      clearForcedCommit(requestedSym, tf)
+      // ⛔ (2026-12-09) THIS switch's outcome, never the last one's: a switch committed at once ('now', a watcher) set none, so
+      // after a hang each was recorded 'hang' again, a few ms after its own click
+      lastOutcomeRef.current = null
       const sess = sessOf(showExtended, member, tf)
       // the chart is ready: it is SHOWN with its group (groupReady), or alone when it has none
       let shown = false
