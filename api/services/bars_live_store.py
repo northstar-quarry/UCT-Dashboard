@@ -2479,7 +2479,20 @@ def _settle_due(now: datetime) -> bool:
     return _settle["done_ymd"] != ymd
 
 
-def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = None) -> tuple[int, int, int, bool, float]:
+def _second_look(d: date):
+    """(2026-12-10) The settle's look at the session before `d`, in the same vendor calls: counted and logged, nothing
+    written (`ffseed_second_look`). None: off."""
+    try:
+        from api.services.ffseed_second_look import SecondLook
+        look = SecondLook(d, settle=True)
+        return look if look.mode != "off" else None
+    except Exception as e:  # noqa: BLE001 - the settle never waits on it
+        _log.warning("[bars-live] no second look: %s", type(e).__name__)
+        return None
+
+
+def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = None,
+                look=None) -> tuple[int, int, int, bool, float]:
     """Re-read `sym`'s `tf` rows of [lo, hi) from the vendor; replace the ones that differ MATERIALLY.
     (replaced, vendor lacks, immaterial, answered, checked_at).
 
@@ -2489,7 +2502,11 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = 
     from api.services import bars_sqlite
     _settle_take()
     checked_at = time.time()
-    got = [b for b in _fetch(sym, int(tf), lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    look = look if tf == "5" else None
+    answer = _fetch(sym, int(tf), (look.lo if look is not None else lo) * 1000, hi * 1000 - 1)
+    got = [b for b in answer if lo <= int(b["t"]) < hi]
+    if look is not None:
+        look.only_look(sym, tf, [b for b in answer if int(b["t"]) < lo], checked_at)
     if keep_got is not None:
         keep_got.extend(got)              # the reconcile judges the same answer (one read)
     if not got:
@@ -2701,6 +2718,9 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
               "rows_immaterial": 0, "derived_rows": 0, "failed": 0, "seals_touched": 0, "seals_advanced": 0,
               "resumed_skipped": len(resumed)}
     prev_end = _prev_session_end(d)
+    look = _second_look(d.date())
+    if look is not None:
+        counts["second_look"] = look.stats
     if SETTLE_RECONCILE:
         counts["pending_expired"] = expired
     _settle_ids[0] += 1
@@ -2727,7 +2747,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
                     seals_before = {t_: _sq.series_meta(sym, t_).get("sealed_through")
                                     for t_ in ([tf] + (["15", "30", "60"] if tf == "5" else []))}
                 replaced, lacks, immaterial, answered, checked_at = _settle_one(
-                    sym, tf, lo, hi, keep_got=got if SETTLE_RECONCILE else None)
+                    sym, tf, lo, hi, keep_got=got if SETTLE_RECONCILE else None, look=look)
                 if SETTLE_RECONCILE and answered:
                     r = _settle_reconcile(sym, tf, lo, hi, got, checked_at, prev_end, seals_before)
                     touched = 0

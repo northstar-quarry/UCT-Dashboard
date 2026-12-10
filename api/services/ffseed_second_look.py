@@ -14,6 +14,10 @@ that is empty, holds fewer bars than we do, or ends before ours (`shorter`).
 
 ONE SWITCH: FFSEED_SECOND_LOOK = "dry" (default: each wrong bar counted, some logged as they are and as they would be;
 nothing written) | "1" | "0" (off: the request is as it was).
+
+BARS-API'S SETTLE looks too, at its 5m (`bars_live_store._settle_one`): BARS_SECOND_LOOK = "dry" (default) | "0". ⛔ It only
+ever counts and logs, whatever the switch says: what it would write must first go through the device packs
+(`bars_vendor_check`), and the spike repair runs on the day itself alone.
 """
 from __future__ import annotations
 
@@ -31,9 +35,9 @@ log = logging.getLogger(__name__)
 LOG_BARS = 60
 
 
-def mode() -> str:
+def mode(env: str = "FFSEED_SECOND_LOOK") -> str:
     """"dry" | "on" | "off"."""
-    v = os.environ.get("FFSEED_SECOND_LOOK", "dry").strip().lower()
+    v = os.environ.get(env, "dry").strip().lower()
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
@@ -45,9 +49,11 @@ def _splits(first: date) -> Optional[set]:
 class SecondLook:
     """One pass's look at the session before `asof`."""
 
-    def __init__(self, asof: date, *, splits: Callable[[date], Optional[set]] = None):
+    def __init__(self, asof: date, *, splits: Callable[[date], Optional[set]] = None, settle: bool = False):
         from api.services import ffseed_intraday as intraday, ffseed_onemin as onemin, session_calendar
-        self.mode = mode()
+        self.mode = mode("BARS_SECOND_LOOK" if settle else "FFSEED_SECOND_LOOK")
+        if settle and self.mode == "on":
+            self.mode = "dry"
         self.day = onemin.prev_session(asof)
         self.lo, self.hi = intraday.day_bounds(self.day)
         self.stats: Dict[str, object] = {"mode": self.mode, "day": self.day.isoformat(), "tickers": 0, "bars": 0,
@@ -79,6 +85,12 @@ class SecondLook:
     def start(self, frm: date) -> date:
         """The day to ask from, where the pass would ask from `frm`."""
         return min(frm, self.day) if self.mode != "off" else frm
+
+    def only_look(self, sym: str, tf: str, rows: list, checked: float) -> None:
+        """(the settle) Judge `rows`, an answer's bars of the session before. Writes nothing. Never raises."""
+        if self.mode == "dry":
+            self._before[sym, tf] = [b for b in rows if self.lo <= int(b["t"]) < self.hi]
+            self.apply(sym, tf, checked, None)
 
     def part(self, sym: str, tf: str, rows: list, frm: date) -> list:
         """The rows the pass asked for (`frm` on), exactly as it would have had them; the session before is kept here."""
