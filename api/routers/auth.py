@@ -1837,14 +1837,18 @@ class AddTagRequest(BaseModel):
 def admin_add_tag(user_id: str, req: AddTagRequest, user: dict = Depends(get_current_user)):
     """Admin-only: add a tag to a user."""
     _require_admin(user)
-    return add_user_tag(user_id, req.tag.strip())
+    result = add_user_tag(user_id, req.tag.strip())
+    log_activity(user_id, "tag_added", details=f"{req.tag.strip()} by admin {user['email']}")
+    return result
 
 
 @router.delete("/admin/users/{user_id}/tags/{tag}")
 def admin_remove_tag(user_id: str, tag: str, user: dict = Depends(get_current_user)):
     """Admin-only: remove a tag from a user."""
     _require_admin(user)
-    return remove_user_tag(user_id, tag)
+    result = remove_user_tag(user_id, tag)
+    log_activity(user_id, "tag_removed", details=f"{tag} by admin {user['email']}")
+    return result
 
 
 class AdminResetRequest(BaseModel):
@@ -1873,6 +1877,7 @@ def admin_reset_password(req: AdminResetRequest, user: dict = Depends(get_curren
     # the admin's own session belongs to a different user_id and is untouched.
     from api.services.auth_service import revoke_sessions as _revoke
     revoked = _revoke(target_id, keep_token=None)
+    log_activity(target_id, "password_set_by_admin", details=f"by admin {user['email']}; {revoked} session(s) signed out")
     return {"ok": True, "email": req.email, "sessions_revoked": revoked}
 
 @router.post("/admin/verify-email")
@@ -1937,9 +1942,9 @@ def admin_comp_access(req: CompAccessRequest, user: dict = Depends(get_current_u
 
 @router.get("/admin/activity")
 def admin_activity(user: dict = Depends(get_current_user), limit: int = 50):
-    """Admin-only: return recent activity log."""
+    """Admin-only: return recent activity log (at most 500 rows)."""
     _require_admin(user)
-    return get_recent_activity(limit=limit)
+    return get_recent_activity(limit=max(1, min(int(limit), 500)))
 
 
 @router.get("/admin/mrr-history")
@@ -2083,6 +2088,7 @@ def admin_reset_password_by_id(user_id: str, user: dict = Depends(get_current_us
                 send_password_reset_email(row["email"], token, DASHBOARD_URL)
             except Exception as e:
                 print(f"[admin] Failed to send reset email: {e}")
+        log_activity(user_id, "password_reset_sent", details=f"by admin {user['email']}")
         return {"ok": True, "user_id": user_id}
     finally:
         conn.close()
@@ -2232,6 +2238,7 @@ def admin_delete_user_by_id(user_id: str, user: dict = Depends(get_current_user)
             print(f"[admin-delete] journal_two purge failed (non-fatal): {_e}")
             j2_purge_report = {"ok": False, "errors": [str(_e)]}
         _cascade_delete_user(conn, user_id)
+        log_activity(user["id"], "user_deleted", details=f"{row['email']} by admin {user['email']}")
         return {
             "ok": True,
             "user_id": user_id,
@@ -2305,6 +2312,7 @@ def admin_delete_user(req: DeleteUserRequest, user: dict = Depends(get_current_u
             print(f"[delete-user] journal_two purge failed (non-fatal): {_e}")
             j2_purge_report = {"ok": False, "errors": [str(_e)]}
         _cascade_delete_user(conn, target_id)
+        log_activity(user["id"], "user_deleted", details=f"{req.email.lower().strip()} by admin {user['email']}")
         return {
             "ok": True,
             "email": req.email,
@@ -2438,6 +2446,7 @@ def admin_send_announcement(req: dict, user: dict = Depends(get_current_user)):
             except:
                 pass
 
+        log_activity(user["id"], "announcement_sent", details=f"{audience}: {subject[:120]} ({sent}/{len(emails)} sent)")
         return {"ok": True, "sent": sent, "total": len(emails)}
     finally:
         conn.close()
@@ -2972,6 +2981,7 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
     if thread["ticket"]["status"] == "open":
         update_ticket_status(ticket_id, "in_progress")
     result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
+    log_activity(user["id"], "ticket_replied", details=f"{ticket_id[:8]}: {(thread['ticket'].get('subject') or '')[:80]}")
     if _should_email_reply(thread.get("messages") or []):
         t = thread["ticket"]
         background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
@@ -2992,7 +3002,9 @@ def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = D
         raise HTTPException(400, "Invalid status")
     if req.priority and req.priority not in ("low", "normal", "high", "urgent"):
         raise HTTPException(400, "Invalid priority")
-    return update_ticket_status(ticket_id, req.status, req.priority)
+    result = update_ticket_status(ticket_id, req.status, req.priority)
+    log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}" + (f", {req.priority}" if req.priority else ""))
+    return result
 
 
 # ── Stripe endpoints ────────────────────────────────────────────────────────

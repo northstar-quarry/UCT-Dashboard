@@ -8,12 +8,12 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  * A plain HTML `<table>` of the SAME rows the view draws (`tableModelOf`), with a caption a screen reader reads.
  * Task 8.14: its rows drill like the chart's marks (one Tab stop, arrows move, Enter opens the rows behind it).
  */
-export default function TableAlt({ params, onDrill }) {
+export default function TableAlt({ params, onDrill, look = null }) {
   const model = tableModelOf(params || {})
   const group = useCellGroup()
   const title = typeof params?.title === 'string' && params.title ? params.title : 'Widget'
   return (
-    <div className={s.tableWrap} data-testid="built-table-alt">
+    <div className={s.tableWrap} data-testid="built-table-alt" data-dense={look?.dense === 'compact' ? '' : undefined}>
       <table className={s.table}>
         <caption className={styles.altCaption}>{`${title}, as a table`}</caption>
         <thead>

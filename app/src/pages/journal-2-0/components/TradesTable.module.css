@@ -265,3 +265,11 @@
   border-radius: var(--radius-pill);
   padding: 1px 8px;
 }
+
+/* ── Inside a Journal board widget (UCT Signature): a label on a row is a quiet grey chip, never a gold outline.
+   The page itself is unchanged. ── */
+:global([data-jboard-part]) .unplannedChip {
+  border-color: #383b41;
+  color: #a9a59b;
+  background: transparent;
+}

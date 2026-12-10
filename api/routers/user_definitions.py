@@ -858,8 +858,12 @@ def public_library(limit: int = 24, after: Optional[int] = None,
     a definition whose id is the literal string "library" — a 404 on a path that
     exists. The same trap the breadth live-drill route documents one directory
     over, and the reason `test_the_library_route_is_not_shadowed` exists.
+
+    ⭐ E5: the first page also carries `house`, UCT's starter gallery, ONLY the entries
+    the owner approved one by one (`house_gallery.approved_entries`).
     """
-    return svc.public_library(limit=limit, after=after)
+    from api.services import house_gallery
+    return house_gallery.with_house(svc.public_library(limit=limit, after=after), after)
 
 
 class _ColumnsBody(BaseModel):
@@ -1322,6 +1326,31 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
                 capability=isinstance(r, dict) and r.get("version") == latest)
                 for r in rows)]
     return {"def_id": def_id, "versions": _maybe_compact(rows, graph)}
+
+
+class _VersionLabelBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')   # a version label body carries nothing else
+    #: ``None`` or blank clears the name. The bound here is a transport cap only: the store cleans
+    #: the text and refuses a name over `svc.MAX_VERSION_LABEL_CHARS` with the member's sentence.
+    label: Optional[str] = Field(None, max_length=1000)
+
+
+@router.put("/{def_id}/versions/{version}/label")
+def label_definition_version(def_id: str, version: int, body: _VersionLabelBody,
+                             user: dict = Depends(require_paid)):
+    """⭐ E4 NAMED VERSIONS — the owner names one saved version ("before the volume filter").
+
+    Owner only, by construction: the store's write is keyed by the CALLER's id, so another
+    member's definition answers 404 exactly like one that does not exist. Appends no version and
+    changes nothing a chart, an alert or a share reads. `GET /{def_id}/history` serves it as
+    ``label``."""
+    try:
+        out = svc.set_version_label(user["id"], def_id, version, body.label)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if out is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return out
 
 
 #: share refusal → HTTP status. ⭐ A CLOSED MAP, so a reason this module does not

@@ -616,8 +616,55 @@ def _refusal(tf):
 def _ahead_volume(tf):
     daily = _daily_through()
     stored = [dict(p) for p in _resample(tf, daily)]
-    stored[-1]["v"] = int(stored[-1]["v"]) + 5                # the same range, five more shares than the daily holds
+    stored[-1]["v"] = int(stored[-1]["v"]) + 5                # inside the same range, five more shares than the daily
+    stored[-1]["c"] = float(stored[-1]["c"]) - 0.25           # ...and another close: not the same sessions
     _put(tf, daily, stored)
+
+
+def _only_more_volume(tf):
+    """The month (or week) the worker re-bought after the day: the same four prices, the after-hours volume on top; and
+    the completed period behind it stored stale, as a first-arriving partial row sticks."""
+    daily = _daily_through()
+    derived = _resample(tf, daily)
+    stored = [dict(p) for p in derived]
+    stored[-1]["v"] = int(stored[-1]["v"]) + 5
+    stored[-2]["v"] = int(stored[-2]["v"]) - 1
+    _put(tf, daily, stored)
+    return daily, derived, stored
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_the_same_prices_with_only_more_volume_are_packed_with_that_volume(store, tf):
+    """(2026-12-10) 2,385 monthly symbols, and so the whole M pack, were refused for this."""
+    _daily, derived, stored = _only_more_volume(tf)
+    why = {}
+    bars, _raw, ok = ffseed.wm_store_read("AAA", tf, 600, WED_YMD, NO_SPLITS, why)
+    assert ok is True and why == {}
+    assert _rows(bars)[-1] == _rows([{**derived[-1], "v": stored[-1]["v"]}])[-1], "the stored row's own volume"
+    assert _rows(bars)[-2] == _rows(derived)[-2], "the completed period behind it is the daily's, as for any symbol"
+    data, stats = ffseed.build_tf(tf, ["AAA"], WED, BUILD, comp="raw")
+    assert stats["symbols"] == 1 and stats["underived"] == 0
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+@pytest.mark.parametrize("k", ["o", "h", "l", "c"])
+def test_CONTROL_any_other_price_is_still_left_out(store, tf, k):
+    daily = _daily_through()
+    stored = [dict(p) for p in _resample(tf, daily)]
+    stored[-1]["v"] = int(stored[-1]["v"]) + 5
+    stored[-1][k] = float(stored[-1][k]) + (-0.25 if k in ("h", "c") else 0.25)     # inside the daily's range
+    _put(tf, daily, stored)
+    assert _refusal(tf) == {"overlay": 1, "overlay-ahead-volume": 1}
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_CONTROL_a_read_still_refuses_it(store, tf):
+    """Only the builder asks for it: what `/api/bars` answers is unchanged."""
+    _only_more_volume(tf)
+    rows = bars_fetch.read_newest("AAA", tf, 600)
+    said = []
+    assert bars_fetch._wm_overlay("AAA", tf, rows, 600, WED_YMD, daily_current=True, write=False, note=said.append) is None
+    assert said == ["ahead-volume"]
 
 
 def _ahead_range(tf):

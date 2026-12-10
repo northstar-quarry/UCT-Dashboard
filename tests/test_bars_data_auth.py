@@ -69,6 +69,7 @@ BARS_PATHS = [
     "/api/bars/AAPL?tf=D&bars=3",
     "/api/bars-history/AAPL?tf=D&bars=3",
     "/api/barspack/manifest",
+    "/api/overnight-bars/AAPL?tf=5",
     "/api/breadth-symbols",
 ]
 

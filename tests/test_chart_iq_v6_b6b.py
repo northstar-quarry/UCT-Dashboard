@@ -97,3 +97,42 @@ def test_c14a_keeps_a_level_5_line_that_only_ends_at_a_drawn_lines_price():
 
 def test_trend_level_5_ladder_has_room():
     assert C.BUDGET["sens"]["trend"][4] >= T.SENS5_MAX + 5
+
+
+# ---- r20 C19: a Setups & signals idea is said once per bar ------------------------------------------------------------
+
+def _mk(area, label, d0, kind=None):
+    m = {"id": "%s:%s:%s" % (area, label, d0), "area": area, "type": "marker", "label": label, "d0": d0,
+         "priority": 50, "yields_to": [], "detail": {}}
+    if kind:
+        m["detail"]["kind"] = kind
+    return m
+
+
+def test_c19_drops_a_concept_another_area_already_names_on_that_bar():
+    areas = {a: [] for a in C.AREAS}
+    areas["pattern"] = [_mk("pattern", "Pullback 21 EMA", "2026-10-15")]
+    areas["candle"] = [_mk("candle", "Oops reversal", "2026-10-15")]
+    areas["concepts"] = [_mk("concepts", "21 EMA pullback", "2026-10-15", "ma_pullback"),
+                         _mk("concepts", "Oops trigger", "2026-10-15", "oops_trigger"),
+                         _mk("concepts", "Oops trigger", "2026-10-14", "oops_trigger"),       # another bar: kept
+                         _mk("concepts", "Launch pad", "2026-10-15", "launch_pad")]           # another idea: kept
+    log = []
+    compose.c19_concept_said_once(areas, log)
+    assert [(m["label"], m["d0"]) for m in areas["concepts"]] == [("Oops trigger", "2026-10-14"),
+                                                                   ("Launch pad", "2026-10-15")]
+    assert len(log) == 2
+    assert [m["label"] for m in areas["pattern"] + areas["candle"]] == ["Pullback 21 EMA", "Oops reversal"]
+
+
+def test_c19_runs_in_cross_area():
+    import inspect
+    assert "c19_concept_said_once(areas, log)" in inspect.getsource(compose.cross_area)
+
+
+def test_c19_one_inside_day_per_bar():
+    areas = {a: [] for a in C.AREAS}
+    areas["pattern"] = [_mk("pattern", "Inside day", "2026-10-14")]
+    areas["candle"] = [_mk("candle", "Inside day", "2026-10-14"), _mk("candle", "Inside day", "2026-10-13")]
+    compose.c19_concept_said_once(areas, [])
+    assert [m["d0"] for m in areas["candle"]] == ["2026-10-13"] and len(areas["pattern"]) == 1
