@@ -70,6 +70,18 @@
 // it did). A head without it (an older publisher), or a caller that names `pollDelayMs`, keeps the fixed timing. It
 // changes WHEN a frame is read, never what is applied: the same bytes, through the same check.
 //
+// ⛔⛔ A MINUTE IS NEVER SKIPPED (2026-12-10, market hours: the device copies ran a whole minute late for 5 to 8 minutes at a
+// time, half of a 37-minute run, and 35% of the clicks in those minutes missed 60 ms against 11% in the others). Two faults:
+//   • how it began: the clock this consumer reads (the worker's, corrected by each page's estimate of the server's time)
+//     moves by a fraction of a second, so a read timed for 5.7 s after the minute could find the clock at 5.6: nothing
+//     due yet, and the next look was a whole minute away. Now it is when that file IS due, a moment later;
+//   • why it lasted: one minute behind, the read goes by head.json, which is published AFTER the minute file (and after
+//     today.bin, when that rolls; and the edge keeps it 2 s). At 5.7 s it still named the minute before, which was
+//     applied and taken for "current": one behind again, every minute, until a head happened to be early. Now the file due
+//     is asked for by name when the head does not name it.
+// A file that is not out is asked again up to LATE_TRIES times a minute, further and further apart (it was every 2 s for as
+// long as it took); with the publisher stopped, that is one minute of it, then one head.json a minute.
+//
 // ⭐ A REPAIRED HOLE IS TAKEN (2026-12-09). A gap the PUBLISHER has (`not-published`, `incomplete`,
 // `before-first-frame`) used to last the day: today.bin held it too. The publisher now repairs its own holes from the
 // vendor's 1m aggregates, strictly, and DECLARES it in head.json (`repaired_at_ms`, and the seq ranges still
@@ -109,6 +121,10 @@ export const PUBLISH_MARGIN_MS = 700
 export const TIMED_JITTER_MS = 500
 /** Timed by the head: the FIRST ask again for a file not there yet (later ones: `retryMs`). */
 export const FIRST_RETRY_MS = 1000
+/** A minute file that is due and not out: how many times it is asked again before the next minute's read (see the header). */
+export const LATE_TRIES = 6
+/** ...and the longest wait between two of them (ms). */
+export const LATE_WAIT_MAX_MS = 16_000
 /** A head's grace is taken only inside this (ms): anything else keeps the fixed timing. */
 export const MAX_HEAD_GRACE_MS = 30_000
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
@@ -393,7 +409,8 @@ export function createMinuteFrameConsumer({
     learnTiming(head)
     noteHead(head)
     const target = head.seq
-    if (target == null || (lastSeq != null && lastSeq >= target)) return { current: true }
+    if (target == null) return { current: true }
+    if (lastSeq != null && lastSeq >= target) return newestDue()
     let from = lastSeq == null ? 0 : lastSeq + 1
     if (target - from + 1 > maxMinuteFetches && head.today_seq != null && head.today_seq >= from) {
       await loadToday(target, rec)
@@ -409,7 +426,18 @@ export function createMinuteFrameConsumer({
       if (f) applyChecked(f, true)  // a seq that is not there becomes a gap when the next one lands
     }
     if (rec) { rec.minutes.ms = Math.round(stamp() - m0); rec.worked = true }
-    return { current: lastSeq != null && lastSeq >= target }
+    return lastSeq != null && lastSeq >= target ? newestDue() : { current: false }
+  }
+
+  /** Caught up to the head: the file due now too, when it is the next one (the head is published after it, so it can still
+   *  name the minute before: see the header). Not out yet: asked again. More than one behind: the publisher is, and the
+   *  next minute's head says where it is. */
+  async function newestDue() {
+    if (lastSeq == null || lastSeq !== dueSeq(now()) - 1) return { current: true }
+    const f = await fetchFrame(lastSeq + 1)
+    if (!f) return { retry: true }
+    applyChecked(f, true)
+    return { current: true }
   }
 
   /** One minute file, or null when it is not there; a frame refused for good comes back as
@@ -477,9 +505,13 @@ export function createMinuteFrameConsumer({
   }
 
   function nextDelay(result) {
-    if (result?.retry) return ++misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : retryMs
-    misses = 0
     const t = now()
+    if (result?.retry && tailOnly) return retryMs              // (its own bound: `tailRetries`)
+    if (result?.retry && ++misses <= LATE_TRIES) {
+      const wait = misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : Math.min(retryMs * 2 ** Math.max(0, misses - 3), LATE_WAIT_MAX_MS)
+      return Math.min(wait + (misses > 2 ? Math.floor(random() * jitterMs) : 0), untilNextDue(t))
+    }
+    misses = 0
     const sec = Math.floor(t / 1000)
     const mod = etMinuteOfDay(sec)
     if (mod < SESSION_START_MIN || mod >= SESSION_START_MIN + SESSION_MINUTES + 1) {
@@ -489,18 +521,14 @@ export function createMinuteFrameConsumer({
       return Math.min(untilOpen, 3_600_000) + pollDelayMs + Math.floor(random() * jitterMs)
     }
     if (result?.idle) return 5 * 60_000 + Math.floor(random() * jitterMs)   // nothing published today yet
-    if (tailOnly) {
-      // The next file is due `pollDelayMs` after ITS minute ends, which is not always the end of the minute the clock
-      // is in: a step taken in a minute's first seconds (the first one, a wake) applied the minute BEFORE the one that
-      // just ended, and that one's file is due in a moment, not a minute from now. (From `pollDelayMs` into a minute
-      // on, this is the line below.) Without it the run would skip a minute at every such step: a gap of its own making.
-      return untilNextDue(t)
-    }
-    const nextMinuteEnd = (Math.floor(t / 60_000) + 1) * 60_000
-    return nextMinuteEnd - t + pollDelayMs + Math.floor(random() * jitterMs)
+    // The next file is due `pollDelayMs` after ITS minute ends, which is not always the end of the minute the clock
+    // is in: a step taken in a minute's first seconds (the first one, a wake, one whose clock had moved back a moment: see
+    // the header) applied the minute BEFORE the one that just ended, and that one's file is due in a moment, not a minute
+    // from now. Without it the run skips a minute at every such step: a gap of its own making.
+    return untilNextDue(t)
   }
 
-  /** tailOnly: ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
+  /** ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
   function untilNextDue(t) {
     const nextDue = (Math.floor((t - pollDelayMs) / 60_000) + 1) * 60_000 + pollDelayMs
     return nextDue - t + Math.floor(random() * jitterMs)
