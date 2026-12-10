@@ -17,6 +17,7 @@ import { _resetScreenerCache, lastScreenNow } from '../../capabilities/screener'
 import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
+import { NL1_KEY } from '../../nl1/interpreter'
 import { _resetAgentConfig, loadAgentConfig, serverPlanner } from '../../agentClient'
 import { workspaceOf, panelOf, choiceRefs, productRefMap, targetChartOf, configForwardWanted, benchConfig } from './workspace'
 import './boards'
@@ -97,6 +98,9 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         BOARDS[s.board] = () => { const [w, g, extra = {}] = orig(); return [w, g, { ...extra, watchlists: s.lists.map((l, i) => ({ id: `bl${i + 1}`, name: l.name, symbols: l.symbols })) }] }
       }
       _resetScreenerCache(); _resetTurns()
+      // EVAL9 S' (parity): the browser NL-1 key is UNSET in EVERY arm (no app code writes it; the owner's state is not known),
+      // so nl1Enabled() is false and #4562's v2Owns can hold in C; each turn records it as found
+      try { globalThis.localStorage?.removeItem(NL1_KEY) } catch { /* no storage: unset */ }
       let m
       try {
         // setup.screener_fields: catalog fields the fixture Screener lacks (the production key and label), for this mount only
@@ -227,8 +231,12 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             if (rest.trim()) firstMs = Date.now() - tSend
           })
           mo.observe(tr, { childList: true, subtree: true, characterData: true })
+          const nl1Local = (() => { try { return globalThis.localStorage?.getItem(NL1_KEY) ?? null } catch { return null } })()
+          const tn0 = lastTurns().length
           fireEvent.change(box, { target: { value: t.say } }); fireEvent.keyDown(box, { key: 'Enter' })
           await settle(); await Promise.all(log.pending)
+          // EVAL9 S': did #4562's yield own this message (useAgent marks fastpath:v2-yield exactly when v2Owns is true)
+          const v2Yield = lastTurns().slice(tn0).some(x => (x.marks || []).some(mk => mk[0] === 'fastpath' && mk[2] === 'v2-yield'))
           mo.disconnect()
           const panelMs = Date.now() - t0
           const c1 = counts()
@@ -253,7 +261,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
           const c2 = counts()
           const path = log.outcomes.find(o => o.path)?.path || lastTurns().at(-1)?.path || null
           turns.push({
-            turn: i + 1, panel_ms: panelMs, first_ms: firstMs, path, model_calls: log.model_calls, offered: log.offered, data_reads: log.data_reads,
+            turn: i + 1, panel_ms: panelMs, first_ms: firstMs, path, v2_yield: v2Yield, nl1_local: nl1Local, model_calls: log.model_calls, offered: log.offered, data_reads: log.data_reads,
             before, after, changed: JSON.stringify(before) !== JSON.stringify(after),
             panel_after: { ...panelOf(), undo_available: undoable(), pending_cards: c2.cards, pending_cards_added: Math.max(0, c1.cards - c0.cards), pending_actions: c2.cards ? pendingActions : [] },
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,

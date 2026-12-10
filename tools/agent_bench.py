@@ -2432,23 +2432,29 @@ def git_head(root: str | None = None) -> str:
 # batch 8n INERT-FLAG TRIM (12-10, option (1), AUDIT-1 + AUDIT-2): UCT_AGENT_V2_FASTPATH (yield: only on the unmerged
 # 8cea0ffe) and UCT_AGENT_PROPRIETARY_MENTION_ENABLED (#4391, open) have NO reader at S (362306c1): removed from B / C and
 # the allowlist, popped always. And no flag is accepted unless its declared reader is at the product root (FLAG_READERS).
-#: the frozen EVAL9 B and C flag sets (EVAL9-FROZEN-SPEC.md); the allowlist below must equal their union + the selectors
-EVAL9_FROZEN_B = {"UCT_AGENT_TARGET_ROLES_ENABLED": "1"}
-EVAL9_FROZEN_C = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1"}
+# EVAL9 S' (12-10, owner decision §O): arm B is DROPPED. The eval build is S' = S + #4562 (the v2 fast-path yield); arm A is the
+# production config, arm C the integrated v2 incl. the yield and its required structured ask. UCT_AGENT_TARGET_ROLES_ENABLED
+# (B's only flag) leaves the allowlist and is popped always.
+#: the frozen EVAL9 C flag set (EVAL9-FROZEN-SPEC.md); the allowlist below must equal it + the selectors
+EVAL9_FROZEN_C = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1",
+                  "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": "1"}
 SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
-                      "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
+                      "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": ("1",),
                       "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
 SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
 #: batch 8n (AUDIT H): the browser-side config key each allowlisted flag is served as (None = server-only). AT THE FREEZE the
 #: allowlist must EQUAL the frozen B/C set: delete a name here AND in SERVER_FLAG_VALUES, and from workspace.js's
 #: FORWARDED_TRUE_KEYS when its key is listed there; test_agent_bench_batch8n pins the three to agree, so a partial edit fails.
 SERVER_FLAG_CONFIG_KEY = {"UCT_AGENT_V2_ASK_ENABLED": "v2_ask", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "v2_target_check",
-                          "UCT_AGENT_TARGET_ROLES_ENABLED": "target_roles",
+                          "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": "v2_fastpath",
                           "UCT_AGENT_PLANNER": "planner", "UCT_AGENT_ROUTING_V2": "routing_v2"}
 #: the keys the overlay forwards as `true` booleans (workspace.js FORWARDED_TRUE_KEYS must equal this). batch 8n (12-10,
 #: AUDIT-1 / AUDIT-2): `v2_ask`, so the panel's ONE-QUESTION-A-TURN half (steps.js serverV2Ask) is on as in production;
 #: before this the bench never forwarded it (the 8n3-C basis runs had that half off)
 FORWARDED_TRUE_KEYS = ("v2_ask",)
+#: EVAL9 S': the keys the overlay forwards when served EXACTLY this string value (workspace.js FORWARDED_VALUE_KEYS must equal
+#: this): `v2_fastpath: "yield"`, so the panel's half of the #4562 yield (agentClient serverV2Fastpath) is on as served
+FORWARDED_VALUE_KEYS = {"v2_fastpath": "yield"}
 #: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
 #: other allowlisted flag not given = "off"
 SERVER_SELECTORS = ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
@@ -2458,7 +2464,9 @@ SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGE
                         "UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS",
                         "UCT_AGENT_V2_TARGET_CHECK_INSIST",
                         # batch 8n inert-flag trim: no reader at S
-                        "UCT_AGENT_V2_FASTPATH", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED")
+                        "UCT_AGENT_V2_FASTPATH", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED",
+                        # EVAL9 S': arm B dropped (its only flag)
+                        "UCT_AGENT_TARGET_ROLES_ENABLED")
 
 #: batch 8n (12-10, AUDIT-2 (b)): every allowlisted flag's DECLARED readers at the product root. A flag is accepted only
 #: when EVERY declared reader is there, checked STRUCTURALLY (check_flag_readers): ("py", file, function) = a module
@@ -2467,12 +2475,12 @@ SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGE
 #: the exact fragment on a CODE line of that file (never a `//` / `*` comment line, never after `//`). A path under a
 #: tests/ or qa/ directory, or a *.test.* file, is never a reader.
 FLAG_READERS = {
-    "UCT_AGENT_TARGET_ROLES_ENABLED": (("py", "api/services/uct_agent/turn.py", "target_roles_enabled"),
-                                       ("js", "app/src/agent/agentClient.js", "c.target_roles === true")),
     "UCT_AGENT_V2_ASK_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "ask_enabled"),
                                  ("js", "app/src/agent/agentClient.js", "c.v2_ask === true")),
     "UCT_AGENT_V2_TARGET_CHECK_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "target_check_mode"),
                                           ("js", "app/src/agent/agentClient.js", "c.v2_target_check === 'apply'")),
+    "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "fastpath_mode"),
+                                            ("js", "app/src/agent/agentClient.js", "c.v2_fastpath === 'yield'")),
     "UCT_AGENT_PLANNER": (("py", "api/services/uct_agent/turn_v2.py", "planner"),
                           ("js", "app/src/agent/agentClient.js", "c.planner === 'v2'")),
     "UCT_AGENT_ROUTING_V2": (("py", "api/routers/uct_agent.py", "routing_v2_enabled"),
@@ -3073,8 +3081,9 @@ def cmd_launch_gate(a) -> int:
 
 
 def interleave_schedule(arm_names: list, item_ids: list, k: int) -> list:
-    """The ITEM-INTERLEAVED order: pass 1 = for each item, every arm (A, B, C); then pass 2 (k = 2) the same. A stop at
-    any point leaves every item before it complete in every arm for the passes so far (balanced pairs)."""
+    """The PASS-MAJOR, item-interleaved order: pass 1 = for each item, every arm; then pass 2 the same; then pass 3 (k = 3).
+    Every item's sample s runs before any item's sample s + 1, so a stop costs only samples of the LAST pass, never an item
+    (EVAL9 S' (c), pinned): a stop at any point leaves passes 1..s-1 complete and balanced in every arm."""
     return [(s, iid, arm) for s in range(1, k + 1) for iid in item_ids for arm in arm_names]
 
 
@@ -3117,7 +3126,9 @@ def merge_arm(sub: list, items: list, m_of: dict, k: int, partial: bool, sealed:
                 stopped=next((m_.get("stopped") for m_ in mans if m_.get("partial")), None),
                 partial=partial, ids_run=[it["id"] for it in items if m_of.get(it["id"], 0) >= 1],
                 start_fingerprints={r["id"]: r.get("start_sha256") for r in results}, cap_hits=cap_hit_summary(results),
-                interleaved={"subruns": len(sub), "balanced_samples": {it["id"]: m_of.get(it["id"], 0) for it in items}},
+                interleaved={"subruns": len(sub), "balanced_samples": {it["id"]: m_of.get(it["id"], 0) for it in items},
+                             # EVAL9 S': this arm's samples RUN per item; any beyond the balanced count is a REPORTED remainder
+                             "samples_run": {it["id"]: len(rows_of.get(it["id"], {})) for it in items}},
                 item_sets=item_sets(results, items, sealed))
     base["arm"] = {**(base.get("arm") or {}), "k": k}
     ex = dict(base.get("exposure") or {})
@@ -3277,11 +3288,35 @@ def plan_family_check(plans: list) -> None:
         for name in p0["arms"]:
             a0, a1 = p0["arms"][name], p["arms"][name]
             if strip(a0.get("argv") or []) != strip(a1.get("argv") or []) or a0.get("product_turn_usd") != a1.get("product_turn_usd") \
-                    or a0.get("observed") != a1.get("observed") or p.get("k") != p0.get("k"):
-                raise Refused(f"plans: plan {n} arm {name} differs from plan 1 beyond the set (flags, guard, cap, k, basis)")
+                    or a0.get("observed") != a1.get("observed"):
+                raise Refused(f"plans: plan {n} arm {name} differs from plan 1 beyond the set (flags, guard, cap, basis)")
     for n, p in enumerate(plans, 1):
         if plan_cap_of(p) is None:
             raise Refused(f"plans: plan {n} has no fixed plan_cap_usd")
+    plan_k_check(plans)
+
+
+def plan_k_check(plans: list) -> None:
+    """EVAL9 S' (12-10, both AUDITs' GO-(c); REPLACES the AUDIT-2 M25 rule "every plan has the same k"): each plan's k is
+    DECLARED, in the AUTH/spec and in every plan as `declared_ks` (one k per plan, in plan order) and `declared_total_usd`
+    (the plan caps' sum). Refused: a plan without the declaration or with a different one; a plan whose k is not the k
+    declared for ITS position; caps whose sum is not the declared total; an arm that carries its own k different from its
+    plan's (inside a plan every arm gets the same k: the schedule is one k per plan)."""
+    d0 = (plans[0].get("declared_ks"), plans[0].get("declared_total_usd"))
+    for n, p in enumerate(plans, 1):
+        ks, tot = p.get("declared_ks"), p.get("declared_total_usd")
+        if not isinstance(ks, list) or len(ks) != len(plans) or tot is None:
+            raise Refused(f"plans: plan {n} has no k declaration for {len(plans)} plans (declared_ks + declared_total_usd)")
+        if (ks, tot) != d0:
+            raise Refused(f"plans: plan {n}'s k declaration differs from plan 1's")
+        if int(p["k"]) != int(ks[n - 1]):
+            raise Refused(f"plans: plan {n} runs k {p['k']} but its declared k is {ks[n - 1]}")
+        for name, arm in p["arms"].items():
+            if arm.get("k") is not None and int(arm["k"]) != int(p["k"]):
+                raise Refused(f"plans: plan {n} arm {name} has k {arm['k']}, not its plan's k {p['k']} (one k per plan)")
+    total = round(sum(plan_cap_of(p) for p in plans), 6)
+    if abs(total - float(d0[1])) > 1e-9:
+        raise Refused(f"plans: the plan caps sum ${total:.2f}, not the declared total ${float(d0[1]):.2f}")
 
 
 def combine_plans(entries: list, sealed: bool) -> dict:
@@ -3292,7 +3327,15 @@ def combine_plans(entries: list, sealed: bool) -> dict:
         row = {"plan": e["plan"], "status": e["status"], "why": e.get("why"), "configs": {}}
         for arm, (man, res) in (e.get("arms") or {}).items():
             done_ = [r for r in res if r.get("status") != "NOT_RUN"]
+            il = man.get("interleaved") or {}
+            bal, run_ = il.get("balanced_samples") or {}, il.get("samples_run") or {}
+            k_ = int((man.get("arm") or {}).get("k") or man.get("k") or 1)
+            row["k"] = k_
             row["configs"][arm] = {"items_ran": len(done_), "not_run": len(res) - len(done_),
+                                   # EVAL9 S': samples SCORED (balanced across the arms), whether the plan's last pass completed for
+                                   # every item, and the unbalanced remainder (run, never scored as balance)
+                                   "samples_scored": sum(bal.values()), "last_pass_complete": bool(bal) and all(v >= k_ for v in bal.values()),
+                                   "unbalanced_remainder": sum(max(0, run_.get(i, 0) - bal.get(i, 0)) for i in run_),
                                    "pass": sum(1 for r in done_ if r.get("status") == "PASS"),
                                    "fail": sum(1 for r in done_ if r.get("status") == "FAIL"), "partial": bool(man.get("partial")),
                                    "families_ran": (man.get("item_sets") or {}).get("ran", {}).get("families")}
@@ -3345,6 +3388,9 @@ def combined_lines(comb: dict) -> list:
         head = f"## plan {p['plan']}: {p['status'].upper()}" + (f": {p['why']}" if p.get("why") else "")
         lines += [head + ("  **PARTIAL**" if any(c["partial"] for c in p["configs"].values()) else "")]
         for arm, c in p["configs"].items():
+            if "samples_scored" in c:
+                lines.append(f"- {arm}: k {p.get('k')}; samples scored {c['samples_scored']}; pass {p.get('k')} complete for every item: "
+                             f"{'YES' if c['last_pass_complete'] else 'NO'}; unbalanced remainder (reported, not scored) {c['unbalanced_remainder']}")
             lines.append(f"- {arm}: items ran {c['items_ran']} (not run {c['not_run']}); PASS {c['pass']}, FAIL {c['fail']}"
                          + (f"; families {c['families_ran']}" if c.get("families_ran") else ""))
         vp = p.get("v2_planned")
@@ -3354,7 +3400,7 @@ def combined_lines(comb: dict) -> list:
             for arm, c in vp["configs"].items():
                 lines.append(f"  - {arm}: items {c['items']}; PASS {c['pass']}, FAIL {c['fail']}")
         lines.append("")
-    lines.append("## pooled")
+    lines.append("## pooled (per ITEM: each item counts once, scored over its balanced samples; never per sample)")
     for arm, c in comb["pooled"].items():
         lines.append(f"- {arm}: items {c['items_ran']} = " + " + ".join(f"plan {k_} {v}" for k_, v in c["from_plans"].items())
                      + f"; PASS {c['pass']}, FAIL {c['fail']}")
@@ -3457,7 +3503,10 @@ def _reach_one(route: list, call_planner: list, arm: str) -> dict:
     else:
         st = "OK"
     return {"reach": st, "planners": planners, "turns": len(route), "turns_intercepted": cut,
-            "paths": [t.get("path") for t in route]}
+            "paths": [t.get("path") for t in route],
+            # EVAL9 S': turns on which #4562's v2Owns read true; turns that found the browser NL-1 key set (must be 0)
+            "turns_v2_yield": sum(1 for t in route if t.get("v2_yield")),
+            "turns_nl1_local_set": sum(1 for t in route if t.get("nl1_local") is not None)}
 
 
 def reach_screen(results: list, arm: str, sealed: bool) -> dict:
@@ -3472,6 +3521,8 @@ def reach_screen(results: list, arm: str, sealed: bool) -> dict:
                "turns_planned": planned, "planned_turn_share": round(planned / total, 4) if total else None,
                "turns": total, "turns_intercepted": sum(len(v["turns_intercepted"]) for v in rows.values()),
                "sample_route_differs": sum(1 for v in rows.values() if v.get("route_differs")),
+               "turns_v2_yield": sum(v.get("turns_v2_yield", 0) for v in rows.values()),
+               "turns_nl1_local_set": sum(v.get("turns_nl1_local_set", 0) for v in rows.values()),
                "pass": all(v["reach"] == "OK" for v in rows.values()) and bool(rows)}
     return {"summary": summary, **({} if sealed else {"items": rows})}
 
@@ -3483,6 +3534,8 @@ def reach_lines(rs: dict) -> list:
              + f"; turns {s_['turns']}, intercepted before any model call {s_['turns_intercepted']}; "
              + f"turns the planner planned {s_.get('turns_planned', '-')} (share {s_.get('planned_turn_share', '-')}); "
              + f"items whose samples' routes differ {s_.get('sample_route_differs', 0)}; "
+             + f"turns #4562's yield owned (v2Owns true) {s_.get('turns_v2_yield', 0)}; turns with the browser NL-1 key set "
+             + f"{s_.get('turns_nl1_local_set', 0)}; "
              + ("SCREEN PASS (every item reached the intended planner, 0 interception)" if s_["pass"] else "SCREEN NOT PASSED")]
     if rs.get("items"):
         lines += ["", "| item | reach | planners | turns | intercepted turns | panel paths |", "|---|---|---|---|---|---|"]
@@ -4482,7 +4535,9 @@ def cmd_run(a) -> int:
                     # batch 8m (M1/M6): per call, the planner it served and the tool NAMES it used (names and counts only)
                     "call_planner": [{"planner_call": c.get("planner_call"), "tools_offered": c.get("tools_offered", 0),
                                       "tool_uses": list(c.get("tool_uses") or [])} for c in calls]}
-        routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
+        routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered"),
+                   # EVAL9 S': #4562's v2Owns read true on this turn (the panel's fastpath:v2-yield mark), and the browser NL-1 key
+                   "v2_yield": bool(t.get("v2_yield")), "nl1_local": t.get("nl1_local")} for t in r.get("turns") or []]
         measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
         # batch 8j: routing signals S1/S2/S4/S5 per server turn (counts and booleans only; design rev 3, G2)
         measured["server_signals"] = (model.per_item.get(it["id"]) or {}).get("server_signals") or []

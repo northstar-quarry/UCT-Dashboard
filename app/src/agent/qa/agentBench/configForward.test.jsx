@@ -26,10 +26,14 @@ it('a v1 arm with no flag and no data store gets the harness stand-in unchanged'
   expect(forwardedConfig({ BENCH_PLANNER: 'v1' }, { v2_ask: true, routing_59: true, target_roles: true })).toEqual({})
 })
 
-// batch 8n (12-10): v2_fastpath has no reader at S: never forwarded, even when served
-it('v2_fastpath (inert at S) is never forwarded', () => {
+// EVAL9 S' (12-10): #4562's yield is read at S'. v2_fastpath reaches the panel when served EXACTLY 'yield' with the run's flags
+// set; any other value, or flags not set, leaves it absent (flag off: the config is unchanged)
+it('v2_fastpath is forwarded only when served exactly "yield" with the flags set', () => {
   const on = { BENCH_PLANNER: 'v2', BENCH_FLAGS_SET: '1' }
-  expect('v2_fastpath' in benchConfig(on, HARNESS, { planner: 'v2', v2_fastpath: 'yield' })).toBe(false)
+  expect(benchConfig(on, HARNESS, { planner: 'v2', v2_ask: true, v2_fastpath: 'yield' })).toEqual({ ...HARNESS, planner: 'v2', v2_ask: true, v2_fastpath: 'yield' })
+  for (const v of ['all', 'YIELD', true, '1']) expect('v2_fastpath' in benchConfig(on, HARNESS, { planner: 'v2', v2_fastpath: v })).toBe(false)
+  expect('v2_fastpath' in benchConfig({ BENCH_PLANNER: 'v2', BENCH_FLAGS_SET: '0' }, HARNESS, { planner: 'v2', v2_fastpath: 'yield' })).toBe(false)
+  expect('v2_fastpath' in benchConfig({ BENCH_PLANNER: 'v1' }, HARNESS, { planner: 'v1', v2_fastpath: 'yield' })).toBe(false)
 })
 
 // batch 8n (12-10, AUDIT-1 / AUDIT-2): v2_ask reaches the panel when served true; FLAG OFF the config is IDENTICAL to before

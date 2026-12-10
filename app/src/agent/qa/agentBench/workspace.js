@@ -120,6 +120,9 @@ export function configForwardWanted(env) {
 /** batch 8n (AUDIT H): the allowlisted flags' boolean browser keys forwarded when served `true`. AT THE FREEZE this list must equal
  *  tools/agent_bench.py FORWARDED_TRUE_KEYS for the frozen B/C set (pinned in tests/test_agent_bench_batch8n.py). */
 export const FORWARDED_TRUE_KEYS = ['v2_ask']
+/** EVAL9 S': keys forwarded when served EXACTLY this value (tools/agent_bench.py FORWARDED_VALUE_KEYS must equal this): the
+ *  #4562 yield's browser half. */
+export const FORWARDED_VALUE_KEYS = { v2_fastpath: 'yield' }
 
 /** The keys the panel receives on top of the harness stand-in, each exactly as the bench server serves it (absent = off). */
 export function forwardedConfig(env, s) {
@@ -135,6 +138,7 @@ export function forwardedConfig(env, s) {
   // panel's one-question-a-turn half; never forwarded before). routing_v2 only when the run set UCT_AGENT_ROUTING_V2
   if (env.BENCH_FLAGS_SET === '1') {
     for (const k of FORWARDED_TRUE_KEYS) if (s[k] === true) out = { ...out, [k]: true }
+    for (const [k, v] of Object.entries(FORWARDED_VALUE_KEYS)) if (s[k] === v) out = { ...out, [k]: v }
     if (env.UCT_AGENT_ROUTING_V2 === '0' || env.UCT_AGENT_ROUTING_V2 === '1') out = { ...out, routing_v2: s.routing_v2 === true }
   }
   return out

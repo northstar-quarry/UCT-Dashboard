@@ -20,7 +20,7 @@ PROBE = "import os; print(os.environ.get('UCT_AGENT_PLAN_REPAIR'), os.environ.ge
 
 # ── the allowlist ────────────────────────────────────────────────────────────────────────────────────────────────
 # batch 8n: PLAN_REPAIR / ASKED_FOR are POP-ONLY now (never settable); server_flag returns "NAME=VALUE"
-@pytest.mark.parametrize("v", ["UCT_AGENT_V2_ASK_ENABLED=1", "UCT_AGENT_TARGET_ROLES_ENABLED=1"])
+@pytest.mark.parametrize("v", ["UCT_AGENT_V2_ASK_ENABLED=1", "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1"])
 def test_an_allowlisted_flag_set_to_1_is_accepted(v):
     assert ab.server_flag(v) == v
 
@@ -86,6 +86,8 @@ POP_ONLY += ("UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UC
              "UCT_AGENT_V2_TARGET_CHECK_INSIST")
 # batch 8n option (1) inert-flag trim (12-10): the two flags with no reader at S leave the allowlist and are popped always
 POP_ONLY += ("UCT_AGENT_V2_FASTPATH", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED")
+# EVAL9 S' (12-10, owner §O): arm B dropped, its only flag popped always
+POP_ONLY += ("UCT_AGENT_TARGET_ROLES_ENABLED",)
 
 
 def _child_env(env, names):

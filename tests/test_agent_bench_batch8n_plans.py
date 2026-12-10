@@ -22,10 +22,19 @@ def _plan(setname, seed=306336097, cap=4.50, cap_usd=14.0, extra=None):
     common = ["--set", setname, "--set-sha256", "0" * 64, "--mode", "stub", "--max-usd", "1.5", "--cap-usd", str(cap_usd)]
     arms = {n: {"argv": common + (extra or {}).get(n, []), "product_turn_usd": 0.25,
                 "observed": {"usd": OBS[n], "source": n, **({"multi_round_measured": False} if n == "C" else {})}} for n in "ABC"}
-    p = {"k": 2, "order_seed": seed, "arms": arms}
+    p = {"k": 2, "order_seed": seed, "arms": arms, "declared_ks": [2, 2]}
     if cap is not None:
         p["plan_cap_usd"] = cap
+        p["declared_total_usd"] = round(2 * cap, 6)
     return p
+
+
+def _kplans(k1=2, k2=3, ks=(2, 3), c1=4.50, c2=4.50, total=9.0):
+    """EVAL9 S' (c): two plans with a per-plan k declaration."""
+    p1, p2 = _plan("p1.json", cap=c1), _plan("p2.json", cap=c2)
+    for p, k in ((p1, k1), (p2, k2)):
+        p["k"], p["declared_ks"], p["declared_total_usd"] = k, list(ks), total
+    return p1, p2
 
 
 @pytest.fixture
@@ -195,12 +204,73 @@ def test_plan_2_with_an_extra_a_missing_or_reordered_arm_is_refused_never_a_key_
             ab.plan_family_check([_plan("p1.json"), arms(_plan("p2.json"), names)])
 
 
-def test_plans_with_different_k_are_refused():
-    """AUDIT-2 M25: k 1 vs k 2."""
-    p2 = _plan("p2.json")
-    p2["k"] = 1
-    with pytest.raises(ab.Refused, match="differs from plan 1 beyond the set"):
-        ab.plan_family_check([_plan("p1.json"), p2])
+def test_plans_run_exactly_their_declared_k_and_the_declared_total():
+    """EVAL9 S' (c): REPLACES AUDIT-2 M25 (one k for every plan). Each plan runs the k DECLARED for its position, the caps sum
+    to the declared total, and inside a plan every arm has the plan's k."""
+    ab.plan_family_check(list(_kplans()))                                                # p1 k 2, p2 k 3, declared [2, 3], $9
+    with pytest.raises(ab.Refused, match="runs k 1 but its declared k is 3"):            # run k != declared k (AUDIT-2 M25, kept)
+        ab.plan_family_check(list(_kplans(k2=1)))
+    with pytest.raises(ab.Refused, match="plan 1 runs k 3 but its declared k is 2"):     # the k swapped between the plans
+        ab.plan_family_check(list(_kplans(k1=3, k2=2)))
+    with pytest.raises(ab.Refused, match="not the declared total"):                      # caps 4.50 + 4.50 vs a declared 8.00
+        ab.plan_family_check(list(_kplans(total=8.0)))
+    p1, p2 = _kplans()
+    p2["arms"]["C"]["k"] = 2                                                             # one arm with its own k inside plan 2
+    with pytest.raises(ab.Refused, match="plan 2 arm C has k 2, not its plan's k 3"):
+        ab.plan_family_check([p1, p2])
+    for drop in ("declared_ks", "declared_total_usd"):                                   # an undeclared k is never accepted
+        p1, p2 = _kplans()
+        del p1[drop], p2[drop]
+        with pytest.raises(ab.Refused, match="no k declaration"):
+            ab.plan_family_check([p1, p2])
+    p1, p2 = _kplans()
+    p2["declared_ks"] = [2, 2]
+    with pytest.raises(ab.Refused, match="k declaration differs"):
+        ab.plan_family_check([p1, p2])
+
+
+def test_the_schedule_is_pass_major_and_a_stop_mid_pass_3_leaves_passes_1_and_2_complete_and_balanced(env):
+    """EVAL9 S' (c): every item's sample 1 (all arms) before any sample 2, all sample 2 before any sample 3. A stub ledger stop
+    in the middle of pass 3 costs only third samples: every item keeps 2 balanced samples in every arm."""
+    plan = _plan("p1.json")
+    plan["k"] = 3
+    order = ab.item_order(SETS["p1.json"], 306336097)
+    env["stop_at"] = (3, order[1], "C")
+    t = env["tmp"] / "pm"
+    t.mkdir()
+    rc = ab.main(["interleave", _write(t, "P.json", plan), "--out", str(t / "out"), *env["margin"]])
+    assert rc == 1
+    samples = [int(os.path.normpath(a[a.index("--out") + 1]).split(os.sep)[-2][1:]) for a in env["argv"]]
+    assert samples == sorted(samples) and samples.count(1) == samples.count(2) == len(order) * 3
+    for arm in "ABC":
+        man = json.loads((t / "out" / arm / "manifest.json").read_text(encoding="utf-8"))
+        bal = man["interleaved"]["balanced_samples"]
+        assert bal == {order[0]: 3, order[1]: 2, order[2]: 2}                            # passes 1-2 whole; pass 3 only item 1
+    c_run = json.loads((t / "out" / "C" / "manifest.json").read_text(encoding="utf-8"))["interleaved"]["samples_run"]
+    a_run = json.loads((t / "out" / "A" / "manifest.json").read_text(encoding="utf-8"))["interleaved"]["samples_run"]
+    assert a_run[order[1]] == 3 and c_run[order[1]] == 2                                 # A's 3rd sample of the stopped item RAN (C's stopped) ...
+    rows = {r["id"]: r for r in json.loads((t / "out" / "A" / "results.json").read_text(encoding="utf-8"))}
+    assert rows[order[1]]["balanced_samples"] == "2/3"                                   # ... but is scored on 2 balanced samples
+
+
+def test_per_plan_report_gives_samples_scored_and_whether_the_last_pass_completed_and_pools_per_item(env):
+    """EVAL9 S' (c): per plan and arm, samples SCORED and whether its last pass completed; an unbalanced remainder is reported,
+    never scored; the pool counts each ITEM once (never each sample)."""
+    p1, p2 = _kplans()
+    order2 = ab.item_order(SETS["p2.json"], 306336097)
+    env["stop_at"] = (3, order2[1], "B")                                                 # plan 2 stops in its 3rd pass
+    rc = _run_plans(env, p1, p2)
+    assert rc == 1
+    comb = json.loads((env["tmp"] / "out" / "combined.json").read_text(encoding="utf-8"))
+    c1, c2 = comb["plans"][0]["configs"], comb["plans"][1]["configs"]
+    assert comb["plans"][0]["k"] == 2 and comb["plans"][1]["k"] == 3
+    assert all(c["samples_scored"] == 6 and c["last_pass_complete"] for c in c1.values())
+    assert all(c["samples_scored"] == 3 + 2 + 2 and not c["last_pass_complete"] for c in c2.values())
+    assert [c2[x]["unbalanced_remainder"] for x in "ABC"] == [1, 0, 0]                  # A ran the stopped item's 3rd sample, B stopped
+    assert comb["pooled"]["A"]["items_ran"] == 6 and comb["pooled"]["A"]["from_plans"] == {"1": 3, "2": 3}   # per ITEM
+    md = (env["tmp"] / "out" / "combined.md").read_text(encoding="utf-8")
+    assert "- A: k 3; samples scored 7; pass 3 complete for every item: NO; unbalanced remainder (reported, not scored) 1" in md
+    assert "## pooled (per ITEM: each item counts once, scored over its balanced samples; never per sample)" in md
 
 
 def test_the_fixed_caps_must_fit_the_global_room_at_launch(env):

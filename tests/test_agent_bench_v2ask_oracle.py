@@ -100,9 +100,9 @@ def test_the_panel_overlay_forwards_the_v2_target_check_switch_in_a_v2_arm():
     assert "benchConfig(" in (root / "bench.live.test.jsx").read_text(encoding="utf-8")
 
 
-def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arms():
+def test_target_roles_flag_is_popped_since_b_is_dropped_and_the_overlay_still_routes_the_config():
     import pathlib
-    assert "UCT_AGENT_TARGET_ROLES_ENABLED" in ab.SERVER_FLAG_ALLOW
+    assert "UCT_AGENT_TARGET_ROLES_ENABLED" not in ab.SERVER_FLAG_ALLOW and "UCT_AGENT_TARGET_ROLES_ENABLED" in ab.SERVER_FLAG_POP_ONLY
     src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
     # batch 8n (AUDIT-2): the source-string pin is replaced by a BEHAVIOURAL pin, configForward.test.jsx (TARGET_ROLES=1 ->
     # the panel receives target_roles=true in BOTH arms; unset -> absent). Here: the overlay routes the config through it.
