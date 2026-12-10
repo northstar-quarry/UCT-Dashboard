@@ -316,14 +316,16 @@ def test_cmd_launch_gate_exits_1_when_it_refuses(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": f"i{n}", "turns": [{}, {}]} for n in range(30)]}, "0" * 64))
     common = ["--set", "s.json", "--set-sha256", "0" * 64, "--mode", "live", "--max-usd", "1.5"]
     plan = {"k": 2, "order_seed": 7, "remaining_usd": 9.0,
-            "arms": {"A": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "III-S"}},
-                     "C": {"argv": common + ["--arm", "v2"], "product_turn_usd": 0.25, "observed": {"usd": 0.03, "source": "III-S"}}}}
+            # C2: both bases measured on 2-turn samples (basis_turns 2), so each 2-turn item is ONE basis unit: 60 units
+            "arms": {"A": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "III-S", "basis_turns": 2}},
+                     "C": {"argv": common + ["--arm", "v2"], "product_turn_usd": 0.25, "observed": {"usd": 0.03, "source": "III-S", "basis_turns": 2}}}}
     p = tmp_path / "plan.json"
     p.write_text(json.dumps(plan), encoding="utf-8")
     out = tmp_path / "gate.json"
     assert ab.main(["launch-gate", str(p), "--write", str(out), "--gate-margin", "2"]) == 0
     g = json.loads(out.read_text(encoding="utf-8"))
     assert g["ok"] and g["set_sha256"] == "0" * 64 and g["n_samples"] == 60 and g["n_turns"] == 120
+    assert {c["need_units"] for c in g["configs"].values()} == {60}
     plan["arms"]["C"]["observed"]["usd"] = 0.06                               # 60 x (0.02 + 0.06) x 2 = 9.6 > 9
     p.write_text(json.dumps(plan), encoding="utf-8")
     assert ab.main(["launch-gate", str(p), "--gate-margin", "2"]) == 1

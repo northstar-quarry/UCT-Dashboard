@@ -96,6 +96,60 @@ def test_each_15_item_plan_passes_its_own_gate_at_margin_1_and_records_the_split
     assert any("per-plan effective margin 1.0737" in ln for ln in g["lines"])
 
 
+def _bt_plan(cap):
+    """The eval's arms with the declared basis_turns (C2, both AUDITs 12-10): A/B measured on 2-turn samples, C on 1-turn."""
+    p = _plan("p1.json", cap=cap, cap_usd=14.7779)
+    for name, bt in (("A", 2), ("B", 2), ("C", 1)):
+        p["arms"][name]["observed"]["basis_turns"] = bt
+    return p
+
+
+def test_the_need_counts_basis_units_plan_1_and_plan_2_shapes():
+    """C2: need = k x sum over items of ceil(item turns / basis_turns) x basis x margin, per config.
+    Plan 1 (15 one-turn items): 30 x 0.041915 x 2 + 30 x 0.055878 = $4.19124.
+    Plan 2 (15 items, 5 of them two-turn = 20 turns): A/B 30 units each (a 2-turn item is one 2-turn basis sample), C 40 units:
+    30 x 0.041915 x 2 + 40 x 0.055878 = $4.75002, which a $4.50 cap does NOT cover and $4.80 does."""
+    p1_items = [{"id": f"x{n}", "turns": [{}]} for n in range(15)]
+    p2_items = [{"id": f"y{n}", "turns": [{}] * (2 if n < 5 else 1)} for n in range(15)]
+    g1 = _gate(_bt_plan(4.20), 5.7779, p1_items)
+    assert g1["ok"] and g1["need_usd"] == pytest.approx(4.19124)
+    assert {n: c["need_units"] for n, c in g1["configs"].items()} == {"A": 30, "B": 30, "C": 30}
+    assert g1["plan_margin_effective"] == pytest.approx(1.0021, abs=1e-4)
+    g2 = _gate(_bt_plan(4.80), 5.7779, p2_items)
+    assert g2["ok"] and g2["need_usd"] == pytest.approx(4.75002)
+    assert {n: c["need_units"] for n, c in g2["configs"].items()} == {"A": 30, "B": 30, "C": 40}
+    assert {n: c["basis_turns"] for n, c in g2["configs"].items()} == {"A": 2, "B": 2, "C": 1}
+    assert g2["plan_margin_effective"] == pytest.approx(1.0105, abs=1e-4)
+    g2b = _gate(_bt_plan(4.50), 5.7779, p2_items)                                        # the old $4.50 split
+    assert not g2b["ok"] and any("unaffordable" in p and "4.7500" in p for p in g2b["problems"])
+
+
+def test_the_pre_launch_gate_records_the_seeded_order_as_positions_and_turns():
+    """AUDIT-1 (c), corrected: the gate record (written before any sub-run) carries the seeded run order as set positions and
+    each position's turn count, never ids. With seed 306336097 a 15-item set runs in position order
+    6,0,5,8,12,4,3,13,2,10,14,7,11,9,1 whatever the items are (the shuffle depends only on the count)."""
+    items = [{"id": f"y{n}", "turns": [{}] * (2 if n in (0, 1, 2, 3, 4) else 1)} for n in range(15)]
+    g = _gate(_bt_plan(4.80), 5.7779, items)
+    assert g["item_order_positions"] == [6, 0, 5, 8, 12, 4, 3, 13, 2, 10, 14, 7, 11, 9, 1]
+    assert g["item_turns_in_order"] == [1, 2, 1, 1, 1, 2, 2, 1, 2, 1, 1, 1, 1, 1, 2]
+    other = [{"id": f"zz{n}", "turns": [{}]} for n in range(15)]
+    assert _gate(_bt_plan(4.80), 5.7779, other)["item_order_positions"] == g["item_order_positions"]
+    assert not any("y" in str(x) for x in g["item_order_positions"])                    # positions, never ids
+
+
+def test_basis_turns_absent_is_one_turn_and_a_bad_value_is_refused():
+    assert ab.observed_basis({"usd": 0.04, "source": "s"})["basis_turns"] == 1
+    assert ab.observed_basis({"usd": 0.04, "source": "s", "basis_turns": 2})["basis_turns"] == 2
+    for bad in (0, -1, 1.5, "2", True):
+        with pytest.raises(ab.Refused, match="basis_turns"):
+            ab.observed_basis({"usd": 0.04, "source": "s", "basis_turns": bad})
+    # a 3-turn item on a 2-turn basis is 2 units (ceil), on a 1-turn basis 3
+    arms = {"A": {"planner": "v1", "product_turn_usd": 0.25, "observed": {"usd": 0.1, "source": "s", "basis_turns": 2}},
+            "C": {"planner": "v2", "product_turn_usd": 0.25, "observed": {"usd": 0.1, "source": "s", "basis_turns": 1, "multi_round_measured": True}}}
+    g = ab.launch_gate(arms, 2, 6, 1.0, 9.0, 1.5, margin_override={"auth_sha256": "a" * 64}, item_turns=[3], k=2)
+    assert g["configs"]["A"]["need_units"] == 4 and g["configs"]["C"]["need_units"] == 6
+
+
 def test_the_gate_asserts_the_global_room_covers_the_plans_need():
     items = [{"id": f"x{n}", "turns": [{}]} for n in range(15)]
     g = _gate(_plan("p1.json", cap_usd=14.7779), 14.7779 - 4.0, items)                    # room $4.00 < need $4.19

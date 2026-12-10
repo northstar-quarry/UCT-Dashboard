@@ -2767,8 +2767,13 @@ def observed_basis(spec: dict) -> dict:
     """batch 8n follow-up: ONE config's measured basis for the launch gate ("max observed per config", never p99):
       {"usd": X, "source": "<where it was measured>"}  a stated figure (e.g. the III-S run), with its source; or
       {"run": RUN_DIR}                                 a real run's results.json (observed_sample_max_usd).
-    "multi_round_measured": true only when the basis includes v2 multi-round turns (else declared UNMEASURED)."""
+    "multi_round_measured": true only when the basis includes v2 multi-round turns (else declared UNMEASURED).
+    "basis_turns" (C2, both AUDITs 12-10): how many turns the measured dearest SAMPLE had (A/B 2, C 1). The gate scales an
+    item of T turns to ceil(T / basis_turns) basis units. Absent = 1 (the conservative reading: the basis is one turn)."""
     spec = spec or {}
+    bt = spec.get("basis_turns", 1)
+    if isinstance(bt, bool) or not isinstance(bt, int) or bt < 1:
+        raise Refused(f"launch gate: basis_turns must be a whole number >= 1, not {bt!r}")
     if spec.get("run"):
         with open(os.path.join(spec["run"], "results.json"), encoding="utf-8") as fh:
             usd = observed_sample_max_usd(json.load(fh))
@@ -2781,13 +2786,16 @@ def observed_basis(spec: dict) -> dict:
         raise Refused("launch gate: every config needs a measured basis (observed: {usd, source} or {run})")
     if not usd > 0:
         raise Refused(f"launch gate: the observed cost from {source} is not positive")
-    return {"usd": round(usd, 6), "source": source, "multi_round_measured": bool(spec.get("multi_round_measured"))}
+    return {"usd": round(usd, 6), "source": source, "multi_round_measured": bool(spec.get("multi_round_measured")), "basis_turns": bt}
 
 
-def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd, guard_usd, margin_override=None) -> dict:
+def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd, guard_usd, margin_override=None,
+                item_turns=None, k=None) -> dict:
     """batch 8n follow-up (joint cap policy (5), amendments (A)-(D)): the LAUNCH GATE. `arms` = {config: {"planner",
     "product_turn_usd", "observed": observed_basis spec}}; n_samples = items x k and n_turns = the items' turns x k (per
-    config). It REFUSES (ok False; never shrinks k or drops items) when:
+    config). With `item_turns` (each item's turn count) and `k`, a config's need counts BASIS UNITS (C2): k x the sum over
+    items of ceil(item turns / the basis's basis_turns); without them, n_samples units (one per sample). It REFUSES (ok
+    False; never shrinks k or drops items) when:
       - margin < MARGIN_FLOOR, or margin < MIN_MARGIN without `margin_override` (resolve_gate_margin's AUTH record);
       - Σ over configs of n_samples x max observed x margin > remaining_usd;
       - the per-sample guard < max(GUARD_FLOOR_USD, GUARD_OBSERVED_MULTIPLE x max observed) for a config;
@@ -2807,7 +2815,8 @@ def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd,
     for name, arm in arms.items():
         ob = observed_basis(arm.get("observed"))
         ptu = arm.get("product_turn_usd")
-        need = n_samples * ob["usd"] * margin
+        units = n_samples if item_turns is None else int(k) * sum(-(-int(t) // ob["basis_turns"]) for t in item_turns)
+        need = units * ob["usd"] * margin
         need_total += need
         floor = max(GUARD_FLOOR_USD, GUARD_OBSERVED_MULTIPLE * ob["usd"])
         if float(guard_usd) < floor - 1e-9:
@@ -2819,9 +2828,11 @@ def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd,
         ex = exposure(n_turns, ptu, None)
         exp_total += ex["usd"] or 0.0
         unmeasured = arm.get("planner") == "v2" and not ob["multi_round_measured"]
-        cfgs[name] = {"observed_max_usd": ob["usd"], "source": ob["source"], "need_usd": round(need, 6), "guard_floor_usd": round(floor, 6),
+        cfgs[name] = {"observed_max_usd": ob["usd"], "source": ob["source"], "basis_turns": ob["basis_turns"], "need_units": units,
+                      "need_usd": round(need, 6), "guard_floor_usd": round(floor, 6),
                       "product_turn_usd": ptu, "exposure_usd": ex["usd"], "multi_round_unmeasured": unmeasured}
-        lines.append(f"{name}: {n_samples} samples x max observed ${ob['usd']:.4f} ({ob['source']}) x margin {margin:g} = ${need:.4f}; "
+        lines.append(f"{name}: {units} basis units ({n_samples} samples; basis of {ob['basis_turns']} turn(s)) x max observed "
+                     f"${ob['usd']:.4f} ({ob['source']}) x margin {margin:g} = ${need:.4f}; "
                      f"guard floor ${floor:.2f}; per-turn cap ${ptu}; exposure {n_turns} turns x ${ptu} = ${ex['usd']}")
         if unmeasured:
             lines.append(f"{name}: v2 MULTI-ROUND turns are UNMEASURED in this basis (declared; a residual risk for the owner)")
@@ -3010,8 +3021,17 @@ def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict, c
         root_ = os.path.abspath(nsa.product_root) if getattr(nsa, "product_root", None) else REPO
         inert += [f"{name}: {p}" for p in check_flag_readers(root_, list(_flag_pairs(arm_server_flags(nsa))))]
     g = launch_gate(arms, len(items) * k, sum(len(it["turns"]) for it in items) * k, margin_rec["value"],
-                    budget, first.max_usd, margin_override=margin_rec["override"])
+                    budget, first.max_usd, margin_override=margin_rec["override"],
+                    item_turns=[len(it["turns"]) for it in items], k=k)
     g["set_sha256"], g["order_seed"], g["margin_record"] = set_sha, plan["order_seed"], margin_rec
+    # C2 (AUDIT-1 (c), corrected): the SEEDED item order, written into the pre-launch gate record so the AUDITs can read at
+    # freeze which items an early stop would cut: set positions (#n) and each one's turn count, in run order; never ids
+    pos = {it["id"]: n for n, it in enumerate(items)}
+    order = item_order(items, plan["order_seed"])
+    g["item_order_positions"] = [pos[i] for i in order]
+    g["item_turns_in_order"] = [len(items[pos[i]]["turns"]) for i in order]
+    g["lines"].append(f"seeded order (seed {plan['order_seed']}): positions {g['item_order_positions']}; turns in that order "
+                      f"{g['item_turns_in_order']}")
     if inert:
         g["problems"] += [f"flag with no reader at the product root: {p}" for p in inert]
         g["ok"] = False
@@ -3020,7 +3040,7 @@ def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict, c
         # --cap-usd minus what is committed NOW) must cover this plan's gate need: asserted here, at this plan's launch
         committed = ledger_committed_now(first) if committed is None else float(committed)
         room = round(float(first.cap_usd) - committed, 6)
-        base = sum(len(items) * k * c["observed_max_usd"] for c in g["configs"].values())
+        base = sum(c["need_units"] * c["observed_max_usd"] for c in g["configs"].values())     # the need at margin 1
         g.update(plan_cap_usd=cap, global_cap_usd=float(first.cap_usd), committed_at_gate_usd=round(committed, 6),
                  global_room_usd=room, plan_margin_effective=round(cap / base, 4) if base > 0 else None)
         g["lines"].append(f"plan cap ${cap:.2f} (fixed); global ledger room ${room:.4f} (cap ${float(first.cap_usd):.4f} - committed "
