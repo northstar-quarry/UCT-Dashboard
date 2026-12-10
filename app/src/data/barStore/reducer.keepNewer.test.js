@@ -125,6 +125,21 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
     s = reduce(s, { type: ACTION.PUSH_BAR, event: { sym: 'THIN', tf: '5', bar: { ...row(t, 1, { v: 520 }), t: t * 1000 }, rev: 2500 } }, ctx)
     expect(s.developing?.h).toBe(hi)
   })
+  for (const [tf, t] of [['D', '2026-11-18'], ['W', '2026-11-20'], ['M', '2026-11-30']]) {
+    it(`CONTROL ${tf}: a saved bad wick, corrected since, goes at the server's next answer; it is not kept to the end of the ${tf}`, () => {
+      const K = keyOf({ sym: 'THIN', tf })
+      const b = (h, over = {}) => ({ t, o: 100, h, l: 99, c: 101, v: 500, ...over })
+      const ans = (rev) => ({ type: ACTION.REST_FULL, payload: { ticker: 'THIN', tf, contract: 1, cache_key: `b1:THIN:${tf}:plain`, history_rev: 5, series_rev: rev, tail_status: 'current',
+        bars: [{ t: '2026-10-30', o: 90, h: 95, l: 89, c: 94, v: 900 }], developing: b(102, { v: 510 }) } })
+      let s = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { sym: 'THIN', bars: [{ t: '2026-10-30', o: 90, h: 95, l: 89, c: 94, v: 900 }, b(150)],
+        cache_key: `b1:THIN:${tf}:plain`, history_rev: 5, saved_at: NOW - 60000 } }, ctx)
+      expect([s.developing?.src, s.developing?.h], 'NON-VACUITY: the saved wick').toEqual([DEV_SRC.LOCAL, 150])
+      s = reduce(s, ans(1000), ctx)
+      expect(s.developing?.h, 'NON-VACUITY: the first answer, not proved past the save, still shows it').toBe(150)
+      s = reduce(s, ans(2000), ctx)
+      expect(s.developing?.h).toBe(102)
+    })
+  }
   it('CONTROL the stamp holds no minute of it, or there is none: it goes, as today', () => {
     for (const through of [at(WED, hm(10, 30)), null]) {
       const s = reduce(device(through), ans(), ctx)
