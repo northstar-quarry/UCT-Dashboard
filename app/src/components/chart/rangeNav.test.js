@@ -39,10 +39,10 @@ test('intraday never loads for a range (a 30,000-bar pull for an ordinary press)
 })
 
 // (2026-12-10, the ticker sweep: Origin on an intraday chart waited for its 6 s stall timer, for rows nobody asked)
-test('intraday on the bar store: the history is here unless the lake still owes it; the legacy source keeps its rule', () => {
-  expect(intradayDeepLoaded({ store: true, depthDue: false, rows: 900, barCount: 600, fullTarget: 32000 })).toBe(true)
-  expect(intradayDeepLoaded({ store: true, depthDue: true, rows: 900, barCount: 32000, fullTarget: 32000 })).toBe(false)
-  expect(intradayDeepLoaded({ store: true, depthDue: false, rows: 1 }), 'nothing drawn').toBe(false)
+test('intraday on the bar store: never by its rows alone (only the proof frames at once); the legacy source keeps its rule', () => {
+  expect(intradayDeepLoaded({ store: true, rows: 900, barCount: 32000, fullTarget: 32000 })).toBe(false)
+  expect(rangePressPlan({ val: 'origin', intraday: true, historyComplete: true }).action, 'proved whole').toBe('frame')
+  expect(rangePressPlan({ val: 'origin', intraday: true }).action).toBe('load')
   expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 600, fullTarget: 32000 })).toBe(false)
   expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 32000, fullTarget: 32000 })).toBe(true)
   expect(intradayDeepLoaded({ store: false, rows: 900, barCount: 32000, fullTarget: 32000, validating: true })).toBe(false)

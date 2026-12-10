@@ -571,7 +571,10 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom']
+// ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
+// on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
+// 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false

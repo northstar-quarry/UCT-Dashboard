@@ -18,8 +18,9 @@ vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
 const frames = vi.hoisted(() => [])
 vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn); return () => { const i = frames.indexOf(fn); if (i >= 0) frames.splice(i, 1); return true } } }))
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
-const HOLD = vi.hoisted(() => ({ answer: null, calls: [] }))
+const HOLD = vi.hoisted(() => ({ answer: null, calls: [], saved: null }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true,
+  savedHold: () => { if (HOLD.saved === 'throw') throw new Error('x'); return HOLD.saved },
   deviceHold: (sym, tf, opts) => { HOLD.calls.push([sym, tf, opts]); if (HOLD.answer === 'throw') throw new Error('x'); return HOLD.answer } }))
 // the hidden layer's waiting re-render (forwardWhileCurrent), driven per test: `pending` says one waits; the flush runs it
 const FR = vi.hoisted(() => ({ pending: false, onFlush: null }))
@@ -65,7 +66,7 @@ const centre = (sym) => {
 const stats = () => db.doubleBufferStats()
 beforeEach(() => {
   frames.length = 0; last = null; FR.pending = false; FR.onFlush = null
-  HOLD.answer = null; HOLD.calls.length = 0
+  HOLD.answer = null; HOLD.saved = null; HOLD.calls.length = 0
   store.clear()
   for (const s of ROWS) for (const tf of ['5', '60', 'D']) store.set(keyOf(s, tf), Object.freeze([bar(0), bar(1), bar(2)]))
   __setDoubleBufferBarsSourceForTests((k) => store.get(k) ?? null)
@@ -109,6 +110,27 @@ describe('useDoubleBuffer: a flip asks the device rule the switch asks', () => {
       expect(last.syms[f]).toBe('CCC')
     })
   }
+
+  // (2026-12-10) and the switch's rule for a saved copy no server answer has confirmed (prefetch.savedHold)
+  for (const answer of ['behind', 'stale']) {
+    it(`H7 the saved copy is held back ('${answer}'): refused 'saved-hold', the normal switch; the early look agrees`, () => {
+      const h = ready()
+      const f = last.front
+      expect(flipReadyFor(MEMBER, 'CCC'), 'CONTROL').toBe(true)
+      HOLD.saved = answer
+      expect(flipReadyFor(MEMBER, 'CCC')).toBe(false)
+      h.rerender(<Widget sym="CCC" />)
+      expect(stats().why).toEqual({ 'saved-hold': 1 })
+      expect(stats().flips).toBe(0)
+      expect(last.front).toBe(f)
+    })
+  }
+  it('H8 the saved rule throwing is no refusal', () => {
+    const h = ready()
+    HOLD.saved = 'throw'
+    h.rerender(<Widget sym="CCC" />)
+    expect(stats().why).toEqual({ flip: 1 })
+  })
 
   it('H4 the early look agrees: no flip promised while the copy is held back', () => {
     ready()
