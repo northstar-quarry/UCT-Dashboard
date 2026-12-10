@@ -349,6 +349,7 @@ export function createPersist({
   registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
   onDeviceKill = null, onScreen = null, answerPending = null,
+  steady = now,   // the steady clock (lib/serverClock steadyNow): how long ago
   lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
 } = {}) {
   // ⚡ (2026-12-02) THE INPUT-QUIET GATE (inputQuiet.js): a WARM hydrate's IndexedDB reads and every save's IndexedDB write
@@ -614,7 +615,7 @@ export function createPersist({
   const newerMiss = new Map()
   const _noteMiss = (key, through) => {
     newerMiss.delete(key)
-    newerMiss.set(key, { through, at: now() })
+    newerMiss.set(key, { through, at: steady() })
     if (newerMiss.size > 1000) newerMiss.delete(newerMiss.keys().next().value)
   }
   /** ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2; lib/chartSpeed.onDeviceStoreKill, told once by the device client's
@@ -1095,7 +1096,7 @@ export function createPersist({
       const held = newer === true ? devThrough.get(key) : null
       if (Number.isFinite(held)) {
         const m = newerMiss.get(key)
-        if (m && m.through === held && now() - m.at < NEWER_RETRY_MS) return Promise.resolve(false)
+        if (m && m.through === held && steady() - m.at < NEWER_RETRY_MS) return Promise.resolve(false)
       }
       return Promise.resolve().then(() => _devRead(p, dtf, urgent, held)).then((got) => {
         const moved = _deviceHit(key, p, gen, got, null, false, vouched)

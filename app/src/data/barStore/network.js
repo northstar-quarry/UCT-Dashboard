@@ -373,6 +373,9 @@ export function createNetwork({
   // () => ms now, on THEIR clock: the PC's (lib/pressClock). ⛔ Never `now`, which the app's store sets to the server's
   // (lib/serverClock): on a PC 48 s fast every press lay 48 s ahead of it, so a shown chart's depth waited 49 s
   pressNow = () => Date.now(),
+  // () => ms, the steady clock (lib/serverClock steadyNow in the app): how long ago, how long still. `now` is what time it
+  // is, the server's: it stands still while a fast PC is being corrected, and steps back once
+  steady = now,
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
@@ -634,7 +637,7 @@ export function createNetwork({
     // work on production (sqlite get_bars of 2,000 weeks 32-71 ms cold, the W-from-D overlay, the JSON build).
     if (split && isDateTf(p.tf) && r.cover > 0 && wanted > bars && !r.histAsked && !r.edgeFallback && api.deepPending(r.key)) {
       bars = Math.min(bars, EDGE_TAIL_BARS)
-      r.edgeCutAt = now()
+      r.edgeCutAt = steady()
       _armEdgeFallback(r)
     } else if (split && r.cover > 0 && wanted > bars && _whole(r.key)) {
       // (zero-network PR 3.2) the entry already holds every older row (a whole device copy): the newest rows are all the
@@ -1028,7 +1031,7 @@ export function createNetwork({
       let victim = null
       let worst = -1
       let answered = false
-      const t = now()
+      const t = steady()
       for (const [u, e] of deepPrimes) {
         if (t - e.at >= DEEP_PRIME_TTL_MS) { victim = u; break }
         const rk = _RANK[e.rank] ?? 3
@@ -1044,14 +1047,14 @@ export function createNetwork({
   function _cacheable(json) { return !!json?.sealed && json.partial !== true }
   function _noteFetched(url) {
     deepFetched.delete(url)
-    deepFetched.set(url, now())
+    deepFetched.set(url, steady())
     while (deepFetched.size > DEEP_FETCHED_MAX) deepFetched.delete(deepFetched.keys().next().value)
   }
   /** Did a prime of `url` that left the map answer inside the TTL? (a list's warm then asks nothing) */
   function _fetchedLately(url) {
     const at = deepFetched.get(url)
     if (at == null) return false
-    if (now() - at < DEEP_PRIME_TTL_MS) return true
+    if (steady() - at < DEEP_PRIME_TTL_MS) return true
     deepFetched.delete(url)
     return false
   }
@@ -1059,7 +1062,7 @@ export function createNetwork({
   function _primed(url) {
     const e = deepPrimes.get(url)
     if (!e) return null
-    if (now() - e.at >= DEEP_PRIME_TTL_MS) { deepPrimes.delete(url); return null }
+    if (steady() - e.at >= DEEP_PRIME_TTL_MS) { deepPrimes.delete(url); return null }
     return e.p
   }
   /**
@@ -1101,22 +1104,22 @@ export function createNetwork({
    */
   const answeredKept = new Map()   // key -> when its dropped record last answered (ms)
   function _keepAnswered(r) {
-    if (!r.answered || !finite(r.answeredAt) || !_wantedNow(r.key)) return
+    if (!r.answered || !finite(r.answeredSteady) || !_wantedNow(r.key)) return
     answeredKept.delete(r.key)
-    answeredKept.set(r.key, r.answeredAt)
+    answeredKept.set(r.key, r.answeredSteady)
     if (answeredKept.size > 200) answeredKept.delete(answeredKept.keys().next().value)
   }
   function _keptAnswer(key) {
     const at = answeredKept.get(key)
     if (at == null) return false
-    if (now() - at < DEEP_WANT_MS) return true
+    if (steady() - at < DEEP_WANT_MS) return true
     answeredKept.delete(key)
     return false
   }
   const _wantedNow = (key) => {
     const until = deepWanted.get(key)
     if (until == null) return false
-    if (now() < until) return true
+    if (steady() < until) return true
     deepWanted.delete(key)
     wantHolders.delete(key)
     return false
@@ -1202,7 +1205,7 @@ export function createNetwork({
   function _onHold(key) {
     const r = keys.get(key)
     if (!r || r.edgeCutAt == null || r.edgeFallback || r.edgeTimer != null || !api.deepPending(key)) return
-    _armEdgeFallback(r, Math.max(EDGE_HOLD_LOOK_MS, r.edgeCutAt + EDGE_FALLBACK_MS - now()))
+    _armEdgeFallback(r, Math.max(EDGE_HOLD_LOOK_MS, r.edgeCutAt + EDGE_FALLBACK_MS - steady()))
   }
   const offAcquire = registry.onAcquire?.(_onHold)
 
@@ -1252,7 +1255,7 @@ export function createNetwork({
   const slowHistory = []
 
   function _historyJob(r) {
-    const askedAt = now()
+    const askedAt = steady()
     const s = registry.getSnapshot(r.key)
     const p = parseKey(r.key)
     const gen = s.gen
@@ -1329,7 +1332,7 @@ export function createNetwork({
         }
       }
       // (review of #2938, T1) a slow history names itself: the edge MISS rate is what the fallback above pays for
-      const ms = now() - askedAt
+      const ms = steady() - askedAt
       if (ms > EDGE_FALLBACK_MS && !res?.aborted) {
         slowHistory.push({ key: r.key, ms: Math.round(ms) })
         if (slowHistory.length > 50) slowHistory.shift()
@@ -1732,9 +1735,9 @@ export function createNetwork({
     // poll, its oldest bar alternating between two sessions, and asked 60 windows over 100 switches)
     const noteKey = `${r.key}@${oldest}`
     const same = olderDone.get(noteKey) || null
-    if (same && now() < same.until) {
+    if (same && steady() < same.until) {
       return Promise.resolve(same.final ? { ok: true, added: 0, refused: true }
-        : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - now()) })
+        : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - steady()) })
     }
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
@@ -1746,7 +1749,7 @@ export function createNetwork({
         const fills = res.filling ? (same?.fills || 0) + 1 : 0
         const final = !res.filling || fills >= OLDER_FILLING_TRIES
         olderDone.delete(noteKey)
-        olderDone.set(noteKey, { fills, final, until: now() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
+        olderDone.set(noteKey, { fills, final, until: steady() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
         if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
       }
       return res
@@ -1779,7 +1782,7 @@ export function createNetwork({
 
   function _send(r, kind, url, priority, onJson, { front = false, fetch: fetchFn = null, side = false, fullRead = false, viaLake = false } = {}) {
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
-    r.lastStart = now()
+    r.lastStart = steady()
     requests++
     // Read at failure time: the lane may have rewritten a queued warm into a non-warm request.
     // (review of #2986, F1) a window read from the lake first is no lane request until its origin fallback leaves
@@ -1789,7 +1792,7 @@ export function createNetwork({
       // (`_pressJoin`), and it is aborted as timed out past PREFETCH_TIMEOUT_MS
       // (a window's read, `fetchFn`: the lake / origin race keeps its own head start and ceilings)
       prefetch: kind === 'tail' && !fetchFn && !(r.refs > 0), own: null, timedOut: false }
-    rec.sentAt = now()
+    rec.sentAt = steady()
     // ⛔ A SHED WARM IS NOT THE CHART'S ERROR. A best-effort `&warm=1` that failed while a chart
     // subscribes to the key says nothing about the chart's data: no REST_ERROR (the chart's own
     // non-warm request, queued behind it, owns the answer).
@@ -1858,6 +1861,7 @@ export function createNetwork({
         // life wakes the answered watchers too (a press holding on it reads the new time: useBarSnapshotBars).
         const again = r.answered
         r.answeredAt = now()
+        r.answeredSteady = steady()
         if (!r.key.includes('@to=')) {
           plainAnsweredAt.delete(r.key)
           plainAnsweredAt.set(r.key, r.answeredAt)
@@ -1984,7 +1988,7 @@ export function createNetwork({
         // ⛔ a prefetch out longer than PREFETCH_TIMEOUT_MS when a chart needs its key is given up (aborted, marked timed
         // out): the chart's request takes the key's slot instead of riding beside a request that may never answer. (Not
         // a timer of its own: a bulk warm can wait in the lane that long, and is no hang.)
-        if (r.inflight === inf && inf.prefetch && finite(inf.sentAt) && now() - inf.sentAt >= PREFETCH_TIMEOUT_MS) {
+        if (r.inflight === inf && inf.prefetch && finite(inf.sentAt) && steady() - inf.sentAt >= PREFETCH_TIMEOUT_MS) {
           inf.timedOut = true
           try { inf.ac?.abort() } catch { /* gone */ }
           r.inflight = null
@@ -2723,7 +2727,7 @@ export function createNetwork({
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
       // is no longer wanted (its cover fallback then sends nothing)
       if (want && !wantSignal?.aborted) {
-        deepWanted.set(key, now() + DEEP_WANT_MS)
+        deepWanted.set(key, steady() + DEEP_WANT_MS)
         if (wantSignal) {
           let set = wantHolders.get(key)
           if (!set) {
@@ -2797,7 +2801,7 @@ export function createNetwork({
       // review of #3708) always ask (the HTTP cache answers them).
       if (skipFetched && yieldFirst && _fetchedLately(url)) return Promise.resolve(true)
       // (`rank`: the best rank asked of this request so far, read when it leaves; `go`: ends the yield, `_raisePrime`)
-      const entry = { p: null, at: now(), ac, holders: 0, pinned: false, rank: priority, go: null, done: false }
+      const entry = { p: null, at: steady(), ac, holders: 0, pinned: false, rank: priority, go: null, done: false }
       const yielded = yieldFirst
         ? Promise.race([_afterShownFirst(LIST_DEEP_YIELD_MAX_MS), new Promise((resolve) => { entry.go = resolve })])
         : Promise.resolve()
@@ -2851,7 +2855,7 @@ export function createNetwork({
       // survived it) that hid the one that matters (mutant S2 survived that).
       // An explicit kick (stream reconnect, invalidate) still never sends two requests
       // inside the repair dedupe window — unless it aborted the one in flight.
-      _schedule(r, abort ? 0 : Math.max(0, REPAIR_DEDUP_MS - (now() - r.lastStart)))
+      _schedule(r, abort ? 0 : Math.max(0, REPAIR_DEDUP_MS - (steady() - r.lastStart)))
     },
     /**
      * One request for `key` (ensure / prefetch), sharing the key's single slot.
