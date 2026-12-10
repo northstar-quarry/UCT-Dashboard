@@ -1263,7 +1263,10 @@ const _yieldTurn = () => new Promise((r) => setTimeout(r, 0))
 
 // `onBatch(done)`: called after each batch has COMMITTED, with how many entries are now done (the
 // caller keeps it so a page left mid-delta resumes there: barsPackClient `_ingestDelta`).
-export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onBatch = null } = {}) {
+// ⛔ `joinOnly` (the bar packs): a D / W / M entry that ENDS BEFORE the delta's first bar is left alone. The sessions between
+// are in neither, so the merged series would hold a gap, re-stamped as fresh. (A delta holds 7 bars; a member away longer
+// is sent the whole pack, which keeps every copy already held, `_keepLocalOverPack`, and the next night's delta came here.)
+export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onBatch = null, joinOnly = false } = {}) {
   if (!entries?.length) return { updated: 0, skipped: 0, aborted: false }
   let db
   try { db = await _open() } catch { return { updated: 0, skipped: 0, aborted: true } }
@@ -1271,7 +1274,7 @@ export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onB
   for (let i = 0; i < entries.length && !aborted; i += batchSize) {
     if (i > 0) await _yieldTurn()
     const batch = entries.slice(i, i + batchSize)
-    const res = await _deltaBatch(db, batch)
+    const res = await _deltaBatch(db, batch, joinOnly)
     updated += res.updated
     skipped += res.skipped
     if (res.aborted) aborted = true
@@ -1280,7 +1283,7 @@ export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onB
   return { updated, skipped, aborted }
 }
 
-function _deltaBatch(db, batch) {
+function _deltaBatch(db, batch, joinOnly) {
   return new Promise((resolve) => {
     let updated = 0, skipped = 0
     let tx
@@ -1300,6 +1303,7 @@ function _deltaBatch(db, batch) {
       const getReq = store.get(key)
       getReq.onsuccess = () => {
         const cur = getReq.result
+        if (joinOnly && typeof bars[0].t === 'string' && bars[0].t > cur?.lastT) { skipped++; return }
         // (2026-11-30) a CHUNKED intraday tail (layout 2) is left to its chart's own writes: an intraday tail is judged
         // by its last bar, not its age
         // ⚡ (2026-12-02) A CHUNKED D / W / M RECORD RECEIVES THE DELTA, in this same transaction: the manifest, and only

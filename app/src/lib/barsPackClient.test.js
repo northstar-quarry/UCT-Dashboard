@@ -353,6 +353,13 @@ describe('an older tab stamped the version after a delta that skipped chunked re
   })
   afterEach(() => { localStorage.removeItem(LAYOUT_STAMP_KEY); localStorage.removeItem(S_CFG.versionKey) })
 
+  it('a delta is applied joined only: never onto a copy across days neither holds', async () => {
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-01')
+    await _run(S_CFG)
+    expect(idbApplyDelta.mock.calls[0][1]).toMatchObject({ joinOnly: true })
+  })
+
   it('this code stamps its own marker when it finishes a delta', async () => {
     version = '2026-12-02'
     localStorage.setItem(S_CFG.versionKey, '2026-12-01')
