@@ -456,10 +456,15 @@ def _serve_splits(ticker: str, meta: dict | None) -> list:
 _SPLIT_RECENT_DAYS = 60
 
 
+def _today_et() -> date:
+    from api.services import bars_fetch as _bf
+    return _bf._wm_now_et().date()
+
+
 def _periods_on_dailys_scale(ticker: str, bars: list[dict], tf: str, splits: list) -> list[dict] | None:
     """A stored W/M series with every period put on the scale of the ticker's own (healed) daily, or None when the daily
     holds none of them. A period's close over the daily's is 1 (right already) or the factor of the listed splits after
-    it (on the old scale). Nothing else moves it.
+    it (on the old scale). Nothing else moves it, and the newest, still forming, is never moved.
 
     ⚰️ The step between two periods cannot tell: RUBI (2026-10) listed a 3:2 in a week it fell a third, so its months
     before were drawn a third too low, though right in the store; and a month holding a split is keyed before it, so a
@@ -467,9 +472,9 @@ def _periods_on_dailys_scale(ticker: str, bars: list[dict], tf: str, splits: lis
     daily = {str(b["t"])[:10]: float(b["c"]) for b in _built_periods(ticker, tf)}
     if not any(str(b["t"])[:10] in daily for b in bars):
         return None
-    listed = sorted((str(d)[:10], float(r)) for d, r in splits if adjudicable(r))
-    out, f = [], 1.0
-    for b in reversed(bars):
+    listed = sorted((str(d)[:10], float(r)) for d, r in splits if adjudicable(r) and str(d)[:10] <= _today_et().isoformat())
+    out, f = [dict(bars[-1])], 1.0
+    for b in reversed(bars[:-1]):
         t = str(b["t"])[:10]
         if t in daily:
             q, g, f = float(b["c"]) / daily[t], 1.0, 1.0
@@ -1065,9 +1070,9 @@ def _repair_stored(ticker: str, bars: list[dict], tf: str) -> list[dict]:
             declined: list = []
             unadjusted = unadjusted_splits(bars, splits, declined=declined)
             _note_declined(ticker, tf, declined)
-            since = (date.today() - timedelta(days=_SPLIT_RECENT_DAYS)).isoformat()
+            since, today = (_today_et() - timedelta(days=_SPLIT_RECENT_DAYS)).isoformat(), _today_et().isoformat()
             fixed = None
-            if tf in ("W", "M") and (unadjusted or any(str(d) >= since and adjudicable(r) for d, r in splits)):
+            if tf in ("W", "M") and (unadjusted or any(since <= str(d) <= today and adjudicable(r) for d, r in splits)):
                 fixed = _periods_on_dailys_scale(ticker, bars, tf, splits)
             if fixed is not None:
                 moved = any(x["c"] != y["c"] for x, y in zip(fixed, bars))

@@ -39,12 +39,7 @@ def raw(bars, split=SPLIT, f=1 / 6):
 def pod(store, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(store))
     monkeypatch.delenv("BARS_SPLIT_KNOWN", raising=False)
-
-    class Today(date):
-        @classmethod
-        def today(cls):
-            return date(2026, 11, 20)
-    monkeypatch.setattr(san, "date", Today)
+    monkeypatch.setattr(san, "_today_et", lambda: date(2026, 11, 20))
     warmed: list = []
     monkeypatch.setattr(san, "_warm_meta", warmed.append)
     rows = [{"ticker": "SMU", "execution_date": SPLIT.isoformat(), "split_from": 6, "split_to": 1}]
@@ -231,6 +226,7 @@ def test_periods_really_on_the_old_scale_are_still_corrected(pod, tf):
     put(days, raw(good, f=1 / 6), tf)
     got = san.sanitize_daily_bars("RUBI", raw(good), tf)
     assert right(got[:-1], good[:-1])
+    assert got[-1]["c"] == raw(good)[-1]["c"], "the one still forming is the live path's"
 
 
 @pytest.mark.parametrize("tf", ["W", "M"])
@@ -254,9 +250,33 @@ def test_a_period_older_than_the_daily_takes_the_scale_of_the_next(pod):
     assert right(san.sanitize_daily_bars("RUBI", raw(good), "W")[:-1], good[:-1])
 
 
-def test_a_ticker_with_no_split_never_reads_its_daily_for_this(pod, monkeypatch):
+def test_a_period_after_the_split_is_never_moved_nor_the_one_still_forming(pod):
+    rows, *_ = pod
+    rows[0]["ticker"] = "RUBI"
+    sk.refresh(date(2026, 11, 20))
+    days = truth()
+    weeks = resampled(days, "W")
+    odd = [{**b, **{k: b[k] / 6 for k in "ohlc"}} if b["t"] in ("2026-11-13", weeks[-1]["t"]) else b for b in weeks]
+    put(days, odd, "W")
+    assert closes(san.sanitize_daily_bars("RUBI", [dict(b) for b in odd], "W")) == closes(odd)
+
+
+def test_a_split_not_yet_executed_moves_nothing(pod):
+    rows, *_ = pod
+    rows[:] = [{"ticker": "RUBI", "execution_date": "2026-11-25", "split_from": 6, "split_to": 1}]
+    sk.refresh(date(2026, 11, 20))
+    days = truth()
+    weeks = resampled(days, "W")
+    odd = [{**b, **{k: b[k] / 6 for k in "ohlc"}} if b["t"] == "2026-11-06" else b for b in weeks]
+    put(days, odd, "W")
+    assert closes(san._periods_on_dailys_scale("RUBI", odd, "W", sk.splits("RUBI"))) == closes(odd)
+
+
+def test_a_ticker_with_no_recent_split_never_reads_its_daily_for_this(pod, monkeypatch):
     asked: list = []
     monkeypatch.setattr(san, "_periods_on_dailys_scale", lambda *a: asked.append(a))
+    rows, *_ = pod
+    rows += [{"ticker": "QUIET", "execution_date": d, "split_from": 1, "split_to": 2} for d in ("2026-01-05", "2026-11-25")]
     good = resampled(truth(), "W")
     sk.refresh(date(2026, 11, 20))
     san.sanitize_daily_bars("QUIET", good, "W")
