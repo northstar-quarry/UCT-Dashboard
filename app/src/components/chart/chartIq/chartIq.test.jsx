@@ -3,6 +3,7 @@
 // chartIqV6.test.jsx; the price-pane rule in ChartIqOverlay.pricePane.test.jsx.
 // The payload is SYNTHETIC (__fixtures__/syntheticV6.json: 60 made-up sessions), built with the engine's own
 // contract.mark() and checked by contract.validate(); no market data is committed.
+import switchesCss from './ChartIqSwitches.module.css'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import FIX from './__fixtures__/syntheticV6.json'
@@ -321,11 +322,11 @@ describe('ChartIqPanel', () => {
     try {
       open()
       const sheet = screen.getByRole('dialog', { name: 'Chart IQ switches' })
-      expect(sheet.style.position).toBe('fixed')
-      for (const b of screen.getAllByRole('radio')) {       // every level button is a 44 px target in the sheet
-        expect(b.style.minHeight).toBe('44px')
-        expect(b.style.minWidth).toBe('44px')
-      }
+      expect(sheet.classList.contains(switchesCss.sheet)).toBe(true)      // the fixed bottom sheet (ChartIqSwitches.module.css)
+      expect(sheet.classList.contains(switchesCss.pop)).toBe(false)
+      const rows = screen.getAllByRole('switch')
+      expect(rows).toHaveLength(AREAS.length)                          // not vacuous: one row per area
+      for (const r of rows) expect(r.classList.contains(switchesCss.tall)).toBe(true)   // every row a 44 px target
     } finally { window.matchMedia = real }
   })
 })
