@@ -727,7 +727,7 @@ def script_picture_note() -> str:
     from api.services import definition_conversation as _dconv
     return (SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
             + " " + _dconv.VOLUME_PROFILE_FACT + ": draw its rows as boxes. "
-            + picture_parts.PICTURE_CORE_RULE + ".")
+            + picture_parts.PICTURE_CORE_RULE + ". " + picture_parts.PICTURE_FIDELITY_RULE + ".")
 
 
 def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:

@@ -49,6 +49,22 @@ PICTURE_CORE_RULE = (
     "complete and working, in the fewest lines) and mark every other part `drawn: false`; UCT offers those as the "
     "member's next step, so never cram them in. Never mark a part drawn that the script does not draw")
 
+#: ⭐⭐ (2026-12-10, picture round 4) WHAT A PICTURE'S BUILD GETS RIGHT, in every lane that sees a picture. General
+#: rules from a blind grading of 30 pictures: fills between lines (and their colour switching), higher timeframes the
+#: picture names, divergence segments, labels at their bar, styled tables, and nothing the picture does not show.
+PICTURE_FIDELITY_RULE = (
+    "DRAW IT AS THE PICTURE DOES: (a) an area shaded between two lines is a FILL between those two lines; when its "
+    "colour changes with which line is on top (or with the trend), compute that colour per bar, and a ribbon of several "
+    "lines fills each gap between neighbours in its own colour. (b) A series the picture labels with a higher timeframe "
+    "(a weekly, a 4h, 'MTF', 'HTF') is READ on that timeframe (JavaScript `bar.tf` / `bar.symbol(t, src, tf)` with the "
+    "code in `timeframes`; Pine `request.security`), never recomputed on the chart's own bars. (c) A divergence is a "
+    "segment from one pivot to the next on the oscillator (and, when the picture shows it, on price), drawn where "
+    "price and the oscillator disagree, with its small label at the second pivot's bar. (d) Every label and box text "
+    "sits at the bar it describes (a pivot's bar; a box's text at its middle bar), never at a fixed or first bar. "
+    "(e) A table keeps the picture's look: each cell's background and text colour as shown. (f) Build ONLY the parts "
+    "the picture shows (and what the member asked for): never add signals, markers, labels or tables the picture does "
+    "not show")
+
 #: the shape rule both script lanes read in their system block (`door_build_rules.SHAPE_RULE`, one authority)
 from api.services.door_build_rules import SHAPE_RULE as SHAPE_RULES  # noqa: E402
 
@@ -141,6 +157,34 @@ def shape_findings(source: Any, words: Any = "", parts: Any = None) -> List[str]
     return found
 
 
+#: ⭐⭐ (2026-12-10, picture round 4) the kinds a build most often ADDS that the picture does not show, each with the
+#: picture kinds that already account for it and the member's words that ask for it
+_EXTRA_KINDS = {
+    "marker": ({"marker", "label"}, r"\b(?:signals?|markers?|arrows?|triangles?|dots?|buy|sell|entries|exits?)\b"),
+    "table": ({"table"}, r"\b(?:tables?|dashboards?|grid|panel)\b"),
+    "label": ({"label", "marker", "box", "zone", "table"}, r"\b(?:labels?|text|tags?)\b"),
+}
+
+
+def extra_findings(source: Any, words: Any, plan: Any) -> List[str]:
+    """Kinds the source draws that the picture's parts (`read_parts`) do not show and the member did not ask for."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    if not parts:
+        return []
+    shown = {p.get("kind") for p in parts if isinstance(p, Mapping)}
+    text, said = str(source or ""), str(words or "")
+    out = []
+    for kind, (covers, asked) in _EXTRA_KINDS.items():
+        if shown & covers or re.search(asked, said, re.I):
+            continue
+        rx = _DRAWS_RX["marker"] if kind == "marker" else _DRAWS_RX[kind]
+        if kind == "marker":
+            rx = re.compile(r"\bplot(?:shape|char|arrow)\s*\(|" + _T.format("marker|arrow"), re.I)
+        if rx.search(text):
+            out.append(f"it draws {kind}s the picture does not show: remove them")
+    return out
+
+
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
@@ -206,6 +250,10 @@ def plan_tool() -> Dict[str, Any]:
                                      "type": "object", "additionalProperties": False, "required": ["part", "kind"],
                                      "properties": {"part": {"type": "string", "maxLength": PART_CHARS},
                                                     "kind": {"type": "string", "enum": list(KINDS)}}}},
+                                 "timeframes": {"type": "array", "maxItems": 3,
+                                                "items": {"type": "string", "maxLength": 12},
+                                                "description": "higher timeframes the picture's parts are read on "
+                                                               "(its labels say W, D, 4h, MTF...), or []"},
                                  "not_held": {"type": "array", "maxItems": NOT_HELD_MAX,
                                               "items": {"type": "string", "maxLength": PART_CHARS},
                                               "description": "data the picture shows that is on the NOT HELD list"}}}}
@@ -220,7 +268,8 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "NOT parts: the indicator's title or legend, the value tags on the price scale, a readout of the "
                "current value, the chart's watermark. A horizontal guide level at a fixed value (an oscillator's 70 / "
                "30 or zero line) is a `line`, not a segment; a label is text the indicator writes ON the chart at a "
-               "bar, never a tag on the axis.")
+               "bar, never a tag on the axis. In `timeframes` list any higher timeframe a part is drawn on (a legend or label "
+               "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown.")
 
 
 def plan_ask() -> str:
@@ -272,8 +321,12 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                                                 if isinstance(p, Mapping)]})]
         not_held = [re.sub(r"\s+", " ", str(n)).strip()[:PART_CHARS] for n in got.get("not_held") or []
                     if isinstance(n, str) and n.strip()][:NOT_HELD_MAX]
-        trace["picture_plan"] = {"kinds": sorted({p["kind"] for p in parts}), "not_held": len(not_held)}
-        return {"parts": [{"part": p["part"], "kind": p["kind"]} for p in parts], "not_held": not_held}
+        tfs = [re.sub(r"\s+", "", str(t))[:12] for t in got.get("timeframes") or []
+               if isinstance(t, str) and t.strip()][:3]
+        trace["picture_plan"] = {"kinds": sorted({p["kind"] for p in parts}), "not_held": len(not_held),
+                                 "timeframes": len(tfs)}
+        return {"parts": [{"part": p["part"], "kind": p["kind"]} for p in parts], "not_held": not_held,
+                "timeframes": tfs}
     except Exception as exc:                       # noqa: BLE001 -- the ordinary routes answer
         import logging
         logging.getLogger(__name__).warning("[converse:picture] parts call failed: %s", type(exc).__name__)
@@ -284,6 +337,8 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
 def needs_script(plan: Any) -> bool:
     """Does the picture show a part no formula draws (`SCRIPT_KINDS`)?"""
     parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    if isinstance(plan, Mapping) and plan.get("timeframes"):
+        return True                                # (round 4) a higher timeframe is read by a script lane
     return any(isinstance(p, Mapping) and p.get("kind") in SCRIPT_KINDS for p in parts or [])
 
 
@@ -292,8 +347,10 @@ def plan_text(plan: Any) -> str:
     parts = plan.get("parts") if isinstance(plan, Mapping) else None
     if not parts:
         return ""
-    return (" THE PICTURE'S PARTS, read before this build (build each, core first, and list them in `parts`): "
-            + "; ".join(f"{p['part']} ({p['kind']})" for p in parts) + ".")
+    tfs = plan.get("timeframes") or []
+    return (" THE PICTURE'S PARTS, read before this build (build each, core first, list them in `parts`, and add "
+            "nothing else): " + "; ".join(f"{p['part']} ({p['kind']})" for p in parts) + "."
+            + (f" Read on a higher timeframe in the picture: {', '.join(tfs)}." if tfs else ""))
 
 
 NOT_HELD_LINE = "The picture also shows {what}, which UCT does not hold, so that part is not drawn; the rest is."
