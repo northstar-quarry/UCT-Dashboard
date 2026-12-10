@@ -942,9 +942,31 @@ export function createPrefetch(o = {}) {
   // last bar of the day runs 15:30-16:00 (12:30-13:00 on a half-day), so the end minus 60 min read 15:00. On every other
   // timeframe the two are the same number (the grid is regular: bucketEndUnix = bucketStartUnix + tf).
   const _rollMs = (tf) => bucketStartUnix(Math.floor(now() / 1000), tf) * 1000
+  /**
+   * ⛔ (2026-12-10, review of #4606) AN ANSWER OF ANOTHER DAY ON AN EXTENDED 1h VIEW (the default one), which
+   * `_bucketsBehind` does not judge: does the copy lack bars the view should have by now? With that session on: no row or
+   * forming bar as new as its newest closed hour (its first hour: as the session's open). With it over: none as new as its
+   * last hour, unless the answer came after its close. Today's answer ends it, so a press waits for one ask. ⛔ Every route's
+   * rule (`_behindClock`), not the flip's alone: the switch the flip falls back to would paint the same old copy at once.
+   */
+  function _extHourBehind(key, s, showExtended) {
+    const p = parseKey(key)
+    if (!s?.restSeen || Number(p?.tf) !== 60 || p.window || !_viewExt(key, showExtended) || !(s.bars.length || s.developing)) return false
+    const HOUR = 3600
+    const sec = Math.floor(now() / 1000)
+    const at = S().network?.lastAnsweredAt?.(key) ?? null
+    if (at == null || etDateOf(Math.floor(at / 1000)) === etDateOf(sec)) return false
+    const tail = Math.max(s.bars.length ? s.bars[s.bars.length - 1].t : -Infinity, s.developing?.t ?? -Infinity)
+    if (sessionRunningAt(sec, true)) {
+      const opened = _sessionOpenUnix(now(), true)
+      return opened != null && tail < Math.max(opened, sec - (sec % HOUR) - HOUR)
+    }
+    const close = closedSessionCloseUnix(sec, true)
+    return Number.isFinite(close) && at < close * 1000 && tail < close - HOUR
+  }
   function _behindClock(key, s, showExtended) {
     const n = _bucketsBehind(key, s, showExtended)
-    if (n < 1) return false
+    if (n < 1) return _extHourBehind(key, s, showExtended)
     return !_ownGrace(key, s, n, showExtended)
   }
   /**
