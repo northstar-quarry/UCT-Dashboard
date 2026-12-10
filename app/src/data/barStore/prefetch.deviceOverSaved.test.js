@@ -336,3 +336,38 @@ describe('a saved copy the flip may not show (savedHold)', () => {
     w.store.dispose()
   })
 })
+
+// (review of #4596) a page left open overnight: the answer is yesterday's
+describe('an answered copy of another day (savedHold)', () => {
+  const CLOSE = Date.UTC(2026, 10, 19, 21, 10)                 // Thu 16:10 ET
+  async function answered(at, bars) {
+    vi.setSystemTime(at)
+    const request = vi.fn(async () => ({ ticker: 'NEWB', tf: '5', bars, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: 'b1:NEWB:5:rth',
+      series_rev: 9000, history_rev: 3, verified_through: Math.floor(at / 1000), tail_status: 'verified', developing: null }))
+    const store = createBarStore({ request, device: null, io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+      stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null })
+    const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => false })
+    const key = keyOf({ sym: 'NEWB', tf: '5' })
+    const done = store.network.fetchOnce(key, { priority: 'visible' })
+    await vi.advanceTimersByTimeAsync(500)
+    await done
+    expect(store.peek(key)?.restSeen, 'NON-VACUITY: answered').toBe(true)
+    return { store, pf }
+  }
+  it('FS5 answered yesterday, and behind today: held back', async () => {
+    const w = await answered(CLOSE, rth(THU))
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))         // Fri 11:01:30 ET
+    expect(w.pf.savedHold('NEWB', '5')).toBe('behind')
+    w.store.dispose()
+  })
+  it('FS6 CONTROL answered the same day, behind or not; answered yesterday and not behind (the evening it was answered, after midnight)', async () => {
+    const same = await answered(Date.UTC(2026, 10, 20, 15, 0, 30), [...rth(THU), ...rth(FRI, 5)])   // Fri 10:00:30 ET
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))
+    expect(same.pf.savedHold('NEWB', '5'), 'the same day').toBe(null)
+    same.store.dispose()
+    const night = await answered(CLOSE, rth(THU))
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 6, 0))              // Fri 01:00 ET: the close is still the frontier
+    expect(night.pf.savedHold('NEWB', '5'), 'after midnight').toBe(null)
+    night.store.dispose()
+  })
+})
