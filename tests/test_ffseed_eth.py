@@ -172,6 +172,43 @@ def test_a_pack_under_its_floor_is_not_named():
     assert "5" not in m["tfs"] and "5" not in packs and "15" in m["tfs"]
 
 
+def test_clean_child_processes_build_the_very_packs_this_process_does(monkeypatch, tmp_path):
+    """The children read the same store: a real bars.db and a real proof ledger, and each is its own interpreter."""
+    from api.services import bars_sqlite, ffseed_intraday
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    bars_sqlite._drop_local_conn()
+    bars_sqlite.init_db()
+    led = ffseed_intraday._empty(ASOF)
+    try:
+        for sym in ("AAA", "BBB", "CCC"):
+            for tf in DAYS:
+                bars_sqlite.put_bars(sym, tf, [dict(zip("tohlcv", r)) for r in _rows(int(tf), DAYS[tf])])
+                if tf != "1":
+                    led["tfs"][tf][sym] = [ffseed_intraday._store_rev(sym, tf), ASOF.isoformat(), 0]
+        led["tfs"]["5"].pop("CCC")                        # ...and what is not proven is left out there too
+        ffseed_intraday.save_ledger(led)
+        kw = {"symbols": ["AAA", "BBB", "CCC"], "now": NOW, "floor": lambda tf: 1}
+        here = eth.build(ASOF, children=1, **kw)
+        theirs = eth.build(ASOF, children=2, **kw)
+    finally:
+        bars_sqlite._drop_local_conn()
+    assert set(here[1]) == set(eth.ETH_TFS) and here[0]["tfs"]["5"]["symbols"] == 2 and here[0]["tfs"]["15"]["symbols"] == 3
+    assert theirs[1] == here[1]
+    assert theirs[0]["counts"] == {"not_reached": 0, "error": 0, "inexact": 0}
+
+
+def test_a_child_that_dies_costs_its_symbols_only(monkeypatch, tmp_path):
+    import subprocess
+    from api.services import ffseed_parallel as par
+    monkeypatch.setattr(par, "_hand_over", lambda work: None)
+    monkeypatch.setattr(eth, "CHILD_GRACE_S", 0)
+    dead = type("P", (), {"wait": lambda self, t: None, "poll": lambda self: 1, "returncode": 1})
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: dead())
+    m, packs = eth.build(ASOF, symbols=["AAA", "BBB", "CCC"], children=2, now=NOW, floor=lambda tf: 1)
+    assert packs == {} and m["counts"]["not_reached"] == 3
+
+
 # ---- dark, after the day's own packs, and never in their way --------------------------------------
 
 @pytest.fixture

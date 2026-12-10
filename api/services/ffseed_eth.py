@@ -6,8 +6,8 @@ included: `FFSEED_ETH_DEPTH` (600, what a first paint needs) a symbol, for the m
 
 ⛔ THEY NEVER TOUCH TODAY'S PACKS. `run_due` is called from the builder loop after its tick, does nothing until the main
 build of the session is published, and writes only under its own prefix with its own manifest (`ffseed/eth/latest.json`):
-`ffseed/latest.json` is read here and never written. The packs stop being read after `FFSEED_ETH_DEADLINE_S` (330 s);
-what was not reached is left out and counted. A failed build is tried `MAX_TRIES` times a session.
+`ffseed/latest.json` is read here and never written. The rows are read in clean child processes (as the nightly packs
+are: `ffseed_parallel`) for at most `FFSEED_ETH_DEADLINE_S` (270 s); what was not reached is left out and counted. A failed build is tried `MAX_TRIES` times a session.
 
 THE ROWS ARE THE SERVER'S. 1 / 5 / 15 / 30 are the serve path's own read and formatter (`ffseed.store_read`); the
 extended 60m is the hourly resample of the 15m rows `/api/bars` itself answers it from (`routers/bars._serve_eth_hourly`:
@@ -24,6 +24,11 @@ import hashlib
 import json
 import logging
 import os
+import pickle
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
 from datetime import date, datetime, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -41,6 +46,12 @@ KEEP = 2
 MAX_TRIES = 2
 #: Shares a 5m bar may hold above its five minutes: the store keeps each minute's integer part (ffseed_intraday).
 TRUNCATED_SHARES = 5
+#: Reads take ~0.3 s a symbol in the worker's own process and a fraction of that in a clean child (ffseed_parallel WHY).
+MAX_CHILDREN = 6
+#: How long past the deadline a child may take to write what it read.
+CHILD_GRACE_S = 45
+#: No delta is begun later than this into the publish (the whole of it stays under about six minutes).
+DELTA_UNTIL_S = 330
 _tries: Dict[str, int] = {}
 
 
@@ -53,7 +64,7 @@ def depth() -> int:
 
 
 def deadline_s() -> int:
-    return ffseed._int_env("FFSEED_ETH_DEADLINE_S", 330)
+    return ffseed._int_env("FFSEED_ETH_DEADLINE_S", 270)
 
 
 def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str) -> List[dict]:
@@ -118,41 +129,106 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
     return out
 
 
-def build(asof: date, *, symbols: Optional[Iterable[str]] = None, read=ffseed.store_read,
-          complete: Optional[Callable[[str, str], bool]] = None, series_from=None, now: Optional[datetime] = None,
-          clock: Callable[[], float] = time.monotonic, floor: Callable[[str], int] = ffseed.floor_for) -> Tuple[dict, dict]:
-    """(manifest without its keys uploaded yet, {timeframe: pack bytes}). One pass over the symbols."""
+def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=ffseed.store_read,
+              complete: Optional[Callable[[str, str], bool]] = None, series_from=None,
+              clock: Callable[[], float] = time.monotonic) -> dict:
+    """{"tfs": {timeframe: {symbol: (record, its trailer facts, series_from or None)}}, "count": {...}} of `symbols`,
+    stopped after `limit` seconds."""
     from api.services import bars_fetch, ffseed_intraday
     complete = complete or ffseed_intraday.known_complete(asof)
     series_from = series_from or bars_fetch.series_from
-    n, t0, limit = depth(), clock(), deadline_s()
-    asof_ymd = int(asof.strftime("%Y%m%d"))
-    bid = ffseed.build_id(now)
-    pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=bid, depth=n) for tf in ETH_TFS}
-    stats = {tf: {"bars": 0, "short": 0} for tf in ETH_TFS}
-    count = {"not_reached": 0, "error": 0, "inexact": 0}
-    for sym in (symbols if symbols is not None else ffseed.universe()):
+    t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
+    pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
+    out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0}}
+    for sym in symbols:
         if clock() - t0 > limit:
-            count["not_reached"] += 1
+            out["count"]["not_reached"] += 1
             continue
         try:
             got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
-            count["error"] += 1
+            out["count"]["error"] += 1
             continue
         for tf, (rows, every) in got.items():
             try:
                 pbs[tf].add_served(sym, rows)
             except fmt.SeedError:
-                count["inexact"] += 1
+                out["count"]["inexact"] += 1
                 continue
-            stats[tf]["bars"] += len(rows)
-            if len(rows) < n:
-                stats[tf]["short"] += 1
-                first = series_from(sym, tf, n) if every else None
+            first = series_from(sym, tf, n) if every and len(rows) < n else None
+            out["tfs"][tf][sym] = (*pbs[tf]._items[sym], None if first is None else int(first))
+    return out
+
+
+def _children(asof: date, symbols: List[str], n: int, limit: float, workers: int) -> List[dict]:
+    """`read_part` of every `workers`-th symbol in `workers` clean child processes (api/services/ffseed_eth_child.py,
+    started and stopped as the nightly packs' are). One that fails or overruns is stopped: its symbols are left out."""
+    from api.services import ffseed_parallel as par
+    parts, work = [symbols[i::workers] for i in range(workers)], tempfile.mkdtemp(prefix="ffseed-eth-")
+    out: List[dict] = []
+    try:
+        par._hand_over(work)
+        for i, part in enumerate(parts):
+            with open(os.path.join(work, f"task-{i}.pkl"), "wb") as fh:
+                pickle.dump((asof, part, n, limit), fh)
+        root, env = par._repo_root(), dict(os.environ)
+        env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        end = time.monotonic() + limit + CHILD_GRACE_S
+        procs = [subprocess.Popen([sys.executable, "-m", "api.services.ffseed_eth_child", work, str(i)], cwd=root,
+                                  env=env, stdin=subprocess.DEVNULL, close_fds=True) for i in range(workers)]
+        for i, p in enumerate(procs):
+            try:
+                p.wait(max(0.1, end - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
+        for i, p in enumerate(procs):
+            if p.poll() is None:
+                par.PackPool._stop(p)
+            try:
+                with open(os.path.join(work, f"out-{i}.pkl"), "rb") as fh:
+                    out.append(pickle.load(fh))
+            except Exception:  # noqa: BLE001 - no out file: that child failed or was stopped
+                log.warning("[ffseed-eth] child %d built nothing (exit %s): its %d symbols are left out", i,
+                            p.returncode, len(parts[i]))
+                out.append({"tfs": {}, "count": {"not_reached": len(parts[i])}})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return out
+
+
+def workers() -> int:
+    """Children to read with (the nightly packs' own sizing, ffseed_parallel.pool_size); 1 = in this process."""
+    from api.services import ffseed_parallel as par
+    try:
+        return par.pool_size(MAX_CHILDREN)[0]
+    except Exception:  # noqa: BLE001
+        return 1
+
+
+def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[datetime] = None,
+          floor: Callable[[str], int] = ffseed.floor_for, children: Optional[int] = None, **kw) -> Tuple[dict, dict]:
+    """(manifest without its keys uploaded yet, {timeframe: pack bytes}). One pass over the symbols, in `children` clean
+    processes when that is more than 1 (None: `workers`). `kw`: `read_part`'s, in this process."""
+    n, t0 = depth(), time.monotonic()
+    syms = list(symbols if symbols is not None else ffseed.universe())
+    k = min(len(syms), workers() if children is None and not kw else children or 1)
+    parts = (_children(asof, syms, n, deadline_s(), k) if k > 1 else [read_part(asof, syms, n, deadline_s(), **kw)])
+    bid = ffseed.build_id(now)
+    pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=bid, depth=n) for tf in ETH_TFS}
+    stats = {tf: {"bars": 0, "short": 0} for tf in ETH_TFS}
+    count = {"not_reached": 0, "error": 0, "inexact": 0}
+    for part in parts:
+        for name, x in part["count"].items():
+            count[name] += x
+        for tf, items in part["tfs"].items():
+            for sym, (blob, facts, first) in items.items():
+                pbs[tf]._items[sym] = (blob, facts)
+                stats[tf]["bars"] += facts["bars"]
+                stats[tf]["short"] += facts["bars"] < n
                 if first is not None:
-                    pbs[tf].mark_series_from(sym, int(first))
+                    pbs[tf].mark_series_from(sym, first)
+    parts = None
     manifest = {"v": fmt.FORMAT_VERSION, "kind": fmt.KIND, "session": "eth", "build": bid, "asof": asof.isoformat(),
                 "built_at": int((now or datetime.now(timezone.utc)).timestamp()), "comp": "gzip", "counts": count,
                 "tfs": {}}
@@ -167,7 +243,7 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, read=ffseed.st
             "key": f"{ffseed.PREFIX}/{path}", "url": f"{ffseed.EDGE_PATH}/{path}", "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pbs[tf]), "bars": stats[tf]["bars"],
             "short": stats[tf]["short"], "depth": n, "tunit": fmt.T_UNIT[tf], "complete": {"proven": True}}
-    log.info("[ffseed-eth] built %s as-of %s in %.0f s: %s %s", bid, asof, clock() - t0,
+    log.info("[ffseed-eth] built %s as-of %s in %.0f s: %s %s", bid, asof, time.monotonic() - t0,
              {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count)
     return manifest, packs
 
@@ -187,12 +263,12 @@ def _put(key: str, data: bytes, kind: str) -> bool:
     return bool(data_sync.put_bytes(key, data, kind))
 
 
-def publish(asof: date, main: dict, *, clock: Callable[[], float] = time.monotonic, **kw) -> dict:
+def publish(asof: date, main: dict) -> dict:
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish."""
-    t0 = clock()
+    t0 = time.monotonic()
     base = _held()
-    m, packs = build(asof, clock=clock, **kw)
+    m, packs = build(asof)
     if not packs:
         raise ffseed.SeedBuildError("no extended-hours pack is fit to publish")
     if isinstance(main.get("splits"), dict):
@@ -200,7 +276,7 @@ def publish(asof: date, main: dict, *, clock: Callable[[], float] = time.monoton
     for tf, data in packs.items():
         entry = m["tfs"][tf]
         ffseed._upload_pack(entry, data)
-        if base and clock() - t0 <= deadline_s():
+        if base and time.monotonic() - t0 <= DELTA_UNTIL_S:
             ffseed.attach_delta(tf, data, entry, base, asof.isoformat(), lambda k, b: _put(k, b, ffseed.CONTENT_TYPE))
     if not _put(MANIFEST_KEY, json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii"), "application/json"):
         raise ffseed.SeedBuildError("extended-hours manifest upload failed")
