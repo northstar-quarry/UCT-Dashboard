@@ -331,6 +331,11 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     [cells.length, release],   // eslint-disable-line react-hooks/exhaustive-deps
   )
   useEffect(() => {
+    // ⛔ (2026-12-10) A CELL THAT LEFT THE BOARD SHOWS NOTHING. Its id comes back when Undo restores the board before a group
+    // fill, or a layout grows again, as a NEW chart: what the old one showed would free its slot before it has drawn,
+    // and (prevSymRef) mount it past the queue as if its ticker were already on screen.
+    const here = new Set(cells.map((c) => c.id))
+    for (const ref of [shownRef, prevSymRef]) for (const id of Object.keys(ref.current)) if (!here.has(id)) delete ref.current[id]
     for (const c of cells) {
       if (c.sym && shownRef.current[c.id] === c.sym) release(`${c.id}::${c.sym}`)
     }
