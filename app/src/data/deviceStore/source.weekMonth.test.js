@@ -94,7 +94,7 @@ describe('WS1b the read switch: ON by default since the exceptions packs', () =>
 })
 
 describe('WS1c packsHere: does this browser hold W / M packs at all', () => {
-  it('no only on the client's own word; not loaded, not said yet, or ready: yes', () => {
+  it('no only when the client says so; not loaded, not said yet, or ready: yes', () => {
     const at = (client) => createDeviceSource({ load: async () => client, current: () => client }).packsHere('W')
     for (const ds of ['ready', 'gap', 'starting', undefined]) expect(at({ dsOf: () => ds }), String(ds)).toBe(true)
     expect([at(null), at({})]).toEqual([true, true])
