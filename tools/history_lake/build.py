@@ -234,12 +234,15 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     ctx = bucketing.day_context(bucketing.to_ymd(day))
     foreign = (t < ctx.mid0) | (t >= ctx.mid1)
     # THE NIGHT SESSION IS LEFT OUT (2026-12-10). From the session of 2026-12-07 the vendor's file carries the night's
-    # trading too: 20:00-24:00 ET of the evening before, and 00:00-04:00 of the day. The lake holds 04:00-20:00, the
-    # hours the charts and the server's own bars draw, so those rows are dropped and counted. Any OTHER row of another
-    # date still stops the build below (a file of the wrong day). Earlier days are read exactly as they were built.
+    # trading too. Its trading day rolls at 20:00 ET (api/services/overnight_session.py, which a job exported with this
+    # folder alone cannot import; a test holds the two together): 20:00-24:00 of the evening before and 00:00-04:00 of
+    # the day are this day's night, and 20:00-24:00 of the day is the next one's. The lake holds 04:00-20:00, the hours
+    # the charts and the server's own bars draw, so all three are dropped and counted. Any OTHER row of another date
+    # still stops the build below (a file of the wrong day). Earlier days are read exactly as they were built.
     if day >= NIGHT_ROWS_FROM:
         night = (t >= ctx.mid0 - 4 * 3600) & (t < ctx.mid0)
-        night |= ~foreign & (bucketing.et_minute_of_day(t, day) < 240)
+        mod = bucketing.et_minute_of_day(t, day)
+        night |= ~foreign & ((mod < 240) | (mod >= 1200))
         if keep is not None:
             night &= keep
         stats["night_rows"] = int(night.sum())
