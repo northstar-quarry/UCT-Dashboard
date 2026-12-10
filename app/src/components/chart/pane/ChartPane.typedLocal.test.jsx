@@ -42,6 +42,9 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 
 import ChartPane from './ChartPane'
 import { viewNeed } from '../paintLog'
+import { TYPED_LINKED_QUIET_MS } from '../typedLinkedPrime'
+import { registerMember, chartGroupKey } from '../../../hooks/handoffGroups'
+import { primeTypedIntent } from '../../../pages/charts/widgets/typedIntentPrime'
 
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedCandidates === 'function')
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
@@ -215,27 +218,89 @@ test('the device store off: the search is not offered the lane (CONTROL: on, it 
 })
 
 // ⭐ (2026-12-08, production 05:11Z: a 5m chart linked to a 60m one, right after the nightly packs published) THE LINKED
-// CHARTS' DEVICE READS GO WITH THE KEYSTROKE TOO. This lane read the top name at once for THIS pane's key only; the linked
-// charts' copies were read only at the settled-text intent (the host's primeGroup), keystrokes later. The 5m chart painted
-// from the device in the key task (4-11 ms) and the 60m one took the prepare (70-140 ms). So the host is told the top
-// name on every text change as well (ChartWidget: primeTypedIntent, every member on the key its own switch reads).
-test('linked charts: the host is told the top name at once, with no pause and no network warm', () => {
-  const host = vi.fn()
-  pane({ onTypedIntent: host })
-  chartSearch().onTypedLocal(['AMZN', 'AMD', 'AMAT'])
-  expect(host.mock.calls).toEqual([['AMZN']])        // the top one only, in the keystroke's own call
-  chartSearch().onTypedLocal(['NVDA', 'AMD'])        // (the chart's own symbol is never a name)
-  expect(host.mock.calls).toEqual([['AMZN'], ['AMD']])
-  expect(storeWarm).not.toHaveBeenCalled()
-  expect(poolWarm).not.toHaveBeenCalled()
+// CHARTS' DEVICE READS START BEFORE THE SETTLED TEXT. This lane read the top name at once for THIS pane's key only; the
+// linked charts' copies were read only at the settled-text intent (the host's primeGroup). The 5m chart painted from the
+// device in the key task (4-11 ms) and the 60m one took the prepare (70-140 ms). So the host is told the top name of the
+// text too (ChartWidget: primeTypedIntent, every member on the key its own switch reads)...
+// ⛔ (review of #4296) ...NEVER IN THE KEYSTROKE: each member's prime does the hydrate's memory half and a synchronous
+// device-cache look. The keystroke only enqueues; the prime runs after TYPED_LINKED_QUIET_MS of input quiet, on a
+// background-priority task, for the newest text only (typedLinkedPrime).
+const ENTER_AFTER_MS = 250    // a typical Enter after the last key
+
+test('linked charts: the prime waits for input quiet, names the newest text only, and the next keystroke cancels it', () => {
+  expect(TYPED_LINKED_QUIET_MS).toBeGreaterThanOrEqual(80)
+  expect(TYPED_LINKED_QUIET_MS).toBeLessThan(ENTER_AFTER_MS - 50)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const host = vi.fn()
+    pane({ onTypedIntent: host })
+    const lane = chartSearch().onTypedLocal
+    lane(['AMZN', 'AMD', 'AMAT'])
+    expect(host, 'nothing in the keystroke').not.toHaveBeenCalled()
+    vi.advanceTimersByTime(40)
+    lane(['AMD'])
+    vi.advanceTimersByTime(40)
+    lane(['AMAT'])
+    vi.advanceTimersByTime(TYPED_LINKED_QUIET_MS - 1)
+    expect(host, 'the text has not held still long enough').not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)                              // the background task (no scheduler here: a timeout)
+    expect(host.mock.calls).toEqual([['AMAT']])           // the newest text's top name, once
+    expect(storeWarm).not.toHaveBeenCalled()
+    expect(poolWarm).not.toHaveBeenCalled()
+    // a closed search withdraws the prime waiting, and so does a list naming only the chart's own symbol
+    lane(['AAPL'])
+    lane(null)
+    vi.advanceTimersByTime(500)
+    lane(['TSLA'])
+    lane(['NVDA'])
+    vi.advanceTimersByTime(500)
+    expect(host.mock.calls).toEqual([['AMAT']])
+  } finally { vi.useRealTimers() }
 })
 
-test('linked charts: nothing is told for a list holding only the chart\'s own symbol, or a closed search (CONTROL: above)', () => {
-  const host = vi.fn()
-  pane({ onTypedIntent: host })
-  chartSearch().onTypedLocal(['NVDA'])
-  chartSearch().onTypedLocal(null)
-  expect(host).not.toHaveBeenCalled()
+test('linked charts: the prime is a background-priority task where the page offers a scheduler', () => {
+  const postTask = vi.fn((fn) => { fn(); return Promise.resolve() })
+  globalThis.scheduler = { postTask }
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const host = vi.fn()
+    pane({ onTypedIntent: host })
+    chartSearch().onTypedLocal(['AMZN'])
+    vi.advanceTimersByTime(TYPED_LINKED_QUIET_MS)
+    expect(postTask).toHaveBeenCalledTimes(1)
+    expect(postTask.mock.calls[0][1]).toMatchObject({ priority: 'background' })
+    expect(host.mock.calls).toEqual([['AMZN']])
+  } finally { vi.useRealTimers(); delete globalThis.scheduler }
+})
+
+test('linked charts, 4 members: a keystroke adds under 1 ms, and every member is primed well before a typical Enter', async () => {
+  // four linked charts through the real group (handoffGroups) and the host's real prime (typedIntentPrime); each member's
+  // prime costs PRIME_MS of synchronous work (the hydrate's memory half, the device-cache look)
+  const PRIME_MS = 2
+  const scope = {}
+  const primed = []
+  const offs = [0, 1, 2, 3].map((i) => registerMember(scope, chartGroupKey('red'), `m${i}`, {
+    prime: (sym) => { const t = performance.now(); while (performance.now() - t < PRIME_MS) { /* work */ } primed.push([i, sym, performance.now()]) },
+  }))
+  try {
+    pane({ onTypedIntent: (s) => primeTypedIntent(scope, 'red', s) })
+    const lane = chartSearch().onTypedLocal
+    const TOPS = ['AAPL', 'AMD', 'AMZN', 'AMAT', 'ABNB', 'ADBE']
+    const costs = []
+    for (let i = 0; i < 18; i++) {
+      const t = performance.now()
+      lane([TOPS[i % TOPS.length], 'MSFT'])
+      costs.push(performance.now() - t)
+    }
+    const last = performance.now()
+    expect(primed, 'nothing primed inside the keystrokes').toEqual([])
+    costs.sort((a, b) => a - b)
+    expect(costs[Math.floor(costs.length / 2)], `keystroke ms, median of ${costs.length}`).toBeLessThan(1)
+    while (primed.length < 4 && performance.now() - last < ENTER_AFTER_MS + 200) await wait(5)
+    expect(primed.map(([i, s]) => [i, s])).toEqual([0, 1, 2, 3].map((i) => [i, TOPS[17 % TOPS.length]]))
+    expect(Math.max(...primed.map((p) => p[2])) - last, 'every member primed before a typical Enter').toBeLessThan(ENTER_AFTER_MS)
+  } finally { offs.forEach((off) => off()) }
 })
 
 test('linked charts: a host that throws costs this pane nothing (its own device read still leaves)', () => {

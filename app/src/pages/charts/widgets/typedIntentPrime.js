@@ -12,8 +12,9 @@
 // i.e. every chart of the linked group, each on the key its own switch reads, each latest-only (useSymbolHandoff's
 // member prime). By Enter the copies are in the store and the client's cache, and Enter can show the typed ticker in its
 // own task, exactly as a list pick does.
-// ⭐ (2026-12-08) ...AND ON EVERY TEXT CHANGE, with the device store on: ChartPane's device lane (handleTypedLocal) tells
-// the host the text's top completion in the keystroke, as it reads that pane's own key (components/chart/typedLocal.js).
+// ⭐ (2026-12-08) ...AND BEFORE THE SETTLED TEXT, with the device store on: ChartPane's device lane (handleTypedLocal) tells
+// the host the text's top completion once the text has held still TYPED_LINKED_QUIET_MS, on a background-priority task
+// (components/chart/typedLinkedPrime.js; review of #4296: never inside the keystroke, the next keystroke cancels it).
 // Read only at the settled text, a linked 60m chart's copy was still in the worker at Enter right after a nightly pack
 // (production 2026-12-08: the 5m chart painted from the device, the 60m took the prepare).
 // ⛔ IT DECIDES NOTHING AND SHOWS NOTHING: no decision, no group symbol, no settle-clock request, no network (device
