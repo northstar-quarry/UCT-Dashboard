@@ -47,11 +47,29 @@ def test_nothing_is_moved_to_a_quarter_that_has_not_ended(feed):
     assert (2026, 1) not in got
 
 
-def test_finnhubs_copy_of_the_last_result_is_not_the_next_one(feed):
+def test_two_quarters_in_a_row_can_report_the_same_eps(feed):
     fh = {"date": "2026-12-31", "date_kind": "calendar_quarter_end", "leg": "finnhub", "eps_actual": 3.91,
           "eps_estimate": 3.89}
-    assert feed([("2026-10-28", 3.91)], [fh])(DEC) == {(2026, 3): 3.91}
-    assert feed([("2026-10-28", 3.91)], [{**fh, "eps_actual": 4.0}])(DEC) == {(2026, 3): 3.91, (2026, 4): 4.0}
+    assert feed([("2026-10-28", 3.91)], [fh])(DEC) == {(2026, 3): 3.91, (2026, 4): 3.91}
+
+
+# Albertsons: quarters of 16, 12, 12 and 12 weeks.
+ACI = FiscalCalendar(["2023-02-25", "2024-02-24", "2025-02-22", "2026-02-28"],
+                     ["2025-06-14", "2025-09-06", "2025-11-29", "2026-02-28", "2026-06-20", "2026-09-12"])
+
+
+@pytest.mark.parametrize("end,at", [("2025-06-14", (2025, 1)), ("2025-09-06", (2025, 2)), ("2025-11-29", (2025, 3)),
+                                    ("2026-02-28", (2026, 4)), ("2026-06-20", (2026, 1)), ("2026-09-12", (2026, 2))])
+def test_a_sixteen_week_first_quarter_is_still_the_first(end, at):
+    got = ACI.resolve(end)
+    # the year a fiscal year carries is the one it ends in
+    assert (got["fiscal_year"], got["fiscal_quarter"]) == ((at[0] + 1, at[1]) if at[1] < 4 else at)
+
+
+def test_a_long_first_quarters_reports_are_placed(feed):
+    got = feed([("2025-04-15", .46), ("2025-07-15", .55), ("2025-10-14", .44), ("2026-01-07", .72), ("2026-04-14", .48),
+                ("2026-07-23", .42), ("2026-10-13", .36)])(ACI)
+    assert got == {(2025, 4): .46, (2026, 1): .55, (2026, 2): .44, (2026, 3): .72, (2026, 4): .48, (2027, 1): .42, (2027, 2): .36}
 
 
 def test_expected_end_changes_nothing_for_month_end_quarters():
@@ -109,3 +127,85 @@ def test_fmps_calendar_sorted_rows_do_not_overrule_its_own_history(feed):
     again = {"date": "2026-12-01", "date_kind": "report", "leg": "fmp", "eps_actual": 9.9, "eps_estimate": 1.0}
     assert feed([("2026-10-28", 3.91)], [again])(DEC) == {(2026, 3): 3.91}
     assert feed([], [again])(DEC) == {(2026, 3): 9.9}             # with no history it is what there is
+
+
+# ── the calendar itself ─────────────────────────────────────────────────────
+KMX = FiscalCalendar(["2023-02-28", "2024-02-29", "2025-02-28", "2026-02-28"],
+                     ["2025-05-31", "2025-08-31", "2025-11-30", "2026-05-31"])
+
+
+def test_a_leap_year_is_not_a_52_week_calendar():
+    assert not KMX.is_5253
+    assert [KMX.resolve(d)["fiscal_quarter"] for d in ("2025-05-31", "2025-08-31", "2025-11-30", "2026-02-28")] == [1, 2, 3, 4]
+    drifting = FiscalCalendar(["2024-08-29", "2025-08-28", "2026-09-03"])
+    assert drifting.is_5253
+
+
+def test_a_year_end_nine_months_after_the_last_is_not_one():
+    crh = FiscalCalendar(["2024-12-31", "2025-12-31", "2026-09-30"], ["2026-09-30", "2026-06-30"])
+    assert crh.resolve("2026-09-30")["fiscal_quarter"] == 3 and crh.resolve("2026-09-30")["fiscal_year"] == 2026
+    assert crh.resolve("2026-12-31")["fiscal_quarter"] == 4 and crh.resolve("2026-12-31")["fiscal_year"] == 2026
+    assert FiscalCalendar(["2025-08-28", "2026-08-27"]).anchors[-1].isoformat() == "2026-08-27"
+    assert len(FiscalCalendar(["2026-09-30"]).anchors) == 1
+
+
+# ── a lone wrong figure ─────────────────────────────────────────────────────
+def sales(feed_, filed):
+    keys = [(2025, 1), (2025, 2), (2025, 3), (2025, 4), (2026, 1), (2026, 2)]
+    return ({k: {"revenue_actual": v} for k, v in zip(keys, feed_)}, {k: {"revenue_actual": v} for k, v in zip(keys, filed)})
+
+
+@pytest.mark.parametrize("filed,fixed", [
+    ([100, 100, 100, 100, 100, 100], 100),              # alone in disagreeing: the filing
+    ([100, 93, 100, 93, 100, 100], 112),                # they often disagree: the company's own measure
+    ([103, 103, 103, 103, 100, 100], 112),
+    ([100, 100, 100, 100, 108, 100], 112),              # close enough to be a definition
+    ([None, None, None, 100, 100, 100], 112)])          # too little to go on
+def test_the_feeds_lone_error_is_the_filings_figure(filed, fixed):
+    t1, t2 = sales([100, 100, 100, 100, 112, 100], filed)
+    ei._correct_sales(t1, t2)
+    assert t1[(2026, 1)]["revenue_actual"] == fixed and t1[(2025, 2)]["revenue_actual"] == 100
+
+
+def test_a_forecast_repeated_from_the_quarter_beside_it_goes():
+    t1 = {(2025, 4): {"revenue_estimate": 4e9}, (2026, 1): {"revenue_estimate": 5e9}, (2026, 2): {"revenue_estimate": 5e9}}
+    ei._correct_sales(t1, {})
+    assert [r["revenue_estimate"] for r in t1.values()] == [4e9, None, 5e9]
+
+
+@pytest.fixture
+def build(monkeypatch):
+    def put(tier1, tier2):
+        monkeypatch.setattr(ei, "_calendar_for", lambda s: DEC)
+        monkeypatch.setattr(ei, "_actuals_from_statements", lambda s, c: tier2)
+        monkeypatch.setattr(ei, "_quarters_from_estimates", lambda s, c: tier1)
+        monkeypatch.setattr(ei, "_held", lambda s: None)
+        monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
+        monkeypatch.setattr(ei, "_forward_quarters", lambda *a: [])
+        monkeypatch.setattr(ei, "_add_ranges", lambda *a: None)
+        monkeypatch.setattr(ei, "_annual", lambda s: {"reported": [], "estimates": []})
+        from api.services import earnings_reaction, earnings_table, financial_statements
+        monkeypatch.setattr(financial_statements, "get_statements", lambda s: {})
+        monkeypatch.setattr(earnings_table, "_next_report_date", lambda s, now=None: None)
+        monkeypatch.setattr(earnings_reaction, "reaction_for", lambda *a: None)
+        return ei._build("X")["quarters"]
+    return put
+
+
+def row(y, q, sales=5.0, **k):
+    return {"fiscal_year": y, "fiscal_quarter": q, "eps_actual": 1.0, "revenue_actual": sales, **k}
+
+
+def test_a_symbol_used_again_drops_the_company_before_it(build):
+    got = build({}, {(y, q): row(y, q) for y, q in [(2026, 2), (2026, 1), (2025, 3), (2017, 4), (2017, 3)]})
+    # a quarter or two missing is only a gap
+    assert [(q["fiscal_year"], q["fiscal_quarter"]) for q in got] == [(2026, 2), (2026, 1), (2025, 3)]
+
+
+def test_a_row_nobody_forecast_gives_way_to_the_filing_it_contradicts(build):
+    feed_ = {"eps_basis": "consensus_comparable", "eps_actual": 9.0}
+    got = build({(2025, 1): row(2025, 1, 60.0, **feed_), (2025, 2): row(2025, 2, 60.0, **{**feed_, "eps_estimate": 8.0}),
+                 (2025, 3): row(2025, 3, 50.5, **feed_), (2025, 4): row(2025, 4, 60.0, **feed_)},
+                {(2025, n): row(2025, n, 50.0, eps_basis="gaap") for n in (1, 2, 3)})
+    assert {q["fiscal_quarter"]: (q["eps_actual"], q["revenue_actual"]) for q in got} == {
+        1: (1.0, 50.0), 2: (9.0, 60.0), 3: (9.0, 50.5), 4: (9.0, 60.0)}
