@@ -87,7 +87,7 @@ describe('WS1b the read switch: OFF by default until parity is read (review of #
     expect(client.peekBars).not.toHaveBeenCalled()
     expect(client.getBars).not.toHaveBeenCalled()
     // CONTROL: the same client behind a source with the reads on answers
-    const on = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON })
+    const on = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON, wholePacks: true })
     expect(on.peek('AAA', 'W').n).toBe(30)
   })
 })
@@ -95,7 +95,7 @@ describe('WS1b the read switch: OFF by default until parity is read (review of #
 describe('WS2 no W / M pack on this browser is a clean no-op', () => {
   it('peek, read and why answer null / the worker\'s rule, and the D copy is never asked', async () => {
     const client = clientOf({ D: dailyCols('2026-08-03', '2026-11-19') })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON, wholePacks: true })
     for (const tf of ['W', 'M']) {
       expect(src.peek('AAA', tf)).toBeNull()
       expect(await src.read('AAA', tf)).toBeNull()
@@ -106,7 +106,7 @@ describe('WS2 no W / M pack on this browser is a clean no-op', () => {
   })
   it('CONTROL: the same source does answer D', async () => {
     const client = clientOf({ D: dailyCols('2026-08-03', '2026-11-19') })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON, wholePacks: true })
     expect(src.peek('AAA', 'D').n).toBeGreaterThan(0)
     expect((await src.read('AAA', 'D')).n).toBeGreaterThan(0)
   })
@@ -116,7 +116,7 @@ describe('WS3 the pack copy, and the D copy once a session has begun', () => {
   it('the as-of evening: the pack\'s rows, whole, the week forming; the D copy is not asked', async () => {
     const w = weekPack()
     const client = clientOf({ W: w, D: dailyCols('2026-08-03', '2026-11-18') })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON, wholePacks: true })
     const p = src.peek('AAA', 'W')
     const r = await src.read('AAA', 'W', { urgent: true })
     expect(p.n).toBe(30)
@@ -132,7 +132,7 @@ describe('WS3 the pack copy, and the D copy once a session has begun', () => {
     const w = weekPack()
     const d = Object.freeze(dailyCols('2026-08-03', '2026-11-19'))
     const client = clientOf({ W: w, D: d })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON, wholePacks: true })
     const p = src.peek('AAA', 'W')
     const r = await src.read('AAA', 'W')
     const m = d.t.length
@@ -152,7 +152,7 @@ describe('WS3 the pack copy, and the D copy once a session has begun', () => {
   it('Thursday mid-session, a D copy without today\'s row (or none): null, and why names the rule', async () => {
     for (const [d, want] of [[dailyCols('2026-08-03', '2026-11-18'), 'wm-period'], [null, 'no-daily']]) {
       const client = clientOf({ W: weekPack(), D: d })
-      const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON })
+      const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON, wholePacks: true })
       expect(src.peek('AAA', 'W')).toBeNull()
       expect(await src.read('AAA', 'W')).toBeNull()
       expect(await src.why('AAA', 'W')).toBe(want)
@@ -162,7 +162,7 @@ describe('WS3 the pack copy, and the D copy once a session has begun', () => {
     const w = weekPack()
     const d = Object.freeze(dailyCols('2026-08-03', '2026-11-19'))
     const client = clientOf({ W: w, D: d })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-19', 11), tfs: WM_ON, wholePacks: true })
     expect(await src.read('AAA', 'W', { newerThan: d.through })).toBeNull()
     expect((await src.read('AAA', 'W', { newerThan: d.through - 1 })).n).toBe(30)
     expect(client.getBars.mock.calls.filter((c) => c[1] === 'W').every((c) => c[2] === undefined)).toBe(true)
@@ -171,7 +171,7 @@ describe('WS3 the pack copy, and the D copy once a session has begun', () => {
   it('a copy that is not a pack\'s (the engine\'s own D derivation, were it ever sent) is never served', async () => {
     const { pack: _p, asof: _a, ...rest } = weekPack()
     const client = clientOf({ W: Object.freeze(rest), D: dailyCols('2026-08-03', '2026-11-18') })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON, wholePacks: true })
     expect(src.peek('AAA', 'W')).toBeNull()
     expect(await src.read('AAA', 'W')).toBeNull()
     expect(await src.why('AAA', 'W')).toBe('wm-not-pack')
