@@ -28,7 +28,7 @@ SCRIPT_KINDS = frozenset({"box", "segment", "label", "table", "zone", "channel",
 PARTS_MAX = 10
 PART_CHARS = 80
 #: a picture with more parts than this is built core first
-CORE_PARTS = 4
+CORE_PARTS = 6
 
 PARTS_FIELD = {
     "type": "array", "maxItems": PARTS_MAX,
@@ -216,7 +216,11 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "lines with or without a fill), fill, histogram, marker (arrows, dots, shapes on bars), label (text on "
                "the chart), box (a rectangle between bars), zone (a shaded price range that starts and stops), channel "
                "(two sloping parallel lines), profile (horizontal volume bars by price), segment (a line between two "
-               "points), table, colour (bar or background colouring). Ignore the candles and the chart's own axes.")
+               "points), table, colour (bar or background colouring). Ignore the candles and the chart's own axes. "
+               "NOT parts: the indicator's title or legend, the value tags on the price scale, a readout of the "
+               "current value, the chart's watermark. A horizontal guide level at a fixed value (an oscillator's 70 / "
+               "30 or zero line) is a `line`, not a segment; a label is text the indicator writes ON the chart at a "
+               "bar, never a tag on the axis.")
 
 
 def plan_ask() -> str:

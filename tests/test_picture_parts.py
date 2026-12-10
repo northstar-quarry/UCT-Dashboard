@@ -329,3 +329,10 @@ def test_a_turn_without_a_picture_never_asks_for_its_parts(conv, clean_env, mode
     model([emits(DECLINE), js_writes(ENDED)])
     ask(conv)
     assert asked == []
+
+
+def test_the_parts_call_is_told_what_is_not_a_part():
+    # (round 3 live run) axis tags and guide levels were read as labels and segments, so a plain oscillator went to a
+    # script lane and lost its formula build
+    assert "value tags on the price scale" in pp.PLAN_SYSTEM and "guide level" in pp.PLAN_SYSTEM
+    assert "never a tag on the axis" in pp.PLAN_SYSTEM
