@@ -5693,6 +5693,46 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (spec) return spec.kind === 'set' ? setterPineParams(spec.family, fn.slice(spec.family.length + 1)) : null
     return method && /^set_/.test(method) ? setterPineParamsOfAny(method, ANY_METHODS[method]) : null
   }
+  /** `line.new(p1, p2, …)` with `chart.point` arguments → the coordinate overload's arguments, or the list unchanged
+   *  when the first two are not points. A point given as anything but a NAME, or an `xloc` that is not a constant
+   *  `xloc.bar_index` / `xloc.bar_time`, refuses by name at build (never a stop mid-run). */
+  const linePointOverload = (given, tok, scope) => {
+    const valueOf = (a) => (a && a.value !== undefined ? a.value : a)
+    const named = (nm) => given.find((a) => a && a.name === nm)
+    const positional = given.filter((a) => a && !a.name)
+    const first = named('first_point') || positional[0]
+    const second = named('second_point') || positional[1]
+    const isPoint = (a) => {
+      const v = valueOf(a)
+      if (!v) return false
+      try { return udtTypeOf(v, scope) === CHART_POINT_TYPE } catch { return false }
+    }
+    if (!first || !second || !isPoint(first)) return given
+    if (!isPoint(second)) refuseObject('line.new', 'its first point is a `chart.point` and its second is not', tok)
+    for (const a of [first, second]) {
+      const v = valueOf(a)
+      if (!v || v.type !== 'name' || /\./.test(String(v.name))) {
+        refuseObject('line.new', 'a `chart.point` given as an expression, not a name, is not one this lane carries', tok)
+      }
+    }
+    const xlocArg = named('xloc') || (named('first_point') ? null : positional[2])
+    const xv = xlocArg ? valueOf(xlocArg) : null
+    let xField = 'index'
+    if (xv) {
+      if (xv.type === 'name' && xv.name === 'xloc.bar_time') xField = 'time'
+      else if (!(xv.type === 'name' && xv.name === 'xloc.bar_index')) {
+        refuseObject('line.new', 'a `chart.point` line whose `xloc` is not written as `xloc.bar_index` or `xloc.bar_time`', tok)
+      }
+    }
+    const field = (a, f) => ({ name: null, value: { type: 'name', name: `${valueOf(a).name}.${f}`, tok: valueOf(a).tok || tok } })
+    const rest = []
+    const posRest = named('first_point') ? positional : positional.slice(2)
+    // the point overload's positional tail (`xloc, extend, color, style, width, force_overlay`) is the coordinate
+    // overload's from its fifth parameter, so it is appended positionally after the four coordinates
+    for (const a of posRest) rest.push(a)
+    const namedRest = given.filter((a) => a && a.name && a.name !== 'first_point' && a.name !== 'second_point')
+    return [field(first, xField), field(first, 'price'), field(second, xField), field(second, 'price'), ...rest, ...namedRest]
+  }
   const lowerObjectCall = (fn, argList, tok, scope, recvNode = null) => {
     // RT5: this lane evaluates BOTH arms of `?:` every bar; Pine runs only the
     // taken arm. A drawing made in an arm would be made on every bar.
@@ -5711,9 +5751,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       refuseObject(`.${method}()`, 'what it returns depends on which kind of drawing the '
         + 'receiver is, and this lane cannot tell', tok)
     }
-    const given = []
+    let given = []
     if (recvNode) given.push({ name: null, value: recvNode })
     for (const a of argList || []) given.push(a)
+    // ⭐⭐ (2026-12-10) `line.new(first_point, second_point, xloc, extend, color, style, width, force_overlay)` — the
+    // Pine reference's `chart.point` overload — is the coordinate overload over the points' fields: `index` (or `time`
+    // under `xloc.bar_time`) and `price`. ⚰️ MEASURED (census, `triangle-pattern-breakout-indicator`): the points
+    // reached `x1` as records and the run stopped on its last bar ("`line.new`: `x1` takes a number"), nothing drawn.
+    if (fn === 'line.new' && !recvNode) given = linePointOverload(given, tok, scope)
     const slotsOf = new Array(params.length).fill(null)
     let pos = 0
     let namedSeen = false
