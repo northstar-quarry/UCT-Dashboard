@@ -60,6 +60,35 @@ export const chartTarget = (c) => {
 const DETAIL_WORDS = /\b(why|how come|explain\w*|in detail|detailed|details|methodolog\w*|how (is|was|are|do|does) (it|that|this|they) (calculated|computed|measured|defined)|walk me through|step by step|tutorial|break (it|that) down|full (list|table|breakdown|answer)|all (the )?(rows|fields|details)|everything|show (me )?the table)\b/i
 export const wantsDetail = (message) => DETAIL_WORDS.test(String(message || ''))
 
+// ⭐ THE CARD HOLDS THE NUMBERS; PROSE ONLY INTERPRETS (owner live findings 2026-12-05: fundamentals answers said every
+// figure twice, in the card and again in the prose under it / under Details). The capability's full text is unchanged
+// (the transcript and the history keep it); what the MEMBER sees as prose beside a card leaves out every line whose
+// figures the card already shows. A line that carries anything else — a figure the card does not show — stays WHOLE,
+// and a line with no figures (a source, a freshness note, a caveat) always stays.
+// A figure: money / percent / multiple / compact amount / decimal / grouped or 3+ digit number. A bare 1–2 digit count
+// ("every 30 minutes", "the 10-Q") is never read as a card figure.
+const FIGURE_TOKEN = /[-+−]?\$?\d[\d,]*(?:\.\d+)?(?:%|[KMBT](?![A-Za-z])|x(?![A-Za-z]))?/g
+const figuresIn = (s) => (String(s ?? '').match(FIGURE_TOKEN) || []).map(t => t.replace(/,$/, '')).filter(t => !/^\d{1,2}$/.test(t))
+/** The figures a view's card shows (its value, its labelled figures, its rows), as tokens. */
+export function shownFigures(view, extraTable = null) {
+  const out = new Set()
+  const add = (v) => figuresIn(v).forEach(t => out.add(t))
+  if (view?.value != null) add(view.value)
+  for (const it of [...(view?.items || []), ...(view?.details?.items || [])]) add(it.value)
+  for (const t of [view?.table, extraTable]) if (t?.columns && t?.rows) for (const r of t.rows) for (const c of t.columns) add(r?.[c.key])
+  return [...out]
+}
+/** `text` without its lines that only restate figures in `shown` (shownFigures). */
+export function interpretiveText(text, shown) {
+  const t = String(text || '')
+  if (!shown?.length) return t.trim()
+  const has = new Set(shown)
+  return t.split('\n').filter(line => {
+    const f = figuresIn(line)
+    return !(f.length && f.every(x => has.has(x)))
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 // Words of a label the member's message names ("what's NVDA's market cap" names "Market cap").
 const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9%/ -]+/g, ' ').split(/[\s/-]+/).filter(w => w.length > 1 && !STOP.has(w))
 const STOP = new Set(['the', 'of', 'and', 'or', 'a', 'an', 'to', 'in', 'on', 'for', 'vs', 'ttm', 'trailing'])
@@ -167,11 +196,19 @@ export function presentOf(answer, { message = '' } = {}) {
       }
     }
     // (a research view's sections ARE the full answer: depth adds nothing, so the text is never doubled)
-    if (detail && !['table', 'text', 'research', 'study'].includes(view.kind) && full) view.text = view.text || full
+    // (and the prose under the card interprets: a line that only restates the card's figures is not repeated)
+    if (detail && !['table', 'text', 'research', 'study'].includes(view.kind) && full && !view.text) {
+      const said = interpretiveText(full, shownFigures(view, tbl))
+      if (said) view.text = said
+    }
   } else if (tbl) {
     const { lead, rest } = conciseText(full, detail)
-    view = { kind: 'table', table: tbl, ...(lead ? { text: lead } : {}) }
-    if (rest) view.details = { text: rest }
+    // the rows hold the figures: the prose keeps its lead, sources and notes, never a line the rows already say
+    const shown = shownFigures({ table: tbl })
+    const said = detail ? interpretiveText(lead, shown) : lead
+    const more = rest ? interpretiveText(rest, shown) : ''
+    view = { kind: 'table', table: tbl, ...(said ? { text: said } : {}) }
+    if (more && more !== said) view.details = { text: more }
   } else {
     const { lead, rest } = conciseText(full, detail)
     view = { kind: a.error ? 'error' : 'text', text: lead }
@@ -180,7 +217,11 @@ export function presentOf(answer, { message = '' } = {}) {
   // Everything the full answer had stays one tap away (unless it IS what is shown).
   const det = { ...(view.details || {}) }
   // (an error view already says its specific reason; the long answer adds nothing but noise)
-  if (p && full && !det.text && view.text !== full && view.kind !== 'error' && view.kind !== 'research') det.text = full
+  // ⭐ ONE PLACE PER FIGURE (owner 2026-12-05): a line of the full text whose every figure the card shows stays out
+  if (p && full && !det.text && view.text !== full && view.kind !== 'error' && view.kind !== 'research') {
+    const said = interpretiveText(full, shownFigures(view, tbl))
+    if (said && said !== view.text) det.text = said
+  }
   // (headlines: the rows already shown or listed under Details ARE the table — only the provenance text stays)
   if (p && tbl && view.kind !== 'table' && view.kind !== 'headlines' && !det.table) det.table = tbl
   // (a study: Details holds the full table at its own width, every column labelled)
