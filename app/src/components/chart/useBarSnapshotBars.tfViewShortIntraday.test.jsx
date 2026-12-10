@@ -465,6 +465,16 @@ describe('an intraday timeframe press never paints a page short of the view it w
       expect(a.bars, 'a first paint asked the whole depth').toBeLessThan(lakeTargetBars('5') / 4)
     }
   })
+  it('F8e a held first paint whose stored rows outnumber the need asks its depth itself (never a hold nobody loads)', async () => {
+    ETH.on = true
+    world({ lakeDelayMs: 1500, restDelayMs: 80 })
+    const asks = lakeAsks()
+    const p = params({ _chartRef: chartShowing(180) })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    for (let t = 0; t < 400; t += 20) { await act(async () => { await vi.advanceTimersByTimeAsync(20) }); h.rerender(p) }
+    expect(h.result.current.bars, 'non-vacuity: held').toBeNull()
+    expect(asks.filter((x) => x.awaited && x.bars > 0).length, 'the held chart asked no depth').toBeGreaterThan(0)
+  })
   it('F11 CONTROL a timeframe press short of its view asks the whole depth, as before', async () => {
     world({ lakeDelayMs: 500, restDelayMs: 80 })
     const asks = lakeAsks()
