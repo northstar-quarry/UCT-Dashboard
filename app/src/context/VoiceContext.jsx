@@ -1,4 +1,5 @@
 import { createContext, useContext, useReducer, useRef, useCallback, useMemo } from 'react'
+import { useReloadHold } from '../lib/useReloadHold'
 
 /**
  * Global voice store. Slice 1 only manages a single shared <audio> element
@@ -147,6 +148,8 @@ export function getVoicePageHint() {
 
 export function VoiceProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState)
+  // Read aloud playing or paused, a one-shot question listening, a live conversation: a reload would cut it off
+  useReloadHold(state.status !== 'idle' && state.status !== 'error', 'voice playing or listening')
   // Single shared <audio> element managed by AudioPlayerBar — ref is set there
   // via attachAudio(); everyone else just calls play/pause through dispatch helpers.
   const audioRef = useRef(null)

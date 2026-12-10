@@ -38,6 +38,7 @@ import {
 import { useLayoutSharingStatus } from '../../lib/styleLibrary'
 import ShareLayoutForm from './ShareLayoutForm'
 import styles from './PageLayoutEditor.module.css'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 
 export const SAVE_FAILED = "Couldn't save your layout. Nothing was changed."
 // The sentence lives in lib/pageLayouts.js (P4b X16: the library's adopt confirm says it too); re-exported here.
@@ -95,6 +96,7 @@ function Editor({ page, initialPhase, onClose, onSaved, saved, setPrefMerged, re
   const rows = resolvePanels(draft, page, phase)
   // F7: the server shares the SAVED layout, so Share waits while the draft differs from it.
   const unsaved = changedLists(page, draft, baseline).length > 0
+  useReloadHold(unsaved, 'an unsaved page layout')                     // lib/quietReload.js
 
   // After a keyboard move focus stays on the moved row. The pressed button can have just become disabled (the
   // row reached an end of the list) and React relocates the row's element, so: the pressed button if it

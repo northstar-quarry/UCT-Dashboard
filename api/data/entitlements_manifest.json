@@ -97,6 +97,7 @@
         "api/main.py",
         "api/middleware/auth_middleware.py",
         "api/open_reads_gate.py",
+        "api/quiet_reload_switch.py",
         "api/rate_limit_policy.py",
         "api/routers/admin_api_health.py",
         "api/routers/admin_chart_health.py",

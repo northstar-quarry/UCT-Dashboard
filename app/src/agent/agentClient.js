@@ -106,7 +106,7 @@ export function streamingEnabled() {
 }
 // Whether THIS server streams turns (GET /api/agent/config, read once when the Agent opens). Until it
 // has answered yes, every turn is asked the old way — a server with streaming off sees no change at all.
-let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, failed: false, inflight: null, at: 0 }
+let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2Ask: false, failed: false, inflight: null, at: 0 }
 const CONFIG_TTL_MS = 5 * 60 * 1000
 export function loadAgentConfig() {
   if (serverStream.inflight) return serverStream.inflight
@@ -126,8 +126,11 @@ export function loadAgentConfig() {
       serverStream.carryover = !!(c && c.carryover === true)    // carry-over tools (UCT_AGENT_CARRYOVER, default OFF): absent = off
       serverStream.chooseLines = !!(c && c.choose_lines === true)  // tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF): absent = off
       serverStream.planRepair = !!(c && c.plan_repair === true)  // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR): absent = off
+      serverStream.railRepair = !!(c && c.rail_repair === true)  // R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED, admin): absent = off
+      serverStream.revertException = !!(c && c.revert_exception === true)  // GAP 2 REVERT EXCEPTION (UCT_AGENT_REVERT_EXCEPTION_ENABLED, admin): absent = off
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
+      serverStream.v2Ask = !!(c && c.v2_ask === true)  // v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF): absent = off
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
@@ -148,7 +151,7 @@ export const serverDataKinds = () => (serverStream.data === true && Array.isArra
 // News -> Agent (UCT_AGENT_NEWS): true / false once the config has answered (false on any error, or an Agent this
 // server does not serve), null while it has not.
 export const serverNewsState = () => (serverStream.at ? serverStream.news === true : (serverStream.failed ? false : null))
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, failed: false, inflight: null, at: 0 } }
+export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, v2TargetCheck: null, targetRoles: false, v2Ask: false, failed: false, inflight: null, at: 0 } }
 // carry-over tools (UCT_AGENT_CARRYOVER -> config `carryover`, default OFF): false until the config has answered true, and on
 // any error. Off, every request is master's (carryover.js routeWith).
 export const serverCarryover = () => serverStream.carryover === true
@@ -160,12 +163,17 @@ export const serverChooseLines = () => serverStream.chooseLines === true
 export const serverV2TargetCheck = () => serverStream.v2TargetCheck
 // target vs reference (config `target_roles`, default OFF): false until the config has answered true, and on any error
 export const serverTargetRoles = () => serverStream.targetRoles === true
+// v2 structured ask (config `v2_ask`, default OFF): false until the config has answered true, and on any error. Only then does a
+// v2 step result say `asked` — while off, every step-result body is master's (AUDIT B1, #4368)
+export const serverV2Ask = () => serverStream.v2Ask === true
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true
 // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR -> config `plan_repair`): false until the config has answered true, and on any error. Only
 // then does the browser compute and send refTargets (a3k) — while off, every turn request is master's (blind review B1, #4152).
 export const serverPlanRepair = () => serverStream.planRepair === true
+export const serverRailRepair = () => serverStream.railRepair === true
+export const serverRevertException = () => serverStream.revertException === true
 // Wave 3 COACH (UCT_AGENT_COACH -> config `coach`): false until the config has answered true, and on any error.
 export const serverServesCoach = () => serverStream.coach === true
 // NLM-1 D1 (UCT_AGENT_ROUTING_V2 -> config `routing_v2`): false until the config has answered true, and on any error.
