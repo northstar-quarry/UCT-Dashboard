@@ -154,6 +154,12 @@
 .segBtn {
   position: relative;
   flex: 1 1 auto;
+  /* A rail squeezed by a narrow widget shortens its tab names (…) instead of running them together
+     ("PrebuiltCommunityMy scans", owner audit 12-08). */
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0 6px;
   border: none;
   border-radius: 0;

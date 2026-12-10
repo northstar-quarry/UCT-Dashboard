@@ -21,10 +21,10 @@ describe('<QuietHoursRow>', () => {
     const fetcher = vi.fn((url, init) => (init?.method === 'PUT'
       ? ok(rule({ quiet_start: 1200, quiet_end: 420 })) : ok(rule())))
     render(<QuietHoursRow fetcher={fetcher} />)
-    const sw = await screen.findByRole('switch', { name: 'Quiet hours' })
+    const sw = await screen.findByRole('checkbox', { name: 'Quiet hours' })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(sw)
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Quiet hours' }).getAttribute('aria-checked')).toBe('true'))
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Quiet hours' }).getAttribute('aria-checked')).toBe('true'))
     const put = fetcher.mock.calls.find(([, i]) => i?.method === 'PUT')
     expect(put[0]).toBe('/api/alerts/routing/quiet')
     expect(JSON.parse(put[1].body)).toEqual({ start: 1200, end: 420 })
@@ -39,7 +39,7 @@ describe('<QuietHoursRow>', () => {
     render(<QuietHoursRow fetcher={fetcher} />)
     fireEvent.change(await screen.findByLabelText('Quiet until'), { target: { value: '06:30' } })
     await waitFor(() => expect(cur.quiet_end).toBe(390))
-    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Quiet hours' }))
     await waitFor(() => expect(cur.quiet_start).toBe(null))
   })
   it('says when quiet hours are on right now', async () => {

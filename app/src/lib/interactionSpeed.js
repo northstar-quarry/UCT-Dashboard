@@ -194,7 +194,8 @@ const _clsVw = (w) => (!(w > 0) ? 0 : w <= 640 ? 1 : w <= 1024 ? 2 : w <= 1440 ?
 
 /** switchSpeed's trigger (and the event's kind, 1 a key) as a RUM_TYPES index. */
 function typeOfTrigger(trig, kind) {
-  return trig === 0 ? T_FLIP_KEY : trig === 1 ? T_FLIP_CLICK : trig === 2 ? T_TYPED : kind === 1 ? T_FLIP_KEY : T_OTHER
+  // (2026-12-09) 4: switchSpeed's TRIGGER_TF, a chart's own timeframe press
+  return trig === 0 ? T_FLIP_KEY : trig === 1 ? T_FLIP_CLICK : trig === 2 ? T_TYPED : trig === 4 ? T_TF : kind === 1 ? T_FLIP_KEY : T_OTHER
 }
 
 const _KEYISH = (ev) => typeof ev?.key === 'string' && typeof ev?.repeat === 'boolean'

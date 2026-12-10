@@ -23,6 +23,8 @@
 //      them, the next press flips and opens there; a pan or zoom with no date set never sets one
 //   W14 (lane C, PR 2.1) no list: the hidden layer's CHART is the front's symbol at the habitual next timeframe, and a
 //      press of that timeframe on the widget shows that very layer, its chart not rendered for it
+//   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
+//      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import { Profiler, useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -580,11 +582,33 @@ test('W12 at the date the member zooms and pans: the date and the zoom carry to 
   expect(lastProps('S0').anchorWidth).toBe(400)
   expect(lastProps('S0').anchorFromView).toBe(true)                // the front keeps the member's own view
   expect(symIn(layer('shadow'))).toBe('S1')
+  await settle()   // (W15) the hidden layer takes a new date after the paint; the gesture's rest landed late in the settle
   expect(lastProps('S1').anchorDate).toBe('2006-02-15')           // the hidden pane is framed there too
   expect(lastProps('S1').anchorWidth).toBe(400)
   act(() => { setGroup('S1') })
   await settle()
   expect(symIn(layer('front'))).toBe('S1')
+  expect(dbm.doubleBufferStats().last.at(-1), JSON.stringify(dbm.doubleBufferStats().why)).toBe('S1:flip')
+})
+test('W15 the Enter renders the front chart at the date, not the hidden one; the hidden follows after the paint and flips', async () => {
+  scanList()
+  render(<Wrap initial="S0" />)
+  await settle()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: a hidden layer holds the row ahead').toBe('S1')
+  const front0 = renders.bySym.S0 || 0
+  const hidden0 = renders.bySym.S1 || 0
+  goTo('01032006')   // the field's Enter: its commit, nothing after it yet (afterPaint has not run)
+  expect(lastProps('S0').anchorDate, 'the front chart is at the date in the Enter\'s own commit').toBe('2006-01-03')
+  expect(renders.bySym.S0, 'NON-VACUITY: the Enter rendered the front chart').toBeGreaterThan(front0)
+  expect(renders.bySym.S1 || 0, `the Enter rendered the hidden chart (${changedProps('S1')})`).toBe(hidden0)
+  expect(lastProps('S1').anchorDate ?? null).toBe(null)
+  await settle()
+  expect(lastProps('S1').anchorDate, 'the hidden layer follows after the paint').toBe('2006-01-03')
+  expect(lastProps('S1').anchorWidth).toBe(lastProps('S0').anchorWidth)
+  act(() => { setGroup('S1') })
+  await settle()
+  expect(symIn(layer('front'))).toBe('S1')
+  expect(lastProps('S1').anchorDate).toBe('2006-01-03')
   expect(dbm.doubleBufferStats().last.at(-1), JSON.stringify(dbm.doubleBufferStats().why)).toBe('S1:flip')
 })
 test('W13 at the date the widget warms the next rows at that date; at the present it names no date', async () => {
