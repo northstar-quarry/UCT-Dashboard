@@ -19,6 +19,7 @@
 // module-level functions use one lazily created default store (no side effect on import).
 
 import { createRegistry } from './registry'
+import { noteChartSession } from '../deviceStore/extHours'
 import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
 import { createNetwork } from './network'
@@ -121,6 +122,7 @@ export function createBarStore(o = {}) {
   }
 
   function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
+    noteChartSession(key, session === 'eth')   // (the device copy this chart's read asks for: deviceStore/extHours.js)
     let a = active.get(key)
     if (!a) {
       a = { n: 0, stops: [], sessions: new Map() }
