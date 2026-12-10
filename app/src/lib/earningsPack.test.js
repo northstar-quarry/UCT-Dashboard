@@ -103,3 +103,20 @@ describe('a result that landed while the page was open', () => {
     expect(earningsChangedAt('AAA')).toBe(0)
   })
 })
+
+describe('a copy with more history', () => {
+  const qs = (n) => Array.from({ length: n }, (_, i) => ({ fiscal_year: 2026 - Math.floor(i / 4), fiscal_quarter: 4 - i % 4, n }))
+  const rec = (n, at) => ({ quarters: qs(n), meta: { retrieved_at: at } })
+
+  it('lends its older quarters to the newer one, and nothing else', () => {
+    const got = newerEarnings(rec(40, 1), rec(12, 2))
+    expect(got.quarters).toHaveLength(40)
+    expect(got.quarters.slice(0, 12).every(q => q.n === 12)).toBe(true)
+    expect(got.meta.retrieved_at).toBe(2)
+  })
+
+  it('changes nothing when the newer one already has it all', () => {
+    const b = rec(40, 2)
+    expect(newerEarnings(rec(12, 1), b)).toBe(b)
+  })
+})

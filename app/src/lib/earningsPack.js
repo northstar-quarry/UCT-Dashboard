@@ -53,11 +53,22 @@ export function packedEarnings(sym) {
   return out
 }
 
+/** `newer` with the older quarters only `older` carries: the pack travels with three years. */
+function deeper(newer, older) {
+  const have = newer.quarters || []
+  const last = have[have.length - 1]
+  if (!last || (older.quarters || []).length <= have.length) return newer
+  const place = q => q.fiscal_year * 4 + q.fiscal_quarter
+  const rest = older.quarters.filter(q => place(q) < place(last))
+  return rest.length ? { ...newer, quarters: [...have, ...rest] } : newer
+}
+
 /** The newer of two answers about one company. A server can hold an older build than the pack. */
 export function newerEarnings(a, b) {
   if (!a || !b) return a || b
   const at = x => Number(x?.meta?.retrieved_at) || 0
-  return at(b) > at(a) ? b : a
+  const [newer, older] = at(b) > at(a) ? [b, a] : [a, b]
+  return deeper(newer, older)
 }
 
 const idle = () => new Promise(resolve => {

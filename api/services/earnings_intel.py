@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v11"
+_KIND = "earnings_intel_v12"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -107,8 +107,10 @@ _TTL_FAR = 24 * 3600        # > 10 days from the next report
 _TTL_NEAR = 3 * 3600        # within 10 days
 _TTL_WINDOW = 15 * 60       # within ~2 days either side of the report
 
-_QUARTERS_BACK = 12         # how far the history reaches when data supports it
-_FORWARD_QUARTERS = 4       # how many consensus quarters ahead to carry
+_QUARTERS_BACK = 40         # how far the history reaches when data supports it: ten years
+_SUMMARY_QUARTERS = 12      # what the streaks, beat rates and reactions are read over: the recent record
+_RECENT_YEARS = 3           # back to here every feed is asked; older years come from what is already in hand
+_FORWARD_QUARTERS = 8       # how many consensus quarters ahead to carry
 # The estimates feed opens with quarters already reported (its window reaches 130 days
 # back), so asking it for exactly _FORWARD_QUARTERS left one. Ask wide, then keep.
 _FORWARD_ASK = 12
@@ -228,6 +230,27 @@ def _calendar_for(statements: dict) -> FiscalCalendar | None:
     return None
 
 
+def _cash_by_period(statements: dict, period: str) -> dict:
+    rows = ((statements or {}).get("cashflow") or {}).get(period) or []
+    return {str(r.get("period")): r.get("values") or {} for r in rows if isinstance(r, dict)}
+
+
+def _profit(v: dict, cash: dict | None) -> dict:
+    """What one filed period says beyond EPS and sales. A figure the filing lacks is absent."""
+    rev, out = v.get("revenue"), {}
+    if rev and rev > 0:
+        # A "gross profit" equal to sales is a filer that reports no cost of sales (a bank).
+        if v.get("gross_profit") not in (None, rev):
+            out["gross_margin_pct"] = round(v["gross_profit"] / rev * 100, 2)
+        if v.get("operating_income") is not None:
+            out["operating_margin_pct"] = round(v["operating_income"] / rev * 100, 2)
+    if v.get("shares_diluted"):
+        out["shares_diluted"] = v["shares_diluted"]
+    if (cash or {}).get("free_cash_flow") is not None:
+        out["free_cash_flow"] = cash["free_cash_flow"]
+    return out
+
+
 # ── tier 2: quarterly ACTUALS from the statements we already cache ──────────
 def _actuals_from_statements(statements: dict, cal: FiscalCalendar | None) -> dict:
     """{(fiscal_year, fiscal_quarter): row} of reported EPS/revenue from the
@@ -237,6 +260,7 @@ def _actuals_from_statements(statements: dict, cal: FiscalCalendar | None) -> di
     out = {}
     source = _statement_source(statements)
     rows = ((statements or {}).get("income") or {}).get("quarterly") or []
+    cash = _cash_by_period(statements, "quarterly")
     for p in rows:
         period = str(p.get("period") or "")[:10]
         if len(period) < 10:
@@ -264,6 +288,7 @@ def _actuals_from_statements(statements: dict, cal: FiscalCalendar | None) -> di
             "eps_actual": v.get("eps_diluted"),
             "revenue_actual": rev,
             "net_margin_pct": margin,
+            **_profit(v, cash.get(str(p.get("period")))),
             "eps_basis": "gaap_diluted",
             "source": source,
         }
@@ -288,9 +313,16 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
         return rows
     this_year = date.today().year
     collisions = 0
-    for year in range(this_year - 3, this_year + 1):
+    # Newest first, so a year with nothing in it is where the company's record starts.
+    for year in range(this_year, this_year - _QUARTERS_BACK // 4 - 1, -1):
+        deep = year < this_year - _RECENT_YEARS
         try:
-            got = ee.get_year_earnings(sym, year, fresh=True) or []
+            # An old year is read out of the one full-history answer the recent years already
+            # fetched: no gap-filling feed, so ten years cost the calls three did.
+            got = (ee._year_earnings_from_fmp(sym, year) if deep
+                   else ee.get_year_earnings(sym, year, fresh=True)) or []
+            if deep and not got:
+                break
         except Exception as e:  # noqa: BLE001
             _log.debug("get_year_earnings %s %s failed: %s", sym, year, e)
             continue
@@ -330,6 +362,7 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
                 "source": {"fmp-income": "fmp-statement", "yfinance": "yfinance-statement",
                            }.get(leg, "fmp/finnhub"),
                 "_rank": 2 if statement_leg else 1 if leg == "finnhub" else 0,
+                **({"_deep": True} if deep else {}),
             }
             prior = rows.get((fy, fq))
             if prior is None:
@@ -440,6 +473,34 @@ def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> l
     return out[:_FORWARD_QUARTERS]
 
 
+_RANGE = (("eps_low", "epsLow"), ("eps_high", "epsHigh"), ("eps_analysts", "numAnalystsEps"),
+          ("revenue_low", "revenueLow"), ("revenue_high", "revenueHigh"),
+          ("revenue_analysts", "numAnalystsRevenue"))
+
+
+def _add_ranges(sym: str, estimates: list) -> None:
+    """The lowest and highest estimate behind each consensus, and how many analysts made it. The
+    same FMP answer the consensus came from (one read, already stored), matched by period end."""
+    if not estimates:
+        return
+    try:
+        from api.services import fmp_client
+        rows = fmp_client.body_or_none(fmp_client.get_analyst_estimates, sym,
+                                       period="quarter", limit=40, timeout=10)
+    except Exception as e:  # noqa: BLE001 -- the consensus stands without its range
+        _log.debug("estimate ranges failed for %s: %s", sym, e)
+        return
+    by_end = {str(r.get("date") or "")[:10]: r for r in rows or [] if isinstance(r, dict)}
+    for e in estimates:
+        src = by_end.get(str(e.get("period_end") or "")[:10])
+        if not src:
+            continue
+        for ours, theirs in _RANGE:
+            v = src.get(theirs)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                e[ours] = v
+
+
 # ── one currency per column ─────────────────────────────────────────────────
 def _median(xs):
     xs = sorted(xs)
@@ -488,6 +549,9 @@ def _rescale_estimates(estimates: list, scale: dict | None, full: dict) -> bool:
         if not rev or not last or 0.4 <= rev / last <= 2.5:
             continue
         e["revenue_estimate"] = rev / scale["rev"]
+        for k, by in (("revenue_low", "rev"), ("revenue_high", "rev"), ("eps_low", "eps"), ("eps_high", "eps")):
+            if e.get(k) is not None:
+                e[k] = e[k] / scale[by] if scale.get(by) else None
         e["eps_estimate"] = (e["eps_estimate"] / scale["eps"]
                              if e.get("eps_estimate") is not None and scale.get("eps") else None)
         e["converted"] = True
@@ -520,6 +584,8 @@ def _annual(sym: str) -> dict:
             "fiscal_year": r["year"],
             "label": f"FY{r['year']}",
             "estimate": est,
+            **{k: r[k] for k in ("eps_low", "eps_high", "eps_analysts", "revenue_low", "revenue_high",
+                                 "revenue_analysts") if r.get(k) is not None},
             "eps": r.get("eps"),
             "revenue": r.get("sales"),
             "eps_yoy_pct": eps_pct, "eps_yoy_note": eps_note,
@@ -534,7 +600,47 @@ def _annual(sym: str) -> dict:
             "estimates": [r for r in out if r["estimate"]]}
 
 
+def _annual_detail(rows: list, statements: dict, cal: FiscalCalendar | None) -> None:
+    """Margins, cash flow and share count on each reported year, from the filed statements."""
+    if not cal:
+        return
+    cash = _cash_by_period(statements, "annual")
+    by_year = {}
+    for p in ((statements or {}).get("income") or {}).get("annual") or []:
+        period = str(p.get("period") or "")
+        fy = cal.resolve(period[:10]).get("fiscal_year") if len(period) >= 10 else None
+        if fy:
+            v = p.get("values") or {}
+            rev, ni = v.get("revenue"), v.get("net_income")
+            by_year[fy] = {**_profit(v, cash.get(period)), **(
+                {"net_margin_pct": round(ni / rev * 100, 2)} if rev and rev > 0 and ni is not None else {})}
+    for r in rows:
+        r.update(by_year.get(r["fiscal_year"], {}))
+
+
+def _growth_rates(reported: list) -> dict:
+    """Compound yearly growth over three and five fiscal years, None across a loss or a gap."""
+    by = {r["fiscal_year"]: r for r in reported}
+    last = max(by) if by else None
+    out = {}
+    for name, field in (("eps", "eps"), ("sales", "revenue")):
+        for n in (3, 5):
+            a = (by.get(last) or {}).get(field)
+            b = (by.get(last - n) or {}).get(field) if last else None
+            out[f"{name}_cagr_{n}y_pct"] = (round(((a / b) ** (1 / n) - 1) * 100, 1)
+                                            if a and b and a > 0 and b > 0 else None)
+    return out
+
+
 # ── assembly ────────────────────────────────────────────────────────────────
+def _filed_agrees(row: dict, filed: dict | None) -> bool:
+    """Is an old quarter in the place its own filing is? Beyond the years the calendar is anchored
+    on, a report date alone can land a quarter out, and the filing (which carries its period end)
+    says so. An old quarter with no filing to check it against is not shown."""
+    a, b = row.get("revenue_actual"), (filed or {}).get("revenue_actual")
+    return bool(a and b and abs(a - b) <= 0.1 * abs(b))
+
+
 def _reporting_currency(sym: str) -> str | None:
     """The company's reporting currency (TSM -> "TWD"), or None when unread.
 
@@ -632,6 +738,7 @@ def _build(sym: str) -> dict:
     tier2 = _actuals_from_statements(statements, cal)
     tier1 = _quarters_from_estimates(sym, cal)
     carried = _hold_quarters(tier1, held) if cal else 0
+    tier1 = {k: r for k, r in tier1.items() if not r.pop("_deep", False) or _filed_agrees(r, tier2.get(k))}
     for row in tier1.values():
         row.pop("_rank", None)
     # A statement leg adds nothing to a quarter the statements already hold (and theirs is
@@ -652,6 +759,8 @@ def _build(sym: str) -> dict:
         # Statement-only quarters are in the other currency: never mix them into one column.
         tier2 = {k: ({**r, "eps_actual": None, "revenue_actual": None} if k in tier1 else r)
                  for k, r in tier2.items() if k in tier1}
+        for r in tier2.values():
+            r.pop("free_cash_flow", None)
 
     # ── merge on ONE fiscal identity ────────────────────────────────────────
     # Both tiers are now keyed by (fiscal_year, fiscal_quarter) off the same
@@ -728,7 +837,9 @@ def _build(sym: str) -> dict:
                             else bool(q["eps_beat"] and q["rev_beat"]))
 
     # ── forward quarters, with growth against the year-ago ACTUAL ───────────
-    estimates = _hold_estimates(_forward_quarters(sym, cal, full), held, full)
+    estimates = _forward_quarters(sym, cal, full)
+    _add_ranges(sym, estimates)
+    estimates = _hold_estimates(estimates, held, full)
     converted = _rescale_estimates(estimates, scale, full)
     for e in estimates:
         prior = full.get(_year_ago_fiscal(e["fiscal_year"], e["fiscal_quarter"]))
@@ -745,10 +856,12 @@ def _build(sym: str) -> dict:
     estimates.reverse()          # furthest-out first, reading down to the present
 
     annual = _annual(sym)
+    _annual_detail(annual["reported"], statements, cal)
     for part in ("reported", "estimates"):
         if not annual[part] and held:
             annual[part] = (held.get("annual") or {}).get(part) or []
-    summary = _summarize(quarters, estimates)
+    summary = _summarize(quarters[:_SUMMARY_QUARTERS], estimates)
+    summary.update(_growth_rates(annual["reported"]))
 
     # ── the scheduled date is a FACT, independent of forecast placement ──────
     # `_summarize` can only report a date that rides on a forward estimate row,
@@ -787,7 +900,7 @@ def _build(sym: str) -> dict:
     # Earnings, so a failure here must cost that block, not the whole payload.
     try:
         from api.services import earnings_reaction as _er
-        reaction = _er.reaction_for(sym, quarters)
+        reaction = _er.reaction_for(sym, quarters[:_SUMMARY_QUARTERS])
     except Exception as e:                                # noqa: BLE001
         _log.warning("earnings reaction failed for %s: %s", sym, e)
         reaction = None

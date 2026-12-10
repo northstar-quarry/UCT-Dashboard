@@ -180,6 +180,12 @@ def _annual_rollup_from_quarters(ticker: str, years: list[int]) -> dict[int, dic
     return out
 
 
+#: The range behind each consensus figure: our name, FMP's.
+_RANGE = (("eps_low", "epsLow"), ("eps_high", "epsHigh"), ("eps_analysts", "numAnalystsEps"),
+          ("revenue_low", "revenueLow"), ("revenue_high", "revenueHigh"),
+          ("revenue_analysts", "numAnalystsRevenue"))
+
+
 # ── Forward estimates (mockable) ─────────────────────────────────────────────
 def _forward_estimates_fmp(ticker: str, now: float, last_actual_year: int | None = None) -> list[dict]:
     """Up to `_FWD_YEARS` forward fiscal-year estimates (mean EPS + revenue) from
@@ -218,7 +224,9 @@ def _forward_estimates_fmp(ticker: str, now: float, last_actual_year: int | None
         if eps is None and sales is None:
             continue
         seen.add(fy)
-        fut.append((fy, {"fiscal_year": fy, "eps": eps, "sales": sales}))
+        detail = {ours: _num(row.get(theirs)) for ours, theirs in _RANGE}
+        fut.append((fy, {"fiscal_year": fy, "eps": eps, "sales": sales,
+                         **{k: v for k, v in detail.items() if v is not None}}))
     fut.sort(key=lambda r: r[0])
     return [v for _, v in fut[:_FWD_YEARS]]
 
@@ -405,6 +413,7 @@ def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = 
             "estimate": True,
             "eps_revision": rev.get("eps"), "sales_revision": rev.get("sales"),
             "_source": "estimate",
+            **{k: est[k] for k, _ in _RANGE if est.get(k) is not None},
         }
         rows.append(row)
         prev = est

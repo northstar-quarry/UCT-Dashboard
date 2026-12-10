@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import useSWR from 'swr'
 import { sectionFetcher } from '../components/research/sections/sectionFetch'
 import { earningsChangedAt, newerEarnings, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
@@ -18,7 +18,7 @@ export default function useEarningsIntel(sym, { fetcher = sectionFetcher } = {})
   const { data, error, isLoading, mutate } = useSWR(earningsIntelKey(sym), fetcher, OPTIONS)
   // A server answer with no quarters is a build that failed halfway: it never blanks a table.
   const answer = data?.quarters?.length || !packed ? data : undefined
-  const intel = newerEarnings(answer, packed)
+  const intel = useMemo(() => newerEarnings(answer, packed), [answer, packed])
 
   // This company has reported since what is on screen was built: ask again. An answer that is
   // still the old build does not ask a second time (nothing this depends on has moved).
