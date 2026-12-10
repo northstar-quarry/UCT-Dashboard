@@ -1,5 +1,5 @@
 """V2 FAST-PATH YIELD, the server half (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED; DARK, default off). The config key `v2_fastpath` is
-ABSENT unless the env is exactly "1" AND the planner is v2, so the config body is master's whenever it is off or
+ABSENT unless the env is exactly "1" AND the planner is v2 AND the structured ask is on (UCT_AGENT_V2_ASK_ENABLED=1), so the config body is master's whenever it is off or
 the planner is v1. The browser half (which reader branches yield) is app/src/agent/agentPlannerV2FastpathYield.test.jsx."""
 import pytest
 from fastapi.testclient import TestClient
@@ -17,10 +17,12 @@ def test_fastpath_mode_reads_exactly_1(monkeypatch, raw, mode):
     assert v2.fastpath_mode() == mode
 
 
-@pytest.mark.parametrize("planner,raw,present", [("v2", "1", True), ("v2", None, False), ("v2", "yield", False),
-                                                 ("v1", "1", False), (None, "1", False)])
-def test_config_names_the_yield_only_for_planner_v2(app, monkeypatch, planner, raw, present):  # noqa: F811
-    for k, v in ((v2.PLANNER_ENV, planner), (v2.FASTPATH_ENV, raw)):
+@pytest.mark.parametrize("planner,raw,ask,present", [("v2", "1", "1", True), ("v2", None, "1", False), ("v2", "yield", "1", False),
+                                                     ("v1", "1", "1", False), (None, "1", "1", False),
+                                                     # arming precondition: no structured ask, no yield
+                                                     ("v2", "1", None, False), ("v2", "1", "0", False), ("v2", "1", "true", False)])
+def test_config_names_the_yield_only_for_planner_v2_with_the_ask(app, monkeypatch, planner, raw, ask, present):  # noqa: F811
+    for k, v in ((v2.PLANNER_ENV, planner), (v2.FASTPATH_ENV, raw), (v2.ASK_ENV, ask)):
         monkeypatch.delenv(k, raising=False)
         if v is not None:
             monkeypatch.setenv(k, v)

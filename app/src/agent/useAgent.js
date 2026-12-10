@@ -3122,8 +3122,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // "add a chart for AMD with RSI") is READ as its explicit form, made from the last committing message (the referent
       // tracker); only when no reader reads it as typed, and only when a reader reads the explicit form. Everything after
       // (readers, planner, policy, runtime, receipts, grouped Undo) is unchanged. The transcript keeps the member's words.
-      // ⭐ V2 FAST-PATH YIELD (UCT_AGENT_V2_FASTPATH=yield, server config `v2_fastpath`; DARK, default all = today; planner v2
-      // only, never NL-1 or a coach message): the instant readers answer only the SAFE kinds — continuity replies, confirm /
+      // ⭐ V2 FAST-PATH YIELD (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1 → server config `v2_fastpath: "yield"`; DARK, default all = today;
+      // planner v2 with the structured ask on (v2_ask) only, never NL-1 or a coach message): the instant readers answer only the SAFE kinds — continuity replies, confirm /
       // subset / dismiss of UCT's own card, the agent's own Undo, guide "do it for me", UI-started authoring, refusals — and
       // every request they would INTERPRET (rewrites, follow-ups, retargets, grids, the general reader's ops and target
       // asks, save-target, compound plans) falls through to the v2 step loop. Gated by branch KIND below, never by phrase:

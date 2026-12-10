@@ -292,7 +292,7 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {}),
             # v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED exactly "1", default off; planner v2 only): ABSENT otherwise, so this body
             # is master's whenever it is off or the planner is v1
-            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" else {})}
+            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
