@@ -48,7 +48,7 @@ import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
-import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS } from './handoffBudget'
+import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
@@ -865,9 +865,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // (prefetch nothingOlder): nothing is coming that the hold could wait for. paintsWholeNow's proof rule is unchanged.
       let reported = false
       // ⭐ (2026-12-10, the follow-up of #4554) A SWITCH HELD ONLY ON ITS NEWEST CLOSED BAR LOOKS AGAIN when that bar, or its proof,
-      // is due (prefetch.recheckBehind: at most two small asks, in the first seconds after the close), instead of waiting
-      // for its hang guard. ⛔ It only looks sooner: `settled` is the one rule that shows the chart.
+      // is due (prefetch.recheckBehind: at most RECHECK_MAX small asks, in the first seconds after the close), instead of
+      // waiting for its hang guard. ⛔ It only looks sooner: `settled` is the one rule that shows the chart.
       let recheckT = null
+      let rechecks = 0
       const recheckSoon = () => {
         if (recheckT != null || !reported || !alive || genRef.current !== gen || committed) return
         let next = null
@@ -875,8 +876,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           if ((storePrefetch.heldRows?.(requestedSym, fetchTf(tf), { ...sess, upTo: rv.need, answered: true }) ?? 0) < rv.need) return
           next = storePrefetch.recheckBehind?.(requestedSym, fetchTf(tf), sess) ?? null
         } catch { next = null }
-        if (!next || next.inMs >= hangIn()) return
+        if (!next || next.inMs >= hangIn() || (next.ask && rechecks >= RECHECK_MAX)) return
         recheckT = setTimeout(() => {
+          // (left, or committed meanwhile and waiting for its linked group: nothing to look for, nothing asked)
+          if (!alive || genRef.current !== gen || committed) return
+          if (next.ask) rechecks++
           const asked = next.ask ? Promise.resolve(storePrefetch.recheckTail?.(requestedSym, fetchTf(tf), { ...sess, signal: prepCtl?.signal ?? null })).catch(() => null) : null
           const look = () => {
             recheckT = null

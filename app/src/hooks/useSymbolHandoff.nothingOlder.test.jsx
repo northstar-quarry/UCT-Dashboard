@@ -10,7 +10,7 @@
 //   Q6 the server's answer landing AFTER the report (a saved copy reported first): shown on it
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { HANDOFF_HANG_MS } from './handoffBudget'
+import { HANDOFF_HANG_MS, RECHECK_MAX } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, wake: null, next: null, asks: [], ask: async () => {} }
@@ -28,7 +28,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
   heldRows: (s, t, o = {}) => (o.answered && !st.answered ? 0 : st.rows),
-  onlyNewestUnproven: () => st.newest,
+  onlyNewestUnproven: (s, tf) => (st.newest && typeof st.newest === 'object' ? st.newest[tf] === true : st.newest),
   recheckBehind: () => st.next,
   recheckTail: (...a) => { st.asks.push(a); return st.ask() },
 }))
@@ -36,7 +36,7 @@ vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareFo
 vi.mock('../components/chart/engine/serverCompute', () => ({
   columnsReadyFor: () => true, whenColumnsReady: () => Promise.resolve(true), warmColumnsFor: () => {},
 }))
-import useSymbolHandoff from './useSymbolHandoff'
+import useSymbolHandoff, { __resetGroupRoundsForTests } from './useSymbolHandoff'
 
 beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -152,5 +152,51 @@ describe('a switch held a bar behind looks again before its hang guard', () => {
       h.unmount()
     }
     expect(st.asks.length).toBe(0)
+  })
+  it(`W6 a bar that never lands: ${RECHECK_MAX} asks at most`, async () => {
+    held({ next: { inMs: 100, ask: true } })
+    const { result } = to('FTI')
+    await wait(3800)
+    expect(st.asks.length).toBe(RECHECK_MAX)
+    expect(result.current).toBe('A')
+  })
+
+  // two charts of one linked group, in one tree; every render's pair of shown symbols is kept
+  const linked = (tf1, tf2) => {
+    __resetGroupRoundsForTests()
+    const seen = []
+    const h = renderHook(({ s }) => {
+      const a = useSymbolHandoff(s, tf1, { group: 'charts:A' })
+      const b = useSymbolHandoff(s, tf2, { group: 'charts:A' })
+      seen.push(`${a}/${b}`)
+      return [a, b]
+    }, { initialProps: { s: 'A' } })
+    act(() => { h.rerender({ s: 'FTI' }) })
+    return { h, seen }
+  }
+  it('W7 two linked charts on ONE key: shown together, on the answer that brings the bar', async () => {
+    held({ next: { inMs: 500, ask: true }, ask: async () => { if (st.asks.length > 2) st.newest = true } })   // (the second round's)
+    const { h, seen } = linked('1', '1')
+    await wait(900)
+    expect(st.asks.length, 'one ask a chart (one request between them: prefetch.quietRoll K5)').toBe(2)
+    expect(h.result.current).toEqual(['A', 'A'])
+    await wait(200)
+    expect(h.result.current).toEqual(['FTI', 'FTI'])
+    expect(seen.filter((x) => x === 'A/FTI' || x === 'FTI/A'), 'one chart showed without the other').toEqual([])
+    const n = st.asks.length
+    await wait(3000)
+    expect(st.asks.length, 'asked after it was shown').toBe(n)
+  })
+  it('W8 a linked chart that is ready and waits for its sibling asks nothing more', async () => {
+    held({ next: { inMs: 1000, ask: true } })
+    const { h } = linked('1', '5')
+    await wait(500)
+    st.newest = { 1: true, 5: false }                          // the 1m chart's bar landed another way; the 5m's has not
+    await wait(700)
+    expect(h.result.current, 'non-vacuity: the 1m chart waits for the group').toEqual(['A', 'A'])
+    expect(st.asks.map(([, tf]) => tf)).toEqual(['5'])
+    st.newest = { 1: true, 5: true }
+    await wait(50)
+    expect(h.result.current).toEqual(['FTI', 'FTI'])
   })
 })

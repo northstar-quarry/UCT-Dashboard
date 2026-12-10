@@ -23,7 +23,7 @@
 // Real store, network, persist and facade; synthetic prices.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
-import { createPrefetch, RECHECK_AT_MS, RECHECK_JITTER_MS } from './prefetch'
+import { createPrefetch, RECHECK_MS } from './prefetch'
 import { COVER_ROWS } from './coverRows'
 import { TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { ACTION } from './types'
@@ -201,16 +201,10 @@ describe('a held switch looks again when its newest bar is due', () => {
   const ROLL = NOW - 21
   const at = (sec) => vi.setSystemTime(Math.round(sec * 1000))
   const next = (w) => w.pf.recheckBehind('QUIET', '1', EXT)
-  it('K1 two asks at most, in the first seconds after the close, and none later', async () => {
+  it('K1 a second after the last answer, in the first seconds after the close, and none later', async () => {
     const w = await prepared({ vt: ROLL - 60 })               // the market's minute has not landed
     expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity: held').toBe('proof-short')
-    for (const [age, slot] of [[0.5, 0], [2.4, 0], [2.6, 1], [4.2, 1]]) {
-      at(ROLL + age)
-      const n = next(w)
-      expect(n.ask).toBe(true)
-      expect(n.inMs, `at ${age}`).toBeGreaterThanOrEqual(RECHECK_AT_MS[slot] - age * 1000)
-      expect(n.inMs).toBeLessThanOrEqual(RECHECK_AT_MS[slot] - age * 1000 + RECHECK_JITTER_MS)
-    }
+    for (const age of [0.2, 2.4, 4.2]) { at(ROLL + age); expect(next(w), `at ${age}`).toEqual({ inMs: RECHECK_MS, ask: true }) }
     for (const age of [4.35, 8, 21]) { at(ROLL + age); expect(next(w), `at ${age}`).toBe(null) }
   })
   it("K2 'printing' (the store's 8 s lag) after them: a look when the lag is over, no ask", async () => {
@@ -230,6 +224,29 @@ describe('a held switch looks again when its newest bar is due', () => {
     const over = await prepared({ vt: et('2026-12-07', 19, 58) })
     expect(over.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe('proof-short')
     expect(next(over), 'the session is over').toBe(null)
+  })
+  it("K3b CONTROL 'gap': the re-ask starts after the missing bar and cannot bring it", async () => {
+    at(ROLL + 0.5)
+    const w = await prepared({ vt: ROLL - 29 })
+    const s = w.store.peek(w.pf.keyFor('QUIET', '1', EXT))
+    vi.spyOn(w.store, 'peek').mockReturnValue({ ...s, liveGapFrom: ROLL - 60 })
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe('gap')
+    expect(next(w)).toBe(null)
+  })
+  it('K5 two linked charts on one key ask once between them, and one leaving does not take the answer from the other', async () => {
+    at(ROLL + 0.5)
+    const extra = {}
+    const w = await prepared({ vt: ROLL - 60, extra })
+    const n = w.request.mock.calls.length
+    extra.verified_through = ROLL - 27
+    at(ROLL + 2.9)
+    const left = new AbortController()
+    const a = w.pf.recheckTail('QUIET', '1', { ...EXT, signal: left.signal })
+    const b = w.pf.recheckTail('QUIET', '1', { ...EXT, signal: new AbortController().signal })
+    left.abort()
+    await Promise.all([a, b])
+    expect(w.request.mock.calls.length - n).toBe(1)
+    expect(w.newest()).toBe(true)
   })
   it('K4 the re-ask is one request, the newest row on, and its proof releases the switch', async () => {
     at(ROLL + 0.5)

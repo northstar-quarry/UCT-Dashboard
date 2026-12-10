@@ -366,15 +366,16 @@ export { TAIL_LAG_WINDOW_MS }
 /** (2026-12-10) A name holding this many bars in a row, up to the one the server has not proved, trades in every bar
  *  (createPrefetch `_tradesEveryBar`). */
 export const ACTIVE_BARS = 10
-/** (2026-12-10) WHEN A SWITCH HELD ON ITS NEWEST CLOSED BAR ASKS AGAIN, ms after that bar closed (createPrefetch `recheckBehind`):
- *  at most these two asks of one held switch, none once they have passed. Measured on production, pre-market, nine 1m
- *  closes: the market's minute (the bar of an active name, the proof of a quiet one) is served 1.4 to 4.2 s after it. ⛔ COST: only a switch made in
- *  the first seconds after a close is held there, so 500 members add at most two small `since=` reads each, spread by
- *  RECHECK_JITTER_MS; a switch any later asks nothing. */
-export const RECHECK_AT_MS = Object.freeze([2500, 4300])
-export const RECHECK_JITTER_MS = 300
-/** The refusals of `newestBarWhy` that the bar, or its proof, landing can end. */
-const RECHECK_WHY = Object.freeze(new Set(['proof-short', 'active', 'printing', 'open', 'gap']))
+/** (2026-12-10) A SWITCH HELD ON ITS NEWEST CLOSED BAR ASKS AGAIN this long after its last answer (createPrefetch
+ *  `recheckBehind`), while that bar closed less than RECHECK_UNTIL_MS ago. Measured on production, pre-market, nine 1m closes:
+ *  the market's minute (the bar of an active name, the proof of a quiet one) is served 1.4 to 4.2 s after the close.
+ *  ⛔ COST: only a switch made in the first seconds after a close is held there; RECHECK_MAX (hooks/handoffBudget) small
+ *  `since=` reads of it at most, spread over the second by each member's own click; a switch any later asks nothing. */
+export const RECHECK_MS = 1000
+export const RECHECK_UNTIL_MS = 4300
+/** The refusals of `newestBarWhy` that the bar, or its proof, landing can end. ⛔ Not 'gap': the re-ask starts at the newest
+ *  row (the forming one), after the missing bar, and cannot bring it. */
+const RECHECK_WHY = Object.freeze(new Set(['proof-short', 'active', 'printing', 'open']))
 /** ⭐ (review of #2721; owner: "no lag, proper instant feeling") The longest a switch holds the previous chart for a copy
  *  lacking a closed bar (_untilClosed): its own ask or the row's push stream, whichever brings the bar first; then what the
  *  server answered paints, under its honest status (UPDATING while it still lacks the bar). */
@@ -2201,7 +2202,7 @@ export function createPrefetch(o = {}) {
    * ⭐ (2026-12-10, the follow-up of #4554) WHEN TO LOOK AGAIN AT A SWITCH HELD ON ITS NEWEST CLOSED BAR: { inMs, ask } or null
    * (nothing can change it before its hang guard). Nothing on the page brings that bar: no stream runs for a name not yet
    * shown, and the device's minute feed lands 7-10 s after a close. So, inside the first seconds, ask the tail again
-   * (`ask`: recheckTail; RECHECK_AT_MS, two at most); a name refused only for the store's 8 s lag ('printing') needs no
+   * (`ask`: recheckTail; RECHECK_MS after the last answer, RECHECK_MAX of one switch); a name refused only for the store's 8 s lag ('printing') needs no
    * ask, only a look once the lag is over. ⛔ It never shows anything: the switch's own rule decides at each look.
    */
   function recheckBehind(sym, tf, { showExtended, viewWindow = null } = {}) {
@@ -2211,8 +2212,7 @@ export function createPrefetch(o = {}) {
     const roll = _proofRoll(key, parseKey(key).tf, showExtended)
     if (roll.out) return null                                  // (the session is over: no bar is on its way)
     const age = now() - roll.ms
-    const at = RECHECK_AT_MS.find((t) => t > age)
-    if (at != null) return { inMs: at - age + Math.floor(random() * RECHECK_JITTER_MS), ask: true }
+    if (age < RECHECK_UNTIL_MS) return { inMs: RECHECK_MS, ask: true }
     return why === 'printing' && age < TAIL_LAG_WINDOW_MS ? { inMs: TAIL_LAG_WINDOW_MS - age, ask: false } : null
   }
   /** One more read of the held switch's tail (`recheckBehind` `ask`), at the switch's rank: only the rows from the server's
