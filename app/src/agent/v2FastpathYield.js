@@ -25,7 +25,7 @@ export const V2_YIELD_READERS = Object.freeze({
   confirmAlternate: 'yield',                      // "apply it" read as a capability phrase with nothing waiting
   saveReferent: 'yield',                          // "save it" target ask
   planCompound: 'yield',                          // multi-clause plans
-  resolveReference: 'kind-filtered',              // its refusal (say) stays; its ops pass the kind filter
+  resolveReference: 'kind-filtered',              // its ops pass the kind filter (which drops 'say'); a refusal is answered by the earlier branch
   fastParse: 'kind-filtered', subjectTarget: 'kind-filtered', pluralTarget: 'kind-filtered',
   doItForMe: 'safe',                              // guide "do it for me": replays a walkthrough UCT showed
   protectedRenameRefusal: 'safe',                 // a refusal

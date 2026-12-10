@@ -1,4 +1,4 @@
-// V2 FAST-PATH YIELD (C:/w/pl-notes/V2-FASTPATH-INTERCEPTION-1208.md; UCT_AGENT_V2_FASTPATH=yield → config `v2_fastpath`,
+// V2 FAST-PATH YIELD (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1 with UCT_AGENT_V2_ASK_ENABLED=1 → config `v2_fastpath: "yield"`,
 // DARK, default all). Pins: with the flag absent, today's instant readers answer exactly as before (no step request);
 // with it on under planner v2, every request a reader would INTERPRET (its ops, plural / positional targets, a target
 // ask, a follow-up) goes to the v2 step server instead, with no local write first; the SAFE kinds (the agent's own Undo,
@@ -17,7 +17,7 @@ let p, srv
 beforeEach(() => { _resetAgentConfig(); p = setupPanel() })
 afterEach(() => { srv?.uninstall?.(); vi.restoreAllMocks(); cleanup() })
 const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
-const YIELD = { config: { v2_fastpath: 'yield' } }
+const YIELD = { config: { v2_fastpath: 'yield', v2_ask: true } }
 const tfOf = (board, id) => board.state.widgets.find(w => w.id === id)?.opts?.tf || 'D'
 const chart = (c, i = 0) => c.body.context.charts[i].ref
 
@@ -75,7 +75,7 @@ describe('flag on (planner v2): interpreted requests go to the v2 loop', () => {
     srv = installStepServer(p, [
       (c) => ({ action: 'chart.setTimeframe', target: chart(c, 0), args: { timeframe: 'W' } }), { reply: 'Weekly.' },
       { reply: 'Second by v2.' },
-    ], { config: { v2_fastpath: 'yield', ...extra } })
+    ], { config: { v2_fastpath: 'yield', v2_ask: true, ...extra } })
     const { say, board } = p.mount(...TWO())
     await say('make the left chart weekly')
     await settled()
@@ -165,7 +165,7 @@ describe('routing v2 on (NLM-1): its rewrites, ordinals and follow-up ops yield 
     await settled()
     expect(srv.bodies).toHaveLength(0)
     srv.uninstall(); _resetAgentConfig()
-    srv = installStepServer(p, [{ reply: 'Second by v2.' }], { config: { routing_v2: true, v2_fastpath: 'yield' } })
+    srv = installStepServer(p, [{ reply: 'Second by v2.' }], { config: { routing_v2: true, v2_fastpath: 'yield', v2_ask: true } })
     await loadAgentConfig()
     const before = JSON.stringify(board.state.widgets)
     await say(second)
@@ -177,7 +177,7 @@ describe('routing v2 on (NLM-1): its rewrites, ordinals and follow-up ops yield 
 
 describe('only the exact value yields', () => {
   it.each([['all'], ['yes'], [true], ['YIELD']])('config v2_fastpath %s: the reader answers', async (v) => {
-    srv = installStepServer(p, [{ reply: 'never reached' }], { config: { v2_fastpath: v } })
+    srv = installStepServer(p, [{ reply: 'never reached' }], { config: { v2_fastpath: v, v2_ask: true } })
     const { say } = p.mount(...TWO())
     await say('make the left chart weekly')
     await settled()
@@ -186,9 +186,22 @@ describe('only the exact value yields', () => {
   }, 30000)
 })
 
+describe('arming precondition: no structured ask, no yield', () => {
+  // the yield drops the readers' local asks; without v2_ask the model has no structured ask, so the readers keep answering
+  it.each([['v2_ask absent', {}], ['v2_ask false', { v2_ask: false }], ['v2_ask "1"', { v2_ask: '1' }]])('%s: the reader answers', async (_, ask) => {
+    srv = installStepServer(p, [{ reply: 'never reached' }], { config: { v2_fastpath: 'yield', ...ask } })
+    const { say, board } = p.mount(...TWO())
+    await say('make the left chart weekly')
+    await settled()
+    expect(srv.bodies).toHaveLength(0)
+    expect(tfOf(board, 'cl')).toBe('W')
+    expect(serverV2Fastpath()).toBe('all')
+  }, 30000)
+})
+
 describe('planner v1 ignores the flag', () => {
   it('the config may say yield: the v1 fast path still answers, no v2 request', async () => {
-    srv = installStepServer(p, [{ reply: 'never reached' }], { planner: 'v1', config: { v2_fastpath: 'yield' } })
+    srv = installStepServer(p, [{ reply: 'never reached' }], { planner: 'v1', config: { v2_fastpath: 'yield', v2_ask: true } })
     const { say, board } = p.mount(...TWO())
     await say('make the left chart weekly')
     await settled()

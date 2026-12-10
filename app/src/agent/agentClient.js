@@ -131,7 +131,7 @@ export function loadAgentConfig() {
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
       serverStream.v2Ask = !!(c && c.v2_ask === true)  // v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF): absent = off
-      serverStream.v2Fastpath = c && c.v2_fastpath === 'yield' ? 'yield' : 'all'   // v2 fast-path yield (UCT_AGENT_V2_FASTPATH; planner v2 only): absent = all
+      serverStream.v2Fastpath = c && c.v2_fastpath === 'yield' ? 'yield' : 'all'   // v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1; planner v2 + v2_ask only): absent = all
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
@@ -163,7 +163,9 @@ export const serverChooseLines = () => serverStream.chooseLines === true
 // (ONE gate, at load: only the exact strings "apply" / "card" are ever stored; anything else, absent or an error is null)
 export const serverV2TargetCheck = () => serverStream.v2TargetCheck
 /** v2 fast-path yield: 'yield' only when the server said so (and its planner is v2); otherwise 'all' (today). */
-export const serverV2Fastpath = () => (serverStream.v2Fastpath === 'yield' && serverStream.planner === 'v2' ? 'yield' : 'all')
+// (arming precondition) the yield drops the readers' local asks (clarify-target, clarify-count), so it holds only when v2 can ask:
+// the structured ask (config `v2_ask`, UCT_AGENT_V2_ASK_ENABLED=1) must be on too
+export const serverV2Fastpath = () => (serverStream.v2Fastpath === 'yield' && serverStream.planner === 'v2' && serverStream.v2Ask === true ? 'yield' : 'all')
 // target vs reference (config `target_roles`, default OFF): false until the config has answered true, and on any error
 export const serverTargetRoles = () => serverStream.targetRoles === true
 // v2 structured ask (config `v2_ask`, default OFF): false until the config has answered true, and on any error. Only then does a

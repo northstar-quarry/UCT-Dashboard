@@ -180,7 +180,9 @@ def turn_usd() -> float:
 
 
 def fastpath_mode() -> str:
-    """"yield" only when UCT_AGENT_V2_FASTPATH_YIELD_ENABLED is exactly "1"; otherwise "all" (today)."""
+    """"yield" only when UCT_AGENT_V2_FASTPATH_YIELD_ENABLED is exactly "1"; otherwise "all" (today). The config names the
+    yield only when the structured ask is on too (UCT_AGENT_V2_ASK_ENABLED=1): under the yield the readers' local asks
+    (clarify-target, clarify-count) are dropped, so v2 must be able to ask."""
     return "yield" if os.environ.get(FASTPATH_ENV, "") == "1" else "all"
 
 
