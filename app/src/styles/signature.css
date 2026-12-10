@@ -1,0 +1,60 @@
+/* UCT Signature surface colours (docs/uct-signature-style.md): the --set-* names every Signature page reads.
+   Put the class `uct-sig` on a page's root to give it these names: Settings, Support and Admin do.
+   They are derived from the member's APP THEME tokens (styles/tokens.css + styles/appThemes.js), so a Signature page
+   matches Graphite, OLED, every UCT App Theme and Light; on Graphite they resolve to the spec's own values.
+   One authority: a page never re-declares these, it reads them. */
+
+.uct-sig {
+  --set-panel: var(--bg);
+  --set-card: var(--bg-surface);
+  --set-raised: var(--bg-elevated);
+  --set-selected: var(--bg-hover);
+  --set-well: var(--bg);
+  --set-outline: var(--border-accent);
+  --set-edge: var(--border);
+  --set-line: rgba(248, 247, 243, .065);
+  --set-text: #ededed;
+  --set-bright: #f8f7f3;
+  --set-dim: #a9a59b;
+  --set-rest: #c9c6be;
+  --set-faint: #93939a;
+  --set-soft: rgba(248, 247, 243, .06);
+  --set-soft-hi: rgba(248, 247, 243, .11);
+  --set-soft-top: rgba(248, 247, 243, .09);
+  --set-soft-top-hi: rgba(248, 247, 243, .14);
+  --set-ring: rgba(248, 247, 243, .45);
+  --set-square-ring: rgba(248, 247, 243, .22);
+  --set-square-hover: rgba(248, 247, 243, .5);
+  --set-square-on: rgba(248, 247, 243, .28);
+  --set-good: #3fbf9a;
+  --set-bad: #e8665a;
+  --set-bad-soft: rgba(232, 102, 90, .1);
+  --set-bad-soft-hi: rgba(232, 102, 90, .18);
+  --set-warn: #e0a84e;
+  --set-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+  --set-shadow-window: 0 24px 60px rgba(0, 0, 0, .6);
+}
+[data-theme='light'] .uct-sig {
+  --set-line: rgba(0, 0, 0, .07);
+  --set-text: var(--text);
+  --set-bright: var(--text-bright);
+  --set-dim: var(--text-muted);
+  --set-rest: var(--text-muted);
+  --set-faint: #6b7280;
+  --set-soft: rgba(0, 0, 0, .045);
+  --set-soft-hi: rgba(0, 0, 0, .085);
+  --set-soft-top: rgba(0, 0, 0, .07);
+  --set-soft-top-hi: rgba(0, 0, 0, .11);
+  --set-ring: rgba(0, 0, 0, .45);
+  --set-square-ring: rgba(0, 0, 0, .28);
+  --set-square-hover: rgba(0, 0, 0, .55);
+  --set-square-on: rgba(0, 0, 0, .3);
+  --set-selected: #e6e8eb;
+  --set-good: var(--gain);
+  --set-bad: var(--loss);
+  --set-bad-soft: rgba(177, 47, 47, .08);
+  --set-bad-soft-hi: rgba(177, 47, 47, .14);
+  --set-well: #ffffff;
+  --set-shadow: var(--shadow-popover);
+  --set-shadow-window: var(--shadow-modal);
+}

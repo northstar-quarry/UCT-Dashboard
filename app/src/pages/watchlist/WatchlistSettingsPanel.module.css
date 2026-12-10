@@ -352,3 +352,11 @@
 .panel .tplApply:hover { background: var(--sig-card); color: var(--sig-bright); }
 .panel .tplDel { border-radius: 6px; color: var(--sig-dim); }
 .panel .tplEmpty { font-size: 12px; color: var(--sig-faint); }
+
+/* Inside the Widget settings window the panel has no title, no close and no reset of its own (the window's one Reset
+   row tops every widget page, owner 12-09), so its header row would be an empty strip: it is not drawn. */
+.panel[data-docked] .head { display: none; }
+
+/* Templates at the bottom of the Widget settings window (owner 12-09: every widget page starts the same way). */
+.panel[data-docked] .tplDocked { margin-top: 10px; padding: 4px 10px 0; }
+.panel[data-docked] .tplDocked .tplBar { padding-left: 0; padding-right: 0; }
