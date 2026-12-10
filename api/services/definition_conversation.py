@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
@@ -19108,6 +19109,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             daily = with_daily_only_note(reply, _envelope_syms(envelope), chart)   # (X) every lane, in the reply
             if daily != reply:
                 reply = daily
+                envelope = {**envelope, "reply": reply}
+            # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
+            # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
+            # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
+            unbacked = reply_claims.formula_claims(reply, envelope)
+            if unbacked:
+                trace["reply_claims"] = unbacked
+                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
