@@ -12,7 +12,7 @@ import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow,
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
  *  and indicator context, the header's readouts). The developing bar and the newest bar's forming flag are compared by
  *  value. */
-const NON_BAR_FIELDS = ['sym', 'tf', 'tailStatus', 'verifiedThrough', 'completeThrough', 'error', 'status', 'restSeen', 'deviceRows', 'noDataReason', 'grid', 'cacheKey']
+const NON_BAR_FIELDS = ['sym', 'tf', 'tailStatus', 'verifiedThrough', 'completeThrough', 'error', 'status', 'restSeen', 'deviceRows', 'deviceExt', 'noDataReason', 'grid', 'cacheKey']
 const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
  *  this list: useBarSnapshot.snapshotFields.test.js). */

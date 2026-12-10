@@ -7,6 +7,10 @@ import { seriesCacheTf } from '../components/chart/barTime'
 let _ext = false
 export function setViewShowExtended(on) { _ext = !!on }
 export function viewShowExtended() { return _ext }
+/** ...and whether it shows the overnight session too (the 24-hour view). */
+let _overnight = false
+export function setViewShowOvernight(on) { _overnight = !!on }
+export function viewShowOvernight() { return _overnight }
 
 /** ⭐ THE rule for whether a chart shows extended hours — the ONE derivation (StockChart's
  *  `showExtended`, and every surface that must name the same view: ChartWidget's handoff key,

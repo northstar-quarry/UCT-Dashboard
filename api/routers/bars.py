@@ -1491,6 +1491,8 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
             headers = {}
     if tail_status and asked:
         _stamp_series_from(payload, ticker, tf, session, asked)
+        if store_backed:
+            _stamp_held_from(payload, ticker, tf, session)
         _stamp_history_from(payload, ticker, tf)
     payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
     out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
@@ -1527,6 +1529,26 @@ def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int)
         first = _bars_fetch.series_from(ticker, src, src_ask)
         if first is not None:
             payload["series_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_held_from(payload: dict, ticker: str, tf: str, session) -> None:
+    """⭐ (2026-12-10) `held_from`: THE FIRST ROW THE SERVER HOLDS of this intraday series, on every full answer. Not a claim of
+    the whole series (`series_from`, above: only after a recorded deep fetch, which a first page never runs): it says
+    the answer was not cut, so nothing older is held here. The client shows a thin name's short rows on it only when
+    the history lake, too, has answered that it holds nothing older (barStore network `nothingOlder`); it held the
+    previous ticker for 4 s instead. An answer cut by its row cap starts later than this and proves nothing.
+    One point read. Never raises."""
+    try:
+        rows = payload.get("bars")
+        if tf not in _INTRADAY_TFS or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        from api.services.bar_contract import source_series
+        from api.services import bars_sqlite as _bs
+        first = _bs.get_first_ts(str(ticker).upper(), source_series(tf, session))
+        if first is not None:
+            payload["held_from"] = int(first)
     except Exception:
         return
 
@@ -1704,6 +1726,34 @@ def _eth_src_count(bars: int) -> int:
     return min(n, _ETH_SRC_MAX)
 
 
+#: How far back `_eth_src_rows` counts the stored 15m rows (about 80 sessions: one index range).
+_ETH_HELD_DAYS = 120
+
+
+def _eth_src_rows(ticker: str, bars: int, since: str = "", to: str = "") -> int:
+    """The 15m rows a FULL ETH 60m read of `bars` hours takes: `_eth_src_count`'s, or every row those hours need where the
+    store plainly holds them.
+    ⛔ (2026-12-10) THE FIRST PAINT'S CAP CUT EVERY FIRST ANSWER IN HALF: 1,199 rows of 15m are ~300 hours, and a chart asks
+    600 (coverRows.COVER_ROWS) before it draws. So no first answer of an extended 1h chart ever covered its view, and
+    every switch to a ticker not warmed whole waited for the lake's history, every linked chart with it. Read past the
+    cap ONLY from rows the store holds (then the read is never partial, so never the synchronous deep fetch the cap is
+    there for): half as many again as it needs, inside `_ETH_HELD_DAYS`, since rows outside the extended session are
+    stored too and dropped on the read. Any doubt: the capped read, as before."""
+    n = _eth_src_count(bars)
+    need = (max(1, int(bars)) + 2) * _ETH_SRC_PER_HOUR      # (the hours in part at both ends)
+    if since or to or n >= int(bars) * _ETH_SRC_PER_HOUR or int(bars) >= _bars_fetch._DEEP_REQUEST_THRESHOLD:
+        return n
+    try:
+        from api.services import bars_sqlite
+        t = str(ticker).upper()
+        newest = bars_sqlite.get_last_ts(t, "15")
+        if newest is not None and bars_sqlite.count_from(t, "15", int(newest) - _ETH_HELD_DAYS * 86400) >= need * 3 // 2:
+            return min(need, _ETH_SRC_MAX)
+    except Exception:                      # noqa: BLE001
+        pass
+    return n
+
+
 def _carry_headers(new, old):
     if new is not old:
         for h in _ETH_HEADERS:
@@ -1809,7 +1859,7 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
             since15 = str(max(0, floor - 1))
         except (TypeError, ValueError):
             since15 = since
-    n15 = _eth_src_count(bars)
+    n15 = _eth_src_rows(ticker, bars, since, to)
     # The 15m answer is an input here, not an answer: it is left unrendered and its dict is
     # read directly (`_defer_render`); only the 60m answer built below is serialized.
     _render_state.defer = True

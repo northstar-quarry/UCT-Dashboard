@@ -114,3 +114,29 @@ describe('a live price outside the session opens no bucket', () => {
     expect(reduce(s, { type: 'tick-fallback', event: { price: 100.4, ts: NIGHT * 1000 } }, ctx).developing?.t).toBe(NIGHT)
   })
 })
+
+// (2026-12-10, production 01:55 ET) A delta answer carried the store's overnight row as `developing`, and the chart
+// drew it after the 19:55 bar in the extended view. The answer's forming bar obeys the rule like the other live doors.
+describe('an answer whose developing bar lies outside the session opens nothing', () => {
+  const NIGHT = at('2026-12-10T01:57')
+  const bar = (t, c = 100) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 10 })
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NIGHT * 1000) })
+  afterEach(() => { vi.useRealTimers() })
+  const answer = (dev) => ({ contract: 1, bars: [bar(at('2026-12-09T19:50')), bar(at('2026-12-09T19:55'))], developing: dev, complete_through: null })
+
+  it('an overnight developing row is dropped; CONTROL: a pair keeps it, and a stock keeps one inside the session', () => {
+    const ctx = { nowMs: NIGHT * 1000, streamLive: true }
+    const dev = { ...bar(at('2026-12-10T01:55'), 133.4), rev: 5 }
+    const s = reduce(initialState(keyOf({ sym: 'NVDA', tf: '5', session: 'eth' }), ctx), { type: 'rest-full', payload: answer(dev) }, ctx)
+    expect(s.developing).toBe(null)
+    expect(s.bars.map((b) => b.t)).toEqual([at('2026-12-09T19:50'), at('2026-12-09T19:55')])
+    const p = reduce(initialState(keyOf({ sym: 'BTCUSD', tf: '5' }), ctx), { type: 'rest-full', payload: answer(dev) }, ctx)
+    expect(p.developing?.t).toBe(at('2026-12-10T01:55'))
+    const EVE = at('2026-12-09T19:57')
+    vi.setSystemTime(EVE * 1000)
+    const ectx = { nowMs: EVE * 1000, streamLive: true }
+    const inside = { contract: 1, bars: [bar(at('2026-12-09T19:50'))], developing: { ...bar(at('2026-12-09T19:55')), rev: 5 }, complete_through: null }
+    const e = reduce(initialState(keyOf({ sym: 'NVDA', tf: '5', session: 'eth' }), ectx), { type: 'rest-full', payload: inside }, ectx)
+    expect(e.developing?.t).toBe(at('2026-12-09T19:55'))
+  })
+})

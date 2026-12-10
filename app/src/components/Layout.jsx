@@ -28,6 +28,7 @@ import usePreferences from '../hooks/usePreferences'
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 const PREF_KEYS = ['theme']
 import { initBarsPack } from '../lib/barsPackClient'
+import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
@@ -35,6 +36,7 @@ import styles from './Layout.module.css'
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
+const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default: () => null })))
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
@@ -231,7 +233,7 @@ export default function Layout({ children }) {
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
-              <Suspense fallback={null}><UpdateReadyToast /></Suspense>
+              <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
               {/* The Charts workspace, kept mounted while a board is popped out so changing page does
                   not close the windows on the other monitors. Before the Suspense below on purpose:
                   a page that suspends must not take the board with it. A Layout rendering explicit

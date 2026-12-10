@@ -67,7 +67,7 @@ import { legacyBars } from './adapter'
 import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { pageViewNeed } from '../../components/chart/paintLog'
-import { viewShowExtended } from '../../utils/viewSession'
+import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
 import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
@@ -75,7 +75,7 @@ import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
-import { deviceServesTf } from '../deviceStore/tfs'
+import { deviceTfOf } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -394,7 +394,9 @@ const SHORT_FULL_MAX = 4000
  * timeframe change), so the two can never disagree. Null for an entry with no device rows: never anything with the
  * store off.
  *   'ext-hours' an EXTENDED view of a key both sessions share (1/5/15/30): the device copy is the regular-session view
- *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint
+ *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint. Not a copy
+ *               of both sessions (2026-12-10, the extended-hours packs: reducer `deviceExt`), which is held to the
+ *               extended clock instead; the 24-hour view is refused still (its night bars are in no pack)
  *   'stale'     not complete through the last 2 minutes / the last closed session (deviceStore/fresh.js), and, while
  *               the regular session is open, not complete through the START of the key's current bucket (P3-M1): the
  *               device then lacks (part of) the bucket that just ended. A 1m copy never carries a forming row, so in
@@ -413,9 +415,10 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
   const p = parseKey(s.key)
   if (!p) return null
   const intraday = isIntradayTf(p.tf)
-  if (intraday && p.session == null && extended) return 'ext-hours'
-  if (!deviceCopyFresh(through, p.tf, nowMs)) return 'stale'
-  if (intraday && inRegularSession(nowMs) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
+  const ext = intraday && (p.session === 'eth' || (p.session == null && extended === true))
+  if (ext && (s.deviceExt !== true || viewShowOvernight())) return 'ext-hours'
+  if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext })) return 'stale'
+  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs)) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
   return null
 }
 
@@ -1195,7 +1198,7 @@ export function createPrefetch(o = {}) {
     // device already had the minute (the client's 20 s recently-read cache answered the plain re-read with the copy just
     // refused). Only this facade's switch calls peekDisplayable: urgent, as deviceVerdict's re-read is.
     else if (_deviceHeld(held)) {
-      const stale = _deviceRefusal(held, false) === 'stale'   // (its age, whatever the view)
+      const stale = _deviceRefusal(held, held.deviceExt === true ? showExtended : false) === 'stale'   // (its age; a copy of both sessions', at the view's clock)
       try { if (stale) S().persist.refreshDevice?.(key, URGENT_NEWER); else S().persist.refreshDevice?.(key) } catch { /* optional */ }
     }
     // An entry that holds no rows is looked up in mem again, SYNCHRONOUSLY and with no new IDB
@@ -1797,7 +1800,7 @@ export function createPrefetch(o = {}) {
     // a held copy the device rule refuses for its age or a rolled bucket is brought forward first (its synchronous half
     // lands now): the device may hold a newer one
     const s0 = S().peek(key)
-    const r0 = _deviceHeld(s0) ? _deviceRefusal(s0, false) : null   // (its age, whatever the view)
+    const r0 = _deviceHeld(s0) ? _deviceRefusal(s0, s0.deviceExt === true ? showExtended : false) : null   // (its age, as in peekDisplayable)
     if (r0 === 'stale' && !peekOnly) {
       try { S().persist.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     }
@@ -1868,7 +1871,7 @@ export function createPrefetch(o = {}) {
   // going to persist.refreshDevice itself makes the empty entry this function exists to prevent.
   function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
-    if (!key || !deviceServesTf(parseKey(key)?.cacheTf)) return Promise.resolve(false)
+    if (!key || deviceTfOf(parseKey(key)?.cacheTf) == null) return Promise.resolve(false)
     const st = S()
     const lane = background ? undefined : URGENT
     // (two literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
@@ -2117,6 +2120,13 @@ export function createPrefetch(o = {}) {
     } catch { return false }
   }
 
+  /** (2026-12-10) Intraday: neither the server nor the history lake has a row older than the ones held for the chart `sym` /
+   *  `tf` shows (store.nothingOlder). Not the proof of a whole series (holdsWholeSeries): the switch reads it only once its
+   *  prepare has reported (useSymbolHandoff). */
+  function nothingOlder(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return !!key && !!S().nothingOlder?.(key)
+  }
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().deepPending?.(key)
@@ -3342,7 +3352,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3377,6 +3387,7 @@ export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, t
 export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts) }
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
+export function nothingOlder(sym, tf, opts = {}) { return _f().nothingOlder(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailable(sym, tf, opts) }
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }

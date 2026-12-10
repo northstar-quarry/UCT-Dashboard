@@ -143,7 +143,7 @@ describe('the comments that describe the jitter stay true', () => {
   it('the worker entry still passes the jitter, and the core gives `inView` to the ingest and forwards it across tabs', () => {
     expect(strip(read('./deviceStore.worker.js'))).toMatch(/jitterMs:\s*DOWNLOAD_JITTER_MS/)
     const core = strip(read('./workerCore.js'))
-    expect(core).toMatch(/_kickIngest\(req\.manifestUrl, req\.recheck === true, req\.inView, req\.ext !== false\)/)
+    expect(core).toMatch(/_kickIngest\(req\.manifestUrl, req\.recheck === true, req\.inView, req\.ext !== false, req\.eth === true\)/)
     expect(core).toMatch(/inView: msg\.inView/)
   })
 })

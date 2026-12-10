@@ -66,6 +66,7 @@ import StarterPackOffer, { useStarterPackOffer } from './StarterPackOffer'
 import { friendlyError, logIfUnexpected, reportError } from './styleErrors'
 import { markOfferApplied, offerApplied } from './offerApplied'
 import styles from './StylesManager.module.css'
+import { useReloadHold } from '../../../../../lib/useReloadHold'
 
 const MAX_KIND_NAME = 40                           // note_kinds.MAX_KIND_NAME_CHARS
 /** The manager's three views (follow-up C), keyed as My tools' list reads them. */
@@ -179,6 +180,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const [editing, setEditing] = useState(null)          // { style, seq } while the editor is open
   const openSeq = useRef(0)                             // a new number per opening: Discard must remount the editor even for the same style
   const [editorDirty, setEditorDirty] = useState(false)
+  useReloadHold(!!editing && editorDirty, 'an unsaved style')         // lib/quietReload.js
   const [confirmDiscard, setConfirmDiscard] = useState(null)   // { then } while the discard question is up
   const [undo, setUndo] = useState(null)                // { id } of the style just deleted
   const [status, setStatus] = useState('')

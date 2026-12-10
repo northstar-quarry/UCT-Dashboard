@@ -105,7 +105,7 @@ import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, in
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
 import { serverV2LayoutRefs } from './agentClient'
 import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
-import { createStepRunner } from './steps'
+import { createStepRunner, gateLeftOut } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
 import { KNOWLEDGE_REF } from './coach/brain'
@@ -114,6 +114,7 @@ import { isCoachMessage } from './capabilities/coach'
 // member's answer to its question runs the existing `indicator.draft` for that chart. See indicatorEntry.js.
 import { beginAuthoringIntent, takeAuthoringIntent, peekAuthoringIntent, clearAuthoringIntent, authoringPrompt, authoringOp, isCancelWords, INDICATOR_DOORS, openIndicatorDoor } from './indicatorEntry'
 import { studyRefsOf } from './studyRefs'
+import { useReloadHold } from '../lib/useReloadHold'
 
 registerBuiltins()
 // (H-RDR-1) F5's "all charts" check reads "every chart less the exclusions" as the set the words name (indicatorAuthoring)
@@ -943,6 +944,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [])
   const [items, setItems] = useState([])
   const [busy, setBusy] = useState(false)
+  useReloadHold(busy, 'an agent run')                                   // lib/quietReload.js
   // the member's line and "typing…" are on screen: the turn's first visible feedback
   useEffect(() => { if (busy) turnVisible() }, [busy])
   // ⛔ ONE thing at a time: a send, an Apply, an Undo or a choice. A ref (not the
@@ -1903,7 +1905,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
-  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null }) => {
+  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null, onExcluded = null }) => {
     L().tag(opsIn, null)
     L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
@@ -1949,6 +1951,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return undefined
         }
+        // AUDIT-2 P2 (12-09, planner v2): the caller learns WHICH ops this gate left out (the same objects it passed in), so a
+        // v2 plan group tells the server those steps did not run — never that they wait on the card or were done (steps.js)
+        onExcluded?.(gateLeftOut(opsIn, g.ops))
         // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card —
         // (a78c4 oracle finding, 12-09) NAMED, and true after Apply: never "nothing has changed yet" (Apply changes the rest)
         const leftOut = excludedLine(opsIn, g.ops, host?.charts?.list?.() || [])

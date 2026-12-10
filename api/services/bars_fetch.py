@@ -1816,7 +1816,7 @@ def _wm_reverted_keys(ticker_up: str, tf: str) -> set:
         return set()
 
 
-def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list) -> int:
+def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list, at_ms=None) -> int:
     """The overlay's background W/M write. The tail's periods go through put_bars as before. The COMPLETED periods
     behind the tail (`back_pre`: their held rows as the overlay read them) are written in ONE transaction, each only
     while the stored row still equals that pre-image (compare-and-set, review N1), with the pre/post-image logged in
@@ -1828,7 +1828,7 @@ def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list) -> int:
     n = _sqlite.put_bars(ticker_up, tf, tail, date_tf=True) if tail else 0
     if not back or not _wm_back_write_enabled():
         return n
-    at_ms = int(_time.time() * 1000)
+    at_ms = int(_time.time() * 1000) if at_ms is None else int(at_ms)
     with _sqlite._WRITE_LOCK:
         c = _sqlite._conn()
         if c.in_transaction:
@@ -1860,9 +1860,9 @@ def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list) -> int:
     return n + len(done)
 
 
-def wm_undo(ticker: str, tf: str, at_ms=None) -> dict:
+def wm_undo(ticker: str, tf: str, at_ms=None, *, pin: bool = True) -> dict:
     """Restore one background rewrite of completed W/M periods (default: the newest not reverted) where each row still
-    holds what the rewrite wrote. `python -c "from api.services import bars_fetch as b; print(b.wm_undo('T', 'W'))"`."""
+    holds what the rewrite wrote. `pin=False` (a whole pass taken back) leaves its periods free to be rewritten later. `python -c "from api.services import bars_fetch as b; print(b.wm_undo('T', 'W'))"`."""
     t = ticker.upper()
     with _sqlite._WRITE_LOCK:
         c = _sqlite._conn()
@@ -1885,7 +1885,8 @@ def wm_undo(ticker: str, tf: str, at_ms=None) -> dict:
             for r in rows:
                 n += c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
                                "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*r[1:6], t, tf, r[0], *r[6:11])).rowcount or 0
-            c.execute("UPDATE wm_rewrite_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=?", (t, tf, int(at_ms)))
+            c.execute("UPDATE wm_rewrite_undo SET reverted=? WHERE ticker=? AND tf=? AND at_ms=?",
+                      (1 if pin else 2, t, tf, int(at_ms)))     # (2: undone, and no key of it is pinned)
             if n:
                 _sqlite.bump_series_revs(c, [(t, tf)], history=True, changed_from=min(int(r[0]) for r in rows))
                 _sqlite._stamp_txn(c, [(t, tf)])

@@ -23,14 +23,14 @@ import { summaryStats } from '../../../lib/journal-2-0'
  *   W W L W W L L W   (removing BEs from the streak scan)
  *   → maxConsecWins = 2, maxConsecLosses = 2.
  *
- * Profit Factor = 800 / 225 = 3.5556
- * Win Rate = 5 / (5 + 3) = 62.5%  (BE excluded from denom)
- * Avg Win $ percent: (0.01 + 0.005 + 0.02 + 0.015 + 0.03) / 5 = 0.016
+ * Profit factor = 800 / 225 = 3.5556
+ * Win rate = 5 / (5 + 3) = 62.5%  (BE excluded from denom)
+ * Avg win $ percent: (0.01 + 0.005 + 0.02 + 0.015 + 0.03) / 5 = 0.016
  *   (simplified: pnlPercent on each trade = pnlDollar / 10,000 since
  *   entry=100 shares=100 — not crucial for this test)
  * Total P&L = 800 - 225 + 5 = $580
- * Largest Win = $300
- * Largest Loss = -$100
+ * Largest win = $300
+ * Largest loss = -$100
  */
 
 function mkTrade(result, pnlDollar, pnlPercent, entryDate = '2026-04-15T00:00:00Z') {
@@ -76,27 +76,27 @@ describe('StatsGrid on the 10-trade reference dataset (§17 Phase 5)', () => {
 
   it('renders all 12 cards', () => {
     render(<StatsGrid summary={summary} />)
-    expect(screen.getByText('Total Trades')).toBeInTheDocument()
-    expect(screen.getByText('Win Rate')).toBeInTheDocument()
-    expect(screen.getByText('Avg Win')).toBeInTheDocument()
-    expect(screen.getByText('Avg Loss')).toBeInTheDocument()
-    expect(screen.getByText('Avg P&L / Trade')).toBeInTheDocument()
-    expect(screen.getByText('Profit Factor')).toBeInTheDocument()
+    expect(screen.getByText('Total trades')).toBeInTheDocument()
+    expect(screen.getByText('Win rate')).toBeInTheDocument()
+    expect(screen.getByText('Avg win')).toBeInTheDocument()
+    expect(screen.getByText('Avg loss')).toBeInTheDocument()
+    expect(screen.getByText('Avg P&L / trade')).toBeInTheDocument()
+    expect(screen.getByText('Profit factor')).toBeInTheDocument()
     expect(screen.getByText('Total P&L')).toBeInTheDocument()
-    expect(screen.getByText('Largest Win')).toBeInTheDocument()
-    expect(screen.getByText('Largest Loss')).toBeInTheDocument()
-    expect(screen.getByText('Avg Hold')).toBeInTheDocument()
-    expect(screen.getByText('Max Consec. Wins')).toBeInTheDocument()
-    expect(screen.getByText('Max Consec. Losses')).toBeInTheDocument()
+    expect(screen.getByText('Largest win')).toBeInTheDocument()
+    expect(screen.getByText('Largest loss')).toBeInTheDocument()
+    expect(screen.getByText('Avg hold')).toBeInTheDocument()
+    expect(screen.getByText('Max consec. wins')).toBeInTheDocument()
+    expect(screen.getByText('Max consec. losses')).toBeInTheDocument()
   })
 
-  it('Total Trades = 10 with 5W/3L/2BE sublabel', () => {
+  it('Total trades = 10 with 5W/3L/2BE sublabel', () => {
     render(<StatsGrid summary={summary} />)
     expect(screen.getByText('10')).toBeInTheDocument()
     expect(screen.getByText('5W / 3L / 2BE')).toBeInTheDocument()
   })
 
-  it('Win Rate = 62.5% (BE excluded from denominator)', () => {
+  it('Win rate = 62.5% (BE excluded from denominator)', () => {
     render(<StatsGrid summary={summary} />)
     // 5/(5+3) = 0.625 → "62.5%"
     expect(screen.getByText('62.5%')).toBeInTheDocument()
@@ -108,23 +108,23 @@ describe('StatsGrid on the 10-trade reference dataset (§17 Phase 5)', () => {
     expect(screen.getByText('+$580.00')).toBeInTheDocument()
   })
 
-  it('Profit Factor = 3.56 (800 / 225)', () => {
+  it('Profit factor = 3.56 (800 / 225)', () => {
     render(<StatsGrid summary={summary} />)
     // profitFactor formatter produces 2 dp
     expect(screen.getByText('3.56')).toBeInTheDocument()
   })
 
-  it('Largest Win = $300.00', () => {
+  it('Largest win = $300.00', () => {
     render(<StatsGrid summary={summary} />)
     expect(screen.getByText('$300.00')).toBeInTheDocument()
   })
 
-  it('Largest Loss = -$100.00', () => {
+  it('Largest loss = -$100.00', () => {
     render(<StatsGrid summary={summary} />)
     expect(screen.getByText('-$100.00')).toBeInTheDocument()
   })
 
-  it('Max Consec. Wins = 3 (BEs do not break Win streaks — W W BE W)', () => {
+  it('Max consec. wins = 3 (BEs do not break Win streaks — W W BE W)', () => {
     // W-W-BE-L-W-W-BE-L-L-W, skipping BEs: W W L W W L L W
     // Longest W run = 2. But actually re-reading §14.6: BE trades are
     // SKIPPED, meaning the run continues across them. So W W (skip BE)
@@ -140,21 +140,21 @@ describe('StatsGrid on the 10-trade reference dataset (§17 Phase 5)', () => {
     // since 2 appears in multiple places in the rendered grid.
   })
 
-  it('Max Consec. Losses = 2 (L L run)', () => {
+  it('Max consec. losses = 2 (L L run)', () => {
     // In the sequence: ... Loss Loss ... → 2 in a row
     expect(summary.maxConsecLosses).toBe(2)
   })
 })
 
 describe('StatsGrid edge cases (§17 Phase 5 + §14.6)', () => {
-  it('Profit Factor shows ∞ when losses = 0 and wins > 0', () => {
+  it('Profit factor shows ∞ when losses = 0 and wins > 0', () => {
     const wins = [mkTrade('Win', 100, 0.01), mkTrade('Win', 50, 0.005)]
     const summary = summaryStats(wins)
     render(<StatsGrid summary={summary} />)
     expect(screen.getByText('∞')).toBeInTheDocument()
   })
 
-  it('Profit Factor shows 0.00 when wins = 0', () => {
+  it('Profit factor shows 0.00 when wins = 0', () => {
     const losses = [mkTrade('Loss', -100, -0.01)]
     const summary = summaryStats(losses)
     render(<StatsGrid summary={summary} />)
@@ -162,27 +162,27 @@ describe('StatsGrid edge cases (§17 Phase 5 + §14.6)', () => {
     expect(screen.getByText('0.00')).toBeInTheDocument()
   })
 
-  it('BE excluded from Avg Win / Avg Loss (§14.6)', () => {
+  it('BE excluded from Avg win / Avg loss (§14.6)', () => {
     const trades = [
       mkTrade('Win', 100, 0.05),
       mkTrade('Loss', -50, -0.03),
       mkTrade('BE', 0, 0.001),  // Must NOT affect avgWinPercent
     ]
     const summary = summaryStats(trades)
-    // Avg Win is based only on Wins → 5.00%
+    // Avg win is based only on Wins → 5.00%
     expect(summary.avgWinPercent).toBeCloseTo(0.05, 5)
     expect(summary.avgLossPercent).toBeCloseTo(-0.03, 5)
-    // Avg P&L / Trade INCLUDES BE in the denominator per §14.6
+    // Avg P&L / trade INCLUDES BE in the denominator per §14.6
     expect(summary.avgPnlPerTrade).toBeCloseTo(50 / 3, 3)
   })
 
   it('empty dataset renders dashes, not crashes', () => {
     const summary = summaryStats([])
     render(<StatsGrid summary={summary} />)
-    // Total Trades renders 0 (but maxConsecWins/Losses also render 0 —
+    // Total trades renders 0 (but maxConsecWins/Losses also render 0 —
     // so getAllByText, not getByText)
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(1)
-    // Win Rate, Avg Win, Avg Loss, etc. should all dash out
+    // Win rate, Avg win, Avg loss, etc. should all dash out
     const dashes = screen.getAllByText('—')
     expect(dashes.length).toBeGreaterThan(3)
   })

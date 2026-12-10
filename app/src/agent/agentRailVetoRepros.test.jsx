@@ -13,7 +13,7 @@ import { cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { pinClock } from './qa/capabilityRegression/testing/clock'
 import { mountCase, faithful, refusals, resolveOps, BOARDS } from './qa/capabilityRegression/testing/harness'
-import { _resetAgentConfig, loadAgentConfig, serverRevertException } from './agentClient'
+import { _resetAgentConfig, loadAgentConfig, serverRevertException, serverRailRepair } from './agentClient'
 import { screenModelOps } from './capabilities/indicatorAuthoring'
 import { spatialConstraints } from './spatialCheck'
 import { previousTurnApplied, revertOps, forStateRail, excludedLine } from './railStructure'
@@ -411,5 +411,19 @@ describe('GAP 2 config: revert_exception is on for `true` only', () => {
   it('revert_exception: true → on', async () => {
     mountCase('ONE', {}); configOn({ revert_exception: true }); await loadAgentConfig()
     expect(serverRevertException()).toBe(true)
+  })
+})
+
+// ── AUDIT-1 NIT (12-10, after #4416): the R1 rail-repair config reader takes boolean true ONLY, as GAP 2's does ──
+describe('R1 config: rail_repair is on for `true` only', () => {
+  for (const v of [1, '1', 'true', 'yes', {}]) {
+    it(`rail_repair: ${JSON.stringify(v)} → off`, async () => {
+      mountCase('ONE', {}); configOn({ rail_repair: v }); await loadAgentConfig()
+      expect(serverRailRepair()).toBe(false)
+    })
+  }
+  it('rail_repair: true → on', async () => {
+    mountCase('ONE', {}); configOn({ rail_repair: true }); await loadAgentConfig()
+    expect(serverRailRepair()).toBe(true)
   })
 })
