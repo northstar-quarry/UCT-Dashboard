@@ -1,8 +1,9 @@
 // A DAY WITH NO TRADE IS NO CANDLE (2026-12-10, the ticker sweep: RDACU, BTCK). Synthetic prices only.
 // The server drops a daily bar of volume 0 whose four prices are equal, except the newest. A copy saved or packed while
 // such a day WAS the newest kept it when the next day joined: a flat candle for a day the stock did not trade.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState } from './reducer'
+import { toCacheRows } from './persist'
 import { keyOf, ACTION } from './types'
 
 const K = keyOf({ sym: 'THIN', tf: 'D' })
@@ -45,6 +46,29 @@ describe('the no-trade day of a daily series', () => {
       bars: [flat('2026-12-08'), flat('2026-12-09')] } }
     const s = of(saved(OLD), answer)
     expect(reduce(s, answer, ctx)).toBe(s)
+  })
+
+  // the stream is down: ticks alone open a day, one print, no volume anywhere on the tick
+  const tickAt = (s, iso, price) => {
+    vi.setSystemTime(new Date(iso))
+    return reduce(s, { type: ACTION.TICK_FALLBACK, key: K, event: { price, ts: Date.parse(iso) / 1000 } }, { nowMs: Date.parse(iso), streamLive: false })
+  }
+  describe('a day only ticks saw', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
+    afterEach(() => { vi.useRealTimers() })
+    const twoDays = () => tickAt(tickAt(of(saved([...OLD, day('2026-12-08', 11, 900)])), '2026-12-09T15:00:00Z', 11), '2026-12-10T15:00:00Z', 11)
+
+    it('T1 it traded: unknown volume is not zero, so the next day's tick leaves its candle', () => {
+      const s = twoDays()
+      expect(s.developing).not.toBeNull()
+      expect(dates(s)).toEqual(['2026-11-03', '2026-11-04', '2026-12-08', '2026-12-09'])
+    })
+
+    it('T2 ...and so does a reload of the saved copy of it', () => {
+      const rows = toCacheRows(twoDays())
+      expect(rows.at(-1).v).toBeNull()
+      expect(dates(of(saved([...rows, day('2026-12-10', 11, 5)])))).toContain('2026-12-09')
+    })
   })
 
   it('C1 a series with no volume anywhere (an index, a breadth line) keeps every bar', () => {
