@@ -457,6 +457,11 @@
  *  ("`line.new`: `x1` takes a number"), nothing drawn (census, triangle-pattern-breakout). A point written as an
  *  expression, a point paired with a number, and an `xloc` not spelled as a constant refuse by name at build.
  *  Rail: runtime/__tests__/lineNewChartPoint.test.js. */
+/** NUMBER PENDING = (fix/array-new-na-size) `array.new<T>(na)` IS AN EMPTY ARRAY: witnessed by
+ *  `candlestick-patterns-on-backtest-rddt-1d-2026-11-15` (an `na`-sized string array pushed into and drawn from table
+ *  column 0, no leading `na` cell). It stopped the run ("a size is a whole number of elements, got NaN"). An `na` size
+ *  with an initial value, negative / fractional sizes and `matrix.new`'s `na` counts still stop by name.
+ *  Rail: runtime/__tests__/arrayNewNaSize.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
