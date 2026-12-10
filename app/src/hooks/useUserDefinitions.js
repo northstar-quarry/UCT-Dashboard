@@ -1124,3 +1124,24 @@ export async function fetchDefinitionHistory(defId) {
   const detail = typeof body?.detail === 'string' ? body.detail.trim() : ''
   return { ok: false, error: detail || `The version history could not be read (${r.status}).` }
 }
+
+/** ⭐ E4 — name (or, with a blank name, un-name) one saved version of the member's own indicator.
+ *  `{ok: true, label}` (the name as the store cleaned it, or null) or `{ok: false, error}` in the store's words. */
+export async function saveVersionLabel(defId, version, label) {
+  let r
+  try {
+    r = await fetch(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/versions/${encodeURIComponent(version)}/label`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: typeof label === 'string' ? label : null }),
+    })
+  } catch {
+    return { ok: false, error: 'Could not reach the server — check your connection and try again.' }
+  }
+  let body = null
+  try { body = await r.json() } catch { /* not JSON */ }
+  if (r.ok) return { ok: true, label: (body && typeof body.label === 'string' && body.label) || null }
+  const detail = typeof body?.detail === 'string' ? body.detail.trim() : ''
+  return { ok: false, error: detail || `The name could not be saved (${r.status}).` }
+}
