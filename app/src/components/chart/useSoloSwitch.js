@@ -26,12 +26,15 @@ const _up = (s) => String(s || '').toUpperCase()
 /** A warm never costs the caller anything: a throw or a rejection is dropped. */
 const _quiet = (fn) => { try { Promise.resolve(fn()).catch(() => {}) } catch { /* a warm only */ } }
 
+const _extOf = (ref) => (typeof ref?.current === 'boolean' ? ref.current : undefined)
+
 /**
  * @param {string|null} requested   the symbol the host was asked for (its own state: the one authority)
  * @param {string} tf               the chart's timeframe
  * @param {{current: boolean}} extRef  the chart's extended-hours setting, read when a switch or a warm starts (the 1h
  *                                  key depends on it); a ref, as ChartWidget passes it: hosts resolve it after this hook
- * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void }}
+ *                                  (no boolean in it: the store's view-wide setting, as a handoff with none reads)
+ * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void, primeSym: (sym: string) => void }}
  */
 export default function useSoloSwitch(requested, tf, extRef) {
   const [member] = useState(() => ({}))
@@ -44,7 +47,7 @@ export default function useSoloSwitch(requested, tf, extRef) {
   const topRef = useRef(null)
   const search = useMemo(() => {
     if (!BARSTORE) return NO_SEARCH
-    const ext = () => extRef?.current === true
+    const ext = () => _extOf(extRef)
     const onTypedIntent = (text) => {
       const s = _up(text)
       const { tf: t } = live.current
@@ -74,8 +77,15 @@ export default function useSoloSwitch(requested, tf, extRef) {
   const primeTf = useMemo(() => (code) => {
     const { sym: cur, tf: t } = live.current
     if (!BARSTORE || !cur || String(code) === String(t) || !deviceStoreEnabled()) return
-    _quiet(() => deviceWarm(cur, String(code), { showExtended: extRef?.current === true }))
+    _quiet(() => deviceWarm(cur, String(code), { showExtended: _extOf(extRef) }))
   }, [extRef])
 
-  return { sym, member, search, primeTf }
+  // the device read (no network) of a symbol a member is about to pick, on this chart's own timeframe
+  const primeSym = useMemo(() => (s) => {
+    const { sym: cur, tf: t } = live.current
+    if (!BARSTORE || !s || _up(s) === _up(cur) || !deviceStoreEnabled()) return
+    _quiet(() => deviceWarm(_up(s), t, { showExtended: _extOf(extRef) }))
+  }, [extRef])
+
+  return { sym, member, search, primeTf, primeSym }
 }
