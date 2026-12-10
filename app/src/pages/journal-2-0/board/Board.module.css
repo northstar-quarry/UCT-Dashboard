@@ -12,7 +12,7 @@
    SnapshotFrame.module.css). A note's widget stays on the Notebook's scale (styles/notebookTokens.lint.test.js);
    on a board the same views take the Signature sizes, and those are the board's to define: here, by value
    (fs = font size, r = corner radius, s = spacing, each named for its px). */
-.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-40: 40px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
+.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 34px; --jb-fs-40: 40px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
 .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 320px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
@@ -178,8 +178,8 @@
 .colUp, .colDown { position: absolute; left: 12%; right: 12%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
 .colDown { border-radius: 0 0 3px 3px; background: var(--ind-warn, #e0a03c); }
 .colsEnds { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
-.heat { height: 100%; min-height: 120px; display: flex; }
-.heatGrid { flex: 1; display: grid; gap: 3px; align-items: stretch; }
+.heat { height: 100%; min-height: 120px; display: flex; flex-direction: column; gap: 6px; }
+.heatGrid { flex: 1; min-height: 0; display: grid; gap: 3px; align-items: stretch; }
 .heatHead, .heatSide { color: #a9a59b; font-size: 10px; line-height: 1; white-space: nowrap; }
 .heatSide { padding-right: 4px; align-self: center; }
 .heatCell { border-radius: 3px; background: rgba(255, 255, 255, 0.04); outline: none; min-height: 12px; }
@@ -232,3 +232,11 @@
 .colsAt b[data-dir='up'] { color: var(--info, #3fbf9a); }
 .colsAt b[data-dir='down'] { color: var(--ind-warn, #e8665a); }
 .col[data-at] { background: rgba(248, 247, 243, 0.06); border-radius: 4px; }
+
+/* Under the calendar: the day under the pointer or the keyboard, or (at rest) the key to its shades. One fixed
+   line, so the grid never jumps when the pointer arrives. */
+.heatFoot { flex: none; height: 14px; display: flex; align-items: center; justify-content: flex-end; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
+.heatKey { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.heatKey i { display: inline-block; width: 10px; height: 10px; min-height: 0; border-radius: 2px; }
+.heatKey i[data-dir='down'] { margin-left: 8px; }
+.heatCell[data-at] { box-shadow: 0 0 0 1px rgba(248, 247, 243, 0.55); }

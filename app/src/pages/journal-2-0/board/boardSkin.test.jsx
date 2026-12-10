@@ -185,3 +185,13 @@ describe('the remaining views on a board', () => {
     expect(screen.queryByTestId('columns-readout')).toBeNull()
   })
 })
+
+describe('one figure alone takes the room (a board)', () => {
+  it('marks a lone figure on a board only, never two figures and never a note\'s embed', () => {
+    const one = { ...NUM, measures: [M('Trades', 'count')], value: { v1: 28, n1: 28, s1: '', n: 28 } }
+    const lone = () => screen.getByTestId('built-number-view').hasAttribute('data-lone')
+    const a = render(<NumberView params={one} board />); expect(lone()).toBe(true); a.unmount()
+    const b = render(<NumberView params={NUM} board />); expect(lone()).toBe(false); b.unmount()
+    render(<NumberView params={one} />); expect(lone()).toBe(false)
+  })
+})

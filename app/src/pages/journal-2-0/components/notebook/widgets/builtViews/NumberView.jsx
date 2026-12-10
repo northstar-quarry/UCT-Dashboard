@@ -24,7 +24,7 @@ export default function NumberView({ params, onDrill, title = null, board = fals
   const notes = figureNotesOf(p)
   return (
     <div className={styles.numbers} data-testid="built-number-view" data-fig={look?.fig && look.fig !== 'auto' ? look.fig : undefined}
-      data-align={look?.align === 'center' ? 'center' : undefined} {...group.groupProps}>
+      data-align={look?.align === 'center' ? 'center' : undefined} data-lone={board && measures.length === 1 ? '' : undefined} {...group.groupProps}>
       {measures.map((m, k) => {
         const i = k + 1
         const c = cellOf(value, i, m)
