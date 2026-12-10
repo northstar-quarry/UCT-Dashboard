@@ -27,7 +27,7 @@ export const INPUT_QUIET_HOLD_MAX_MS = 2000
 /**
  * @param {object} o
  * @param {() => number} o.lastInput   ms (the `now` clock) of the page's last press or text input; -Infinity: none
- * @param {() => number} [o.now]      the clock `lastInput` is read on, never another: the two are subtracted
+ * @param {() => number} [o.now]
  * @param {(fn:Function, ms:number)=>any} [o.setTimer]
  * @param {(h:any)=>void} [o.clearTimer]
  * @param {() => boolean} [o.hidden]   the page is hidden: nothing is held
@@ -46,12 +46,7 @@ export function createQuietGate({
   const _hidden = () => { try { return hidden() === true } catch { return false } }
   const _last = () => { try { const t = lastInput(); return typeof t === 'number' && !Number.isNaN(t) ? t : -Infinity } catch { return -Infinity } }
   /** ms of quiet still owed (<= 0: the page is quiet). */
-  // (a press later than now: the PC's clock was set back under it, so nothing is known to wait for)
-  const _owed = () => {
-    if (_hidden()) return 0
-    const last = _last(), t = now()
-    return last > t ? 0 : last + quietMs - t
-  }
+  const _owed = () => (_hidden() ? 0 : _last() + quietMs - now())
 
   /** `paced`: the next release waits until this work is done (not a woken one: something waits on it, it just goes). */
   function _release(e, how, paced) {
@@ -80,13 +75,13 @@ export function createQuietGate({
     if (!queue.length) return
     if (busy) {
       const wait = busy.at + holdMaxMs - now()
-      if (wait > 0 && wait <= holdMaxMs) { timer = setTimer(_pump, wait); return }   // (longer: the clock was set back)
+      if (wait > 0) { timer = setTimer(_pump, wait); return }
       busy = null                                   // never returned: given up on
     }
     const head = queue[0]
     const owed = _owed()
     const left = head.t0 + holdMaxMs - now()
-    if (owed <= 0 || left <= 0 || left > holdMaxMs) {
+    if (owed <= 0 || left <= 0) {
       queue.shift()
       _release(head, owed <= 0 ? 'released' : 'bound', true)
       // the next one goes when this one is done (`done()` re-arms the pump); this timer is only the give-up
