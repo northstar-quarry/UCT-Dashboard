@@ -192,11 +192,17 @@ def test_any_other_browser_is_read_by_the_assistant_as_before(conv, clean_env, m
     assert r["ok"] is True and r.get("answered_by") != "door" and r.get("turn") != "offer", why
 
 
-@pytest.mark.parametrize("words", ["VWAP with 2.5 standard deviation bands", "vwap bands and mark closes above the upper band"])
-def test_a_request_with_more_in_it_is_the_assistants_even_when_the_browser_can_add(conv, clean_env, model, words):
-    client = model([emits(env(0, [], disposition="answer", reply="Session VWAP in the Indicators list draws them."))])
+#: (2026-12-10) "mark closes above the upper band" holds a build verb and an indicator object, so since 83056f6633
+#: (mark / highlight / shade are build verbs) the door sends a words-only answer back ONCE to be built
+#: (`envelope:build-answered-in-words`) and ships the last attempt as it is: two calls, both the assistant's.
+@pytest.mark.parametrize("words,calls", [("VWAP with 2.5 standard deviation bands", 1),
+                                         ("vwap bands and mark closes above the upper band", 2)])
+def test_a_request_with_more_in_it_is_the_assistants_even_when_the_browser_can_add(conv, clean_env, model, words, calls):
+    said = emits(env(0, [], disposition="answer", reply="Session VWAP in the Indicators list draws them."))
+    client = model([said] * calls)
     r = ask(conv, words, accepts=OFFERS, addable=["vwap"])
-    assert "offer" not in r and len(client.calls) == 1, words
+    assert "offer" not in r and len(client.calls) == calls, words
+    assert r["ok"] is True and r.get("answered_by") != "door" and r.get("turn") != "offer", words
 
 
 def test_a_name_that_is_a_built_in_is_still_offered_without_inputs(conv, clean_env, model):
