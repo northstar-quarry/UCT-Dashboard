@@ -129,19 +129,21 @@ describe('an intraday chart at a date asks for the rows its view draws', () => {
     return { key, depth: opts.depth }
   }
   const at = { anchorDate: '2024-05-28', anchorWidth: 7019, viewWindow: { to: Date.UTC(2024, 4, 28, 12) / 1000 } }
-  it('a 7,019-bar view: 7,419 rows, whatever the chart wanted before', () => {
-    expect(asked({ ...at, barCount: 600 })).toEqual({ key: 'CUTX_5@to=1716897600', depth: 7419 })
+  it('a 7,019-bar view: its 7,419 rows, in whole thousands, whatever the chart wanted before', () => {
+    expect(asked({ ...at, barCount: 600 })).toEqual({ key: 'CUTX_5@to=1716897600', depth: 8000 })
   })
-  it('after Origin (32,000 wanted): the same', () => { expect(asked({ ...at, barCount: 32000 }).depth).toBe(7419) })
+  it('after Origin (32,000 wanted): the same', () => { expect(asked({ ...at, barCount: 32000 }).depth).toBe(8000) })
   it('a window already answered with fewer rows: never more than it holds (they are painted; a deeper read would fill in after)', () => {
     const key = 'CUTX_5@to=1716897600'
     const st = getBarStore()
-    const five = Array.from({ length: 900 }, (_, i) => ({ t: 1716897600 - (899 - i) * 300, o: 10, h: 11, l: 9, c: 10.5, v: 100 }))
+    const five = Array.from({ length: 2900 }, (_, i) => ({ t: 1716897600 - (2899 - i) * 300, o: 10, h: 11, l: 9, c: 10.5, v: 100 }))
     act(() => { st.registry.dispatch(key, { key, gen: st.getSnapshot(key).gen, type: 'rest-full', payload: { ticker: 'CUTX', tf: '5', bars: five } }) })
     expect(st.peek(key)?.restSeen, 'NON-VACUITY: answered').toBe(true)
     const held = st.peek(key).bars.length
-    expect(held).toBeGreaterThan(0)
-    expect(asked({ ...at, barCount: 600 }).depth).toBe(held)
+    expect(held, 'NON-VACUITY: more than a step, short of the view').toBeGreaterThan(1000)
+    const { depth } = asked({ ...at, barCount: 600 })
+    expect(depth).toBe(Math.floor(held / 1000) * 1000)
+    expect(depth).toBeLessThanOrEqual(held)
   })
   it('CONTROL no date: the chart own count', () => { expect(asked({ barCount: 1152 })).toEqual({ key: 'CUTX_5', depth: 1152 }) })
 })

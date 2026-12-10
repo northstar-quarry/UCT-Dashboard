@@ -45,6 +45,7 @@ import useSymbolHandoff from '../../../hooks/useSymbolHandoff'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { chartGroupKey } from '../../../hooks/handoffGroups'
 import { PaintMemberContext, rowsLeftOfDate } from '../../../components/chart/paintLog'
+import { windowReadRows } from '../../../data/barStore/coverRows'
 import { noteMemberDate } from '../../../components/chart/viewDate'
 import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/chart/groupViewDate'
 import { createDateBoxNav, anchorFromViewFor } from './dateBoxNav'
@@ -353,7 +354,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
     // (`depth`: the rows the view Go gives draws, its width and the lookback: chart/dateWarm)
     const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null
-    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf, depth: width > 0 ? rowsLeftOfDate(width) : 0 })
+    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf, depth: width > 0 ? windowReadRows(rowsLeftOfDate(width)) : 0 })
   }, [dateWarm])
   // ⭐ (PR 1.3) the lists on this colour warm their next rows on the window this chart reads at the date (groupViewDate)
   // (review of #3020) per timeframe: the key family THIS chart reads (its fetch tf; the date only when that read is a

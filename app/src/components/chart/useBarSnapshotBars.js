@@ -27,6 +27,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
+import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
@@ -350,15 +351,16 @@ export function useBarSnapshotBars({
   // ⭐⭐ (2026-12-10, the ticker sweep: a date gone to on a zoomed-out intraday chart showed 494 to 1,152 candles in a view
   // 2,100 to 7,000 bars wide, for good) ...AND A WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS. It is read once and never
   // scrolls back, so the first-paint count was all it ever held. (Not `barCount`: after Origin that is 32,000.)
-  const _windowDepth = viewWindow && isIntraday && !replayCutoff && anchorWidth > 0 ? rowsLeftOfDate(anchorWidth) : 0
+  const _windowDepth = viewWindow && isIntraday && !replayCutoff && anchorWidth > 0 ? windowReadRows(rowsLeftOfDate(anchorWidth)) : 0
   const _wantDepth = _isCustomTf ? (_customBaseIntraday ? 5000 : 6000) : barCount
   // ⛔ (a window, `_windowDepth`) ...NEVER MORE THAN AN ANSWERED WINDOW HOLDS: those rows are painted now, and a deeper read
   // of them would fill in after the paint. (The date box's read-ahead and the switch's prepare ask the view's own count.)
+  // ...in whole steps, as every window's read (coverRows windowReadRows): under one step, the first-paint count.
   const _subDepth = useMemo(() => {
     if (!_windowDepth || _isCustomTf) return _wantDepth
     let held = null
     try { held = store.peek?.(key) ?? null } catch { held = null }
-    return held?.restSeen && held.bars?.length ? Math.min(_windowDepth, held.bars.length) : _windowDepth
+    return held?.restSeen && held.bars?.length ? Math.min(_windowDepth, Math.floor(held.bars.length / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP) : _windowDepth
   }, [key])  // eslint-disable-line react-hooks/exhaustive-deps
   // ⭐ THE BASE SNAPSHOT (wake 'base', the registry's split notify): this hook — and so the whole
   // StockChart render, legacyBars' O(n) copy, the custom-tf resample, setData of candles /

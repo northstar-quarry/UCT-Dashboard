@@ -65,7 +65,7 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
   it('(2026-12-10) wiring: the date box gives its draft the rows of the view Go would give', () => {
     const src = readFileSync(join(process.cwd(), 'src/pages/charts/widgets/ChartWidget.jsx'), 'utf8')
     expect(src).toContain('const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null')
-    expect(src).toContain('depth: width > 0 ? rowsLeftOfDate(width) : 0 })')
+    expect(src).toContain('depth: width > 0 ? windowReadRows(rowsLeftOfDate(width)) : 0 })')
   })
   it('a read that rejects or throws breaks nothing', async () => {
     const store = { primeLake: vi.fn(), lakeCarriesWindow: () => true, ensure: vi.fn(() => Promise.reject(new Error('x'))) }
