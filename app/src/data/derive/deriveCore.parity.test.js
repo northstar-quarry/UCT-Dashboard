@@ -241,7 +241,7 @@ describe('the recipe', () => {
 // The best turn of each, after a warm-up: a pause or a collection costs a turn, never the answer.
 describe('P6 materialize bench', () => {
   const FROM = 14500, N = 1500, WARM = 150, TURNS = 150
-  const LIMIT = 2.5                                            // (measured on CI: 1 to 1.4; four times the work: 4 and up)
+  const LIMIT = 3.5                                            // (measured on CI: 1.3 to 2.1; four times the work: 5.6 to 6.5)
   const rows = Object.freeze(Array.from({ length: 16000 }, (_, i) => rowAt(i)))
   const frame = deriveFrame(barsToColumns(rows), recipe({ sunrise: true }))
   const col = (k) => Float64Array.from(rows, (r) => Number(r[k]))
