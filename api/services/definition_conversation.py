@@ -1029,6 +1029,10 @@ def another_call_fits() -> bool:
 #: 36 s call were answered unrepaired although the repair would have ended near 72 s.
 SCHEMA_REPAIR_MARGIN_S = 5.0
 SCHEMA_REPAIR_GATES = frozenset({"envelope:schema"})
+#: ⭐⭐ (2026-12-10, house gallery rig 1531d7) A SCHEMA FAILURE ON THE LAST ALLOWED CALL GETS THIS MANY MORE, with the failing
+#: fields fed back, while `schema_repair_fits`; only then is it refused. pocket-pivot-marker's first call hit a repairable
+#: gate, its repair (call 2 of 2) failed the schema, and the member read "couldn't produce a valid change".
+SCHEMA_EXTRA_CALLS = 1
 
 
 def schema_repair_fits() -> bool:
@@ -8728,6 +8732,25 @@ def _shortened(text: str, limit: int) -> str:
     while len(words) > 1 and _BARE_NUMBER.fullmatch(words[-1].rstrip(" ,;:")):
         words.pop()
     return " ".join(words).rstrip(" ,;:") + "…"
+
+
+#: ⭐⭐ (2026-12-10, house gallery rig 1531d7, pocket-pivot-marker) AN OVER-LONG PROSE FIELD IS SHORTENED, NEVER A REFUSAL.
+#: A repair wrote a top-level `note` over the schema's 600 characters on the turn's last call and the member read "couldn't
+#: produce a valid change". The limits are the schema's own, read here, never typed.
+NOTE_MAX_CHARS: int = int(json.loads(_raw_schema_text())["properties"]["note"]["maxLength"])
+_REPLY_SCHEMA_MAX: int = int(json.loads(_raw_schema_text())["properties"]["reply"]["maxLength"])
+MEND_PROSE_LENGTH = "prose-length"
+
+
+def mend_prose_lengths(candidate: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: a top-level `note` or `reply` over the schema's limit, shortened to fit at a sentence."""
+    if not isinstance(candidate, Mapping):
+        return candidate, False
+    out = dict(candidate)
+    for key, limit in (("note", NOTE_MAX_CHARS), ("reply", _REPLY_SCHEMA_MAX)):
+        if isinstance(out.get(key), str) and len(out[key]) > limit:
+            out[key] = _shortened(out[key], limit)
+    return (out, True) if out != dict(candidate) else (candidate, False)
 
 
 def mend_assumption_lengths(candidate: Any) -> Tuple[Any, bool]:
@@ -18679,7 +18702,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         return _refusal(dc.FORCED_TOOL_CHOICE_GATE, **extra)
 
     verify_repaired = False                        # ⭐⭐ (2026-12-07) the one repair a check on real bars may cost
-    while attempts < MAX_MODEL_CALLS:
+    schema_extra = 0                               # (gallery 1531d7) calls past the limit, for a schema failure only
+    while attempts < MAX_MODEL_CALLS + schema_extra:
         if cancelled is not None and cancelled.is_set():
             # the ceiling passed and the member has been answered: no (further) model call is made.
             # (A call already in flight when it passed is paid for, and is in the ledger below.)
@@ -18772,6 +18796,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
+        candidate, cut_prose = mend_prose_lengths(candidate)      # an over-long note or reply is shortened (gallery 1531d7)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
         candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
@@ -18804,6 +18829,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
+        if cut_prose:
+            mended = list(mended) + [MEND_PROSE_LENGTH]
         if first_offset:
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
@@ -18988,6 +19015,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
                 if final and attempts < MAX_MODEL_CALLS and schema_repair_fits():
                     final = False                  # (diag a8476a4) a schema repair is smaller: 1.0x, 5 s margin
+                elif (final and attempts >= MAX_MODEL_CALLS and schema_extra < SCHEMA_EXTRA_CALLS
+                      and schema_repair_fits()):
+                    schema_extra += 1              # (gallery 1531d7) the last call's schema failure: one more call
+                    trace["schema_extra"] = schema_extra
+                    final = False
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
