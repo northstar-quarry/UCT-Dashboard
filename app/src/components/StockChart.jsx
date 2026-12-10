@@ -7786,12 +7786,7 @@ function StockChartBody({
   }, [cs, writeInstance])
   const readoutInputRef = useRef(handleReadoutInput)
   readoutInputRef.current = handleReadoutInput
-  useEffect(() => {
-    if (!rsPickArmed) return undefined
-    const onKey = (e) => { if (e.key === 'Escape') cancelRsPick() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [rsPickArmed, cancelRsPick])
+  // (Escape cancels this pick in the ONE pick listener below, beside the Pine pick's)
 
   // ═══ ⭐⭐ PICK ON THE CHART — a Pine script's `confirm = true` input (2026-12-10) ═══════════
   //
@@ -7838,12 +7833,18 @@ function StockChartBody({
         label: pineAwaiting.label, sym, tf: resolvedTf }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pineAwaitingKey, sym, resolvedTf, rsPickArmed])
+  // ONE raw Escape listener for both one-shot picks (the RS pick's and the Pine pick's): the key-listener census
+  // (TERM-063) holds this file at its baseline, so the Pine pick shares the RS pick's listener instead of adding one
   useEffect(() => {
-    if (!pinePickArmed) return undefined
-    const onKey = (e) => { if (e.key === 'Escape') cancelPinePick() }
+    if (!rsPickArmed && !pinePickArmed) return undefined
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (pinePickArmed) cancelPinePick()
+      if (rsPickArmed) cancelRsPick()
+    }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [pinePickArmed, cancelPinePick])
+  }, [rsPickArmed, cancelRsPick, pinePickArmed, cancelPinePick])
 
   // ⭐ UCT RS Phase 4 (unit 4-05) — THE FIRST-ADD TOUR (D12). The library reports the
   // first add of a definition with an unseen `meta.tour` (`onIndicatorFirstAdd`,
