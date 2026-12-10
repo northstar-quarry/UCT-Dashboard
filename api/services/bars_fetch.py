@@ -4593,7 +4593,17 @@ def _delta_intraday(ticker: str, tf: str, last_ts: int, status: "dict | None" = 
             # the base already current instead of re-asking the provider.
             resampled = []
             if bars_src and persist_base and not _is_intraday_stale(bars_src):
-                _sqlite.put_bars(ticker, _DERIVED_BASE_TF, bars_src, date_tf=False)
+                # ⛔ (2026-12-10) THE BASE KEEPS THE RULE EVERY OTHER HEAL KEEPS (`_delta_keep_bar`): only what its own
+                # store lacks, or its last 8 hours. The whole window was written: each 30m / 60m heal replaced up to 14
+                # days of finished 15m with whatever the vendor says now, bad prints it has added since included.
+                _base_last = _sqlite.get_last_ts(ticker, _DERIVED_BASE_TF)
+                _base_new = bars_src
+                if _base_last:
+                    _floor = _sqlite.history_floor(_DERIVED_BASE_TF, _base_last)
+                    _held = {int(r[0]) for r in _sqlite.get_bars_since(ticker, _DERIVED_BASE_TF, bars_src[0]["t"] - 1)}
+                    _base_new = [b for b in bars_src if _delta_keep_bar(b["t"], _floor, _held)]
+                if _base_new:
+                    _sqlite.put_bars(ticker, _DERIVED_BASE_TF, _base_new, date_tf=False)
                 resampled = _derive_from_stored_base(
                     ticker, tf, _derived_bucket_start(tf, bars_src[0]["t"]))
             elif bars_src:
