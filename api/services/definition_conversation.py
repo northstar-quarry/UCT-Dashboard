@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
@@ -1074,6 +1075,10 @@ def another_call_fits() -> bool:
 #: 36 s call were answered unrepaired although the repair would have ended near 72 s.
 SCHEMA_REPAIR_MARGIN_S = 5.0
 SCHEMA_REPAIR_GATES = frozenset({"envelope:schema"})
+#: ⭐⭐ (2026-12-10, house gallery rig 1531d7) A SCHEMA FAILURE ON THE LAST ALLOWED CALL GETS THIS MANY MORE, with the failing
+#: fields fed back, while `schema_repair_fits`; only then is it refused. pocket-pivot-marker's first call hit a repairable
+#: gate, its repair (call 2 of 2) failed the schema, and the member read "couldn't produce a valid change".
+SCHEMA_EXTRA_CALLS = 1
 
 
 def schema_repair_fits() -> bool:
@@ -8053,6 +8058,37 @@ def _picture_refusal(gate: str) -> Dict[str, Any]:
     return {"ok": False, "gate": gate, "reason": vision.REFUSALS[gate], "attempts": 0, "cost_usd": 0.0}
 
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) what the model is told about a word the door does not ground, on a
+#: picture turn: "stronger trend", "Market State" were listed as not understood (and the door asked which average to use)
+#: while the picture beside them showed exactly what they draw.
+PICTURE_WORD_RULE = ("a word describing what the attached picture draws: read its meaning from the picture and the "
+                     "member's words around it and build that; never ask what it means")
+
+
+def picture_words_described(understood: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-10) ON A PICTURE TURN, A WORD THE VOCABULARY DECLINES IS A DESCRIPTION. "strong" alone could be relative
+    strength, momentum or quality, and "Market State" is no name UCT knows, so a text turn lists them as not understood;
+    beside a picture of the indicator they describe what it draws. Each such word (a `concept:` gate) leaves
+    `not_understood` and reaches the model as `picture_words` (`PICTURE_WORD_RULE`). A refusal, and every other gate,
+    are left as they are. Never raises (the reading as it came)."""
+    try:
+        if not isinstance(understood, Mapping) or understood.get("refusal") is not None:
+            return understood
+        words = [n for n in understood.get("not_understood") or []
+                 if isinstance(n, Mapping) and str(n.get("gate") or "").startswith("concept:")]
+        if not words:
+            return understood
+        kept = [n for n in understood["not_understood"] if not any(n is w for w in words)]
+        notes = dict(understood.get("notes") or {})
+        notes["not_understood"] = [n for n in notes.get("not_understood") or []
+                                   if not str((n or {}).get("gate") or "").startswith("concept:")]
+        notes["picture_words"] = [{"phrase": w.get("phrase"), "rule": PICTURE_WORD_RULE} for w in words]
+        return {**understood, "not_understood": kept, "notes": notes}
+    except Exception:                              # noqa: BLE001 -- the reading as it came
+        logger.exception("[converse] the picture-word reading failed")
+        return understood
+
+
 def picture_of(image: Any) -> Tuple[Optional[Dict[str, str]], Optional[Dict[str, Any]]]:
     """(the picture to send, None), (None, the refusal), or (None, None) for a turn with no picture.
 
@@ -8805,6 +8841,25 @@ def _shortened(text: str, limit: int) -> str:
     while len(words) > 1 and _BARE_NUMBER.fullmatch(words[-1].rstrip(" ,;:")):
         words.pop()
     return " ".join(words).rstrip(" ,;:") + "…"
+
+
+#: ⭐⭐ (2026-12-10, house gallery rig 1531d7, pocket-pivot-marker) AN OVER-LONG PROSE FIELD IS SHORTENED, NEVER A REFUSAL.
+#: A repair wrote a top-level `note` over the schema's 600 characters on the turn's last call and the member read "couldn't
+#: produce a valid change". The limits are the schema's own, read here, never typed.
+NOTE_MAX_CHARS: int = int(json.loads(_raw_schema_text())["properties"]["note"]["maxLength"])
+_REPLY_SCHEMA_MAX: int = int(json.loads(_raw_schema_text())["properties"]["reply"]["maxLength"])
+MEND_PROSE_LENGTH = "prose-length"
+
+
+def mend_prose_lengths(candidate: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: a top-level `note` or `reply` over the schema's limit, shortened to fit at a sentence."""
+    if not isinstance(candidate, Mapping):
+        return candidate, False
+    out = dict(candidate)
+    for key, limit in (("note", NOTE_MAX_CHARS), ("reply", _REPLY_SCHEMA_MAX)):
+        if isinstance(out.get(key), str) and len(out[key]) > limit:
+            out[key] = _shortened(out[key], limit)
+    return (out, True) if out != dict(candidate) else (candidate, False)
 
 
 def mend_assumption_lengths(candidate: Any) -> Tuple[Any, bool]:
@@ -18545,6 +18600,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
     understood_turn = understand_turn(message, chart, view)
+    if picture:
+        understood_turn = picture_words_described(understood_turn)   # ⭐⭐ (2026-12-10) the picture says what they mean
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)
@@ -18565,7 +18622,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # answers first: it is about the chart, not the word). A question from the member is the assistant's to answer.
     term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get("wrote"), message)]
     refusal = understood_turn["refusal"]
-    if term_hits and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
+    if term_hits and not picture and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
         term_question = trader_terms.open_question(term_hits, message)
         if term_question is not None:
             question = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "clarify",
@@ -18607,7 +18664,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
-    asking = door_question(understood_turn, view)
+    # ⭐⭐ (2026-12-10) never on a picture turn: the picture answers it ("which kind of average?"), and the choice made
+    # from it is said as an assumption the member can change (`PICTURE_NOTE`)
+    asking = None if picture else door_question(understood_turn, view)
     if asking is not None:
         trace["asked"] = asking
         # ⭐ THE DOOR ASKS, with no model call: the same question every time, for nothing. ONE
@@ -18766,7 +18825,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         return _refusal(dc.FORCED_TOOL_CHOICE_GATE, **extra)
 
     verify_repaired = False                        # ⭐⭐ (2026-12-07) the one repair a check on real bars may cost
-    while attempts < MAX_MODEL_CALLS:
+    schema_extra = 0                               # (gallery 1531d7) calls past the limit, for a schema failure only
+    while attempts < MAX_MODEL_CALLS + schema_extra:
         if cancelled is not None and cancelled.is_set():
             # the ceiling passed and the member has been answered: no (further) model call is made.
             # (A call already in flight when it passed is paid for, and is in the ledger below.)
@@ -18859,6 +18919,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
+        candidate, cut_prose = mend_prose_lengths(candidate)      # an over-long note or reply is shortened (gallery 1531d7)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
         candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
@@ -18891,6 +18952,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
+        if cut_prose:
+            mended = list(mended) + [MEND_PROSE_LENGTH]
         if first_offset:
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
@@ -19079,6 +19142,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
                 if final and attempts < MAX_MODEL_CALLS and schema_repair_fits():
                     final = False                  # (diag a8476a4) a schema repair is smaller: 1.0x, 5 s margin
+                elif (final and attempts >= MAX_MODEL_CALLS and schema_extra < SCHEMA_EXTRA_CALLS
+                      and not any(r["gate"] in SCHEMA_REPAIR_GATES for r in refusals[:-1])
+                      and schema_repair_fits()):
+                    # (gallery 1531d7) the last call's schema failure, never repaired yet (the earlier call was another
+                    # gate's repair): one more call. A schema failure already repaired once is refused, as before.
+                    schema_extra += 1
+                    trace["schema_extra"] = schema_extra
+                    final = False
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
@@ -19151,6 +19222,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             daily = with_daily_only_note(reply, _envelope_syms(envelope), chart)   # (X) every lane, in the reply
             if daily != reply:
                 reply = daily
+                envelope = {**envelope, "reply": reply}
+            # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
+            # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
+            # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
+            unbacked = reply_claims.formula_claims(reply, envelope)
+            if unbacked:
+                trace["reply_claims"] = unbacked
+                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
