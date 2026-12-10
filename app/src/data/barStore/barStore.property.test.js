@@ -67,8 +67,14 @@ function run(sim, events, { nowMs, stepClock = false } = {}) {
     // Never a stale history: once a history_rev is held, nothing older is ever applied.
     if (prev.historyRev != null && s.historyRev != null) check(s.historyRev >= prev.historyRev, 'history_rev went back')
     // S4: within one developing bucket H↑ L↓ open-once V↑.
+    // (a risen history too, where the answer is of the same prices: every closed bar both hold closes the same. Not across
+    // a new generation, nor where the answer shares no bar: the entry is then the answer's alone)
     const d0 = prev.developing, d1 = s.developing
-    if (d0 && d1 && d0.t === d1.t && !d0.provisional && !d0.ticked && d0.src !== 'tick' && !reset) {
+    const held = new Map(prev.bars.map((b) => [b.t, b.c]))
+    const shared = (e.action.payload?.bars ?? []).filter((b) => held.has(b.t))
+    const sameCandle = s.gen === prev.gen && (s.historyRev === prev.historyRev
+      || (e.action.type === 'rest-full' && shared.length > 0 && shared.every((b) => Math.abs(b.c / held.get(b.t) - 1) <= 0.005)))
+    if (d0 && d1 && d0.t === d1.t && !d0.provisional && !d0.ticked && d0.src !== 'tick' && sameCandle) {
       check(d1.h >= d0.h && d1.l <= d0.l, 'S4 developing range shrank')
       check(d1.o === d0.o, 'S4 developing open moved')
       check(d1.v >= d0.v, 'S4 developing volume fell')
