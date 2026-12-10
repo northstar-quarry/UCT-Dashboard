@@ -413,8 +413,8 @@ def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = 
             "estimate": True,
             "eps_revision": rev.get("eps"), "sales_revision": rev.get("sales"),
             "_source": "estimate",
-            **{k: est[k] for k, _ in _RANGE if est.get(k) is not None},
         }
+        row.update({k: est[k] for k, _ in _RANGE if est.get(k) is not None})
         rows.append(row)
         prev = est
 

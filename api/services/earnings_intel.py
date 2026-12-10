@@ -108,7 +108,7 @@ _TTL_NEAR = 3 * 3600        # within 10 days
 _TTL_WINDOW = 15 * 60       # within ~2 days either side of the report
 
 _QUARTERS_BACK = 40         # how far the history reaches when data supports it: ten years
-_SUMMARY_QUARTERS = 12      # what the streaks, beat rates and reactions are read over: the recent record
+_SUMMARY_QUARTERS = 12      # what the streaks (the Screener's too), beat rates and reactions are read over
 _RECENT_YEARS = 3           # back to here every feed is asked; older years come from what is already in hand
 _FORWARD_QUARTERS = 8       # how many consensus quarters ahead to carry
 # The estimates feed opens with quarters already reported (its window reaches 130 days
