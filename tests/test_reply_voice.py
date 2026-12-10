@@ -11,6 +11,7 @@ Each item of the audit's fix list, held with a CONTROL that proves the check can
   6. NO JARGON: the rule in every script prompt, and a small safe swap of the commonest leaks.
   7. EDIT REPLIES SHORT.
   8. NOTHING CUT OR GARBLED: door lines have their own allowance; "0.5%" survives the sentence cap.
+  9. REFUSALS AND TIMEOUTS in the first person, with a way forward.
 
 No paid calls: every model call is a scripted stub.
 """
@@ -269,3 +270,22 @@ def test_8_a_long_reply_is_fitted_at_a_sentence_never_mid_word():
     text = "It marks each retest within 0.5% of the level. " * 20
     got = rv.fit(text, 120)
     assert got.endswith("level.") and "0. 5" not in got
+
+
+# ── 9. REFUSALS AND TIMEOUTS ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_9_a_refused_build_is_said_in_the_first_person_with_a_way_forward():
+    said = dconv.REFUSALS["envelope:within-off-by-one"]
+    assert said == ("I looked back one bar more than the number of bars you asked for, so I changed nothing. "
+                    + dconv.REFUSAL_WAY_FORWARD)
+    # the model's repair still reads the audit sentence (third person): never "I" to the model
+    assert dconv._Refused("envelope:within-off-by-one", "d").for_model().startswith(
+        "[envelope:within-off-by-one] the assistant looked back")
+    # CONTROL: a sentence that is not about the assistant is left as it is
+    assert dconv.member_voice("a formula can read the weekly timeframe") == "a formula can read the weekly timeframe"
+
+
+def test_9_the_timeout_says_what_to_do_next():
+    assert dconv.REFUSALS["internal:timeout"] == dconv.TOOK_TOO_LONG
+    assert dconv.TOOK_TOO_LONG.startswith("I ran out of time") and "main part first" in dconv.TOOK_TOO_LONG
+    assert "Try again." not in dconv.TOOK_TOO_LONG

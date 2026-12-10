@@ -555,7 +555,7 @@ def test_THE_REPAIR_names_the_symbol_spelling_of_a_read_served_for_another_symbo
 
 def test_THE_MEMBER_never_reads_the_plumbings_change_format():
     said = dc.REFUSALS["envelope:schema"]
-    assert "change format" not in said and "nothing was changed" in said
+    assert "change format" not in said and "I changed nothing" in said          # (2026-12-09, audit D10) first person
     assert dc._Refused("envelope:schema", "ops/0: x").reason == said
 
 

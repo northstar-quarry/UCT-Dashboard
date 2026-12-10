@@ -119,11 +119,18 @@ def structures(message: Any) -> list:
         return []
 
 
+#: the timeout's member sentence until 2026-12-09 ("That took too long on our side and nothing was changed. Try again.")
+LEGACY_TIMEOUT_TEXT = "that took too long on our side"
+
+
 def _failure_texts() -> list:
     try:
         from api.services import definition_conversation as dconv
         gates = set(dconv.OUT_OF_TIME_GATES) | {"internal:error"}
-        return [str(dconv.REFUSALS.get(g) or "")[:48].lower() for g in gates if dconv.REFUSALS.get(g)]
+        # (2026-12-09, communication audit D10) and the timeout's sentence before it was put in the first person, which
+        # a conversation open across that change still holds
+        return ([str(dconv.REFUSALS.get(g) or "")[:48].lower() for g in gates if dconv.REFUSALS.get(g)]
+                + [LEGACY_TIMEOUT_TEXT])
     except Exception:                              # noqa: BLE001
         return []
 
