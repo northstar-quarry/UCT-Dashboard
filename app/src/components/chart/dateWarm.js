@@ -53,6 +53,11 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
      *   sit in the HTTP cache only, and Go then still paid their decode and the read's own tasks after the key. Read
      *   ahead, the rows are in the registry under the key Go reads, so the pane's read at Go is a memory hit. Only where
      *   the lake answers a window read (store.lakeCarriesWindow), and given up with the draft (the same signal).
+     *   ⚡ (2026-12-09, GO TO A DATE: the first row click after a jump took 94-399 ms) ...AND THE ROWS BESIDE IT. Their
+     *   windows were primed here and read into the store only at Go (useDateWindowWarm), so a row clicked in the first
+     *   few hundred ms after Go waited on that read, and the colour group's every chart with it (useSymbolHandoff: one
+     *   frame for all). Read ahead with the front's, the rows are held at Go: the hidden layer and the neighbour frames
+     *   prepare them as they do at the present. The same rule (the pane's timeframe, the lake only, the draft's signal).
      *   `rest`: ⭐ (2026-12-02, review of #3748) a calendar day RESTED on (pages/charts/widgets/dateRest.js), not typed.
      *   A rest never replaces or stops a live TYPED draft (one that named `tf`): that draft's prime and read-ahead are
      *   what Go reads, and a pointer passing over the calendar must not send Go back to the cold lake path. So while a
@@ -83,7 +88,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           if (!key) continue
           keys.push(key)
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
-          if (sy === syms[0] && paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac)
+          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac)
         }
       }
       return keys

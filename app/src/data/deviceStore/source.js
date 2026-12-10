@@ -19,7 +19,7 @@
 // worker) is a dynamic import, started on the first ask. Until it has loaded, peek answers null and
 // read waits for it.
 
-import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState } from './switch'
+import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
 import { SERVED_TFS, PACK_TFS } from './tfs'
 import { composeServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
@@ -53,6 +53,23 @@ function _load() {
       .catch(_clientUnavailable)
   }
   return _clientP
+}
+
+/**
+ * ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FOR A CHART OF `tf` (the chart's own timeframe code), as one name of
+ * lib/switchSpeed SWITCH_DS: why this page's device store is off (switch.deviceStoreOffDs), 'no-worker' (the client chunk
+ * failed to load), 'unserved' (the device never serves this timeframe), 'starting' (the client not loaded yet), else the
+ * client's own facts (client.dsOf: no-opfs, no-quota, seeding, gap, ready). FIELD DATA ONLY: read by no decision, starts
+ * nothing, asks no worker in the call (hooks/useSymbolHandoff hands it to lib/switchSpeed, which reads it in a frame).
+ */
+export function deviceStoreDs(tf) {
+  const off = deviceStoreOffDs()
+  if (off) return off
+  if (_loadFailures > 0) return 'no-worker'
+  if (!_TFS.has(String(tf))) return 'unserved'
+  const c = _client
+  if (!c) return 'starting'
+  return typeof c.dsOf === 'function' ? c.dsOf(String(tf)) : 'unknown'
 }
 
 /** Columns → the cache's row shape. */
@@ -100,6 +117,10 @@ const _hit = (cols) => {
     // `rthWholeFrom` (2026-12-07): the copy is every regular-session bar the server can serve of the symbol (engine.js
     // `rthWhole`), and this is its first bar's time: a regular-hours view paints it at once however short. null: not known.
     rthWholeFrom: cols.rthWhole === true ? cols.t[0] : null,
+    // `seriesFrom` (2026-12-09): the server's stated oldest row of the series (the pack trailer's `series_from`, the same
+    // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
+    // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
+    seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
     // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
@@ -195,6 +216,12 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.inFlight ? c.inFlight() : 0 } catch { return 0 }
     },
+    /** Diagnostics (2026-12-09): what the worker still owes the page and in which order (client.pendingOps), null before
+     *  the client loaded or from a client without the read. */
+    pendingOps(max) {
+      const c = current()
+      try { return typeof c?.pendingOps === 'function' ? c.pendingOps(max) : null } catch { return null }
+    },
     /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
     packOf(sym, tf) {
       const c = current()
@@ -203,7 +230,9 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
     liveTiming() {
       const c = current()
-      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) }
+      // ⛔ (TERM-033) a failed ask answers `{error}`, never the `null` of "no feed yet": a reader takes only a `through`
+      const failed = (e) => ({ error: String(e?.message || e || 'error') })
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(failed) : Promise.resolve(null) } catch (e) { return Promise.resolve(failed(e)) }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */

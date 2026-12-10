@@ -402,6 +402,303 @@
    "pine_recipe": null,
    "pine": "xo = ta.crossover(a, b)\nconfirmed = xo[bars - 1] and ta.lowest(a - b, bars) > 0",
    "js": "bar.set('d', a === null || b === null ? null : a - b)\nconst k = bar.input.bars, low = bar.ta.lowest('d', k), d0 = bar.past('d', k - 1), d1 = bar.past('d', k)\nconst confirmed = low !== null && low > 0 && d0 !== null && d1 !== null && d1 <= 0"
+  },
+  {
+   "id": "trend_template",
+   "title": "Trend template (Minervini-style rules)",
+   "asks": [
+    "trend template",
+    "minervini",
+    "minervini trend template",
+    "trend template criteria",
+    "minervini criteria",
+    "trend template rules",
+    "sepa"
+   ],
+   "structure": [
+    "several rules on one bar",
+    "count passing",
+    "all pass"
+   ],
+   "params": {
+    "risingBars": {
+     "type": "int",
+     "default": 21,
+     "min": 1
+    },
+    "yearBars": {
+     "type": "int",
+     "default": 252,
+     "min": 20
+    },
+    "nearHighPct": {
+     "type": "float",
+     "default": 25
+    },
+    "aboveLowPct": {
+     "type": "float",
+     "default": 30
+    }
+   },
+   "contract": "Seven rules on closes and SMAs: close > SMA150 and SMA200; SMA150 > SMA200; SMA200 > its value `risingBars` ago; SMA50 > SMA150 and SMA200; close > SMA50; close >= (1 + aboveLowPct%) x 52w low; close >= (1 - nearHighPct%) x 52w high (52w = `yearBars` highs/lows). passed = rules true (null until every input exists); allPass = all seven. No RS rating rule.",
+   "formula": "close > sma(close, 150) && close > sma(close, 200) && sma(close, 150) > sma(close, 200) && sma(close, 200) > sma(close, 200)[21] && sma(close, 50) > sma(close, 150) && sma(close, 50) > sma(close, 200) && close > sma(close, 50) && close >= 1.3 * lowest(low, 252) && close >= 0.75 * highest(high, 252)",
+   "formula_why": "the formula is the all-pass flag; the count of rules passing is clearer as a script",
+   "pine_recipe": null,
+   "pine": "s50 = ta.sma(close, 50)\ns150 = ta.sma(close, 150)\ns200 = ta.sma(close, 200)\nhi52 = ta.highest(high, yearBars)\nlo52 = ta.lowest(low, yearBars)\npassed = (close > s150 and close > s200 ? 1 : 0) + (s150 > s200 ? 1 : 0) + (s200 > s200[risingBars] ? 1 : 0) + (s50 > s150 and s50 > s200 ? 1 : 0) + (close > s50 ? 1 : 0) + (close >= lo52 * (1 + aboveLowPct / 100) ? 1 : 0) + (close >= hi52 * (1 - nearHighPct / 100) ? 1 : 0)\nallPass = passed == 7",
+   "js": "const c = bar.close, s50 = bar.ta.sma('close', 50), s150 = bar.ta.sma('close', 150)\nconst s200 = bar.set('tt200', bar.ta.sma('close', 200)), s200Ago = bar.past('tt200', bar.input.risingBars)\nconst hi52 = bar.ta.highest('high', bar.input.yearBars), lo52 = bar.ta.lowest('low', bar.input.yearBars)\nconst ready = [s50, s150, s200, s200Ago, hi52, lo52].every((x) => x !== null)\nconst rules = ready ? [c > s150 && c > s200, s150 > s200, s200 > s200Ago, s50 > s150 && s50 > s200, c > s50,\n  c >= lo52 * (1 + bar.input.aboveLowPct / 100), c >= hi52 * (1 - bar.input.nearHighPct / 100)] : []\nconst passed = ready ? rules.filter(Boolean).length : null, allPass = ready && passed === 7"
+  },
+  {
+   "id": "rs_line_new_high",
+   "title": "RS line new high (and RS new high before price)",
+   "asks": [
+    "rs new high",
+    "rs new highs",
+    "rs line new high",
+    "rs line new highs",
+    "rs line at a new high",
+    "rs line at new highs",
+    "rs at new highs",
+    "rs line makes a new high",
+    "rs line making new highs",
+    "rs new high before price",
+    "rs line leading price",
+    "rs leads price",
+    "relative strength new high"
+   ],
+   "structure": [
+    "ratio to another symbol",
+    "n-bar high of the ratio",
+    "compare with price's own high"
+   ],
+   "params": {
+    "benchmark": {
+     "type": "symbol",
+     "default": "SPY"
+    },
+    "length": {
+     "type": "int",
+     "default": 252,
+     "min": 2
+    }
+   },
+   "contract": "RS line = close / benchmark close. rsNewHigh: the RS line is at its highest of the last `length` bars (this bar included). rsLeads (RS new high before price): rsNewHigh while the close is still below its own `length`-bar highest close. Null where the benchmark has no bar in the window.",
+   "formula": "close / sym(\"SPY\", close) >= highest(close / sym(\"SPY\", close), 252); before price: && close < highest(close, 252)",
+   "pine_recipe": null,
+   "pine": "bench = request.security(benchmark, timeframe.period, close)\nrs = close / bench\nrsNewHigh = rs >= ta.highest(rs, length)\nrsLeads = rsNewHigh and close < ta.highest(close, length)",
+   "js": "// symbols: ['SPY']\nconst b = bar.symbol('SPY')\nconst rsl = bar.set('rsl', b === null ? null : bar.close / b)\nconst rsHigh = bar.ta.highest('rsl', bar.input.length), closeHigh = bar.ta.highest('close', bar.input.length)\nconst rsNewHigh = rsl !== null && rsHigh !== null && rsl >= rsHigh\nconst rsLeads = rsNewHigh && closeHigh !== null && bar.close < closeHigh"
+  },
+  {
+   "id": "contraction_pullbacks",
+   "title": "Contracting pullbacks (VCP)",
+   "asks": [
+    "vcp",
+    "vcps",
+    "volatility contraction",
+    "volatility contraction pattern",
+    "contracting pullbacks",
+    "contractions",
+    "tightening pullbacks",
+    "shrinking pullbacks",
+    "pullbacks getting shallower"
+   ],
+   "structure": [
+    "pivot",
+    "swing high to next swing low",
+    "compare with the previous depth"
+   ],
+   "params": {
+    "swing": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    }
+   },
+   "contract": "Swing highs/lows are pivots with `swing` bars each side (known `swing` bars late, ties as in pivots). Each swing low after a swing high is one pullback: depth % = 100 x (high - low) / high. contractions counts pullbacks in a row each shallower than the one before (1 = the first, resets to 1 when one is deeper). pivot = the last swing high (the buy point).",
+   "formula": null,
+   "formula_why": "pairs each swing high with the next swing low and compares with the previous pullback: a state a formula cannot carry",
+   "pine_recipe": null,
+   "pine": "ph = ta.pivothigh(high, swing, swing)\npl = ta.pivotlow(low, swing, swing)\nvar float lastHigh = na\nvar float lastDepth = na\nvar int contractions = 0\nvar bool awaitingLow = false\nif not na(ph)\n    lastHigh := ph\n    awaitingLow := true\nif not na(pl) and awaitingLow\n    depth = 100 * (lastHigh - pl) / lastHigh\n    contractions := not na(lastDepth) and depth < lastDepth ? contractions + 1 : 1\n    lastDepth := depth\n    awaitingLow := false\npivot = lastHigh",
+   "js": "const R = bar.input.swing, s = bar.state\nconst piv = (src, low) => { const c = bar.past(src, R); if (c === null) return null\n  for (let k = 0; k <= 2 * R; k++) { if (k === R) continue; const v = bar.past(src, k)\n    if (v === null || (low ? v < c : v > c) || (k < R && v === c)) return null } return c }\nconst ph = piv('high', false), pl = piv('low', true)\nif (ph !== null) { s.vcpHigh = ph; s.vcpOpen = true }\nif (pl !== null && s.vcpOpen) { const d = 100 * (s.vcpHigh - pl) / s.vcpHigh\n  s.vcpCount = s.vcpDepth !== undefined && d < s.vcpDepth ? s.vcpCount + 1 : 1; s.vcpDepth = d; s.vcpOpen = false }\nconst pivot = s.vcpHigh ?? null, depth = s.vcpDepth ?? null, contractions = s.vcpCount ?? 0"
+  },
+  {
+   "id": "fair_value_gap",
+   "title": "Fair value gaps (3-candle imbalance), kept until filled",
+   "asks": [
+    "fair value gap",
+    "fair value gaps",
+    "fvg",
+    "fvgs",
+    "price imbalance",
+    "three candle imbalance",
+    "3 candle imbalance",
+    "liquidity void"
+   ],
+   "structure": [
+    "three-bar pattern",
+    "list of open zones",
+    "fill tracking"
+   ],
+   "params": {
+    "maxZones": {
+     "type": "int",
+     "default": 10,
+     "min": 1
+    }
+   },
+   "contract": "Bullish gap on this bar: low > high two bars back; zone [high[2], low]. Bearish: high < low[2]; zone [high, low[2]]. Open zones are tested on LATER bars only: fill = deepest share of the zone price has traded into (0..1, bull from its top down); dropped at fill 1 (a later low reaches its bottom; bear mirrored); only the newest `maxZones` per side are kept.",
+   "formula": null,
+   "formula_why": "zones kept until filled need a list; a formula holds one series (the bare pattern is low > high[2])",
+   "pine_recipe": "fair-value-gaps",
+   "js": "const s = bar.state; s.fvgBull ??= []; s.fvgBear ??= []\nconst h2 = bar.past('high', 2), l2 = bar.past('low', 2)\nfor (const z of s.fvgBull) z.fill = Math.max(z.fill, Math.min(1, (z.top - bar.low) / (z.top - z.bottom)))\nfor (const z of s.fvgBear) z.fill = Math.max(z.fill, Math.min(1, (bar.high - z.bottom) / (z.top - z.bottom)))\ns.fvgBull = s.fvgBull.filter((z) => z.fill < 1); s.fvgBear = s.fvgBear.filter((z) => z.fill < 1)\nif (h2 !== null && bar.low > h2) s.fvgBull.push({ top: bar.low, bottom: h2, fill: 0, at: bar.index })\nif (l2 !== null && bar.high < l2) s.fvgBear.push({ top: l2, bottom: bar.high, fill: 0, at: bar.index })\nif (s.fvgBull.length > bar.input.maxZones) s.fvgBull.shift()\nif (s.fvgBear.length > bar.input.maxZones) s.fvgBear.shift()\nconst lastBull = s.fvgBull.length ? s.fvgBull[s.fvgBull.length - 1] : null\nconst bullOpen = s.fvgBull.length, bearOpen = s.fvgBear.length"
+  },
+  {
+   "id": "market_state_ftd",
+   "title": "Market state: rally attempt, follow-through day, distribution days",
+   "asks": [
+    "follow through day",
+    "follow through days",
+    "ftd",
+    "rally attempt",
+    "distribution day",
+    "distribution days",
+    "distribution day count",
+    "confirmed uptrend",
+    "market in correction",
+    "market state",
+    "uptrend under pressure"
+   ],
+   "structure": [
+    "state kept across bars",
+    "count over a window"
+   ],
+   "params": {
+    "ftdDay": {
+     "type": "int",
+     "default": 4,
+     "min": 2
+    },
+    "ftdPct": {
+     "type": "float",
+     "default": 1.5
+    },
+    "distPct": {
+     "type": "float",
+     "default": 0.2
+    },
+    "distWindow": {
+     "type": "int",
+     "default": 25,
+     "min": 1
+    },
+    "distMax": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    }
+   },
+   "contract": "Run on the index. Distribution day: close down >= distPct% on volume above the prior bar's; distCount = those in the last distWindow bars. State 0 correction -> 1 on an up close (low = min of its and the prior low) -> 2 (FTD) on day >= ftdDay up >= ftdPct% on higher volume; 1 -> 0 below that low; 2 -> 0 on a close below the FTD low or distCount >= distMax.",
+   "formula": null,
+   "formula_why": "a three-state machine with a day count and a remembered low; a formula holds the distribution test only: close <= close[1] * (1 - 0.2 / 100) && volume > volume[1]",
+   "pine_recipe": "follow-through-day",
+   "pine": "isDist = close <= close[1] * (1 - distPct / 100) and volume > volume[1]\ndistCount = math.sum(isDist ? 1 : 0, distWindow)\n// the attempt / follow-through state: the follow-through-day recipe; a confirmed uptrend ends on close < the FTD low or distCount >= distMax",
+   "js": "const s = bar.state; s.mkt ??= 0; s.dist ??= []\nconst pc = bar.past('close'), pv = bar.past('volume'), pl = bar.past('low')\nconst chg = pc === null ? null : 100 * (bar.close - pc) / pc, upVol = pv !== null && bar.volume > pv\ns.dist.push(chg !== null && chg <= -bar.input.distPct && upVol); if (s.dist.length > bar.input.distWindow) s.dist.shift()\nconst distCount = s.dist.filter(Boolean).length\nlet ftd = false\nif (s.mkt === 0) { if (chg !== null && chg > 0) { s.mkt = 1; s.day = 1; s.low = Math.min(bar.low, pl) } }\nelse if (s.mkt === 1) { s.day += 1\n  if (bar.low < s.low) s.mkt = 0\n  else if (s.day >= bar.input.ftdDay && chg >= bar.input.ftdPct && upVol) { s.mkt = 2; s.ftdLow = bar.low; ftd = true } }\nelse if (bar.close < s.ftdLow || distCount >= bar.input.distMax) s.mkt = 0\nconst marketState = s.mkt   // 0 correction, 1 rally attempt, 2 confirmed uptrend"
+  },
+  {
+   "id": "forward_returns_table",
+   "title": "Forward returns after a signal (table)",
+   "asks": [
+    "forward returns",
+    "forward return",
+    "forward performance",
+    "returns after the signal",
+    "return after the signal",
+    "average return after",
+    "hit rate",
+    "win rate",
+    "how often it works",
+    "what happens after the signal",
+    "backtest the signal"
+   ],
+   "structure": [
+    "signal series",
+    "outcome known H bars later",
+    "running sums per horizon",
+    "table on the last bar"
+   ],
+   "params": {
+    "horizons": {
+     "type": "int list",
+     "default": [
+      5,
+      20,
+      60
+     ]
+    }
+   },
+   "contract": "A signal on bar j counts for horizon H only on bar j + H, when its outcome exists (no look-ahead: a signal fewer than H bars old is not in H's row). Return = 100 x (close[j+H] / close[j] - 1). Per horizon: n, average return, hit rate = % of returns > 0. Drawn as a table on the last bar.",
+   "formula": null,
+   "formula_why": "a table of per-horizon statistics over every past signal; a formula holds one series",
+   "pine_recipe": null,
+   "pine": "var hz = array.from(5, 20, 60)\nvar sums = array.new_float(3, 0.0)\nvar wins = array.new_int(3, 0)\nvar cnt = array.new_int(3, 0)\nfor i = 0 to 2\n    h = array.get(hz, i)\n    if signal[h] and not na(close[h])\n        r = 100 * (close / close[h] - 1)\n        array.set(sums, i, array.get(sums, i) + r)\n        array.set(cnt, i, array.get(cnt, i) + 1)\n        array.set(wins, i, array.get(wins, i) + (r > 0 ? 1 : 0))\n// on barstate.islast: a table with, per row, h, n = cnt, avg = sums / cnt, hit rate = 100 * wins / cnt",
+   "js": "// signal: this bar's boolean, from the script around it\nbar.set('fwdSig', signal)\nconst s = bar.state; s.fwd ??= {}\nfor (const H of [5, 20, 60]) { const r = (s.fwd[H] ??= { n: 0, sum: 0, wins: 0 })\n  const was = bar.past('fwdSig', H), c0 = bar.past('close', H)\n  if (was && c0 !== null) { const ret = 100 * (bar.close / c0 - 1); r.n += 1; r.sum += ret; if (ret > 0) r.wins += 1 } }\nconst avgRet = (H) => (s.fwd[H].n ? s.fwd[H].sum / s.fwd[H].n : null)\nconst hitRate = (H) => (s.fwd[H].n ? 100 * s.fwd[H].wins / s.fwd[H].n : null)\n// if (bar.isLast) bar.table(...): one row per H with s.fwd[H].n, avgRet(H), hitRate(H)"
+  },
+  {
+   "id": "pocket_pivot",
+   "title": "Pocket pivot",
+   "asks": [
+    "pocket pivot",
+    "pocket pivots",
+    "pocket pivot volume",
+    "pocket pivot buy point"
+   ],
+   "structure": [
+    "up day",
+    "volume vs the prior window's down days"
+   ],
+   "params": {
+    "lookback": {
+     "type": "int",
+     "default": 10,
+     "min": 1
+    }
+   },
+   "contract": "An up close (close > prior close) on volume above the highest volume of any DOWN day (close < its prior close) in the `lookback` bars before this one (this bar excluded; a window with no down day reads 0). Null until the window is whole. Trend context (above the 10/50 SMA) is the request's to add.",
+   "formula": "close > close[1] && volume > highest(close < close[1] ? volume : 0, 10)[1]",
+   "pine_recipe": null,
+   "pine": "downVol = close < close[1] ? volume : 0\nmaxDown = ta.highest(downVol, lookback)[1]\npocketPivot = close > close[1] and volume > maxDown",
+   "js": "let maxDown = null\nfor (let k = 1; k <= bar.input.lookback; k++) { const c = bar.past('close', k), p = bar.past('close', k + 1), v = bar.past('volume', k)\n  if (c === null || p === null || v === null) { maxDown = null; break }\n  maxDown = Math.max(maxDown ?? 0, c < p ? v : 0) }\nconst pc = bar.past('close')\nconst pocketPivot = maxDown !== null && pc !== null && bar.close > pc && bar.volume > maxDown"
+  },
+  {
+   "id": "opening_range",
+   "title": "Opening range breakout (per session)",
+   "asks": [
+    "opening range breakout",
+    "opening range breakouts",
+    "opening range breakdown",
+    "orb breakout",
+    "orb breakdown",
+    "breaks the opening range",
+    "break of the opening range",
+    "breakout of the opening range",
+    "opening range break"
+   ],
+   "structure": [
+    "reset on new session",
+    "running high/low in the first minutes",
+    "first close outside, once per session"
+   ],
+   "params": {
+    "minutes": {
+     "type": "int",
+     "default": 30,
+     "min": 1
+    }
+   },
+   "contract": "Per New York session: orHigh/orLow = high/low of the regular-session bars in the first `minutes` (09:30 onward), held for the session. After the range is complete, breakout = the FIRST close above orHigh that session, breakdown = the first close below orLow (each at most once per session). Intraday charts only.",
+   "formula": "openingRangeHigh(30) / openingRangeLow(30); every close above: crossOver(close, openingRangeHigh(30))",
+   "formula_why": "the first breakout of each session only needs a per-session flag: say a script builds it",
+   "pine_recipe": "opening-range",
+   "js": "const s = bar.state, m = bar.session.minute, end = 570 + bar.input.minutes\nif (bar.session.isNew) { s.orHi = null; s.orLo = null; s.orUp = false; s.orDn = false }\nconst building = bar.session.regular && m !== null && m < end\nif (building) { s.orHi = Math.max(s.orHi ?? bar.high, bar.high); s.orLo = Math.min(s.orLo ?? bar.low, bar.low) }\nconst done = !building && bar.session.regular && m !== null && m >= end && s.orHi !== null\nconst breakout = done && !s.orUp && bar.close > s.orHi, breakdown = done && !s.orDn && bar.close < s.orLo\nif (breakout) s.orUp = true\nif (breakdown) s.orDn = true\nconst orHigh = s.orHi, orLow = s.orLo"
   }
  ]
 }

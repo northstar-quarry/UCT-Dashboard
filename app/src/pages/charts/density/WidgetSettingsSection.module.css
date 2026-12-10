@@ -68,3 +68,37 @@
 .chev, .chevOpen { color: var(--menu-text-faint, #93939a); transition: transform 0.14s ease; }
 .chevOpen { transform: rotate(180deg); }
 .customToggle + .customToggle, .customToggle ~ section:first-of-type { margin-top: 14px; }
+
+/* ── Your looks (owner audit 12-08): saved mixes as cards (delete ✕ on hover), and Save this mix. ── */
+.savedWrap { position: relative; display: flex; }
+.savedWrap > .look { flex: 1 1 auto; min-width: 0; }
+.savedDelete {
+  position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 5px; border: none; cursor: pointer; font-size: 10px; line-height: 1;
+  background: var(--menu-bg, #111214); color: var(--menu-text-dim, #a9a59b);
+  opacity: 0; transition: opacity 0.12s ease;
+}
+.savedWrap:hover .savedDelete, .savedDelete:focus-visible { opacity: 1; }
+.savedDelete:hover { color: var(--menu-text, #ededed); }
+.saveRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.saveInput {
+  flex: 1 1 180px; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px;
+  background: var(--menu-input-bg, #1a1b1f); border: 1px solid var(--menu-border, #2a2b30); border-radius: 6px;
+  color: var(--menu-text, #ededed); font-size: 12.5px; outline: none;
+}
+.saveInput:focus { border-color: color-mix(in srgb, var(--menu-text, #ededed) 30%, transparent); }
+.savePrimary {
+  height: 30px; padding: 0 14px; border: none; border-radius: 6px; cursor: pointer;
+  background: var(--menu-text, #ededed); color: var(--menu-bg, #111214); font-size: 12px; font-weight: 600;
+}
+.savePrimary:disabled { opacity: 0.4; cursor: default; }
+.saveGhost {
+  height: 30px; padding: 0 12px; border-radius: 6px; cursor: pointer; margin-top: 10px;
+  background: transparent; border: 1px solid var(--menu-divider, #2a2a2e);
+  color: var(--menu-text, #d4d4d4); font-size: 12px;
+}
+.saveRow .saveGhost { margin-top: 0; }
+.saveGhost:hover { border-color: color-mix(in srgb, var(--menu-text, #ededed) 30%, transparent); }
+.saveNote { flex-basis: 100%; font-size: 11px; color: var(--menu-text-faint, #93939a); }
+

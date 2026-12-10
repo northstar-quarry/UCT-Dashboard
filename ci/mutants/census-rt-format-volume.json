@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Runtime lane: `str.tostring(x, format.volume)` prints through the host lane's one captured volume formatter and stops by name where it withholds. Each rule, broken once, must turn the rail red.",
+ "mutants": [
+  {
+   "id": "RTV-1",
+   "mutant": "`format.volume` keeps its refusal on the runtime lane (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            if (!atObjectDoor && f && f.type === 'name' && f.name === 'format.volume'",
+   "to": "            if (false && !atObjectDoor && f && f.type === 'name' && f.name === 'format.volume'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/rtFormatVolume.test.js -t \"millions\"",
+   "expectRed": "millions"
+  },
+  {
+   "id": "RTV-2",
+   "mutant": "a volume the formatter withholds is printed (as nothing) instead of stopping the run by name",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "  const s = volumeNumberText(v)",
+   "to": "  const s = volumeNumberText(v) ?? ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/rtFormatVolume.test.js -t \"below one million\"",
+   "expectRed": "below one million"
+  }
+ ]
+}

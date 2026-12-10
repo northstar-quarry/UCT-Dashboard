@@ -119,7 +119,7 @@ def test_the_strip_reads_in_order_with_plain_facts():
     keys = [i["key"] for i in ctx["items"]]
     assert keys == ["rs", "rs_line", "group", "earnings", "adr", "stretch", "dollar_volume"]
     texts = {i["key"]: i["text"] for i in ctx["items"]}
-    assert texts["rs"] == "RS 94" and texts["group"] == "Group 12/197" and texts["earnings"] == "ER in 9d"
+    assert texts["rs"] == "RS 94" and texts["group"] == "Group 12/197, up 3 in 4w" and texts["earnings"] == "ER in 9d"
     assert re.fullmatch(r"ADR \d+\.\d%", texts["adr"])
     assert re.fullmatch(r"\d+(\.\d)?% (over|under) 20 EMA", texts["stretch"])
     assert re.fullmatch(r"\$Vol \d+(\.\d)?[KMB]", texts["dollar_volume"])

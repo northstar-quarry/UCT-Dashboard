@@ -774,6 +774,28 @@ function copyLookPlan(toWords, fromWords, ctx) {
   return { kind: 'ops', ops: to.map(r => ({ action: 'chartSetup.copyLook', target: r, args: { from } })) }
 }
 
+/** TARGET vs REFERENCE (UCT_AGENT_TARGET_ROLES_ENABLED; targetRoles.js): the chart ROLES this reader already reads, for the rails —
+ *  never a plan. The WHOLE message as a match sentence (MATCH_RE / MATCH2_RE, anchored, so a compound never matches), resolved by
+ *  copyLookPlan itself → { kind: 'match', targets, reference }; as a copy sentence (COPY_RE) → { kind: 'copy', targets: the
+ *  destination charts, reference: null (the plan's own `from` is the reference) }; else null. No new words. */
+export function chartRoles(text, { host = null, memory = null, epoch = null } = {}) {
+  try {
+    const t = tidy(text)
+    if (!t) return null
+    const m = MATCH_RE.exec(t) || MATCH2_RE.exec(t)
+    if (m) {
+      const r = copyLookPlan(m[1], m[2], { host, memory, epoch })
+      return r?.kind === 'ops' && r.ops.length ? { kind: 'match', targets: r.ops.map(o => o.target), reference: r.ops[0].args.from } : null
+    }
+    const c = COPY_RE.exec(t)
+    if (c) {
+      const set = chartSet(c[2], { host })
+      return set?.refs?.length ? { kind: 'copy', targets: [...set.refs], reference: null } : null
+    }
+    return null
+  } catch { return null }
+}
+
 // ── the entry point ───────────────────────────────────────────────────────────────────────────────────
 function readOnce(t, ctx) {
   const { host, memory, epoch } = ctx

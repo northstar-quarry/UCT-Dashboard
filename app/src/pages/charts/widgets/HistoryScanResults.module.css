@@ -24,6 +24,28 @@
 }
 .line { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .day { font-weight: 600; color: var(--widget-text-strong, #f8f7f3); }
+/* (owner 12-09) ‹ › walk the scan one trading day back / forward. Quiet glyph buttons in the theme's text colour. */
+.dayNav { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; vertical-align: middle; }
+.dayStep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  /* (2026-12-09) the widget ink is painted at runtime (components/chart/chartThemes.js); its fallback is the THEME's own
+     bright ink, never a Graphite literal (terminalReachableContrast: the ‹ › step is no new rule under AA) */
+  color: var(--widget-text-strong, var(--text-bright));
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dayStep:hover:not(:disabled) { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 9%, transparent); }
+.dayStep:disabled { color: var(--widget-text, var(--text-muted, #a9a59b)); cursor: default; }
 .count { color: var(--widget-text, #a9a59b); cursor: default; }
 .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .soft {

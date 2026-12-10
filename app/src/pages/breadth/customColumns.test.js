@@ -125,3 +125,12 @@ describe('formula over the Monitor columns', () => {
     expect(formulaValue({ add: [{ col: 'vix' }, { num: 1 }] }, get)).toBe(null)
   })
 })
+
+describe('breadth of groups', () => {
+  it('reads like a count, or a % when it is a share of groups', async () => {
+    const { numberKind } = await import('./customColumns')
+    expect(numberKind({ measure: 'groups', rule: {} })).toBe('count')
+    expect(numberKind({ measure: 'groups', rule: { as: 'pct' } })).toBe('pct')
+    expect(numberKind({ measure: 'pct' })).toBe('pct')
+  })
+})

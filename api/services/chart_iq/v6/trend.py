@@ -1567,46 +1567,86 @@ def sens_extras(S, ctx, drawn: list) -> list:
         for key in ("now", "upper_now", "lower_now"):
             if isinstance(d.get(key), (int, float)):
                 near_drawn.append(float(d[key]))
-    out, seen = [], set()
+    out, seen, used = [], set(), []
     for x in pool_pick(S, k, SENS_POOL_CAP):
-        side = x["side"]
-        flat = abs(x["slope"]) < POOL_FLAT * A
-        if flat:
-            label = "Support line" if side == "support" else "Resistance line"
-        elif side == "support":
-            label = "Uptrend line" if x["slope"] > 0 else "Support line"
-        else:
-            label = "Downtrend line" if x["slope"] < 0 else "Resistance line"
         if any(abs(x["now"] - q) <= SENS_DUP_ATR * A for q in near_drawn):
             continue
-        a_d, b_d = S.t(x["a"]), S.t(x["b"])
-        word = "lows" if side == "support" else "highs"
         lvl = 4 if x["touch"] >= SENS_TOUCHES_4 else 5
-        text = "Line through the %s and %s %s: %d touches. Now near %s; a close %s it breaks it." % (
-            C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], C.px(x["now"]), "under" if side == "support" else "over")
-        m = K.mark(AREA, "line", side, label, anchors=(a_d, b_d, side), priority=SENS_PRIORITY[lvl], status="active",
-                   hover_title=label, hover_text=text, pts=[(a_d, x["pa"]), (b_d, x["pb"])], d1=None, dash=False,
-                   ext_to=None,
-                   detail={"scale": "linear", "side": side, "trend": ("up" if x["slope"] > 0 else "down"),
-                           "tier": "pool", "touches": x["touch"], "now": C.rp(x["now"]),
-                           "slope": round(x["slope"], 6), "broken": None, "extend_bars": EXTEND_BARS})
-        brk = _pool_break(S, x, side, k, A)
-        if brk is not None:
-            # r15 H7: a pool line price has closed through is drawn as broken (dashed, to the break), never as an
-            # active resistance under price / support over it
-            m["status"], m["dash"], m["ext_to"] = "broken", True, S.t(brk)
-            m["detail"]["broken"] = S.t(brk)
-            m["hover"]["title"] = ("%s · broken %s" % (label, C.md(S.t(brk), ref)))[:K.HOVER_TITLE_MAX]
-            m["hover"]["text"] = ("Line through the %s and %s %s: %d touches. Closed %s it %s." % (
-                C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], "under" if side == "support" else "over",
-                C.md(S.t(brk), ref)))[:K.HOVER_TEXT_MAX]
+        m = _pool_mark(S, x, A, ref, lvl, SENS_PRIORITY[lvl])
         if m["id"] in seen or not line_geometry(m, dates, S.h, S.l, S.c, A)["ok"]:
             continue
         m["sens"] = lvl
         seen.add(m["id"])
+        used.append(x)
         near_drawn.append(float(x["now"]))
         out.append(m)
+    if SENS5_ALL:
+        out += _level5_lines(S, k, A, ref, drawn, seen, used)
     return out
+
+
+# r20 B6b (owner 12/09: "even the highest sensitivity misses a lot"): level 5 shows every pool line, not the 12 the
+# level-4 pass reads through the v11 proof. Of the 46 trader lines level 5 missed on the train charts, 16 were in the
+# pool past the cap of 12 and 12 were read but cut by the proof (3 touches or a 15-bar span: a 3-8 bar flag line is
+# neither) or by being near a drawn line TODAY though it starts somewhere else. Here a line is kept unless it IS a line
+# already shown (_pool_dup: same price today AND at its first anchor) or shares both anchors with a drawn line.
+SENS5_ALL = True
+SENS5_POOL_CAP = 40            # pool lines read for level 5
+SENS5_MAX = 12                 # level-5 lines at most (common.BUDGET sens trend[4] caps the area in all)
+SENS5_PRIORITY = 20            # under every level-4 extra (SENS_PRIORITY 5: 30)
+
+
+def _level5_lines(S, k: int, A: float, ref: str, drawn: list, seen: set, used: list) -> list:
+    anchors = {tuple(q["d"] for q in (m.get("pts") or [])[:2]) for m in drawn}
+    out = []
+    for x in pool_pick(S, k, SENS5_POOL_CAP):
+        if len(out) >= SENS5_MAX:
+            break
+        if (S.t(x["a"]), S.t(x["b"])) in anchors or any(_pool_dup(x, y, A) for y in used):
+            continue
+        m = _pool_mark(S, x, A, ref, 5, max(5, SENS5_PRIORITY - len(out)))
+        if m["id"] in seen:
+            continue
+        m["sens"] = 5
+        m["detail"]["l5"] = True
+        seen.add(m["id"])
+        used.append(x)
+        out.append(m)
+    return out
+
+
+def _pool_mark(S, x: dict, A: float, ref: str, lvl: int, priority: int) -> dict:
+    """One pool line as a trend mark (active, or broken and dashed to its break)."""
+    k = S.n - 1
+    side = x["side"]
+    flat = abs(x["slope"]) < POOL_FLAT * A
+    if flat:
+        label = "Support line" if side == "support" else "Resistance line"
+    elif side == "support":
+        label = "Uptrend line" if x["slope"] > 0 else "Support line"
+    else:
+        label = "Downtrend line" if x["slope"] < 0 else "Resistance line"
+    a_d, b_d = S.t(x["a"]), S.t(x["b"])
+    word = "lows" if side == "support" else "highs"
+    text = "Line through the %s and %s %s: %d touches. Now near %s; a close %s it breaks it." % (
+        C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], C.px(x["now"]), "under" if side == "support" else "over")
+    m = K.mark(AREA, "line", side, label, anchors=(a_d, b_d, side), priority=priority, status="active",
+               hover_title=label, hover_text=text, pts=[(a_d, x["pa"]), (b_d, x["pb"])], d1=None, dash=False,
+               ext_to=None,
+               detail={"scale": "linear", "side": side, "trend": ("up" if x["slope"] > 0 else "down"),
+                       "tier": "pool", "touches": x["touch"], "now": C.rp(x["now"]),
+                       "slope": round(x["slope"], 6), "broken": None, "extend_bars": EXTEND_BARS})
+    brk = _pool_break(S, x, side, k, A)
+    if brk is not None:
+        # r15 H7: a pool line price has closed through is drawn as broken (dashed, to the break), never as an
+        # active resistance under price / support over it
+        m["status"], m["dash"], m["ext_to"] = "broken", True, S.t(brk)
+        m["detail"]["broken"] = S.t(brk)
+        m["hover"]["title"] = ("%s · broken %s" % (label, C.md(S.t(brk), ref)))[:K.HOVER_TITLE_MAX]
+        m["hover"]["text"] = ("Line through the %s and %s %s: %d touches. Closed %s it %s." % (
+            C.md(a_d, ref), C.md(b_d, ref), word, x["touch"], "under" if side == "support" else "over",
+            C.md(S.t(brk), ref)))[:K.HOVER_TEXT_MAX]
+    return m
 
 
 # ------------------------------------------------------------------------------------------- v11 line geometry

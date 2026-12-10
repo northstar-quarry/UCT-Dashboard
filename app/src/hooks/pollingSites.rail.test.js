@@ -404,6 +404,13 @@ const BARE_POLL_SITES = {
   // 2 → 1 (2026-11-30): the inline admin analogues fetch (6-hour poll) left the page
   // when Analogues became its own tab (`breadth/analogues/AnaloguesTab.jsx`).
   'app/src/pages/Breadth.jsx': 1,
+  // Monitor custom columns (POST-CENSUS row, 2026-12-09; the site arrived unlisted with e5327e4a50, 2026-12-06, and
+  // turned this rail red). A JOB-STATUS poll like EvidenceTab's: 2 s only while a column's history is queued or being
+  // built (it lands in seconds and the member is watching it fill), else 5 min (a close is added once a day). Bare,
+  // not `useMobileSWR`: the wrapper would double the 2 s fill tick on a touch client (the wait a member sees) and flip
+  // the `revalidateOnFocus: false` the call site sets by hand; the 5 min tick halving on a phone saves ~1 request per
+  // 10 min. The NUMBER form is load-bearing (the source says why: swr re-reads a function only when its timer fires).
+  'app/src/pages/breadth/customColumns.js': 1,
   'app/src/pages/FlowScoreboard.jsx': 1,
   'app/src/pages/ModelBook.jsx': 3,
   'app/src/pages/MorningWire.jsx': 1,

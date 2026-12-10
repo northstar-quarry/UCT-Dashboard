@@ -32,7 +32,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibil
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -42,7 +42,7 @@ import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
-import { isRthBar } from './barTime'
+import { isRthBar, rthRowCount } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -507,6 +507,20 @@ export function useBarSnapshotBars({
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
+  // ⚡⚡ (2026-12-09, "every switch under 60 ms") A TIMEFRAME PRESS PAINTS THE DEVICE'S COPY BY THE SYMBOL SWITCH'S OWN RULE.
+  // A symbol switch paints a held device copy in its key task when the device rule passes it (prefetch.deviceVerdict:
+  // not answered by the server, the store's status paints, and deviceRefusalOf: complete through its stamp, the current
+  // bucket reached in session, not an extended view of a shared key, no kill). The press asked the copy a different
+  // question: its forming bar was judged by WHEN IT WAS WRITTEN (`devWrittenStale`: a server `rev` or proof), which a device
+  // row never carries, so in session every press onto a device copy held the previous timeframe for the server's answer
+  // (`_behindForming`, the empty hold). The copy's own stamp is the device's proof of currentness, the one the switch
+  // reads: a copy the device rule passes is not held for its forming bar's write time (`_behindUnanswered`). The decision
+  // is that one function, asked as the entry stands (`peekOnly`: no re-read while rendering). Anything it refuses waits for
+  // the answer as before. ⛔ (review of #4456) The session clock still comes first: rows short of the forming bucket in
+  // session are behind (`_behindUnanswered`'s first rule, and the edge's `_localTailComplete`), whatever the stamp says.
+  // The rows' rules (the view's need, the lake, the deep history) are unchanged.
+  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
+    && (() => { try { return deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true } catch { return false } })()
   // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
   // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of
   // session only the server's proof through the last close settles a copy, answered or local (edgeSettled 'closed').
@@ -539,7 +553,19 @@ export function useBarSnapshotBars({
   const _lakeAge = Date.now() - _lakeSwitchRef.current.t0
   // a clock that stepped backwards reads as expired, and the timer below ends the hold whatever the
   // clock says, so the bound holds on any clock (review of #1795)
-  const _lakeHold = _lakeDue && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
+  // ⚡ (2026-12-09, "every switch under 60 ms") ...AND A KEY THAT ALREADY COVERS THE VIEW NEVER WAITS FOR THE LAKE. The lake's
+  // depth is OLDER rows: once the held rows reach the view the press keeps (its zoom width plus the averages' lookback, the
+  // symbol switch's own rule: paintLog viewNeedOfSpan, useSymbolHandoff paintsWholeNow `rows >= need`, and `_viewShort`
+  // below), the join lands behind the left edge and changes nothing on screen. A warm key (the device's pack, a dwell's
+  // copy) painted up to LAKE_JOIN_WAIT_MS late for nothing. Short of the view, the hold is unchanged. The right edge's own
+  // proof (`_edgeWait`) still decides on its own.
+  // ⛔ (review of #4442) THE ROWS THE VIEW DRAWS, never the rows held: counted by the symbol switch's OWN reader (the store's
+  // heldRows -> prefetch._viewRows -> barTime.rthRowCount on a regular-hours view, the pack's whole-series name included),
+  // the one the double buffer's press uses too. A 5m key holding 1,152 rows of which a regular-hours view draws 468 is
+  // short of a 600-row view: it holds for the lake as before.
+  const _lakeNeed = _lakeDue && Array.isArray(chosen) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _lakeCovers = _lakeNeed > 0 && heldRows(sym, resolvedTf, { showExtended, viewWindow, upTo: _lakeNeed }) >= _lakeNeed
+  const _lakeHold = _lakeDue && !_lakeCovers && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
   useEffect(() => {
     if (!_lakeHold) return undefined
     let alive = true
@@ -606,7 +632,11 @@ export function useBarSnapshotBars({
       answeredAt: _answeredAt, unanswered: () => _behindUnanswered(snap, tail, f) })
   })()
   function _behindUnanswered(snap, tail, f) {
+    // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
+    // bucket in session are behind whatever the copy's stamp vouches (a 1m copy two minutes short paints, then the server's
+    // missing bars append: a staged paint). Out of session there is no forming bucket and the device's own rule decides.
     if (f != null && typeof tail === 'number' && tail < f) return true
+    if (_devicePaints) return false   // (above: the device rule's own proof of the copy's currentness)
     // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
     // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this
     // life's answer (the same bound), never stale-then-jump
@@ -786,7 +816,16 @@ export function useBarSnapshotBars({
   // (StockChart's labelled skeleton), never a chart with holes.
   const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done
   const _gappedExpired = _behindExpired && !heldRowsWhole(chosen, resolvedTf, _viewNeedRows, snap)
-  const bars = (_tfSwitchHold || _gappedExpired) ? null : chosen
+  // ⛔ (2026-12-09, the 12-09 miss ledger: NDII, JUDB, IQEI committed in 7 ms and never painted) A COPY THE VIEW DRAWS NO
+  // ROW OF IS NOT HANDED TO THE CHART AS ITS BARS. A regular-hours view keeps only regular-session rows (chartDerived
+  // sessionBarsOf -> barTime.keepRthBars), so a listing whose only trades so far are pre-market, or a copy of extended-hours
+  // rows, reached the chart as rows and left it nothing to draw: a black frame, no note, no paint, ever. The rule is the
+  // switch's own count (barTime.rthRowCount, prefetch.viewDrawsNone): the chart shows its loading state, and once this
+  // life's answer holds the rows, its honest note ("No 5m bars for X yet", `data` below); the first regular-session row
+  // paints at once.
+  const _viewDrawsNone = _intradayLike && !showExtended && !_hasOverride && !replayCutoff
+    && Array.isArray(chosen) && chosen.length > 0 && rthRowCount(chosen, null, 1) === 0
+  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
@@ -888,6 +927,8 @@ export function useBarSnapshotBars({
     }
     // (`dated`: a window the member went to; else a live chart whose key has no rows yet: the note says which)
     if (_emptyWindowNote) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: !!parseKey(key)?.window }
+    // (2026-12-09) the server answered and the view draws none of its rows (`_viewDrawsNone`): the chart's no-bars note
+    if (_viewDrawsNone && snap.restSeen) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: false }
     if (!snap.restSeen) return undefined
     const rows = legacyBars(snap)
     const dev = snap.developing ? rows[rows.length - 1] : null
@@ -905,7 +946,7 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap, _emptyWindowNote, _foreignVerdict])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined

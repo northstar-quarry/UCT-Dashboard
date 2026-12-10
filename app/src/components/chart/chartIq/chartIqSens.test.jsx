@@ -31,7 +31,7 @@ afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
 describe('levels', () => {
   it('every area starts at the default level 3; a layers value reads as a level 0-5 (true = 3, false = off)', () => {
     expect(SENS_DEFAULT).toBe(3)
-    expect(Object.values(defaultAreas())).toEqual([3, 3, 3, 3, 3, 3])
+    expect(Object.values(defaultAreas())).toEqual([3, 3, 3, 3, 3, 3, 3, 3])
     expect([true, false, 0, 1, 5, 9, -2, 2.6, 'x', undefined].map((v) => levelOf({ sr: v }, 'sr'))).toEqual([3, 0, 0, 1, 5, 5, 0, 3, 0, 0])
     expect(sensOf({})).toBe(3)                        // an older payload's mark (no sens) is a default-level mark
     expect(sensOf({ sens: 5 })).toBe(5)
@@ -91,17 +91,17 @@ describe('the filter: a mark shows when its area\'s level reaches its sens', () 
 describe('persistence and migration', () => {
   it('saves levels under the new key, and loads them back', () => {
     saveAreas({ ...defaultAreas(), sr: 5, cycle: 0, trend: true })
-    expect(JSON.parse(window.localStorage.getItem(SENS_KEY))).toEqual({ sr: 5, trend: 3, pattern: 3, candle: 3, cycle: 0, gap: 3 })
-    expect(loadAreas()).toEqual({ sr: 5, trend: 3, pattern: 3, candle: 3, cycle: 0, gap: 3 })
+    expect(JSON.parse(window.localStorage.getItem(SENS_KEY))).toEqual({ sr: 5, trend: 3, pattern: 3, candle: 3, cycle: 0, gap: 3, ref: 3, concepts: 3 })
+    expect(loadAreas()).toEqual({ sr: 5, trend: 3, pattern: 3, candle: 3, cycle: 0, gap: 3, ref: 3, concepts: 3 })
   })
   it('migrates the old on/off switches: off -> Off, on -> 3', () => {
     window.localStorage.setItem(AREAS_KEY, JSON.stringify({ sr: true, trend: false, pattern: true, candle: false, cycle: true, gap: false }))
-    expect(loadAreas()).toEqual({ sr: 3, trend: 0, pattern: 3, candle: 0, cycle: 3, gap: 0 })
+    expect(loadAreas()).toEqual({ sr: 3, trend: 0, pattern: 3, candle: 0, cycle: 3, gap: 0, ref: 3, concepts: 3 })
   })
   it('the new key wins over the old one; a bad level falls back to the default for that area', () => {
     window.localStorage.setItem(AREAS_KEY, JSON.stringify({ sr: false }))
     window.localStorage.setItem(SENS_KEY, JSON.stringify({ sr: 4, trend: 9, pattern: 'x', candle: 1.5 }))
-    expect(loadAreas()).toEqual({ sr: 4, trend: 3, pattern: 3, candle: 3, cycle: 3, gap: 3 })
+    expect(loadAreas()).toEqual({ sr: 4, trend: 3, pattern: 3, candle: 3, cycle: 3, gap: 3, ref: 3, concepts: 3 })
   })
   it('an unreadable new key falls back to the old switches', () => {
     window.localStorage.setItem(SENS_KEY, '{not json')
