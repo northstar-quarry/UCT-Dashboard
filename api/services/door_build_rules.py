@@ -284,6 +284,8 @@ RULES = tuple(r for r in (
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
 #: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling, sum from a pivot by
 #: `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its case,
@@ -297,5 +299,4 @@ OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_R
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
-    lane_rules = ONLY_IN.get(lane, ()) + (regular_session_rule(lane),)
-    return "BUILD RULES (every lane)\n" + "\n".join(f"- {r}" for r in RULES + lane_rules if r not in own)
+    return "BUILD RULES (every lane)\n" + "\n".join(f"- {r}" for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
