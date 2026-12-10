@@ -423,6 +423,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     def put_bytes(key, data, ctype):
         r2.put_object(Bucket=bucket, Key=key, Body=data, ContentType=ctype)
 
+    publish.refuse_lost_history(r2, bucket, prefix, [(s, p) for s, p, _entries in per_pack], indexes)
     state.renew(LEASE_TTL_S)          # fail closed: never publish on a lease that expired or changed hands
     # ⛔ ONLY the packs this run rebuilt are in `local`: a pack read by its trailer is never sent.
     force = {f"{prefix}{pack.pack_relpath(s, p)}" for (s, p) in local}
