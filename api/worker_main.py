@@ -1256,6 +1256,11 @@ def main():
         _hpb.start_background()
     except Exception as e:
         log.warning(f"history proof backfill did not start (non-fatal): {e}")
+    try:   # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1)
+        from api.services import wm_from_daily as _wfd
+        _wfd.start_nightly_loop()
+    except Exception as e:
+        log.warning(f"W/M from the daily did not start (non-fatal): {type(e).__name__}")
     try:   # Scanner "As of": keeps every session since 2006 archived, resumes after any restart (asof_supervisor)
         from api.services.screener import asof_supervisor as _hist
         _hist.start_background()
@@ -1357,6 +1362,13 @@ def main():
         _bars_rebuild.start_background_sync()
     except Exception as e:
         log.warning(f"bars-rebuild sync failed to start (non-fatal): {e}")
+    # Every split the vendor lists, applied to THIS store (the device packs are built from it) and alerted when it
+    # cannot be. OFF unless BARS_SPLIT_AUTO. Rails: tests/test_split_auto.py.
+    try:
+        from api.services import split_auto as _split_auto
+        _split_auto.start()
+    except Exception as e:
+        log.warning(f"the split check failed to start (non-fatal): {e}")
     try:
         from api.services.barspack import start_barspack_builder
         start_barspack_builder()

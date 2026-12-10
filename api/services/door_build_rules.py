@@ -246,6 +246,31 @@ UNSERVED_SWAP_RULE = (
     "name it as UCT's own universe, which differs from the exchange's. With no served series that counts the same "
     "thing, build nothing in its place: say so, and offer the nearest served series as a separate, named choice.")
 
+#: (2026-12-10, local rig) opening-range and first-hour builds counted from 04:00 on intraday bars with premarket: the
+#: calendar day's first bar is not the session's. `{start}` / `{inside}` / `{never}` are the lane's own spelling
+#: (`REGULAR_SESSION_SPELLING`); the formula lane's `sessionOpen()` / `openingRangeHigh(N)` already read 09:30 on.
+REGULAR_SESSION_RULE = (
+    "THE SESSION IS THE REGULAR SESSION, 09:30 TO 16:00 NEW YORK. On an intraday chart that shows premarket bars the "
+    "day's first bar is 04:00, so \"the session start\", \"the open\", \"the first hour\", \"the first N minutes\", "
+    "\"the opening range\" and any count or running value from the open start on the 09:30 bar and read regular-hours "
+    "bars only: {start} for the first bar and {inside} for a bar inside the session, never {never} (the first bar of "
+    "the calendar day, premarket included). Count from premarket only when the member asks for premarket or extended "
+    "hours, and say so in the reply.")
+REGULAR_SESSION_SPELLING = {
+    "formula": ("`regularfirst`", "`regularhours`", "`sessionfirst`"),
+    "script": ("`session.isfirstbar_regular`", "`session.ismarket`",
+               "`ta.change(time(\"D\"))`, `session.isfirstbar` or a change of `dayofmonth`"),
+    "js": ("the first bar of `bar.session.day` with `bar.session.regular` true (keep the day in `bar.state`)",
+           "`bar.session.regular`", "`bar.session.isNew`"),
+}
+
+
+def regular_session_rule(lane: str = "script") -> str:
+    """`REGULAR_SESSION_RULE` in a lane's spelling (the Pine lane's words for any lane this file does not know)."""
+    start, inside, never = REGULAR_SESSION_SPELLING.get(lane, REGULAR_SESSION_SPELLING["script"])
+    return REGULAR_SESSION_RULE.format(start=start, inside=inside, never=never)
+
+
 # --------------------------------------------------------------------------- #
 # The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
 # --------------------------------------------------------------------------- #
@@ -259,6 +284,8 @@ RULES = tuple(r for r in (
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
 #: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling, sum from a pivot by
 #: `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its case,

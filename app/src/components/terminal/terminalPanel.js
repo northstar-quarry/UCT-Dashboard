@@ -18,7 +18,7 @@
 //   density  the board density: 'comfortable' | 'compact' | 'dense'
 //   inset    true when the shell already pads the panel body (`--panel-inset`); false for the
 //            few panels the shell leaves flush (the chart, the calendar) — see FLUSH_PANELS.
-import { createContext, createElement, useContext, useEffect } from 'react'
+import { createContext, createElement, useContext, useEffect, useLayoutEffect } from 'react'
 
 /**
  * Customization pass 1 (2026-11-27): a panel's VIEW (sort, hidden columns, filters), the
@@ -45,6 +45,21 @@ export function useInTerminalPanel() {
 
 /** `null` outside a `Panel` — calling the hook there is a harmless no-op. */
 export const PanelFreshnessContext = createContext(null)
+
+/**
+ * ⭐ (2026-12-09) THE SECURITY A PRICE CHART HAS ON SCREEN, reported UP to the panel's header. The chart keeps the old
+ * security's candles until the new one can paint whole (chart/useSoloSwitch), so for those moments the panel's security
+ * (what was asked for) and its candles differ, and the frame's title and headline must name the CANDLES: never a new
+ * name and price over an old chart. `null` outside a `Panel`; a panel that never reports shows its own security.
+ */
+export const PanelShownSymContext = createContext(null)
+
+/** Report what this panel draws now; null = nothing of its own. Before the paint (a layout effect), cleared on unmount. */
+export function usePanelShownSym(sym = null) {
+  const report = useContext(PanelShownSymContext)
+  useLayoutEffect(() => { report?.(sym || null) }, [report, sym])
+  useLayoutEffect(() => () => { report?.(null) }, [report])
+}
 
 // ── Scan-to-board — a panel's LIST of securities, reported UP to the shell ──────────────────
 // A list panel (MOST, the embedded screener) can turn the names it shows into a board of panels

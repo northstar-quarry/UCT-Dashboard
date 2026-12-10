@@ -355,6 +355,24 @@ def _start_background_work() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] split repair nightly did not start (non-fatal): %s", e)
     try:
+        # Every split the vendor lists, applied to THIS store and alerted when it cannot be (OFF unless BARS_SPLIT_AUTO).
+        from api.services import split_auto
+        split_auto.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the split check did not start (non-fatal): %s", e)
+    try:
+        # The W / M rows members are served, published nightly for the seed builder (wm_served; FFSEED_WM=0 = off).
+        from api.services import wm_served
+        wm_served.start_nightly_loop()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] W/M served rows did not start (non-fatal): %s", e)
+    try:
+        # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1).
+        from api.services import wm_from_daily
+        wm_from_daily.start_nightly_loop(serves=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] W/M from the daily did not start (non-fatal): %s", e)
+    try:
         from api.services import bars_wal_checkpointer
         bars_wal_checkpointer.start_bars_wal_checkpointer()
     except Exception as e:  # noqa: BLE001

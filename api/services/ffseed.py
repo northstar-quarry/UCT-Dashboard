@@ -106,9 +106,21 @@ WM_TFS = ("W", "M")
 SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
 
 
+def _wm_form() -> str:
+    """FFSEED_WM, read per build: "1" (the default) the exceptions packs, "full" every served row, "0" none."""
+    return os.environ.get("FFSEED_WM", "1")
+
+
 def wm_enabled() -> bool:
-    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
-    return os.environ.get("FFSEED_WM", "1") != "0"
+    """Does the nightly path build the W and M packs of every served row (`FFSEED_WM=full`, read per build)? Off since
+    2026-12-10: no device read them (a worker's W / M rows are not bars-api's), and the exceptions packs replace them."""
+    return _wm_form() == "full"
+
+
+def wm_exceptions_enabled() -> bool:
+    """The W / M EXCEPTIONS packs (ffseed_wm_exceptions, after the build is published; wm_served on bars-api): on unless
+    FFSEED_WM is 0 or full."""
+    return _wm_form() not in ("0", "full")
 
 
 def publish_tfs() -> Tuple[str, ...]:
@@ -941,7 +953,7 @@ def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
     for (k, sub), v in (counts or {}).items():
         box, at = (stats, k) if sub is None else (stats.setdefault(k, {}), sub)
         box[at] = box.get(at, 0) + sign * v
-        if box[at] == 0 and (sub is not None or k == "clipped"):      # counters that exist only once something counts
+        if box[at] == 0 and (sub is not None or k in ("clipped", "shortened")):   # counters that exist only once something counts
             del box[at]
 
 
@@ -1112,7 +1124,21 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         _e0 = time.perf_counter()
         try:
-            facts = pb.add_served(sym, bars)
+            try:
+                facts = pb.add_served(sym, bars)
+            except fmt.InexactError:
+                # (2026-12-10) HUGE OLD PRICES (NUWE, TOPS, UVXY ...: reverse splits): the daily is packed from the first
+                # bar the rest of it can be held exactly with, and named PARTIAL, as a symbol that filled the depth is:
+                # its older history joins from the server. Never fewer bars than the chart's first paint reads (a
+                # shorter copy would draw and then fill in), and never in a shallow pack, which cannot say partial.
+                kept = fmt.newest_exact(bars, tf, FIRST_PAINT_READ["D"]) if full and tf == "D" else []
+                if not kept:
+                    raise
+                log.info("[ffseed] %s tf=D: the %d oldest of %d bars are not exact beside the rest: left out (partial)",
+                         sym, len(bars) - len(kept), len(bars))
+                bars, whole = kept, False
+                stats["shortened"] = stats.get("shortened", 0) + 1
+                facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
             log.warning("[ffseed] %s tf=%s not encodable: %s", sym, tf, exc)
             stats["inexact"] += 1
@@ -1702,6 +1728,17 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
             _no_rows_claim(manifest["absent"], symbols, ext_syms, packed, asof, ref_once, no_rows)
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
+    # (2026-12-10) the tickers a device may build W / M for from the daily it holds (wm_from_daily `device_symbols`): DARK, no
+    # field at all unless BARS_WM_FROM_D=1
+    try:
+        from api.services import wm_from_daily
+        if wm_from_daily.enabled():
+            names = wm_from_daily.named()
+            if names:
+                manifest["wm_from_d"] = {"symbols": names}
+    except Exception:  # noqa: BLE001 - no list: devices ask the server, as now
+        log.exception("[ffseed] the W / M from daily list could not be read (published without it)")
+        manifest.pop("wm_from_d", None)
     if refused:
         manifest["refused"] = refused
     if not manifest["tfs"]:
@@ -1719,11 +1756,34 @@ def _upload_pack(entry: dict, data: bytes) -> None:
         raise SeedBuildError(f"upload failed: {entry['key']}")
 
 
+#: one writer of `latest.json` at a time: a build's publish, and `restate_wm` between builds
+_MANIFEST_LOCK = threading.Lock()
+
+
+def restate_wm(names: list) -> bool:
+    """(2026-12-10) The published manifest's `wm_from_d` list set to `names` (none: the field removed), everything else as it
+    is. A device reads the manifest again within 25 minutes, so a ticker goes live, or is taken back, between builds.
+    Returns whether it was uploaded; nothing is written when it already says so, or could not be read."""
+    from api.services import data_sync
+    with _MANIFEST_LOCK:
+        m = _read_published_manifest()
+        want = {"symbols": list(names)} if names else None
+        if m is None or m.get("wm_from_d") == want:
+            return False
+        m.pop("wm_from_d", None)
+        if want:
+            m["wm_from_d"] = want
+        body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
+        return bool(data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"))
+
+
 def _publish_manifest(m: dict, keep: Iterable[str] = ()) -> dict:
     """Upload the manifest, then prune old builds (never one named in `keep`)."""
     from api.services import data_sync
     body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
-    if not data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"):
+    with _MANIFEST_LOCK:
+        put = data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json")
+    if not put:
         raise SeedBuildError("manifest upload failed")
     try:
         prune(KEEP_BUILDS, m["build"], tuple(keep))
@@ -1954,7 +2014,12 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf == "D" and wm_exceptions_enabled():
+            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()
@@ -2322,6 +2387,8 @@ def _nightly(asof: date, *, forced: bool = False) -> dict:
     left out of its timeframe by the build, and a timeframe left too thin is refused alone. A refused
     gated timeframe is then retried on later ticks (`note_refused`, `gated_retry_due`); a `forced`
     rebuild's refusals get fresh retries."""
+    from api.services import split_auto
+    split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
@@ -2436,16 +2503,53 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+def wm_step(now: Optional[datetime] = None) -> bool:
+    """(2026-12-10) THE W / M EXCEPTIONS (ffseed_wm_exceptions), when the published build of the last session has none yet:
+    a tick's LAST work, so every build's publish, marker and force token are down first and a restart in here repeats
+    nothing but this. Tried again each tick (bars-api's rows may come later; a gated retry is a new build), never in the
+    regular session. Returns whether the manifest now names them."""
+    now = now or datetime.now(ET)
+    if not wm_exceptions_enabled() or (is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN):
+        return False
+    m = _read_published_manifest()
+    if (m is None or m.get("asof") != last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat()
+            or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
+        return False
+
+    def dailies():
+        for entry, name in ((m["tfs"]["D"], "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+            data = _base_pack(entry, m["build"], name) if entry else None
+            if data is not None:
+                yield data
+    from api.services import ffseed_wm_exceptions
+    _building.set()                    # (the history pre-warm waits for this too)
+    try:
+        return "W" in ffseed_wm_exceptions.after_publish(m, dailies)["tfs"]
+    finally:
+        _building.clear()
+
+
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
-        try:
-            tick()
-        except SeedBuildError as e:
-            log.warning("[ffseed] not published: %s", e)
-        except Exception:  # noqa: BLE001
-            log.exception("[ffseed] build failed (non-fatal)")
+        _loop_once()
+        from api.services import ffseed_eth
+        ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         time.sleep(_SLEEP_SECONDS)
+
+
+def _loop_once() -> None:
+    """One pass: the builds (`tick`), then the W / M exceptions."""
+    try:
+        tick()
+    except SeedBuildError as e:
+        log.warning("[ffseed] not published: %s", e)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] build failed (non-fatal)")
+    try:
+        wm_step()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] W / M exceptions failed (non-fatal)")
 
 
 def start_ffseed_builder() -> bool:

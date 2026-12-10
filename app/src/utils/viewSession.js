@@ -7,6 +7,15 @@ import { seriesCacheTf } from '../components/chart/barTime'
 let _ext = false
 export function setViewShowExtended(on) { _ext = !!on }
 export function viewShowExtended() { return _ext }
+/** Does ANY mounted chart show the overnight session too (the 24-hour view)? Each holds this while it does: its night
+ *  bars are a series of their own, so what another chart may paint at once it may not (prefetch.deviceRefusalOf). */
+let _overnight = 0
+export function holdOvernightView() {
+  let held = true
+  _overnight++
+  return () => { if (held) { held = false; _overnight-- } }
+}
+export function viewShowOvernight() { return _overnight > 0 }
 
 /** ⭐ THE rule for whether a chart shows extended hours — the ONE derivation (StockChart's
  *  `showExtended`, and every surface that must name the same view: ChartWidget's handoff key,

@@ -89,9 +89,9 @@ def windows(ymd: int) -> list:
 
 # ---- the vendor, proven -----------------------------------------------------------------------------------------
 
-def read_proven(sym: str, lo: int, hi: int) -> list:
-    """Massive's 5m bars of [lo, hi) as store rows, PROVEN complete: raises on anything else (a page not OK, pages left,
-    an empty answer that does not say so). [] is the vendor's own clean "nothing"."""
+def read_proven(sym: str, lo: int, hi: int, minutes: int = 5, take=None) -> list:
+    """Massive's `minutes`-minute bars of [lo, hi) as store rows (`take()` before each page), PROVEN complete: raises on
+    anything else (a page not OK, pages left, an empty answer that does not say so). [] is its own clean "nothing"."""
     from urllib.parse import urlencode
 
     from api.services import bars_fetch
@@ -100,10 +100,14 @@ def read_proven(sym: str, lo: int, hi: int) -> list:
     client = bars_fetch._get_client()
 
     def get(path, params):
-        five = path.replace("/range/1/minute/", "/range/5/minute/")
+        if take is not None:
+            take()
+        five = path.replace("/range/1/minute/", f"/range/{int(minutes)}/minute/")
         return client._get(f"{bars_fetch._REST_BASE}{five}?{urlencode(params)}&apiKey={client._api_key}")
 
     def get_next(url):
+        if take is not None:
+            take()
         return client._get(f"{url}{'&' if '?' in url else '?'}apiKey={client._api_key}")
     raw = vendor_minute_bars(get, get_next, bars_fetch.to_polygon_symbol(sym), lo * 1000, hi * 1000 - 1)
     rows = [bars_fetch._massive_bar_row(b) for b in raw]
@@ -167,11 +171,17 @@ def _write(sym: str, night: int, rows: dict, checked: float) -> None:
     now = time.time()
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
-        c.execute(_LOG_DDL)
-        c.executemany("INSERT OR IGNORE INTO night_fill_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                      [(night, sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], int(b["v"]), now)
-                       for tf, bars in rows.items() for b in bars])
-        c.commit()
+        try:
+            c.execute(_LOG_DDL)
+            c.executemany("INSERT OR IGNORE INTO night_fill_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                          [(night, sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], int(b["v"]), now)
+                           for tf, bars in rows.items() for b in bars])
+            c.commit()
+            bars_sqlite._committed(c)
+        except BaseException:                            # an open transaction would hold the store's write lock
+            c.rollback()
+            bars_sqlite._rolled_back(c)
+            raise
     for tf, bars in rows.items():
         bars_sqlite.put_bars(sym, tf, bars, on_conflict="ignore", checked_at=checked)
 

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { createGroupTfRegistry } from '../../charts/groupTfRegistry'
+import { createGroupTfStore } from '../../charts/groupTfStore'
 import { createGroupSymsStore } from '../../charts/groupSymsStore'
 import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
 
@@ -121,6 +122,7 @@ export function drillWorkspaceValue({
   groupTfs,
   setGroupTf,
   groupTfSets = {},
+  groupTfStore = null,
   registerGroupTf = () => () => {},
   chartsTheme = 'default',
   widgetCanvasByType = {},
@@ -139,9 +141,13 @@ export function drillWorkspaceValue({
     // pick was one render, one passive effect and one full draw later than the same pick on /charts. useWorkspace()
     // reads the symbols from it. null (a value built with none): the plain `groupSyms`, as before.
     groupSymsStore,
-    // ...and no timeframe store or press queue (the /charts board's, 2026-12-02): `groupTfs` / `groupTfSets` below are
-    // plain values, and a chart's timeframe press writes its options at once
-    groupTfStore: null,
+    // ⭐ (2026-12-10) ...and the board's timeframe store (groupTfStore.js): `groupTfs` / `groupTfSets` as plain values were
+    // React state of the whole window, set by the chart's effects inside the press's own task, so the window, its list and
+    // the warm of that list at the new timeframe all ran between the chart's draw (8 ms after the press) and the frame
+    // that showed it (73-157 ms). A list hears of a timeframe after that frame. null (a value built with none): the plain values.
+    groupTfStore,
+    // The host that owns the chart's options supplies its queue of presses (BreadthDrillModal); null: a press writes its
+    // options at once.
     pressChartTf: null,
     setGroupSym,
     // LIVE, not inert: the drill board pairs a Watchlists widget with a REAL
@@ -164,6 +170,10 @@ export function drillWorkspaceValue({
   }
   // (the store is the one authority: a direct reader of the value never sees the symbols as of an older render)
   if (groupSymsStore) Object.defineProperty(value, 'groupSyms', { enumerable: true, configurable: true, get: groupSymsStore.get })
+  if (groupTfStore) {
+    Object.defineProperty(value, 'groupTfs', { enumerable: true, configurable: true, get: () => groupTfStore.get().tfs })
+    Object.defineProperty(value, 'groupTfSets', { enumerable: true, configurable: true, get: () => groupTfStore.get().sets })
+  }
   return value
 }
 
@@ -184,18 +194,13 @@ export default function useDrillWorkspace({ initialSym = null, chartsTheme = 'de
   }, [groupSymsStore])
 
   // The timeframe each colour group's chart is showing. EPHEMERAL, like the
-  // workspace's — `opts.tf` on the widget stays the authority. Bails when
-  // unchanged: ChartWidget publishes from an effect, so a fresh object every
-  // time would re-render the whole board per chart paint.
-  const [groupTfs, setGroupTfs] = useState({ A: 'D', B: 'D', C: 'D', D: 'D' })
-  const setGroupTf = useCallback((color, tf) => {
-    if (!color || !tf) return
-    setGroupTfs(prev => (prev[color] === tf ? prev : { ...prev, [color]: tf }))
-  }, [])
+  // workspace's — `opts.tf` on the widget stays the authority. A store, as on
+  // /charts: its readers re-render after the frame that shows the new timeframe.
+  const [groupTfStore] = useState(() => createGroupTfStore())
+  const setGroupTf = groupTfStore.setTf
   // Every chart's timeframe on a colour (charts/groupTfRegistry.js): a drill list linked to two charts
   // warms both. LIVE, like groupTfs.
-  const [groupTfSets, setGroupTfSets] = useState({})
-  const [tfRegistry] = useState(() => createGroupTfRegistry(setGroupTfSets))
+  const [tfRegistry] = useState(() => createGroupTfRegistry(groupTfStore.setSets))
   const registerGroupTf = useCallback((color, id, tf) => tfRegistry.register(color, id, tf), [tfRegistry])
 
   // Per-instance registries and owner refs. Per-instance matters for the same
@@ -222,9 +227,8 @@ export default function useDrillWorkspace({ initialSym = null, chartsTheme = 'de
   return useMemo(() => drillWorkspaceValue({
     groupSymsStore,
     setGroupSym,
-    groupTfs,
+    groupTfStore,
     setGroupTf,
-    groupTfSets,
     registerGroupTf,
     chartsTheme,
     widgetCanvasByType,
@@ -233,5 +237,5 @@ export default function useDrillWorkspace({ initialSym = null, chartsTheme = 'de
     activeChartRef,
     chartApiById,
     activeWatchlistRef,
-  }), [groupSymsStore, setGroupSym, groupTfs, setGroupTf, groupTfSets, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus, chartApiById])
+  }), [groupSymsStore, setGroupSym, groupTfStore, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus, chartApiById])
 }

@@ -55,7 +55,7 @@ import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing } from
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh } from '../deviceStore/fresh'
 import { isRthBar } from '../../components/chart/barTime'
-import { deviceServesTf } from '../deviceStore/tfs'
+import { deviceTfOf } from '../deviceStore/extHours'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
@@ -376,7 +376,11 @@ export function createPersist({
   // key whose cache-tf the device serves (deviceStore/tfs.SERVED_TFS: D and the intraday session grid). Never W or M
   // (review of #2537, H1: derived from the device's D window they lacked the period in progress and the depth): such a
   // key is never asked of the device, whatever source this store holds, and behaves exactly as with the store off.
-  const _devKey = (p) => !!DEV && !p.window && deviceServesTf(p.cacheTf)
+  // (2026-12-10) ...or, with the extended-hours packs on, the copy of both sessions an extended view reads (extHours.js)
+  // ⛔ `key`: WHOSE SESSION. The read is the one the chart that asks shows, taken when it asks (never at the end of a wait:
+  // another chart may have asked the same key meanwhile).
+  const _devTf = (p, key = null) => (!!DEV && !p.window ? deviceTfOf(p.cacheTf, key) : null)
+  const _devKey = (p) => _devTf(p) != null
   /** Does the entry carry a stamp a save wrote (persist's envelope: identity, a seal, a completeness claim)? A
    *  saved answer of the BarStore's always does (the server sends cache_key, bar_contract.py). */
   const _stamped = (s) => s.cacheKey != null || s.historyRev != null || s.completeThrough != null
@@ -392,14 +396,26 @@ export function createPersist({
    *  every background read (deviceStore/client.js, TWO LANES); a warm passes nothing and waits its turn. */
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
   // the device client then never answers it from its recently-read cache with a copy no newer than that one.
-  const _devRead = (p, urgent, newerThan = null) => {
-    if (!Number.isFinite(newerThan)) return urgent === true ? DEV.read(p.sym, p.cacheTf, { urgent: true }) : DEV.read(p.sym, p.cacheTf)
-    return DEV.read(p.sym, p.cacheTf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+  const _devRead = (p, tf, urgent, newerThan = null) => {
+    if (!Number.isFinite(newerThan)) return urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf)
+    return DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
   }
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
-  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s)))
+  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s) || _savedWm(s)))
+  /**
+   * ⭐ (2026-12-10) A SAVED W / M COPY NEVER KEEPS THE DEVICE'S OUT. A weekly or monthly copy saved in this browser has no
+   * currentness rule of its own (the daily's is prefetch.dailyCopyRefused): it painted at once however old, and the server's
+   * answer then changed the candles (a sweep: weeks frozen as their first day). The device's W / M copy is the server's own
+   * rows, proven that night and carried through the last minutes (deviceStore/resample.composeServed). So it is read
+   * beside a saved copy NO CHART SHOWS, and joins or replaces it by the rules below. Reads of W / M off (tfs.js): the
+   * device is never asked, and nothing here changes.
+   */
+  const _savedWm = (s) => {
+    if (!s || !(s.tf === 'W' || s.tf === 'M') || s.restSeen || s.source === 'device' || _empty(s)) return false
+    try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
+  }
   /**
    * ⭐ (2026-12-09, the whole-feed ledger's biggest miss bucket, "local copy held", 29 records: `LATE MWG 60 idb ... 5
    * commit+92ms rest/ext:ok pre=held:idb gate=route:prepare`) A SAVED COPY THE SWITCH VOUCHES IS BEHIND. A stamped saved
@@ -450,7 +466,7 @@ export function createPersist({
     // copy's is joined like any other local copy: only by a fresh device copy, only with no forming bar of its own, and
     // the reducer joins them only where the rows they share prove one price basis. One that is as new stays its own.
     const stamped = _stamped(before)
-    if (!deviceCopyFresh(got.through, p.tf, now())) return stamped ? 'stamped' : 'not-fresh'
+    if (!deviceCopyFresh(got.through, p.tf, now(), { extended: got.eth === true })) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
     // ⭐ (2026-12-09) A SAVED COPY'S OWN FORMING BAR IS AS OLD AS ITS SAVE: on a copy the switch vouched is behind
     // (`vouched`, _savedHeld) it is REPLACED where the fresh device copy holds that bucket CLOSED (its last closed row at or
@@ -461,7 +477,10 @@ export function createPersist({
       const dv = before.developing
       const closedLast = Number.isFinite(got.formingT) && normT(got.formingT, p.tf) === last
         ? (got.rows.length > 1 ? normT(got.rows[got.rows.length - 2].t, p.tf) : -Infinity) : last
-      const replaced = vouched === true && isIntradayTf(p.tf) && dv.src === 'local' && !dv.ticked && closedLast >= dv.t
+      const replaced = (vouched === true && isIntradayTf(p.tf) && dv.src === 'local' && !dv.ticked && closedLast >= dv.t)
+        // (2026-12-10) ...and a saved W / M copy's week or month in progress, as old as its save, by the FRESH device copy's own
+        // (`last`: built from today's minutes, the same bucket or a newer one)
+        || (_savedWm(before) && dv.src === 'local' && !dv.ticked && last >= dv.t)
       if (!replaced) return stamped ? 'stamped' : 'forming'
     }
     // ⭐ (2026-12-05) THE TAIL THE DEVICE COPY IS HELD TO IS THE HELD COPY'S NEWEST REGULAR-SESSION ROW. The device packs
@@ -471,7 +490,8 @@ export function createPersist({
     // ending 12-04 20:30). Rows after the close are not rows the device copy could hold or replace: the join keeps them.
     // Only where the device copy vouches past them (`through`), and never a forming bar.
     let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
-    if (isIntradayTf(p.tf) && !before.developing && tail > last && Number.isFinite(got.through) && tail < got.through) {
+    // (a copy of both sessions could hold them: one that lacks a row the held copy has is not joined)
+    if (isIntradayTf(p.tf) && got.eth !== true && !before.developing && tail > last && Number.isFinite(got.through) && tail < got.through) {
       let i = before.bars.length - 1
       while (i >= 0 && before.bars[i].t > last && !isRthBar(before.bars[i].t)) i--
       if (i < 0 || before.bars[i].t <= last) tail = i < 0 ? -Infinity : before.bars[i].t
@@ -637,7 +657,9 @@ export function createPersist({
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
     // `rows` of deviceStore/source.js, not this check's place in the order.)
-    if (before?.source === 'device' && held != null && !(got.through > held)) return false   // not newer
+    // (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws)
+    const deeper = before?.deviceExt === true && got.eth !== true
+    if (before?.source === 'device' && held != null && !(got.through > held) && !deeper) return false
     // a join onto the lake's rows on a chart already showing them, its answer on the way: at idle (_joinWaits)
     if (!atIdle && _joinWaits(key, before)) {
       const job = { p, gen, got, ownDev }
@@ -676,7 +698,10 @@ export function createPersist({
     // `whole_from` (2026-12-09): the server's stated oldest row of the series (the pack's `series_from`, deviceStore/source.js):
     // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
     const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom } })
+    const eth = got.eth === true ? { eth: true } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`)
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth,
+      // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
+      ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)
@@ -736,9 +761,10 @@ export function createPersist({
     const cur = registry.peek(key)
     if (!cur || cur.source === 'device' || !_devKey(p)) return
     let got = null
-    try { got = DEV.peek(p.sym, p.cacheTf) } catch { got = null }
+    const tf = _devTf(p, key)
+    try { got = DEV.peek(p.sym, tf) } catch { got = null }
     if (got) { _deviceHit(key, p, gen, got, ownDev); return }
-    Promise.resolve().then(() => _devRead(p, urgent)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
+    Promise.resolve().then(() => _devRead(p, tf, urgent)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
   }
   /** key → {first, last} of the deep-history segment last written / read (bounded). */
   const hist = new Map()
@@ -881,7 +907,7 @@ export function createPersist({
     }
     // (after a mem record too: one that makes no claim, the pack's rows promoted from IndexedDB, is joined)
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
-      try { _deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf)) } catch { /* a device copy is optional */ }
+      try { _deviceHit(key, p, gen, DEV.peek(p.sym, _devTf(p, key))) } catch { /* a device copy is optional */ }
     }
     // (2026-12-06) nothing held after both: a symbol the build proved has no intraday bars says so now (_deviceAbsent)
     try { _deviceAbsent(key, p, gen) } catch { /* the server's answer says it */ }
@@ -907,8 +933,9 @@ export function createPersist({
     // busy IndexedDB can take hundreds of ms; the device answers in ~1). Only for an entry that
     // holds no server answer and nothing but (at most) an older device copy.
     // (`_deviceMay` is the whole rule: a mem record that makes no claim is joined, any other shuts the read out)
-    const dev = _devKey(p) && _deviceMay(registry.peek(key))
-      ? Promise.resolve().then(() => _devRead(p, urgent)).then((got) => _deviceHit(key, p, gen, got)).catch(() => false)
+    const dtf = _devTf(p, key)
+    const dev = dtf != null && _deviceMay(registry.peek(key))
+      ? Promise.resolve().then(() => _devRead(p, dtf, urgent)).then((got) => _deviceHit(key, p, gen, got)).catch(() => false)
       : null
     // Woken by a hydrate something waits on, a held read JOINS that one (the same two records, read once) and reads
     // nothing itself; woken any other way, or released, it reads now. `ticket.done()` when its IndexedDB reads have
@@ -1052,7 +1079,8 @@ export function createPersist({
       const vouched = urgent === true && behind === true && !_deviceMay(s0) && _savedHeld(s0)
       if (!p || p.window || !_devKey(p) || !(vouched || _deviceMay(s0))) return Promise.resolve(false)
       const gen = registry.getSnapshot(key).gen
-      try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf), null, false, vouched)) return Promise.resolve(true) } catch { /* optional */ }
+      const dtf = _devTf(p, key)
+      try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, dtf), null, false, vouched)) return Promise.resolve(true) } catch { /* optional */ }
       // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes
       let claimed = false
       try { claimed = _deviceAbsent(key, p, gen) } catch { claimed = false }
@@ -1061,7 +1089,7 @@ export function createPersist({
         const m = newerMiss.get(key)
         if (m && m.through === held && now() - m.at < NEWER_RETRY_MS) return Promise.resolve(false)
       }
-      return Promise.resolve().then(() => _devRead(p, urgent, held)).then((got) => {
+      return Promise.resolve().then(() => _devRead(p, dtf, urgent, held)).then((got) => {
         const moved = _deviceHit(key, p, gen, got, null, false, vouched)
         if (Number.isFinite(held)) { if (moved) newerMiss.delete(key); else _noteMiss(key, held) }
         return moved || claimed

@@ -85,6 +85,17 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
   }, [admit])
   releaseRef.current = release
 
+  /** ⭐ (2026-12-10) Mount a QUEUED id now, holding no slot: its first paint asks nothing of the server (a chart this
+   *  computer's device store paints). The queue bounds server reads, so such an id never waits behind one or takes a
+   *  slot from one. An id not waiting (mounted, purged, unknown) is a no-op. */
+  const admitFree = useCallback((id) => {
+    const i = queueRef.current.indexOf(id)
+    if (i < 0) return
+    queueRef.current.splice(i, 1)
+    mountedRef.current.add(id)
+    setMountedIds(new Set(mountedRef.current))
+  }, [])
+
   // Safety timers for the initially seeded batch.
   useEffect(() => {
     for (const id of pendingRef.current) {
@@ -139,5 +150,5 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey, admit])
 
-  return { mountedIds, release }
+  return { mountedIds, release, admitFree }
 }

@@ -400,6 +400,13 @@
  *  object door keep master's answer. Census 9: 11 servable v1/v2 scripts declined `pine:state` by the runtime lane.
  *  Rail: runtime/__tests__/censusW1V2SelfRef.test.js (every plot of the S1 capture, every bar; synthetic shapes by
  *  hand from bar 0). */
+/** NUMBER PENDING = (census wave 2; fix/runtime-statement-wall) THREE SPELLINGS OF CALLS THE RUNTIME LANE ALREADY RUNS:
+ *  a function body (or the `if` arm that ends it) whose last statement is a VOID collection call written as a method
+ *  (`a.push(x)`, `self.set(i, v)`, `a.push(x), b.push(y)`) is compiled valueless exactly as the name form
+ *  `array.push(a, x)` already was (R1), and a call that reads the result still refuses by name; `for int i = …` reads past
+ *  the counter's type word; `fill(plot1 = p, plot2 = q, …)` takes its sides by Pine's own parameter names. Census 9:
+ *  29 servable scripts declined `runtime:statement` on these three shapes. Rail:
+ *  runtime/__tests__/censusStatementWall.test.js (hand-unrolled, with controls). */
 /** NUMBER PENDING = (census wave 3; fix/census-run-stops) A SYMBOL'S TEXT IS A STRING IN THE RUNTIME LANE: a bare
  *  `syminfo.ticker` / `root` / `timezone` / ... read by a runtime run (a table cell, a label, a concatenation) is the
  *  binding's own settled text (`bind.js::symbolConstantsWith`, the one authority the plot and object lanes read),

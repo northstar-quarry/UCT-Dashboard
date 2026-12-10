@@ -299,3 +299,23 @@ def test_nothing_overnight_is_served_or_stored_by_the_extended_rule():
         assert extended_session.inside(_s(*at)) is False
     assert overnight_session.on_tape(_s(2026, 12, 9, 20, 30)) is False      # inside the session, before the tape
     assert overnight_session.inside(_s(2026, 12, 9, 20, 30)) is True
+
+
+# ── the answer's developing row, from the store's own rows (2026-12-10) ─────────────────────────
+
+def test_a_store_row_outside_the_session_is_never_the_developing_row():
+    """The delta answer reads the STORE's rows (overnight minutes included). At 01:57 ET the store's newest row is
+    the 01:55 one and its bucket holds `now`: it must not ride out as `developing`. CONTROL: at 19:57 the 19:55 row
+    does, and a 24-hour name keeps its night."""
+    from api.services import bar_contract as bc
+    grid = bc.grid_for("5", "eth")
+    night = [{"t": _s(2026, 12, 9, 19, 55), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+             {"t": _s(2026, 12, 10, 1, 55), "o": 2, "h": 2, "l": 2, "c": 2, "v": 2}]
+    now = float(_s(2026, 12, 10, 1, 57))
+    assert bc._developing("5", grid, night, 7, now, "NVDA") is None
+    assert bc._developing("5", grid, night, 7, now, "BTC-USD")["t"] == _s(2026, 12, 10, 1, 55)
+    assert bc._developing("5", grid, night, 7, now)["t"] == _s(2026, 12, 10, 1, 55)        # no ticker: not judged
+    evening = night[:1]
+    assert bc._developing("5", grid, evening, 7, float(_s(2026, 12, 9, 19, 57)), "NVDA")["t"] == _s(2026, 12, 9, 19, 55)
+    # D/W/M keys are dates, never judged
+    assert bc._off_session("NVDA", "D", 20261210) is False

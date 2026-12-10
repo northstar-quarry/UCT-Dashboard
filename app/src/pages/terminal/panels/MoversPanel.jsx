@@ -36,6 +36,7 @@ import { sessionModel } from '../../../components/dashboard/sessionModel'
 import { BoardFromList, PanelSkeleton, PanelState, WatchMark, useInTerminalPanel, usePanelFreshness, usePanelLinkedSym } from '../../../components/terminal'
 import usePanelView from '../../../components/terminal/usePanelView'
 import { PanelColumns, usePanelColumns } from '../../../components/terminal/PanelTable'
+import { primeSoloCharts } from '../../../components/chart/soloPrime'
 import {
   formatCompactTerminal, formatNumber, formatPercent, formatTimeEt,
 } from '../../../lib/presentation/presentationPrimitives'
@@ -200,12 +201,12 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
         <MineChip on={mine} onToggle={toggleMine} explainer={myNames.explainer} testId="terminal-movers-mine" />
         <label className={styles.filter}>
           Min price
-          <Select value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} data-testid="terminal-movers-min-price"
+          <Select value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} data-testid="terminal-movers-min-price" data-reload-safe=""
             options={PRICE_FLOORS.map((v) => ({ value: v, label: v ? `$${v}` : 'Any' }))} />
         </label>
         <label className={styles.filter}>
           Min volume
-          <Select value={minVolume} onChange={(e) => setMinVolume(Number(e.target.value))} data-testid="terminal-movers-min-volume"
+          <Select value={minVolume} onChange={(e) => setMinVolume(Number(e.target.value))} data-testid="terminal-movers-min-volume" data-reload-safe=""
             options={VOLUME_FLOORS.map((v) => ({ value: v, label: v ? formatCompactTerminal(v) : 'Any' }))} />
         </label>
         {/* Scan-to-board: these rows, as filtered and sorted, as a board of panels (the shell pages
@@ -266,7 +267,7 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
                   <Fragment key={r.sym}>
                   <tr data-testid={`terminal-movers-row-${r.sym}`} className={open === r.sym ? styles.rowOpen : undefined}>
                     <td>
-                      <button type="button" className={styles.rowBtn} onClick={() => load(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
+                      <button type="button" className={styles.rowBtn} onPointerEnter={() => primeSoloCharts(r.sym)} onClick={() => load(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
                         title={`Load ${r.sym} into the linked panels`}>
                         <span className={styles.rowNum}>{i + 1}</span>
                         <span className={styles.sym}>{r.sym}</span>

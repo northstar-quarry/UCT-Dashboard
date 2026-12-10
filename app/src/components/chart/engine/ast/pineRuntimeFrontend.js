@@ -2512,6 +2512,32 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     note('runtime:array')
     throw new RuntimeRefusal('runtime:array', familyDetail('runtime:array', rc.name), locate(rc.call.tok))
   }
+  /** ⭐ (census statement wall) — the canonical name of a VOID collection call written as a method
+   *  (`a.push(x)` is `array.push`), when this statement is exactly that call; else null. Never throws:
+   *  a shape it cannot read is not one, and keeps the path it had. */
+  const voidReceiverCallOf = (toks, scope) => {
+    try {
+      const node = parseWholeExpression(toks)
+      let recv = null
+      let method = null
+      if (node && node.type === 'method') {
+        recv = node.recv
+        method = String(node.name || '')
+      } else if (node && node.type === 'call' && typeof node.name === 'string') {
+        const uf = splitMethodName(node.name)
+        if (!uf || isNamespaceRecv(uf.recv, scope)) return null
+        recv = { type: 'name', name: uf.recv, tok: node.tok }
+        method = uf.method
+      }
+      // (a script method of the same name over the same receiver type is refused before this, W6-U1)
+      if (!recv || !method) return null
+      const ns = methodNsOf(exprType(recv, scope))
+      const full = ns ? `${ns}.${method}` : null
+      return full && isVoid(full) ? full : null
+    } catch {
+      return null
+    }
+  }
   /** A receiver call on a line of its own → the statement (its value dropped), or null.
    *  A user call is lowered as the effect statement a plain call is (`multi`: every value
    *  a tuple-returning method leaves is accounted for). */
@@ -13027,8 +13053,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    */
   const emitFill = (call, scope, out, at) => {
     const args = (call && call.args) || []
-    const positional = args.filter((x) => !x || !x.name)
     const named = new Map(args.filter((x) => x && x.name).map((x) => [x.name, x.value]))
+    // ⭐ (census statement wall, 2026-12-10) — THE TWO SIDES MAY BE NAMED: Pine's signature is
+    // `fill(plot1, plot2, color, …)` / `fill(hline1, hline2, color, …)`, and `fill(plot1 = p0, plot2 = p1, …)` is
+    // that call. A named side takes its place among the positionals; the rest keep their order.
+    const positional = (() => {
+      const pos = args.filter((x) => !x || !x.name)
+      if (atObjectDoor) return pos
+      const side = (a, b) => (named.has(a) ? named.get(a) : named.has(b) ? named.get(b) : undefined)
+      const s1 = side('plot1', 'hline1')
+      const s2 = side('plot2', 'hline2')
+      if (s1 === undefined && s2 === undefined) return pos
+      const rest = pos.slice()
+      const first = s1 !== undefined ? { name: null, value: s1 } : rest.shift()
+      const second = s2 !== undefined ? { name: null, value: s2 } : rest.shift()
+      return [first, second, ...rest].filter((x) => x !== undefined)
+    })()
     const argOf = (x) => (x && x.value !== undefined ? x.value : x)
     if (positional.length < 2) {
       throw new RuntimeRefusal('runtime:statement',
@@ -13472,7 +13512,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       try { for (const s of lowerStmts(lines.slice(h), scope)) body.push(s) } finally { pendingLoopSink = null }
       return body
     }
-    const end = h === lines.length - 1 ? valuelessEndOf(head) : null
+    // ⭐ (census statement wall) — and a void collection call written as a method (`a.push(x)`, or the last of
+    // `a.push(x), b.push(y)`: the arm's lines arrive comma-split), read with this arm's scope (the statements in front are lowered above)
+    const end = h === lines.length - 1
+      ? (valuelessEndOf(head) || (!atObjectDoor && !isBindingHeader(ht) ? voidReceiverCallOf(ht, scope) : null))
+      : null
     if (end) {
       if (sink.paint) sink.paint.other += 1
       noteValueless(vstate, end, label, at)
@@ -15499,6 +15543,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (word === 'for') {
         const loopSink = takeLoopSink()
+        // ⭐ (census statement wall, 2026-12-10) — `for int i = 0 to n` declares the counter's type, which a
+        // counter always has (Pine: "the loop's counter ... is of type int" unless a bound is float); the
+        // type word names no value and is read past. Any other word there keeps the refusal below.
+        if (toks[1] && toks[1].kind === 'ident' && (toks[1].value === 'int' || toks[1].value === 'float')
+            && toks[2] && toks[2].kind === 'ident' && isPunct(toks[3], '=')) toks = [toks[0], ...toks.slice(2)]
         const nameTok = toks[1]
         if (!nameTok || nameTok.kind !== 'ident' || !isPunct(toks[2], '=')) {
           throw new RuntimeRefusal('runtime:statement',
@@ -17084,7 +17133,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 || (!atObjectDoor && !!bound && bound.kind === 'ident' && colourTypedNames.has(String(bound.value)))
             }
           } else {
-            try {
+            // ⭐ (census statement wall, 2026-12-10) — A BODY THAT ENDS IN A VOID COLLECTION CALL WRITTEN AS A
+            // METHOD (`chartLows.push(x)`, `self.set(i, v)`, `a.push(x), b.push(y)`) returns nothing in Pine,
+            // exactly as the name form `array.push(a, x)` does (R1, `lastWord` above): the method form is the
+            // same call (Pine's reference: "`array.push(id, value)` ... can be called as `id.push(value)`").
+            // It was lowered as the RESULT and refused "`array.push` returns nothing, so it cannot be used as a
+            // value". Compiled VALUELESS by the same rule: every statement lowered, the result `na`, and a call
+            // that READS the result refused by name at the call site. Asked AFTER the body before it is lowered,
+            // so a receiver declared in the body has its type (`receiverCallOf`, the one resolver).
+            const voidEnd = !atObjectDoor && walrus <= 0 && eq <= 0 ? voidReceiverCallOf(lt, fnScope) : null
+            if (voidEnd !== null) {
+              body = body.concat(lowerStmts([last], fnScope, false, true))
+              record.valueless = true
+              record.valuelessEnd = voidEnd
+              result = naValue()
+            } else try {
               const lastNode = parseWholeExpression(lt)
               result = lowerFrameResult(lastNode, fnScope, (h) => { body = body.concat(h) })
               resultColour = holdsColour(lastNode, fnScope)

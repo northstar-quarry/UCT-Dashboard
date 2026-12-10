@@ -58,6 +58,8 @@ import {
 import { deriveStatus } from './status'
 import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
+import { serverPrice } from '../deviceStore/price'
+import { pairCandidate } from '../../lib/cryptoPairs'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -401,6 +403,7 @@ function _mergeRows(state, rows, span, skip) {
   let changed = false
   let i = 0, j = 0
   const room = _bucketRoom(state.tf)
+  const grain = !pairCandidate(state.sym)      // (a currency pair is served to every digit the vendor gave: 4 decimals show)
   const inSpan = (t) => span && t >= span[0] && finite(span[1]) && _endsBy(t, span[1], state, room)
   const strip = (r) => { if (!('_sealed' in r)) return freezeBar(r); const { _sealed, ...b } = r; return freezeBar(b) }
   if (skip) {
@@ -425,13 +428,29 @@ function _mergeRows(state, rows, span, skip) {
       out.push(strip(r)); changed = true; j++
     } else {
       if (_wins(r, h, state) && !_sameBar(r, h)) {
-        if (_restates(r, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(r.rev))); out.push(h) }
-        else { out.push(strip(r)); changed = true }
+        const d = grain ? _asDrawn(r, h) : r
+        if (_sameBar(d, h)) out.push(h)            // (the same answer again, the drawn prices put back: nothing changed)
+        else if (_restates(d, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(d.rev))); out.push(h) }
+        else { out.push(strip(d)); changed = true }
       } else out.push(h)
       i++; j++
     }
   }
   return changed ? out : held
+}
+
+/**
+ * ⛔ A CANDLE IS NOT REDRAWN FOR A DIFFERENCE BELOW THE SERVER'S OWN GRAIN (2026-12-10). The grain is 4 decimals
+ * (bars_fetch PRICE_DP) and the device packs hold it, but bars-api's store kept the live feed's longer prices until #4497
+ * and still holds those rows: AEIS 222.9513 from the device, 222.951321 in the answer 0.2 s later (60 of one sweep's 89
+ * redraws). The row `inc` takes the place of `held` with the prices already drawn, where all four are the same price at
+ * that grain. A price under 1 has none to spare, nor has a currency pair (`_mergeRows`): they are compared as they are.
+ */
+function _asDrawn(inc, held) {
+  const same = (a, b) => a === b || (a >= 1 && b >= 1 && serverPrice(a) === serverPrice(b))
+  if (inc.o === held.o && inc.h === held.h && inc.l === held.l && inc.c === held.c) return inc
+  return same(inc.o, held.o) && same(inc.h, held.h) && same(inc.l, held.l) && same(inc.c, held.c)
+    ? { ...inc, o: held.o, h: held.h, l: held.l, c: held.c } : inc
 }
 
 /**
@@ -1087,7 +1106,9 @@ function applyRest(state, action, ctx, kind) {
   if (contract) {
     if (p.developing) {
       const d = toBar(p.developing, state.tf, {})
-      if (d) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
+      // (2026-12-10) the answer's forming bar obeys the session rule like every other live door (`_offSession`):
+      // a server that still sends an overnight one (its store holds overnight minutes) opens nothing here.
+      if (d && !_offSession(state, d.t)) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
     }
   } else if (rows.length) {
     const last = rows[rows.length - 1]
@@ -1628,6 +1649,13 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // ⭐ `deviceExt` (2026-12-10): the device's rows hold BOTH sessions (an extended-hours pack's, persist `eth`), so an
+    // extended view may draw them (prefetch.deviceRefusalOf). ⛔ Only of a seed, or of a join its shared rows prove leaving
+    // no hole; a regular-session copy on the entry, before or after it, takes the mark away: its older rows lack the
+    // pre- and post-market the server's answer would add.
+    ...(source === 'device' && (p.eth === true || state.deviceExt) ? {
+      deviceExt: p.eth === true && joinProven && localHoleFrom == null && (state.deviceRows !== true || state.deviceExt === true),
+    } : {}),
   }, ctx)
 }
 

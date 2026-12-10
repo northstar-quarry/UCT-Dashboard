@@ -376,3 +376,33 @@ def test_a_bar_that_lands_meanwhile_wins(env, monkeypatch):
     night()
     assert stored(sq, "SPL", "5")[hole] == (1.0, 2.0, 1.0, 2.0, 7)
     assert nf.undo(NIGHT)["removed"] == 0
+
+
+# ---- a write that fails ------------------------------------------------------------------------------------------
+
+def test_a_failed_log_holds_no_lock_and_writes_nothing(env):
+    """The second bar's log row is refused: the first must not stay in an open transaction, which would hold the store's
+    write lock from every other thread for as long as this one goes on reading."""
+    import sqlite3
+    sq, _v = env
+    bars = five(D0)[:2]
+    c = sq._conn()
+    c.execute(nf._LOG_DDL)
+    c.execute(f"CREATE TRIGGER refuse BEFORE INSERT ON night_fill_log WHEN NEW.ts = {bars[1]['t']} "
+              "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+    c.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        nf._write("XYZ", NIGHT, {"5": bars}, 0.0)
+    other = sqlite3.connect(sq._DB_PATH, timeout=0)
+    try:
+        other.execute("BEGIN IMMEDIATE")                # "database is locked" while one is held
+        assert other.execute("SELECT COUNT(*) FROM night_fill_log").fetchone()[0] == 0
+        assert other.execute("SELECT COUNT(*) FROM ohlcv").fetchone()[0] == 0
+        other.rollback()
+    finally:
+        other.close()
+        c.rollback()                                    # (a held one, so a failure here fails alone)
+    c.execute("DROP TRIGGER refuse")
+    c.commit()
+    nf._write("XYZ", NIGHT, {"5": bars}, 0.0)           # asked again, it is logged and written
+    assert set(stored(sq, "XYZ", "5")) == {b["t"] for b in bars}

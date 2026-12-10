@@ -169,7 +169,7 @@ export default function PrecedentsMode({ horizonKey, setHorizonKey, onCompare })
               <label>
                 All true
                 <Select className={styles.select} value={within} onChange={e => setStudy(s => ({ ...s, within: Number(e.target.value) }))}
-                  aria-label="When the conditions must be true" data-testid="lab-within">
+                  aria-label="When the conditions must be true" data-testid="lab-within" data-reload-safe="">
                   <option value={0}>on the same day</option>
                   <option value={5}>within 5 sessions</option>
                   <option value={10}>within 10 sessions</option>
@@ -180,7 +180,7 @@ export default function PrecedentsMode({ horizonKey, setHorizonKey, onCompare })
             <label>
               Count a run once, then wait
               <Select className={styles.select} value={gap} onChange={e => setStudy(s => ({ ...s, gap: Number(e.target.value) }))}
-                aria-label="Sessions between episodes" data-testid="lab-gap">
+                aria-label="Sessions between episodes" data-testid="lab-gap" data-reload-safe="">
                 {[5, 10, 20, 40, 60].map(g => <option key={g} value={g}>{g} sessions</option>)}
               </Select>
             </label>
@@ -299,7 +299,9 @@ function ConditionRow({ k, cond, values, onChange, onRemove }) {
   const last = lastReading(values)
   const sh = values ? shareTrue(cond, values) : null
   return (
-    <div className={styles.cond} data-testid={`lab-cond-${k}`}>
+    // data-reload-safe: every control in the row (measure, test, value, second value) is applied and saved to
+    // localStorage at once (the STORE_KEY effect above), so none of them holds a quiet reload (lib/reloadHolds.js).
+    <div className={styles.cond} data-testid={`lab-cond-${k}`} data-reload-safe="">
       <span className={styles.and}>{k === 0 ? 'When' : 'and'}</span>
       <MeasureSelect value={cond.measure} onChange={m => onChange({ measure: m })} label="Measure" testId={`lab-cond-measure-${k}`} />
       <Select className={styles.select} value={op} onChange={e => onChange({ op: e.target.value })} aria-label="Test" data-testid={`lab-cond-op-${k}`}>

@@ -356,6 +356,9 @@ class StepIn(BaseModel):
     #: Research S4-1: the server result-store refs a STUDY step produced (rs:<turn>:<node>), never values. Validated
     #: and capped by `_study_refs`; the model's view of them is study.forward's, read from the caller's own store.
     study_refs: Optional[list] = None
+    #: AUDIT-2 P2 / W1 (12-09): a refused step the browser's excluded-chart gate left out before it ran (steps.runGroup). The
+    #: member was told by the gate's own line, so turn_v2 gives it no Not-done line. Only `true` is kept (the key is dropped else).
+    excluded: Optional[bool] = None
 
 
 #: a study result ref (study/store.ref_for): rs:<turn id>:<node id>; at most STUDY_REFS_MAX per step
@@ -473,6 +476,8 @@ def agent_turn_step(body: StepIn, user: dict = Depends(require_admin_dark)):
     refs = _study_refs(res.pop("study_refs", None))
     if refs:
         res["study_refs"] = refs
+    if res.get("excluded") is not True:
+        res.pop("excluded", None)
     res["result"], dropped = agent._strip_isolated(res.get("result"))
     if res["result"] is agent._DROPPED:
         res["result"] = None

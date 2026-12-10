@@ -36,6 +36,7 @@ import { BOARD_ADDRESS_RE, findBoard } from './boardModel'
 import styles from './TerminalShell.module.css'
 import Input from '../../components/ui/Input'
 import { pushHistory, readHistory } from './commandHistory'
+import { primeSoloCharts } from '../../components/chart/soloPrime'
 
 // The history helpers live in commandHistory.js; re-exported so existing importers keep one source.
 export { HISTORY_KEY, HISTORY_MAX, pushHistory, readHistory } from './commandHistory'
@@ -340,6 +341,9 @@ export default function CommandLine({
   // A stock board (`NVDA STOCK`) opens four panels on its ticker, so that ticker is checked too.
   const parsedSym = parsed?.ok && ((parsed.type === 'function' && BY_CODE[parsed.code]?.ticker) || parsed.type === 'stock-board')
     ? parsed.sym : null
+
+  // The board's price charts read this security from the device now (no network), so Enter finds it in (chart/soloPrime).
+  useEffect(() => { if (parsedSym) primeSoloCharts(parsedSym) }, [parsedSym])
 
   // The echo's "did you mean": does the ticker search know the security this line names?
   useEffect(() => {

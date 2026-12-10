@@ -2164,6 +2164,12 @@ _UNDO_POST_SQL = ("UPDATE split_heal_undo AS u SET o2 = x.o, h2 = x.h, l2 = x.l,
                   "AND x.ticker = u.ticker AND x.tf = u.tf AND x.ts = u.ts")
 
 
+#: (2026-12-10) the store's 4 decimals, as every other writer keeps (`scale_bar`, `bars_fetch._px`): x / (1/6) left
+#: 14.879999999999999 in the rows, a price the device packs cannot encode, so the timeframe dropped off devices. Never
+#: rounded away to 0.
+_SCALED = ", ".join(f"{k} = max(round({k} / ?, 4), 0.0001)" for k in ("o", "h", "l", "c"))
+
+
 def apply_split_basis(ticker: str, plans: dict) -> dict:
     """THE intraday split heal's write: ONE short transaction PER SERIES of `ticker`.
 
@@ -2182,7 +2188,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
     A reader sees the old basis + old stamp or the new basis + new stamp of a series, never a
     mix; series are independent row sets (one client key each), so the lock is held per
     series, not for the whole ticker. Returns {"status", "rows", "rows_by_tf", "rescaled",
-    "by_tf": {tf: {"status": "applied"|"raced", "rows", "held_ms"}}}."""
+    "by_tf": {tf: {"status": "applied"|"raced", "rows", "held_ms", "rev" after it, "at_ms" of its undo}}}."""
     from api.services import adjustment_basis as _ab
     tkr = ticker.upper()
     plans = {str(tf): p for tf, p in (plans or {}).items()}
@@ -2202,7 +2208,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                         if int(series_meta(tkr, tf, _conn_override=c)["rev"]) != int(p.get("rev") or 0):
                             c.rollback()
                             _rolled_back(c)
-                            by_tf[tf] = {"status": "raced", "rows": 0,
+                            by_tf[tf] = {"status": "raced", "rows": 0, "rev": None, "at_ms": None,
                                          "held_ms": (time.perf_counter() - t0) * 1000.0}
                             break
                         # An entry is (boundary, ratio): every row BEFORE the boundary; or a SPAN (lo, hi, ratio):
@@ -2225,7 +2231,7 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             f = float(ratio)
                             if len(ent) == 3:
                                 cur = c.execute(
-                                    "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                    f"UPDATE ohlcv SET {_SCALED}, "
                                     "v = CAST(round(v * ?) AS INTEGER) "
                                     "WHERE ticker=? AND tf=? AND ts >= ? AND ts < ?",
                                     (f, f, f, f, f, tkr, tf, ent[0], ent[1]))
@@ -2234,10 +2240,8 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                             boundary = ent[0]
                             # Every price of the rows BEFORE the boundary / ratio, volume x
                             # ratio (`bars_sanitize.split_factor` / `scale_bar` semantics).
-                            # Prices are NOT rounded: a 4-decimal round would erase a
-                            # sub-penny name, and the provider's adjusted values are floats.
                             cur = c.execute(
-                                "UPDATE ohlcv SET o = o / ?, h = h / ?, l = l / ?, c = c / ?, "
+                                f"UPDATE ohlcv SET {_SCALED}, "
                                 "v = CAST(round(v * ?) AS INTEGER) "
                                 "WHERE ticker=? AND tf=? AND ts < ?",
                                 (f, f, f, f, f, tkr, tf, int(boundary)))
@@ -2266,13 +2270,14 @@ def apply_split_basis(ticker: str, plans: dict) -> dict:
                                 raise
                             _create_meta_tables(c)
                             c.execute(_ADJ_STAMP_SQL, (tkr, tf, stamp))
+                        rev_after = int(series_meta(tkr, tf, _conn_override=c)["rev"])
                         c.commit()
                         _committed(c)
                     except BaseException:
                         c.rollback()
                         _rolled_back(c)
                         raise
-                by_tf[tf] = {"status": "applied", "rows": n,
+                by_tf[tf] = {"status": "applied", "rows": n, "rev": rev_after, "at_ms": healed_at,
                              "held_ms": (time.perf_counter() - t0) * 1000.0}
                 if n:
                     _track(((tkr, tf),))
@@ -2972,8 +2977,15 @@ def ts_bounds(ticker: str, tf: str) -> tuple[int, int] | None:
     return (lo, hi) if hi is not None else None
 
 
-def count_from(ticker: str, tf: str, from_ts: int) -> int:
-    """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window)."""
+def count_from(ticker: str, tf: str, from_ts: int, limit: int | None = None) -> int:
+    """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window). `limit`:
+    counted no further than that many."""
+    if limit is not None:
+        row = _conn().execute(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? LIMIT ?)",
+            (ticker.upper(), tf, int(from_ts), max(0, int(limit))),
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
     row = _conn().execute(
         "SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
         (ticker.upper(), tf, int(from_ts)),

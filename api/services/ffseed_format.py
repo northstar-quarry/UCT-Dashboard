@@ -66,6 +66,11 @@ class SeedError(ValueError):
     """A series cannot be encoded exactly, or a pack failed validation."""
 
 
+class InexactError(SeedError):
+    """A series' values span more than the integers of one scale hold (a stock split 1:10,000,000 over the years: its old
+    prices in the trillions beside 4-decimal ones). Fewer of them may still fit (`newest_exact`)."""
+
+
 # --------------------------------------------------------------------------------------------
 # served bars <-> exact integers
 # --------------------------------------------------------------------------------------------
@@ -143,16 +148,37 @@ def served_to_ints(bars: List[dict], tf: str) -> dict:
         raise SeedError("a volume is negative")
     ps = smallest_exact_scale(prices.reshape(-1))
     if ps is None:
-        raise SeedError("prices are not exact at any power-of-ten scale up to 1e9")
+        raise InexactError("prices are not exact at any power-of-ten scale up to 1e9")
     vs = smallest_exact_scale(vol)
     if vs is None:
-        raise SeedError("volumes are not exact at any power-of-ten scale up to 1e9")
+        raise InexactError("volumes are not exact at any power-of-ten scale up to 1e9")
     pscale, pints = ps
     vscale, vints = vs
     pints = pints.reshape(4, -1)
     return {"t": t, "o": pints[0], "h": pints[1], "l": pints[2], "c": pints[3],
             "v": vints, "n": np.zeros(t.size, dtype=np.int64),
             "pscale": int(pscale), "vscale": int(vscale)}
+
+
+def newest_exact(bars: List[dict], tf: str, floor: int) -> List[dict]:
+    """The longest run of the NEWEST of `bars` this format holds exactly, or [] when even the newest `floor` are not.
+    Fewer bars are never harder to hold (a scale exact for all is exact for some), so its length is found by halving."""
+    def holds(k: int) -> bool:
+        try:
+            encode_body(served_to_ints(bars[-k:], tf), tf)
+            return True
+        except InexactError:
+            return False
+    lo, hi = int(floor), len(bars)
+    if lo < 1 or lo > hi or not holds(lo):
+        return []
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if holds(mid):
+            lo = mid
+        else:
+            hi = mid - 1
+    return bars[-lo:]
 
 
 def ints_to_served(cols: dict, tf: str) -> List[dict]:
@@ -229,7 +255,7 @@ def encode_body(cols: dict, tf: str) -> Tuple[bytes, dict]:
         if int(a.min()) < 0:
             raise SeedError(f"column {name!r} has a negative value")
     if max(int(x.max()) for x in (o, h, l, c)) > MAX_PRICE:
-        raise SeedError("a price is too large for the format (>= 2**52 at its scale)")
+        raise InexactError("a price is too large for the format (>= 2**52 at its scale)")
     if max(int(t[-1]), int(v.max()), int(nn.max())) > MAX_VALUE:
         raise SeedError("a time, volume or count is above 2**53 - 1")
     prev_c = np.empty_like(c)

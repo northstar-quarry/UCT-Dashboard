@@ -17,7 +17,7 @@
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar'
-import { DAILY_TODAY_MAX_AGE_MS } from '../../utils/marketSession'
+import { DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
 import { prevSessionISO, sessionISO } from './sessions'
 
 export const DEVICE_FRESH_MS = 120_000
@@ -50,11 +50,19 @@ export function inRegularSession(nowMs) {
  * @param {number} through   unix s the copy is complete up to
  * @param {string} tf        store tf ('1' ... '60', 'D', 'W', 'M')
  * @param {number} nowMs    the SERVER'S time now (lib/serverClock.serverNow), never the member's clock
+ * @param {object} [o]
+ * @param {boolean} [o.extended]  an intraday copy judged for an EXTENDED view: the last 2 minutes while 04:00 to the extended
+ *                          close runs, else through the last extended close (20:00, or 17:00 on an early-close day)
  */
-export function deviceCopyFresh(through, tf, nowMs) {
+export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
   if (typeof through !== 'number' || !Number.isFinite(through)) return false
   if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
   const nowSec = Math.floor(nowMs / 1000)
+  if (extended && !DATE_TFS.has(String(tf))) {
+    if (sessionRunningAt(nowSec, true)) return through * 1000 >= nowMs - DEVICE_FRESH_MS
+    const end = closedSessionCloseUnix(nowSec, true)
+    return end != null && through >= end
+  }
   const today = etDateLabel(nowSec)
   const mod = etMinuteOfDay(nowSec)
   const close = closeMinuteOf(today)

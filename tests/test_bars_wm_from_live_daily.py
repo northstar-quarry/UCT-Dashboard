@@ -728,6 +728,52 @@ def test_a_follower_reads_the_leaders_success_then_the_saved_one(store, monkeypa
     assert bls.daily_last_ok_wall() == saved
 
 
+def _timed_save(wall):
+    t0 = time.monotonic()
+    return bls._save_daily_ok(wall), time.monotonic() - t0
+
+
+def test_the_save_never_waits_for_a_held_write_lock(store, monkeypatch):
+    """It runs in the poll-report thread: a wait of DAILY_ALIVE_S there reads as a dead poll (daily coverage off)."""
+    monkeypatch.setattr(bls, "DAILY_OK_WAIT_S", 0.1)
+    held, go = threading.Event(), threading.Event()
+
+    def _hold():
+        with bars_sqlite._WRITE_LOCK:
+            held.set()
+            go.wait(10)
+    t = threading.Thread(target=_hold, daemon=True)
+    t.start()
+    assert held.wait(5)
+    try:
+        ok, took = _timed_save(1_700_000_000.0)
+    finally:
+        go.set()
+        t.join(5)
+    assert ok is False and took < 3, took
+    assert bls._save_daily_ok(1_700_000_000.0) is True          # dropped, not throttled: the next report saves it
+    assert bls.daily_last_ok_wall() == 1_700_000_000.0
+
+
+def test_the_save_never_waits_for_another_connections_write(store, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(bls, "DAILY_OK_WAIT_S", 0.1)
+    c = bars_sqlite._conn()
+    c.execute("PRAGMA busy_timeout=30000")                       # the serving tier's own
+    c.execute(bls._DAILY_OK_DDL)
+    other = sqlite3.connect(bars_sqlite._DB_PATH)
+    other.execute("BEGIN IMMEDIATE")                             # the daily child process, mid-write
+    try:
+        ok, took = _timed_save(1_700_000_000.0)
+    finally:
+        other.rollback()
+        other.close()
+    assert ok is False and took < 5, took
+    assert c.in_transaction is False, "a failed save left a transaction open on the report thread"
+    assert c.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    assert bls._save_daily_ok(1_700_000_000.0) is True
+
+
 def test_a_database_with_no_saved_success_is_unknown(store, monkeypatch, clock):
     clock(2026, 11, 18, 21, 0)
     _restart(monkeypatch)
