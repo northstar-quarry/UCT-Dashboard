@@ -144,7 +144,8 @@ describe('ONE paint, the whole chart (owner 2026-11-17: "a good chunk, then the 
       const step = /(^|[^0-9])15([^0-9]|$)/.test(String(key)) ? 900 : 300
       const out = []
       for (let t = OPEN - step * 200; t <= OPEN + 600; t += step) out.push({ t, o: 10, h: 11, l: 9, c: 10.5, v: 100 })
-      return { bars: out.filter((b) => b.t < beforeT) }
+      // (`complete`: it holds nothing older; a linked key's typed join reads its frame's pieces, prefetch.typedLinkedLake L9)
+      return { bars: out.filter((b) => b.t < beforeT), complete: true }
     }),
     prime: vi.fn(),
     hasSymbol: vi.fn(async () => true),
