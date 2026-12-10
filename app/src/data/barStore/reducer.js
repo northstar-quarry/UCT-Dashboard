@@ -2156,14 +2156,16 @@ function _keepNewerProved(before, out, action, kind, ctx) {
         if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift({ ...b, src: 'local' })
       }
     }
-    const kept = bars.some((b) => b.src === 'local' && missing(b.t)) || (developing?.src === DEV_SRC.LOCAL && missing(developing.t))
-    if ((lost.length || devProved || kept) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {
+    if ((lost.length || devProved) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {
       if (lost.length) bars = mergeRows({ ...out, bars }, lost)
       if (devProved) developing = Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
       ;({ bars, developing } = settleDeveloping({ ...out, bars, developing }, bars, developing))
-      const first = bars.find((b) => b.src === 'local' && missing(b.t))?.t ?? (developing?.src === DEV_SRC.LOCAL && missing(developing.t) ? developing.t : null)
-      from = first != null ? Math.min(first, from ?? Infinity) : from
     }
+    // ...and the ones the merge itself left (no branch took them): marked whatever the closes say. (Asked of those too, the
+    // same answer again would mark what it had not: the entry then holds the answer's own rows, which always agree.)
+    let first = developing?.src === DEV_SRC.LOCAL && missing(developing.t) ? developing.t : null
+    for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) if (bars[i].src === 'local' && missing(bars[i].t)) first = bars[i].t
+    if (first != null) from = Math.min(first, from ?? Infinity)
   }
   if (bars === out.bars && developing === out.developing && from === out.keptFrom) return out
   const kept = finalize(out, { bars, developing, keptFrom: from }, ctx)

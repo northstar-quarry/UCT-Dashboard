@@ -136,6 +136,14 @@ describe('K4 the server wins on proof', () => {
       expect(reduce(l1, verified, ctx), why).toBe(l1)
     }
   })
+  it('...nor where no shared bar vouches for the prices: what the merge leaves is marked the first time', () => {
+    const w = saved('5', NPFD)
+    const a = full('5', run('2026-11-16', hm(9, 30), hm(15, 55), 5), { tail_status: 'current' })
+    const s1 = reduce(w.s, a, ctx)
+    expect(todays(s1), 'NON-VACUITY: the merge leaves them').toEqual(w.today.map((b) => b.t))
+    expect(s1.status).toBe(STATUS.UPDATING)
+    expect(reduce(s1, a, ctx)).toBe(s1)
+  })
   it('CONTROL the same answer again is no new proof', () => {
     // (on the branch that deletes them each time it is applied: the plain one is a no-op before the rule is read)
     const u = saved('5', NPFD)
