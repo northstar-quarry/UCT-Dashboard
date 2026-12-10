@@ -249,7 +249,7 @@ async function mount() {
   T.until = LAST
   serve()
   render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
-  expect(await until(() => realCandles().at(-1)?.time === axis(LAST), 8000), 'the chart painted through 12:20').toBe(true)
+  expect(await until(() => realCandles().length > 0 && realCandles().at(-1).time === axis(LAST), 8000), 'the chart painted through 12:20').toBe(true)
   await wait(600)
   ;({ registry } = (await import('../data/barStore')).getBarStore())
   expect(T.ts.points.filter((t) => t > axis(LAST)).length, 'NON-VACUITY: the axis holds places past the newest bar').toBeGreaterThan(10)
