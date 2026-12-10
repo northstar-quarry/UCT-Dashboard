@@ -1671,6 +1671,20 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return next
     })
   }, [writeGroups, setGroupSymsState, groupSymsStore])
+  // The Agent's Undo of a chart it ADDED: the ticker the add wrote under the new chart's own id (`N:<id>`, and its chart
+  // tabs' `N:<id>~<tab>`) goes with the chart, so the tickers are exactly as before the add. Saved like a pick.
+  const forgetChartTickers = useCallback((ids) => {
+    const gone = (k) => ids.some(id => k === `N:${id}` || k.startsWith(`N:${id}~`))
+    setGroupSymsState(prev => {
+      if (!Object.keys(prev).some(gone)) return prev
+      const next = Object.fromEntries(Object.entries(prev).filter(([k]) => !gone(k)))
+      if (groupsSaveTimerRef.current) clearTimeout(groupsSaveTimerRef.current)
+      const pending = { next, op: beginPrefsOp() }
+      groupsPendingRef.current = pending
+      armQuietSave(groupsSaveTimerRef, () => { groupsSaveTimerRef.current = null; groupsPendingRef.current = null; writeGroups(pending) }, GROUP_SAVE_MS, lastBoardInput)
+      return next
+    })
+  }, [writeGroups, setGroupSymsState])
   useEffect(() => {
     // Leaving the board, or the page going away, saves a pending symbol now (a scan's save
     // can be 1.5 s out; a refresh inside that must still open on the symbol left).
@@ -4862,7 +4876,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       const conflict = hasWorkspaceConflict(['charts_workspace_layout', 'charts_workspace_groups', 'charts_active_template', 'chart_settings'])
       return { ok: board !== false && groups !== false && !conflict, conflict, reason: conflict ? 'conflict' : (board === false || groups === false ? 'not-saved' : null) }
     },
-    remove: handleRemoveWidget, color: handleColorChange, cancelPending: cancelPendingAdd,
+    remove: handleRemoveWidget, color: handleColorChange, cancelPending: cancelPendingAdd, forgetChartTickers,
     // ── arrangement (UCT Agent, Batch 5): the board's OWN geometry rules and writer ──
     grid: () => ({ cols: GRID_COLS, rows: FIXED_ROWS }),
     minOf: (w) => ({ minW: WIDGET_DEFAULTS[w?.type]?.minW || 2, minH: WIDGET_DEFAULTS[w?.type]?.minH || 3 }),
@@ -5032,6 +5046,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       add: (t, place, init) => agentWidgetOpsRef.current.add(t, place, init),
       remove: (id) => agentWidgetOpsRef.current.remove(id),
       color: (id, c) => agentWidgetOpsRef.current.color(id, c),
+      forgetChartTickers: (ids) => agentWidgetOpsRef.current.forgetChartTickers(ids),
       cancelPending: () => agentWidgetOpsRef.current.cancelPending(),
       raiseBound: (sentence) => setBoardRefusal(sentence),
       groupSyms: () => groupSymsStore.get(),

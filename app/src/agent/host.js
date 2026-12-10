@@ -371,6 +371,8 @@ export function buildWidgetSource({ widgetOps, getWidgets }) {
       return { color: w.color || null, tf: w?.opts?.tf || 'D', symbol: (w.color === 'N' ? syms[`N:${id}`] : syms[w.color]) || null }
     },
     remove: (id) => widgetOps.remove(id),
+    // the tickers a chart the Agent added was born with (`N:<id>`): gone with it on Undo
+    forgetTickers: (ids) => widgetOps.forgetChartTickers?.(ids),
     color: (id, color) => widgetOps.color?.(id, color),
     cancelPending: () => widgetOps.cancelPending?.(),
     // the bound's banner: a refused add says it on the board too, as the Widgets menu does
