@@ -81,6 +81,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
+# the session calendar lives in its own small module, so bars-api can read it without importing this builder (its threads)
+from api.services.rth_calendar import ET, RTH_CLOSE_MIN, RTH_OPEN_MIN, is_trading_day, rth_close_min
 
 log = logging.getLogger(__name__)
 
@@ -133,9 +135,6 @@ FIRST_PAINT_READ = {"1": 960, "5": 1152, "15": 1152, "30": 1120, "60": 1138, "D"
 #: path's sanitizer and its daily overlay see. Kept apart from FIRST_PAINT_READ, which tests pin key for key.
 WM_TAIL_READ = 600
 READ_MAX = _int_env("FFSEED_READ_MAX", 20000)
-RTH_OPEN_MIN = 9 * 60 + 30
-RTH_CLOSE_MIN = 16 * 60
-RTH_EARLY_CLOSE_MIN = 13 * 60
 MIN_SYMBOLS = _int_env("FFSEED_MIN_SYMBOLS", 1500)
 #: ⭐ A FLOOR PER TIMEFRAME (2026-11-20). The worker's store holds 1-minute bars only for the symbols members
 #: and the stream have touched (1,270 of the cap universe for the 2026-11-19 session), so one floor for every
@@ -172,12 +171,6 @@ _MARKER_FILE = ".last_ffseed_session"
 CONTENT_TYPE = "application/vnd.uct.ffseed"
 EDGE_PATH = "/api/seed/v1"
 
-try:
-    from zoneinfo import ZoneInfo
-    ET = ZoneInfo("America/New_York")
-except Exception:  # pragma: no cover - a host without tz data cannot build
-    ET = None
-
 
 class SeedBuildError(Exception):
     """A build is unfit to publish."""
@@ -192,25 +185,11 @@ def depth_for(tf: str) -> int:
 
 
 # --------------------------------------------------------------------------------------------
-# session calendar (the server's own: api/services/nyse_calendar.py, stdlib only)
+# session calendar (the server's own: api/services/rth_calendar.py)
 # --------------------------------------------------------------------------------------------
-
-def _early_closes() -> frozenset:
-    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
-    return NYSE_EARLY_CLOSES_YYYYMMDD
-
-
-def _holidays() -> frozenset:
-    from api.services.nyse_calendar import NYSE_HOLIDAYS_YYYYMMDD
-    return NYSE_HOLIDAYS_YYYYMMDD
-
 
 def _et(ts: int) -> datetime:
     return datetime.fromtimestamp(int(ts), ET)
-
-
-def rth_close_min(ymd: int) -> int:
-    return RTH_EARLY_CLOSE_MIN if int(ymd) in _early_closes() else RTH_CLOSE_MIN
 
 
 def is_rth_bar(ts: int) -> bool:
@@ -218,10 +197,6 @@ def is_rth_bar(ts: int) -> bool:
     d = _et(ts)
     m = d.hour * 60 + d.minute
     return RTH_OPEN_MIN <= m < rth_close_min(int(d.strftime("%Y%m%d")))
-
-
-def is_trading_day(d: date) -> bool:
-    return d.weekday() < 5 and int(d.strftime("%Y%m%d")) not in _holidays()
 
 
 def last_rth_bucket_ts(tf: str, asof: date) -> int:
@@ -453,21 +428,32 @@ def select_window(served: List[dict], tf: str, n: int, asof_ymd: int) -> List[di
     return out[-n:] if n > 0 else []
 
 
+#: `store_read`'s row count for a copy CUT at a gap (see there): more than any ask, so it never reads as every stored row.
+CUT = 1 << 62
+
+
 def store_read(sym: str, tf: str, count: int) -> Tuple[List[dict], int]:
-    """(served bars, raw stored rows read) through the `/api/bars` warm path. Zero provider calls:
+    """(served bars, stored rows read: fewer than `count` ONLY when they are every stored row) through the `/api/bars`
+    warm path. ⛔ (2026-12-10) An intraday series is cut at the first gap of over 7 days that nothing proves empty
+    (`bars_fetch.read_newest`): the rows behind the gap are stored, and the served chart holds them as soon as the
+    server has asked the provider about the gap. Counted after the cut, such a copy read as every stored row and was
+    named the whole series (`rth_whole`), so a device drew the short copy at once and the chart then filled in. It
+    counts `CUT` rows instead: no claim is made of it, and no deeper read is tried (the same run ends every one).
+    Zero provider calls:
     `suppress_meta_warm` keeps a cold-metadata daily sanitize on the metadata-free path (the same
     path the serve takes for that request) instead of scheduling a vendor fetch, exactly as the
     barspack builder does."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
-    rows = bars_fetch.read_newest(sym, tf, count)   # the serve path's read (no island spliced in)
+    rows, stored = bars_fetch.read_newest(sym, tf, count, with_raw=True)   # the serve path's read (no island spliced in)
     if not rows:
         return [], 0
+    read = CUT if len(rows) < stored else len(rows)
     if tf == "60" and any(bars_sqlite.is_old_grid_60m_ts(r[0]) for r in rows):
         # `/api/bars` never serves the pre-2026-11-10 clock-hour layout: it REBUILDS the series from
         # 15m/30m first (a store write). The seed never writes: it leaves the symbol out.
         raise OldGridSeries(sym)
     with bars_sanitize.suppress_meta_warm():
-        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), len(rows)
+        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), read
 
 
 def seed_window(sym: str, tf: str, n: int, asof_ymd: int,
@@ -482,12 +468,13 @@ def seed_window_all(sym: str, tf: str, n: int, asof_ymd: int,
                     read: Callable[[str, str, int], Tuple[List[dict], int]] = store_read,
                     read_max: int = READ_MAX) -> Tuple[List[dict], bool]:
     """(`seed_window`'s bars, were they selected from EVERY stored row?). True only when the last read came back
-    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max` proves nothing."""
+    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max`, or at a gap (`CUT`),
+    proves nothing."""
     count = FIRST_PAINT_READ[tf]
     while True:
         served, raw = read(sym, tf, count)
         sel = select_window(served, tf, n, asof_ymd)
-        if len(sel) >= n or raw < count or count >= read_max:
+        if len(sel) >= n or raw < count or raw == CUT or count >= read_max:
             return sel, raw < count
         count = min(read_max, count * 2)
 
@@ -641,7 +628,8 @@ def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]
 #:   no-period     the daily derives no period at or after the stored tail's
 #:   tail-period   the newest derived period is not the as-of session's
 #:   ahead-range   the stored row of the period in progress has a higher high or a lower low than the daily derives
-#:   ahead-volume  that row has only more volume than the daily derives (its range is inside the daily's)
+#:   ahead-volume  that row has more volume than the daily derives, its range inside the daily's, and another open, high,
+#:                 low or close (the same four prices are packed: `keep_volume`)
 #:   basis         the first derived period opens a split-sized step away from its stored row
 #:   error         the overlay raised
 #:   unknown       it answered None and told no reason (a path this list does not know: a rail fails first)
@@ -696,7 +684,12 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
             _why(why, "stale-tail")
         else:
             said: List[str] = []
-            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append)
+            # ⛔ (2026-12-10) `keep_volume`: the M pack of 2026-12-10 was REFUSED (1,133 symbols, floor 1,500): 2,385 symbols
+            # left out as `overlay-ahead-volume`, a stored month with more volume than its stored days. The worker re-buys
+            # the month until 20:00 ET and the day once (~17:00), so one after-hours share was enough. The same prices
+            # with only more volume are the same sessions: packed, with the stored (later, larger) volume.
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append,
+                                        keep_volume=True)
             if ov is not None:
                 rows, derived = ov[0], True
             else:
@@ -814,6 +807,41 @@ def _proven_complete(asof: date) -> Callable[[str, str], bool]:
     return ffseed_intraday.known_complete(asof)
 
 
+def set_totals(stats: dict, symbols: int) -> None:
+    """The stats that follow from the per-symbol counts, for a pack of `symbols` symbols."""
+    stats["symbols"] = symbols
+    traded = symbols - stats["quiet"]
+    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
+
+
+def _counted(symbols: Iterable[str], stats: dict, out: dict):
+    """Yield `symbols`; `out[symbol]` = what it added to the counts of `stats`: {("stale", None): 1} or, for a nested
+    counter, {("underived_why", reason): 1}. `move_counts` takes one back or adds it (ffseed_parallel's splice)."""
+    def now() -> dict:
+        got = {}
+        for k, v in stats.items():
+            if isinstance(v, dict):
+                got.update({(k, sub): x for sub, x in v.items()})
+            elif type(v) is int:
+                got[(k, None)] = v
+        return got
+    before = now()
+    for sym in symbols:
+        yield sym
+        after = now()
+        out[sym] = {k: v - before.get(k, 0) for k, v in after.items() if v != before.get(k, 0)}
+        before = after
+
+
+def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
+    """Add (`sign` 1) or take back (-1) one symbol's `_counted` counts."""
+    for (k, sub), v in (counts or {}).items():
+        box, at = (stats, k) if sub is None else (stats.setdefault(k, {}), sub)
+        box[at] = box.get(at, 0) + sign * v
+        if box[at] == 0 and (sub is not None or k == "clipped"):      # counters that exist only once something counts
+            del box[at]
+
+
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
@@ -822,8 +850,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              complete_1m: Optional[Callable[[str], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
-             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
-    """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
+             thin: Optional[Callable[[str], bool]] = None,
+             series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
+             per_symbol: Optional[dict] = None) -> Tuple[bytes, dict]:
+    """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
+    when given) is told what each symbol added to the stats (`_counted`).
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
     session is proven complete (default: the post-close pass's ledger, so a store nobody completed packs
@@ -878,13 +909,25 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_whole = ffseed_intraday.whole_series(asof)
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
+    # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
+    # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
+    # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
+    # computation; the pack is the regular-session grid, whose stored series is `tf` itself, bar_contract.source_series).
+    # A device then holds the whole series while its rows reach back to it (client reducer `wholeFrom`). D / W / M: none
+    # (the daily answer makes no such claim; the full-depth daily pack already says `whole`). The default goes with the
+    # default gate, as `series_whole` does.
+    if series_from is None and complete is None and tf not in fmt.DATE_TFS and _int_env("FFSEED_SERIES_FROM", 1):
+        from api.services import bars_fetch
+        series_from = bars_fetch.series_from
+    if tf not in fmt.DATE_TFS:
+        stats["series_from"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     # (2026-12-09) WHERE THE TIME GOES, per step (`stats["secs"]`, logged with the pack): the store reads with the serve
     # formatter (`read`), the pack encoder (`encode`), the trailer and compression (`finish`). The build took 1h45m to
     # 3h42m for the same work on four nights (12-06..12-09), published 00:53 ET on 12-09: these say which step grew.
     t_read = t_enc = 0.0
-    for sym in symbols:
+    for sym in (symbols if per_symbol is None else _counted(symbols, stats, per_symbol)):
         if gate is not None:
             try:
                 proven = bool(gate(sym, tf))
@@ -978,17 +1021,23 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 if named:
                     pb.mark_rth_whole(sym)
                     stats["rth_whole"] += 1
+            if series_from is not None and tf not in fmt.DATE_TFS and every_row and not clipped:
+                try:
+                    first = series_from(sym, tf, n)
+                except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                    first = None
+                if first is not None:
+                    pb.mark_series_from(sym, int(first))
+                    stats["series_from"] += 1
         if is_quiet:
             stats["quiet"] += 1
         if last_bucket is not None and int(bars[-1]["t"]) == last_bucket:
             stats["reach_last"] += 1
     if tf == "1" and complete_1m is not None:
         stats["proven"] = True
-    stats["symbols"] = len(pb)
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
-    traded = stats["symbols"] - stats["quiet"]
-    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
+    set_totals(stats, len(pb))
     _f0 = time.perf_counter()
     data = pb.finish()
     stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}

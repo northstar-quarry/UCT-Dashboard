@@ -1,0 +1,39 @@
+"""2026-12-09 frontier run (lane_specific-018): a JavaScript answer after the Pine lane declined never says UCT has no
+Pine. The note rides on the JS request only when the turn was handed on from a Pine decline."""
+from api.services import script_js_conversation as sjs
+
+
+def _content(**kw):
+    return sjs._messages("Pine: use varip to count intrabar ticks", {"sym": "SPY", "tf": "5"}, None, **kw)[0]["content"]
+
+
+def test_after_a_pine_decline_the_js_request_carries_the_honest_note():
+    text = _content(after_pine=True)
+    assert sjs.AFTER_PINE_NOTE.strip() in text
+    assert "never say or imply that UCT has no Pine" in text
+
+
+def test_CONTROL_an_ordinary_js_request_carries_no_such_note():
+    assert "UCT does write Pine" not in _content()
+
+
+# ── end to end: the hand-off's JavaScript call carries the note; a JavaScript call that is not a hand-off does not ──
+from tests.test_door_pine_decline_to_js import (AAPL, ACCEPTS_JS, ASK, js_writes,  # noqa: E402
+                                                pine_declines)
+from tests.test_p2_truth_server import conv, empty_view, model  # noqa: E402,F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: E402,F401 -- fixture by name
+from tests.test_ai_edit_script_indicators import lane  # noqa: E402,F401 -- fixture by name
+
+
+def test_the_handed_on_javascript_call_carries_the_note(conv, clean_env, model, lane):
+    client = model([pine_declines(), js_writes()])
+    conv.converse(ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
+    assert "UCT does write Pine" in str(client.calls[1]["messages"])
+    assert "UCT does write Pine" not in str(client.calls[0]["messages"])
+
+
+def test_CONTROL_a_javascript_request_by_name_carries_no_note(conv, clean_env, model, lane):
+    client = model([js_writes()])
+    conv.converse("plot the 20 SMA as crosses as a JavaScript indicator", user_id="u1", view=empty_view(0),
+                  chart=AAPL, admin=True, accepts=ACCEPTS_JS)
+    assert len(client.calls) == 1 and "UCT does write Pine" not in str(client.calls[0]["messages"])

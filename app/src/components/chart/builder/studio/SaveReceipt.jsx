@@ -8,13 +8,25 @@
 // it to the chart, a setting, a header value or an alert did not complete) stays
 // until the member dismisses it — it is announced as an alert, never a toast that
 // slides away before it is read.
+//
+// ⭐ (2026-12-09) AND WHAT TO DO NEXT WITH IT (`saveInsight.js`, on `receipt.insight`):
+//   • "How has it done?" opens the retro study for THAT saved definition (`EvidenceTab`, loaded only when asked);
+//   • "Use as a screener column" opens the Screener with its column added (`screenerColumnHref`).
+// ⛔ A RECEIPT THE MEMBER IS USING DOES NOT FADE: pointing at it, focusing in it or pressing one of these keeps it
+// until it is dismissed.
 
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
-import { useEffect, useMemo } from 'react'
+import { Suspense, lazy, useEffect, useId, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useInRouterContext, useNavigate } from 'react-router-dom'
+import { screenerColumnHref } from '../../../../pages/watchlist/indicatorColumns'
 import styles from './SaveReceipt.module.css'
 
+const EvidenceTab = lazy(() => import('../EvidenceTab'))
+
 export const RECEIPT_COMPLETE_MS = 6000
+export const EVIDENCE_LABEL = 'How has it done?'
+export const SCREENER_COLUMN_LABEL = 'Use as a screener column'
 const INSET = 8
 const WIDTH = 320
 
@@ -49,22 +61,34 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipt` re-places a new receipt
   const pos = useMemo(() => place(anchorRef), [anchorRef, receipt])
   const complete = receipt && receipt.status === 'complete'
+  // the member is using this receipt: it stays until dismissed
+  const [held, setHeld] = useState(false)
+  const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const evidenceId = useId()
+  useEffect(() => { setHeld(false); setEvidenceOpen(false) }, [receipt])
   useEffect(() => {
-    if (!complete) return undefined
+    if (!complete || held) return undefined
     const t = setTimeout(() => onDismiss?.(), RECEIPT_COMPLETE_MS)
     return () => clearTimeout(t)
-  }, [complete, receipt, onDismiss])
+  }, [complete, held, receipt, onDismiss])
   if (!receipt) return null
+  const insight = receipt.insight || null
+  const columnHref = insight ? screenerColumnHref(insight.column) : null
+  const canEvidence = !!(insight && insight.defId && insight.defHash)
 
   const card = (
     <div
       className={`${styles.receipt} ${complete ? '' : styles.partial}`}
       style={{ bottom: pos.bottom, left: pos.left }}
-      role={complete ? 'status' : 'alert'}
-      aria-live={complete ? 'polite' : 'assertive'}
       data-testid="save-receipt"
       data-status={receipt.status}
+      data-held={held ? 'true' : 'false'}
+      onPointerEnter={() => setHeld(true)}
+      onFocus={() => setHeld(true)}
     >
+      {/* the announcement is the receipt itself; the next steps below sit outside it, so an evidence panel filling in
+          is not read out as part of the receipt */}
+      <div role={complete ? 'status' : 'alert'} aria-live={complete ? 'polite' : 'assertive'} data-testid="save-receipt-said">
       <div className={styles.head}>
         <span className={styles.title} data-testid="save-receipt-title">{receipt.title}</span>
         <button type="button" className={styles.close} aria-label="Dismiss" data-testid="save-receipt-dismiss"
@@ -78,8 +102,49 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
           </li>
         ))}
       </ul>
+      </div>
+      {(canEvidence || columnHref) && (
+        <div className={styles.next} data-testid="save-receipt-next">
+          {canEvidence && (
+            <button type="button" className={styles.nextBtn} data-testid="save-receipt-evidence" aria-expanded={evidenceOpen}
+              aria-controls={evidenceId} title="Forward returns after each signal, against the same stocks on any day"
+              onClick={() => { setHeld(true); setEvidenceOpen((v) => !v) }}>{EVIDENCE_LABEL}</button>
+          )}
+          {columnHref && <ColumnLink href={columnHref} onUse={() => { setHeld(true); onDismiss?.() }} />}
+        </div>
+      )}
+      {canEvidence && evidenceOpen && (
+        <div id={evidenceId} className={styles.evidence} data-testid="save-receipt-evidence-panel">
+          <Suspense fallback={<p role="status" className={styles.item}>Loading…</p>}>
+            <EvidenceTab defId={insight.defId} defHash={insight.defHash} tf="D" />
+          </Suspense>
+        </div>
+      )}
     </div>
   )
   if (typeof document === 'undefined') return card
   return createPortal(card, document.body)
+}
+
+/** The Screener link: a route change inside the app (no reload), a plain link where there is no router. */
+function ColumnLink({ href, onUse }) {
+  const inRouter = useInRouterContext()
+  return inRouter ? <RoutedColumnLink href={href} onUse={onUse} /> : <PlainColumnLink href={href} onUse={onUse} />
+}
+function RoutedColumnLink({ href, onUse }) {
+  const navigate = useNavigate()
+  return <PlainColumnLink href={href} onUse={onUse} navigate={navigate} />
+}
+function PlainColumnLink({ href, onUse, navigate = null }) {
+  return (
+    <a href={href} className={styles.nextBtn} data-testid="save-receipt-column"
+      title="Open the Screener with this indicator added as a column"
+      onClick={(e) => {
+        if (navigate && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+          e.preventDefault()
+          navigate(href)
+        }
+        onUse?.()
+      }}>{SCREENER_COLUMN_LABEL}</a>
+  )
 }

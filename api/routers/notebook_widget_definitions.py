@@ -161,13 +161,17 @@ def _uid(user: dict) -> str:
     return str(user["id"])
 
 
+async def _json_object(read) -> dict:
+    """The one reader in this router (`widget_request_body`): the bytes `read` hands back, as a JSON object of
+    at most `MAX_BODY_DEPTH` levels of nesting (400 `invalid`, as is a body the parser recurses out on). `read`
+    is a capped read with its limit written out as a constant, so the body census can state every route's size."""
+    return await wbody.read_json_object(read, MAX_BODY_DEPTH, _err, bad_character=wdefs.S_BAD_CHARACTER)
+
+
 async def json_body(request: Request) -> dict:
     """The request body as a JSON object: at most `MAX_BODY` bytes, counted while it is read whatever the
-    Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
-    `invalid`, as is a body the parser recurses out on). The one reader: `widget_request_body`."""
-    return await wbody.read_json_object(
-        lambda: body_cap.read_capped_body(request, MAX_BODY, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
-        bad_character=wdefs.S_BAD_CHARACTER)
+    Content-Length says (413 `invalid` over it)."""
+    return await _json_object(lambda: body_cap.read_capped_body(request, MAX_BODY, S_BODY_TOO_LARGE))
 
 
 def _rate(limit: str, scope: str, user_id: str, code: str, sentence: str) -> None:
@@ -381,10 +385,8 @@ def run_examples(user: dict = Depends(require_paid), body: dict = Depends(json_b
 async def board_body(request: Request) -> dict:
     """The request body as a JSON object: at most `BOARD_MAX_BODY` bytes (a board names many widgets), counted while it is read whatever the
     Content-Length says (413 `invalid` over it), and at most `MAX_BODY_DEPTH` levels of nesting (400
-    `invalid`, as is a body the parser recurses out on). The one reader: `widget_request_body`."""
-    return await wbody.read_json_object(
-        lambda: body_cap.read_capped_body(request, BOARD_MAX_BODY, S_BODY_TOO_LARGE), MAX_BODY_DEPTH, _err,
-        bad_character=wdefs.S_BAD_CHARACTER)
+    `invalid`, as is a body the parser recurses out on). Read by `json_body`, this router's one reader."""
+    return await _json_object(lambda: body_cap.read_capped_body(request, BOARD_MAX_BODY, S_BODY_TOO_LARGE))
 
 
 @router.post("/board")
