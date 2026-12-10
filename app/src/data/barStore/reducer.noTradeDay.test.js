@@ -58,7 +58,7 @@ describe('the no-trade day of a daily series', () => {
     afterEach(() => { vi.useRealTimers() })
     const twoDays = () => tickAt(tickAt(of(saved([...OLD, day('2026-12-08', 11, 900)])), '2026-12-09T15:00:00Z', 11), '2026-12-10T15:00:00Z', 11)
 
-    it('T1 it traded: unknown volume is not zero, so the next day's tick leaves its candle', () => {
+    it('T1 it traded: unknown volume is not zero, so the tick of the next day leaves its candle', () => {
       const s = twoDays()
       expect(s.developing).not.toBeNull()
       expect(dates(s)).toEqual(['2026-11-03', '2026-11-04', '2026-12-08', '2026-12-09'])
