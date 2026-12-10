@@ -418,6 +418,11 @@
  *  about text, and the run stopped `interpret:bind-time-text` with the field settled. An unsettled field still refuses
  *  by name. Census (run-owned drawings): 8 stopped this way. Witness: volatility-coil-edge-bullbyte RDDT 1D
  *  (2026-11-17) grades MATCH (was DIVERGE). Rail: runtime/__tests__/censusSyminfoText.test.js. */
+/** NUMBER PENDING = (fix/runtime-state-other-symbol) ANOTHER SYMBOL ON A RUNTIME DOCUMENT'S OWN PANE: the runtime document
+ *  carries the host translation's spelling table (`meta.otherSymbols`), the chart fetches by it, and the run reads it by
+ *  the host's rules; it was declined `runtime:request` ("not handed yet"). And `s[k]` / `(s * 2)[k]` of a name bound to
+ *  another symbol's request is the run's committed series: it took the columnar path and read `na` on every bar, drawn,
+ *  nothing said. Rail: builder/memberPane/runtimeOtherSymbolState.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

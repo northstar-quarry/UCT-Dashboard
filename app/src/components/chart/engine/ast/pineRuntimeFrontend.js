@@ -10904,6 +10904,27 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           slotHistoryGuard(hoisted.slot, offAt)
           return histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb)
         }
+        // ⭐⭐ (2026-12-10) THE PAST OF ANOTHER SERIES' REQUEST (`s = request.security("AMEX:SPY", …)` then `s[1]`, or
+        // `(s * 2)[1]`) IS COMMITTED HERE, the way a colour's past is: the expression is declared into a slot on this
+        // line (`hoistCommittedSeries`), its request is the RUN's (supplied by the host's rules, or refused / waited on
+        // by name), and `[k]` reads that slot's ring. ⚰️ MEASURED (a vitest probe through `computeRuntimeColumns`, SPY
+        // supplied): the name took the column path below, which translated the request into a `sym` column and evaluated
+        // it with NO other-symbol supply: `s[1]` was `na` on every bar, drawn, nothing said, so `s > s[1]` never held
+        // (the gallery's `market-direction-ftd` counted no rally day), while `ta.change(s)` read the run's values. The
+        // engine-95 follow (`readsOtherSeriesRequest`) covered a name inside a call's arguments, never under `[k]`.
+        if (!inRequestValue && !_namedRequestFollowOff && readsOtherSeriesRequest(node.arg)) {
+          const hoisted = hoistCommittedSeries(node.arg, scope, 'request history')
+          if (!hoisted) {
+            note('runtime:request')
+            throw new RuntimeRefusal('runtime:request', 'the past of another symbol\'s value is read from a series this '
+              + 'lane commits on the line that reads it, and this line has no place to commit one (inside a nested '
+              + 'block or a function body)', offAt)
+          }
+          const hb = foldOffset(node.n, offAt, scope)
+          if (hb === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, offAt)
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
+        }
         const offExpr = node.n && typeof node.n === 'object' ? node.n.expr : null
         // ⭐⭐ (2026-11-18, WS-C Q1 M2 / M3 + Q-MBB, captured) — AN OFFSET THAT DOES NOT FOLD IS READ BAR BY BAR,
         // DECLARATION OR NOT. It took this path only under a declared `max_bars_back` (`mbbDynamicColumn`), so the
