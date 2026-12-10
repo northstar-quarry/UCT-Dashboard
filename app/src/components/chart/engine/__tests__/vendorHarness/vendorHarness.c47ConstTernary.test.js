@@ -199,7 +199,7 @@ describe('C47 — volume-profile: past the dead arm, onto its next wall (by name
     expect(d.definition.objects.runtime).toBeFalsy()
   }, 60000)
 
-  it('⛔ and the ceiling behind the walls: the profile\'s own loop is 1,674,010 instructions on the last bar, against 200,000', () => {
+  it('⛔ and the ceiling behind the walls: the profile\'s own loop is 1,674,010 instructions on the last bar, inside the per-bar ceiling now (25,000,000), over the old 200,000', () => {
     const cap = capture(VP)
     const bars = toProductBars(cap)
     // the vendor's loop body, verbatim from the captured source (lines 168–174),
@@ -227,12 +227,16 @@ describe('C47 — volume-profile: past the dead arm, onto its next wall (by name
     // ⚠️ A TEST-ONLY CEILING, to read the count; the product runs at DEFAULT_LIMITS (below).
     const budget = new Budget({ INSTRUCTIONS_PER_BAR: 50000000, TOTAL_INSTRUCTIONS: 200000000, LOOP_ITERATIONS: 50000000, ARRAY_OPERATIONS: 50000000 })
     run(built, bars, budget)
-    expect(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR).toBe(200000)
     expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(1674010)
     expect(budget.counts.LOOP_ITERATIONS).toBe(40401)
-    // on the product path: refused by the ceiling's own name
+    // ⭐ census wave 3 (2026-12-10): on the product path it RUNS now (`INSTRUCTIONS_PER_BAR` 25,000,000,
+    // measured, `limits.js`), and its answer is the measured run's
+    const lifted = run(built, bars, new Budget({ INSTRUCTIONS_PER_BAR: 50000000, TOTAL_INSTRUCTIONS: 200000000, LOOP_ITERATIONS: 50000000, ARRAY_OPERATIONS: 50000000 }))
+    const product = run(built, bars)
+    expect(Array.from(product.outputs[0])).toEqual(Array.from(lifted.outputs[0]))
+    // CONTROL: under the old 200,000 ceiling the same bar is refused by the ceiling's own name
     let err = null
-    try { run(built, bars) } catch (e) { err = e }
+    try { run(built, bars, new Budget({ ...DEFAULT_LIMITS, INSTRUCTIONS_PER_BAR: 200000 })) } catch (e) { err = e }
     expect(err && err.name).toBe('RuntimeLimitError')
     expect(String(err.message)).toContain('INSTRUCTIONS_PER_BAR')
   }, 120000)

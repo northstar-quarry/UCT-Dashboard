@@ -12,13 +12,14 @@
 // Synthetic prices only. The harness is switchInvariants' `net()`: createNetwork with a mock request and manual timers.
 import { describe, it, expect, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork } from './network'
+import { createNetwork, HELD_WINDOW_MAX_AGE_MS } from './network'
 import { createHistoryFeed, windowEndOf } from './historyFeed'
 import { keyOf } from './types'
 import { viewWindowOfDate } from '../../components/chart/viewWindow'
 import { etMidnightEpoch } from '../historyLake/adjust'
 import { rng } from './__fixtures__/seededSeries'
 import { inExtendedSession } from './extendedSession'
+import { keepRthBars } from '../../components/chart/barTime'
 
 // ── a synthetic market: bars, lake pieces, the origin's `to=` rule ─────────────────────────────────────────────────────
 const isoAdd = (iso, days) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10) }
@@ -102,11 +103,11 @@ function originOf(market) {
   return { request, urls }
 }
 
-function net({ request, history = null }) {
+function net({ request, history = null, now = undefined }) {
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }), frame: (fn) => fn() })
   const timers = []
   const network = createNetwork({
-    registry, request, history, idle: (fn) => { fn(); return () => {} },
+    registry, request, history, ...(now ? { now } : {}), idle: (fn) => { fn(); return () => {} },
     setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h },
     clearTimer: (h) => { const i = timers.indexOf(h); if (i >= 0) timers.splice(i, 1) },
     isHidden: () => false, onVisible: () => () => {},
@@ -217,6 +218,64 @@ describe('W2 — the origin answers what the lake cannot', () => {
     n2.network.start(K)
     await n2.run()
     expect(o2.urls).toEqual([])
+  })
+})
+
+// (2026-12-10, GO TO A DATE on a zoomed-out chart) the present key's own rows answer the window where they hold all of it
+describe('W7 — a window the page already holds asks nobody', () => {
+  const NOON = Date.UTC(2026, 10, 24, 17)   // Tue 12:00 ET
+  /** The present chart answered `held` (the server's newest rows), then the date is gone to `later` ms after. */
+  const goTo = async ({ held = M.ABC[5], iso = '2006-03-10', session = 'rth', at = NOON, later = 0, daily = null } = {}) => {
+    const clock = { ms: at }
+    const origin = originOf({ ABC: { 5: M.ABC[5] } })
+    const request = vi.fn(async (url) => (url.includes('to=') ? origin.request(url) : { ticker: 'ABC', tf: '5', bars: held }))
+    const source = fakeSource(M, { through: LAKE_THROUGH })
+    const n = net({ request, history: createHistoryFeed({ source }), now: () => clock.ms })
+    await n.network.fetchOnce(keyOf({ sym: 'ABC', tf: '5' }), { priority: 'visible', depth: 12000 })
+    if (daily) n.registry.dispatch('ABC_D', { type: 'rest-full', key: 'ABC_D', gen: n.registry.getSnapshot('ABC_D').gen, payload: { ticker: 'ABC', tf: 'D', bars: daily } })
+    source.reads = 0
+    const asked = request.mock.calls.length
+    clock.ms += later
+    const K = winKey('ABC', '5', iso, session)
+    await n.network.fetchOnce(K, { priority: 'visible', depth: 2000, session })
+    return { from: n.network.windowSource(K), bars: ohlcv(n.registry.peek(K)?.bars ?? []), asks: request.mock.calls.length - asked, reads: source.reads }
+  }
+  /** the symbol's daily bars over the market, at `x` times its prices */
+  const dailyAt = (x) => {
+    const days = new Map()
+    for (const b of keepRthBars(M.ABC[5])) {
+      const d = new Date((b.t - 5 * 3600) * 1000).toISOString().slice(0, 10)
+      const o = days.get(d)
+      if (!o) days.set(d, { ...b, t: Date.parse(`${d}T00:00:00Z`) / 1000 })
+      else { o.h = Math.max(o.h, b.h); o.l = Math.min(o.l, b.l); o.c = b.c }
+    }
+    return [...days.values()].map((b) => ({ ...b, o: b.o * x, h: b.h * x, l: b.l * x, c: b.c * x }))
+  }
+  it('the rows the origin would answer, from the present key: no /api/bars, no lake read', async () => {
+    const g = await goTo()
+    expect(g.from).toBe('held')
+    expect(g.asks).toBe(0)
+    expect(g.reads).toBe(0)
+    // (the regular-hours rows: what the chart draws of the origin's answer, and all the lake's window holds)
+    expect(g.bars.length).toBeGreaterThanOrEqual(2000)
+    expect(g.bars).toEqual(originTo(keepRthBars(M.ABC[5]), '2006-03-10', g.bars.length))
+  })
+  it('CONTROL a few rows short, the date past the held rows, an extended view: read as before', async () => {
+    expect((await goTo({ held: M.ABC[5].slice(-6000) })).from, '6,000 rows, under 2,000 of them regular-hours before the date').not.toBe('held')
+    expect((await goTo({ held: M.ABC[5].filter((b) => b.t <= etMidnightEpoch('2006-03-10') + 12 * 3600) })).from, 'its last day half held').not.toBe('held')
+    expect((await goTo({ session: 'eth' })).from, 'extended').not.toBe('held')
+  })
+  it('⛔ rows whose last answer is not from the last minutes: read as before', async () => {
+    expect((await goTo({ later: HELD_WINDOW_MAX_AGE_MS })).from, 'CONTROL').toBe('held')
+    expect((await goTo({ later: HELD_WINDOW_MAX_AGE_MS + 1 })).from).not.toBe('held')
+  })
+  it('⛔ an answer of the day before (a split takes effect overnight): read as before', async () => {
+    expect((await goTo({ at: Date.UTC(2026, 10, 25, 4, 57, 30), later: 60_000 })).from, 'CONTROL 23:57:30 to 23:58:30 ET').toBe('held')
+    expect((await goTo({ at: Date.UTC(2026, 10, 25, 4, 59, 30), later: 60_000 })).from, '23:59:30 to 00:00:30 ET').not.toBe('held')
+  })
+  it('⛔ rows on other prices than the daily bars held (a split between): read as before', async () => {
+    expect((await goTo({ daily: dailyAt(1) })).from, 'CONTROL the same prices').toBe('held')
+    expect((await goTo({ daily: dailyAt(0.5) })).from, 'a 2-for-1 split').not.toBe('held')
   })
 })
 

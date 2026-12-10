@@ -407,6 +407,10 @@
  *  the counter's type word; `fill(plot1 = p, plot2 = q, …)` takes its sides by Pine's own parameter names. Census 9:
  *  29 servable scripts declined `runtime:statement` on these three shapes. Rail:
  *  runtime/__tests__/censusStatementWall.test.js (hand-unrolled, with controls). */
+/** NUMBER PENDING = (owner ruling 2026-12-10; feat/raise-instructions-per-bar) `INSTRUCTIONS_PER_BAR` 200,000 -> 25,000,000.
+ *  A script whose heaviest bar took more than 200,000 instructions and was refused `runtime:limit` now runs (k-clustering's
+ *  tables and poor-man's-volume-profile's 40 labels match TradingView). Every other budget is unchanged; a runaway is
+ *  still stopped by name (rail: runtime/__tests__/runawayStillStopped.test.js). */
 /** NUMBER PENDING = (owner ruling 2026-12-10; feat/history-only-closed-bars) A HISTORY-ONLY RUNTIME DOCUMENT (G6: it reads
  *  `barstate.*`, the clock, another symbol, or keeps a `varip`) on a chart whose newest bar is forming or not known to be
  *  closed is drawn on every CLOSED bar (run on the bars before the newest, as closed history) and only the newest bar is

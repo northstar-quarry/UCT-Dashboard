@@ -28,6 +28,8 @@ import { canonicalFamily, canonicalProduct, canonicalSourceCapability, marketInd
 import { breadthRecord } from '../../hooks/useBreadthSymbols'
 import { isEconomicId } from '../../components/chart/engine/econMark'
 import { getExtSessionCached } from '../../utils/extSession'
+import { sessionToggleWrite, resolveShowOvernight } from '../../utils/viewSession'
+import { sessionClampApplies } from '../../data/barStore/extendedSession'
 import { unknownSymbols } from '../agentClient'
 import { watermarkSpot } from '../derivedOpts'
 import { mergeChartSettings, CHART_TYPE_OPTIONS } from '../../components/chart/chartDefaults'
@@ -146,6 +148,10 @@ export const volState = (cs) => (cs?.volume?.removed === true ? 'removed' : (cs?
 export const sessionOf = (cs, tf) => (isIntraday(tf)
   ? (cs?.extendedHoursShading === false ? 'regular' : 'extended')
   : (cs?.sessionView === 'extended' ? 'extended' : 'regular'))
+// The session toggle's three states on an intraday chart (RTH / EXT / 24H). `sessionOf` stays the two-state answer
+// (24H shows extended hours too); this names the third, by the chart's own rule (viewSession.resolveShowOvernight).
+const sessionModeOf = (cs, tf) => (isIntraday(tf) && resolveShowOvernight(cs) ? 'overnight' : sessionOf(cs, tf))
+const SESSION_SAID = { regular: 'regular hours only', extended: 'extended hours', overnight: 'the overnight session (24H)' }
 // ChartPane's `extEnabled`: the D/W/M Extended button is live only in the pre/post window.
 export const extWindowOpen = () => { const s = getExtSessionCached()?.session; return s === 'pre' || s === 'post' }
 const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -624,6 +630,7 @@ export function describeChart(snap, shortRef) {
     background: cs.bgMode === 'gradient' ? 'gradient' : (cs.background || null),
     upColor: cs.candles?.upColor || null, downColor: cs.candles?.downColor || null,
     extendedHours: sessionOf(cs, snap.tf) === 'extended',
+    ...(sessionModeOf(cs, snap.tf) === 'overnight' ? { overnightSession: true } : {}),
     scale: scaleOf(cs),
     linkedWidgets: snap.linkedCount || 0,
     // chartReplay.playback: only while this chart's bar replay (the Replay / Time Machine button) is on
@@ -782,12 +789,13 @@ const CAPABILITIES = [
   },
   {
     name: 'chart.setSession',
-    summary: 'Show or hide pre/post-market (extended hours) on one chart.',
-    args: { type: 'object', properties: { mode: { type: 'string', enum: ['regular', 'extended'] } }, required: ['mode'], additionalProperties: false },
+    summary: 'Show or hide pre/post-market (extended hours) on one chart, or add the overnight session too (24H, 8 PM to 4 AM ET).',
+    args: { type: 'object', properties: { mode: { type: 'string', enum: ['regular', 'extended', 'overnight'] } }, required: ['mode'], additionalProperties: false },
     fast: ({ lower, core }) => {
       for (const s of [lower, core]) {
         if (/^(show |turn on |include )?(extended hours|extended|ext hours|extended trading|pre ?\/ ?post)( on)?$/.test(s)) return { mode: 'extended' }
         if (/^(hide extended hours|extended hours off|ext hours off|regular hours( only)?|regular session|rth( only)?)$/.test(s)) return { mode: 'regular' }
+        if (/^(show |turn on |include )?(24h|24 ?hours?|24 ?hour (session|view|chart)|overnight|overnight (session|hours|trading|candles))( on)?$/.test(s)) return { mode: 'overnight' }
       }
       return null
     },
@@ -797,24 +805,28 @@ const CAPABILITIES = [
     // Agent refuses exactly where the button is disabled, instead of writing a state the member
     // could not have chosen.
     check(st, { mode }) {
-      if (mode !== 'regular' && mode !== 'extended') return `“${mode}” is not a session.`
+      if (!SESSION_SAID[mode]) return `“${mode}” is not a session.`
       if (st.symbol && isEconomicId(st.symbol)) return 'Economic-data charts have no regular/extended session setting.'
       if (mode === 'extended' && !isIntraday(st.tf) && sessionOf(st.cs, st.tf) !== 'extended' && !extWindowOpen()) {
         return 'On daily, weekly and monthly charts “Include pre/post-market” is only available during pre-market and post-market — the same as the chart’s own toggle. Try again then, or switch this chart to an intraday timeframe.'
       }
+      // 24H is on the toggle only where the chart can draw it: an intraday chart of a US stock (ChartPane offers it by sessionClampApplies).
+      if (mode === 'overnight' && !isIntraday(st.tf)) return 'The overnight session (24H) shows on intraday timeframes only. Switch this chart to an intraday timeframe first.'
+      if (mode === 'overnight' && st.symbol && !sessionClampApplies(st.symbol)) return 'Only US stocks and ETFs have an overnight session.'
       return null
     },
     apply(st, { mode }) {
-      if (sessionOf(st.cs, st.tf) === mode) return st
+      if (sessionModeOf(st.cs, st.tf) === mode) return st
       // The key the manual toggle for THIS timeframe writes: ChartPane.setExtHours
       // on intraday, ChartPane.setSessionView on D/W/M.
-      return { ...st, cs: set(st.cs, isIntraday(st.tf) ? { extendedHoursShading: mode === 'extended' } : { sessionView: mode }) }
+      // (intraday: the toggle's own write, which also removes the 24H key for the other two states)
+      return { ...st, cs: isIntraday(st.tf) ? sessionToggleWrite(st.cs, mode !== 'regular', mode === 'overnight') : set(st.cs, { sessionView: mode }) }
     },
     describe(b, a) {
-      if (sessionOf(b.cs, a.tf) === sessionOf(a.cs, a.tf) && b.cs === a.cs) return null
-      return sessionOf(a.cs, a.tf) === 'extended' ? 'Showing extended hours' : 'Showing regular hours only'
+      if (sessionModeOf(b.cs, a.tf) === sessionModeOf(a.cs, a.tf) && b.cs === a.cs) return null
+      return `Showing ${SESSION_SAID[sessionModeOf(a.cs, a.tf)]}`
     },
-    noop: (b, a) => (sessionOf(a.cs, a.tf) === 'extended' ? 'Already showing extended hours' : 'Already regular hours only'),
+    noop: (b, a) => { const m = sessionModeOf(a.cs, a.tf); return m === 'regular' ? 'Already regular hours only' : `Already showing ${SESSION_SAID[m]}` },
   },
   {
     name: 'chart.setScale',

@@ -186,6 +186,8 @@ describe('⭐ C21 — dual-view-htf-candlestick-patterns', () => {
     expect(labels[43]).toBe('Dark Cloud Cover')
     expect(last(1)).toBe(codeOf('Dark Cloud Cover'))
 
-    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeGreaterThan(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR)
+    // ⭐ census wave 3 (2026-12-10): over the old 200,000 ceiling, inside the product's ceiling now (`limits.js`)
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeGreaterThan(200000)
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeLessThan(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR)
   })
 })

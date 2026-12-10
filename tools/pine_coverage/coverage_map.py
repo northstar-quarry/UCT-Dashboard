@@ -373,8 +373,9 @@ def runtime_admitted(u, admission, closed_bars_served=False):
     history-only admission no longer bars it. ⛔ A RUN HALF (and a run colour) is still refused whole on a forming
     chart, so the run-half branch keeps the old gate: nothing is credited that a member cannot see."""
     a = admission or {}
-    return (not places_orders(u) and a.get("status") in SERVED_ADMISSION
-            and (closed_bars_served or not a.get("historyOnly")))
+    if closed_bars_served:
+        a = dict(a, historyOnly=False)
+    return not places_orders(u) and a.get("status") in SERVED_ADMISSION and not a.get("historyOnly")
 
 
 def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
