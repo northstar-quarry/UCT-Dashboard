@@ -303,14 +303,14 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, lastAsk.eth).catch(() => {})
   }
 
-  /** A page wants the extended-hours copies: the overlay keeps today's extended bars from now on, and a feed already
-   *  running replays the day so that it holds them from 04:00. */
+  /** A page wants the extended-hours copies: today's extended bars are kept from now on. ⛔ (2026-12-10) NOTHING IS REPLAYED
+   *  FOR IT: replaying clears the day for every ticker, so no device copy was current until the day file was read again,
+   *  and the page says this after its first charts are up. A worker that holds an extended pack keeps them from its start
+   *  (_live), and the first pack to land replays the day as any new seed does (_kickIngest). */
   function _noteEth(req) {
     if (req?.eth !== true || ethOn) return
     ethOn = true
-    if (!overlay) return
-    overlay.setEth(true)
-    if (feed?.running()) _startFeedWhenQuiet({ resync: true })
+    overlay?.setEth(true)
   }
 
   /** The extended-hours packs, after everything of the main manifest: their own manifest, beside it (`eth/latest.json`). A
@@ -332,10 +332,12 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
     if (!feed) {
       const nameOf = (sym) => engine.seedName(sym)
-      overlay = createLiveOverlay({ nameOf, eth: ethOn })
+      const ethHolds = (sym) => engine.ethHolds(sym)
+      if (engine.ethHeld()) ethOn = true            // (_noteEth: before the page has said so)
+      overlay = createLiveOverlay({ nameOf, eth: ethOn, ethHolds })
       engine.attachLive(overlay)
       const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ...liveOpts, consumerOpts })
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethHolds, ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
     _feedCheck()

@@ -112,6 +112,33 @@ describe('the extended-hours packs on the device', () => {
     expect(eng.read(SYM, 'e5').t.length).toBe(192 + DAY.expected[SYM]['5'].length)
   })
 
+  it('today\'s extended bars are kept for the tickers an extended pack holds, and no other; the regular ones for every ticker', async () => {
+    const { eng } = await boot()
+    expect([eng.ethHeld(), eng.ethHolds(SYM), eng.ethHolds(SYM.toLowerCase()), eng.ethHolds('ZZZZ'), eng.ethHolds(null)]).toEqual([true, true, true, false, false])
+    const none = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async () => new Response('', { status: 404 }), now: () => AFTER_DAY })
+    expect([none.ethHeld(), none.ethHolds(SYM)]).toEqual([false, false])
+
+    const day = (ethHolds) => {
+      const o = createLiveOverlay({ eth: true, ...(ethHolds ? { ethHolds } : {}) })
+      const r = createMinuteRollup({ sink: o.sink, tfs: [...STORED_TFS, '60e'], ...(ethHolds ? { only: { '60e': ethHolds } } : {}) })
+      o.sink.reset({ day: DAY.day })
+      for (const f of FRAMES()) { r.applyFrame(f); o.sink.frameDone({ day: DAY.day, seq: f.seq, minute: f.minute }) }
+      return { o, r }
+    }
+    const all = day(null)
+    const held = day((s) => s === SYM)
+    const other = Object.keys(DAY.expected).find((s) => s !== SYM)
+    expect(other, 'NON-VACUITY: another ticker trades').toBeTruthy()
+    expect(all.o.state().ethSeries, 'NON-VACUITY: kept for both before').toBeGreaterThan(5)
+    expect(held.o.state().ethSeries, '1, 5, 15, 30 and the extended hour').toBe(5)
+    expect(held.r.peek(other, '60e')).toBe(null)
+    expect(held.r.peek(SYM, '60e')).not.toBe(null)
+    const read = (d, s, tf) => { const c = d.o.read(s, tf, '2026-11-17')?.cols; return c ? rowsOf(c) : null }
+    for (const tf of ['e1', 'e5', 'e15', 'e30', 'e60']) expect([tf, read(held, SYM, tf)]).toEqual([tf, read(all, SYM, tf)])
+    for (const s of [SYM, other]) for (const tf of ['1', '5', '15', '30', '60']) expect([s, tf, read(held, s, tf)]).toEqual([s, tf, read(all, s, tf)])
+    expect(held.o.state().series).toBe(all.o.state().series)
+  })
+
   it('a minute missing anywhere since 04:00 refuses today: the pre-market counts here', async () => {
     const { eng, overlay } = await boot()
     const m = Date.UTC(2026, 10, 18, 9, 30) / 60000                      // 04:30 ET

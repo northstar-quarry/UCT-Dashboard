@@ -92,8 +92,11 @@ function grow(s) {
  * @param {boolean} [o.dailyServerRow]   today's D bar from the server's own row (from the open: the developing bar) (forming.js
  *   DEVICE_DAILY_SERVER_ROW; the frames' DAILY section, consumer.js)
  * @param {boolean} [o.eth]              keep today's extended-hours bars too (extHours.js; setEth)
+ * @param {(sym:string) => boolean} [o.ethHolds]  ...of which tickers: those an extended-hours pack holds (engine.ethHolds).
+ *   Nothing can be handed out of any other (an extended copy is the pack's rows, then today's), and there are six times
+ *   as many of them (2026-12-10: 9,000 tickers on the device, 1,500 in a pack)
  */
-export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, formingIntraday = DEVICE_FORMING_INTRADAY,
+export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds = () => true, formingIntraday = DEVICE_FORMING_INTRADAY,
   formingDaily = DEVICE_FORMING_DAILY, dailyServerRow = DEVICE_DAILY_SERVER_ROW } = {}) {
   let day = null                 // 'YYYY-MM-DD' of the bars held
   let lastMinute = null          // unix minute of the newest frame applied (its minute is complete)
@@ -143,7 +146,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, formingI
     upsert(sym, tf, bar) {
       stats.upserts++
       if (ethOn && (tf === '60e' || (_ETH_TFS.has(tf) && !isRthBar(bar.t)))) {
-        const name = nameOf(sym)
+        const name = ethHolds(sym) ? nameOf(sym) : null
         if (name) _put(name, tf, bar, ethSeries)
         return
       }
@@ -155,7 +158,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, formingI
     stale(sym, tf) {
       const hours = tf === '60e' && ethOn
       if (!hours && !_TFS.has(tf)) return
-      const name = nameOf(sym)
+      const name = hours && !ethHolds(sym) ? null : nameOf(sym)
       if (!name) return
       stats.stale++
       const into = hours ? ethSeries : series
@@ -304,7 +307,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, formingI
     /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series. */
     why: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).why,
     /** The day held and the newest minute applied (unix minute), for diagnostics and freshness. */
-    state: () => ({ day, lastMinute, gapRth, gapAny, series: series.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
+    state: () => ({ day, lastMinute, gapRth, gapAny, series: series.size, ethSeries: ethSeries.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
     /** Drop everything (a re-sync replays the day into a clean overlay). */
     clear() { day = null; lastMinute = null; gapRth = false; gapAny = false; avAll = true; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
     get day() { return day },
