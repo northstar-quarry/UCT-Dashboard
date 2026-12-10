@@ -636,6 +636,16 @@ function settleClock(spec) {
   }
   return { ...spec, filters, post }
 }
+/** The keys that are ONE quantity with `key` (refine replaces them together, scanRefine.composeRefine): the field itself,
+ *  a latest-session measure that supersedes it, and the field a measure supersedes. */
+export function clockFamily(key) {
+  const out = new Set([key])
+  for (const m of allMeasures()) {
+    if (m.supersedes === key) out.add(m.key)
+    if (m.key === key && m.supersedes) out.add(m.supersedes)
+  }
+  return [...out]
+}
 /** ⛔ ONE CLOCK, the part settleClock can't swap: a superseded field inside a group, a comparison or a rank is evaluated by
  *  the engine on the SNAPSHOT, beside measures from the session. Refused in a sentence, never two clocks in one screen. */
 function clockClash(spec) {
@@ -993,7 +1003,7 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
     sort = { key: sortField, dir: sortDir === 'asc' ? 'asc' : 'desc' }
   }
   if (baseScreen) {
-    const c = composeRefine(baseScreen.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
+    const c = composeRefine(baseScreen.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank, family: clockFamily })
     if (c.error) return { error: c.error.replace(/\.$/, '') }
     const listF = wire.find(f => f.key === 'list')
     wire = listF ? [...c.spec.filters.filter(f => f.key !== 'list'), listF] : c.spec.filters
@@ -1006,7 +1016,7 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
     // industry replaces the universe slot, a sort replaces only the sort — and a hidden UCT field is refused with
     // the F-16 sentence + one public alternative (scanRefine.js). No last screen: ask, never guess.
     if (!lastIsCurrent()) return { error: NO_LAST_SCREEN.replace(/\.$/, '') }
-    const c = composeRefine(cache.last.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank })
+    const c = composeRefine(cache.last.spec, { wire: wire.filter(f => f.key !== 'list'), post: postF, sort, logic, rank, family: clockFamily })
     if (c.error) return { error: c.error.replace(/\.$/, '') }
     const listF = wire.find(f => f.key === 'list')
     wire = listF ? [...c.spec.filters.filter(f => f.key !== 'list'), listF] : c.spec.filters
