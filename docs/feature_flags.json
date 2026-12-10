@@ -72,26 +72,6 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
-    "UCT_AGENT_RAIL_REPAIR_ENABLED": {
-      "repo": "uct-dashboard",
-      "read_at": "api/services/uct_agent/turn.py::rail_repair_enabled (via agent_config; exactly '1' is on)",
-      "kind": "config",
-      "status": "pending",
-      "where": [],
-      "since": "2026-12-09",
-      "default": "unset (off)",
-      "note": "R1 rail challenge: a browser rail that would ask about the model's plan sends it back ONCE with the rail's finding (the reroute call). Default off; served to admins only (routers/uct_agent.agent_config). Built 2026-12-09, no flip decision yet."
-    },
-    "UCT_AGENT_REVERT_EXCEPTION_ENABLED": {
-      "repo": "uct-dashboard",
-      "read_at": "api/services/uct_agent/turn.py::revert_exception_enabled (via agent_config; exactly '1' is on)",
-      "kind": "config",
-      "status": "pending",
-      "where": [],
-      "since": "2026-12-09",
-      "default": "unset (off)",
-      "note": "GAP 2 (audit ruling 12-09, T3): the browser's exclusion gate lets ONE exact revert of the previous turn's change through. Default off; served to admins only (routers/uct_agent.agent_config). Built 2026-12-09, no flip decision yet."
-    },
     "UCT_AGENT_TARGET_ROLES_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::target_roles_enabled (via agent_config `target_roles`; exactly '1' is on)",
