@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { isMacPlatform } from './journal-2-0/lib/platform'
 import {
   feedbackMenuMounted, openFeedback, registerHelpHost, registerShortcutsHost,
@@ -62,6 +62,7 @@ import { readOverrides } from '../lib/shortcutOverrides'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
+import { parseServerTime } from '../lib/serverTime'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -100,12 +101,9 @@ const TF_OPTIONS = [
 // The server sends SQLite UTC stamps with no zone ("2026-12-09 23:09:28"). `new Date()` reads those as the BROWSER's
 // local time, so an evening sign-up showed tomorrow's date in ET. A bare date ("2026-12-09") has the opposite trap
 // (read as UTC midnight, shown as the day before in ET), so it is formatted as the calendar date it is.
-const NAIVE_STAMP = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/
+// The stamp reader is lib/serverTime.js (Support reads ticket times through it too); re-exported for this page's tests.
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/
-export function parseServerTime(v) {
-  if (typeof v === 'string' && NAIVE_STAMP.test(v.trim())) return new Date(v.trim().replace(' ', 'T') + 'Z')
-  return new Date(v)
-}
+export { parseServerTime }
 export function formatDate(dateStr) {
   if (!dateStr) return '—'
   if (typeof dateStr === 'string' && BARE_DATE.test(dateStr.trim())) {
@@ -164,7 +162,8 @@ function AvatarUpload({ user, children }) {
       fd.append('file', file)
       const res = await fetch('/api/auth/avatar', { method: 'POST', body: fd })
       if (res.ok) setAvatarUrl(`/api/auth/avatar/${userId}?t=${Date.now()}`)
-      else setErr((await res.json().catch(() => null))?.detail || 'The photo did not upload. Try a JPG, PNG or WebP.')
+      // (TERM-033) the upload has already failed and is said either way: an unreadable error body only loses its detail
+      else setErr((await res.json().catch(() => ({})))?.detail || 'The photo did not upload. Try a JPG, PNG or WebP.')
     } catch { setErr('The photo did not upload. Check your connection and try again.') }
     finally { setUploading(false) }
     if (fileRef.current) fileRef.current.value = ''
@@ -346,6 +345,11 @@ function CompassVoicePicker({ value, onChange, enabled }) {
 }
 
 // ── Voice Panel ──
+// (TERM-033) A read that threw (network down, a body that is not JSON) is VOICE_FAILED, never null: null means the
+// server answered "not on this plan", and a dropped connection must not tell a paying member to buy Pro.
+const VOICE_FAILED = Object.freeze({ failed: true })
+const voiceRead = (url) => fetch(url, { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => VOICE_FAILED)
+
 // Compass's voice: three on/offs as soft-square rows, the voice cards, the speed, and this month's minutes.
 function VoicePanel() {
   const [settings, setSettings] = useState(undefined) // undefined = loading, null = not on this plan
@@ -374,8 +378,8 @@ function VoicePanel() {
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      fetch('/api/voice/settings', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/voice/usage', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
+      voiceRead('/api/voice/settings'),
+      voiceRead('/api/voice/usage'),
     ]).then(([s, u]) => {
       if (cancelled) return
       setSettings(s)
@@ -389,6 +393,9 @@ function VoicePanel() {
   if (settings === undefined) {
     return <TileCard icon="compass" title="Compass voice"><p className={styles.lede}>Loading your voice settings…</p></TileCard>
   }
+  if (settings === VOICE_FAILED) {
+    return <TileCard icon="compass" title="Compass voice"><p className={styles.lede}>Your voice settings did not load. Refresh the page to try again.</p></TileCard>
+  }
   if (!settings) {
     return <TileCard icon="compass" title="Compass voice"><p className={styles.lede}>Compass voice comes with a Pro plan.</p></TileCard>
   }
@@ -401,7 +408,7 @@ function VoicePanel() {
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
-    }).catch(() => null)
+    }).catch(() => VOICE_FAILED)          // (TERM-033) a failed save is said below, never taken for a saved one
     if (r?.ok) {
       const next = await r.json()
       setSettings(next)
@@ -412,6 +419,7 @@ function VoicePanel() {
     }
   }
 
+  const usageFailed = usage === VOICE_FAILED
   const usedSec = usage?.mode_a_seconds ?? 0
   const capSec = usage?.cap_seconds ?? null
   const pct = capSec ? Math.min(100, Math.round((usedSec / capSec) * 100)) : 0
@@ -469,7 +477,9 @@ function VoicePanel() {
       </SetRow>
 
       <SetRow label="Talk time this month" hint={usage?.uncapped ? 'No monthly limit on this account.' : 'Live conversations with Compass. Resets on the 1st.'}>
-        {usage?.uncapped ? (
+        {usageFailed ? (
+          <span className={styles.voiceVal}>Did not load</span>
+        ) : usage?.uncapped ? (
           <span className={styles.voiceVal}>{Math.round(usedSec / 60)} min</span>
         ) : (
           <>
@@ -1247,7 +1257,10 @@ function DangerZonePanel() {
       <div className={styles.section}>
         <div className={styles.totpStatusRow}>
           <span className={styles.badgeWarn}>Deletion requested</span>
-          <span className={styles.prefDesc}>We'll email you when it's done. To cancel, reply to the support ticket we opened.</span>
+          <span className={styles.prefDesc}>
+            We'll email you when it's done. To cancel, reply to{' '}
+            {pending.ticket_id ? <Link to={`/support?t=${pending.ticket_id}`}>the support ticket we opened</Link> : 'the support ticket we opened'}.
+          </span>
         </div>
       </div>
     )
@@ -2466,7 +2479,7 @@ export default function Settings() {
 
   return (
     <TileCardSkin.Provider value="signature">
-    <div className={styles.page}>
+    <div className={`uct-sig ${styles.page}`}>
       <div className={styles.header}>
         <h1 className={styles.heading}>Settings</h1>
         <div className={styles.headerRight}>
