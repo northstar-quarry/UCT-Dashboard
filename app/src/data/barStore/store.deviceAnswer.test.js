@@ -2,8 +2,10 @@
 // what an answer leaves of the device's rows is what persist WRITES, as a server-backed copy that a later page reads
 // back unmarked (no device rule then judges it).
 //   SA1 a terminal no_data answer on a key holding device rows: nothing is written to mem or IndexedDB
-//   SA2 an answer that LAGS the device: what is written holds the device's COMPLETE candles newer than the answer (its
-//       stamp vouches for them: P4-L3, review of #2558, no hole), and nothing the stamp does not vouch for (its forming bar)
+//   SA2 an answer that LAGS the device: the chart keeps the device's COMPLETE candles newer than the answer (its stamp
+//       vouches for them: P4-L3, review of #2558, no hole) and the forming bar its stamp holds a minute of, and
+//       ⛔ (2026-12-10, the owner's ruling) NOTHING is written while it holds them (reducer `keptFrom`); once the server has
+//       sent them, its own are
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { keyOf, ACTION, STATUS } from './types'
@@ -52,20 +54,28 @@ describe('P3-L1 what persist writes after an answer on a device-rows key', () =>
     w.store.dispose()
   })
 
-  it('SA2 an answer that lags the device (through 11:15): what is written keeps its complete 11:20 and 11:25 candles, no forming bar', async () => {
+  it('SA2 an answer that lags the device (through 11:15): its complete 11:20 and 11:25 candles stay on the chart, and nothing is written until the server sends them', async () => {
     const lagging = {
       ticker: 'NEWB', tf: '5', bars: closedTo(675, 600), contract: 1, grid: 'eth-clock', session: 'rth', cache_key: 'b1:NEWB:5:eth-clock',
       series_rev: 1000, history_rev: 1, verified_through: T(690), tail_status: 'verified', developing: null,
     }
-    const w = boot(vi.fn(() => new Promise((r) => setTimeout(() => r(lagging), 20))))
+    let now = lagging
+    const w = boot(vi.fn(() => new Promise((r) => setTimeout(() => r(now), 20))))
     const off = w.store.subscribe(w.key, () => {})
     await vi.advanceTimersByTimeAsync(3000)
-    expect(w.store.peek(w.key).restSeen).toBe(true)
+    const s = w.store.peek(w.key)
+    expect(s.restSeen).toBe(true)
+    expect(s.bars.filter((r) => r.t > T(675)).map((r) => [r.t, r.src])).toEqual([[T(680), 'local'], [T(685), 'local']])   // vouched
+    expect(s.developing?.t).toBe(T(690))                                                     // through 11:31: a whole minute of it
+    expect(s.status).toBe(STATUS.UPDATING)
+    expect(w.memPutMonotonic).not.toHaveBeenCalled()
+    expect(w.idbPutMonotonic).not.toHaveBeenCalled()
+    // the server has caught up: its own rows, saved
+    now = { ...lagging, bars: closedTo(685, 600), developing: { ...bar(690), rev: 1001 }, series_rev: 1001, tail_status: 'current' }
+    w.store.registry.dispatch(w.key, { type: ACTION.REST_FULL, key: w.key, gen: w.store.registry.getSnapshot(w.key).gen, payload: now })
+    await vi.advanceTimersByTimeAsync(3000)
     expect(w.memPutMonotonic).toHaveBeenCalled()
-    const written = w.memPutMonotonic.mock.calls.at(-1)[2]
-    expect(written.filter((r) => r.t > T(675)).map((r) => r.t)).toEqual([T(680), T(685)])   // complete through 11:31: vouched
-    expect(written.some((r) => r.t === T(690))).toBe(false)                                  // the 11:30 bucket was forming
-    expect(w.store.peek(w.key).developing?.t ?? null).not.toBe(T(690))
+    expect(w.memPutMonotonic.mock.calls.at(-1)[2].filter((r) => r.t > T(675)).map((r) => r.t)).toEqual([T(680), T(685)])
     off()
     w.store.dispose()
   })
