@@ -347,8 +347,19 @@ export function useBarSnapshotBars({
   // The first request's depth is the depth wanted when the key was first read; a deeper ask
   // later (a daily pan, Origin) is an `ensure` below — never a re-subscription, which would
   // restart the key's whole life cycle.
+  // ⭐⭐ (2026-12-10, the ticker sweep: a date gone to on a zoomed-out intraday chart showed 494 to 1,152 candles in a view
+  // 2,100 to 7,000 bars wide, for good) ...AND A WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS. It is read once and never
+  // scrolls back, so the first-paint count was all it ever held. (Not `barCount`: after Origin that is 32,000.)
+  const _windowDepth = viewWindow && isIntraday && !replayCutoff && anchorWidth > 0 ? rowsLeftOfDate(anchorWidth) : 0
   const _wantDepth = _isCustomTf ? (_customBaseIntraday ? 5000 : 6000) : barCount
-  const _subDepth = useMemo(() => _wantDepth, [key])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⛔ (a window, `_windowDepth`) ...NEVER MORE THAN AN ANSWERED WINDOW HOLDS: those rows are painted now, and a deeper read
+  // of them would fill in after the paint. (The date box's read-ahead and the switch's prepare ask the view's own count.)
+  const _subDepth = useMemo(() => {
+    if (!_windowDepth || _isCustomTf) return _wantDepth
+    let held = null
+    try { held = store.peek?.(key) ?? null } catch { held = null }
+    return held?.restSeen && held.bars?.length ? Math.min(_windowDepth, held.bars.length) : _windowDepth
+  }, [key])  // eslint-disable-line react-hooks/exhaustive-deps
   // ⭐ THE BASE SNAPSHOT (wake 'base', the registry's split notify): this hook — and so the whole
   // StockChart render, legacyBars' O(n) copy, the custom-tf resample, setData of candles /
   // volume / indicators — runs on BASE changes only (closed rows, seal, identity, status). A

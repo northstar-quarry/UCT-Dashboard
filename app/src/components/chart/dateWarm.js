@@ -35,10 +35,10 @@ const _touchTier = () => {
 export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch = _touchTier, now = Date.now } = {}) {
   let cur = null   // { sig, ac, typed }: `typed` when the draft named the pane's timeframe (a typed date, read ahead)
   /** The front chart's own window, read into the store ahead of Go (see draft). Never throws, never rejects. */
-  const _readAhead = (s, key, ac) => {
+  const _readAhead = (s, key, ac, depth) => {
     try {
       if (!s?.ensure || s.lakeCarriesWindow?.(key) !== true) return
-      const p = s.ensure(key, { priority: 'background', warm: true, ...(ac ? { signal: ac.signal } : {}) })
+      const p = s.ensure(key, { priority: 'background', warm: true, ...(depth > 0 ? { depth } : {}), ...(ac ? { signal: ac.signal } : {}) })
       if (p && typeof p.catch === 'function') p.catch(() => {})
     } catch { /* a warm only */ }
   }
@@ -65,7 +65,9 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
      *   a rest still replaces an earlier rest, and a typed draft replaces a rest.
      * @returns {string[]} the keys primed (none when nothing was due)
      */
-    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null, rest = false } = {}) {
+    // `depth` (2026-12-10): the rows the chart's view draws at the date (its width and the lookback). Read ahead at fewer,
+    // Go painted them in a wide view and the chart's own read then filled the rest in: a staged paint.
+    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null, rest = false, depth = 0 } = {}) {
       if (rest && cur?.typed) return []
       if (!enabled || !sym || touch()) { stop(); return [] }
       const iso = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null
@@ -88,7 +90,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           if (!key) continue
           keys.push(key)
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
-          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac)
+          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth)
         }
       }
       return keys
