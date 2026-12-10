@@ -261,9 +261,12 @@ describe('W7 — a window the page already holds asks nobody', () => {
     expect(g.bars).toEqual(originTo(keepRthBars(M.ABC[5]), '2006-03-10', g.bars.length))
   })
   it('CONTROL a few rows short, the date past the held rows, an extended view: read as before', async () => {
-    expect((await goTo({ held: M.ABC[5].slice(-6000) })).from, '6,000 rows, under 2,000 of them regular-hours before the date').not.toBe('held')
+    expect((await goTo({ held: M.ABC[5].slice(-4000) })).from, '4,000 rows, fewer of them before the date than the 813 regular-hours rows a 2,000-row answer draws').not.toBe('held')
     expect((await goTo({ held: M.ABC[5].filter((b) => b.t <= etMidnightEpoch('2006-03-10') + 12 * 3600) })).from, 'its last day half held').not.toBe('held')
     expect((await goTo({ session: 'eth' })).from, 'extended').not.toBe('held')
+  })
+  it('(2026-12-10) the rows a view DRAWS are what must be held: a wide read counts the whole day', async () => {
+    expect((await goTo({ held: M.ABC[5].slice(-6000) })).from, '1,300 regular-hours rows before the date, 813 drawn of 2,000').toBe('held')
   })
   it('⛔ rows whose last answer is not from the last minutes: read as before', async () => {
     expect((await goTo({ later: HELD_WINDOW_MAX_AGE_MS })).from, 'CONTROL').toBe('held')
@@ -470,6 +473,28 @@ describe('W8 — a slow (cold) lake races the origin after a head start; a warm 
     await h.flush()
     expect(seen.length, 'one draw: the lake answering later lands nothing').toBe(1)
     expect(WINDOW_LAKE_HEAD_START_MS).toBeLessThanOrEqual(100)
+  })
+
+  it('(2026-12-10) a WIDE read never races: the origin only once the lake refused, or had its whole wait', async () => {
+    const { WINDOW_LAKE_HEAD_START_MS, WINDOW_LAKE_MAX_WAIT_MS, WINDOW_RACE_MAX_ROWS } = await import('./network')
+    const K = winKey('ABC', '5', '2006-02-15')
+    for (const [depth, waits] of [[WINDOW_RACE_MAX_ROWS, WINDOW_LAKE_HEAD_START_MS], [WINDOW_RACE_MAX_ROWS + 1, WINDOW_LAKE_MAX_WAIT_MS]]) {
+      const o = gatedOrigin(M)
+      const h = net({ request: o.request, history: createHistoryFeed({ source: gatedLake(M, { through: LAKE_THROUGH }).source }) })
+      h.registry.acquire(K)
+      h.network.fetchOnce(K, { priority: 'visible', depth }).catch(() => {})
+      await h.flush()
+      expect(h.timers.map((t) => t.ms).filter((ms) => ms === WINDOW_LAKE_HEAD_START_MS || ms === WINDOW_LAKE_MAX_WAIT_MS), `${depth} rows`).toEqual([waits])
+      expect(o.urls).toEqual([])
+      await fire(h, waits)
+      expect(o.urls.length, `${depth} rows: the lake still silent`).toBe(1)
+    }
+    const o = gatedOrigin(M)
+    const h = net({ request: o.request, history: createHistoryFeed({ source: fakeSource(M, { through: etMidnightEpoch('2006-01-04') }) }) })
+    h.registry.acquire(K)
+    h.network.fetchOnce(K, { priority: 'visible', depth: WINDOW_RACE_MAX_ROWS + 1 }).catch(() => {})
+    await h.flush()
+    expect(o.urls.length, 'refused: the origin at once').toBe(1)
   })
 
   it('the lake answers after the head start but before the origin: the lake lands and the origin request is aborted', async () => {

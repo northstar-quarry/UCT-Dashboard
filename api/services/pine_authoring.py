@@ -914,7 +914,7 @@ THE RULES
 1. Write Pine v5: the first line is `//@version=5`, then `indicator("<name>", overlay=<true|false>)`. Never `strategy(...)`, never `library(...)`, never `import`.
 2. Use ONLY the functions, constants, outputs and language features listed in this document. This engine is not TradingView: a built-in that is not listed here is refused, and a script that uses one does not run. If the request cannot be met with what is listed, say so (disposition `unsupported`) and name the closest thing that can be built. Never substitute a different indicator under the same name.
 3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
-4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {guide_line} {flat_colour}
+4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {plot_title} {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
 6. Stay inside the limits listed below. A script is at most a few hundred lines.
 7. If you are sent an engine refusal for a script you wrote, fix exactly what it names and return the whole corrected script. Do not change what the member asked for to make the refusal go away; if the engine cannot do it, say so.
@@ -1010,6 +1010,11 @@ LATEST_EVENT_RULE = (
 FROM_HIGH_RULE = (
     "Distance from the N-bar high (or low) INCLUDES the current bar unless the member says \"before today\" or "
     "\"prior\": `ta.highest(high, 252)`, never `ta.highest(high, 252)[1]`, so a bar that makes the high reads 0.")
+#: ⭐⭐ (2026-12-10, house gallery round 2, weekly-ma-on-daily) A TITLE BUILT FROM A SETTING IS NOT READ: `plot(ma1,
+#: str.tostring(l1) + "W SMA")` came out in the legend as "script" and "out2", not "10W SMA" and "40W SMA".
+PLOT_TITLE_RULE = (
+    "A plot's title is a plain string in quotes (`plot(ma1, \"10W SMA\")`): a title built from a setting "
+    "(`str.tostring(len) + \"W\"`) is not read here, and the legend shows a generic name instead.")
 GUIDE_LINE_RULE = (
     "A fixed guide line (zero, 70 and 30, a threshold setting) is `hline(level, \"Title\")`. Never `plot(0 * close)` or "
     "`plot(close - close + level)`: that is a plotted series with a value in the legend on every bar.")
@@ -1285,7 +1290,7 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{prior_period}", PRIOR_PERIOD_RULE)
             .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE)
             .replace("{latest_event}", LATEST_EVENT_RULE).replace("{from_high}", FROM_HIGH_RULE)
-            .replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
+            .replace("{plot_title}", PLOT_TITLE_RULE).replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
             .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE))
 
 

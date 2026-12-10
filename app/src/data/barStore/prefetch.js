@@ -1373,8 +1373,12 @@ export function createPrefetch(o = {}) {
     // AN INTRADAY KEY COUNTS THE ROWS IT DRAWS, whatever session the key names: the chart's view keeps only those rows
     // (chartDerived.sessionBarsOf -> barTime.keepRthBars), and this count is the same rule (barTime.rthRowCount). The
     // `rth` key (1h) was counted whole, so a copy of pre-market rows read as rows the view would draw.
-    const rthView = !ext && !!p && !p.window && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
+    const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
     if (!rthView) return all
+    // ...unless it holds what a read for this many rows asks (coverRows windowReadRows): an ordinary jump's first page draws
+    // about 468 of the 600 the switch names, and going back to it would read it again for nothing
+    if (p.window && all >= windowReadRows(upTo)) return Math.max(upTo, 1)
     const n = rthRowCount(s.bars, s.developing, upTo)
     // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds
     // every regular-session bar the server can serve of it (the pack says so: persist.deviceRthWhole), so there is
@@ -1600,7 +1604,7 @@ export function createPrefetch(o = {}) {
       const stillShort = () => short() && !_wholeSeries(key)
       // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
       // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
-      const depth = viewWindow && !date ? windowReadRows(need) : 0
+      const depth = viewWindow && !date ? windowReadRows(need, extOf(showExtended)) : 0
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
@@ -2184,6 +2188,17 @@ export function createPrefetch(o = {}) {
    *  then prepares instead of painting a held shallow set at once (see prepareDailyForDisplay). */
   /** (2026-11-28) Is the key's whole history here, proved (store historyComplete: a sealed deep join, or a lake load that
    *  took every older piece)? Keyed as heldRows keys it (a custom timeframe: its native base key). */
+  /** (2026-12-10) The rows held for (sym, tf), ONLY where their silence means something: the server answered the key on this
+   *  page, and nothing says a row may be missing or late (an error, a window still filling, a tail behind, a hole, a deep
+   *  history due or failed, a re-read owed). Null otherwise. What a chart may say "did not trade then" from. */
+  function settledRows(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const s = key ? S().peek(key) : null
+    if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.localHoleFrom != null || s.liveGapFrom != null) return null
+    if (s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
+    if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
+    return s.bars
+  }
   function historyComplete(sym, tf, { showExtended } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     return !!key && !!S().historyComplete?.(key)
@@ -3561,6 +3576,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -3601,6 +3617,7 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
+export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (2026-12-09) Does a regular-hours view draw nothing of the rows held for (sym, tf)? (createPrefetch `viewDrawsNone`) */
 export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sym, tf, opts) }

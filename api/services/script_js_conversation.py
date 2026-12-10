@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import door_self_verify
 from api.services import output_budget
@@ -79,6 +80,8 @@ TOOL = {
             # ⭐⭐ (2026-12-09, communication audit D5) only what the member's OWN words asked for: never padding
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": reply_voice.NOT_BUILT_RULE},
+            # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
+            "parts": picture_parts.PARTS_FIELD,
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -1452,8 +1455,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
+            parts = picture_parts.parts_of(answer) if picture else []
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                    **({"verified": facts} if facts else {}),
+                    **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
