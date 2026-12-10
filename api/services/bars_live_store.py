@@ -2719,6 +2719,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
               "resumed_skipped": len(resumed)}
     prev_end = _prev_session_end(d)
     look = _second_look(d.date())
+    second = {"look": look} if look is not None else {}
     if look is not None:
         counts["second_look"] = look.stats
     if SETTLE_RECONCILE:
@@ -2747,7 +2748,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
                     seals_before = {t_: _sq.series_meta(sym, t_).get("sealed_through")
                                     for t_ in ([tf] + (["15", "30", "60"] if tf == "5" else []))}
                 replaced, lacks, immaterial, answered, checked_at = _settle_one(
-                    sym, tf, lo, hi, keep_got=got if SETTLE_RECONCILE else None, look=look)
+                    sym, tf, lo, hi, keep_got=got if SETTLE_RECONCILE else None, **second)
                 if SETTLE_RECONCILE and answered:
                     r = _settle_reconcile(sym, tf, lo, hi, got, checked_at, prev_end, seals_before)
                     touched = 0
