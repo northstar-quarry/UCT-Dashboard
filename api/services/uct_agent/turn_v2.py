@@ -193,8 +193,10 @@ def ask_enabled() -> bool:
 
 
 def layout_refs_enabled() -> bool:
-    """V2 LAYOUT REFS (dark): exactly "1" is on."""
-    return os.environ.get(LAYOUT_REFS_ENV, "") == "1"
+    """V2 LAYOUT REFS (dark): exactly "1" is on, AND the v2 target check is on. The anchors the layout rule asks the model
+    to declare are verified only by the target check (steps.js layoutCheck); with the check off an anchored step would
+    run unverified, so layout refs never arm without it: no config key, no rule, no anchor field (#4549 AUDIT B1)."""
+    return os.environ.get(LAYOUT_REFS_ENV, "") == "1" and target_check_mode() is not None
 
 
 def context_has_layout(context: Any) -> bool:
@@ -662,14 +664,16 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
                 pending: dict | None = None, caller: Callable[..., Any] | None = None, meter=None,
                 on_event: Callable[[dict], None] | None = None, wait_step: Callable[[str], dict | None] | None = None,
                 turn_token: str | None = None, resume: dict | None = None, resume_result: dict | None = None,
-                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False, **_ignored) -> dict:
+                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False,
+                layout_admin: bool = False, **_ignored) -> dict:
     """One v2 turn, or the continuation of a paused one (`resume` = the parked state, `resume_result` = the
     browser's outcome for the step it paused on). Returns {envelope, usage, title, paused, turn_token[, state]}.
     `on_event` receives {"t":"step", …} per step; `wait_step(step_id)` blocks for the browser's step_result
     (None = timed out). Raises TurnError with a member sentence; BudgetRefused passes through untouched."""
     caller = caller or t1._default_caller
     if resume is None:
-        state = _start(message, context, history, capabilities, pending, reference, repair, meter, turn_token)
+        state = _start(message, context, history, capabilities, pending, reference, repair, meter, turn_token,
+                       layout_admin=layout_admin is True)
         # V2-G2 (review #782): plan groups only for a browser that DECLARED it runs them as one plan (TurnIn.stepGroups);
         # an older browser gets the old one-step-at-a-time stream, where a card holds back the steps after it
         state["step_groups"] = step_groups is True
@@ -702,7 +706,7 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
     return _rounds(state, caller, meter, on_event, wait_step)
 
 
-def _start(message, context, history, capabilities, pending, reference, repair, meter, turn_token) -> dict:
+def _start(message, context, history, capabilities, pending, reference, repair, meter, turn_token, layout_admin=False) -> dict:
     context, pending, reference, repair, history, _ = t1.strip_isolated_request(context, pending, reference, repair, history)
     context = context or {}
     msg = (message or "").strip()
@@ -722,7 +726,9 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     research = meter is not None
     mode = tools_mode()
     ask = ask_enabled()
-    layout = layout_refs_enabled() and context_has_layout(context)
+    # (#4549 AUDIT B1 + (4)) ALL of: an admin caller, the flag, the v2 target check (inside layout_refs_enabled), and layout in
+    # the context. Anything else: master's prompt and tools, byte for byte, whatever the browser sent
+    layout = layout_admin is True and layout_refs_enabled() and context_has_layout(context)
     if mode == "index":
         tools = build_index_tools(research, ask)
         parts = [V2_SYSTEM.split("HOW TO WORK", 1)[0].rstrip() + "\n\n" + V2_SYSTEM_INDEX_HOW,

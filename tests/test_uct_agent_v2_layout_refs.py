@@ -50,13 +50,15 @@ MERGE_BASE = {
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
-    for k in (v2.PLANNER_ENV, v2.TOOLS_ENV, v2.ASK_ENV, turn.TARGET_ROLES_ENV, v2.LAYOUT_REFS_ENV):
+    for k in (v2.PLANNER_ENV, v2.TOOLS_ENV, v2.ASK_ENV, turn.TARGET_ROLES_ENV, v2.LAYOUT_REFS_ENV, v2.TARGET_CHECK_ENV, v2.TARGET_CHECK_INSIST_ENV):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv(v2.PLANNER_ENV, "v2")
+    # (#4549 AUDIT B1) layout refs arm ONLY with the v2 target check on: every test below runs with the check on unless it says not
+    monkeypatch.setenv(v2.TARGET_CHECK_ENV, "1")
     monkeypatch.setattr(turn, "_record_cost", lambda r: 0.0)
 
 
-def _wire(monkeypatch):
+def _wire(monkeypatch, admin=True):
     out = {}
     for roles in ("0", "1"):
         monkeypatch.setenv(turn.TARGET_ROLES_ENV, roles)
@@ -65,7 +67,7 @@ def _wire(monkeypatch):
             for mode in ("index", "search"):
                 monkeypatch.setenv(v2.TOOLS_ENV, mode)
                 for cn, ctx in (("plain", CTX_PLAIN), ("grid", CTX_GRID)):
-                    s = v2._start(MSG, ctx, [], GOLDEN, None, None, None, None, "tok")
+                    s = v2._start(MSG, ctx, [], GOLDEN, None, None, None, None, "tok", layout_admin=admin)
                     out[f"roles{roles}/ask{ask}/{mode}/{cn}"] = {"system": H(s["system"]), "tools": H(s["tools"]), "messages": H(s["messages"]),
                                                                  "_s": s}
     return out
@@ -86,6 +88,33 @@ def test_on_for_admins_only(monkeypatch):
     assert rx.agent_config(user={"id": 1, "role": "admin"})["v2_layout_refs"] is True
     for u in ({"id": 2}, {"id": 2, "role": "member"}, {"id": 2, "role": "Admin"}):
         assert "v2_layout_refs" not in rx.agent_config(user=u)
+
+
+# ── #4549 AUDIT B1: layout refs NEVER arm without the target check (its verifier is what checks an anchored step) ─────────────────
+@pytest.mark.parametrize("check", [None, "", "0", "true"])
+def test_layout_on_with_the_target_check_off_is_off_the_key_is_absent_and_the_wire_is_master(monkeypatch, check):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    if check is None:
+        monkeypatch.delenv(v2.TARGET_CHECK_ENV, raising=False)
+    else:
+        monkeypatch.setenv(v2.TARGET_CHECK_ENV, check)
+    assert v2.target_check_mode() is None
+    assert v2.layout_refs_enabled() is False
+    cfg = rx.agent_config(user={"id": 1, "role": "admin"})
+    assert "v2_layout_refs" not in cfg and "v2_target_check" not in cfg
+    # a browser that still sends grid / neighbors gets master's bytes: no layout rule, no anchor field
+    got = _wire(monkeypatch)
+    for k, v in got.items():
+        assert {kk: vv for kk, vv in v.items() if kk != "_s"} == MERGE_BASE[k], k
+        assert v["_s"].get("layout") is not True, k
+
+
+def test_layout_on_needs_the_check_in_either_mode(monkeypatch):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    for insist in ("", "apply"):
+        monkeypatch.setenv(v2.TARGET_CHECK_INSIST_ENV, insist)
+        assert v2.layout_refs_enabled() is True
+        assert rx.agent_config(user={"id": 1, "role": "admin"})["v2_layout_refs"] is True
 
 
 def test_the_flag_name():
@@ -153,13 +182,45 @@ def test_anchor_only_on_chart_kinds_never_a_query():
 
 
 # ── the anchor on a step: a valid one rides on the event; an invalid one is a tool error (never a silent null) ──────────────
-def _turn(monkeypatch, ctx, anchor, events):
+def _turn(monkeypatch, ctx, anchor, events, layout_admin=True):
     c = scripted(resp(tool_use("load_actions", {"names": ["chart__setTimeframe"]}, "t0")),
                  resp(tool_use("chart__setTimeframe", {"target": "c2", "args": {"timeframe": "W"}, "anchor": anchor}, "t1")),
                  resp(text("Done.")))
     v2.run_turn_v2(message=MSG, context=ctx, history=[], capabilities=GOLDEN, caller=c, meter=None,
-                   on_event=events.append, wait_step=waiter({"status": "done", "receipt": "ok"}))
+                   on_event=events.append, wait_step=waiter({"status": "done", "receipt": "ok"}), layout_admin=layout_admin)
     return c
+
+
+# ── #4549 AUDIT B1 + (4): the server arms layout ONLY for an admin caller with the target check on ─────────────────────────────
+def test_a_non_admin_crafted_layout_context_gets_master_bytes(monkeypatch):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    assert v2.layout_refs_enabled() is True
+    got = _wire(monkeypatch, admin=False)
+    for k, v in got.items():
+        assert {kk: vv for kk, vv in v.items() if kk != "_s"} == MERGE_BASE[k], k
+        assert v["_s"].get("layout") is not True, k
+
+
+@pytest.mark.parametrize("admin, check", [(False, "1"), (True, None), (False, None)])
+def test_an_anchor_is_never_offered_unless_admin_and_check(monkeypatch, admin, check):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    if check is None:
+        monkeypatch.delenv(v2.TARGET_CHECK_ENV, raising=False)
+    events = []
+    c = _turn(monkeypatch, CTX_GRID, {"ref": "c1", "side": "below"}, events, layout_admin=admin)
+    first = c.calls[0]
+    assert v2.V2_LAYOUT_RULE not in json.dumps(first.get("system"))
+    assert '"anchor"' not in json.dumps(first.get("tools"))
+    for call in c.calls:
+        assert '"anchor"' not in json.dumps(call.get("tools"))
+    assert all("anchor" not in e for e in events if e.get("t") == "step")
+
+
+def test_the_router_passes_the_admin_role(monkeypatch):
+    import inspect
+    src = inspect.getsource(rx)
+    assert 'layout_admin=user.get("role") == "admin"' in src
+    assert "layout_admin" in inspect.signature(turn.run_turn).parameters
 
 
 @pytest.mark.parametrize("anchor, want", [

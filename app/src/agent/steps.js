@@ -628,7 +628,9 @@ export function createStepRunner() {
       await refreshContext(1500, { host })
       mark?.('context:refreshed')
       // V2 LAYOUT REFS (admin, DARK): the charts' grid / neighbors and last_change_charts; off, the body is master's byte for byte
-      const layoutRefs = serverV2LayoutRefs()
+      // (#4549 AUDIT B1: only with the target check on — its verifier is what checks an anchored step; the server also never
+      // serves v2_layout_refs without it. Check off: the body is master's)
+      const layoutRefs = serverV2LayoutRefs() && typeof deps.targetCheckMode === 'function' && !!deps.targetCheckMode()
       const { context, refMap } = buildContext(host, { ...capCtx, message: text, ...(layoutRefs ? { layoutRefs: true } : {}) })
       mark?.('context:built')
       const back = Object.fromEntries(Object.entries(refMap).map(([k, v]) => [v.ref, k]))

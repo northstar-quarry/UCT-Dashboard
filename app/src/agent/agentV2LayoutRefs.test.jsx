@@ -138,6 +138,8 @@ const UNCHANGED = 'SPY:D QQQ:D NVDA:D TSLA:D'
 // ── WIRE: flag off = the merge-base bytes (8bf69b02); flag on = the layout fields only ──────────────────────────────────────
 describe('wire', () => {
   const WORDS = ['make the right bottom chart weekly', 'put that chart on log too']
+  // (check on: turn 1 names its chart, so it runs and turn 2 has a last change to follow)
+  const WORDS_CHECK = ['make the right bottom chart weekly, it is TSLA', 'put that chart on log too']
   const PLANS = [[tf('TSLA')], [lg('TSLA')]]
   const wire = (bodies) => bodies.map(b => ({ context: h(b.context), body: h({ ...b, conversationId: null }), mem: b.context.conversation_memory ? h(b.context.conversation_memory) : null, n: JSON.stringify(b.context).length }))
   const MERGE_BASE = [{ context: '6e892e2440632e91', body: '298a3d543586d4a4', mem: null, n: 4257 }, { context: '5d28fbdb3350d6c3', body: '12531571767f113c', mem: 'be725802c3a0a5ca', n: 10251 }]
@@ -145,8 +147,22 @@ describe('wire', () => {
     const r = await turns(WORDS, PLANS, { layout: false, check: null })
     expect(wire(r.bodies)).toEqual(MERGE_BASE)
   }, 40000)
-  it('flag on: the same turns, plus grid / neighbors on each chart and last_change_charts — nothing else', async () => {
+  // (#4549 AUDIT B1) layout refs arm ONLY with the v2 target check on — its verifier is what checks an anchored step
+  it('flag on + target check OFF: no grid / neighbors / last_change_charts — the merge-base bytes', async () => {
     const r = await turns(WORDS, PLANS, { layout: true, check: null })
+    expect(wire(r.bodies)).toEqual(MERGE_BASE)
+    for (const b of r.bodies) {
+      expect(b.context.charts.some(c => 'grid' in c || 'neighbors' in c)).toBe(false)
+      expect(JSON.stringify(b)).not.toContain('last_change_charts')
+    }
+  }, 40000)
+  it('flag on + check on: the same turns, plus grid / neighbors on each chart and last_change_charts — nothing else', async () => {
+    // (the target check changes what turn 2 follows — a card — so the reference is the SAME turns with the flag off, check on)
+    const off = await turns(WORDS_CHECK, PLANS, { layout: false, check: 'card' })
+    for (const b of off.bodies) expect(b.context.charts.some(c => 'grid' in c || 'neighbors' in c)).toBe(false)
+    cleanup(); vi.restoreAllMocks()
+    const r = await turns(WORDS_CHECK, PLANS, { layout: true, check: 'card' })
+    expect(r.bodies).toHaveLength(2); expect(off.bodies).toHaveLength(2)
     const [b1, b2] = r.bodies
     expect(b2.context.charts.map(c => [c.ref, c.position, c.grid, c.neighbors])).toEqual([
       ['c1', 'top-left', { row: 0, col: 0, rows: 2, cols: 2, rowSpan: 1, colSpan: 1 }, { above: null, below: ['c3'], left: null, right: ['c2'] }],
@@ -157,7 +173,7 @@ describe('wire', () => {
     // strip the new fields → the flag-off bytes
     const strip = (b) => ({ ...b, conversationId: null, context: { ...b.context, charts: b.context.charts.map(({ grid, neighbors, ...c }) => c),
       ...(b.context.conversation_memory ? { conversation_memory: (({ last_change_charts, ...m }) => m)(b.context.conversation_memory) } : {}) } })
-    expect([h(strip(b1)), h(strip(b2))]).toEqual(['298a3d543586d4a4', '12531571767f113c'])
+    expect([h(strip(b1)), h(strip(b2))]).toEqual(off.bodies.map(b => h({ ...b, conversationId: null })))
     expect(JSON.stringify(b1.context).length).toBe(4801)                                     // +544 bytes on a four-chart board
   }, 40000)
 })
