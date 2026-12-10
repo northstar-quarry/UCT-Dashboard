@@ -121,7 +121,26 @@ function useFloatRect(anchorRef, active) {
 }
 
 /** ⭐ THE WAIT (audit: "a seconds counter and nothing else"): the steps it is doing, one after another. */
-export function ThinkingSteps({ onStop, stage = null }) {
+/** ⭐⭐ (2026-12-09, plan D2) the line over an automatic follow-up, and the one-tap offer once those are spent */
+function restLine(parts) {
+  return Array.isArray(parts) && parts.length ? `Adding the rest: ${parts.join('; ')}` : ''
+}
+export const ADD_THE_REST = 'Add the rest'
+
+/** The one-tap "Add the rest" (plan D2): the parts a build left for later, asked for by the member's own tap. */
+export function AddTheRest({ parts, onAdd, disabled = false }) {
+  if (!Array.isArray(parts) || !parts.length) return null
+  const list = parts.join('; ')
+  return (
+    <div className={styles.cardActions} data-testid="create-indicator-rest">
+      <p className={styles.stepNote}>Not built yet: {list}</p>
+      <button type="button" className={styles.stepBtn} data-testid="create-indicator-add-rest" disabled={disabled}
+        aria-label={`Add the rest: ${list}`} onClick={() => onAdd && onAdd()}>{ADD_THE_REST}</button>
+    </div>
+  )
+}
+
+export function ThinkingSteps({ onStop, stage = null, continuing = null }) {
   const [timed, setTimed] = useState(0)
   useEffect(() => {
     const timers = THINKING_AT_MS.slice(1).map((ms, i) => setTimeout(() => setTimed(i + 1), ms))
@@ -141,6 +160,7 @@ export function ThinkingSteps({ onStop, stage = null }) {
         ))}
       </ol>
       {note ? <p className={styles.stepNote} data-testid="create-indicator-step-note">{note}</p> : null}
+      {restLine(continuing) ? <p className={styles.stepNote} data-testid="create-indicator-adding-rest">{restLine(continuing)}</p> : null}
       <button type="button" className={styles.linkBtn} data-testid="create-indicator-stop" onClick={() => onStop && onStop()}>Stop</button>
     </div>
   )
@@ -1269,7 +1289,9 @@ export default function IndicatorStudio({
             )))}
           </div>
         )}
-        {busy && <ThinkingSteps onStop={conv.stop} stage={conv.stage} />}
+        {/* (plan D2) an automatic follow-up is a turn of its own: its steps start again (keyed on the parts) */}
+        {busy && <ThinkingSteps key={restLine(conv.continuing) || 'turn'} onStop={conv.stop} stage={conv.stage} continuing={conv.continuing} />}
+        {!busy && <AddTheRest parts={conv.rest} onAdd={conv.addRest} disabled={saving} />}
         {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
           <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
         )}
