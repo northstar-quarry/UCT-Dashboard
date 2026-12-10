@@ -153,7 +153,32 @@ def test_a_shorter_wick_alone_is_the_spike_repairs(sq):
     spoil(s, "WYNN", "5", TEN, h=max(r[0], r[3]), l=min(r[0], r[3]))
     assert found("WYNN") == {}
     spoil(s, "WYNN", "5", TEN, h=max(r[0], r[3]), l=min(r[0], r[3]), v=r[4] + 9000)
-    assert found("WYNN") == {"5": [TEN]}, "with another volume it is another bar"
+    assert found("WYNN") == {}, "whatever the volume"
+    spoil(s, "WYNN", "5", TEN, h=r[1] + 1.0, l=min(r[0], r[3]))
+    assert found("WYNN") == {}, "nor the other wick: Massive's bar is the one in doubt"
+    spoil(s, "WYNN", "5", TEN, h=r[1], l=r[2], v=r[4] + 9000)
+    assert found("WYNN") == {"5": [TEN]}, "the same four prices: the volume is wrong"
+    spoil(s, "WYNN", "5", TEN, h=r[1], l=min(r[0], r[3]), c=r[3] - 0.03)
+    assert found("WYNN") == {"5": [TEN]}, "another close: it is another bar"
+
+
+@pytest.mark.parametrize("sym, ours, theirs", [
+    ("NVDA", (130.9, 130.99, 130.08, 130.08, 3884904), (130.9, 131.655, 130.08, 130.08, 3889526)),
+    ("META", (654.22, 655.18, 653.8782, 653.99, 188956), (654.22, 655.18, 644.385, 653.99, 189326)),
+    ("CRWD", (245.575, 246.685, 245.575, 245.89, 187836), (245.575, 255.315, 245.575, 245.89, 188392)),
+    ("ULS", (82.12, 82.14, 81.96, 82.14, 4652), (82.12, 82.875, 81.96, 82.14, 109449)),
+    ("GEO", (33.74, 33.85, 33.74, 33.835, 18948), (33.74, 34.8, 33.74, 33.835, 118548))])
+def test_massives_bad_prints_are_not_copied_in(sq, sym, ours, theirs):
+    """2026-12-07 11:25 ET (and ULS on 12-03 at 15:25): Massive keeps the print, our bar does not."""
+    s, _v = sq
+    flat = [{**b, "o": ours[0], "h": ours[1], "l": ours[2], "c": ours[3], "v": ours[4]} for b in DAY]
+    put(sq, sym, flat)
+    was = everything(s)
+    by = [dict(b, **dict(zip("ohlcv", theirs))) if b["t"] == ts(11, 25) else b for b in flat]
+    _v["by"][sym] = massive(by)
+    assert found(sym) == {}
+    run()
+    assert everything(s) == was
 
 
 def test_a_recorded_spike_repair_is_left(sq):
@@ -286,7 +311,7 @@ def test_dry_is_the_default_it_names_each_bar_and_writes_nothing(sq, monkeypatch
     with caplog.at_level("WARNING"):
         out = run()
     assert out["mode"] == "dry" and out["wrong_bars"] == 1 and everything(s) == was
-    said = [r.getMessage() for r in caplog.records if "vendor-check" in r.getMessage()]
+    said = [r.getMessage() for r in caplog.records if "vendor-check" in r.getMessage() and "odd lots" not in r.getMessage()]
     assert said == [
         f"[vendor-check] (dry) XYZ 60m 2026-12-10 09:30 ET: o {o:.8g} h {h:.8g} l {l:.8g} c {c:.8g} v 5 -> "
         f"o {o:.8g} h {h:.8g} l {l:.8g} c {c:.8g} v {v}",
@@ -307,6 +332,37 @@ def test_the_log_of_one_series_is_short(sq, monkeypatch, caplog):
         run()
     said = [r.getMessage() for r in caplog.records if "XYZ 5m" in r.getMessage()]
     assert len(said) == vc.LOG_BARS + 1 and said[-1].endswith("XYZ 5m: and 10 more")
+
+
+def test_odd_lot_bars_are_counted_and_left(sq, caplog):
+    """Under 100 shares at under $100 with no bar of Massive's: no exchange bar is that small."""
+    s, v = sq
+    put(sq, "XYZ", DAY)
+    put(sq, "ABC", DAY)
+    tiny = {"o": 78, "h": 78, "l": 78, "c": 78}
+    for sym, hm, px in (("XYZ", (17, 0), dict(tiny, v=99)), ("XYZ", (17, 5), dict(tiny, v=0)),
+                        ("XYZ", (17, 10), dict(tiny, v=100)), ("ABC", (17, 0), {k: 100 for k in "ohlc"} | {"v": 5})):
+        s.put_bars(sym, "5", [{"t": ts(*hm), **px}])
+    r = stored(s, "XYZ", "5")[TEN]
+    spoil(s, "XYZ", "5", TEN, v=7)                                   # (Massive has this one)
+    was = everything(s)
+    with caplog.at_level("WARNING"):
+        out = run(splits=())
+    assert out["odd"] == {"tickers": 1, "bars": 2, "recent": 2}
+    said = [x.getMessage() for x in caplog.records if "odd lots" in x.getMessage()]
+    assert said == ["[vendor-check] odd lots, left as they are: XYZ {'5': 2}, such as 5m 2026-12-10 17:05 ET: "
+                    "o 78 h 78 l 78 c 78 v 0",
+                    "[vendor-check] odd lots, left as they are: 1 tickers, 2 bars, 2 of them in the last 30 sessions"]
+    now = {tuple(x) for x in everything(s)}
+    assert len(now) == len(was) and len(now - {tuple(x) for x in was}) == 1 and stored(s, "XYZ", "5")[TEN][4] == r[4]
+
+
+def test_the_odd_lots_of_long_ago_are_not_called_recent(sq, monkeypatch):
+    s, _v = sq
+    put(sq, "XYZ", DAY)
+    s.put_bars("XYZ", "5", [{"t": ts(17, 0), "o": 78, "h": 78, "l": 78, "c": 78, "v": 1}])
+    monkeypatch.setattr(vc, "ODD_RECENT_DAYS", 0)
+    assert run()["odd"] == {"tickers": 1, "bars": 1, "recent": 0}
 
 
 # ---- taking it back ----------------------------------------------------------------------------------------------
