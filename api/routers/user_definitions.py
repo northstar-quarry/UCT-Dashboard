@@ -763,6 +763,14 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     global member budget, checked before every model call.
     """
     _charge_propose(str(user["id"]))
+    return _converse_run(body, user)
+
+
+def _converse_run(body: "ConverseIn", user: dict, on_stage: Any = None) -> Dict[str, Any]:
+    """ONE converse turn and its bookkeeping, for both doors (`/converse` and `/converse/stream`). The hourly window is
+    charged by the caller first. ``on_stage`` (the streamed door's) hears the turn's progress
+    (`definition_conversation.progress_to`); without it nothing is said."""
+    import contextlib as _contextlib
     from api.services import definition_conversation, indicator_memory
     # ⭐ P2X owner decision 1: an ADMIN (the `require_admin` rule, role ==
     # 'admin') gets the conversation's admin allowance
@@ -773,7 +781,14 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
     import time as _time
     _started = _time.monotonic()
-    result = definition_conversation.converse(
+    with (definition_conversation.progress_to(on_stage) if on_stage is not None else _contextlib.nullcontext()):
+        result = _converse_call(definition_conversation, indicator_memory, body, user, chart)
+    return _converse_recorded(body, user, chart, result, _started)
+
+
+def _converse_call(definition_conversation: Any, indicator_memory: Any, body: "ConverseIn", user: dict,
+                   chart: Dict[str, Any]) -> Dict[str, Any]:
+    return definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
@@ -784,6 +799,12 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
         saved=svc.list_for_user)
+
+
+def _converse_recorded(body: "ConverseIn", user: dict, chart: Dict[str, Any], result: Dict[str, Any],
+                       _started: float) -> Dict[str, Any]:
+    import time as _time
+    from api.services import indicator_memory
     # ⭐ E2 -- the demand loop: a refusal, question, stand-in or failed build is one row (never raises)
     from api.services import indicator_demand
     indicator_demand.record_turn(user, body.message, result, chart)
@@ -797,6 +818,60 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
                                          # member's preference once they repeat it (said on this reply)
                                          view=body.view, memory=indicator_memory.Memory(user["id"]))
     return result
+
+
+#: ⭐⭐ (2026-12-09, plan D1) kill switch of the streamed door: `CONVERSE_STREAM_ENABLED=0` answers 404 and the browser
+#: falls back to `/converse` (it never sends a turn twice: only a 404/405 falls back, before any turn ran)
+CONVERSE_STREAM_ENV = "CONVERSE_STREAM_ENABLED"
+#: a comment line this often while the turn runs, so no proxy closes a quiet stream
+CONVERSE_STREAM_PING_S = 10.0
+
+
+def converse_stream_enabled() -> bool:
+    return (os.environ.get(CONVERSE_STREAM_ENV) or "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+@router.post("/converse/stream")
+def converse_definition_stream(body: ConverseIn, user: dict = Depends(require_paid),
+                               _dark: dict = Depends(require_admin_dark_rollout)):
+    """THE SAME TURN AS `/converse`, STREAMED (SSE). Events: `stage` (``{"stage": ..., ...}``, see
+    `definition_conversation.PROGRESS_STAGES`) while it runs, then ONE `result` whose data is exactly what `/converse`
+    returns, then the stream ends. Charged, gated and recorded exactly as `/converse` (`_converse_run`). The turn runs on
+    its own thread and is recorded there, so a member who closes the tab does not lose its bookkeeping."""
+    if not converse_stream_enabled():
+        raise HTTPException(status_code=404, detail="Not Found")
+    _charge_propose(str(user["id"]))
+    import queue as _queue
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import StreamingResponse
+    events: "_queue.Queue" = _queue.Queue()
+
+    def work() -> None:
+        try:
+            result = _converse_run(body, user, on_stage=lambda ev: events.put(("stage", ev)))
+        except Exception:                          # noqa: BLE001 -- the stream always ends with a result
+            _log.exception("[converse/stream] the turn raised")
+            from api.services import definition_concierge as dc
+            result = {"ok": False, "gate": "internal:error", "reason": dc.REFUSALS["internal:error"]}
+        events.put(("result", result))
+
+    threading.Thread(target=work, name="converse-stream", daemon=True).start()
+
+    def gen():
+        yield ": open\n\n"
+        while True:
+            try:
+                kind, data = events.get(timeout=CONVERSE_STREAM_PING_S)
+            except _queue.Empty:
+                yield ": ping\n\n"
+                continue
+            payload = json.dumps(jsonable_encoder(data), separators=(",", ":"))
+            yield f"event: {kind}\ndata: {payload}\n\n"
+            if kind == "result":
+                return
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 def _saved_or_none(user_id: Any):

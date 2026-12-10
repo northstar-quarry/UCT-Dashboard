@@ -12394,6 +12394,7 @@ def _is_gzip_exempt(path: str) -> bool:
         or path == "/api/trade-exchange-news/stream"     # Trade Exchange News SSE
         or path == "/api/ai-search/stream"               # AI Search token stream
         or path == "/api/agent/turn/stream"              # UCT Agent turn (answer streaming)
+        or path == "/api/user-definitions/converse/stream"  # Create Indicator turn progress (plan D1)
         or path == "/api/agent/turn/resume"              # UCT Agent turn resumed after an approval card (same SSE)
         or path == "/api/j2/ask/stream"                  # unified Ask token stream
         or (path.startswith("/api/j2/notes/") and path.endswith("/ask/stream"))  # legacy Ask Current Note URL

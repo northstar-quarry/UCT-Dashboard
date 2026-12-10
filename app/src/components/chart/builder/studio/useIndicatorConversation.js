@@ -66,6 +66,22 @@ import { fetchDefinitionHistory } from '../../../../hooks/useUserDefinitions'
  *   its working snapshot: OPEN != MUTATE — nothing is written until Save, and an
  *   opened, untouched definition is clean.
  */
+/** The door's stages, in the order a turn passes them (`definition_conversation.PROGRESS_STAGES`). */
+export const DOOR_STAGES = Object.freeze(['reading', 'matching', 'writing', 'improving', 'checking'])
+
+/** The dock's view of the turn after one progress event: the furthest stage reached (never backwards), the lane being
+ *  written and how much has been written. Pure. */
+export function stageOf(prev, ev) {
+  const at = ev && DOOR_STAGES.indexOf(ev.stage)
+  if (!ev || at < 0) return prev || null
+  const before = prev ? DOOR_STAGES.indexOf(prev.stage) : -1
+  const next = { ...(prev || {}), ...(at >= before ? { stage: ev.stage } : {}) }
+  if (typeof ev.lane === 'string') next.lane = ev.lane
+  if (typeof ev.written === 'number') next.written = ev.written
+  if (ev.stage === 'improving') next.improving = true
+  return next
+}
+
 export default function useIndicatorConversation({ sym = null, tf = null, converse = converseTurn, sessionKey = null, open = null,
   readHistory = fetchDefinitionHistory, builtIns = null, chartOf = null } = {}) {
   // ⭐ Restored once, at mount — the same key reopened is the same conversation.
@@ -85,8 +101,17 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const [busy, setBusy] = useState(false)
   /** ⭐ F1 — the share of today's allowance left, from the last answer that carried one. */
   const [allowanceLeft, setAllowanceLeft] = useState(null)
+  /** ⭐⭐ (2026-12-09, plan D1) what the door is REALLY doing in this turn (`stageOf`), null between turns or when the
+   *  door sends no progress (the steps then run on their timers). */
+  const [stage, setStage] = useState(null)
   const converseTracked = useCallback(async (args) => {
-    const r = await converse(args)
+    setStage(null)
+    let r
+    try {
+      r = await converse({ ...args, onStage: (ev) => setStage((prev) => stageOf(prev, ev)) })
+    } finally {
+      setStage(null)
+    }
     if (r && typeof r.allowanceLeft === 'number') setAllowanceLeft(r.allowanceLeft)
     else if (r && r.gate === 'cost:user') setAllowanceLeft(0)
     return r
@@ -457,7 +482,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
-    allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
+    stage, allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),
     canSaveAsNew: editing && !!state.working && !busy && !saving && (!needsAck.length || acked),

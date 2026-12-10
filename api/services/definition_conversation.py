@@ -1109,6 +1109,47 @@ STREAM_RESERVE_S = 8.0
 _STREAM_CUT_SLACK_S = 1.0
 
 
+# ⭐⭐ (2026-12-09, plan D1) THE TURN'S REAL PROGRESS. The dock's steps ran on timers ("Building the rule" at 4.5 s
+# whatever the door was doing). A turn now reports what it is actually doing to a sink the streamed route sets
+# (`progress_to`): "reading", "matching" (the ask understood), "writing" (a model call, with what it has written so
+# far), "improving" (a further call: a repair or a hand-off), "checking" (the build run on bars). The bounded turn's
+# own thread inherits the sink. No sink (the plain route, a test): nothing is said and nothing changes. Never raises.
+#: the stages, in the order a turn passes them (a stage never moves the dock backwards)
+PROGRESS_STAGES = ("reading", "matching", "writing", "improving", "checking")
+_PROGRESS: "contextvars.ContextVar[Any]" = contextvars.ContextVar("door_progress", default=None)
+#: seconds between two "writing" updates of one streamed call
+PROGRESS_EVERY_S = 1.0
+
+
+def progress(stage: str, **detail: Any) -> None:
+    """Tell this turn's progress sink (if any) the turn has reached `stage`. Never raises."""
+    sink = _PROGRESS.get()
+    if sink is None:
+        return
+    try:
+        sink({"stage": stage, **detail})
+    except Exception:                               # noqa: BLE001 -- a lost update never costs the turn
+        pass
+
+
+@contextlib.contextmanager
+def progress_to(sink: Any):
+    """Report this turn's progress to `sink` (a callable taking one dict) for the duration of the block."""
+    token = _PROGRESS.set(sink)
+    try:
+        yield
+    finally:
+        _PROGRESS.reset(token)
+
+
+def _lane_of(request: Mapping[str, Any]) -> str:
+    try:
+        name = str((request.get("tool_choice") or {}).get("name") or "")
+    except Exception:                               # noqa: BLE001
+        name = ""
+    return "js" if "js" in name else "pine" if "script" in name or "pine" in name else "formula"
+
+
 def door_streaming() -> bool:
     """Are door model calls streamed (`DOOR_STREAM`, on unless 0/false/off/no)? Never raises."""
     try:
@@ -1130,6 +1171,7 @@ def door_create(shared: Any, **request: Any) -> Any:
     bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
     unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
     left = turn_seconds_left()
+    progress("improving" if _TURN_LAST_CALL_S.get() > 0 else "writing", lane=_lane_of(request))
     stream = getattr(getattr(shared, "messages", None), "stream", None)
     if left is None or not door_streaming() or not callable(stream):
         return bounded_client(shared).messages.create(**request)
@@ -1156,10 +1198,18 @@ def door_create(shared: Any, **request: Any) -> Any:
         timer.start()
         cause: Optional[BaseException] = None
         try:
+            written, said_at = 0, time.monotonic()
             for _event in live:
                 if time.monotonic() >= ends:
                     fired.set()
                     break
+                delta = getattr(_event, "delta", None)
+                piece = getattr(delta, "partial_json", None) or getattr(delta, "text", None)
+                if isinstance(piece, str):
+                    written += len(piece)
+                    if _PROGRESS.get() is not None and time.monotonic() - said_at >= PROGRESS_EVERY_S:
+                        said_at = time.monotonic()
+                        progress("improving" if _TURN_LAST_CALL_S.get() > 0 else "writing", written=written)
             if not fired.is_set():
                 return live.get_final_message()
         except Exception as exc:                    # noqa: BLE001 -- re-raised, classified
@@ -1242,7 +1292,10 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     started = time.monotonic()
     ceiling = TURN_CEILING_S
 
+    sink = _PROGRESS.get()                         # (D1) the turn's thread reports to the route's sink
+
     def work() -> None:
+        _PROGRESS.set(sink)
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         try:
@@ -18337,6 +18390,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
     understood_turn = understand_turn(message, chart, view)
+    progress("matching")
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)

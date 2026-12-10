@@ -286,6 +286,11 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     if (signal && signal.aborted) return { ok: false, gate: STOPPED_GATE, reason: '', notUnderstood: [], unavailable: [] }
     return { ok: false, gate: 'network', reason: NETWORK, notUnderstood: [], unavailable: [] }
   }
+  return answerOfResponse(r)
+}
+
+/** A plain `/converse` response, as the turn result. NEVER throws. */
+async function answerOfResponse(r) {
   if (!r || !r.ok) {
     const status = r ? r.status : 0
     let detail = ''
@@ -301,6 +306,12 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
   }
   let body
   try { body = await r.json() } catch { body = null }
+  return answerOfBody(body)
+}
+
+/** The door's answer body (the same from `/converse` and from `/converse/stream`'s `result` event), as the turn
+ *  result. NEVER throws. */
+export function answerOfBody(body) {
   const notUnderstood = (body && Array.isArray(body.not_understood)) ? body.not_understood : []
   const unavailable = (body && Array.isArray(body.unavailable)) ? body.unavailable : []
   if (!body || body.ok === false) {
@@ -334,6 +345,78 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
+}
+
+/** ⭐⭐ (2026-12-09, plan D1) THE TURN'S REAL PROGRESS. The same turn as `converseTurn`, sent to the streamed door:
+ *  `onStage({stage, ...})` hears what the door is actually doing (reading, matching, writing with what it has
+ *  written, improving, checking), and the answer is exactly `converseTurn`'s. Only a 404/405 (the streamed door is
+ *  off or absent: no turn ran) falls back to `converseTurn`; anything else is answered from this one response, so a
+ *  turn is never sent twice. NEVER throws. */
+export const CONVERSE_STREAM_ENDPOINT = '/api/user-definitions/converse/stream'
+
+export async function converseTurnStreamed(args = {}) {
+  const { onStage = null, fetchImpl = null, signal = null } = args
+  const { message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null } = args
+  const doFetch = fetchImpl || globalThis.fetch
+  let r
+  try {
+    r = await doFetch(CONVERSE_STREAM_ENDPOINT, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script })),
+      ...(signal ? { signal } : {}),
+    })
+  } catch {
+    if (signal && signal.aborted) return { ok: false, gate: STOPPED_GATE, reason: '', notUnderstood: [], unavailable: [] }
+    return { ok: false, gate: 'network', reason: NETWORK, notUnderstood: [], unavailable: [] }
+  }
+  if (r && (r.status === 404 || r.status === 405)) return converseTurn(args)
+  let type = ''
+  try { type = (r && r.headers && typeof r.headers.get === 'function' && r.headers.get('Content-Type')) || '' } catch { type = '' }
+  if (!r || !r.ok || !type.includes('text/event-stream') || !r.body || typeof r.body.getReader !== 'function') {
+    return answerOfResponse(r)
+  }
+  let result = null
+  try {
+    const reader = r.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (value) buf += decoder.decode(value, { stream: !done })
+      let cut
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, cut)
+        buf = buf.slice(cut + 2)
+        const ev = sseEventOf(block)
+        if (!ev) continue
+        if (ev.kind === 'stage' && typeof onStage === 'function') {
+          try { onStage(ev.data) } catch { /* the dock's trouble never costs the turn */ }
+        } else if (ev.kind === 'result') {
+          result = ev.data
+        }
+      }
+      if (done) break
+    }
+  } catch {
+    if (signal && signal.aborted) return { ok: false, gate: STOPPED_GATE, reason: '', notUnderstood: [], unavailable: [] }
+    if (!result) return { ok: false, gate: 'network', reason: NETWORK, notUnderstood: [], unavailable: [] }
+  }
+  return answerOfBody(result)
+}
+
+/** One SSE block as `{kind, data}`, or null (a comment, a ping, unreadable JSON). */
+export function sseEventOf(block) {
+  let kind = 'message'
+  const data = []
+  for (const line of String(block || '').split('\n')) {
+    if (line.startsWith(':')) continue
+    if (line.startsWith('event:')) kind = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+  }
+  if (!data.length) return null
+  try { return { kind, data: JSON.parse(data.join('\n')) } } catch { return null }
 }
 
 /** ⭐⭐ H3 — the door's answer to a request for data a formula cannot read (`definition_conversation.with_data_gap`):
