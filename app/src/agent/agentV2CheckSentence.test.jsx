@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
-import { setupPanel, TWO } from './testing/panelHarness'
+import { setupPanel, TWO, FOUR } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import * as agentClient from './agentClient'
 import { targetCheckSentence } from './steps'
@@ -98,5 +98,25 @@ describe('through the panel: "and the other one too" after a change on the NVDA 
     expect(statuses()).toEqual(['done'])
     expect(refusals().every(r => r === '')).toBe(true)
     expect(tfOf(board, 'cr')).toBe('W')
+  }, 40000)
+})
+
+describe('through the panel: a DEICTIC with no referent, 4-chart board, nothing selected, no subject', () => {
+  // "that one" refers back to nothing: the deictic rail ASKS, and its choices are every chart (options, not candidates). The QQQ
+  // clause is located by the ticker rail, but that chart is written, so no candidate is left: the objection says the words refer
+  // back without saying which, never "point at". (#4551 review: with the deictic choices restored as candidates this goes red)
+  it('check on (card): "make that one weekly and put the QQQ chart on log" → the DEICTIC sentence, no "point at", nothing written', async () => {
+    on('card')
+    srv = installStepServer(p, [{ group: [(c) => tf(refOf(c, 'NVDA')), (c) => ({ action: 'chart.setScale', target: refOf(c, 'QQQ'), args: { scale: 'log' } })] },
+      { reply: 'Which chart?' }])
+    const { say, board } = p.mount(...FOUR())
+    expect(p.st.selected).toBe(null)
+    await say('make that one weekly and put the QQQ chart on log')
+    await settled()
+    expect(statuses().length).toBeGreaterThan(0)
+    expect(statuses().every(x => x === 'refused')).toBe(true)
+    expect(refusals()[0]).toContain('refer back')
+    expect(refusals().join(' ')).not.toContain('point at')
+    expect(board.state.widgets.every(w => (w.opts?.tf || 'D') === 'D')).toBe(true)
   }, 40000)
 })
