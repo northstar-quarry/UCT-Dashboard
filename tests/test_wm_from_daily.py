@@ -527,7 +527,8 @@ def test_W14_one_undo_takes_the_whole_job_back(on):
     assert _run()["written"] == 1, "a second rewrite of the same rows"
     weeks = sorted(before["BBB", "W"])
     other, moved = weeks[2], weeks[5]
-    row = lambda k, v: [{"t": wfd._iso(k), "o": 100, "h": 101, "l": 99, "c": 100, "v": v}]   # noqa: E731
+    at = lambda k, v: (*before["BBB", "W"][k][:4], v)                                  # noqa: E731
+    row = lambda k, v: [{"t": wfd._iso(k), **dict(zip("ohlcv", at(k, v)))}]             # noqa: E731
     bf._wm_write("BBB", "W", row(other, 7), [(other, *_rows("BBB", "W")[other])])     # the read overlay's, not this job's
     _put("BBB", "W", row(moved, 9))                                                    # changed since by somebody else
     res = wfd.undo_all(pause=0)
@@ -535,7 +536,7 @@ def test_W14_one_undo_takes_the_whole_job_back(on):
     for (s, tf), want in before.items():
         got = _rows(s, tf)
         if (s, tf) == ("BBB", "W"):
-            assert (got[other], got[moved]) == ((100, 101, 99, 100, 7), (100, 101, 99, 100, 9))
+            assert (got[other], got[moved]) == (at(other, 7), at(moved, 9))
             got = {**got, other: want[other], moved: want[moved]}
         assert got == want, (s, tf)
     assert wfd.device_symbols() == {}
