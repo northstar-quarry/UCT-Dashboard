@@ -587,7 +587,7 @@ export function createPrefetch(o = {}) {
       // saved copy joined since and named theirs. Inside its bucket no bar is missing, so the clock does not call it behind,
       // and nothing read the device again: such a copy over two minutes old waited for the server at every press.
       behind = !date && !!s && !s.restSeen && s.source !== 'device' && isIntradayTf(normTf(tf) ?? fetchTf(String(tf)))
-        && (_behindClock(key, s, showExtended) || _deviceRefusal(s, showExtended) === 'stale')
+        && (_behindClock(key, s, showExtended))
     } catch { behind = false }
     return _deviceNow(key, behind ? URGENT_BEHIND : URGENT)
   }
