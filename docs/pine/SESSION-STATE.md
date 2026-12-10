@@ -254,6 +254,14 @@ Flags:
 8. **Saved parameter ids never move**: `engine/ast/paramIds.test.js` stays green with zero edits;
    `docs/pine/param-ids.json` may only gain ids for a script that had none.
 9. **JS and Python mirrors move together** (tree vocabulary, masks, parity tests).
+10. **G6, closed-bar history only — owner ruling 2026-12-10** ("count closed-bar drawings as served"). A script
+    using a capability admitted for closed-bar history only (`realtime-state`, `request-*`, `varip`) is still
+    never computed on a forming bar. But a runtime document is no longer refused WHOLE while the chart's newest
+    bar forms (or is not known to be closed). It is run on every bar before the newest, as closed history, and
+    only the newest bar is withheld by name (`nativeRegistry.js::closedBarsAnswer`; rail
+    `runtime/__tests__/historyOnlyClosedBars.test.js`). The census credits that runtime document's clean
+    closed-bar result (`coverage_map.runtime_admitted(closed_bars_served=True)`). A run half and a run colour are
+    still refused whole on such a chart, and are not credited.
 
 ### What is left on the 47, in one table
 

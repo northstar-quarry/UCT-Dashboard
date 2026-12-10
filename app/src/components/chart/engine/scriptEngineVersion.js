@@ -418,6 +418,21 @@
  *  about text, and the run stopped `interpret:bind-time-text` with the field settled. An unsettled field still refuses
  *  by name. Census (run-owned drawings): 8 stopped this way. Witness: volatility-coil-edge-bullbyte RDDT 1D
  *  (2026-11-17) grades MATCH (was DIVERGE). Rail: runtime/__tests__/censusSyminfoText.test.js. */
+/** NUMBER PENDING = (feat/pine-confirm-pick; the coordinator numbers the train) PICK ON THE CHART. A runtime document's `input.time(…, confirm = true)` and
+ *  `input.price(…, confirm = true)` (v4's `input(…, type = input.time|price, confirm = true)` too; `confirm` named or
+ *  positional index 5) are minted as settings with NO default and `pick: 'time'|'price'` (`runtimeInputs.js::pickOf`),
+ *  as TradingView creates no study until the member picks (capture Q-D5, docs/pine/evidence/2026-12-10-ruling-0927-
+ *  c45-captures/EVIDENCE.md). A run with bars and no picked value refuses `runtime:awaiting-pick` ("Waiting for you to
+ *  set <title> on the chart."); a picked value runs, even one equal to the author's default. ⚰️ `input.price(…,
+ *  confirm = true)` used to run on its default. The door's compile check (no bars) stands the default in, so the door
+ *  mints the document. The translator lanes are unchanged (`timeInputDefaultOf` keeps its `confirm` refusal). Needs a
+ *  bump because a saved price-confirm document's spec changes (default -> pick). Rails runtime/__tests__/runtimeInputsPick.test.js,
+ *  ast/ruling0927.test.js, tests/test_runtime_input_kinds.py. */
+/** NUMBER PENDING = (owner ruling 2026-12-10; feat/history-only-closed-bars) A HISTORY-ONLY RUNTIME DOCUMENT (G6: it reads
+ *  `barstate.*`, the clock, another symbol, or keeps a `varip`) on a chart whose newest bar is forming or not known to be
+ *  closed is drawn on every CLOSED bar (run on the bars before the newest, as closed history) and only the newest bar is
+ *  withheld by name; it was refused whole. A run half and a run colour still wait whole. Rails:
+ *  runtime/__tests__/historyOnlyClosedBars.test.js, __tests__/runtimeFormingRefusal.test.js. */
 /** NUMBER PENDING = (C45b; feat/c45-type-word-names) EIGHT MORE TYPE WORDS ARE ALSO VARIABLE NAMES: `float`, `int`, `bool`,
  *  `string`, `line`, `label`, `box`, `table` standing alone before `=` bind a variable, as `color` already did (witness
  *  `vw-type-word-names-spy-1d-2026-10-02`: all eight compiled and drew on TradingView); they were refused

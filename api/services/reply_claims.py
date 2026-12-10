@@ -241,6 +241,22 @@ def pivot_line(source: Any) -> str:
             "gain one, and once confirmed it does not change.")
 
 
+#: ⭐⭐ (2026-12-09, communication audit D4) a reply that already says when a pivot is known ("confirmed 10 bars late")
+_PIVOT_SAID = re.compile(r"\b\d+\s+bars?\s+(?:late|later|after)\b|\bconfirm(?:ed|s|ation)?\b", re.I)
+
+
+def pivot_already_said(reply: Any, source: Any, prior_source: Any = None) -> bool:
+    """Is `pivot_line` already told? True when the reply says when a pivot is known, or when the working script (an
+    edit's ``prior_source``) made the same pivot calls, so the member was told on the turn that made them."""
+    if isinstance(reply, str) and _PIVOT_SAID.search(reply):
+        return True
+    if isinstance(prior_source, str) and isinstance(source, str):
+        now = sorted(m.group(0) for m in _PIVOT.finditer(source))
+        before = sorted(m.group(0) for m in _PIVOT.finditer(prior_source))
+        return bool(now) and now == before and _defaults(source) == _defaults(prior_source)
+    return False
+
+
 # ── the JS lane: its title follows the edit, and its loops are estimated against the run's deadline ─────────────────
 # ⭐⭐ (2026-12-06, Deepvue h2h item 6 follow-ups) The Pine lane's `synced_title` / `step_cap_line` above, for the JS
 # lane's `indicator({...})` programs. Deepvue IM118: after "add a 50 sma" and "fill green when the 10 is on top" the

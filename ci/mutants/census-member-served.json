@@ -13,12 +13,12 @@
   },
   {
    "id": "MS-2",
-   "mutant": "the closed-bar-only rule is dropped",
+   "mutant": "the closed-bar-only rule is dropped (the run-half branch keeps it since the owner ruling of 2026-12-10)",
    "file": "tools/pine_coverage/coverage_map.py",
    "from": " and not a.get(\"historyOnly\")",
    "to": "",
    "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
-   "expectRed": "test_closed_bar_history_only_is_not_served_on_a_forming_chart"
+   "expectRed": "test_a_run_half_answers_to_the_runtime_lanes_gates"
   },
   {
    "id": "MS-3",
@@ -100,6 +100,24 @@
    "to": ")",
    "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
    "expectRed": "test_assemble_asks_the_host_known_divergence_list_for_a_run_half"
+  },
+  {
+   "id": "MS-CB1",
+   "mutant": "(owner ruling 2026-12-10) a history-only runtime document's closed-bar result is not credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "        a = dict(a, historyOnly=False)",
+   "to": "        pass",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_closed_bar_history_only_runtime_document_is_served_on_its_closed_bars"
+  },
+  {
+   "id": "MS-CB2",
+   "mutant": "(owner ruling 2026-12-10) the run-half branch credits closed-bar history too",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "    if not runtime_admitted(u, admission):\n        return None",
+   "to": "    if not runtime_admitted(u, admission, closed_bars_served=True):\n        return None",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_run_half_answers_to_the_runtime_lanes_gates"
   }
  ]
 }
