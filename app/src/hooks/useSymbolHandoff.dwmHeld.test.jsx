@@ -110,12 +110,12 @@ describe('a D / W / M switch and the answers it waits for', () => {
     }
   })
   it('H3 a tail slower than the backup page is asked for: the history in hand joins first', async () => {
-    const r = await run({ tailMs: 2000, histMs: 730, held: true })
+    const r = await run({ tailMs: 2000, histMs: 730, saved: 52, held: true })
     expect(r.tail[0].end, 'NON-VACUITY').toBe(2000)
     expect(r.shown, r.calls.join(' | ')).toBeLessThan(2100)
   })
   it('H3 ...and with the history still out, the backup page goes at once, and the history joins as it lands', async () => {
-    const r = await run({ tailMs: 900, histMs: 2000, held: true })
+    const r = await run({ tailMs: 900, histMs: 2000, saved: 52, held: true })
     expect(r.page.map((c) => c.at), r.calls.join(' | ')).toEqual([900])
     expect(r.shown, r.calls.join(' | ')).toBeLessThan(2100)
   })
