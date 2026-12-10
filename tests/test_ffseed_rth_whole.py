@@ -35,19 +35,21 @@ def test_reach_a_request_that_began_at_the_serve_paths_limit_proves_the_series()
     assert _proof({})("THIN", "5") is False
 
 
-def test_a_derived_timeframe_is_proved_by_its_bases_request_and_at_its_own_reach():
+def test_each_timeframe_is_proved_by_its_own_stored_rows_and_at_its_own_reach():
     at400 = (ASOF - timedelta(days=400)).isoformat()
     p = _proof({"15": {"THIN": at400}, "5": {"THIN": at400}})
     assert p("THIN", "5") is True                                        # 400 days reaches 5m's 365
     assert p("THIN", "15") is False and p("THIN", "30") is False and p("THIN", "60") is False   # 3200 not reached
-    deep = _proof({"15": {"THIN": (ASOF - timedelta(days=3200)).isoformat()}})
-    assert deep("THIN", "15") is True and deep("THIN", "30") is True and deep("THIN", "60") is True
-    assert _proof({"5": {"THIN": at400}})("THIN", "60") is False         # its base (15m) was never asked
+    at3200 = {"THIN": (ASOF - timedelta(days=3200)).isoformat()}
+    deep = _proof({"15": at3200, "30": at3200})
+    assert deep("THIN", "15") is True and deep("THIN", "30") is True
+    assert deep("THIN", "60") is False                                   # its base was, its own rows were not
+    assert _proof({"5": {"THIN": at400}})("THIN", "60") is False         # 60m itself was never asked
 
 
 def test_listing_a_symbol_that_listed_inside_the_request_has_nothing_older():
     began = ASOF - timedelta(days=400)
-    asked = {"15": {"YOUNG": began.isoformat()}}
+    asked = {"60": {"YOUNG": began.isoformat()}}
     ymd = lambda d: int(d.strftime("%Y%m%d"))
     inside = began + timedelta(days=fi.LISTED_INSIDE_DAYS)
     assert _proof(asked, first=ymd(inside))("YOUNG", "60") is True
