@@ -10287,12 +10287,9 @@ function StockChartBody({
   const _ovDayShift = overnightOn ? TRADING_DAY_SHIFT_SEC : 0
   const _ovDayShiftRef = useRef(0)
   _ovDayShiftRef.current = _ovDayShift
-  // The overnight session is live and its newest candle is the chart's newest: the store's "is the newest bar
-  // forming" flag describes ANOTHER bar, so the engine is told "unknown", and the session price tag follows it.
+  // The overnight session is live and its newest candle is the chart's newest: the session price tag follows it.
   const _ovTail = overnightOn && _overnight.live && _overnight.rows.length ? _overnight.rows[_overnight.rows.length - 1] : null
   const _ovLive = !!(_ovTail && sessionBars && sessionBars.length && sessionBars[sessionBars.length - 1].t === _ovTail.t)
-  const _ovLiveRef = useRef(false)
-  _ovLiveRef.current = _ovLive
   const _ovTailCloseRef = useRef(null)
   _ovTailCloseRef.current = _ovLive ? _ovTail.c : null
   // Index-by-bar readers (drawing anchors, jump to date) index the series that is DRAWN.
@@ -14932,7 +14929,7 @@ function StockChartBody({
         // SETTLED and hand the column layer a confident `isconfirmed = 1`.
         // ⭐ It rides WITH the payload it describes, so a cached or delta response
         // carries the state of ITS OWN newest bar rather than of the wall clock.
-        newestBarIsForming: _ovLiveRef.current ? null : (__heavy.committed.data?.newest_bar_is_forming ?? null),
+        newestBarIsForming: __heavy.committed.data?.newest_bar_is_forming ?? null,
         // ⭐ C12w — the listing statement (see `historyFromListing` above). The
         // engine also asks the DOCUMENT (`historyFromListingFor`), so a script from
         // another translator keeps its bounded window whatever this says.
