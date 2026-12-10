@@ -75,17 +75,18 @@ describe('a saved weekly copy and the device\'s', () => {
       const hit = { n: 30, rows: got, through, savedAt: through * 1000, formingT: got[29].t, lastT: got[29].t, wholeFrom: got[0].t, historyRev: 5 }
       const idbGet = () => new Promise((r) => setTimeout(() => r({ bars: rows('W', OLD), savedAt: NOW - 20 * 3600e3, meta: { v: 1, key: K, cacheKey: 'k', historyRev: saved } }), 30))
       const io = { memPeekEntry: () => null, memPutMonotonic: () => {}, idbGet, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-      const persist = createPersist({ registry, io, device: { peek: () => null, read: async () => hit }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
+      const persist = createPersist({ registry, io, device: { peek: () => null, read: () => new Promise((r) => setTimeout(() => r(hit), 5)) }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
       const seen = []
       const note = () => { const s = registry.peek(K); seen.push((s?.bars || []).some((b) => b.c === 41)) }
       const done = persist.hydrate(K, { urgent: true })
       await vi.advanceTimersByTimeAsync(10); note()
       expect(registry.peek(K).source, 'NON-VACUITY: the device first').toBe('device')
+      await vi.advanceTimersByTimeAsync(23); note()                        // (the saved copy has landed; a re-read would not have)
       await vi.advanceTimersByTimeAsync(200); await done; note()
       return [registry.peek(K).source, seen, persist.savedAtOf(K)]
     }
-    expect(await land(5)).toEqual(['device', [false, false], THROUGH * 1000])
-    expect((await land(7))[1], 'CONTROL: a newer history').toEqual([false, true])
+    expect(await land(5)).toEqual(['device', [false, false, false], THROUGH * 1000])
+    expect((await land(7))[1], 'CONTROL: a newer history').toEqual([false, true, true])
   })
   it('W3 the reads off, or a daily chart: not asked', async () => {
     const d = rig({ tf: 'D' })
