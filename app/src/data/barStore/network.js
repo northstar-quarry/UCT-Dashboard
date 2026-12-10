@@ -47,7 +47,7 @@ import {
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
-import { barsSessionQuery, keepRthBars } from '../../components/chart/barTime'
+import { barsSessionQuery, drawnInRth } from '../../components/chart/barTime'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
@@ -67,6 +67,8 @@ export const WINDOW_FILL_ROUNDS = 10
 /** (PR 1.1) How long the chart's own read of a window gives the history lake before it asks the origin beside it (a
  *  warm lake answers in tens of ms; a cold one, from R2, in 380-650 ms against the origin's 140-210: measured 2026-11-28). */
 export const WINDOW_LAKE_HEAD_START_MS = 80
+/** (2026-12-10) How old the present key's newest answer may be for a window to be read from its rows (`_windowFromHeld`). */
+export const HELD_WINDOW_MAX_AGE_MS = 3 * 60_000
 /** (review of #2986, F-A) Once the origin has answered a window short (or failed), how much longer the lake is waited for. */
 export const WINDOW_LAKE_MAX_WAIT_MS = 800
 const HEAD_START = Symbol('head start')
@@ -390,6 +392,7 @@ export function createNetwork({
   if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
+  const plainAnsweredAt = new Map()   // present key -> when its newest tail answer landed (ms): kept past its record (bounded)
   /** (2026-12-08, diagnostics) key -> how its last tail request ended: 'answered' | 'refused:<gen|history_rev|foreign>' |
    *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
@@ -794,20 +797,35 @@ export function createNetwork({
    *   - the regular session's view only, and only the rows it draws (a shared key's newest rows hold extended hours too, its
    *     deep ones none: historyFeed lakeSeriesOfKey);
    *   - a server answer is held, no re-read of it is due, and no gap in it is known;
+   *   - ⛔ that answer is from the last minutes, and from today (ET): after Go no chart may be polling the present key, so its
+   *     rows can be hours old, and on the prices of before a split; and the daily bars held agree with the rows (the lake
+   *     read's own split check, `_windowSeamOk` / `_dailyAgrees`);
    *   - the rows run on past the window's end (so its last day is whole), and `bars` of them are at or before it.
    */
   function _windowFromHeld(r, p, bars) {
     const at = r.key.indexOf('@to=')
     if (at <= 0 || _session(r) !== 'rth' || !(bars > 0)) return null
-    const s = registry.peek(r.key.slice(0, at))
-    if (!s?.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error || s.localHoleFrom != null || s.liveGapFrom != null || s.bars.length <= bars) return null
+    const plain = r.key.slice(0, at)
+    const s = registry.peek(plain)
+    if (!s?.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error || s.localHoleFrom != null || s.liveGapFrom != null || s.bars.length < bars) return null
+    const t0 = plainAnsweredAt.get(plain)
+    const t1 = now()
+    if (!(t1 - t0 <= HELD_WINDOW_MAX_AGE_MS) || etDateOf(t0 / 1000) !== etDateOf(t1 / 1000)) return null
     const end = windowEndOf(p.window.to)
     if (end == null || !(s.bars[s.bars.length - 1].t > end)) return null
-    let n = s.bars.length
-    while (n > 0 && s.bars[n - 1].t > end) n--
-    const drawn = n < bars ? [] : keepRthBars(s.bars.slice(0, n))
-    if (drawn.length < bars) return null
-    return { ticker: p.sym, tf: p.tf, bars: drawn.slice(-bars).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })), source: 'lake' }
+    // back from the date, and no further than the rows asked (a 1h chart holds 50,000)
+    const rows = []
+    for (let i = _lowerBound(s.bars, end + 1) - 1; i >= 0 && rows.length < bars; i--) {
+      const b = s.bars[i]
+      if (drawnInRth(b)) rows.push({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+    }
+    if (rows.length < bars) return null
+    rows.reverse()
+    // (its first and its last day: the two `_dailyAgrees` reads, without naming the ET day of every row between)
+    const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400
+    const daily = registry.peek(`${p.sym}_D`)?.bars
+    if (daily?.length && !_dailyAgrees(daily, rows.filter((b) => b.t < from || b.t > to))) return null
+    return { ticker: p.sym, tf: p.tf, bars: rows, source: 'lake' }
   }
   async function _windowRead(r, url, bars, priority, signal, { warm, front, rec = null }) {
     const p = parseKey(r.key)
@@ -1804,6 +1822,11 @@ export function createNetwork({
         // life wakes the answered watchers too (a press holding on it reads the new time: useBarSnapshotBars).
         const again = r.answered
         r.answeredAt = now()
+        if (!r.key.includes('@to=')) {
+          plainAnsweredAt.delete(r.key)
+          plainAnsweredAt.set(r.key, r.answeredAt)
+          if (plainAnsweredAt.size > 1000) plainAnsweredAt.delete(plainAnsweredAt.keys().next().value)
+        }
         _noteSessionAnswered(r, url)
         _noteAnswered(r)
         if (again && keys.get(r.key) === r) for (const cb of [...(answerSubs.get(r.key) || [])]) { try { cb() } catch { /* ignore */ } }
