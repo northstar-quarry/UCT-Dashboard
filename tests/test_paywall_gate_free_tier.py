@@ -739,9 +739,6 @@ REACHED_FROM_FREE_PAGE = {
         "Same widget, same reach, same refusal.",
     "/api/ai-search/stream":
         "Same widget, same reach, same refusal.",
-    "/api/fundamentals/earnings-table":
-        "FundamentalsEmbed -> FundamentalsWidget -> useEarningsTable; same reach, "
-        "same 402, archived image on the free tier.",
     "/api/news-catalysts/":
         "NewsEmbed -> NewsWidget -> useNewsCatalysts; same reach, same refusal.",
     # TERM-089 (2026-09-28): the Morning Wire page itself mounts WireArchive, the
