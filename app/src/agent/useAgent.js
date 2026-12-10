@@ -33,7 +33,7 @@ import { setOwnedDefinitionSource } from './capabilities/indicatorEdits'
 import { setAuthoringSources, setExceptSetReader, setAddsIdentifiedReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
 import { fastParse, matchPosition } from './fastPath'
 import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
-import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
+import { resolveDeictic, saysOtherChart, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
@@ -269,6 +269,23 @@ const NEW_ONE = /\b(?:the|that|this) new (?:one|chart)\b|\bthe (?:one|chart) (?:
 const JUST_CHANGED = /\bthe (?:one|chart) (i|we|you) (?:just |last )?(?:changed|edited|updated|set|switched)\b/i
 const CHANGED_BY = { i: 'member', you: 'agent', we: null }
 const gridChanged = (host) => { const grid = host?.charts?.grid?.(); return grid ? (who) => grid.lastChanged(who) : null }
+// the chart path's "it" (W2 onSubject: the words point back at the conversation's subject); also read by recentWidget below
+const SAYS_IT = /\bit\b/i
+// ⭐ P8 SLICE 1 — THE WIDGET REFERENT (whichWidget.js `how.recent`): the ONE widget the previous turn changed, or null. Live only
+// while (a) the last committed turn is on THIS board (memory.lastTurn epoch) and its widget ops name exactly one widget, (b) no
+// unrelated message came between (pronounLive), (c) the words point back by the chart path's own reader ("it", "that one":
+// asSubjectWords + SAYS_IT, exactly as onSubject) and (d) do not say "the other one" (deixis saysOtherChart). Never a re-aim:
+// whichWidget only lets the PLAN's widget stand when it is this one. (S1 resolver migration: whichWidget.js P8 note.)
+export function recentWidget(memory, host, text) {
+  try {
+    const t = String(text || '')
+    if (asSubjectWords(t).text === t && !SAYS_IT.test(t)) return null
+    if (saysOtherChart(t) || !memory?.pronounLive?.()) return null
+    const turn = memory.lastTurn(epochOf(host))
+    const ids = [...new Set((turn?.ops || []).map(o => o?.args?.widget).filter(v => v != null).map(String))]
+    return ids.length === 1 ? ids[0] : null
+  } catch { return null }
+}
 // → { text, subject }: `subject` = the chart "the new one" names (review #771: exactly ONE chart the latest committing request
 // created — `created`, never the conversation subject a later step of that request moved). Several or none → the words
 // are left alone (the instant path asks which chart; the model reads them).
@@ -2007,11 +2024,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // resource (`resolveArgs`: one match → its id; several → ask which, with the real names). The
     // same rule for instant, model-planned and approved requests — never left to the model alone.
     if (!chosen) {
+      const recent = recentWidget(memoryRef.current, host, words ?? member)   // ⭐ P8 slice 1: the widget referent (whichWidget `how.recent`)
       for (let i = 0; i < opsIn.length; i++) {
         const cap = getCapability(opsIn[i]?.action)
         if (typeof cap?.resolveArgs !== 'function') continue
         let r = null
-        try { r = cap.resolveArgs(opsIn[i].args || {}, host, words ?? member, { approved: suggested === 'approved' }) } catch { r = null }   // `words`: the turn's own message on the model path
+        try { r = cap.resolveArgs(opsIn[i].args || {}, host, words ?? member, { approved: suggested === 'approved', recent }) } catch { r = null }   // `words`: the turn's own message on the model path
         // F2 (AUDIT #1027): a widget the member's words set aside is never acted on, and with no other of its type nothing is: refused
         if (r?.refuse) {
           push({ role: 'refusal', text: r.refuse })
@@ -2031,7 +2049,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       for (let i = 0; i < opsIn.length; i++) {
         if (!LIST_VIEW_WHICH.has(opsIn[i]?.action)) continue
         let r = null
-        try { r = whichListView(opsIn[i], host, words ?? member, { approved: suggested === 'approved' }) } catch { r = null }
+        try { r = whichListView(opsIn[i], host, words ?? member, { approved: suggested === 'approved', recent }) } catch { r = null }
         if (r?.refuse) {
           push({ role: 'refusal', text: r.refuse })
           record({ member, outcome: r.refuse, outcomeData: { kind: 'refused', actions: opsIn.map(o => o?.action) }, telemetry: { path, refused: true, voice } })
@@ -2641,7 +2659,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (host?.charts?.selected?.() && !sw0.changed) return false
           if (sw0.changed && !sw0.subject) return false
           const sw = sw0
-          if (sw.text === text && !/\bit\b/i.test(text)) return false
+          if (sw.text === text && !SAYS_IT.test(text)) return false
           const s = sw.subject ? { ref: sw.subject } : atStart ? (subjectAt ? { ref: subjectAt } : null) : memoryRef.current.subject('chart', epochOf(host))
           if (!s?.ref || !ops.length) return false
           // ⛔ G1b (AUDIT 11-23): only when the subject is the SOLE grounding — words that also name a chart (by ticker, place,
@@ -4174,7 +4192,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       // watchlist group A (Lead 2026-11-09): which Watchlist widget a showList acts on is decided by the WORDS — several widgets and
       // none named is asked, never guessed (watchlistTarget.js)
-      const wlTarget = screenWatchlistWidget({ host, ops: screened.ops, text })
+      const wlTarget = screenWatchlistWidget({ host, ops: screened.ops, text, recent: recentWidget(memoryRef.current, host, text) })
       if (wlTarget?.ask) {
         push({ role: 'agent', text: wlTarget.ask })
         record({ member: null, outcome: wlTarget.ask, outcomeData: { kind: 'clarify-watchlist-widget', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
