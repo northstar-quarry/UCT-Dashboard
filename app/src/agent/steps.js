@@ -307,6 +307,16 @@ export const NOT_RUN = 'UCT did not run this part of the plan (the reply above s
  *  The result carries the distinct marker `excluded: true` (turn_v2._settle_step): the gate's own panel line already told the
  *  member, so the server's Not-done lines skip it — this text is the MODEL's step result, never a member line. */
 export const EXCLUDED_NOT_RUN = 'UCT left this step out before it ran: it would have changed a chart the member’s request leaves alone (the member was told). Nothing changed there'
+
+/** AUDIT-2 P2 (12-09, planner v2): the ops of `opsIn` that the excluded-chart gate (spatialCheck withoutExcludedCharts) LEFT OUT of
+ *  `kept` — an op is kept when it is on `kept` itself OR as the gate's COPY of it (same action and target: an indicator Save whose
+ *  `addTo` named an excluded chart is kept as a copy with that chart taken out of `addTo`, and it still runs). Returns the caller's
+ *  own op objects. Pure: an op-set difference over the gate's output (no words read), so it lives with its consumer (runGroup's
+ *  EXCLUDED_NOT_RUN marker), not in the phrase-reading module. */
+export function gateLeftOut(opsIn, kept) {
+  const k = Array.isArray(kept) ? kept : []
+  return (opsIn || []).filter(o => !k.includes(o) && !k.some(x => x?.action === o?.action && x?.target === o?.target))
+}
 export function groupOutcomes(bodies, ops, final) {
   if (ops.length <= 1 || final.status !== 'done') return ops.map(() => final)
   const done = (bodies || []).filter(b => DONE_KINDS.has(String(b?.outcomeData?.kind || '')))

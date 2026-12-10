@@ -3,7 +3,8 @@
 // an op's TARGET and from the charts in its ARGS (an indicator Save's `addTo`, which lands later as follow-ups); idempotent.
 // LOCAL / SIMULATED (BROWSER-MOCK-MODEL): unit, a scripted board.
 import { describe, it, expect } from 'vitest'
-import { withoutExcludedCharts, gateLeftOut } from './spatialCheck'
+import { withoutExcludedCharts } from './spatialCheck'
+import { gateLeftOut } from './steps'
 
 const W = 8, H = 10
 const IDS = [['TL', 'TM', 'TR'], ['ML', 'MM', 'MR'], ['BL', 'BM', 'BR']]

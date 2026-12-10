@@ -2283,14 +2283,6 @@ export function nothingLeftText(v, n) {
   return `${why}, so that leaves nothing to change. Nothing has changed.`
 }
 
-/** AUDIT-2 P2 (12-09, planner v2): the ops of `opsIn` that withoutExcludedCharts LEFT OUT of `kept` — an op is kept when it is
- *  on `kept` itself OR as the gate's COPY of it (same action and target: an indicator Save whose `addTo` named an excluded chart
- *  is kept as a copy with that chart taken out of `addTo`, and it still runs). Returns the caller's own op objects. Pure. */
-export function gateLeftOut(opsIn, kept) {
-  const k = Array.isArray(kept) ? kept : []
-  return (opsIn || []).filter(o => !k.includes(o) && !k.some(x => x?.action === o?.action && x?.target === o?.target))
-}
-
 /**
  * The plan without its chart-backed ops on a chart the words EXCLUDE (each text read on its own: the request, and a question's
  * own request on its answer) → { ops, dropped }. An exclusion the board cannot place is the constraint check's (asked), not this.
