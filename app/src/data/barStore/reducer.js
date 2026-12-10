@@ -2101,10 +2101,12 @@ function _sharesAClose(bars, p, tf) {
  *   KEPT (a FULL answer): an in-session bar newer than everything the answer carries, that is PROVED (a server's or a live
  *     feed's row; a saved copy's, under the proof saved with it; a device copy's, under its stamp), where the answer is of
  *     the same prices (`_sharesAClose`, the same cache_key and adj_basis). As LOCAL rows: the server's own replace them.
+ *     ⛔ An `unverified` answer (the server served its store before it had caught up: 5 - 16 s for a name outside the live 5m
+ *     feed) takes NONE away, proved or not, but a killed device copy's (P6-L2: its data may be wrong).
  *     `keptFrom` says where they start: the entry is UPDATING, its polls re-ask, and nothing of it is saved (P3-L1's reason:
  *     a copy's rows never come back as the server's).
  *   THE SERVER WINS ON PROOF: a LATER answer that asked for them and still lacks one whose end its `complete_through`, or its
- *     `verified_through` (less the write lag; never an `unverified` tail's), passes. (An answer's own complete_through
+ *     `verified_through` (less the write lag), passes; never an `unverified` one. (An answer's own complete_through
  *     removes what it seals without at once, as ever: mergeRows.)
  * Bars the session rule keeps out of the answer (after hours, under a regular-hours answer) are not missing from it.
  */
@@ -2116,7 +2118,8 @@ function _keepNewerProved(before, out, action, kind, ctx) {
   let { bars, developing } = out
   let from = before.keptFrom
   // what an answer proves of the bars kept above an earlier one
-  const ct = numOrNull(p.complete_through), vt = p.tail_status === 'unverified' ? null : numOrNull(p.verified_through)
+  const says = p.tail_status !== 'unverified'
+  const ct = says ? numOrNull(p.complete_through) : null, vt = says ? numOrNull(p.verified_through) : null
   const proof = Math.max(ct ?? -Infinity, vt != null ? vt - TAIL_LAG_WINDOW_MS / 1000 : -Infinity)
   const since = numOrNull(p.since)
   const gone = (t) => from != null && t >= from && (kind === 'full' || (since != null && since <= t)) && ends(t) <= proof
@@ -2131,10 +2134,12 @@ function _keepNewerProved(before, out, action, kind, ctx) {
     const missing = (t) => t > top && (!rth || isRthBar(t))
     const stamp = Math.max(before.verifiedThrough ?? -Infinity, before.completeThrough ?? -Infinity,
       before.deviceRows && finite(before.deviceThrough) ? before.deviceThrough : -Infinity)
-    const proved = (b) => b.src === 'rest' || b.src === 'final' || b.src === 'push' || (b.src === 'local' && ends(b.t) <= stamp)
+    const unsure = p.tail_status === 'unverified'
+    const killed = before.deviceRows === true && !finite(before.deviceThrough)
+    const proved = (b) => (unsure && !(killed && b.src === 'local')) || b.src === 'rest' || b.src === 'final' || b.src === 'push' || (b.src === 'local' && ends(b.t) <= stamp)
     const dev = before.developing
     const devProved = !!dev && missing(dev.t) && !gone(dev.t) && (!developing || developing.t < dev.t)
-      && (dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
+      && ((unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
     const lost = []
     if (_tailNewer(before, top)) {
       const has = new Set()

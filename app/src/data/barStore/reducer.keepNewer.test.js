@@ -77,7 +77,7 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
   const K = keyOf({ sym: 'THIN', tf: '60' })
   const yest = run(TUE, hm(9, 30), hm(15, 30), 60)
   const device = (through) => reduce(initialState(K, ctx), { type: ACTION.DEVICE_HIT, payload: { sym: 'THIN', bars: [...yest, row(at(WED, hm(10, 30)))], saved_at: NOW, forming_t: at(WED, hm(10, 30)), through } }, ctx)
-  const ans = () => full('60', yest, { grid: 'rth-tv', cache_key: 'b1:THIN:60:rth-tv' })
+  const ans = (over = {}) => full('60', yest, { grid: 'rth-tv', cache_key: 'b1:THIN:60:rth-tv', tail_status: 'current', ...over })
   it('kept: the device is complete past its start', () => {
     const s0 = device(at(WED, hm(10, 45)))
     expect(s0.developing?.src, 'NON-VACUITY').toBe(DEV_SRC.LOCAL)
@@ -92,13 +92,21 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
       expect([s.developing, s.keptFrom ?? null]).toEqual([null, null])
     }
   })
+  it('an `unverified` answer: kept whatever the stamp; CONTROL a killed copy's is not', () => {
+    const s0 = device(at(WED, hm(10, 30)))
+    expect(reduce(s0, ans({ tail_status: 'unverified' }), ctx).developing?.t).toBe(at(WED, hm(10, 30)))
+    const killed = reduce(s0, { type: ACTION.DEVICE_KILLED }, ctx)
+    expect(reduce(killed, ans({ tail_status: 'unverified' }), ctx).developing).toBe(null)
+  })
 })
 
 describe('K4 the server wins on proof', () => {
   const start = () => { const w = saved('5', NPFD); return { ...w, s: reduce(w.s, full('5', w.yest), ctx) } }
+  // (a later answer says what it proves: `current` or `verified`)
+  const SAYS = { tail_status: 'current' }
   const from = at(WED, hm(9, 35))
   it('a later answer whose complete_through, or verified_through, passes a bar\'s end and still lacks it', () => {
-    for (const over of [{ complete_through: at(WED, hm(10, 46)) }, { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) }]) {
+    for (const over of [{ ...SAYS, complete_through: at(WED, hm(10, 46)) }, { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) }]) {
       const w = start()
       const s = reduce(w.s, delta('5', [], from, over), ctx)
       expect(todays(s), JSON.stringify(over)).toEqual([])
@@ -137,7 +145,12 @@ describe('K6 CONTROL replaced as today', () => {
   it('a split: no shared close agrees', () => { const w = saved('5', NPFD); gone(w.s, full('5', w.yest.map((b) => row(b.t, 0.5, { v: b.v * 2 })), { history_rev: 6 })) })
   it('another price basis', () => { const w = saved('5', NPFD, { over: { adj_basis: 'a1' } }); gone(w.s, full('5', w.yest, { adj_basis: 'a2' })) })
   it('no shared bar', () => { const w = saved('5', NPFD); gone(w.s, full('5', run('2026-11-16', hm(9, 30), hm(15, 55), 5), { history_rev: 6 })) })
-  it('bars nothing proved: no stamp on the saved copy', () => { const w = saved('5', NPFD, { vt: null }); gone(w.s, full('5', w.yest, { history_rev: 6 })) })
+  it('bars nothing proved: no stamp on the saved copy', () => { const w = saved('5', NPFD, { vt: null }); gone(w.s, full('5', w.yest, { history_rev: 6, tail_status: 'current' })) })
+  it('...but an `unverified` answer takes none away, proved or not', () => {
+    const w = saved('5', NPFD, { vt: null })
+    const s = reduce(w.s, full('5', w.yest, { history_rev: 6 }), ctx)
+    expect(todays(s)).toEqual(w.today.map((b) => b.t))
+  })
   it('D: as before', () => {
     const K = keyOf({ sym: 'THIN', tf: 'D' })
     const s0 = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { bars: [row('2026-11-16'), row('2026-11-17')].map((b, i) => ({ ...b, t: ['2026-11-16', '2026-11-17'][i], o: 10, h: 11, l: 9, c: 10, v: 5 })), cache_key: 'x', history_rev: 5, verified_through: at(WED, 600) } }, ctx)
