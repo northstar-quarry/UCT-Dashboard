@@ -502,6 +502,10 @@ function formulaDefName(model, mode = 'plain') {
  * the definition name (the Builder's convention; presentation stays byte-identical).
  */
 const notPrimary = (model, row) => !!model.scanKey && model.scanKey !== row.key
+/** Two or more rows the chart draws as lines (not hidden, not a helper, not a marker or a background). */
+const LINE_STYLES = new Set(['line', 'step', 'area', 'histogram', 'columns', 'stepline'])
+const severalLines = (model, helpers) => (model.rows || []).filter((r) => r && !r.hidden && !helpers.has(r.key)
+  && LINE_STYLES.has(r.style || 'line')).length >= 2
 
 // ⭐ 2026-11-18 (ruling) — A TITLE THAT NAMES A CHECKED LIBRARY INDICATOR IS A CLAIM ABOUT THE
 // FORMULA. "Kaufman Adaptive Moving Average" over a formula edited until it is no longer that
@@ -610,7 +614,10 @@ export function applyDerivedNaming(model, before, explicit) {
     // ⭐ …and a plot 1 whose TABLE names it (a calculator's "Shares") carries that
     // label — the definition's name is the table's title, not this value's.
     const tableLabelled = !!(tableNames(model) && tableNames(model).labelOf.has(row.key))
-    const ownName = i === 0 && (tableLabelled || (notPrimary(model, row) && (isNew || prior.label !== '')))
+    // ⭐⭐ (2026-12-10, house gallery trend-template-check) …and plot 1 of SEVERAL visible lines is named like the others:
+    // the definition's chip name ("Trend Templa") beside "SMA 150" and "SMA 200" said nothing of which line it was
+    const ownName = i === 0 && (tableLabelled || (notPrimary(model, row) && (isNew || prior.label !== ''))
+      || (severalLines(model, helpers) && (isNew || prior.label !== '')))
     if (i === 0 && !ownName) {
       // Plot 1's empty label means "follow the definition name" (model.js).
       if (row.label) row.label = ''

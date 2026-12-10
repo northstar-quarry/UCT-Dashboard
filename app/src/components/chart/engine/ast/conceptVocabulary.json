@@ -1067,7 +1067,10 @@
       "\\btrend(?:ing)?\\s+(?:is\\s+|was\\s+|looks\\s+)?(?:strong|weak)\\b",
       "\\bstrong(?:ly)?\\s+(?:up|down)?trend",
       "\\btrend\\s+strength\\b",
-      "\\btrending\\s+strongly\\b"
+      "\\btrending\\s+strongly\\b",
+      "\\bstrong(?:er|est)\\s+(?:up|down)?trends?\\b",
+      "\\bstrong(?:er)?\\b[^.;!?]{0,40}\\b(?:when|if|means|is\\s+defined\\s+as)\\s+(?:the\\s+)?[a-z0-9]",
+      "(?:>|>=|\\babove|\\bover|\\bgreater\\s+than)\\s*-?\\d+(?:\\.\\d+)?\\s*(?:=|means|is)\\s*(?:a\\s+)?strong\\b"
     ]
   }
 }

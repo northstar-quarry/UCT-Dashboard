@@ -4,7 +4,7 @@
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
-import { anchorHistoryDone } from './chart/anchorHistory'
+import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
@@ -2068,7 +2068,7 @@ import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
 import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
@@ -8472,8 +8472,14 @@ function StockChartBody({
   // the bottom-right of the plot when a symbol has no earnings marker. Positioned
   // imperatively (no React re-render) while the button is shown.
   const presentBtnElRef = useRef(null)
+  // ⭐ (2026-12-10) AT A DATE THE WAY BACK IS ALWAYS ON THE CHART. The header's Latest button goes with the date box when a
+  // narrow pane's one-row header runs out of room (ChartPane `rowHideDateNav`), and an intraday chart at a date reads the
+  // window that ENDS there: its last bar is in view, so `lastBarOff` never showed this button. Handing the date back is
+  // all it does then (the Latest button's own act), never the view reset.
+  const _atDate = anchorWidth > 0 && !!anchorDate && !!onAnchorRelease
+  const _toPresent = _atDate || lastBarOff
   useEffect(() => {
-    if (!lastBarOff || !chartReady) return undefined
+    if (!_toPresent || !chartReady) return undefined
     const BTN = 26, GAP = 9
     let alive = true
     const position = () => {
@@ -8542,7 +8548,7 @@ function StockChartBody({
     const unsubRange = onVisibleLogicalRange(chartRef.current, wake)
     return () => { alive = false; cancelAfterPaint(startH); fl.stop(); try { unsubRange() } catch { /* gone */ } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastBarOff, chartReady])
+  }, [_toPresent, chartReady])
   const buildRegionSections = useCallback((region, clickPrice) => {
     const setCs = (path, value) => {
       const next = { ...cs }
@@ -21682,6 +21688,14 @@ function StockChartBody({
   // the earliest HELD bars (anchorEarliest), and D/W/M then ask their full depth: while it loads, a name that has bars
   // at the date said it had none. Done: a host's own bars (no longer pending); intraday, its window answered; D/W/M, the
   // full depth asked, settled, and (bar store) no deep history still due.
+  // (2026-12-10) ...and a date the symbol did not trade at (anchorInGap): the last bars before it are shown, and the chart
+  // says so. Only where that is proved (anchorGapProved): never from a read still out, failed or short.
+  const _gapBar = _anchorBox && _anchorFound >= 0 ? __heavy.filteredBars[_anchorFound] : null
+  const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs,
+    ownRows: barsOverride ? __heavy.filteredBars : null,
+    settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow } : {}) } catch { return null } },
+  })
   const _anchorHistoryDone = anchorHistoryDone({
     anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
     validating: !!isValidating, fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf),
@@ -21692,6 +21706,11 @@ function StockChartBody({
       data-bar-currentness={barCurrentness ?? undefined}
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
       data-live-badge={liveBadge}>
+      {_anchorGap && (
+        <div className={styles.replayBadge} role="status" data-view-date-note="">
+          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
+        </div>
+      )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
         <div className={styles.replayBadge} role="status" data-view-date-note="">
@@ -22434,7 +22453,11 @@ function StockChartBody({
               // session): the symbol IS carried, so the provider sentence below would be untrue
               <span data-testid="chart-empty-window">{data?.dated
                 ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
-                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
+                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}
+                {/* (2026-12-10) ...and the way back, on the note itself: a narrow pane has no date box to clear */}
+                {data?.dated && _atDate && (
+                  <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'block', margin: '8px auto 0' }} onClick={() => onAnchorRelease()}>Latest</button>
+                )}</span>
             ) : data?.reason === 'delisted' ? (
               <span data-testid="chart-delisted-intraday">
                 {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
@@ -23779,13 +23802,13 @@ function StockChartBody({
           Not shown on pinned (Model Book) / replay charts, where there is no "present".
           `!showGoLive`: a surface that opted into the thumb-sized » pill below (the
           phone/tablet shell) gets exactly ONE back-to-now affordance, not two. */}
-      {!showGoLive && lastBarOff && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
+      {!showGoLive && _toPresent && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
         <button
           ref={presentBtnElRef}
           type="button"
           className={styles.toPresentBtn}
-          onClick={() => doResetView()}
-          title="Scroll to present"
+          onClick={() => (_atDate ? onAnchorRelease() : doResetView())}
+          title={_atDate ? 'Back to the latest bar' : 'Scroll to present'}
           aria-label="Scroll to present day"
         >
           <svg width="13" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -23817,12 +23840,12 @@ function StockChartBody({
           scrollToRealTime(), which KEEPS the user's pinch zoom (the
           TradingView-mobile behavior), where the desktop button resets the
           whole view. */}
-      {showGoLive && lastBarOff && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
+      {showGoLive && _toPresent && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
         <button
           type="button"
           className={styles.goLivePill}
           aria-label="Back to latest bar"
-          onClick={() => { try { chartRef.current?.timeScale().scrollToRealTime() } catch { /* torn down */ } }}
+          onClick={() => { if (_atDate) { onAnchorRelease(); return } try { chartRef.current?.timeScale().scrollToRealTime() } catch { /* torn down */ } }}
         >
           <UIcon name="skipForward" size={16} gold={false} />
         </button>
