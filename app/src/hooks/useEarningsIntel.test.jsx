@@ -1,9 +1,9 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../lib/earningsPack', async (orig) => ({ ...(await orig()), packedEarnings: vi.fn() }))
-import { packedEarnings } from '../lib/earningsPack'
+vi.mock('../lib/earningsPack', async (orig) => ({ ...(await orig()), packedEarnings: vi.fn(), earningsChangedAt: vi.fn(() => 0), onEarningsChanged: vi.fn(() => () => {}) }))
+import { earningsChangedAt, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
 import useEarningsIntel from './useEarningsIntel'
 
 const rec = (n, at) => ({ quarters: [{ eps_actual: n }], meta: { retrieved_at: at } })
@@ -46,5 +46,22 @@ describe('useEarningsIntel', () => {
     expect(result.current.isLoading).toBe(true)
     await waitFor(() => expect(result.current.error).toBeTruthy())
     expect(result.current.data).toBeUndefined()
+  })
+
+  it('asks again, once, when the company on screen reports', async () => {
+    packedEarnings.mockReturnValue(undefined)
+    let fire
+    onEarningsChanged.mockImplementation(fn => { fire = fn; return () => {} })
+    earningsChangedAt.mockReturnValue(0)
+    let n = 0
+    const f = vi.fn(async () => rec(++n, 10))            // the server keeps answering with the old build
+    const { result } = run(f)
+    await waitFor(() => expect(result.current.data?.quarters[0].eps_actual).toBe(1))
+    earningsChangedAt.mockReturnValue(50)
+    act(() => fire())
+    await waitFor(() => expect(result.current.data.quarters[0].eps_actual).toBe(2))
+    await new Promise(r => setTimeout(r, 60))
+    expect(f).toHaveBeenCalledTimes(2)                   // never a loop
+    earningsChangedAt.mockReturnValue(0)
   })
 })

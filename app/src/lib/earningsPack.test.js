@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetEarningsPack, loadEarningsPack, newerEarnings, packedEarnings } from './earningsPack'
+import { __resetEarningsPack, checkEarningsChanged, earningsChangedAt, loadEarningsPack, newerEarnings, onEarningsChanged, packedEarnings } from './earningsPack'
 import fx from './__fixtures__/earningsPackShard.json'
 
 const MANIFEST = { version: 'e1', format: 1, shards: [{ idx: 0 }, { idx: 1 }] }
@@ -79,5 +79,27 @@ describe('which answer wins', () => {
     expect(newerEarnings(recent, old)).toBe(recent)
     expect(newerEarnings(undefined, old)).toBe(old)
     expect(newerEarnings(old, undefined)).toBe(old)
+  })
+})
+
+describe('a result that landed while the page was open', () => {
+  it('is heard once, and the next check asks only for what is newer', async () => {
+    const heard = vi.fn()
+    const stop = onEarningsChanged(heard)
+    replies['/api/earningspack/changed?since=0'] = { changed: { AAA: 50, BBB: 70 } }
+    replies['/api/earningspack/changed?since=70'] = { changed: {} }
+    await checkEarningsChanged()
+    expect(earningsChangedAt('aaa')).toBe(50)
+    expect(earningsChangedAt('CCC')).toBe(0)
+    expect(heard).toHaveBeenCalledTimes(1)
+    await checkEarningsChanged()
+    expect(fetch).toHaveBeenLastCalledWith('/api/earningspack/changed?since=70', expect.anything())
+    expect(heard).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('a failed check is asked again and changes nothing', async () => {
+    await expect(checkEarningsChanged()).resolves.toBeUndefined()
+    expect(earningsChangedAt('AAA')).toBe(0)
   })
 })

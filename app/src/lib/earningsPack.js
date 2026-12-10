@@ -99,6 +99,34 @@ export async function loadEarningsPack() {
   return true
 }
 
+// ── a result that landed while the page was open ──
+const CHANGED_MS = 30 * 1000
+let _changed = new Map()   // sym -> when the server rebuilt it (its record's own retrieved_at)
+let _since = 0
+const _listeners = new Set()
+
+/** When the server last rebuilt `sym` on a report, 0 when it has not. */
+export const earningsChangedAt = (sym) => _changed.get((sym || '').toUpperCase()) || 0
+
+/** Called whenever a company has reported. Returns the way to stop. */
+export function onEarningsChanged(fn) {
+  _listeners.add(fn)
+  return () => { _listeners.delete(fn) }
+}
+
+/** Ask which companies have reported since the last time. */
+export async function checkEarningsChanged() {
+  let m
+  try { m = await getJson(`/api/earningspack/changed?since=${_since}`) } catch { return }
+  const rows = Object.entries(m?.changed || {})
+  if (!rows.length) return
+  for (const [sym, at] of rows) {
+    _changed.set(sym, at)
+    if (at > _since) _since = at
+  }
+  _listeners.forEach(fn => fn())
+}
+
 /** Once per page: after its first chart has drawn, then every two hours it is on screen. */
 export function initEarningsPack() {
   if (_started) return
@@ -107,9 +135,11 @@ export function initEarningsPack() {
   if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return
   whenFirstChartPainted(() => { loadEarningsPack() })
   setInterval(() => { if (isAppVisible()) loadEarningsPack() }, RECHECK_MS)
+  setInterval(() => { if (isAppVisible()) checkEarningsChanged() }, CHANGED_MS)
 }
 
 /** Test seam. */
 export function __resetEarningsPack() {
   _records = new Map(); _memo = new Map(); _version = null; _started = false
+  _changed = new Map(); _since = 0; _listeners.clear()
 }

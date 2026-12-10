@@ -551,7 +551,70 @@ def _reporting_currency(sym: str) -> str | None:
         return None
 
 
+# ── a worse build never replaces a better one ───────────────────────────────
+_SETTLED_DAYS = 7
+_ESTIMATE_HELD_S = 7 * 86400
+_HELD_FIELDS = ("fiscal_year", "fiscal_quarter", "period_end", "fiscal_confidence", "report_date",
+                "eps_actual", "eps_estimate", "revenue_actual", "revenue_estimate", "eps_basis", "source")
+
+
+def _held(sym: str) -> dict | None:
+    stored = snap_store.get(_KIND, sym)
+    payload = stored[0] if stored and stored[1] <= _STALE_MAX else None
+    return payload if isinstance(payload, dict) else None
+
+
+def _hold_quarters(tier1: dict, held: dict | None) -> int:
+    """Put back, in place, what a feed that failed this minute took out of `tier1`.
+
+    When FMP's earnings read fails, a lesser leg answers for the same quarter: GAAP from the
+    statements, or Finnhub's EPS alone. That is how COST read $6.60 / $95.7B, then $6.75 / $93.9B,
+    then $6.60 again inside twenty minutes with nothing reported (2026-12-10). A quarter already
+    held on the consensus basis keeps it until FMP itself says otherwise."""
+    dates = {str(r["report_date"])[:10] for r in tier1.values() if r.get("report_date")}
+    today, n = date.today(), 0
+    for q in (held or {}).get("quarters") or []:
+        key, rd = (q.get("fiscal_year"), q.get("fiscal_quarter")), str(q.get("report_date") or "")[:10]
+        if q.get("eps_basis") != "consensus_comparable" or not all(key) or not rd:
+            continue
+        keep = {k: q[k] for k in _HELD_FIELDS if q.get(k) is not None}
+        new = tier1.get(key)
+        if new is None or new.get("eps_basis") == "gaap":
+            if rd in dates:
+                continue                  # the same report, now placed in another quarter
+            tier1[key] = keep
+        elif new.get("_rank") and q.get("revenue_estimate") is not None:
+            try:
+                settled = (today - date.fromisoformat(rd)).days > _SETTLED_DAYS
+            except ValueError:
+                continue
+            tier1[key] = {**new, **keep} if settled else {
+                **keep, **{k: v for k, v in new.items() if v is not None}}
+        else:
+            continue
+        n += 1
+    return n
+
+
+def _hold_estimates(estimates: list, held: dict | None, reported: dict) -> list:
+    """The estimates plus any the held record had for a quarter still ahead that this read lost,
+    for a week at most: a quarter analysts really dropped must go."""
+    have = {(e["fiscal_year"], e["fiscal_quarter"]) for e in estimates}
+    read_at = ((held or {}).get("meta") or {}).get("retrieved_at") or 0
+    out = list(estimates)
+    for e in (held or {}).get("estimates") or []:
+        key = (e.get("fiscal_year"), e.get("fiscal_quarter"))
+        at = e.get("as_of") or read_at
+        if not all(key) or key in have or key in reported or (reported and key < max(reported)) \
+                or time.time() - at > _ESTIMATE_HELD_S:
+            continue
+        out.append({**e, "as_of": at})
+    out.sort(key=lambda r: (r["fiscal_year"], r["fiscal_quarter"]))
+    return out[:_FORWARD_QUARTERS]
+
+
 def _build(sym: str) -> dict:
+    held = _held(sym)
     # Read alongside the statements rather than after them: one cached FMP call
     # (24h per symbol), so a cold build waits for the slower of the two.
     from concurrent.futures import ThreadPoolExecutor
@@ -568,6 +631,7 @@ def _build(sym: str) -> dict:
     cal = _calendar_for(statements)
     tier2 = _actuals_from_statements(statements, cal)
     tier1 = _quarters_from_estimates(sym, cal)
+    carried = _hold_quarters(tier1, held) if cal else 0
     for row in tier1.values():
         row.pop("_rank", None)
     # A statement leg adds nothing to a quarter the statements already hold (and theirs is
@@ -664,7 +728,7 @@ def _build(sym: str) -> dict:
                             else bool(q["eps_beat"] and q["rev_beat"]))
 
     # ── forward quarters, with growth against the year-ago ACTUAL ───────────
-    estimates = _forward_quarters(sym, cal, full)
+    estimates = _hold_estimates(_forward_quarters(sym, cal, full), held, full)
     converted = _rescale_estimates(estimates, scale, full)
     for e in estimates:
         prior = full.get(_year_ago_fiscal(e["fiscal_year"], e["fiscal_quarter"]))
@@ -681,6 +745,9 @@ def _build(sym: str) -> dict:
     estimates.reverse()          # furthest-out first, reading down to the present
 
     annual = _annual(sym)
+    for part in ("reported", "estimates"):
+        if not annual[part] and held:
+            annual[part] = (held.get("annual") or {}).get(part) or []
     summary = _summarize(quarters, estimates)
 
     # ── the scheduled date is a FACT, independent of forecast placement ──────
@@ -749,6 +816,8 @@ def _build(sym: str) -> dict:
             "actuals_source": used,
             "estimates_available": bool(tier1),
             "estimates_converted": converted,
+            # Quarters this build's own read lost and the held record supplied.
+            "quarters_held": carried,
             "eps_basis": ("consensus-comparable (provider adjusted)" if tier1
                           else "GAAP diluted, as reported"),
             "retrieved_at": time.time(),
@@ -921,11 +990,7 @@ def _schedule_refresh(sym: str) -> None:
 
     def _run():
         try:
-            fresh = _build(sym)
-            if _has_content(fresh):
-                ttl = _ttl_for(fresh)
-                cache.set(f"{_KIND}::{sym}", fresh, ttl)
-                snap_store.put(_KIND, sym, fresh, ttl)
+            _keep(sym, _build(sym))       # one keep-gate: a half build never lands on a good one
         except Exception as e:  # noqa: BLE001
             _log.warning("earnings refresh %s failed: %s", sym, e)
         finally:
@@ -939,6 +1004,13 @@ def _schedule_refresh(sym: str) -> None:
             _refreshing.discard(sym)
 
 
+def _superseded(sym: str, hit: dict) -> bool:
+    """A report landed after this copy was built (another process of ours rebuilt it)."""
+    from api.services import earnings_live
+    at = earnings_live.changed_at(sym)
+    return bool(at) and at > (((hit or {}).get("meta") or {}).get("retrieved_at") or 0)
+
+
 def get_earnings(ticker: str) -> dict:
     """Normalized earnings for a ticker. memory → disk (fresh) → disk (stale,
     refresh behind the response) → build. Shared by every user, free or paid."""
@@ -947,7 +1019,7 @@ def get_earnings(ticker: str) -> dict:
         return {"error": "ticker required"}
     ck = f"{_KIND}::{sym}"
     hit = cache.get(ck)
-    if hit is not None:
+    if hit is not None and not _superseded(sym, hit):
         return hit
     stored = snap_store.get(_KIND, sym)
     if stored is not None:

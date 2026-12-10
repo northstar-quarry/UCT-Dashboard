@@ -197,6 +197,10 @@ def build(records) -> dict:
         p = parts[shard_of(sym)]
         body = dict(payload)
         body["meta"] = {k: v for k, v in (body.get("meta") or {}).items() if k not in _PER_ANSWER}
+        # Whole seconds: `_num` would round a float clock to the nearest quarter hour, and the
+        # device uses this to tell which of two copies is newer.
+        if body["meta"].get("retrieved_at"):
+            body["meta"]["retrieved_at"] = int(body["meta"]["retrieved_at"])
         # A string per company: the device keeps the text and parses only the one it shows.
         p["t"][sym] = json.dumps(encode(body, p["strings"], p["index"]), separators=(",", ":"))
     raws = [json.dumps({"f": FORMAT, "strings": p["strings"], "t": p["t"]},
