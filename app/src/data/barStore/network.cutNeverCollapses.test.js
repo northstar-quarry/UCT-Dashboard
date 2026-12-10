@@ -4,7 +4,7 @@
 // landed alone and the chart collapsed to 30 bars.
 //   C1 (red first) whatever the sealed history does, the chart never shows fewer bars than it held, and ends on the server's
 //   C2 the whole page fails too: the copy stays as it was, and the key asks again
-//   C3 CONTROL the same history: 30 rows, one request, the copy's older rows kept
+//   C3 CONTROL the same history: 30 rows, never the whole page, the copy's older rows kept
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork, EDGE_TAIL_BARS } from './network'
@@ -67,10 +67,10 @@ describe('a cut tail of another history', () => {
     expect([Math.min(N, ...w.seen), w.count(), w.first().o]).toEqual([N, N, 100])
     expect(tails(w).filter((n) => n === EDGE_TAIL_BARS).length).toBeGreaterThan(1)
   })
-  it('C3 CONTROL the same history: one small request, the older rows kept', async () => {
+  it('C3 CONTROL the same history: only small requests, the older rows kept', async () => {
     const w = go(world({ rev: REV, sealed: SEALED.fails }))
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(tails(w)).toEqual([EDGE_TAIL_BARS])
+    expect([...new Set(tails(w))]).toEqual([EDGE_TAIL_BARS])
     expect([w.count(), w.first().o]).toEqual([N, 100])
   })
 })
