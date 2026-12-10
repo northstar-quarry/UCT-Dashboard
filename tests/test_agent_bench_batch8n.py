@@ -20,19 +20,40 @@ from tools import agent_bench as ab
 
 
 # ── 1. the allowlist ─────────────────────────────────────────────────────────────────────────────────────────────
+# batch 8n FREEZE TRIM (12-10): EXACTLY the frozen B u C set + the two selectors; the four unassigned names are removed
 EXACT = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
-         "UCT_AGENT_V2_TARGET_CHECK_INSIST": ("apply",), "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
+         "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
          "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
-         "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_ROUTING_57_ENABLED": ("1",), "UCT_AGENT_SHORTCUT_TARGETS": ("1",),
          "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
+REMOVED = ("UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS", "UCT_AGENT_V2_TARGET_CHECK_INSIST")
 
 
 def test_the_allowlist_is_exactly_the_eval9_names_and_values():
     assert ab.SERVER_FLAG_VALUES == EXACT
     assert set(ab.SERVER_FLAG_ALLOW) == set(EXACT)
     assert ab.SERVER_SELECTORS == ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
-    assert ab.SERVER_FLAG_POP_ONLY == ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
+    assert ab.SERVER_FLAG_POP_ONLY == ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES") + REMOVED
     assert not set(ab.SERVER_FLAG_POP_ONLY) & set(ab.SERVER_FLAG_ALLOW)
+
+
+def test_the_allowlist_equals_the_frozen_b_and_c_sets_plus_the_selectors():
+    assert ab.EVAL9_FROZEN_B == {"UCT_AGENT_TARGET_ROLES_ENABLED": "1", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "1"}
+    assert ab.EVAL9_FROZEN_C == {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_FASTPATH": "yield"}
+    frozen = {**ab.EVAL9_FROZEN_B, **ab.EVAL9_FROZEN_C}
+    assert set(ab.SERVER_FLAG_ALLOW) == set(frozen) | set(ab.SERVER_SELECTORS)
+    assert all(ab.SERVER_FLAG_VALUES[k] == (v,) for k, v in frozen.items())         # each frozen value, and only it
+    assert set(ab.SERVER_FLAG_CONFIG_KEY) == set(ab.SERVER_FLAG_ALLOW)
+
+
+@pytest.mark.parametrize("name", REMOVED)
+def test_a_removed_name_is_refused_and_still_popped(name):
+    with pytest.raises(argparse.ArgumentTypeError):
+        ab.server_flag(f"{name}=1")
+    with pytest.raises(ab.Refused, match="not allowlisted"):
+        ab.apply_server_flags({}, [f"{name}=1"])
+    env = {name: "1"}
+    got = ab.apply_server_flags(env, [])
+    assert name not in env and got[name] == "off"
 
 
 @pytest.mark.parametrize("v", [f"{k}={x}" for k, vs in EXACT.items() for x in vs])
@@ -68,15 +89,6 @@ def test_the_real_parser_refuses_an_unlisted_flag():
 def test_apply_refuses_an_unlisted_flag_even_called_directly(given):
     with pytest.raises(ab.Refused):
         ab.apply_server_flags({}, given)
-
-
-def test_insist_needs_the_target_check():
-    with pytest.raises(ab.Refused):
-        ab.apply_server_flags({}, ["UCT_AGENT_V2_TARGET_CHECK_INSIST=apply"])
-    env = {}
-    got = ab.apply_server_flags(env, ["UCT_AGENT_V2_TARGET_CHECK_ENABLED=1", "UCT_AGENT_V2_TARGET_CHECK_INSIST=apply"])
-    assert env == {"UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_INSIST": "apply"}
-    assert got["UCT_AGENT_V2_TARGET_CHECK_INSIST"] == "apply"
 
 
 def test_every_allowlisted_and_pop_only_flag_is_popped_and_only_the_given_set():
@@ -129,7 +141,7 @@ def test_post_check_passes_the_configuration_it_was_run_with():
 
 @pytest.mark.parametrize("expect", [
     {"UCT_AGENT_V2_ASK_ENABLED": "1"},                                   # A expected the flag, the run did not set it
-    {**C_SET, "UCT_AGENT_PLANNER": "v2", "UCT_AGENT_ROUTING_59_ENABLED": "1"},   # one flag more than the run set
+    {**C_SET, "UCT_AGENT_PLANNER": "v2", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "1"},   # one flag more than the run set
 ])
 def test_post_check_catches_a_flag_set_that_differs(expect):
     m = _manifest(C_SET, arm="v2") if "UCT_AGENT_PLANNER" in expect else _manifest({})

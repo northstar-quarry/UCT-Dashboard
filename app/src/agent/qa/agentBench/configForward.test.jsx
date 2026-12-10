@@ -33,11 +33,17 @@ it('V2_FASTPATH=yield: the panel receives v2_fastpath=yield; unset or not served
   expect('v2_fastpath' in benchConfig({ BENCH_PLANNER: 'v2' }, HARNESS, { planner: 'v2', v2_fastpath: 'yield' })).toBe(false)
 })
 
-it.each(['proprietary_mention', 'routing_59', 'routing_57', 'shortcut_targets'])('%s is forwarded only when served true', (k) => {
+it.each(['proprietary_mention'])('%s is forwarded only when served true', (k) => {
   const env = { BENCH_PLANNER: 'v1', BENCH_FLAGS_SET: '1' }
   expect(forwardedConfig(env, { [k]: true })[k]).toBe(true)
   expect(k in forwardedConfig(env, {})).toBe(false)
   expect(k in forwardedConfig(env, { [k]: false })).toBe(false)
+})
+
+// batch 8n freeze trim: the keys of the four removed flags are never forwarded, even when served true
+it.each(['routing_59', 'routing_57', 'shortcut_targets'])('%s (removed at the freeze) is never forwarded', (k) => {
+  const env = { BENCH_PLANNER: 'v1', BENCH_FLAGS_SET: '1' }
+  expect(k in forwardedConfig(env, { [k]: true })).toBe(false)
 })
 
 it('routing_v2 is forwarded only when the run set UCT_AGENT_ROUTING_V2', () => {

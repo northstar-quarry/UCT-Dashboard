@@ -2420,45 +2420,42 @@ def git_head(root: str | None = None) -> str:
 # refused (argparse and apply_server_flags both).
 #   UCT_AGENT_V2_ASK_ENABLED            =1      planner v2's ask_member tool (#4251)
 #   UCT_AGENT_V2_TARGET_CHECK_ENABLED   =1      planner v2's target check
-#   UCT_AGENT_V2_TARGET_CHECK_INSIST    =apply  what an insisted soft objection becomes (unset = "card", the default);
-#                                               refused unless the target check itself is given
 #   UCT_AGENT_TARGET_ROLES_ENABLED      =1      declared target vs reference roles (both planners)
 #   UCT_AGENT_V2_FASTPATH               =yield  planner v2 fast-path yield (unset = "all", today)
 #   UCT_AGENT_PROPRIETARY_MENTION_ENABLED =1    a proprietary field mentioned only to exclude it is not vetoed
-#   UCT_AGENT_ROUTING_59_ENABLED        =1      the 59-tool routing budget (#4153 option B)
-#   UCT_AGENT_ROUTING_57_ENABLED        =1      the 57-tool routing budget (config key `routing_57`). ALLOWED NAME ONLY (frozen-set
-#                                               membership decided at the freeze; value list "1" ASSUMED, no product branch
-#                                               reads this name yet)
-#   UCT_AGENT_SHORTCUT_TARGETS          =1      shortcut (fast-path) family-level target resolution, delivered to the browser
-#                                               as the config key `shortcut_targets`. ALLOWED NAME ONLY: whether it is in
-#                                               the frozen B / C set is decided at the freeze (value list "1" ASSUMED until
-#                                               the product branch lands)
 #   UCT_AGENT_PLANNER                   =v2     the planner selector: set from --arm (v2), never by hand against --arm
 #   UCT_AGENT_ROUTING_V2                =0 | 1  the routing selector (unset = ON, the product default; 0 = the kill switch)
 # The 8e-8g flags (plan repair, asked-for, carry-over, choose-lines) are NOT in the B/C sets: they stay POPPED ALWAYS and
 # can no longer be set (SERVER_FLAG_POP_ONLY); server_flags_set still records them, as "off".
+# batch 8n FREEZE TRIM (12-10, coordinator + both AUDITs' allowlist condition): the allowlist EQUALS the frozen B u C set
+# (EVAL9_FROZEN_B | EVAL9_FROZEN_C) plus the two selectors. The four names no design assigned to B or C
+# (UCT_AGENT_ROUTING_59_ENABLED, UCT_AGENT_ROUTING_57_ENABLED, UCT_AGENT_SHORTCUT_TARGETS, UCT_AGENT_V2_TARGET_CHECK_INSIST)
+# are REMOVED: not settable, and popped always like the 8e-8g flags (recorded "off"), so none leaks in from the terminal.
+#: the frozen EVAL9 B and C flag sets (EVAL9-FROZEN-SPEC.md); the allowlist below must equal their union + the selectors
+EVAL9_FROZEN_B = {"UCT_AGENT_TARGET_ROLES_ENABLED": "1", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "1"}
+EVAL9_FROZEN_C = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_FASTPATH": "yield"}
 SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
-                      "UCT_AGENT_V2_TARGET_CHECK_INSIST": ("apply",), "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
+                      "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
                       "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
-                      "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_ROUTING_57_ENABLED": ("1",),
-                      "UCT_AGENT_SHORTCUT_TARGETS": ("1",),
                       "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
 SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
 #: batch 8n (AUDIT H): the browser-side config key each allowlisted flag is served as (None = server-only). AT THE FREEZE the
 #: allowlist must EQUAL the frozen B/C set: delete a name here AND in SERVER_FLAG_VALUES, and from workspace.js's
 #: FORWARDED_TRUE_KEYS when its key is listed there; test_agent_bench_batch8n pins the three to agree, so a partial edit fails.
 SERVER_FLAG_CONFIG_KEY = {"UCT_AGENT_V2_ASK_ENABLED": None, "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "v2_target_check",
-                          "UCT_AGENT_V2_TARGET_CHECK_INSIST": "v2_target_check", "UCT_AGENT_TARGET_ROLES_ENABLED": "target_roles",
+                          "UCT_AGENT_TARGET_ROLES_ENABLED": "target_roles",
                           "UCT_AGENT_V2_FASTPATH": "v2_fastpath", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "proprietary_mention",
-                          "UCT_AGENT_ROUTING_59_ENABLED": "routing_59", "UCT_AGENT_ROUTING_57_ENABLED": "routing_57",
-                          "UCT_AGENT_SHORTCUT_TARGETS": "shortcut_targets", "UCT_AGENT_PLANNER": "planner", "UCT_AGENT_ROUTING_V2": "routing_v2"}
+                          "UCT_AGENT_PLANNER": "planner", "UCT_AGENT_ROUTING_V2": "routing_v2"}
 #: the keys the overlay forwards as `true` booleans (workspace.js FORWARDED_TRUE_KEYS must equal this)
-FORWARDED_TRUE_KEYS = ("proprietary_mention", "routing_59", "routing_57", "shortcut_targets")
+FORWARDED_TRUE_KEYS = ("proprietary_mention",)
 #: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
 #: other allowlisted flag not given = "off"
 SERVER_SELECTORS = ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
 #: popped always, never settable (recorded "off")
-SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
+SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
+                        # batch 8n freeze trim: removed from the allowlist (no design assigned them), still popped always
+                        "UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS",
+                        "UCT_AGENT_V2_TARGET_CHECK_INSIST")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 
@@ -2487,8 +2484,6 @@ def _flag_pairs(given) -> dict:
         if name in out and out[name] != value:
             raise Refused(f"--server-flag {name} given twice with different values")
         out[name] = value
-    if "UCT_AGENT_V2_TARGET_CHECK_INSIST" in out and out.get("UCT_AGENT_V2_TARGET_CHECK_ENABLED") != "1":
-        raise Refused("--server-flag UCT_AGENT_V2_TARGET_CHECK_INSIST needs UCT_AGENT_V2_TARGET_CHECK_ENABLED=1")
     return out
 
 
@@ -2887,7 +2882,28 @@ def item_sets(results: list, items: list, sealed: bool) -> dict:
     return out
 
 
-def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict) -> dict:
+def ledger_committed_now(ns0) -> float:
+    """batch 8n two-plan split: the ledger's committed spend NOW (live: read-only ledger status; otherwise the stub's
+    --assume-committed, else 0). Read at each plan's launch, so plan 2's gate and cap see what plan 1 really left."""
+    if ns0.mode == "live":
+        from tools import agent_eval_ledger as _led
+        return float(_led.Ledger(readonly=True).status()["committed_usd"])
+    return float(getattr(ns0, "assume_committed", None) or 0.0)
+
+
+def plan_cap_of(plan: dict):
+    """batch 8n two-plan split: the plan's FIXED cap ("plan_cap_usd"), or None (a single plan, as before)."""
+    c = plan.get("plan_cap_usd")
+    if c is None:
+        return None
+    if not isinstance(c, (int, float)) or isinstance(c, bool) or not c > 0:
+        raise Refused("plan: \"plan_cap_usd\" must be a positive number")
+    if plan.get("remaining_usd") is not None and abs(float(plan["remaining_usd"]) - float(c)) > 1e-9:
+        raise Refused("plan: \"remaining_usd\" and \"plan_cap_usd\" disagree (a capped plan's gate budget IS its cap)")
+    return float(c)
+
+
+def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict, committed=None) -> dict:
     ids = plan.get("ids")
     items = [it for it in doc["items"] if ids is None or it["id"] in set(ids)]
     if ids is not None:
@@ -2896,9 +2912,24 @@ def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict) -
     first = next(iter(ns.values()))
     arms = {name: {"planner": ns[name].arm, "product_turn_usd": arm.get("product_turn_usd"), "observed": arm.get("observed")}
             for name, arm in plan["arms"].items()}
+    cap = plan_cap_of(plan)
+    budget = plan.get("remaining_usd", 0) if cap is None else cap
     g = launch_gate(arms, len(items) * k, sum(len(it["turns"]) for it in items) * k, margin_rec["value"],
-                    plan.get("remaining_usd", 0), first.max_usd, margin_override=margin_rec["override"])
+                    budget, first.max_usd, margin_override=margin_rec["override"])
     g["set_sha256"], g["order_seed"], g["margin_record"] = set_sha, plan["order_seed"], margin_rec
+    if cap is not None:
+        # batch 8n two-plan split (AUDIT-1 (a)(b), AUDIT-2): a FIXED per-plan cap, AND the global ledger room (the shared
+        # --cap-usd minus what is committed NOW) must cover this plan's gate need: asserted here, at this plan's launch
+        committed = ledger_committed_now(first) if committed is None else float(committed)
+        room = round(float(first.cap_usd) - committed, 6)
+        base = sum(len(items) * k * c["observed_max_usd"] for c in g["configs"].values())
+        g.update(plan_cap_usd=cap, global_cap_usd=float(first.cap_usd), committed_at_gate_usd=round(committed, 6),
+                 global_room_usd=room, plan_margin_effective=round(cap / base, 4) if base > 0 else None)
+        g["lines"].append(f"plan cap ${cap:.2f} (fixed); global ledger room ${room:.4f} (cap ${float(first.cap_usd):.4f} - committed "
+                          f"${committed:.4f}); per-plan effective margin {g['plan_margin_effective']} (cap / max-observed need)")
+        if g["need_usd"] > room + 1e-9:
+            g["problems"].append(f"global ledger room ${room:.4f} < this plan's gate need ${g['need_usd']:.4f}: refused")
+            g["ok"] = False
     return g
 
 
@@ -3011,10 +3042,19 @@ def cmd_interleave(a) -> int:
             json.dump(gate, fh, indent=1)
         for ln in gate["lines"]:
             print(ln)
-        if not gate["ok"] and ns0.mode == "live":
+        # batch 8n two-plan split: a CAPPED plan (interleave-plans) is refused on its gate in every mode
+        if not gate["ok"] and (ns0.mode == "live" or plan_cap_of(plan) is not None):
             for p in gate["problems"]:
                 print(f"LAUNCH GATE REFUSED: {p}")
-            raise Refused("the launch gate refused the plan: nothing was run")
+            raise Refused("the launch gate refused the plan: nothing was run: " + "; ".join(gate["problems"]))
+    # batch 8n two-plan split: a capped plan's sub-runs get --cap-usd = min(the shared global cap, committed at THIS plan's
+    # launch + its fixed cap): the plan can never spend past its own cap, and its cap never depends on another plan's spend
+    pcap = plan_cap_of(plan)
+    eff_cap = None
+    if pcap is not None:
+        c0 = (gate or {}).get("committed_at_gate_usd")
+        c0 = ledger_committed_now(ns0) if c0 is None else c0
+        eff_cap = round(min(float(ns0.cap_usd), c0 + pcap), 6)
     log, done, stop = [], {}, None
     for s, iid, arm in interleave_schedule(arm_names, order, k):
         idx = next(i for i, it in enumerate(items) if it["id"] == iid)
@@ -3026,6 +3066,8 @@ def cmd_interleave(a) -> int:
             argv += ["--product-turn-usd", str(plan["arms"][arm]["product_turn_usd"])]
         if plan.get("remaining_usd") is not None:
             argv += ["--budget-usd", str(plan["remaining_usd"])]
+        if eff_cap is not None:
+            argv += ["--cap-usd", f"{eff_cap:.6f}"]
         if ns0.mode == "live":
             argv += ["--launch-gate", gpath, "--launch-gate-sha256", sha256_file(gpath)]
         rc = _sp.run(argv, cwd=REPO).returncode
@@ -3045,7 +3087,7 @@ def cmd_interleave(a) -> int:
     pos_of = {it["id"]: n for n, it in enumerate(items)}
     summary = {"plan_sha256": plan_sha, "set_sha256": set_sha, "order": "item-interleaved (each pass: every item, every arm in "
                + ", ".join(arm_names) + ")", "order_seed": plan["order_seed"], "item_order": [pos_of[i] for i in order],
-               "k": k, "partial": partial, "stop": stop, "schedule": log,
+               "k": k, "partial": partial, "stop": stop, "schedule": log, "plan_cap_usd": pcap, "sub_run_cap_usd": eff_cap,
                "balanced_samples": {str(i): m_of[it["id"]] for i, it in enumerate(items)}, "gate": gate, "arms": {}}
     lines = [f"# interleaved run: {len(items)} items x k {k} x {len(arm_names)} configs, item-interleaved", ""]
     if partial:
@@ -3092,6 +3134,128 @@ def cmd_interleave(a) -> int:
         fh.write("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0 if stop is None else 1
+
+
+def plan_family_check(plans: list) -> None:
+    """batch 8n two-plan split: the plans of one eval share EVERYTHING but the set: the order_seed, the arm names and each
+    arm's argv apart from --set / --set-sha256, product_turn_usd and observed; and each carries a fixed plan_cap_usd."""
+    def strip(argv):
+        out, skip = [], False
+        for x in argv:
+            if skip:
+                skip = False
+                continue
+            if str(x) in ("--set", "--set-sha256"):
+                skip = True
+                continue
+            out.append(str(x))
+        return out
+    p0 = plans[0]
+    for n, p in enumerate(plans[1:], 2):
+        if p["order_seed"] != p0["order_seed"]:
+            raise Refused(f"plans: plan {n}'s order_seed differs from plan 1's (one seed, recorded before launch)")
+        if list(p["arms"]) != list(p0["arms"]):
+            raise Refused(f"plans: plan {n}'s arms differ from plan 1's")
+        for name in p0["arms"]:
+            a0, a1 = p0["arms"][name], p["arms"][name]
+            if strip(a0.get("argv") or []) != strip(a1.get("argv") or []) or a0.get("product_turn_usd") != a1.get("product_turn_usd") \
+                    or a0.get("observed") != a1.get("observed") or p.get("k") != p0.get("k"):
+                raise Refused(f"plans: plan {n} arm {name} differs from plan 1 beyond the set (flags, guard, cap, k, basis)")
+    for n, p in enumerate(plans, 1):
+        if plan_cap_of(p) is None:
+            raise Refused(f"plans: plan {n} has no fixed plan_cap_usd")
+
+
+def combine_plans(entries: list, sealed: bool) -> dict:
+    """batch 8n two-plan split: each set separately AND pooled, per config. Within a plan every config already holds the
+    same completed items (balanced merge); pooled states how many items each set contributed. A skipped plan is listed."""
+    per, pooled = [], {}
+    for e in entries:
+        row = {"plan": e["plan"], "status": e["status"], "why": e.get("why"), "configs": {}}
+        for arm, (man, res) in (e.get("arms") or {}).items():
+            done_ = [r for r in res if r.get("status") != "NOT_RUN"]
+            row["configs"][arm] = {"items_ran": len(done_), "not_run": len(res) - len(done_),
+                                   "pass": sum(1 for r in done_ if r.get("status") == "PASS"),
+                                   "fail": sum(1 for r in done_ if r.get("status") == "FAIL"), "partial": bool(man.get("partial")),
+                                   "families_ran": (man.get("item_sets") or {}).get("ran", {}).get("families")}
+            p = pooled.setdefault(arm, {"items_ran": 0, "pass": 0, "fail": 0, "from_plans": {}})
+            p["items_ran"] += len(done_)
+            p["pass"] += row["configs"][arm]["pass"]
+            p["fail"] += row["configs"][arm]["fail"]
+            p["from_plans"][e["plan"]] = len(done_)
+        ran = {c["items_ran"] for c in row["configs"].values()}
+        row["equal_item_sets"] = len(ran) <= 1
+        per.append(row)
+    return {"plans": per, "pooled": pooled, "sealed": sealed}
+
+
+def combined_lines(comb: dict) -> list:
+    lines = ["# EVAL9 plans: each set separately, then pooled (per config: only the items every config completed)", ""]
+    for p in comb["plans"]:
+        head = f"## plan {p['plan']}: {p['status'].upper()}" + (f": {p['why']}" if p.get("why") else "")
+        lines += [head + ("  **PARTIAL**" if any(c["partial"] for c in p["configs"].values()) else "")]
+        for arm, c in p["configs"].items():
+            lines.append(f"- {arm}: items ran {c['items_ran']} (not run {c['not_run']}); PASS {c['pass']}, FAIL {c['fail']}"
+                         + (f"; families {c['families_ran']}" if c.get("families_ran") else ""))
+        lines.append("")
+    lines.append("## pooled")
+    for arm, c in comb["pooled"].items():
+        lines.append(f"- {arm}: items {c['items_ran']} = " + " + ".join(f"plan {k_} {v}" for k_, v in c["from_plans"].items())
+                     + f"; PASS {c['pass']}, FAIL {c['fail']}")
+    skipped = [p for p in comb["plans"] if p["status"] == "skipped"]
+    if skipped:
+        lines += ["", "**SKIPPED PLANS (reported, never silent): " + "; ".join(f"plan {p['plan']}: {p['why']}" for p in skipped) + "**"]
+    return lines
+
+
+def cmd_interleave_plans(a) -> int:
+    """`interleave-plans PLAN1 PLAN2 ... --out DIR`: the plans IN ORDER, each item-interleaved under its own launch gate
+    and FIXED cap (the global --cap-usd shared). A PARTIAL plan never stops the next: each plan runs when its own gate
+    (with the global ledger room re-read at its launch) passes; a plan whose gate refuses is SKIPPED and reported. Writes
+    DIR/planN/... (each an `interleave` output) and DIR/combined.{json,md} (per set and pooled). Exit 0 only when every
+    plan completed."""
+    loaded = [load_plan(p)[0] for p in a.plans]
+    plan_family_check(loaded)
+    ns0 = next(iter(plan_runs(loaded[0]).values()))
+    room0 = float(ns0.cap_usd) - ledger_committed_now(ns0)
+    total = sum(plan_cap_of(p) for p in loaded)
+    if total > room0 + 1e-9:
+        raise Refused(f"plans: the fixed plan caps sum ${total:.2f} > the global ledger room ${room0:.4f} at launch")
+    out = os.path.abspath(a.out)
+    if os.path.isdir(out) and os.listdir(out):
+        raise Refused(f"{out} is not empty")
+    os.makedirs(out, exist_ok=True)
+    entries = []
+    for n, path in enumerate(a.plans, 1):
+        d = os.path.join(out, f"plan{n}")
+        sub_a = argparse.Namespace(plan=path, out=d, gate_margin=a.gate_margin, margin_override_auth=a.margin_override_auth,
+                                   margin_override_auth_sha256=a.margin_override_auth_sha256)
+        try:
+            rc = cmd_interleave(sub_a)
+            e = {"plan": n, "status": "complete" if rc == 0 else "partial"}
+        except Refused as ex:
+            e = {"plan": n, "status": "skipped", "why": str(ex)}
+        if e["status"] != "skipped":
+            arms = {}
+            for arm in loaded[n - 1]["arms"]:
+                mp, rp = os.path.join(d, arm, "manifest.json"), os.path.join(d, arm, "results.json")
+                if os.path.exists(mp) and os.path.exists(rp):
+                    with open(mp, encoding="utf-8") as fh:
+                        m_ = json.load(fh)
+                    with open(rp, encoding="utf-8") as fh:
+                        arms[arm] = (m_, json.load(fh))
+            e["arms"] = arms
+        entries.append(e)
+    sealed = any(((e.get("arms") or {}) and next(iter(e["arms"].values()))[0].get("visibility") == "sealed") for e in entries)
+    comb = combine_plans(entries, sealed)
+    comb["fixed_plan_caps_usd"] = [plan_cap_of(p) for p in loaded]
+    with open(os.path.join(out, "combined.json"), "w", encoding="utf-8") as fh:
+        json.dump(comb, fh, indent=1)
+    lines = combined_lines(comb)
+    with open(os.path.join(out, "combined.md"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    return 0 if all(e["status"] == "complete" for e in entries) else 1
 
 
 REACH_STATUSES = ("OK", "INTERCEPTED", "FAST_PATH_ONLY", "V1_FALLBACK", "WRONG_PLANNER", "NO_RECORD")
@@ -5353,6 +5517,12 @@ def main(argv=None) -> int:
     il.add_argument("--gate-margin", type=float, default=None, help="REQUIRED when the plan is gated: the AUTH's gate margin")
     il.add_argument("--margin-override-auth", default=None)
     il.add_argument("--margin-override-auth-sha256", default=None)
+    ip = sub.add_parser("interleave-plans", help="batch 8n two-plan split: several plans in order, each under its own gate and fixed cap; per set + pooled")
+    ip.add_argument("plans", nargs="+")
+    ip.add_argument("--out", required=True)
+    ip.add_argument("--gate-margin", type=float, default=None)
+    ip.add_argument("--margin-override-auth", default=None)
+    ip.add_argument("--margin-override-auth-sha256", default=None)
     rc_ = sub.add_parser("reach", help="batch 8n: the planner-reach screens of several configurations' runs side by side")
     rc_.add_argument("run_dirs", nargs="+")
     rs = sub.add_parser("rescore", help="FREE: re-score an existing run's raw.jsonl with this scorer (no model, no panel); sealed = counts only")
@@ -5390,6 +5560,8 @@ def main(argv=None) -> int:
             return cmd_launch_gate(a)
         if a.cmd == "interleave":
             return cmd_interleave(a)
+        if a.cmd == "interleave-plans":
+            return cmd_interleave_plans(a)
         if a.cmd == "reach":
             return cmd_reach(a)
         if a.cmd == "rescore":

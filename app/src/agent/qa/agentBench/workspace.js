@@ -119,7 +119,7 @@ export function configForwardWanted(env) {
 
 /** batch 8n (AUDIT H): the allowlisted flags' boolean browser keys forwarded when served `true`. AT THE FREEZE this list must equal
  *  tools/agent_bench.py FORWARDED_TRUE_KEYS for the frozen B/C set (pinned in tests/test_agent_bench_batch8n.py). */
-export const FORWARDED_TRUE_KEYS = ['proprietary_mention', 'routing_59', 'routing_57', 'shortcut_targets']
+export const FORWARDED_TRUE_KEYS = ['proprietary_mention']
 
 /** The keys the panel receives on top of the harness stand-in, each exactly as the bench server serves it (absent = off). */
 export function forwardedConfig(env, s) {

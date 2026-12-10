@@ -1,0 +1,178 @@
+"""Runner batch 8n, the TWO-PLAN split (option (a): AUDIT-1's set then AUDIT-2's set, k = 2, margin 1.0), under both AUDITs'
+conditions: a FIXED cap per plan ($4.50 each, the shared global --cap-usd = committed at launch + $9); each plan passes its
+own launch gate, which ASSERTS the global ledger room re-read at that plan's launch covers its need; plan 2's cap never
+depends on plan 1's spend; one order_seed / arms / flags / guard / basis for both; a PARTIAL plan 1 never skips plan 2 and
+a skipped plan is REPORTED; the report shows each set and the pool (with each set's item count). Free: sub-runs faked."""
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import agent_bench as ab  # noqa: E402
+
+SETS = {"p1.json": [{"id": f"a{n}", "family": "fa", "turns": [{}]} for n in range(3)],
+        "p2.json": [{"id": f"b{n}", "family": "fb", "turns": [{}] * (1 + n % 2)} for n in range(3)]}
+OBS = {"A": 0.041915, "B": 0.041915, "C": 0.055878}
+
+
+def _plan(setname, seed=306336097, cap=4.50, cap_usd=14.0, extra=None):
+    common = ["--set", setname, "--set-sha256", "0" * 64, "--mode", "stub", "--max-usd", "1.5", "--cap-usd", str(cap_usd)]
+    arms = {n: {"argv": common + (extra or {}).get(n, []), "product_turn_usd": 0.25,
+                "observed": {"usd": OBS[n], "source": n, **({"multi_round_measured": False} if n == "C" else {})}} for n in "ABC"}
+    p = {"k": 2, "order_seed": seed, "arms": arms}
+    if cap is not None:
+        p["plan_cap_usd"] = cap
+    return p
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """Stand-in sets, a fake ledger (committed grows with each faked sub-run's spend) and faked sub-runs."""
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda path, *_a: ({"visibility": "public", "items": SETS[os.path.basename(path)]}, "0" * 64))
+    st = {"committed": 5.0, "argv": [], "stop_at": None, "spend": 0.01, "jump_after_plan1": 0.0}
+    monkeypatch.setattr(ab, "ledger_committed_now", lambda ns0: st["committed"])
+    import subprocess
+
+    def fake_run(argv, *a, **k):
+        argv = [str(x) for x in argv]
+        st["argv"].append(argv)
+        d = argv[argv.index("--out") + 1]
+        iid = argv[argv.index("--ids") + 1]
+        parts = os.path.normpath(d).split(os.sep)
+        arm, s = parts[-3], int(parts[-2][1:])
+        os.makedirs(d, exist_ok=True)
+        partial = st["stop_at"] == (s, iid, arm)
+        st["committed"] += st["spend"]
+        man = {"spent_usd": st["spend"], "arm": {"k": 1, "planner": "v1", "model": "m", "mode": "stub"}, "partial": partial,
+               "stopped": "budget: total cap" if partial else None, "cap_hits": {"guard_findings": []}, "notes": []}
+        with open(os.path.join(d, "manifest.json"), "w", encoding="utf-8") as fh:
+            json.dump(man, fh)
+        row = {"id": iid, "family": "f", "status": "PASS", "dims": {x: "pass" for x in ab.DIMENSIONS}, "start_sha256": "s", "route": [],
+               "measured": {"call_fps": [], "model_calls": 1, "usd": 0.01, "tokens": {"input": 0, "cache_read": 0, "cache_write": 0, "output": 0}},
+               "product_cap_hits": []}
+        with open(os.path.join(d, "results.json"), "w", encoding="utf-8") as fh:
+            json.dump([row], fh)
+        return type("R", (), {"returncode": 1 if partial else 0})()
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    auth = tmp_path / "AUTH.md"
+    auth.write_text("- gate-margin: 1.0\n", encoding="utf-8")
+    st["margin"] = ["--gate-margin", "1.0", "--margin-override-auth", str(auth), "--margin-override-auth-sha256", ab.sha256_file(str(auth))]
+    st["tmp"] = tmp_path
+    return st
+
+
+def _write(tmp_path, name, plan):
+    p = tmp_path / name
+    p.write_text(json.dumps(plan), encoding="utf-8")
+    return str(p)
+
+
+def _run_plans(st, p1, p2):
+    t = st["tmp"]
+    ab.main(["selftest"])
+    return ab.main(["interleave-plans", _write(t, "P1.json", p1), _write(t, "P2.json", p2), "--out", str(t / "out"), *st["margin"]])
+
+
+# ── the gate of a capped plan ──────────────────────────────────────────────────────────────────────────────────────
+def _gate(plan, committed, items):
+    ab.main(["selftest"])
+    ns = ab.plan_runs(plan)
+    rec = {"value": 1.0, "policy_min": 2.0, "override": {"auth_sha256": "a" * 64}}
+    return ab.plan_gate(plan, ns, {"visibility": "public", "items": items}, "0" * 64, rec, committed=committed)
+
+
+def test_each_15_item_plan_passes_its_own_gate_at_margin_1_and_records_the_split():
+    items = [{"id": f"x{n}", "turns": [{}]} for n in range(15)]
+    g = _gate(_plan("p1.json", cap_usd=14.7779), 5.7779, items)
+    assert g["ok"] and g["need_usd"] == pytest.approx(4.19124) and g["remaining_usd"] == 4.50
+    assert g["plan_cap_usd"] == 4.50 and g["global_cap_usd"] == 14.7779 and g["global_room_usd"] == pytest.approx(9.0)
+    assert g["plan_margin_effective"] == pytest.approx(1.0737, abs=1e-4)                  # $4.50 vs $4.19
+    assert any("per-plan effective margin 1.0737" in ln for ln in g["lines"])
+
+
+def test_the_gate_asserts_the_global_room_covers_the_plans_need():
+    items = [{"id": f"x{n}", "turns": [{}]} for n in range(15)]
+    g = _gate(_plan("p1.json", cap_usd=14.7779), 14.7779 - 4.0, items)                    # room $4.00 < need $4.19
+    assert not g["ok"] and any("global ledger room $4.0000 < this plan's gate need $4.1912" in p for p in g["problems"])
+    assert _gate(_plan("p1.json", cap_usd=14.7779), 14.7779 - 4.20, items)["ok"]         # room $4.20 >= $4.19
+
+
+def test_the_plan_cap_is_validated():
+    for bad in (0, -1, "4.5", True):
+        with pytest.raises(ab.Refused, match="plan_cap_usd"):
+            ab.plan_cap_of({"plan_cap_usd": bad})
+    with pytest.raises(ab.Refused, match="disagree"):
+        ab.plan_cap_of({"plan_cap_usd": 4.5, "remaining_usd": 9})
+    assert ab.plan_cap_of({}) is None and ab.plan_cap_of({"plan_cap_usd": 4.5, "remaining_usd": 4.5}) == 4.5
+
+
+# ── the family: one seed, arms, flags, guard, basis; fixed caps within the global room ────────────────────────────
+def test_the_plans_must_share_everything_but_the_set():
+    ab.plan_family_check([_plan("p1.json"), _plan("p2.json")])
+    with pytest.raises(ab.Refused, match="order_seed"):
+        ab.plan_family_check([_plan("p1.json"), _plan("p2.json", seed=1)])
+    with pytest.raises(ab.Refused, match="arm C differs"):
+        ab.plan_family_check([_plan("p1.json"), _plan("p2.json", extra={"C": ["--server-flag", "UCT_AGENT_V2_ASK_ENABLED=1"]})])
+    with pytest.raises(ab.Refused, match="no fixed plan_cap_usd"):
+        ab.plan_family_check([_plan("p1.json"), _plan("p2.json", cap=None)])
+
+
+def test_the_fixed_caps_must_fit_the_global_room_at_launch(env):
+    env["committed"] = 5.5                                                                # room 14 - 5.5 = 8.5 < 9
+    assert _run_plans(env, _plan("p1.json"), _plan("p2.json")) == 2                      # REFUSED before anything ran
+    assert env["argv"] == []
+
+
+# ── the run: caps per plan, plan 2 after a partial plan 1, a skip reported, per set + pooled ──────────────────────
+@pytest.mark.parametrize("spend", [0.1, 0.05])
+def test_each_sub_run_gets_its_plans_own_fixed_cap_never_plan_1s_spend(env, spend):
+    env["spend"] = spend
+    assert _run_plans(env, _plan("p1.json"), _plan("p2.json")) == 0
+    cap_of = lambda a: float(a[a.index("--cap-usd", a.index("--cap-usd") + 1) + 1])  # noqa: E731  (the driver's, after the plan's)
+    caps1 = {round(cap_of(a), 6) for a in env["argv"][:18]}
+    caps2 = {round(cap_of(a), 6) for a in env["argv"][18:]}
+    after1 = 5.0 + 18 * spend                                                             # committed at plan 2's launch
+    assert caps1 == {9.5}                                                                 # 5.0 at plan 1's launch + 4.50
+    assert caps2 == {round(after1 + 4.50, 6)}                                             # plan 2's OWN allowance: 4.50, whatever plan 1 spent
+    assert len(env["argv"]) == 36
+
+
+def test_plan_2_runs_after_a_partial_plan_1_and_the_report_shows_each_set_and_the_pool(env):
+    order1 = ab.item_order(SETS["p1.json"], 306336097)
+    env["stop_at"] = (1, order1[1], "C")                                                 # plan 1 stops mid-item in C
+    rc = _run_plans(env, _plan("p1.json"), _plan("p2.json"))
+    assert rc == 1
+    comb = json.loads((env["tmp"] / "out" / "combined.json").read_text(encoding="utf-8"))
+    p1, p2 = comb["plans"]
+    assert p1["status"] == "partial" and p2["status"] == "complete"                      # plan 2 still ran, whole
+    assert all(c["items_ran"] == 1 for c in p1["configs"].values()) and p1["equal_item_sets"]
+    assert all(c["items_ran"] == 3 for c in p2["configs"].values())
+    assert comb["pooled"]["A"] == {"items_ran": 4, "pass": 4, "fail": 0, "from_plans": {"1": 1, "2": 3}}
+    md = (env["tmp"] / "out" / "combined.md").read_text(encoding="utf-8")
+    assert "## plan 1: PARTIAL" in md and "**PARTIAL**" in md and "## plan 2: COMPLETE" in md
+    assert "- A: items 4 = plan 1 1 + plan 2 3" in md
+    for n in (1, 2):                                                                      # one seed, recorded per plan
+        assert json.loads((env["tmp"] / "out" / f"plan{n}" / "interleave.json").read_text(encoding="utf-8"))["order_seed"] == 306336097
+
+
+def test_a_plan_whose_gate_refuses_is_skipped_and_reported_never_silent(env, monkeypatch):
+    real = ab.cmd_interleave
+    calls = []
+
+    def spy(a):
+        calls.append(a.plan)
+        if len(calls) == 2:
+            env["committed"] = 14.0 - 0.5                                                 # the global room left for plan 2: $0.50
+        return real(a)
+    monkeypatch.setattr(ab, "cmd_interleave", spy)
+    rc = _run_plans(env, _plan("p1.json"), _plan("p2.json"))
+    assert rc == 1 and len(calls) == 2                                                    # plan 2 was ATTEMPTED
+    comb = json.loads((env["tmp"] / "out" / "combined.json").read_text(encoding="utf-8"))
+    assert comb["plans"][1]["status"] == "skipped" and "global ledger room" in comb["plans"][1]["why"]
+    md = (env["tmp"] / "out" / "combined.md").read_text(encoding="utf-8")
+    assert "**SKIPPED PLANS (reported, never silent): plan 2:" in md
+    assert not any("p2.json" in a for argv in env["argv"] for a in argv)                  # nothing of plan 2 ran
