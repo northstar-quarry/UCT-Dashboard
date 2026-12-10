@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork } from './network'
-import { keyOf } from './types'
+import { keyOf, ACTION } from './types'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 
@@ -168,6 +168,24 @@ describe("a chart's own read never waits behind a scroll-back of its key", () =>
     land(answer())
     await tick(100)
     expect(w.tails().length, 'the dropped answer waited for the next poll').toBeGreaterThan(2)
+    expect(w.registry.getSnapshot(K).historyRev).toBe(2)
+  })
+  it('FG9b ...the same for a first FULL read over a saved copy (nothing else asks it again before the poll)', async () => {
+    let land = null
+    const w = world({ tail: (n) => (n === 0 ? new Promise((r) => { land = r }) : answer({ extra: { history_rev: 2 } })) })
+    w.registry.dispatch(K, { type: ACTION.IDB_HIT, key: K, payload: { bars: answer().bars, cache_key: 'b1:SIM:5:eth-clock', history_rev: 1, series_rev: 900 } })
+    w.net.scrollBack(K, { priority: 'grid' })
+    await tick()
+    expect(w.scrolls().length, 'NON-VACUITY: the scroll-back is out').toBe(1)
+    w.net.start(K)
+    await tick(5)
+    expect(w.tails().length).toBe(1)
+    expect(w.tails()[0].url, 'NON-VACUITY: a full read').not.toMatch(/since=/)
+    w.wins[0].resolve({ ...answer({ extra: { history_rev: 2 } }), bars: older(OPEN) })
+    await tick(5)
+    land(answer())
+    await tick(100)
+    expect(w.tails().length, 'the dropped answer waited for the next poll').toBe(2)
     expect(w.registry.getSnapshot(K).historyRev).toBe(2)
   })
   it('FG10 the last chart leaving aborts the scroll-back that moved aside', async () => {
