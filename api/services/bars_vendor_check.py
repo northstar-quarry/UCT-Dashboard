@@ -56,6 +56,7 @@ ODD_SAMPLE, ODD_RECENT_DAYS = 40, 43             # tickers with odd-lot bars nam
 LOG_BARS = 20                                 # bars named per series in the log
 TFS = ("5", "15", "30", "60")
 _FILE = "bars_vendor_check.json"
+SEED_MANIFEST = "ffseed/latest.json"          # the device packs' (ffseed.PREFIX)
 LOOK_S = 600.0                                # how often the packs are asked what they hold
 _DDL = ("CREATE TABLE IF NOT EXISTS vendor_check_bars (night INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
         "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL, v2 INTEGER, "
@@ -283,18 +284,26 @@ def plan(sym: str, night: int, found: dict) -> int:
     return len(rows)
 
 
+def _regular(t: int) -> bool:
+    """Does the bar starting at `t` start in its day's regular session? (`ffseed.is_rth_bar`; bars-api never loads the
+    packs' builder: rth_calendar.)"""
+    from api.services import rth_calendar as cal
+    d = datetime.fromtimestamp(t, _ET)
+    return cal.RTH_OPEN_MIN <= d.hour * 60 + d.minute < cal.rth_close_min(int(d.strftime("%Y%m%d")))
+
+
 def publish() -> bool:
     """The bars planned or written and not undone, for the worker's next packs: regular session, as `ffseed_known_wrong`
     reads them. Only a bar this store STILL HOLDS as listed: the wrong one while it is planned, the right one once written
     (one that something else has changed since says nothing any more); and nothing planned of a ticker left alone. A bar
     found twice is listed from each of its wrong forms to the last right one."""
-    from api.services import bars_live_store as bls, bars_sqlite, data_sync, ffseed
+    from api.services import bars_live_store as bls, bars_sqlite, data_sync
     from api.services.ffseed_known_wrong import FEED_KEY
     at, by, alone = time.time(), {}, left_alone()
     for tf, sym, t, wrote, *px in bars_sqlite._conn().execute(
             "SELECT tf, ticker, ts, wrote, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE undone IS NULL AND "
             "ts >= ? ORDER BY tf, ticker, ts, night", (int(at) - SPAN_DAYS * 86400,)).fetchall():
-        if ffseed.is_rth_bar(t):
+        if _regular(t):
             by.setdefault((tf, sym), {}).setdefault(t, []).append((wrote, px[:5], px[5:]))
     lines = [json.dumps({"at": at})]
     for (tf, sym), bars in by.items():
@@ -324,9 +333,9 @@ def _planned() -> Optional[float]:
 
 def _packs_hold() -> dict:
     """{timeframe: the time of the list its published pack was built with}; a timeframe not named: none, or not known."""
-    from api.services import data_sync, ffseed
+    from api.services import data_sync
     try:
-        m = json.loads(data_sync.get_bytes(f"{ffseed.PREFIX}/latest.json") or b"{}")
+        m = json.loads(data_sync.get_bytes(SEED_MANIFEST) or b"{}")
         return {tf: float(e["site_fixes"]) for tf, e in m["tfs"].items() if tf in TFS and e.get("site_fixes")}
     except Exception:  # noqa: BLE001 - not known: nothing is written
         return {}

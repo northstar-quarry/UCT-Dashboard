@@ -592,6 +592,17 @@ def test_a_plan_or_a_drop_that_fails_changes_nothing(sq):
     assert tick() == 2
 
 
+def test_the_packs_own_rules(sq):
+    """Its copies of the packs' builder, which bars-api never loads."""
+    from api.services import ffseed
+    assert vc.SEED_MANIFEST == f"{ffseed.PREFIX}/latest.json"
+    half, full = (2026, 11, 27), (2026, 12, 10)
+    for d in (half, full):
+        for hm in ((4, 0), (9, 25), (9, 30), (12, 59), (13, 0), (15, 55), (16, 0), (19, 55)):
+            assert vc._regular(ts(*hm, d)) == ffseed.is_rth_bar(ts(*hm, d)), (d, hm)
+    assert [vc._regular(ts(13, 0, d)) for d in (half, full)] == [False, True]
+
+
 def test_when_they_are_written(sq, monkeypatch):
     s, _v = sq
     damaged(sq, "AAA")
