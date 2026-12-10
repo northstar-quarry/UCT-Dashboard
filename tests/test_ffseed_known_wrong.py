@@ -225,6 +225,7 @@ def test_from_bars_api_to_the_pack(site, tmp_path, monkeypatch):
     monkeypatch.setattr(data_sync, "get_bytes", sent.get)
     monkeypatch.setattr(vc, "SPAN_DAYS", 10 ** 4)
     try:
+        bars_sqlite.put_bars("AAA", "15", [BAD])
         assert vc.plan("AAA", 20261118, {"15": [(BAD["t"], (BAD["t"], *OHLC(BAD), BAD["v"]), (*OHLC(TRUE), 77))]}) == 1
         assert vc.publish()
     finally:
