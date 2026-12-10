@@ -1,5 +1,5 @@
 /**
- * Portfolio Attention banner — Journal 2.0 Open Positions (Portfolio/Position
+ * Portfolio attention banner — Journal 2.0 Open Positions (Portfolio/Position
  * Intelligence Convergence V1, Part B3; click-through added by Attention
  * Signal Propagation V1).
  *
@@ -39,7 +39,7 @@ export default function PortfolioAttentionBanner() {
       <div className={styles.wrap} role="status" data-testid="portfolio-attention-banner">
         <div className={styles.header}>
           <UIcon name="sparkle" size={12} />
-          <span>Portfolio Attention</span>
+          <span>Portfolio attention</span>
         </div>
         <div className={styles.unavailable}>Could not check for updates</div>
       </div>
@@ -50,7 +50,7 @@ export default function PortfolioAttentionBanner() {
     <div className={styles.wrap} role="status" data-testid="portfolio-attention-banner">
       <div className={styles.header}>
         <UIcon name="sparkle" size={12} />
-        <span>Portfolio Attention</span>
+        <span>Portfolio attention</span>
       </div>
       <div className={styles.grid}>
         {symbols.map((sym) => {

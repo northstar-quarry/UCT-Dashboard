@@ -406,8 +406,8 @@ export function boardModel(model) {
       const label = short(r.label)
       const label2 = short(r.label2)
       if (label === r.label && label2 === r.label2) return r
-      const cells = Array.isArray(r.cells) ? r.cells.map((c, i) => (i === 0 && c && c.text === r.label ? { ...c, text: label } : c)) : r.cells
-      return { ...r, label, label2, ...(cells ? { cells } : {}) }
+      // tableModelOf gives every row its cells; the first one is the row's own name
+      return { ...r, label, label2, cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : c)) }
     }),
   }
 }

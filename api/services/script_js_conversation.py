@@ -124,11 +124,12 @@ def _contract_values() -> Dict[str, str]:
 
 def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
-    from api.services import data_catalogue, door_build_rules
+    from api.services import capability_registry, data_catalogue, door_build_rules
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("js"))             # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + door_build_rules.text("js")              # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + capability_registry.prompt_text("js"))     # ⭐⭐ (2026-12-10) what each lane draws, generated
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -1488,6 +1489,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["false_claim"] = claims[0]["ticker"]
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
+            # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
+            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace and
+            # gets its repair while a call is left, told what the registry holds and to build it
+            from api.services import capability_registry
+            limits = capability_registry.false_limits(" ".join([reply] + _not_built_texts(answer)), "js")
+            if limits:
+                trace["js"]["false_limit"] = capability_registry.trace_entry(limits)
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            "[js:false-limit] " + capability_registry.repair_note(limits, "js"))
+                    continue
             # ⭐⭐ (2026-12-05, capability matrix sealed half) a read the member named by its catalogue name is the read
             # built, never another economic series in its place (`definition_conversation.named_read_substitute`): a
             # VALUE gate, hard. The repair while a call is left; on the last call the program is refused, never shipped

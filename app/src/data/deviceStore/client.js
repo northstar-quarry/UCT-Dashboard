@@ -119,7 +119,7 @@ import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
-import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
+import { WORKER_SERVED_TFS, FIRST_SEED_TFS, DEVICE_WM_STORAGE_KEY, setDeviceWmNamed } from './tfs'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
@@ -291,6 +291,19 @@ export function createDeviceClient({
     if (!used.includes(hit)) used.push(hit)
     return hit
   }
+  /** (2026-12-10) The tickers whose W / M this page may build from its D copy (manifest `wm_from_d`): asked of the leader as
+   *  the absent list is. Empty (no list, an older leader, this browser's uct.deviceWM = '0'): nothing changes (tfs.js). */
+  let wmNamed = new Set()
+  function _refreshWm() {
+    if (dead) return
+    _call({ op: 'wmNamed' }).then((res) => {
+      if (dead) return
+      let off = false
+      try { off = globalThis.localStorage?.getItem(DEVICE_WM_STORAGE_KEY) === '0' } catch { off = false }
+      wmNamed = new Set(!off && Array.isArray(res) ? res : [])
+      setDeviceWmNamed(wmNamed.size > 0)
+    })
+  }
   function _refreshAbsent() {
     if (dead) return
     if (absentAsking) { absentAgain = true; return }
@@ -401,6 +414,7 @@ export function createDeviceClient({
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
         // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
         if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
+        if (m.event?.type === 'wm') _refreshWm()
         if (m.event?.type === 'gen') _refreshDs()
       } else if (m.type === 'status') {
         status = m
@@ -617,6 +631,7 @@ export function createDeviceClient({
       _worker()
       if (!ingestAsked) {
         ingestAsked = true
+        _refreshWm()
         _refreshAbsent()   // (2026-12-06) one small question, answered once the leader's packs are open
         _refreshDs()       // (2026-12-08) ...and the switch report's `ds` facts, so the first switch reads them
         // this browser now runs the store: its worker may write files (removed later only for the member's '0', a
@@ -709,6 +724,8 @@ export function createDeviceClient({
       if (r) return serverClock() < (a.long.has(S) ? a.untilOf.get(r) : a.until)
       return a.set.has(S) && serverClock() < a.until
     },
+    /** (2026-12-10) SYNCHRONOUS: may this page build `sym`'s W / M from its D copy (the build's own list)? */
+    wmFromDaily(sym) { return !dead && !!sym && wmNamed.has(String(sym).toUpperCase()) },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
     absentReason(sym, tf) {
@@ -795,6 +812,8 @@ export function createDeviceClient({
       cache.clear()
       cacheBytes = 0
       absent = new Map()
+      wmNamed = new Set()
+      setDeviceWmNamed(false)
       whyBuilt = []
       try { worker?.terminate() } catch { /* gone */ }
       worker = null
