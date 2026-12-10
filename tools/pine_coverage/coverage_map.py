@@ -325,6 +325,40 @@ def transfers_fully(census_row, u, src=None):
         places_orders(u))
 
 
+#: ⭐⭐ PICK ON THE CHART (2026-12-10) — the rail that proves a member can PICK a `confirm = true` input's value on
+#: the chart (the chart arms the pick, the click writes the value, the run then draws). Without it a script whose run
+#: waits for a pick is never credited: nothing a member can do would make it draw.
+PICK_MEMBER_PATH_RAIL = os.path.join(ROOT, "app", "src", "components", "StockChart.pinePick.test.jsx")
+#: The runtime lane's WAIT for a pick: never a wall (the member's next click is what it waits for).
+AWAITING_PICK = "runtime:awaiting-pick"
+
+
+def pick_of(row):
+    """Step 0's pick reading (`coverageMapDoorCensus.measure.test.js::pickReadingOf`), or None."""
+    st = ((row or {}).get("steps") or [{}])[0]
+    p = st.get("pick")
+    return p if isinstance(p, dict) else None
+
+
+def pick_withheld(row, rail=None):
+    """⭐⭐ PICK ON THE CHART — must this row's RUNTIME credit be withheld for a pick? A runtime document with a
+    `confirm = true` input waits for the member (TradingView creates no study until the pick, capture Q-D5), so the
+    door's clean answer (its compile check stands the author's default in) is credited only when the census bound it
+    clean WITH the author's defaults as the picked values (`cleanOnPick`) AND the member's pick path is railed
+    (`rail` exists). A row with no pick reading is not asked."""
+    p = pick_of(row)
+    if p is None:
+        return False
+    rail = PICK_MEMBER_PATH_RAIL if rail is None else rail
+    return not (p.get("cleanOnPick") is True and os.path.exists(rail))
+
+
+def served_on_pick(row, rail=None):
+    """Is this a script the runtime lane serves only once the member picks (and that pick is credited)?"""
+    p = pick_of(row)
+    return p is not None and not pick_withheld(row, rail)
+
+
 def runtime_own_clean(rt_row):
     """⭐ 2026-12-09 (owner decision, delegated): did the RUNTIME lane itself draw this script cleanly at step 0?
     Attached by the runtime lane, installed, nothing lost or withheld, and no refusal of the runtime lane's own
@@ -338,6 +372,8 @@ def runtime_own_clean(rt_row):
     r = rt_row or {}
     st = (r.get("steps") or [{}])[0]
     if st.get("runOwnsDrawings") and not isinstance(st.get("runObjects"), dict):
+        return False
+    if pick_withheld(r):
         return False
     return (bool(r.get("attached")) and st.get("lane") == "runtime" and st.get("installed") is not False
             and st.get("lossVerdict") in ("clean", None) and not st.get("withheldObjects")
@@ -449,8 +485,9 @@ def runtime_on_transfers(census_row, orders, killed=False, host_listed=False):
     # answers to the runtime lane's own gates, so the kill list stops it as it stops a runtime attach, and
     # the host known-divergence list (which refuses the host document by name) stops it as it stops a clean
     # host row.
+    # ⭐⭐ PICK ON THE CHART: a runtime attach whose run waits for a pick credits only clean-on-pick, railed (`pick_withheld`)
     return not orders and ((bool(r.get("clean")) and not host_listed) or (
-        bool(r.get("attached")) and st0.get("lane") == "runtime" and not killed) or (
+        bool(r.get("attached")) and st0.get("lane") == "runtime" and not killed and not pick_withheld(r)) or (
         bool(r.get("cleanByRunHalf")) and not killed and not host_listed))
 
 
@@ -1041,6 +1078,9 @@ def runtime_wall_steps(row, src=None):
         if si > 0 and re.match(r"^[A-Za-z_]\w*\s*=\s*0\.0$", (pr.get("text") or "").strip()):
             continue
         g = (pr.get("guard") if pr.get("agrees") is not False else None) or rd.get("code") or pr.get("guard")
+        # ⭐⭐ PICK ON THE CHART: a wait for the member's pick is not a wall
+        if g == AWAITING_PICK:
+            continue
         if not g:
             gs = sorted({r.get("guard") for r in st.get("refusals") or []} - {None}) or [st.get("guard") or "unnamed"]
             g = "host:" + ",".join(gs)
