@@ -103,6 +103,9 @@ class Verdict:
     seconds: float = 0.0
     #: (2026-12-10, plan step 4) what the run DREW, for `door_check` / `door_describe` (`run_record`); empty when not run
     record: Dict[str, Any] = field(default_factory=dict)
+    #: (2026-12-10) the engine's own disclosures for the document it ran (``meta.disclosures``: ``{name, note}``), what
+    #: the chart could not reproduce as written; said by ``dropped_line``
+    disclosures: List[Dict[str, str]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -421,6 +424,43 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
             f"that and keep everything else.{hint}")
 
 
+#: (2026-12-10) the line naming what the engine could not reproduce, in the engine's own member sentences
+DROPPED_LINE = "Not reproduced on this chart: {what}."
+DROPPED_MAX = 3
+#: one note's share of the line, so the line never crowds out the assistant's own words
+DROPPED_NOTE_CHARS = 140
+
+
+def _disclosures(raw: Any) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    for d in raw if isinstance(raw, list) else []:
+        note = d.get("note") if isinstance(d, Mapping) else None
+        if isinstance(note, str) and note.strip():
+            name = d.get("name")
+            out.append({"name": name if isinstance(name, str) else "", "note": note.strip()})
+    return out
+
+
+def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
+    """(2026-12-10) ONE line naming each thing the engine could not reproduce for the script it ran (its own
+    ``meta.disclosures`` sentences, deduplicated, at most ``DROPPED_MAX`` then a count), or None when it reproduced
+    everything or did not run. The member hears what their chart will NOT show before they find it missing."""
+    if verdict is None or not verdict.ran or not verdict.disclosures:
+        return None
+    notes: List[str] = []
+    for d in verdict.disclosures:
+        note = d["note"].rstrip(". ")
+        if note and note not in notes:
+            notes.append(note)
+    if not notes:
+        return None
+    what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
+                     for n in notes[:DROPPED_MAX])
+    if len(notes) > DROPPED_MAX:
+        what += f"; and {len(notes) - DROPPED_MAX} more"
+    return DROPPED_LINE.format(what=what)
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran:
         return None
@@ -558,6 +598,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             v.findings += check_drawings(answer.get("drawings"), families)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
+        v.disclosures = _disclosures(answer.get("disclosures"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
