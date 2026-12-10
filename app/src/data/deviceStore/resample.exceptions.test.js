@@ -72,7 +72,7 @@ describe('W / M from the D copy and the exceptions', () => {
     }
     expect(composeServed(w, D, 'W', NOW).why, 'CONTROL').toBe('ok')
   })
-  it('X3 a pack of whole series, the kind before these, is never served (it was the worker's rows)', async () => {
+  it('X3 a pack of whole series, the kind before these, is never served (it held rows of the worker)', async () => {
     const byTf = { W: pack(FIX.W, { whole: true, seriesFrom: undefined, asof: '2026-12-08' }), D }
     const client = { peekBars: (s, tf) => byTf[tf], getBars: async (s, tf) => byTf[tf], why: async () => 'ok' }
     const o = { load: async () => client, current: () => client, now: () => NOW, tfs: new Set(['W']) }

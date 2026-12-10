@@ -12,6 +12,9 @@ import { keyOf, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { memClear } from '../../utils/barsMemCache'
 import { setDeviceWmNamed } from '../deviceStore/tfs'
+// W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once): this file states the off half too.
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
