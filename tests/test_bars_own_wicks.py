@@ -162,8 +162,7 @@ def test_a_listed_15m_bar_is_not_taken_for_the_5m_that_looks_like_it(sq, monkeyp
     """A 15m of one 5m bar: the same start, the same prices."""
     r = stored(sq, "SPY", "5")[T]
     a_list(monkeypatch, tmp_path, {"15": {"SPY": [[T, list(r[:4]), [r[0], r[1] - 0.01, r[2], r[3]]]]}})
-    run()
-    assert stored(sq, "SPY", "5")[T] == r
+    assert run()["bars"] == 0 and stored(sq, "SPY", "5")[T] == r
 
 
 def test_the_5m_is_put_back_too(sq, smtc, monkeypatch):
