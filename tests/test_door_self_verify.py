@@ -59,6 +59,29 @@ def test_plots_passes_a_moving_line_and_a_constant_the_ask_names():
     assert dsv.check_plots({"outputs": {"a": {"type": "line", "hidden": True}}}, {"a": [None] * N}, NO) == []
 
 
+def test_plots_flags_a_line_with_almost_no_values_as_too_little_history():
+    """(2026-12-10, local rig) VOL:UDR and VOL:TRIN had 3 finite values in 1,500 bars and the door said the line plots
+    with values: a series under 5% finite is not working, and the sentence says so."""
+    col = [None] * 400
+    for i in (37, 210, 399):                       # three scattered values, as the breadth reads gave
+        col[i] = 1.0 + i / 1000
+    found = dsv.check_plots(LINE_META, {"a": col}, NO)
+    assert codes(found) == ["plots-sparse"]
+    assert "3 of 400 bars" in found[0].sentence and "too little history" in found[0].sentence
+    line = dsv.off_line({"bars": 400, "sym": "SPY", "tf": "D"}, found)
+    assert "too little history" in line and "with values" not in line
+    tail = [None] * 397 + [1.0, 1.1, 1.2]           # three values, all at the end: still too few
+    assert codes(dsv.check_plots(LINE_META, {"a": tail}, NO)) == ["plots-sparse"]
+
+
+def test_plots_passes_a_long_warmup_whose_values_run_to_the_newest_bar():
+    """A 252-bar look-back on the check's 260 daily bars has 9 values, all at the end: a warmup, not missing data."""
+    col = [None] * 251 + [float(i) for i in range(9)]
+    assert dsv.check_plots(LINE_META, {"a": col}, NO) == []
+    dense = [None if i % 3 else float(i) for i in range(400)]     # a third of the bars: sparse but usable
+    assert dsv.check_plots(LINE_META, {"a": dense}, NO) == []
+
+
 # ------------------------------------------------------------------------------------------------------ events
 
 EV_META = {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}}

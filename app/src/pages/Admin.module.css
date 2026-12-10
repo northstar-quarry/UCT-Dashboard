@@ -959,14 +959,14 @@
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-heading);
-  min-width: 36px;
+  min-width: 64px;
   text-align: right;
 }
 .analyticsBarUsers {
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text-muted);
-  min-width: 28px;
+  min-width: 72px;
   text-align: right;
 }
 .analyticsTable {
@@ -1719,8 +1719,9 @@ button.statCard:focus-visible { outline: 2px solid var(--set-ring); outline-offs
 
 /* Touch: the rail becomes one menu above the section, and controls reach the 44 px floor. */
 @media (max-width: 1024px) {
-  /* the app's own top bar already says "Admin" on touch */
-  .heading { display: none; }
+  /* the app's own top bar already says "Admin" on touch; the lede repeats what the menu below says */
+  .headText { display: none; }
+  .header { margin-bottom: 12px; justify-content: flex-start; }
   .console { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .rail { display: none; }
   .railMenu { display: block; }
@@ -1733,3 +1734,80 @@ button.statCard:focus-visible { outline: 2px solid var(--set-ring); outline-offs
   .header { margin-bottom: 14px; }
   .maintenanceBanner { flex-wrap: wrap; }
 }
+
+
+/* ── The older panels inside a section (2026-12-09) ───────────────────────────────────────────────────────────────
+   Many section panels (accounts we read on X, the catalyst curator, the moderation queues, AI Search) style their
+   controls inline and leave the element itself unclassed, so they rendered as the browser's default white buttons
+   and inputs. These give any UNCLASSED button, field and table inside the console's content the Signature look.
+   :where() keeps them at zero specificity: a control with its own class, or an inline style, always wins. */
+.content :where(button:not([class])) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--set-line);
+  background: var(--set-soft); color: var(--set-text); font: 600 12px var(--font-sans); cursor: pointer;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.content :where(button:not([class]):hover:not(:disabled)) { background: var(--set-soft-hi); color: var(--set-bright); }
+.content :where(button:not([class]):focus-visible) { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.content :where(button:not([class]):disabled) { opacity: .5; cursor: default; }
+.content :where(input:not([class]):not([type=checkbox]):not([type=radio]), textarea:not([class]), select:not([class])) {
+  min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--set-line);
+  background: var(--set-well); color: var(--set-text); font: 500 13px var(--font-sans);
+}
+.content :where(textarea:not([class])) { padding: 8px 10px; }
+.content :where(input:not([class]), textarea:not([class])):focus { outline: none; border-color: var(--set-ring); }
+.content :where(input:not([class]))::placeholder { color: var(--set-faint); }
+.content :where(table:not([class])) th { font: 600 11.5px var(--font-sans); color: var(--set-faint); text-align: left; }
+.content :where(table:not([class])) td { color: var(--set-text); }
+.content :where(table:not([class])) tr + tr { border-top: 1px solid var(--set-line); }
+.queueClear { margin: 6px 0 2px; font-size: 13px; color: var(--set-faint); }
+
+@media (max-width: 1024px) {
+  .content :where(button:not([class])) { min-height: 36px; }
+  .content :where(.healthSection, .analyticsSection) { overflow-x: auto; }
+}
+
+@media (max-width: 640px) {
+  /* one line per member: the table scrolls sideways instead of wrapping each cell into a tall row */
+  .tableWrap { margin: 0 -18px; padding: 0 18px; }
+  .tableWrap .table th, .tableWrap .table td { white-space: nowrap; }
+  .tableWrap .memberTags { flex-wrap: nowrap; }
+}
+.memberTags { display: flex; flex-wrap: wrap; gap: 3px; }
+
+/* the oldest ticket has waited over a day: the row says so in colour as well as words */
+.attentionMeta { color: var(--set-faint); font-weight: 500; }
+.attentionLate { border-color: color-mix(in srgb, var(--set-warn) 45%, transparent); }
+.attentionLate .attentionMeta { color: var(--set-warn); }
+
+/* Members on a phone: one card per member instead of a ten-column table to scroll sideways. Email and plan lead,
+   then name and status, the tags, and the actions; verified, last sign-in and sign-up date live in the account
+   drawer the email opens. The markup is the same table, so selection, actions and tests are unchanged. */
+@media (max-width: 640px) {
+  .tableWrap:has(.membersTable) { margin: 0; padding: 0; }
+  .tableWrap .membersTable { display: block; width: 100%; min-width: 0; }
+  .membersTable thead { display: none; }
+  .membersTable tbody { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .membersTable tr {
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px;
+    grid-template-areas: "check email plan" ". name status" ". tags tags" ". actions actions";
+    padding: 12px; border: 1px solid var(--set-line); border-radius: 12px; background: var(--set-card);
+    width: 100%; box-sizing: border-box; min-width: 0;
+  }
+  .membersTable tr:has(.emptyRow) { display: block; }
+  .tableWrap .membersTable td { display: block; padding: 0; border: 0; white-space: normal; }
+  .tableWrap .membersTable td.hideOnMobile, .tableWrap .membersTable td.mcSignup { display: none; }
+  .membersTable .mcCheck { grid-area: check; align-self: center; }
+  .tableWrap .membersTable .mcEmail { grid-area: email; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .membersTable .mcPlan { grid-area: plan; justify-self: end; align-self: center; }
+  .membersTable .mcName { grid-area: name; color: var(--set-dim); }
+  .membersTable .mcStatus { grid-area: status; justify-self: end; color: var(--set-faint); }
+  .membersTable .mcTags { grid-area: tags; }
+  .tableWrap .membersTable .mcTags .memberTags { flex-wrap: wrap; }
+  .membersTable .mcActions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+}
+
+.voiceStack { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; min-width: 0; }
+
+/* Short words never wrap: "No subscription" broke over two lines and doubled every row's height. */
+.statusActive, .statusTrialing, .statusCanceled, .badge { white-space: nowrap; }

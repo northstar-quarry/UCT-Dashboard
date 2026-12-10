@@ -514,6 +514,34 @@ export const FAQS = [
       your name, upload an avatar, or change your password.</>,
   },
   {
+    id: 'verify-email',
+    topic: 'account',
+    group: 'account',
+    q: "I didn't get my verification email",
+    keywords: 'verify verification email confirm not received spam resend link',
+    a: <>Check your spam or promotions folder for a message from UCT Intelligence. Still nothing? Open
+      the <Link to="/verify-pending">verification page</Link> and choose Resend; each new link replaces the last one.</>,
+  },
+  {
+    id: 'ticket-replies',
+    topic: 'account',
+    group: 'account',
+    q: 'How will I know when you reply to my ticket?',
+    keywords: 'reply response answer ticket hear back email notification support wait',
+    a: <>We email you when we reply, with a link straight to the conversation. Your open tickets are also
+      listed on this page, and one with a reply you haven&apos;t read says New reply.</>,
+  },
+  {
+    id: 'delete-account',
+    topic: 'account',
+    group: 'account',
+    q: 'How do I delete my account?',
+    keywords: 'delete close remove account cancel erase data leave goodbye',
+    a: <>Go to <Link to="/settings?section=account">Settings → Account &amp; security</Link> and open
+      Delete account. It asks for your password, then sends us the request as a support ticket, so you can follow it
+      on this page. Deleting also cancels any subscription.</>,
+  },
+  {
     id: 'data-export',
     topic: 'account',
     group: 'account',

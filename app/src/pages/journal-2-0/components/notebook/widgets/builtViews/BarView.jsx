@@ -1,4 +1,4 @@
-import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE } from './builtModel'
+import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import { useChartWidth, useHitFloor, clipText, clamp, textW } from './svg'
 import styles from './builtViews.module.css'
@@ -64,9 +64,13 @@ export const THICKNESS = Object.freeze({ thin: 7, regular: BAR, thick: 18 })
 /** A row's height when the frame has room to spare (a board): the rows share the room, each at most `SPREAD_MAX`
  *  times its natural height, so three bars in a tall frame breathe without drifting apart. Never below natural. */
 export const SPREAD_MAX = 2
-export function spreadRow(rowH, rows, room, pad = PAD) {
+export function spreadRow(rowH, rows, room, pad = PAD, least = rowH) {
   const tall = Math.floor(Number(room) || 0)
   if (!(rows > 0) || tall <= 0) return rowH
+  // A little too tall for the frame: the rows close up (never under `least`, what the bars and their figures need)
+  // instead of the chart scrolling by a few pixels.
+  const fit = Math.floor((tall - pad * 2) / rows)
+  if (fit < rowH) return fit >= least ? fit : rowH
   return Math.max(rowH, Math.min(Math.floor(rowH * SPREAD_MAX), Math.floor((tall - pad * 2) / rows)))
 }
 
@@ -74,7 +78,8 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const barH = THICKNESS[look?.thick] || BAR
   const plain = look?.tone === 'plain'
   const p = params || {}
-  const model = tableModelOf(p)
+  const raw = tableModelOf(p)
+  const model = board ? boardModel(raw) : raw
   const ms = measuresOf(p)
   const [boxRef, width] = useChartWidth(forced)
   const floor = useHitFloor()
@@ -89,7 +94,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   if (valueW > width * VALUE_MAX) { wrap = true; valueW = widest(true) + PAD * 2 + VALUE_SLACK }
   const linesPerSlot = wrap ? Math.max(1, ...model.rows.flatMap((r) => ms.map((m, k) => valueLines(r.values[k] || { text: '' }, prefixOf(k), true).length))) : 1
   const slotH = Math.max(barH + BAR_GAP, linesPerSlot * LINE_H)
-  const rowH = spreadRow(Math.max(floor, ms.length * slotH + 8, 30), model.rows.length, board ? tall : 0)
+  const rowH = spreadRow(Math.max(floor, ms.length * slotH + 8, 30), model.rows.length, board ? tall : 0, PAD, Math.max(floor, ms.length * slotH + 2, 22))
   const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => textW(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
   // On a Journal board the label column is as wide as its longest label needs; elsewhere it keeps its share.
   const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * 0.3), 80, 220), width - valueW - MIN_PLOT - PAD * 2))

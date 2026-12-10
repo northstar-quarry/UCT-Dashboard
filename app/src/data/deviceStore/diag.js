@@ -3,7 +3,10 @@
 // One record per symbol switch, written by the handoff at its commit (hooks/useSymbolHandoff.js) while the
 // device store is switched on, so an on/off timing can say whether the device ran at all:
 //   { sym, tf, at, outcome, painted, reason, why }
-//     at       performance.now() of the commit (the page clock the proofs key on)
+//     at       performance.now() of the commit (the page clock the proofs key on): the switch's DECISION
+//     shown    (2026-12-09) performance.now() when the chart was SHOWN: after its panes' columns (COLUMNS_WAIT_MS) and its
+//              linked group's round, so `shown - at` is what those held it. null: never shown (left, or a newer symbol
+//              took the round first)
 //     painted  what the chart's first frame is built from: 'device' | 'server' | another store source | 'none'
 //     reason   the device rule's verdict (barStore/prefetch.deviceVerdict): 'paints', or the rule that refused
 //     why      when the device copy was not the paint, the WORKER's rule (engine.why, asynchronously):
@@ -27,7 +30,12 @@
 //              (HANDOFF_HANG_MS, 4 s) commits while the prepare waits: this names the await it sat on
 //     ops      (2026-12-09) what the worker still owed the page (client.pendingOps): {sent: [{op, sym, tf, ms, pos}], sentN,
 //              waiting, mine}; `pos` 0 is the oldest message sent, `mine` the position of this switch's own read (null: none)
-//     outcome  'left' (2026-12-09): the switch was left (a newer symbol, unmount) before it committed: painted 'none', no
+//     hold     (2026-12-10) of a 'hang' or 'chain' on the 'prepare' route: what kept its rows off the screen (useSymbolHandoff
+//              holdReason): 'unreported' (see `wait`) | 'short:<rows>/<need>' | 'behind:<rule>' (prefetch.newestBarWhy:
+//              no-proof | proof-short | open | gap | active | printing | reread | unanswered). null otherwise
+//     outcome  'hang': its own HANDOFF_HANG_MS passed; 'chain' (2026-12-09): forced earlier by the bound of a run of requests
+//              this chart left unshown (useSymbolHandoff, handoffBudget CHAIN_MIN_OWN_MS)
+//              'left' (2026-12-09): the switch was left (a newer symbol, unmount) before it committed: painted 'none', no
 //              worker question asked for it
 // Read in the page as window.__uctDeviceDiag.log() (the proofs: uct-desktop scripts/proofs), and the feed's own timing as
 // window.__uctDeviceDiag.liveTiming() (a promise: when the feed was asked and started, each catch-up in phases).

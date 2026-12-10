@@ -599,9 +599,20 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
   return { ok: false }
 }
 
+// ⭐ (2026-12-09) A PREFERENCE WRITE STILL TO ANSWER HOLDS THE QUIET RELOAD (lib/quietReload.js): a reload would cut the
+// POST (the board, the linked symbols, a chart's settings) and the member would come back to the layout before it.
+// So would a write that failed and waits for its retry (`_failedWrites`). Counted here, where every write is queued.
+let _writesOpen = 0
+/** What a reload now would cut: a setting being saved, or one that failed and waits for its retry (null: nothing). */
+export function preferenceWritesOpen() {
+  return _writesOpen > 0 ? 'a setting being saved' : (_failedWrites.size ? 'a setting not yet saved' : null)
+}
+
 function queueWrite(key, task) {
   const previous = _writeChains.get(key) || Promise.resolve()
+  _writesOpen++
   const next = previous.then(task)
+  next.then(() => { _writesOpen-- }, () => { _writesOpen-- })
   // Store a NEUTRALISED handle, never `next` itself. If a failed write stayed in
   // the chain as a rejected promise, every later write for that key would be
   // skipped behind it — one flaky POST and settings silently stop saving until

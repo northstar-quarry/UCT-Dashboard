@@ -238,7 +238,7 @@ export default function PatternReview() {
   return (
     <div className={styles.page}>
       <div className={styles.header}>
-        <h1 className={styles.title}>Pattern Review</h1>
+        <h1 className={styles.title}>Pattern review</h1>
         <div className={styles.modes} role="tablist" aria-label="Review mode">
           <button role="tab" aria-selected={mode === 'verdicts'}
             className={`${styles.mode} ${mode === 'verdicts' ? styles.modeActive : ''}`}

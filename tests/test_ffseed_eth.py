@@ -1,0 +1,373 @@
+"""The extended-hours device packs (api/services/ffseed_eth.py): the server's own rows, only on proof, dark by default,
+and never able to touch or delay the packs of the day."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from api.routers import bars as route          # imported before any test patches what it imports
+from api.services import ffseed, ffseed_eth as eth
+from api.services import ffseed_format as fmt
+
+ET = ZoneInfo("America/New_York")
+ASOF = date(2026, 11, 18)
+NOW = datetime(2026, 11, 19, 1, 31, tzinfo=ZoneInfo("UTC"))      # 20:31 ET: the extended session is over
+YES = lambda sym, tf: True
+
+
+@pytest.fixture(autouse=True)
+def _depth(monkeypatch):
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "600")
+
+
+def _days(n):
+    out, d = [], ASOF
+    while len(out) < n:
+        if ffseed.is_trading_day(d):
+            out.append(d)
+        d -= timedelta(days=1)
+    return out[::-1]
+
+
+def _rows(step, n_days, *, last_min=20 * 60):
+    """Every `step`-minute bucket 04:00-20:00 ET: (t, o, h, l, c, v), volume 100 a minute."""
+    out = []
+    for i, d in enumerate(_days(n_days)):
+        end = last_min if d == ASOF else 20 * 60
+        for m in range(240, end, step):
+            t = int(datetime(d.year, d.month, d.day, m // 60, m % 60, tzinfo=ET).timestamp())
+            p = round(50 + i + m / 1000, 4)
+            out.append((t, p, round(p + 0.5, 4), round(p - 0.5, 4), round(p + 0.1, 4), 100 * step))
+    return out
+
+
+DAYS = {"1": 2, "5": 6, "15": 45, "30": 22}
+
+
+def _store(**over):
+    return {(s, tf): _rows(int(tf), n) for s in ("AAA",) for tf, n in DAYS.items()} | over
+
+
+def _fake_read(table):
+    def read(sym, tf, count):
+        rows = [dict(zip("tohlcv", r)) for r in table.get((sym, tf), [])][-count:]
+        return rows, len(rows)
+    return read
+
+
+@pytest.fixture
+def served(monkeypatch):
+    """A stand-in bars.db behind the REAL serve read and formatter (tests/test_ffseed.py `stored`)."""
+    from api.services import bars_fetch, bars_live_store, bars_sanitize, bars_sqlite
+    rows = _store()
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda t, tf, n: list(rows.get((t.upper(), tf), [])[-n:]))
+    monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda t, tf: (rows.get((t.upper(), tf)) or [[None]])[-1][0])
+    for name, val in (("_needs_fresh", False), ("_maybe_kick_deepfill", None), ("_live_derive_on_read", None),
+                      ("_live_derived_proof", None), ("_history_complete", True)):
+        monkeypatch.setattr(bars_fetch, name, lambda *a, _v=val, **k: _v)
+    monkeypatch.setattr(bars_live_store, "covered", lambda *a, **k: False)
+    monkeypatch.setattr(bars_sanitize, "_schedule_store_repair", lambda *a, **k: None)
+    monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda t: None)
+    return rows
+
+
+def _build(read, **kw):
+    kw = {"symbols": ["AAA"], "complete": YES, "series_from": lambda *a: None, "floor": lambda tf: 1, "now": NOW, **kw}
+    return eth.build(ASOF, read=read, **kw)
+
+
+def _of(packs, tf, sym="AAA"):
+    return fmt.read_served(packs[tf], sym)
+
+
+# ---- the rows are the server's ---------------------------------------------------------------
+
+def test_every_row_is_the_api_bars_answers_own_pre_and_post_market_included(served):
+    from api.services import bars_fetch
+    _m, packs = _build(ffseed.store_read)
+    for tf in ("1", "5", "15", "30"):
+        want = json.loads(bars_fetch._get_bars_inner("AAA", tf, 600).body)["bars"][-600:]
+        got = _of(packs, tf)
+        assert len(got) == 600, tf
+        assert [{k: b[k] for k in "tohlcv"} for b in got] == [{k: float(b[k]) if k != "t" else b[k] for k in "tohlcv"} for b in want], tf
+        assert sum(not ffseed.is_rth_bar(b["t"]) for b in got) > 100, f"{tf}: NON-VACUITY, the extended rows are there"
+
+
+def test_the_extended_60m_is_the_routes_own_answer(served, monkeypatch):
+    from api.services import bars_fetch
+    _m, packs = _build(ffseed.store_read)
+
+    def impl(ticker, tf, count, since="", to="", warm=0, session=None):
+        assert (tf, session) == ("15", "eth")
+        rows = json.loads(bars_fetch._get_bars_inner(ticker, "15", count).body)["bars"]
+        return route.PayloadResponse(content={"bars": rows})
+    monkeypatch.setattr(route, "_serve_bars_impl", impl)
+    want = route._payload_of(route._serve_eth_hourly("AAA", 600, "", "", 0))["bars"]
+    got = _of(packs, "60")
+    assert len(want) > 250 and len(got) == 600
+    assert [{k: b[k] for k in "tohlcv"} for b in got[-len(want):]] == [{k: b[k] for k in "tohlcv"} for b in want]
+
+
+def test_a_first_hour_read_in_part_is_dropped():
+    rows = [dict(zip("tohlcv", r)) for r in _rows(15, 1)]
+    whole = eth.eth_hours(rows, False)
+    assert len(whole) == 16
+    assert eth.eth_hours(rows[2:], True) == whole[1:], "the 04:00 hour holds two of its four quarters"
+    assert eth.eth_hours(rows, True) == whole, "...and one that starts on the hour is whole"
+
+
+# ---- only on proof ----------------------------------------------------------------------------
+
+def test_what_is_not_proven_complete_is_left_out():
+    _m, packs = _build(_fake_read(_store()), complete=lambda s, tf: tf != "15")
+    assert set(packs) == {"1", "5", "30"}, "no 15m: no 15m and no 60m, which is made of it"
+    _m, packs = _build(_fake_read(_store()), complete=lambda s, tf: tf != "5")
+    assert set(packs) == {"15", "30", "60"}, "no 5m: nothing to hold the 1m to"
+
+
+def test_a_symbol_that_stops_before_the_as_of_session_is_left_out():
+    t = _store()
+    day = int(datetime(ASOF.year, ASOF.month, ASOF.day, tzinfo=ET).timestamp())
+    t[("AAA", "30")] = [r for r in t[("AAA", "30")] if r[0] < day]
+    assert "30" not in _build(_fake_read(t))[1]
+
+
+@pytest.mark.parametrize("why, hurt", [
+    ("a minute of the post-market missing", lambda rows: [r for r in rows if r[0] != rows[-90][0]]),
+    ("the post-market not read yet", lambda rows: rows[:-200]),
+])
+def test_a_1m_short_of_the_proven_5m_is_left_out(why, hurt):
+    t = _store()
+    assert "1" in _build(_fake_read(t))[1], "NON-VACUITY"
+    t[("AAA", "1")] = hurt(t[("AAA", "1")])
+    assert "1" not in _build(_fake_read(t))[1], why
+
+
+def test_a_short_series_carries_the_servers_own_series_from():
+    t = _store()
+    for tf in ("5", "15", "30"):
+        t[("AAA", tf)] = t[("AAA", tf)][-40:]
+    _m, packs = _build(_fake_read(t), series_from=lambda sym, tf, n: t[(sym, tf)][0][0])
+    tr = fmt.read_trailer(packs["5"])
+    assert tr["series_from"] == {"AAA": t[("AAA", "5")][0][0]}
+    assert "series_from" not in fmt.read_trailer(packs["60"])
+
+
+# ---- bounded ------------------------------------------------------------------------------------
+
+def test_the_deadline_stops_the_reads_and_what_was_built_stands(monkeypatch):
+    monkeypatch.setenv("FFSEED_ETH_DEADLINE_S", "10")
+    t = _store()
+    syms = ["AAA", "BBB", "CCC"]
+    for s in syms:
+        for tf in DAYS:
+            t[(s, tf)] = t[("AAA", tf)]
+    ticks = iter([0, 1, 5, 11, 11, 11, 11])
+    m, packs = _build(_fake_read(t), symbols=syms, clock=lambda: next(ticks))
+    assert m["counts"]["not_reached"] == 1
+    assert sorted(fmt.read_trailer(packs["5"])["symbols"]) == ["AAA", "BBB"]
+
+
+def test_the_default_floor_is_four_fifths_of_what_was_asked():
+    t, syms = _store(), [f"S{i}" for i in range(10)]
+    for s in syms[:8]:
+        for tf in DAYS:
+            t[(s, tf)] = t[("AAA", tf)]
+    assert "5" in _build(_fake_read(t), symbols=syms, floor=None)[1]
+    for tf in DAYS:
+        del t[("S7", tf)]
+    assert _build(_fake_read(t), symbols=syms, floor=None)[1] == {}
+
+
+def test_the_most_traded_symbols_only(monkeypatch):
+    from api.services import bars_sqlite
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB", "CCC", "DDD"])
+    asked = []
+    monkeypatch.setattr(bars_sqlite, "avg_dollar_volume_bulk",
+                        lambda *a: (asked.append(a), {"AAA": 1.0, "BBB": 9.0, "CCC": 5.0, "ZZZ": 99.0})[1])
+    monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "2")
+    assert eth.universe(ASOF) == ["BBB", "CCC"], "the main universe's, most traded first"
+    assert asked == [(20, 20261119, 20261004)]
+    monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "0")
+    assert eth.universe(ASOF) == ["AAA", "BBB", "CCC", "DDD"]
+
+
+def test_1500_symbols_and_any_other_number_by_the_variable_alone(monkeypatch):
+    from api.services import bars_sqlite
+    main = [f"S{i:04d}" for i in range(3600)]
+    monkeypatch.setattr(ffseed, "universe", lambda: main)
+    monkeypatch.setattr(bars_sqlite, "avg_dollar_volume_bulk", lambda *a: {s: 1.0 + i for i, s in enumerate(main)})
+    monkeypatch.delenv("FFSEED_ETH_SYMBOLS", raising=False)
+    assert eth.universe(ASOF) == main[::-1][:1500]
+    for value, want in (("3500", 3500), ("600", 600), ("0", 3600), ("", 1500), ("many", 1500)):
+        monkeypatch.setenv("FFSEED_ETH_SYMBOLS", value)
+        assert len(eth.universe(ASOF)) == want, value
+
+
+def test_a_pack_under_its_floor_is_not_named():
+    m, packs = _build(_fake_read(_store()), floor=lambda tf: 2 if tf == "5" else 1)
+    assert "5" not in m["tfs"] and "5" not in packs and "15" in m["tfs"]
+
+
+def test_clean_child_processes_build_the_very_packs_this_process_does(monkeypatch, tmp_path):
+    """The children read the same store: a real bars.db and a real proof ledger, and each is its own interpreter."""
+    from api.services import bars_sqlite, ffseed_intraday
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    bars_sqlite._drop_local_conn()
+    bars_sqlite.init_db()
+    led = ffseed_intraday._empty(ASOF)
+    try:
+        for sym in ("AAA", "BBB", "CCC"):
+            for tf in DAYS:
+                bars_sqlite.put_bars(sym, tf, [dict(zip("tohlcv", r)) for r in _rows(int(tf), DAYS[tf])])
+                if tf != "1":
+                    led["tfs"][tf][sym] = [ffseed_intraday._store_rev(sym, tf), ASOF.isoformat(), 0]
+        led["tfs"]["5"].pop("CCC")                        # ...and what is not proven is left out there too
+        ffseed_intraday.save_ledger(led)
+        kw = {"symbols": ["AAA", "BBB", "CCC"], "now": NOW, "floor": lambda tf: 1}
+        here = eth.build(ASOF, children=1, **kw)
+        theirs = eth.build(ASOF, children=2, **kw)
+    finally:
+        bars_sqlite._drop_local_conn()
+    assert set(here[1]) == set(eth.ETH_TFS) and here[0]["tfs"]["5"]["symbols"] == 2 and here[0]["tfs"]["15"]["symbols"] == 3
+    assert theirs[1] == here[1]
+    assert theirs[0]["counts"] == {"not_reached": 0, "error": 0, "inexact": 0}
+
+
+def test_a_child_that_dies_costs_its_symbols_only(monkeypatch, tmp_path):
+    import subprocess
+    from api.services import ffseed_parallel as par
+    monkeypatch.setattr(par, "_hand_over", lambda work: None)
+    monkeypatch.setattr(eth, "CHILD_GRACE_S", 0)
+    dead = type("P", (), {"wait": lambda self, t: None, "poll": lambda self: 1, "returncode": 1})
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: dead())
+    m, packs = eth.build(ASOF, symbols=["AAA", "BBB", "CCC"], children=2, now=NOW, floor=lambda tf: 1)
+    assert packs == {} and m["counts"]["not_reached"] == 3
+
+
+# ---- dark, after the day's own packs, and never in their way --------------------------------------
+
+@pytest.fixture
+def r2(monkeypatch):
+    """A bucket: {key: bytes}, and the order of the writes."""
+    from api.services import data_sync
+    store, puts = {}, []
+
+    def put(key, data, kind=None):
+        store[key] = data
+        puts.append(key)
+        return True
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: store.get(key))
+    monkeypatch.setattr(data_sync, "put_bytes", put)
+    monkeypatch.setattr(data_sync, "_client", lambda: None)
+    monkeypatch.setattr(eth, "_tries", {})
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA"])
+    from api.services import ffseed_intraday
+    monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
+    real = eth.build
+    monkeypatch.setattr(eth, "build", lambda asof, **kw: real(asof, read=_fake_read(_store()), series_from=lambda *a: None,
+                                                              now=NOW, **kw))
+    return store, puts
+
+
+def _main(store, asof=ASOF):
+    store["ffseed/latest.json"] = json.dumps({"v": 1, "kind": "ffseed", "build": "20261119T0100Z", "asof": asof.isoformat(),
+                                              "tfs": {}, "splits": {"session": "2026-11-19", "symbols": {}}}).encode()
+
+
+def test_dark_by_default(monkeypatch):
+    from api.services import data_sync
+    monkeypatch.delenv("FFSEED_ETH_ENABLED", raising=False)
+    asked = []
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: asked.append(key))
+    assert eth.run_due(NOW) is None and asked == []
+
+
+def test_nothing_is_built_before_the_days_own_packs_are_out(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    assert eth.run_due(NOW) is None and puts == []
+
+
+def test_it_publishes_once_after_them_manifest_last_and_never_writes_theirs(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    was = store["ffseed/latest.json"]
+    m = eth.run_due(NOW)
+    assert m and puts[-1] == "ffseed/eth/latest.json"
+    assert all(k.startswith("ffseed/eth/") for k in puts) and store["ffseed/latest.json"] == was
+    assert {e["key"] for e in m["tfs"].values()} == set(puts[:-1])
+    for tf, e in m["tfs"].items():
+        assert e["url"] == f"/api/seed/v1/eth/{m['build']}/{tf}.ffs" and e["bytes"] == len(store[e["key"]])
+        assert e["complete"] == {"proven": True}
+    assert json.loads(store["ffseed/eth/latest.json"])["session"] == "eth"
+    n = len(puts)
+    assert eth.run_due(NOW) is None and len(puts) == n, "the session's packs are out: nothing more"
+
+
+def test_not_once_the_next_session_has_begun(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    assert eth.run_due(datetime(2026, 11, 19, 9, 1, tzinfo=ZoneInfo("UTC"))) is None and puts == []   # 04:01 ET
+
+
+def test_a_failure_is_tried_twice_a_session_and_never_raises(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    ran = []
+
+    def boom(*a, **k):
+        ran.append(1)
+        raise RuntimeError("no")
+    monkeypatch.setattr(eth, "publish", boom)
+    for _ in range(4):
+        assert eth.run_due(NOW) is None
+    assert len(ran) == 2
+
+
+def test_the_next_days_packs_come_with_the_delta_from_the_held_ones(monkeypatch, r2):
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    _main(store)
+    assert eth.run_due(NOW)
+    held = json.loads(store["ffseed/eth/latest.json"])
+    held["asof"] = "2026-11-17"                                   # (a build of the day before, for this purpose)
+    held["build"] = "20261118T0131Z"
+    for tf, e in held["tfs"].items():
+        data = store[e["key"]]
+        pb = fmt.PackBuilder(tf, asof="2026-11-17", build=held["build"], depth=600)
+        pb.add_served("AAA", fmt.read_served(data, "AAA")[:-3])
+        old = pb.finish()
+        e["key"] = f"ffseed/eth/{held['build']}/{tf}.ffs"
+        e.update(bytes=len(old), sha256=hashlib.sha256(old).hexdigest())
+        store[e["key"]] = old
+    store["ffseed/eth/latest.json"] = json.dumps(held).encode()
+    monkeypatch.setattr(eth, "_tries", {})
+    m = eth.run_due(NOW)
+    assert m and all(e["delta"]["base"] == "20261118T0131Z" for e in m["tfs"].values())
+    assert m["tfs"]["5"]["delta"]["url"].endswith("/5.delta.ffs")
+
+
+def test_the_builder_loop_runs_it_only_after_its_tick(monkeypatch):
+    order = []
+
+    class Stop(Exception):
+        pass
+
+    def sleep(s):
+        if order:
+            raise Stop
+    monkeypatch.setattr(ffseed.time, "sleep", sleep)
+    monkeypatch.setattr(ffseed, "tick", lambda: order.append("tick"))
+    monkeypatch.setattr(eth, "run_due", lambda: order.append("eth"))
+    with pytest.raises(Stop):
+        ffseed._loop()
+    assert order == ["tick", "eth"]

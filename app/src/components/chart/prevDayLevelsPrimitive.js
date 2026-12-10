@@ -17,11 +17,16 @@ const NEAREST_LEFT = -1   // lightweight-charts MismatchDirection.NearestLeft
 // (same basis sessionShadingPrimitive uses). Returns null for daily/weekly (string
 // times) or when no prior session is loaded. Pure + exported for tests.
 import { handedMemo } from './optionsCovered'
-export function computePrevDayLevels(bars) {
+// `dayShift` (seconds, 0 unless the chart is in the 24-hour view): the trading day changes at 20:00 ET there, and the
+// overnight bars themselves (20:00 to 04:00) are left out of the previous day's high, low and close, which stay the
+// day session's own (the close is the last bar before 20:00, never an overnight print).
+export function computePrevDayLevels(bars, dayShift = 0) {
   if (!Array.isArray(bars) || bars.length < 2) return null
   const timeOf = (b) => (b?.t ?? b?.time)              // raw or lightweight-charts format
   if (typeof timeOf(bars[0]) !== 'number') return null // intraday only (numeric epoch)
-  const dayOf = (t) => Math.floor(t / 86400)
+  const dayOf = (t) => Math.floor((t + dayShift) / 86400)
+  // minutes into the (shifted) day: with a shift of 4 h, 20:00 to 04:00 ET is the first 8 hours of the trading day
+  const overnight = dayShift ? (t) => ((((Math.floor(t) + dayShift) % 86400) + 86400) % 86400) < 8 * 3600 : () => false
   const lastT = timeOf(bars[bars.length - 1])
   const curDay = dayOf(lastT)
   let prevDay = null
@@ -33,7 +38,7 @@ export function computePrevDayLevels(bars) {
   let hi = -Infinity, lo = Infinity, hiT = null, loT = null, closeT = null, closeV = null
   for (const b of bars) {
     const t = timeOf(b)
-    if (dayOf(t) !== prevDay) continue
+    if (dayOf(t) !== prevDay || overnight(t)) continue
     const h = b.h ?? b.high, l = b.l ?? b.low, c = b.c ?? b.close
     if (h != null && h > hi) { hi = h; hiT = t }
     if (l != null && l < lo) { lo = l; loT = t }

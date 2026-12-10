@@ -48,6 +48,7 @@ import {
   renderBarsTime, wrapTextLines,
 } from './drawingRenderers'
 import { useRenderBox } from './latestCallback'
+import { useReloadHold } from '../../lib/useReloadHold'
 
 // ─── Tool definitions ────────────────────────────────────────────────────────
 const POINT_COUNT = {
@@ -467,6 +468,8 @@ export default function ChartDrawingOverlay({
   }, [])
   const [mouseCoords, setMouseCoords] = useState(null)
   const [textInput, setTextInput] = useState(null)
+  // a shape half placed, or a label being typed: the quiet reload (lib/quietReload.js) waits for it
+  useReloadHold(pendingPoints.length > 0 || textInput != null, 'a drawing in progress')
   const [ctxMenu, setCtxMenu] = useState(null) // { x, y, drawingId }
   const rafRef = useRef(null)
   // Instant frame-snap handling: LWC updates priceToCoordinate ASYNC (on its next

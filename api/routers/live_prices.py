@@ -755,6 +755,10 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # rth_close / rth_volume: the last REGULAR session as of its 4:00 PM close —
             #   today's after the bell, the previous day's before the open.
             "market_session": session,
+            # Additive (2026-12-10): the extended price is an OVERNIGHT-session print (20:00 to 04:00 ET, read after
+            # the vendor's day roll). `ext_session` stays 'post_market' for every reader that knows two sessions;
+            # a reader that names the session says "Overnight" on this.
+            "overnight": bool(_unrolled and ext_price is not None),
             "ext_fresh": bool(ext_fresh),
             "ext_volume": _ext_session_volume(ticker, session, _today),
             "rth_close": (round(float(day["c"]), 2) if session == "post_market" and day.get("c")

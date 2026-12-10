@@ -31,25 +31,32 @@ export function getClientBuildId(doc) {
 }
 
 /**
- * Polls health and calls onNewBuild(id) once per new server build id, after the
- * same differing id is seen on 2 consecutive polls. Empty ids and fetch
+ * Polls health and calls onNewBuild(id, { builtAt, source }) once per new server build id, after the
+ * same differing id is seen on 2 consecutive polls OF THE SAME SOURCE (/build.json, or the /api/health
+ * fallback: two different processes must not confirm each other). Empty ids and fetch
  * failures never fire (a failure also resets the streak). Not mounted here.
  */
 export function createBuildWatcher({ fetchHealth, clientId, onNewBuild, onBuildCleared, intervalMs = 300000 }) {
   if (!clientId) return { stop() {} }
   let streakId = ''
+  let streakSource = ''
   let streak = 0
   let announced = ''
   let stopped = false
   const reset = () => {
     streakId = ''
+    streakSource = ''
     streak = 0
   }
   const poll = async () => {
     let serverId = ''
+    let source = ''
+    let builtAt = ''
     try {
       const body = await fetchHealth()
       serverId = typeof body?.build_id === 'string' ? body.build_id : ''
+      source = typeof body?.source === 'string' ? body.source : ''
+      builtAt = typeof body?.built_at === 'string' ? body.built_at : ''
     } catch {
       reset()
       return
@@ -68,15 +75,16 @@ export function createBuildWatcher({ fetchHealth, clientId, onNewBuild, onBuildC
       }
       return
     }
-    if (serverId === streakId) streak += 1
+    if (serverId === streakId && source === streakSource) streak += 1
     else {
       streakId = serverId
+      streakSource = source
       streak = 1
     }
     if (streak >= 2 && serverId !== announced) {
       announced = serverId
       try {
-        onNewBuild?.(serverId)
+        onNewBuild?.(serverId, { builtAt, source })
       } catch {
         /* a bad callback must not stop polling */
       }
@@ -107,14 +115,15 @@ export async function fetchBuildSafe({ fetchImpl = (...a) => fetch(...a), timeou
     const res = await fetchImpl('/build.json', { cache: 'no-store', signal: ctl.signal })
     if (res && res.ok) {
       const body = await res.json()
-      if (typeof body?.build_id === 'string' && body.build_id.startsWith('assets/')) return body
+      if (typeof body?.build_id === 'string' && body.build_id.startsWith('assets/')) return { ...body, source: 'build' }
     }
   } catch {
     /* fall through to health */
   } finally {
     clearTimeout(timer)
   }
-  return fetchHealthSafe({ fetchImpl, timeoutMs })
+  const h = await fetchHealthSafe({ fetchImpl, timeoutMs })
+  return h && typeof h === 'object' ? { ...h, source: 'health' } : h
 }
 
 /**

@@ -547,7 +547,7 @@ export default function PositionsTable({
       <div className={styles.empty}>
         <p>No open positions.</p>
         <p className={styles.emptyHint}>
-          Add one with the <strong>+ Add Position</strong> button above.
+          Add one with the <strong>+ Add position</strong> button above.
         </p>
       </div>
     )

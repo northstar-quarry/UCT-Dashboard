@@ -61,6 +61,7 @@ import { compareReadings, sparkPath, firstDrawn } from './authoring/assumptionFl
 // ⭐⭐ G3 — the app's one dictation button (Whisper through `/api/voice/transcribe`, the browser's speech as the
 // fallback): no second transcription path, no new dependency
 import VoiceInputButton from '../../../pages/journal-2-0/components/VoiceInputButton'
+import { useReloadHold } from '../../../lib/useReloadHold'
 
 // ⭐ UCT Signature (Direction A, owner 2026-11-16): sentence-case labels, an input well,
 // soft buttons — the primary one step brighter, never gold. Gold is only the ✦ mark.
@@ -310,7 +311,9 @@ export default function ConverseBox({
   const name = state.working && state.working.meta ? state.working.meta.name : null
 
   // ⭐ P3 UX — the conversation lives in this tab's memory only: a reload or a
-  // closed tab would lose unsaved changes silently, so the browser asks first.
+  // closed tab would lose unsaved changes silently, so the browser asks first,
+  // and the quiet reload (lib/quietReload.js) waits.
+  useReloadHold(unsaved, 'an unsaved indicator')
   useEffect(() => {
     if (!unsaved || typeof window === 'undefined') return undefined
     const warn = (e) => { e.preventDefault(); e.returnValue = '' }

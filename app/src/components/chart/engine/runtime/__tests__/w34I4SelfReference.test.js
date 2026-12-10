@@ -142,42 +142,34 @@ describe('W34-I4: the slot seed is the history operator na, never 0 (v4 spelling
   })
 })
 
-describe('W34-I4: a self read whose bar-0 value the reference does not state keeps its refusal BY NAME', () => {
-  // ⛔ Named on `thelark-lma-v2-laguerre` (`col`, line 43): a bare `col[1]` in a
-  // comparison. Whether v1/v2 starts it at `na` or 0 is capture row W34-I4-S1.
-  it('a bare self read in a comparison refuses pine:state naming the variable', () => {
-    const r = refusalOf(src(['m = sma(close, 5)', 'c = m == m[1] and c[1] == 1 ? 1 : m > m[1] ? 1 : 2', 'plot(c)']))
-    expect(r && r.guard).toBe('pine:state')
-    expect(r.token).toBe('c')
+// ⭐⭐ CENSUS WAVE 1 (2026-12-10) — these shapes waited on capture row W34-I4-S1 (does a v1/v2
+// self-reference start at `na` or at 0?) and kept `pine:state`. The row is captured: the series starts at
+// `na` and propagates it, the pair's own seed, so they are rewritten and BUILD now. Their values are graded
+// against that capture and by hand in `censusW1V2SelfRef.test.js`; here only the turn from refused to built.
+describe('W34-I4: a bare or filled self read is rewritten since census wave 1 (row W34-I4-S1 captured)', () => {
+  const builds = (body) => {
+    const r = refusalOf(src(body))
+    expect(r, r ? `${r.guard}: ${r.message}` : '').toBe(null)
+  }
+  it('a bare self read in a comparison builds', () => {
+    builds(['m = sma(close, 5)', 'c = m == m[1] and c[1] == 1 ? 1 : m > m[1] ? 1 : 2', 'plot(c)'])
   })
-  it('a bare self read in arithmetic refuses pine:state', () => {
-    const r = refusalOf(src(['x = 0.25*close + 0.75*x[1]', 'plot(x)']))
-    expect(r && r.guard).toBe('pine:state')
-    expect(r.token).toBe('x')
-  })
-  // ⛔ B1 (review): `nz(x[k], fill)` in v1/v2 reads `fill` or 0 on bar 0 by the
-  // unstated seed rule (row W34-I4-S1), so it is NOT rewritten.
-  it('the fill form nz(x[1], fill) is not rewritten; a never-forgetting one refuses pine:state by name', () => {
-    const r = refusalOf(src(['x = nz(x[1], close) + volume', 'plot(x)']))
-    expect(r && r.guard).toBe('pine:state')
-    expect(r.token).toBe('x')
-  })
-  it('the fill form never serves a guessed bar 0 (master answer: the window withholds it)', () => {
+  it('a bare self read in arithmetic builds', () => builds(['x = 0.25*close + 0.75*x[1]', 'plot(x)']))
+  it('the fill form nz(x[1], fill) builds, and bar 0 is the fill (the na seed)', () => {
+    builds(['x = nz(x[1], close) + volume', 'plot(x)'])
     const [x] = run(src(['x = 0.5*close + 0.5*nz(x[1], close)', 'plot(x)']))
-    expect(Number.isNaN(x[0])).toBe(true)
+    expect(x[0]).toBe(CLOSE[0])
   })
-  // Mutation M2 survived the first batch: every bare read above ends the line or meets
-  // `==`, so a bare read followed by `)` (the shape `nz(x[k])` also ends with) was unrailed.
-  it('a bare self read closed by a parenthesis is not rewritten and refuses pine:state', () => {
+  // Mutation M2 (first batch): a bare read closed by `)`, the shape `nz(x[k])` also ends with.
+  it('a bare self read closed by a parenthesis is rewritten', () => {
     const body = ['x = 0.25*close + (0.75*x[1])', 'plot(x)']
     const l = lexPine(src(body))
     const st = blockStatements(l.tokens, l.indents, 0)
-    expect(v2SelfReferenceStatements(st, l.version)).toBe(st)
-    expect((refusalOf(src(body)) || {}).guard).toBe('pine:state')
+    expect(v2SelfReferenceStatements(st, l.version)).not.toBe(st)
+    builds(body)
   })
-  it('one guarded and one bare read: not rewritten, refused', () => {
-    const r = refusalOf(src(['x = 0.25*close + 0.5*nz(x[1]) + 0.25*x[2]', 'plot(x)']))
-    expect(r && r.guard).toBe('pine:state')
+  it('one guarded and one bare read: rewritten, built', () => {
+    builds(['x = 0.25*close + 0.5*nz(x[1]) + 0.25*x[2]', 'plot(x)'])
   })
 })
 
@@ -204,11 +196,12 @@ describe('W34-I4: scope of the rewrite', () => {
       expect((refusalOf(s) || {}).guard).toBe('pine:cycle')
     }
   })
-  it('a read at offset 0, a self-referencing fill or any fill form is untouched', () => {
-    for (const body of [['x = 0.5*close + 0.5*nz(x[0])', 'plot(x)'], ['x = 0.5*close + 0.5*nz(x[1], x[2])', 'plot(x)'],
-      ['x = 0.5*close + 0.5*nz(x[1], close)', 'plot(x)']]) {
+  it('a read at offset 0 is untouched; a self-referencing fill or any fill form is rewritten (census wave 1)', () => {
+    const zero = stmtsOf(src(['x = 0.5*close + 0.5*nz(x[0])', 'plot(x)']))
+    expect(v2SelfReferenceStatements(zero.st, zero.version)).toBe(zero.st)
+    for (const body of [['x = 0.5*close + 0.5*nz(x[1], x[2])', 'plot(x)'], ['x = 0.5*close + 0.5*nz(x[1], close)', 'plot(x)']]) {
       const { st, version } = stmtsOf(src(body))
-      expect(v2SelfReferenceStatements(st, version)).toBe(st)
+      expect(v2SelfReferenceStatements(st, version)).not.toBe(st)
     }
   })
   // ⭐⭐ ATR-POS (2026-11-19) — a self-reference that carries a `?:` or `iff` IS rewritten now: its test's `na`
@@ -229,14 +222,10 @@ describe('W34-I4: scope of the rewrite', () => {
       expect(p.naTests).toBe(0)
     }
   })
-  it('the zero fill `nz(x[1], 0)` is rewritten; a non-zero fill is not', () => {
-    const zero = stmtsOf(src(['x = 0.5*close + 0.5*nz(x[1], 0)', 'plot(x)']))
-    expect(v2SelfReferenceStatements(zero.st, zero.version)).not.toBe(zero.st)
-    const zeroF = stmtsOf(src(['x = 0.5*close + 0.5*nz(x[1], 0.0)', 'plot(x)']))
-    expect(v2SelfReferenceStatements(zeroF.st, zeroF.version)).not.toBe(zeroF.st)
-    for (const fill of ['1', 'close', '0 + 1']) {
+  it('every fill of `nz(x[1], fill)` is rewritten (zero since ATR-POS, any since census wave 1)', () => {
+    for (const fill of ['0', '0.0', '1', 'close', '0 + 1']) {
       const { st, version } = stmtsOf(src([`x = 0.5*close + 0.5*nz(x[1], ${fill})`, 'plot(x)']))
-      expect(v2SelfReferenceStatements(st, version)).toBe(st)
+      expect(v2SelfReferenceStatements(st, version), fill).not.toBe(st)
     }
   })
   // ⛔ Review N1: the `?:` sits in a function the definition CALLS, out of the token

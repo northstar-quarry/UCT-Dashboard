@@ -648,7 +648,8 @@ window cannot build them). The D pack now holds every symbol's WHOLE served seri
   `/api/bars` warm path and the real `serve_bars_history`, a deep split included.
 
 **Whole.** A symbol whose store read returned fewer than `n` rows holds nothing older: its window starts at the
-series' first served bar. The trailer says `whole: true` and lists any other symbol in `partial` (section 3).
+series' first served bar. The trailer says `whole: true` and lists any other symbol in `partial` (section 3). A symbol whose
+oldest prices cannot be held exactly beside its newest (huge reverse splits) is packed from where they can, as `partial`.
 On the device a whole copy carries `whole` (engine.js), the bar store records its first bar (`wholeFrom`,
 source.js / persist.js) and asks no deep history join for an entry that still starts there
 (`network.deepPending`); its tail asks only the newest 30 rows. An entry the server's answer rebuilds onto
@@ -659,6 +660,11 @@ another basis no longer starts there and is due its history again.
 `/api/bars?tf=W|M` serves the STORED vendor W / M rows, which are not this D resampled (volume, the pre-2004
 adjustment history, a few recent weeks), so a derived W / M would differ from the server's. The newest week
 equals the server's for 200 / 200 symbols. Next: seed the stored W / M rows as their own packs.
+(2026-12-10) The W and M packs are EXCEPTIONS packs (`api/services/ffseed_wm_exceptions.py`; manifest entry
+`exceptions: true`, no `whole` in the trailer): per ticker, main and ext together, only the completed bars the server serves
+and this build's D pack does not give when resampled (the newest completed bar when there is none). A ticker in them is
+proven: its daily with those bars laid over IS the server's answer. `series_from` holds the `history_rev` bars-api stated
+for the ticker's rows. A device uses one only with a D copy of the same build (`resample.composeServed`).
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole
@@ -672,3 +678,16 @@ back in full. New for the full-depth pack: the START of every download waits a r
 (`workerCore.DOWNLOAD_JITTER_MS`, owner ruling 2026-11-28), so members opening the app together do not start
 together, and the page's synchronous cache is bounded by bytes as well as keys (`client.SYNC_CACHE_MAX_BYTES`,
 32 MiB beside `SYNC_CACHE_MAX` 96 keys).
+
+## 12. The extended-hours packs (2026-12-10)
+
+Section 1's packs hold the regular session only, so an intraday chart showing extended hours waits for the server.
+`api/services/ffseed_eth.py` (worker, `FFSEED_ETH_ENABLED=1`, dark) also builds, for the 1,500 most traded symbols (`FFSEED_ETH_SYMBOLS`) of the main universe, the newest 1000
+rows of BOTH sessions at 1 / 5 / 15 / 30 / 60 minutes, in this same format (the trailer's `grid` still says `rth`; the
+manifest says `"session": "eth"`, and its 60 is the extended clock grid, the chart's `60e`).
+
+- Their own manifest, `ffseed/eth/latest.json`, and builds, `ffseed/eth/<build>/<tf>.ffs` (and `.delta.ffs`, section 10).
+  `ffseed/latest.json` is not touched. Built once a session, after the main build is published.
+- Only symbols proven complete for the as-of day: every entry says `complete.proven`, and a device reads no other.
+- A device takes them only with `localStorage uct.deviceStore.eth = 1` and the account showing extended hours
+  (`app/src/data/deviceStore/extHours.js`), under its own slots (`e5.<gen>.pack`).

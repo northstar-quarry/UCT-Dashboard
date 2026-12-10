@@ -1,0 +1,202 @@
+// (2026-12-10) The switch shows a thin name's short rows once its prepare has reported and neither the server nor the lake
+// has an older one (prefetch nothingOlder), instead of at the 4 s hang guard (GEMQ, MUNJ, XVNV in the 250-switch sweep).
+//   T1 (red first) reported, nothing older: shown at once
+//   T2 CONTROL reported, older rows may come: held to the hang guard; the proof rule (paintsWholeNow) is untouched
+//   T3 CONTROL nothing older, the prepare not reported (its closed-bar rules): held
+// (2026-12-10, the extended-hours sweep) ...and a quiet name's answer that reads a bar behind the clock (peekDisplayable false)
+//   Q1 (red first) reported, it covers the view, only its newest closed bar unproved: shown at once
+//   Q2 CONTROL more than that bar unproved · Q3 CONTROL short of the view · Q4 CONTROL not reported · Q5 not the server's
+//      answer: each held
+//   Q6 the server's answer landing AFTER the report (a saved copy reported first): shown on it
+import { renderHook, act } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { HANDOFF_HANG_MS, RECHECK_MAX } from './handoffBudget'
+
+vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
+const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, wake: null, next: null, asks: [], ask: async () => {} }
+vi.mock('../data/barStore/prefetch', () => ({
+  peekDisplayable: () => st.shows,
+  lakePending: () => false,
+  deepPending: () => false,
+  holdsBars: () => false,
+  holdsWholeSeries: () => false,
+  viewDrawsNone: () => false,
+  nothingOlder: () => st.older,
+  devicePaints: () => false,
+  deviceVerdict: () => ({ paints: false, reason: 'held:rest', held: 'rest' }),
+  prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
+  prepareDailyForDisplay: () => new Promise(() => {}),
+  prefetchBarsToIDB: () => {},
+  heldRows: (s, t, o = {}) => (o.answered && !st.answered ? 0 : st.rows),
+  onlyNewestUnproven: (s, tf) => (st.newest && typeof st.newest === 'object' ? st.newest[tf] === true : st.newest),
+  recheckBehind: () => st.next,
+  recheckTail: (...a) => { st.asks.push(a); return st.ask() },
+}))
+vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
+vi.mock('../components/chart/engine/serverCompute', () => ({
+  columnsReadyFor: () => true, whenColumnsReady: () => Promise.resolve(true), warmColumnsFor: () => {},
+}))
+import useSymbolHandoff, { __resetGroupRoundsForTests } from './useSymbolHandoff'
+
+beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+const switchTo = (to) => {
+  const h = renderHook(({ s }) => useSymbolHandoff(s, '1'), { initialProps: { s: 'A' } })
+  act(() => { h.rerender({ s: to }) })
+  return h
+}
+
+describe('a thin intraday name shows when nothing older is coming', () => {
+  it('T1 reported, nothing older: shown at once', async () => {
+    st.prepared = 'current'
+    st.older = true
+    const { result } = switchTo('THIN')
+    await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+    expect(result.current).toBe('THIN')
+  })
+  it('T2 CONTROL: older rows may come: held to the hang guard', async () => {
+    st.prepared = 'current'
+    const { result } = switchTo('THIN')
+    await act(async () => { await vi.advanceTimersByTimeAsync(HANDOFF_HANG_MS - 100) })
+    expect(result.current).toBe('A')
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(result.current).toBe('THIN')
+  })
+  it('T3 CONTROL: the prepare has not reported: held', async () => {
+    st.older = true
+    const { result } = switchTo('THIN')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(result.current).toBe('A')
+  })
+})
+
+describe('a quiet name just after a bar closed (the server proves "no trade" 30 s late)', () => {
+  const quiet = (over = {}) => Object.assign(st, { prepared: 'updating', shows: false, rows: 1005, newest: true, ...over })
+  const after = async (ms = 20) => {
+    const h = switchTo('FTI')
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    return h.result
+  }
+  it('Q1 reported, the answer covers the view, only its newest bar unproved: shown at once', async () => {
+    quiet()
+    expect((await after()).current, 'held to the 4 s hang guard').toBe('FTI')
+  })
+  it('Q2 CONTROL more than the newest bar unproved: held', async () => {
+    quiet({ newest: false })
+    expect((await after(1000)).current).toBe('A')
+  })
+  it('Q3 CONTROL short of the view: held', async () => {
+    quiet({ rows: 468 })
+    expect((await after(1000)).current).toBe('A')
+  })
+  it('Q4 CONTROL the prepare has not reported (its roll hold still runs): held', async () => {
+    quiet({ prepared: null })
+    expect((await after(1000)).current).toBe('A')
+  })
+  it("Q5 / Q6 not the server's answer: held; shown when it lands", async () => {
+    quiet({ answered: false })
+    const result = await after(1000)
+    expect(result.current).toBe('A')
+    st.answered = true
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(result.current).toBe('FTI')
+  })
+})
+
+// (2026-12-10, the follow-up of #4554) a switch held only on its newest closed bar looks again when that bar is due
+describe('a switch held a bar behind looks again before its hang guard', () => {
+  const held = (over = {}) => Object.assign(st, { prepared: 'authoritative', shows: false, rows: 1005, newest: false, ...over })
+  const to = (s) => { const h = switchTo(s); return h }
+  const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  it('W1 the bar lands on the re-ask: shown then, not at the guard', async () => {
+    held({ next: { inMs: 500, ask: true }, ask: async () => { st.newest = true; st.next = null } })
+    const { result } = to('FTI')
+    await wait(480)
+    expect(st.asks.length, 'asked before its time').toBe(0)
+    expect(result.current).toBe('A')
+    await wait(60)
+    expect(st.asks.length).toBe(1)
+    expect(result.current, 'held to the 4 s hang guard').toBe('FTI')
+  })
+  it('W2 the lag rule ending needs no request: only a look', async () => {
+    held({ next: { inMs: 1000, ask: false } })
+    const { result } = to('FTI')
+    await wait(900)
+    st.newest = true; st.next = null
+    await wait(150)
+    expect(result.current).toBe('FTI')
+    expect(st.asks.length).toBe(0)
+  })
+  it('W3 the re-ask brings nothing: still held, and it never shows the chart by itself', async () => {
+    held({ next: { inMs: 500, ask: true }, ask: async () => { st.next = null } })
+    const { result } = to('FTI')
+    await wait(2000)
+    expect(st.asks.length).toBe(1)
+    expect(result.current).toBe('A')
+  })
+  it('W4 a switch left before its re-ask asks nothing', async () => {
+    held({ next: { inMs: 500, ask: true } })
+    const h = to('FTI')
+    await wait(100)
+    st.prepared = null
+    act(() => { h.rerender({ s: 'MOH' }) })
+    await wait(1500)
+    expect(st.asks.length).toBe(0)
+  })
+  it('W5 CONTROL held for anything else (short of the view, nothing due, due past the guard): no ask', async () => {
+    for (const over of [{ rows: 468, next: { inMs: 500, ask: true } }, { next: null }, { next: { inMs: HANDOFF_HANG_MS, ask: true } }]) {
+      held(over)
+      const h = to('FTI')
+      await wait(3000)
+      expect(h.result.current).toBe('A')
+      h.unmount()
+    }
+    expect(st.asks.length).toBe(0)
+  })
+  it(`W6 a bar that never lands: ${RECHECK_MAX} asks at most`, async () => {
+    held({ next: { inMs: 100, ask: true } })
+    const { result } = to('FTI')
+    await wait(3800)
+    expect(st.asks.length).toBe(RECHECK_MAX)
+    expect(result.current).toBe('A')
+  })
+
+  // two charts of one linked group, in one tree; every render's pair of shown symbols is kept
+  const linked = (tf1, tf2) => {
+    __resetGroupRoundsForTests()
+    const seen = []
+    const h = renderHook(({ s }) => {
+      const a = useSymbolHandoff(s, tf1, { group: 'charts:A' })
+      const b = useSymbolHandoff(s, tf2, { group: 'charts:A' })
+      seen.push(`${a}/${b}`)
+      return [a, b]
+    }, { initialProps: { s: 'A' } })
+    act(() => { h.rerender({ s: 'FTI' }) })
+    return { h, seen }
+  }
+  it('W7 two linked charts on ONE key: shown together, on the answer that brings the bar', async () => {
+    held({ next: { inMs: 500, ask: true }, ask: async () => { if (st.asks.length > 2) st.newest = true } })   // (the second round's)
+    const { h, seen } = linked('1', '1')
+    await wait(900)
+    expect(st.asks.length, 'one ask a chart (one request between them: prefetch.quietRoll K5)').toBe(2)
+    expect(h.result.current).toEqual(['A', 'A'])
+    await wait(200)
+    expect(h.result.current).toEqual(['FTI', 'FTI'])
+    expect(seen.filter((x) => x === 'A/FTI' || x === 'FTI/A'), 'one chart showed without the other').toEqual([])
+    const n = st.asks.length
+    await wait(3000)
+    expect(st.asks.length, 'asked after it was shown').toBe(n)
+  })
+  it('W8 a linked chart that is ready and waits for its sibling asks nothing more', async () => {
+    held({ next: { inMs: 1000, ask: true } })
+    const { h } = linked('1', '5')
+    await wait(500)
+    st.newest = { 1: true, 5: false }                          // the 1m chart's bar landed another way; the 5m's has not
+    await wait(700)
+    expect(h.result.current, 'non-vacuity: the 1m chart waits for the group').toEqual(['A', 'A'])
+    expect(st.asks.map(([, tf]) => tf)).toEqual(['5'])
+    st.newest = { 1: true, 5: true }
+    await wait(50)
+    expect(h.result.current).toEqual(['FTI', 'FTI'])
+  })
+})

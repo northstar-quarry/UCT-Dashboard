@@ -4,6 +4,7 @@ import {
   firstPaintBarsFor, firstPaintVisibleFor,
   fullBarsFor, shouldBackfill, nextBackfillDepth, spliceDeepLeftOfFresh,
 } from './barsBackfill'
+import { viewNeedOfSpan } from '../components/chart/paintLog'
 
 describe('nextBackfillDepth (progressive deep-pan)', () => {
   it('first step from the 600 shallow window lands a fast intermediate chunk', () => {
@@ -134,6 +135,11 @@ describe('firstPaintBarsFor — the budget is in VISIBLE bars', () => {
     for (const tf of ['1', '5', '15', '30', '60']) {
       expect(firstPaintBarsFor(tf, true)).toBeLessThanOrEqual(firstPaintBarsFor(tf, false))
     }
+  })
+
+  it('an extended page covers the views charts show: the default 1m view (390 bars) and its 400 of lookback, with room', () => {
+    for (const tf of ['1', '5', '15', '30']) expect(firstPaintBarsFor(tf, true)).toBeGreaterThan(viewNeedOfSpan(440))
+    expect(firstPaintBarsFor('60', true), 'four 15m rows an hour on the server').toBe(FIRST_PAINT_BARS)
   })
 
   it('never returns less than the old floor, so no timeframe regresses', () => {

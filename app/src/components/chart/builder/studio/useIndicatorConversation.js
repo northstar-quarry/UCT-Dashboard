@@ -54,6 +54,7 @@ import { turnStepAction } from '../authoring/turnSteps'
 // ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
 import { keepCheck, keptLine } from '../../proof/variants'
 import { fetchDefinitionHistory, saveVersionLabel } from '../../../../hooks/useUserDefinitions'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 
 /**
  * @param {object} p
@@ -457,6 +458,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   // ⭐ P3 UX — ✕ keeps the draft by design, and BATCH 1 keeps it across a reload of
   // this tab (sessionStorage). Closing the TAB still ends it, so ask first — for an
   // answer-only conversation too, which would otherwise vanish without a word.
+  // The quiet reload (lib/quietReload.js) waits as well.
+  useReloadHold(unsaved, 'an indicator conversation')
   useEffect(() => {
     if (!unsaved || typeof window === 'undefined') return undefined
     const warn = (e) => { e.preventDefault(); e.returnValue = '' }

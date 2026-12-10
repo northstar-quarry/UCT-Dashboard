@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVoice, getVoicePageHint } from '../context/VoiceContext'
+import { addReloadCheck } from '../lib/reloadHolds'
 import useReadAloud from './useReadAloud'
 import { buildReadAloudPlan } from './readAloudPlans'
 import {
@@ -55,6 +56,8 @@ const turnStartRef = { current: 0 }
 // Connect watchdog + a one-shot guard so a drop/timeout only errors once.
 const connectTimerRef = { current: null }
 const droppedRef = { current: false }
+// A live conversation (the WebRTC session) would be cut off by a reload: it holds the quiet reload.
+addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))
 
 // Tab close / reload: the component-unmount path no longer ends sessions, so
 // settle the server-side session record here. sendBeacon survives page unload

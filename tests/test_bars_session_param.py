@@ -12,14 +12,14 @@ Absent `session` = byte-for-byte the old behaviour (old clients, edge caching).
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import orjson
 import pytest
 
 from api.routers import bars as bars_router
-from api.services import bars_fetch
+from api.services import bars_fetch, rth_calendar
 
 _ET = ZoneInfo("America/New_York")
 
@@ -325,6 +325,81 @@ def test_http_route_and_tier_route_pass_session(monkeypatch):
     fn = next(r.endpoint for r in tier.routes if getattr(r, "path", None) == "/api/bars/{ticker}")
     import inspect
     assert "session" in inspect.signature(fn).parameters
+
+
+def _held15(st, hours, monkeypatch, quarters=range(64)):
+    """The store holds `hours` hours' worth of 15m rows, ending with Tuesday: of each day, the `quarters` from 04:00."""
+    rows, d = [], datetime(*TUE, tzinfo=_ET)
+    while len(rows) < hours * 4:
+        if rth_calendar.is_trading_day(d.date()):
+            t0 = et(d.year, d.month, d.day, 4, 0)
+            rows += [(t0 + 900 * i, 10.0, 10.5, 9.5, 10.25, 5) for i in reversed(quarters)]
+        d -= timedelta(days=1)
+    st.by_tf["15"] = sorted(rows[:hours * 4])
+    asked = []
+    real = st.get_bars
+    monkeypatch.setattr(bars_fetch._sqlite, "get_bars", lambda s, tf, n: (asked.append((tf, n)), real(s, tf, n))[1])
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from",
+                        lambda s, tf, t, limit=None: min(sum(1 for r in st._r(tf) if r[0] >= t), limit or 10 ** 9), raising=False)
+    return asked
+
+
+def test_a_first_eth_60m_answer_holds_every_hour_it_was_asked_for(store, monkeypatch):
+    asked = _held15(store["store"], 1200, monkeypatch)
+    body = _body(bars_router.serve_bars("THIN", "60", 600, session="eth"))
+    assert len(body["bars"]) == 600, "the rows a chart's first paint needs"
+    assert all(_is_clock_hour(b["t"]) and b["v"] == 20 for b in body["bars"]), "every hour whole"
+    assert max(n for tf, n in asked if tf == "15") < 3000
+
+
+def test_an_ordinary_stock_gets_them_too(store, monkeypatch):
+    # (the sweep of #4544: 40 of a day's 64 quarters, ten hours; it was answered 350-410 of the 600)
+    asked = _held15(store["store"], 1400, monkeypatch, quarters=range(12, 52))
+    body = _body(bars_router.serve_bars("THIN", "60", 600, session="eth"))
+    assert len(body["bars"]) == 600
+    assert all(b["v"] == 20 for b in body["bars"]), "every hour whole"
+    assert max(n for tf, n in asked if tf == "15") == 2408
+
+
+def test_never_more_rows_than_the_store_surely_holds(store, monkeypatch):
+    asked = _held15(store["store"], 800, monkeypatch)        # 3,200 rows, of which a third could be off the session
+    bars_router.serve_bars("THIN", "60", 600, session="eth")
+    assert max(n for tf, n in asked if tf == "15") == 2133, "every one it can be sure of, and no read that could be partial"
+
+
+def test_a_store_that_does_not_plainly_hold_them_is_read_as_before(store, monkeypatch):
+    asked = _held15(store["store"], 400, monkeypatch)
+    bars_router.serve_bars("THIN", "60", 600, session="eth")
+    assert max(n for tf, n in asked if tf == "15") == bars_fetch._DEEP_REQUEST_THRESHOLD - 1,         "never a read that could be partial past the deep threshold: the synchronous fetch"
+
+
+def test_the_count_stops_at_its_limit(monkeypatch, tmp_path):
+    from api.services import bars_sqlite
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite._drop_local_conn()
+    bars_sqlite.init_db()
+    try:
+        t0 = et(*TUE, 4, 0)
+        bars_sqlite.put_bars("THIN", "15", [{"t": t0 + 900 * i, "o": 1.0, "h": 1.1, "l": 0.9, "c": 1.0, "v": 5} for i in range(40)])
+        count = bars_sqlite.count_from
+        assert [count("thin", "15", t0), count("THIN", "15", t0, limit=25), count("THIN", "15", t0, limit=90),
+                count("THIN", "15", t0 + 900 * 30, limit=25)] == [40, 25, 40, 10]
+    finally:
+        bars_sqlite._drop_local_conn()
+
+
+def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, monkeypatch):
+    _held15(store["store"], 1200, monkeypatch)
+    cap = bars_fetch._DEEP_REQUEST_THRESHOLD - 1
+    rows = bars_router._eth_src_rows
+    assert rows("THIN", 600) == 2408 and rows("THIN", 1199) == 3200   # (4,800 stored: the surest two thirds)
+    assert rows("THIN", 600, since="1") == cap and rows("THIN", 600, to="2026-11-01") == cap
+    assert rows("THIN", 100) == 400 and rows("THIN", 3000) == 12000
+    limits = []
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda s, tf, t, limit=None: (limits.append(limit), 10 ** 9)[1])
+    assert rows("THIN", 600) == 2408 and limits == [2408 * 3 // 2], "counted no further than it needs"
+    monkeypatch.setattr(bars_fetch._sqlite, "count_from", lambda *a, **k: 1 / 0)
+    assert rows("THIN", 600) == cap
 
 
 # ── review #1061 fixes ───────────────────────────────────────────────────────

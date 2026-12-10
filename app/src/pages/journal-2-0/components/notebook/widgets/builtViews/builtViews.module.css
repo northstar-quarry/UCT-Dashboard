@@ -528,7 +528,7 @@
    (`data-jboard` on the workspace root), so a note's embedded widget is drawn exactly as before. No boxes inside
    the widget card, hairlines between rows, two greys of text, colour only on signed numbers, no gold. ── */
 :global([data-jboard]) .numbers {
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
   gap: var(--jb-s-10) 0;
 }
 :global([data-jboard]) .metric {
@@ -553,9 +553,15 @@
   color: var(--text-bright);
 }
 :global([data-jboard]) .metricValue {
+  /* the figure never breaks; in a column too narrow for both, its "small sample" badge is the one cut short
+     (never laid over the next figure, and never pushed onto a second line the card has no room for) */
+  display: flex;
+  align-items: center;
+  gap: var(--jb-s-6);
+  min-width: 0;
   overflow-wrap: normal;
   white-space: nowrap;
-  font-size: clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px));
+  font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px)));
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -581,6 +587,12 @@
   background: rgba(248, 247, 243, 0.06);
   color: var(--text-muted);
   letter-spacing: 0;
+}
+:global([data-jboard]) .metricValue .badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 :global([data-jboard]) .drillable {
   margin: calc(var(--jb-s-3) * -1) calc(var(--jb-s-6) * -1);
@@ -718,6 +730,11 @@
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
+/* A widget that is one figure alone gives it the room: larger than a figure that shares the card. */
+:global([data-jboard]) .numbers[data-lone] .metricValue { font-size: clamp(var(--jb-fs-18, 17px), 17cqi, var(--jb-fs-34, 36px)); }
+
+:global([data-jboard]) .numbers[data-lone] .metricHidden { font-size: var(--text-md, 13px); }
+
 /* ── A board widget's own look (board/widgetLook.js): the fine settings in its settings window. ── */
 .barPlain {
   fill: #c9c6be;
@@ -733,8 +750,19 @@
   text-align: center;
 }
 :global([data-jboard]) .numbers[data-align='center'] .metricBody { align-items: center; }
+:global([data-jboard]) .numbers[data-align='center'] .metricValue { justify-content: center; }
 /* "Mark each period" off: the points rest invisible and show under the pointer, on focus and when selected. */
 :global([data-jboard]) [data-dots='off'] circle { opacity: 0; transition: opacity var(--duration-fast) ease; }
 :global([data-jboard]) [data-dots='off'] .mark[data-active] circle,
 :global([data-jboard]) [data-dots='off'] .mark:focus-visible circle { opacity: 1; }
 :global([data-jboard]) .list[data-dense] .listRow { padding: var(--jb-s-3) var(--jb-s-6); font-size: var(--jb-fs-12_5, 12px); }
+
+/* A narrow widget (a tablet's three-column card) stacks its figures: there the "from 28 trades" lines are left to
+   "What this shows", so two figures fit the card instead of the second being cut off. The widget's inner box is the
+   size container (Board.module.css .wInner); the switch is a custom property because a figure is its own container. */
+:global([data-jboard]) .metricCount { display: var(--jb-count, block); }
+@container (max-width: 250px) {
+  :global([data-jboard]) .numbers:not([data-lone]) { --jb-count: none; --jb-fig: var(--jb-fs-16, 17px); row-gap: 4px; }
+  :global([data-jboard]) .numbers:not([data-lone]) .metric { gap: 0; }
+  :global([data-jboard]) .numbers:not([data-lone]) .metric + .metric { padding-left: 0; border-left: 0; }
+}

@@ -15,6 +15,7 @@ import NotebookReturnMetricsPanel from '../components/admin/NotebookReturnMetric
 import { formatETDate } from '../utils/timeAgo'
 import ChoiceMenu from '../components/chart/ChoiceMenu'
 import { isAppVisible } from '../lib/deskVisibility'
+import { parseServerTime } from '../lib/serverTime'
 import { useConfirm } from './admin/AdminConfirm'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
@@ -25,7 +26,7 @@ import Textarea from '../components/ui/Textarea'
 const FILTERS = [
   { key: null, label: 'All' },
   { key: 'pro', label: 'Pro' },
-  { key: 'free', label: 'Free' },
+  { key: 'free', label: 'No plan' },
   { key: 'comped', label: 'Comped' },
 ]
 
@@ -133,18 +134,21 @@ function copyToClipboard(text) {
 
 // ── Sub-components ──
 function StatusText({ status }) {
-  if (!status) return <span className={styles.statusCanceled}>none</span>
-  if (status === 'active') return <span className={styles.statusActive}>active</span>
-  if (status === 'trialing') return <span className={styles.statusTrialing}>trialing</span>
-  if (status === 'comped') return <span className={styles.statusActive}>comped</span>
-  return <span className={styles.statusCanceled}>{status}</span>
+  if (!status) return <span className={styles.statusCanceled}>No subscription</span>
+  if (status === 'active') return <span className={styles.statusActive}>Active</span>
+  if (status === 'trialing') return <span className={styles.statusTrialing}>Trial</span>
+  if (status === 'comped') return <span className={styles.statusActive}>Comped</span>
+  const words = String(status).replace(/_/g, ' ')
+  return <span className={styles.statusCanceled}>{words.charAt(0).toUpperCase() + words.slice(1)}</span>
 }
 
 function PlanBadge({ plan }) {
   const cls = plan === 'pro' ? styles.badgePro
     : plan === 'comped' ? styles.badgeComped
     : styles.badgeFree
-  return <span className={`${styles.badge} ${cls}`}>{plan}</span>
+  // There is no free tier: a member without Pro or a comp has no plan, so say that rather than "free".
+  const label = plan === 'pro' ? 'Pro' : plan === 'comped' ? 'Comped' : 'None'
+  return <span className={`${styles.badge} ${cls}`}>{label}</span>
 }
 
 function ActionBadge({ action }) {
@@ -387,6 +391,39 @@ function AnnouncementSection() {
 // ⭐ (2026-12-01, zero-network C1) the members' own interaction speed (pages/admin/PerfInteractions.jsx), loaded only
 // when opened: no route of its own, so the surfaces manifest (in every page's first download) gains no row.
 const PerfInteractions = lazy(() => import('./admin/PerfInteractions'))
+// Compass voice testing (moved here from Settings, 2026-12-09): operator tools, not a member preference. Every one of
+// these reads the SIGNED-IN admin's own voice sessions (each endpoint scopes to user.id), so they are labelled that way.
+const VoiceSessionsPanel = lazy(() => import('../components/voice/VoiceSessionsPanel'))
+const VoiceTelemetryPanel = lazy(() => import('../components/voice/VoiceTelemetryPanel'))
+const VoiceHallucinationsPanel = lazy(() => import('../components/voice/VoiceHallucinationsPanel'))
+const VoiceLearningPanel = lazy(() => import('../components/voice/VoiceLearningPanel'))
+
+function VoiceTestingBlock() {
+  // Closed by default: the four panels make a dozen requests between them, and most visits to this section are for
+  // the news sources above. They mount (and fetch) only once opened.
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={styles.healthSection}>
+      <div className={styles.sectionHeader}>
+        <span className={styles.sectionTitle}>Compass voice testing</span>
+        <button type="button" className={styles.refreshBtn} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {open ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      <p className={styles.queueClear}>Your own voice sessions with Compass, not members’: session traces, usage and cost, numbers it got wrong, and what it is learning.</p>
+      {open && (
+        <Suspense fallback={<div className={styles.loading}>Loading…</div>}>
+          <div className={styles.voiceStack}>
+            <VoiceSessionsPanel />
+            <VoiceTelemetryPanel />
+            <VoiceHallucinationsPanel />
+            <VoiceLearningPanel />
+          </div>
+        </Suspense>
+      )}
+    </div>
+  )
+}
 function InteractionSpeedSection() {
   const [open, setOpen] = useState(false)
   return (
@@ -686,40 +723,21 @@ function PageAnalytics() {
     <div className={styles.analyticsSection}>
       <div className={styles.sectionTitle}>Most-visited pages, last 7 days</div>
       <div className={styles.analyticsBars}>
-        {data.slice(0, 10).map(d => (
+        {data.slice(0, 15).map(d => (
           <div key={d.page} className={styles.analyticsBarRow}>
-            <span className={styles.analyticsBarLabel}>{d.page}</span>
+            <span className={styles.analyticsBarLabel} title={d.page}>{d.page}</span>
             <div className={styles.analyticsBarTrack}>
               <div
                 className={styles.analyticsBar}
                 style={{ width: `${(d.views / maxViews) * 100}%` }}
               />
             </div>
-            <span className={styles.analyticsBarVal}>{d.views}</span>
-            <span className={styles.analyticsBarUsers}>{d.unique_users}u</span>
+            <span className={styles.analyticsBarVal}>{d.views} {d.views === 1 ? 'view' : 'views'}</span>
+            <span className={styles.analyticsBarUsers}>{d.unique_users} {d.unique_users === 1 ? 'member' : 'members'}</span>
           </div>
         ))}
       </div>
-      <div className={styles.analyticsTable}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Page</th>
-              <th>Views</th>
-              <th>Members</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map(d => (
-              <tr key={d.page}>
-                <td className={styles.analyticsPageCell}>{d.page}</td>
-                <td>{d.views}</td>
-                <td>{d.unique_users}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {data.length > 15 && <div className={styles.queueClear}>and {data.length - 15} more pages</div>}
     </div>
   )
 }
@@ -1396,7 +1414,7 @@ export const ADMIN_SECTIONS = [
   { id: 'community', label: 'Community', icon: 'community', lede: 'Announcements to members, reports from The Floor and chat moderation.' },
   { id: 'growth', label: 'Growth', icon: 'graph', lede: 'Where members go, referrals, what they ask AI Search and how often they come back.' },
   { id: 'health', label: 'Health', icon: 'wave', lede: 'Maintenance mode, billing sync, and every data pipeline\u2019s last run.' },
-  { id: 'content', label: 'Content and AI', icon: 'sparkle', lede: 'News sources and the catalyst curator\u2019s learned rules.' },
+  { id: 'content', label: 'Content and AI', icon: 'sparkle', lede: 'News sources, the catalyst curator\u2019s learned rules, and Compass voice testing.' },
   { id: 'tools', label: 'Review tools', icon: 'wrench', lede: 'The dedicated admin pages: review queues, diagnostics and spend.' },
   { id: 'audit', label: 'Audit log', icon: 'shield', lede: 'What admins changed, newest first, and recent account activity.' },
 ]
@@ -1846,6 +1864,13 @@ export default function Admin() {
     : '0.0'
 
   const openTickets = ticketStats ? (ticketStats.open ?? 0) : 0
+  // Waiting = the member wrote and we have not answered since (server-derived; an older server without the field
+  // falls back to the open count). The oldest wait is what members feel, so the overview leads with it.
+  const waitingTickets = ticketStats ? (ticketStats.waiting ?? openTickets) : 0
+  const oldestWaitAt = ticketStats?.oldest_waiting_at ? parseServerTime(ticketStats.oldest_waiting_at) : null
+  const oldestWaitH = oldestWaitAt && !Number.isNaN(oldestWaitAt.getTime()) ? (Date.now() - oldestWaitAt.getTime()) / 3.6e6 : null
+  const oldestWaitText = oldestWaitH == null ? null
+    : oldestWaitH < 1 ? 'under an hour' : oldestWaitH < 48 ? `${Math.floor(oldestWaitH)}h` : `${Math.floor(oldestWaitH / 24)} days`
 
   return (
     <div className={`uct-sig ${styles.page}`}>
@@ -1995,12 +2020,15 @@ export default function Admin() {
                   <span className={styles.statLabel}>Cancelled, 30 days</span>
                 </div>
               </div>
-              {(openTickets > 0 || maintenanceMode) && (
+              {(waitingTickets > 0 || maintenanceMode) && (
                 <div className={styles.attention}>
-                  {openTickets > 0 && (
-                    <button type="button" className={styles.attentionRow} onClick={() => goSection('support')}>
+                  {waitingTickets > 0 && (
+                    <button type="button" className={`${styles.attentionRow} ${oldestWaitH >= 24 ? styles.attentionLate : ''}`} onClick={() => goSection('support')}>
                       <UIcon name="chat" size={14} gold={false} />
-                      <span>{openTickets} open ticket{openTickets === 1 ? '' : 's'} waiting for a reply</span>
+                      <span>
+                        {waitingTickets} ticket{waitingTickets === 1 ? '' : 's'} waiting for a reply
+                        {oldestWaitText && <span className={styles.attentionMeta}> · oldest has waited {oldestWaitText}</span>}
+                      </span>
                       <UIcon name="chevronRight" size={13} gold={false} />
                     </button>
                   )}
@@ -2060,10 +2088,10 @@ export default function Admin() {
                 </div>
 
                 {usersLoading ? (
-                  <div className={styles.loading}>Loading members\u2026</div>
+                  <div className={styles.loading}>Loading members…</div>
                 ) : (
                   <div className={styles.tableWrap}>
-                    <table className={styles.table}>
+                    <table className={`${styles.table} ${styles.membersTable}`}>
                       <thead>
                         <tr>
                           <th style={{ width: 32 }}>
@@ -2094,7 +2122,7 @@ export default function Admin() {
                           const isComped = u.sub_status === 'comped'
                           return (
                             <tr key={u.id}>
-                              <td>
+                              <td className={styles.mcCheck}>
                                 <Checkbox
                                   aria-label={`Select ${u.email}`}
                                   className={styles.checkbox}
@@ -2102,19 +2130,19 @@ export default function Admin() {
                                   onChange={() => toggleSelectUser(u.id)}
                                 />
                               </td>
-                              <td className={styles.emailCell}>
+                              <td className={`${styles.emailCell} ${styles.mcEmail}`}>
                                 <button type="button" className={styles.emailBtn} onClick={() => setDrawerUserId(u.id)} title="Open this member's account">
                                   {u.email}
                                 </button>
                               </td>
-                              <td className={styles.nameCell}>{u.display_name || '\u2014'}</td>
-                              <td>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+                              <td className={`${styles.nameCell} ${styles.mcName}`}>{u.display_name || '\u2014'}</td>
+                              <td className={styles.mcTags}>
+                                <div className={styles.memberTags}>
                                   {(u.tags || []).map(t => <TagPill key={t} tag={t} />)}
                                 </div>
                               </td>
-                              <td><PlanBadge plan={plan} /></td>
-                              <td><StatusText status={u.sub_status} /></td>
+                              <td className={styles.mcPlan}><PlanBadge plan={plan} /></td>
+                              <td className={styles.mcStatus}><StatusText status={u.sub_status} /></td>
                               <td className={styles.hideOnMobile}>
                                 {u.email_verified
                                   ? <span className={styles.verifiedYes}>&#10003;</span>
@@ -2124,8 +2152,8 @@ export default function Admin() {
                               <td className={`${styles.dateCell} ${styles.hideOnMobile}`}>
                                 {u.last_login_at ? timeAgo(u.last_login_at) : '\u2014'}
                               </td>
-                              <td className={styles.dateCell}>{formatDate(u.created_at)}</td>
-                              <td className={styles.actionsCell}>
+                              <td className={`${styles.dateCell} ${styles.mcSignup}`}>{formatDate(u.created_at)}</td>
+                              <td className={`${styles.actionsCell} ${styles.mcActions}`}>
                                 {u.stripe_customer_id && (
                                   <a
                                     href={`https://dashboard.stripe.com/customers/${u.stripe_customer_id}`}
@@ -2473,6 +2501,7 @@ export default function Admin() {
             <>
               <TwitterAccountsPanel />
               <CatalystRulesPanel />
+              <VoiceTestingBlock />
             </>
           )}
 

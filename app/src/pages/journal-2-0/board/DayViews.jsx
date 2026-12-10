@@ -61,8 +61,11 @@ export function MonthHeatView({ params, onDrill }) {
   const model = tableModelOf(params || {})
   const m = measuresOf(params || {})[0]
   const group = useCellGroup()
+  // The day under the pointer or the keyboard: written out under the grid, where the key to the shades rests.
+  const [at, setAt] = useState(null)
   const { weeks, rowsShown, max, months } = weeksOf(model.rows)
   if (!weeks.length || !m) return <p className={s.wNote}>{NO_ROWS}</p>
+  const years = spansYears([weeks[0][0].day, weeks[weeks.length - 1][6].day])
   // Each traded day's place among the doors, in reading order down the weekday rows (the arrow keys follow it).
   const order = new Map()
   for (let d = 0; d < rowsShown; d += 1) for (const w of weeks) if (w[d].row) order.set(w[d].day, order.size)
@@ -79,13 +82,26 @@ export function MonthHeatView({ params, onDrill }) {
             if (!row) return <span key={day} className={s.heatCell} data-step="0" />
             const value = valueOf(row)
             const speech = `${day}: ${cellSpeech(row.values[0], m)}`
+            const item = group.itemProps(order.get(day), drillFor(onDrill, row, day), speech)
+            const here = { day, weekday: wd, text: row.values[0]?.text ?? '', dir: value == null ? undefined : value >= 0 ? 'up' : 'down' }
+            const leave = () => setAt(a => (a?.day === day ? null : a))
             return (
-              <span key={day} className={s.heatCell} title={speech} data-step={stepOf(value, max)}
-                data-dir={value == null ? undefined : value >= 0 ? 'up' : 'down'}
-                {...group.itemProps(order.get(day), drillFor(onDrill, row, day), speech)} />
+              <span key={day} className={s.heatCell} data-step={stepOf(value, max)} data-dir={here.dir} data-at={at?.day === day ? '' : undefined}
+                {...item} onPointerEnter={() => setAt(here)} onPointerLeave={leave}
+                onFocus={(e) => { item.onFocus?.(e); setAt(here) }} onBlur={(e) => { item.onBlur?.(e); leave() }} />
             )
           }),
         ])}
+      </div>
+      <div className={s.heatFoot} aria-hidden="true">
+        {at ? (
+          <span className={s.colsAt} data-testid="heat-readout">{`${at.weekday}, ${periodText(at.day, years)}`}{' '}<b data-dir={at.dir}>{at.text}</b></span>
+        ) : (
+          <span className={s.heatKey} data-testid="heat-key">
+            Smaller{[1, 2, 3, 4].map(k => <i key={k} className={s.heatCell} data-step={k} data-dir="up" />)}larger
+            <i className={s.heatCell} data-step="3" data-dir="down" />a losing day
+          </span>
+        )}
       </div>
     </div>
   )

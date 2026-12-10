@@ -174,7 +174,10 @@ def _compass_chat(user: dict) -> list[dict]:
         except Exception as e:  # noqa: BLE001
             log.warning("[ai-meters] compass_chat read failed (%s)", type(e).__name__)
             used, limit = None, coach_chat.RATE_LIMIT_PER_DAY
-        row = _meter(f"compass_chat:{acct['id']}", f"Compass chat messages ({acct['name']})",
+        # A member with one journal account (nearly all) saw "Compass chat messages (Default)": name it only
+        # when there is more than one to tell apart.
+        label = f"Compass chat messages ({acct['name']})" if len(accounts) > 1 else "Compass chat messages"
+        row = _meter(f"compass_chat:{acct['id']}", label,
                      "api/services/journal_two/coach_chat.py", "messages", "day",
                      "j2_chat_messages (member's own, per account)", used, limit)
         row["resets"] = "midnight UTC"     # the door counts by UTC date

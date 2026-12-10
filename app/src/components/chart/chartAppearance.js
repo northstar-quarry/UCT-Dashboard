@@ -47,7 +47,7 @@ export const PER_CHART_KEYS = Object.freeze([
   // panes
   'paneOrder', 'paneSizes', 'paneSeriesOrder',
   // compare symbols + the chart's scale / data mode (toolbar state, not Chart Settings)
-  'comparisonSymbols', 'compareHideBase', 'invertScale', 'logScale', 'percentScale', 'heikinAshi',
+  'comparisonSymbols', 'compareHideBase', 'invertScale', 'logScale', 'percentScale', 'heikinAshi', 'overnightSession',
   'extendedHoursShading', 'sessionView', 'breadthChartType',
   // drawings
   'hideDrawings', 'drawingDefaults',

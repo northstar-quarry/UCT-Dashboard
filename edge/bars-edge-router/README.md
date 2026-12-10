@@ -164,6 +164,8 @@ R2; no origin is asked:
 * `/api/seed/v1/<YYYYMMDDTHHMMZ>/<tf>.ffs` (`tf` = 1 5 15 30 60 D) — one timeframe's whole pack.
   `private, immutable` for a year; a single `Range` is answered 206 (resumed downloads); the Worker
   keeps a copy of each whole pack in the data center's Cache API under `/api/seed/__edge/`.
+* `/api/seed/v1/eth/latest.json` and `/api/seed/v1/eth/<build>/<tf>.ffs` (`.delta.ffs`; `tf` = 1 5 15 30 60): the
+  extended-hours packs (`api/services/ffseed_eth.py`), served the same way. 404 until that builder is armed.
 
 Entitlement is enforced exactly as on `/api/hist/` (member cookie or service header, else 401).
 Bindings: `SEED` (R2 bucket; falls back to `HISTORY`), optional `SEED_PREFIX` (default `ffseed/`,

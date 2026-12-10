@@ -339,6 +339,77 @@ def daily_alive() -> bool:
     return t is not None and (_now_mono() - t) <= DAILY_ALIVE_S
 
 
+# ⛔⛔ (2026-12-10, the ticker sweep) THE DAILY POLL'S LAST SUCCESS OUTLIVES THIS PROCESS. `daily_last_ok_wall` lived only
+# in the memory of the process that polls, and the poll stops at 20:00 ET. So a bars-api restart after 20:00 (and any
+# follower process) knew of no success until 04:00 the next session, `bars_fetch._wm_daily_poll_settled` said "not
+# settled", the W/M overlay never ran, and every symbol's FIRST W/M answer all night was the stored table: completed
+# weeks frozen as their first partial bar, replaced on the chart a moment later. Measured on production 2026-12-10
+# 03:00Z: 30 of 40 random symbols outside the W pack answered 1 to 4 wrong completed weeks first (XLPD's week of
+# 12-04 closed 36.79, really 34.30). The success is kept in bars.db, so it travels with the rows it vouches for: a
+# fresh or replaced database has none, and unknown still reads as not settled.
+_DAILY_OK_DDL = ("CREATE TABLE IF NOT EXISTS live_daily_ok ("
+                 "id INTEGER PRIMARY KEY CHECK (id = 1), wall REAL NOT NULL)")
+#: seconds between saves (the poll succeeds every DAILY_POLL_S)
+DAILY_OK_SAVE_S = 60.0
+#: ⛔ seconds the save may wait, for the store's write lock and again for SQLite's. It runs in the thread that takes the
+#: poll's reports: a wait of DAILY_ALIVE_S there (the tier's busy timeout alone is 30 s) would read as a dead poll and
+#: turn daily coverage off mid-session. A save that cannot have the lock is dropped; the next report tries again.
+DAILY_OK_WAIT_S = 1.0
+#: seconds a read of the saved value is held (a process that does not poll asks on every W/M read)
+DAILY_OK_READ_S = 30.0
+_daily_ok = {"saved_mono": None, "read_mono": None, "read": None}
+
+
+def _save_daily_ok(wall: float) -> bool:
+    """Keep the poll's success for the processes after this one, at most every DAILY_OK_SAVE_S. Never raises."""
+    now = _now_mono()
+    last = _daily_ok["saved_mono"]
+    if last is not None and now - last < DAILY_OK_SAVE_S:
+        return False
+    from api.services import bars_sqlite
+    try:
+        if not bars_sqlite._WRITE_LOCK.acquire(timeout=DAILY_OK_WAIT_S):
+            return False
+        c = busy = None
+        try:
+            c = bars_sqlite._conn()
+            busy = int(c.execute("PRAGMA busy_timeout").fetchone()[0])
+            c.execute(f"PRAGMA busy_timeout={int(DAILY_OK_WAIT_S * 1000)}")
+            c.execute(_DAILY_OK_DDL)
+            c.execute("INSERT OR REPLACE INTO live_daily_ok(id, wall) VALUES (1, ?)", (float(wall),))
+            c.commit()
+        finally:
+            try:
+                bars_sqlite._rollback_quietly(c)       # a save that failed leaves no transaction open on this thread
+                if busy is not None:
+                    c.execute(f"PRAGMA busy_timeout={busy}")
+            finally:
+                bars_sqlite._WRITE_LOCK.release()
+        _daily_ok["saved_mono"] = now
+        return True
+    except Exception as e:  # noqa: BLE001 - this process still knows; only a later one would not
+        _log.warning("[bars-live] daily success save failed: %s", e)
+        return False
+
+
+def daily_last_ok_wall() -> Optional[float]:
+    """When (unix s) the daily poll last succeeded: this process's own success, the leader's (a follower), or the one
+    saved in bars.db by a process before this one. None: unknown."""
+    wall = _view.view().get("daily_last_ok_wall") if _view is not None else _state["daily_last_ok_wall"]
+    if wall is not None:
+        return float(wall)
+    now = _now_mono()
+    if _daily_ok["read_mono"] is None or now - _daily_ok["read_mono"] >= DAILY_OK_READ_S:
+        from api.services import bars_sqlite
+        try:
+            row = bars_sqlite._conn().execute("SELECT wall FROM live_daily_ok WHERE id = 1").fetchone()
+            _daily_ok["read"] = float(row[0]) if row else None
+        except Exception:  # noqa: BLE001 - no table: a fresh or replaced database
+            _daily_ok["read"] = None
+        _daily_ok["read_mono"] = now
+    return _daily_ok["read"]
+
+
 def covered(ticker: str, tf: str) -> bool:
     """True when `ticker`'s `tf` series is current by construction (see module doc)."""
     if not enabled():
@@ -1186,9 +1257,13 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
     """One transaction for the whole batch, through the store's own write path so the
     impossible-bar gate still applies."""
     from api.services import bars_sqlite
+    from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
     for sym, ts, o, h, l, c, v in rows:
-        by_sym.setdefault(sym, []).append({"t": ts, "o": o, "h": h, "l": l, "c": c, "v": v})
+        # ⛔ (2026-12-10, the ticker sweep) EVERY LIVE ROW AT THE STORE'S GRAIN (`bars_fetch.PRICE_DP`), as every provider
+        # row is. The feed's price went in as received (28.836561), so the served candle differed from the device's own
+        # (28.8366: app/src/data/deviceStore/price.js mirrors this grain) and the chart redrew it after the first paint.
+        by_sym.setdefault(sym, []).append({"t": ts, "o": _px(o), "h": _px(h), "l": _px(l), "c": _px(c), "v": v})
     # ⛔ A row the store refused (the impossible-bar gate) must never be vouched for by the per-ticker proof, and ONE
     # refused ticker must not cost the others theirs (review of #2738: a 1m push is the covered universe in one batch;
     # skipping the whole batch put every liquid name on the 30 s floor). The store names the refused tickers; a store
@@ -1791,6 +1866,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
     """Today's daily bar per ticker from the provider's whole-market snapshot `day`.
     A ticker with no regular-session print yet (zeros) gets no row: its newest stored
     daily bar (yesterday) is then the truth, exactly as the provider's daily series."""
+    from api.services.bars_fetch import _px
     from api.services.vendor_symbols import app_symbol
     out = []
     for t in tickers:
@@ -1803,6 +1879,7 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
             o, h, l, c, v = (float(day.get(k) or 0) for k in ("o", "h", "l", "c", "v"))
         except (TypeError, ValueError):
             continue
+        o, h, l, c = _px(o), _px(h), _px(l), _px(c)   # the store's grain, so `_seed_last_from_store` compares like with like
         if not sym or min(o, h, l, c) <= 0:
             continue
         out.append((sym, today_ymd, o, h, l, c, int(v)))
@@ -1923,9 +2000,10 @@ def apply_daily_report(msg) -> None:
     with _lock:
         _daily_seen.update(payload or ())
         _state["daily_last_ok_mono"] = _now_mono()
-        _state["daily_last_ok_wall"] = time.time()
+        wall = _state["daily_last_ok_wall"] = time.time()
         _state["daily_rows_written"] += int(n or 0)
         _state["daily_polls"] += 1
+    _save_daily_ok(wall)
 
 
 def _daily_listener(q) -> None:
@@ -3225,6 +3303,16 @@ def _settle_loop() -> None:
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)
+            # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
+            from api.services import bars_night_fill as _night
+            _ymd_due = _night.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _night.run_night(_ymd_due)
+            # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
+            from api.services import bars_vendor_check as _vcheck
+            _ymd_due = _vcheck.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _vcheck.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3601,7 +3689,19 @@ def status() -> dict:
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
+        try:
+            from api.services import bars_night_fill as _night
+            s["night_fill"] = _night.status()
+            from api.services import bars_vendor_check as _vcheck
+            s["vendor_check"] = _vcheck.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
+        try:
+            from api.services import split_auto
+            s["split_auto"] = split_auto.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         if enabled1():
             m1 = {k: v for k, v in _s1.items() if k != "m1_last_push_mono"}
             m1.update(covered1=len(_covered1), gap1_pending=len(_gap1_from),
@@ -3627,6 +3727,7 @@ def _reset_for_tests() -> None:
     _restored = None
     _view = None
     _ckpt.update({"last_mono": None, "saves": 0, "save_errors": 0, "loaded": None, "adopted": 0})
+    _daily_ok.update(saved_mono=None, read_mono=None, read=None)
     with _lock:
         for k in _state:
             _state[k] = 0 if isinstance(_state[k], int) and k not in (

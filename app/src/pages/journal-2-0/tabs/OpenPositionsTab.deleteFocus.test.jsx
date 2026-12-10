@@ -101,11 +101,11 @@ describe('position delete (OpenPositionsTab) -- focus goes to the neighbouring r
     expect(document.activeElement.getAttribute('data-hub-pos')).toBe('2')   // MSFT
   })
 
-  it('deleting the only row lands on "+ Add Position"', async () => {
+  it('deleting the only row lands on "+ Add position"', async () => {
     store.positions = [pos(7, 'AMD')]
     const user = userEvent.setup()
     render(<OpenPositionsTab settings={{}} />)
     await deletePosition(user, 'AMD')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: '+ Add Position' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '+ Add position' }))
   })
 })

@@ -133,6 +133,12 @@ NL1_ENV = "UCT_AGENT_NL1"
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
 PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
+#: R1 rail challenge (pl-notes LANGUAGE-RULES-R1R3-DESIGN-1208): a browser rail that would ask about the model's plan sends it back
+#: ONCE with the rail's finding (the reroute call). Default OFF; served to admins only (routers/uct_agent.agent_config).
+RAIL_REPAIR_ENV = "UCT_AGENT_RAIL_REPAIR_ENABLED"
+#: GAP 2 (AUDIT ruling 12-09, T3): the browser's exclusion gate lets ONE exact revert of the previous turn's change through.
+#: Default OFF; served to admins only (routers/uct_agent.agent_config).
+REVERT_EXCEPTION_ENV = "UCT_AGENT_REVERT_EXCEPTION_ENABLED"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -272,6 +278,16 @@ def choose_lines_enabled() -> bool:
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
+
+
+def rail_repair_enabled() -> bool:
+    """R1 rail challenge: the browser's rail finding is accepted as a repair on the default path only while this flag is "1"."""
+    return os.environ.get(RAIL_REPAIR_ENV, "").strip() == "1"
+
+
+def revert_exception_enabled() -> bool:
+    """GAP 2: the exclusion gate's revert exception is served (admins only) only while this flag is exactly "1"."""
+    return os.environ.get(REVERT_EXCEPTION_ENV, "").strip() == "1"
 
 
 def nl1_enabled() -> bool:
@@ -3058,6 +3074,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              routing: dict | None = None, conversation_title: str | None = None,
              on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
+             repair_admin: bool = False,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
              v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
@@ -3153,7 +3170,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # (usage is bound below, before any finish runs: late binding)
         finish = lambda e, raw: ledger_items.finish_items(_finish0(e, raw), raw, msg, valid_refs, usage)  # noqa: E731
     blocks = [_block("workspace_context", context or {})]
-    repair_in = validate_repair(repair, {c["name"] for c in caps}) if nl1 else None
+    # (AUDIT-2 N1, 12-09) the rail repair is served to ADMINS only (router.agent_config): the server enforces the same, so a
+    # member's hand-made `repair` is ignored exactly as with the flag off (the router passes repair_admin from the user's role)
+    repair_in = validate_repair(repair, {c["name"] for c in caps}) if (nl1 or (rail_repair_enabled() and repair_admin)) else None
     ref_block = reference_block(reference) if nl1 else None
     if nl1:
         # NL-1's cache blocks, most stable first: [the core + rules + glossary] [reference data] [this request's

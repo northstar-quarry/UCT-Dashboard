@@ -67,6 +67,33 @@ describe('Admin console sections', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeInTheDocument()
   })
 
+  it('Overview leads with tickets waiting on us and how long the oldest has waited, late after a day', async () => {
+    const stamp = new Date(Date.now() - 30 * 3.6e6).toISOString().slice(0, 19).replace('T', ' ') // 30 h ago, server style
+    const base = answer
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      const body = String(url).includes('/admin/tickets/stats')
+        ? { open: 3, in_progress: 0, resolved: 1, waiting: 1, oldest_waiting_at: stamp } : base(url, init)
+      return { ok: true, status: 200, json: async () => body }
+    }))
+    open('/admin')
+    const row = await screen.findByRole('button', { name: /1 ticket waiting for a reply/ })
+    expect(row).toHaveTextContent('oldest has waited 30h')
+    expect(row.className).toMatch(/attentionLate/)
+  })
+
+  it('an open ticket we already answered is not counted as waiting', async () => {
+    const base = answer
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      const body = String(url).includes('/admin/tickets/stats')
+        ? { open: 2, in_progress: 0, resolved: 0, waiting: 0, oldest_waiting_at: null } : base(url, init)
+      return { ok: true, status: 200, json: async () => body }
+    }))
+    open('/admin')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeInTheDocument())
+    await new Promise(r => setTimeout(r, 50))
+    expect(screen.queryByText(/waiting for a reply/)).toBeNull()
+  })
+
   it('the open-ticket count shows on the Support inbox rail item', async () => {
     open('/admin')
     const nav = screen.getByRole('navigation', { name: 'Admin sections' })

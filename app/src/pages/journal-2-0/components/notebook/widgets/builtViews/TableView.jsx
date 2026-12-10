@@ -1,4 +1,4 @@
-import { signedValue, tableModelOf, SMALL_SAMPLE } from './builtModel'
+import { signedValue, tableModelOf, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -10,14 +10,15 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  * rows behind it (`onDrill`, absent on a shared page).
  */
 export default function TableView({ params, onDrill, label = 'Widget rows, as captured', board = false, look = null }) {
-  const model = tableModelOf(params || {})
+  const raw = tableModelOf(params || {})
+  const model = board ? boardModel(raw) : raw
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
   return (
     <div className={s.tableWrap} data-testid="built-table-view" data-dense={look?.dense === 'compact' ? '' : undefined}>
       <table className={s.table} aria-label={label}>
         <thead>
-          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr>
+          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && /^n\d+$/.test(c.key) ? 'From' : c.label}</th>)}</tr>
         </thead>
         <tbody {...group.groupProps}>
           {model.rows.map((r, ri) => {

@@ -58,7 +58,7 @@ const PIECE_SHEETS = [
   'tabs/TradeJournalTab.module.css', 'tabs/OpenPositionsTab.module.css', 'components/calendar/CalendarHeader.module.css',
   'components/calendar/DayRulesChecklist.module.css', 'components/calendar/DayCell.module.css',
   'surfaces/today/TodayWeekStrip.module.css', 'components/StatsGrid.module.css', '../../components/TileCard.module.css',
-  'components/TradesTable.module.css', 'components/metrics/MetricsDashboard.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
+  'components/TradesTable.module.css', 'components/PortfolioAttentionBanner.module.css', 'components/metrics/MetricsDashboard.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
 ]
 const rulesOf = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map(m => ({ selector: m[1].trim(), body: m[2] }))
@@ -101,5 +101,31 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
     const bad = rulesOf(':global([data-jboard-part]) .x { background: var(--ut-gold); }')[0]
     expect(goldFill(bad)).toBe(true)
     expect(isTodayLine(bad)).toBe(false)
+  })
+})
+
+describe('a board window on a phone, and a widget\'s menu without a pointer', () => {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = (open) => { const i = code.indexOf(open); let d = 0, j = code.indexOf('{', i); const from = j; do { d += code[j] === '{' ? 1 : code[j] === '}' ? -1 : 0; j += 1 } while (d > 0); return i < 0 ? '' : code.slice(from, j) }
+  it('the window is a sheet on the modal rung at phone width (over the floating Log button and the orb)', () => {
+    const phone = block('@media (max-width: 640px)')
+    expect(phone).toMatch(/\.panel\s*\{[^}]*z-index:\s*var\(--z-modal/)
+  })
+  it('with no hover, the menu button is always shown', () => {
+    expect(block('@media (hover: none)')).toMatch(/\.wBtn\s*\{[^}]*opacity:\s*1/)
+  })
+  it('CONTROL: a block that is not in the sheet reads as empty', () => {
+    expect(block('@media (max-width: 12345px)')).toBe('')
+  })
+})
+
+describe('a narrow card (a tablet) fits its figures', () => {
+  const views = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/components/notebook/widgets/builtViews/builtViews.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  it('the widget\'s inner box is a size container, and a narrow one drops the "from n trades" lines', () => {
+    expect(rules.find(r => r.selector === '.wInner' && /container-type:\s*inline-size/.test(r.body))).toBeTruthy()
+    expect(views).toMatch(/\.metricCount\s*\{\s*display:\s*var\(--jb-count, block\)/)
+    const at = views.indexOf('@container (max-width: 250px)')
+    expect(at).toBeGreaterThan(-1)
+    expect(views.slice(at, at + 200)).toMatch(/\.numbers:not\(\[data-lone\]\)\s*\{[^}]*--jb-count:\s*none/)
   })
 })

@@ -81,7 +81,7 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
     if (ref != null && ref > 0 && extPx != null && extPx > 0) {
       extAbs = extPx - ref
       extPct = (extAbs / ref) * 100
-      extLabel = isPre ? 'Pre' : 'Post'
+      extLabel = isPre ? 'Pre' : q.overnight ? 'Overnight' : 'Post'   // `overnight`: an overnight-session print (live_prices)
     }
   }
 

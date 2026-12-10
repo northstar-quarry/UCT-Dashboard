@@ -116,3 +116,8 @@
 :global([data-jboard-part]) .cell:hover .dayNum {
   color: #f8f7f3;
 }
+
+/* The widget's frame already says "This week": the strip's own heading is not drawn twice. */
+:global([data-jboard-part]) .head {
+  display: none;
+}

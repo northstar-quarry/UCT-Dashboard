@@ -137,7 +137,7 @@ export default function CalendarHeader({
         <Stat label="Trades" value={totals?.tradeCount ?? 0} />
         <Stat label="Winners" value={totals?.winners ?? 0} />
         <Stat label="Losers" value={totals?.losers ?? 0} />
-        <Stat label="Win Rate" value={winRatePct} />
+        <Stat label="Win rate" value={winRatePct} />
         <Stat label="R-sum" value={fmtSignedR(totals?.rSum ?? 0)} positive={totals?.rSum > 0} negative={totals?.rSum < 0} />
       </div>
     </div>

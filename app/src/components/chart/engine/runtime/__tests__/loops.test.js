@@ -184,7 +184,7 @@ describe('the for loop', () => {
       + 'for i = 0 to array.size(a) - 1\n'
       + '    s := s + array.get(a, i)\n'
       + '    array.push(a, 9.0)\n'
-      + 'plot(s)\n')).toThrow(/INSTRUCTIONS_PER_BAR_EXCEEDED|LOOP_ITERATIONS/)
+      + 'plot(s)\n')).toThrow(/INSTRUCTIONS_PER_BAR_EXCEEDED|LOOP_ITERATIONS|ARRAY_ELEMENTS_EXCEEDED/)
   })
 
   it('walks an array — the shape a watchlist parse is made of', () => {

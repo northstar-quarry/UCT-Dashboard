@@ -30,7 +30,7 @@ import { useCreateIndicatorAccess } from '../components/chart/builder/studio/cre
 import { useUserDefinitions, USER_DEFINITIONS_KEY } from '../hooks/useUserDefinitions'
 import { mutate } from 'swr'
 import { setOwnedDefinitionSource } from './capabilities/indicatorEdits'
-import { setAuthoringSources, setExceptSetReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
+import { setAuthoringSources, setExceptSetReader, setAddsIdentifiedReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
 import { fastParse, matchPosition } from './fastPath'
 import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
@@ -46,6 +46,7 @@ import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
 import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
+import { listedTickers, forStateRail, countCovered, previousTurnApplied, revertOps, excludedLine } from './railStructure'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
@@ -100,8 +101,8 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
-import { createStepRunner } from './steps'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, serverRailRepair, serverRevertException, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { createStepRunner, gateLeftOut } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
 import { KNOWLEDGE_REF } from './coach/brain'
@@ -110,11 +111,25 @@ import { isCoachMessage } from './capabilities/coach'
 // member's answer to its question runs the existing `indicator.draft` for that chart. See indicatorEntry.js.
 import { beginAuthoringIntent, takeAuthoringIntent, peekAuthoringIntent, clearAuthoringIntent, authoringPrompt, authoringOp, isCancelWords, INDICATOR_DOORS, openIndicatorDoor } from './indicatorEntry'
 import { studyRefsOf } from './studyRefs'
+import { useReloadHold } from '../lib/useReloadHold'
 
 registerBuiltins()
 // (H-RDR-1) F5's "all charts" check reads "every chart less the exclusions" as the set the words name (indicatorAuthoring)
 // …and (C2 family) "all the daily charts": the charts on that timeframe (deixis.timeframeSetOf) are a set the words name too
 setExceptSetReader((text, charts, sel) => everyExceptSet(text, charts, sel) || timeframeSetOf(text, charts))
+// (AUDIT-2 B1, 12-09) F5's "the plural is the plan's other changes": the adds must be identified by the words on their own (the
+// unnamed rail with the count set aside); unset in indicatorAuthoring = never identified (F5 asks, as before)
+// IDENTIFIED BY THE WORDS (AUDIT-2 B1): the unnamed rail passes these ops with the stated count set aside (it reads names, the
+// positions and lines the words state, and the subject). Any throw = NOT identified (fail closed: the count card / F5 ask stands).
+// (AUDIT-2 hold, B6/B7, 12-09) a position fallback (spatialConstraints.allowed) was removed: no reachable sentence had the
+// positions place an op that this rail did not already pass (26 probed shapes), so it was dead code that could only widen.
+function wordsIdentify(host, ops, text, { subject = null, context = null, pickedRefs = [] } = {}) {
+  try {
+    if (!(ops || []).length) return true
+    return !screenUnnamedTargets({ host, ops, text, context, pickedRefs, getTargetKind, getCapability, subject, ignoreCount: true })
+  } catch { return false }
+}
+setAddsIdentifiedReader((host, ops, text) => wordsIdentify(host, ops, text))
 
 // ⛔ Charts operator P1 hardening: a model QUESTION's choices become buttons. Only a non-empty string, or an
 // object with a non-empty string `label` (NL-1: plus a context `ref`, translated back to a real target), ever
@@ -848,6 +863,15 @@ export function stepChoiceStale(sc, host) {
   return charts.some(c => { const now = readChart(host, c.chartRef); return !!now && upSym(now.symbol) !== c.fp })   // … or shows another ticker
 }
 
+// R1 rail challenge (UCT_AGENT_RAIL_REPAIR_ENABLED): what each word-reading rail tells the MODEL when it challenges a plan —
+// structural, fixed sentences; never the member's words
+const RAIL_FINDING = {
+  deictic: 'UCT could not tell which chart a pointing word (this / that / it / these) in the request means on this board. Keep each target only if the request or the conversation identifies it; otherwise ask the member which chart.',
+  unnamed: 'Several charts are on this board and the request does not identify each chart this plan changes by name, position or click. Keep each target only if the request or the conversation identifies it; otherwise ask the member which chart.',
+  spatial: 'UCT could not match a position or relation the request states to this plan’s targets on this board. Check each target against the board’s positions; keep it only if it matches, otherwise ask the member which chart.',
+  ticker: 'The request names a ticker as the chart to change, and this plan also changes a chart that shows another symbol. Keep that target only if the request asks to change or restore it; otherwise ask the member which chart.',
+}
+
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
   // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
   // mid-turn and a new one, never share a row). NOOP while the ledger is off.
@@ -890,6 +914,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [])
   const [items, setItems] = useState([])
   const [busy, setBusy] = useState(false)
+  useReloadHold(busy, 'an agent run')                                   // lib/quietReload.js
   // the member's line and "typing…" are on screen: the turn's first visible feedback
   useEffect(() => { if (busy) turnVisible() }, [busy])
   // ⛔ ONE thing at a time: a send, an Apply, an Undo or a choice. A ref (not the
@@ -930,6 +955,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // browser: not an exactly-once guarantee.
   const interruptedRef = useRef(null)       // { sig, lines, at } from a mark found at load
   const undoRef = useRef([])                // newest last
+  const revertTurnsRef = useRef(new Set())  // GAP 2: the member turns whose change was itself a revert (no ping-pong)
   const lastActionsRef = useRef([])         // actions of the last plan (routing keeps follow-ups' groups)
   const carryRef = useRef(null)             // (2026-12-07) carry-over tools: what the LAST turn planned or ran (carryover.js)
   if (!carryRef.current) carryRef.current = createCarryover()
@@ -1056,7 +1082,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     //  pronoun means when the words do not say: the same `previous` the state rail licenses a destroy by)
     let prevObj = null, prevLabel = null
     try { const ts = turnSubjectsRef.current; prevObj = ts?.previous || null; prevLabel = (ts?.candidates || []).find(x => x.id === prevObj)?.label || null } catch { prevObj = null }
-    const c0 = chartRailRefusal(plan, { words: railWordsRef.current, host, mode, subject: subjectChart, picked: railPickedRef.current, made: madeNow, lists: listRows, out: chartAsk, previous: prevObj, previousLabel: prevLabel })
+    const c0 = chartRailRefusal(plan, { words: railWordsRef.current, host, mode, subject: subjectChart, picked: railPickedRef.current, made: madeNow, lists: listRows, out: chartAsk, previous: prevObj, previousLabel: prevLabel, listed: listedTickers(plan, railWordsRef.current) })
     const c = c0 && `${c0}${notDoneLine(notDoneAdds(plan, (p) => { try { return chartEffects({ ok: true, plans: [p] }, host).length > 0 } catch { return true } }))}`
     railCardRef.current = false
     railAskRef.current = c && chartAsk.ask ? { ...chartAsk.ask, plan } : null
@@ -1066,7 +1092,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       let listSnaps = null
       try { listSnaps = getTargetKind('watchlist')?.list?.(host) || null } catch { listSnaps = null }
       const scope = { watchlists: listSnaps ? listSnaps.length : null, lists: listSnaps ? listSnaps.map(l => ({ ref: l.ref, name: l.name, symbols: (l.symbols || []).map(x => String(x).toUpperCase()) })) : null }
-      const d = stateRailDecision(plan, { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope, createdNow: createdSince(host, requestObjectsRef.current) })
+      const d = stateRailDecision(forStateRail(plan, previousTurnApplied(memoryRef.current, undoRef.current, epochOf(host))), { words: railWordsRef.current, mode: stateMode, subjects: subjectIds(), picked: railPickedRef.current, ...railMemoryOf(), scope, createdNow: createdSince(host, requestObjectsRef.current) })
       // (D19) an irreversible save-over: its approval CARD is the confirmation (the plan runs as a proposal)
       if (d?.card) railCardRef.current = true
       else if (d?.text) { r = d.text; railAskRef.current = d.ask ? { ...d.ask, plan } : null }
@@ -1849,7 +1875,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
-  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null }) => {
+  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null, onExcluded = null }) => {
     L().tag(opsIn, null)
     L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
@@ -1872,7 +1898,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // (AUDIT, #988 GO) an APPROVED card is re-checked too (idempotent: its card was built behind this gate) — should it ever
     // carry an excluded chart, nothing of it runs; the follow-ups a change makes (runFollowUps) pass the same check
     {
-      const g = withoutExcludedCharts(opsIn, gateWords, { host, getTargetKind, getCapability, subject: chartSubjectOf(memoryRef.current, host) })
+      // ⛔ GAP 2 (AUDIT ruling 12-09, T3; UCT_AGENT_REVERT_EXCEPTION_ENABLED: admin-only, default OFF): ONE op that exactly reverts the
+      // agent's change of the IMMEDIATELY previous turn on an excluded chart ("I meant QQQ, not SPY" re-setting SPY) passes this gate —
+      // read from that turn's RECEIPT, never the words (railStructure.revertOps: a/b/c/d). It is never in the dropped list.
+      const reverts = serverRevertException()
+        ? revertOps(opsIn, previousTurnApplied(memoryRef.current, undoRef.current, epochOf(host), revertTurnsRef.current)) : new Set()
+      const g0 = withoutExcludedCharts((opsIn || []).filter(o => !reverts.has(o)), gateWords, { host, getTargetKind, getCapability, subject: chartSubjectOf(memoryRef.current, host) })
+      const g = reverts.size ? { ...g0, ops: [...g0.ops, ...(opsIn || []).filter(o => reverts.has(o))], nothingLeft: false } : g0
+      if (reverts.size) { mark('revert', 'previous-turn'); revertTurnsRef.current.add(memoryRef.current?.currentTurn?.()) }
       if (g.dropped && path === 'approved') {
         const text = boundRefusal('it includes a chart your request excludes')
         push({ role: 'refusal', text })
@@ -1888,10 +1921,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return undefined
         }
+        // AUDIT-2 P2 (12-09, planner v2): the caller learns WHICH ops this gate left out (the same objects it passed in), so a
+        // v2 plan group tells the server those steps did not run — never that they wait on the card or were done (steps.js)
+        onExcluded?.(gateLeftOut(opsIn, g.ops))
+        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card —
+        // (a78c4 oracle finding, 12-09) NAMED, and true after Apply: never "nothing has changed yet" (Apply changes the rest)
+        const leftOut = excludedLine(opsIn, g.ops, host?.charts?.list?.() || [])
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
-        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card
-        push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
+        push({ role: 'agent', text: leftOut })
       }
     }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —
@@ -2621,6 +2659,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       },
       deictic: (ops) => screenDeicticOps({ host, ops, text, getTargetKind, getCapability, parse: fastParse, subject: subject() }),
       unnamed: (ops) => screenUnnamedTargets({ host, ops, text, context, pickedRefs, getTargetKind, getCapability, subject: subject() }),
+      // (AUDIT-2 B1) are these ops identified by the words on their own (the stated count set aside)?
+      identified: (ops) => wordsIdentify(host, ops, text, { subject: subject(), context, pickedRefs }),
       spatial: (ops) => checkSpatialConstraints({ host, ops, text, pickedRefs, getTargetKind, getCapability, subject: subject() }),
       // ⭐ AUDIT ruling (11-13): a ticker the words name as the TARGET outranks the only chart, the click and "the one left". A word NOT
       // in capitals counts as a ticker only when the client knows it as one: a board symbol, or the ticker search's own verdict
@@ -2682,12 +2722,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (grounded && [...named].every(c => written.has(c))) return null
       const found = []
       const cands = new Set()
+      // (`choices`: only the charts a rail LOCATED — a deictic re-aim, a place, a ticker. A rail that only ASKS (a deictic with no
+      // referent, words that name no chart) offers every chart as a choice; those are options, not what the words point at, so they
+      // never become candidates and the sentence says the words do not say which chart: V2-GAPS-1210 (iii), both AUDITs 12-10)
       const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
       const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
-      if (d?.ask || d?.refuse) take('deictic', d.ask?.choices)
+      if (d?.ask || d?.refuse) take('deictic', null)
       else if (d?.aim && d.aim.some((o, i) => o.target !== ops[i]?.target)) take('deictic', d.aim.map(o => ({ ref: o.target })))
       const u = rails.unnamed(ops)
-      if (u?.ask || u?.propose) take('unnamed', u.ask?.choices)
+      if (u?.ask || u?.propose) take('unnamed', null)
       const sp = rails.spatial(ops)
       if (sp?.ask) take('spatial', sp.ask.choices)
       const tk = await rails.ticker(ops)
@@ -3627,7 +3670,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         await v2Ref.current.send({ text, voice, manageIndicators, pending: p?.kind === 'proposal' ? p : null }, v2DepsRef.current())
         return
       }
-      let res, refMap, live, nl1Body = null, nl1Sel = null, rerouted = false
+      let res, refMap, live, nl1Body = null, nl1Sel = null, rerouted = false, challengeAsk = null, rerouteSpent = false
       let answeredRefs = []        // the chart a reply to UCT's own question picked (screenUnnamedTargets)
       if (nl1) {
         // NL-1: the request's actions (nl1/selection.js: the core, pinned groups, groups its words add — every
@@ -3761,6 +3804,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }
+      challengeAsk = (extra) => ask(routed, extra)          // R1 (rail challenge): the request's reroute call, if a rail needs it
       mark('turn:sent')
       res = await ask(routed)
       mark('turn:received', res.ok ? stagesOf(res.data) : res.status || 'error')
@@ -3781,6 +3825,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // the newly needed groups' data is read fresh, and the context rebuilt from it
         await refreshContext(1500, { groups: need, host });
         ({ context, refMap } = buildContext(host, { ...capCtx, message: text }))
+        rerouteSpent = true
         res = await ask(routed, { conversationId: res.data.conversationId, reroute: true })
         mark('reroute:received', res.ok ? stagesOf(res.data) : res.status || 'error')
         if (res.ok && (res.data.envelope?.need_groups || []).length) {
@@ -4030,7 +4075,34 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
       }
       // ⭐ Multi Chart: a plan aimed anywhere but "the one I just changed" is asked about, even when it aims at the clicked chart
-      const deictic = onSubject ? null : sw0.changed
+      // ⭐ R1 "CHALLENGE, DON'T VETO" (UCT_AGENT_RAIL_REPAIR_ENABLED: admin-only, default OFF; pl-notes LANGUAGE-RULES-R1R3-DESIGN).
+      // A word-reading rail (deictic, unnamed target, an unplaced position) that would ask about or card the model's plan sends it
+      // back to the model ONCE, with the rail's finding, as this request's reroute call. The model re-sending the SAME targets is
+      // the confirmation: the plan goes on, and every SAFETY rail still judges it in execute. Anything else — no call left, an
+      // error, a different plan, a question — keeps today's ask / card (fail closed). Off: no branch below is ever taken.
+      const challenge = async (code, finding) => {
+        if (!serverRailRepair() || nl1 || !challengeAsk || rerouteSpent || rerouted || res?.data?.usage?.repaired != null) return false
+        rerouteSpent = true
+        mark('would-have', code)
+        let r2 = null
+        try { r2 = await challengeAsk({ conversationId: res.data.conversationId, reroute: true, repair: { errors: [finding], plan: env.ops || [] } }) } catch { r2 = null }
+        const e2 = r2?.ok ? r2.data?.envelope : null
+        const key = (ops) => (ops || []).map(o => `${o?.action}@${o?.target}`).sort().join('|')
+        const kept = !!e2 && ['apply', 'propose'].includes(e2.disposition) && key(e2.ops) === key(env.ops)
+        mark('would-have', `${code}:${kept ? 'kept' : 'changed'}`)
+        challengeKept = kept
+        return kept
+      }
+      let challengeKept = false        // the model, challenged once, re-sent the SAME targets: the later word rails do not ask again
+      // the charts the PREVIOUS turn changed (a correction of it re-sets them: "I meant QQQ, not SPY")
+      const priorCharts = new Set((memoryRef.current?.lastTurn?.(epochOf(host))?.charts || []).map(t => String(t).replace(/^(?:ind|ixe):/, '')))
+      const chartOfOp = (o) => {
+        const cap = getCapability(o?.action)
+        const kind = cap && !cap.query ? getTargetKind(cap.target) : null
+        const snap = kind ? (kind.list(host) || []).find(x => x.ref === o.target) : null
+        return snap ? chartRefOf(kind, snap) : null
+      }
+      let deictic = onSubject ? null : sw0.changed
         ? { ask: { text: 'Which chart do you mean?', choices: (host?.charts?.list?.() || []).map(c => ({ ref: c.ref, label: c.label })) } }
         : rails.deictic(screened.ops)
       // ⛔ AUDIT probe 18 (G3) / GO bar (3): a chart the words EXCLUDE ("everything in this row except SPY"), or a relation's ANCHOR
@@ -4049,6 +4121,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         } catch { return ask }
       }
       if (deictic?.ask) deictic.ask = dropExcluded(deictic.ask)
+      if (deictic?.ask && !deictic.aim && !deictic.refuse && await challenge('deictic:ask', RAIL_FINDING.deictic)) deictic = null
       if (deictic?.aim) screened.ops = deictic.aim
       if (deictic?.refuse) {
         const said = `I didn't change anything: ${deictic.refuse}`
@@ -4085,8 +4158,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (indicatorAuthoring.explicitIndicatorCreate: decided from their words, never by the model) is applied; its Save
       // still stops at a ready draft when an R1 condition fails after the build (an acknowledgement, a name they already use)
       if (!nl1 && disposition === 'propose' && explicitIndicatorCreate(screened.ops)) { mark('deescalate', 'explicit-create'); disposition = 'apply' }
-      const unnamed = onSubject ? null : rails.unnamed(screened.ops)
+      let unnamed = onSubject ? null : rails.unnamed(screened.ops)
+      // A2 (structural): a stated count ("both") that ONE action of the plan covers exactly is not a mismatch (railStructure)
+      // (AUDIT-2 B1, 12-09) ONLY the covered action's ops: every other op is judged on its own by the same rail, the count set aside
+      // ("set both top charts to weekly" + an RSI on a chart the words never identify stays carded)
+      const covering = unnamed?.propose && unnamed.count ? countCovered(unnamed.count, screened.ops, chartOfOp) : null
+      if (covering && rails.identified(screened.ops.filter(o => o?.action !== covering))) { mark('unnamed', 'count-covered'); unnamed = null }
       if (unnamed?.ask) unnamed.ask = dropExcluded(unnamed.ask)
+      if ((unnamed?.ask || (unnamed?.propose && disposition === 'apply')) && (challengeKept || await challenge(unnamed.ask ? 'unnamed:ask' : 'unnamed:card', RAIL_FINDING.unnamed))) unnamed = null
       if (unnamed?.ask && askEveryExcept(disposition)) return
       if (unnamed?.ask) {
         const kinds = kindsOf(screened.ops)
@@ -4111,7 +4190,19 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // ⛔ #988 (AUDIT probe 17): the LAST safety net behind the resolvers — every spatial constraint the words state (a line, a
       // place, a relation from a named anchor or the click, a count), checked on the plan's own targets. A violation is asked
       // (only the cells that satisfy them are offered, never an anchor) and nothing runs. spatialCheck.js
-      const spatial = onSubject ? null : rails.spatial(screened.ops)
+      let spatial = onSubject ? null : rails.spatial(screened.ops)
+      // (R1) challenged only when the position may not be the plan's to break: UCT could not place it; the charts it rules out are
+      // ones the PREVIOUS turn changed (a correction re-sets them); or ONE action of the plan keeps it exactly while another action's
+      // targets break it (a position scoping one clause: "…on both of these but only make the LEFT one weekly"). A placed position
+      // that every action of the plan breaks, or a wrong count, is asked as before
+      if (spatial?.ask && spatial.violation && !spatial.violation.countOff) {
+        const bad = new Set((spatial.violation.bad || []).map(String))
+        const byAction = new Map()
+        for (const o of screened.ops) { const c = chartOfOp(o); if (c) byAction.set(o.action, [...(byAction.get(o.action) || []), String(c)]) }
+        const groups = [...byAction.values()]
+        const scoped = groups.some(g => g.every(c => !bad.has(c))) && groups.some(g => g.some(c => bad.has(c)))
+        if (([...bad].every(b => b === UNPLACED || priorCharts.has(b)) || scoped) && (challengeKept || await challenge('spatial', RAIL_FINDING.spatial))) spatial = null
+      }
       if (spatial?.ask && askEveryExcept(disposition)) return
       if (spatial?.ask) {
         const kinds = kindsOf(screened.ops)
@@ -4166,6 +4257,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return
         }
       }
+      // (R1) a correction of the PREVIOUS turn ("I meant QQQ, not SPY" — QQQ set, SPY re-set) writes a chart showing another
+      // symbol on purpose: challenged only when the plan re-sets a chart the previous turn changed; any other conflict asks
+      if (tgtTicker?.ask && !tgtTicker.failed && screened.ops.some(o => priorCharts.has(String(chartOfOp(o) || ''))) && (challengeKept || await challenge('ticker', RAIL_FINDING.ticker))) { /* confirmed */ } else
       if (tgtTicker?.ask) {
         push({ role: 'agent', text: tgtTicker.ask.text })
         record({ member: null, outcome: tgtTicker.ask.text, outcomeData: { kind: 'clarify-target-ticker', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })

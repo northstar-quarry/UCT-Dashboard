@@ -24,12 +24,8 @@ import { averageSlotView, writeAverageSlot } from '../components/chart/maAdoptio
 import { MA_TYPES } from '../components/chart/movingAverages'
 import useTagColors from '../hooks/useTagColors'
 import VoiceMemoryPanel from '../components/voice/VoiceMemoryPanel'
-import VoiceTelemetryPanel from '../components/voice/VoiceTelemetryPanel'
-import VoiceSessionsPanel from '../components/voice/VoiceSessionsPanel'
 import VoiceDocumentsPanel from '../components/voice/VoiceDocumentsPanel'
 import VoiceInsightsPanel from '../components/voice/VoiceInsightsPanel'
-import VoiceHallucinationsPanel from '../components/voice/VoiceHallucinationsPanel'
-import VoiceLearningPanel from '../components/voice/VoiceLearningPanel'
 import BrokerConnectionsCard from './journal-2-0/components/BrokerConnectionsCard'
 import BrowserCaptureCard from './journal-2-0/components/BrowserCaptureCard'
 import PersonalApiCard from './journal-2-0/components/PersonalApiCard'
@@ -814,7 +810,7 @@ export function ReferralSection() {
               placeholder="Enter code"
               disabled={applyBusy}
               className={styles.inlineInput}
-              style={{ width: 150, textTransform: 'uppercase', letterSpacing: '.04em' }}
+              style={{ width: 150, letterSpacing: '.04em' }}
             />
             <button type="submit" className={styles.btn} disabled={applyBusy || !applyCode.trim()}>
               {applyBusy ? 'Applying…' : 'Apply'}
@@ -1642,7 +1638,7 @@ const SEARCH_INDEX = [
   { card: 'security',       section: 'account',     title: 'Password',                   keywords: 'password change security' },
   { card: 'twoFactor',      section: 'account',     title: 'Two-factor sign-in',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
   { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
-  { card: 'session',        section: 'account',     title: 'Log out',                    keywords: 'log out logout sign out session' },
+  { card: 'session',        section: 'account',     title: 'Sign out',                   keywords: 'log out logout sign out session' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
   { card: 'subscription',   section: 'billing',     title: 'Plan and billing',     keywords: 'plan pro upgrade cancel invoice payment card stripe renewal price free' },
   { card: 'aiMeters',       section: 'billing',     title: 'AI allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
@@ -1669,10 +1665,6 @@ const SEARCH_INDEX = [
   { card: 'voiceMemory',    section: 'compass',     title: 'What Compass remembers',     keywords: 'memory facts compass remembers forget' },
   { card: 'voiceDocs',      section: 'compass',     title: 'Compass documents',          keywords: 'upload pdf files knowledge documents' },
   { card: 'voiceInsights',  section: 'compass',     title: 'Compass insights inbox',     keywords: 'proactive insights inbox compass noticed' },
-  { card: 'voiceSessions',  section: 'compass',     title: 'Voice session history',      keywords: 'transcripts past conversations session history', admin: true },
-  { card: 'voiceTelemetry', section: 'compass',     title: 'Voice telemetry',            keywords: 'usage minutes latency telemetry stats', admin: true },
-  { card: 'voiceHallucinations', section: 'compass', title: 'Hallucination audit',       keywords: 'flags mismatch numbers wrong audit re-audit', admin: true },
-  { card: 'voiceLearning',  section: 'compass',     title: 'Active learning',            keywords: 'gaps obsessions memory consolidate learning knowledge', admin: true },
   { card: 'study',          section: 'study',       title: 'Study',                      keywords: 'study daily goal xp reminder streak leaderboard hide me sound haptics journal autopsy drills courses' },
   { card: 'indicatorMemory', section: 'study',      title: 'What Create Indicator remembers', keywords: 'create indicator remembers memory remembered forget moving average kind length cross ask ai choices preferences learn' },
   { card: 'broker',         section: 'connections', title: 'Brokerage connections',      keywords: 'broker brokerage connect snaptrade robinhood schwab import trades positions sync auto-import' },
@@ -2017,7 +2009,7 @@ export default function Settings() {
   )
 
   const subscriptionCard = (
-        <TileCard icon="dollar" title="Plan and billing">
+        <TileCard icon="dollar" title="Your plan">
           <div className={styles.section}>
             {plan === 'pro' || isComped ? (
               <>
@@ -2363,7 +2355,7 @@ export default function Settings() {
           <div className={styles.section}>
             <SetRow label="Sign out of this browser" hint={user?.email ? `Signed in as ${user.email}.` : undefined}>
               <button type="button" className={styles.btn} onClick={handleLogout}>
-                Log out
+                Sign out
               </button>
             </SetRow>
           </div>
@@ -2466,13 +2458,6 @@ export default function Settings() {
   }
 
   // Compass's internal tools (owner ruling 2026-12-06): out of the member view, kept for admins under Compass.
-  const adminCompassCards = [
-    card('voiceSessions', <TileCard icon="clock" title="Voice sessions"><VoiceSessionsPanel /></TileCard>),
-    card('voiceTelemetry', <TileCard icon="chart" title="Voice telemetry"><VoiceTelemetryPanel /></TileCard>),
-    card('voiceHallucinations', <TileCard icon="warning" title="Hallucination audit"><VoiceHallucinationsPanel /></TileCard>),
-    card('voiceLearning', <TileCard icon="sparkle" title="Active learning"><VoiceLearningPanel /></TileCard>),
-  ]
-
   const homeStat = homeStatus(homeInput)
   const needs = needsYou(homeInput)
   const needsBySection = new Set(needs.map(n => n.section))
@@ -2594,12 +2579,6 @@ export default function Settings() {
                 </div>
               </div>
               {sectionCards[section]}
-              {section === 'compass' && isAdmin && (
-                <>
-                  <div className={styles.adminCap}>Admin only</div>
-                  {adminCompassCards}
-                </>
-              )}
             </>
           )}
         </div>

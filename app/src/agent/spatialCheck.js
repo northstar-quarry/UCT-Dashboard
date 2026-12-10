@@ -302,7 +302,7 @@ const REL_CLICK = /\b(beside|next to|alongside|above|over|on top of|below|under(
 /** The target-bearing clauses: inert ones ("… looks fine", "leave … alone", "not …") dropped. */
 // "everything BUT the bottom row" is an exclusion, never a clause boundary (read as "except")
 // ("every chart but the bottom row": a forced question offered the excluded row — the singular "every / each chart" is a set too)
-const exceptForm = (t) => String(t || '').replace(/\b(everything|all|charts|ones|them|these|row|column|board|(?:every|each)\s+chart)\s+but\b(?!\s+not\b)/gi, '$1 except')
+const exceptForm = (t) => String(t || '').replace(/\b(everything|all|charts|ones|them|these|row|column|board|(?:every|each)\s+chart)\s+but\b(?!\s+not\b)(?!\s+only\b)/gi, '$1 except')
 function targetClauses(text) {
   return exceptForm(text).split(CLAUSES).map(s => s.trim()).filter(s => s && !INERT.test(s))
 }

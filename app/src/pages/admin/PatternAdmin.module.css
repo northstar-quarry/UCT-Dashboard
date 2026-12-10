@@ -30,8 +30,6 @@
 .subheading {
   font-size: 12px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
   margin-top: 6px;
 }
 
@@ -55,8 +53,6 @@
 .stat label {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
 }
 
 .stat strong {
@@ -85,8 +81,6 @@
   gap: 8px;
   font-size: 12px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .filterLabel select {
@@ -206,8 +200,6 @@
 .tf {
   font-size: 11px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   background: rgba(255, 255, 255, 0.04);
   padding: 2px 6px;
   border-radius: var(--radius-sm);
@@ -228,8 +220,6 @@
 .category {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
 }
 
 /* — Middle column: narrative + levels — */
@@ -266,8 +256,6 @@
 
 .levelChip label {
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   font-size: 9px;
   margin-right: 4px;
 }
@@ -280,8 +268,6 @@
 
 .status {
   color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .reviewBadge {
@@ -291,8 +277,6 @@
   border-radius: var(--radius-sm);
   padding: 4px 8px;
   margin-top: 4px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
 }
 
 .reviewNote {

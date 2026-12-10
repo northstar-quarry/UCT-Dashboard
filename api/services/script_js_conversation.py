@@ -125,11 +125,12 @@ def _contract_values() -> Dict[str, str]:
 
 def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
-    from api.services import data_catalogue, door_build_rules
+    from api.services import capability_registry, data_catalogue, door_build_rules
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("js"))             # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + door_build_rules.text("js")              # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + capability_registry.prompt_text("js"))     # ⭐⭐ (2026-12-10) what each lane draws, generated
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -1186,14 +1187,26 @@ def _request_text(message: str, chart: Any) -> str:
             f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
 
+#: ⭐⭐ (2026-12-09 frontier run, lane_specific-018) A JAVASCRIPT ANSWER AFTER THE PINE LANE DECLINED never says UCT has
+#: no Pine: "Pine: use varip to count intrabar ticks" was declined by the Pine lane and handed here, and the reply told
+#: the member "UCT's script lane has no Pine", which is false (UCT writes Pine every day).
+AFTER_PINE_NOTE = (
+    "\n\nThe member asked for Pine. UCT does write Pine, and its Pine writer declined THIS request. In `reply`, name "
+    "the exact Pine feature or data the request needs that UCT does not support (for example `varip` or a realtime "
+    "tick stream), in one sentence, and never say or imply that UCT has no Pine. Then build the nearest real "
+    "alternative here as a JavaScript indicator and say what it measures instead.")
+
+
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              handoff: bool = False, core_only: bool = False) -> List[dict]:
+              handoff: bool = False, core_only: bool = False, after_pine: bool = False) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    if after_pine:
+        out[0]["content"] += AFTER_PINE_NOTE
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1343,7 +1356,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         market_date = dc._market_date()
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
-                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
+                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
+                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")))
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -1351,6 +1365,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             trace["js"]["edit"] = True
         verdicts: Dict[str, Any] = {}
         verify_repaired = False
+        spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
 
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
@@ -1494,6 +1509,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["false_claim"] = claims[0]["ticker"]
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
+            # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
+            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace and
+            # gets its repair while a call is left, told what the registry holds and to build it
+            from api.services import capability_registry
+            limits = capability_registry.false_limits(" ".join([reply] + _not_built_texts(answer)), "js")
+            if limits:
+                trace["js"]["false_limit"] = capability_registry.trace_entry(limits)
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            "[js:false-limit] " + capability_registry.repair_note(limits, "js"))
+                    continue
             # ⭐⭐ (2026-12-05, capability matrix sealed half) a read the member named by its catalogue name is the read
             # built, never another economic series in its place (`definition_conversation.named_read_substitute`): a
             # VALUE gate, hard. The repair while a call is left; on the last call the program is refused, never shipped
@@ -1555,6 +1581,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 problem, scale = program_check(source)
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
+            # ⭐⭐ (2026-12-10, DOOR_SPEC=check) A SPEC REPAIR IS KEPT ONLY WHEN IT PASSES THE CHECK AND RUNS
+            # (`door_check.keeps_repair`); the original program ships otherwise, with no word about the check
+            if spec_tried is not None and fallback is not None:
+                from api.services import door_check
+                if (declined or answered or problem is not None
+                        or not door_check.keeps_repair("js", source, verified(source), spec_tried)):
+                    trace["js"]["spec_repair"] = "original"
+                    return ship(*fallback)
+                trace["js"]["spec_repair"] = "kept"
+                spec_tried = None
             if fallback is not None and (declined or answered or problem is not None
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
@@ -1640,6 +1676,19 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, verdict.findings))
                     continue
+                # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its
+                # CONFIDENT findings (`door_check.spec_findings`), told to the model only; this program is the fallback
+                if (not verdict.findings and not verify_repaired and fallback is None
+                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                    from api.services import door_check
+                    found = door_check.spec_findings("js", source, None, door_check.record_of(verdict))
+                    if found:
+                        verify_repaired = True
+                        fallback = (answer, reply, source)
+                        spec_tried = verdict
+                        trace["js"]["spec_repair"] = "tried"
+                        messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
+                        continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             if not dconv.another_call_fits():

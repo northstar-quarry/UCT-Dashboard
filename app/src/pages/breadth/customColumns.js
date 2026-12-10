@@ -39,10 +39,10 @@ export function shownOf(show, v) {
 /** (owner 2026-12-09) a formula over the Monitor's columns on one session; `get(key)` = that column's value. Same
  *  rule as the server's `breadth_custom.formula_value` (÷ 0 or a missing column → null). */
 export function formulaValue(expr, get) {
-  if (!expr) return null
+  if (!expr || typeof expr !== 'object') return null
   if ('num' in expr) return expr.num
-  if ('col' in expr) {
-    const x = get(expr.col)
+  if ('col' in expr || 'series' in expr) {
+    const x = get('col' in expr ? expr.col : `series:${expr.series}`)
     return typeof x === 'number' && Number.isFinite(x) ? x : null
   }
   const op = Object.keys(expr)[0]
@@ -54,6 +54,15 @@ export function formulaValue(expr, get) {
   if (op === 'mul') return a * b
   if (op === 'div') return b !== 0 ? a / b : null
   return null
+}
+
+/** (owner 2026-12-10, step 5) does a formula read outside data (`{series: TICKER}`)? Its value comes from the
+ *  server's daily series (today's close as the server reads it), never recomputed off the 2-second tip. */
+export function readsSeries(expr) {
+  if (!expr || typeof expr !== 'object') return false
+  if ('series' in expr) return true
+  const op = Object.keys(expr)[0]
+  return Array.isArray(expr[op]) && expr[op].some(readsSeries)
 }
 
 const round = (v, d = 4) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d)
@@ -218,7 +227,7 @@ export default function useMonitorCustomColumns(tip) {
     const { cols, byDate, sorted, base } = built
     // today's live value: the tip's (a formula: off the live row and the other columns' live values, as its history
     // reads their stored ones), then the column's own across-days math on its recent sessions
-    const rawLive = (c, r) => (c.expr
+    const rawLive = (c, r) => (c.expr && readsSeries(c.expr) ? undefined : c.expr
       ? formulaValue(c.expr, k => (k.startsWith('custom:') ? tip?.custom?.[k] ?? null : r[k]))
       : tip?.custom?.[c.key])
     const liveOf = (c, r) => {

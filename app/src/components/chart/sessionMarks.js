@@ -21,14 +21,19 @@ import { RTH_OPEN_MIN } from './barTime'
 export const PRE_MARKET_START_MIN = 4 * 60   // 04:00 ET (market_calendar.json sessions.pre_start)
 
 const timeOf = (b) => (b?.time ?? b?.t)
-const dayOf = (t) => Math.floor(t / 86400)
+const _dayOf = (t) => Math.floor(t / 86400)
+// `dayShift` (seconds, 0 unless the chart is in the 24-hour view): added before the day is read, so the day changes
+// at 20:00 ET, where an overnight session starts its trading day, instead of at midnight
+// (`overnightSession.TRADING_DAY_SHIFT_SEC`). A bar inside 04:00 to 20:00 names the same day either way.
+const dayOfShifted = (t, dayShift) => Math.floor((t + dayShift) / 86400)
 const minuteOf = (t) => Math.floor(((((Math.floor(t)) % 86400) + 86400) % 86400) / 60)
 
 /** Chart times of the first bar of each new ET trading day (after the first loaded day). Pure. */
-export function sessionBreakTimes(bars) {
+export function sessionBreakTimes(bars, dayShift = 0) {
   if (!Array.isArray(bars) || bars.length < 2) return []
   if (typeof timeOf(bars[0]) !== 'number') return []   // daily / weekly: string times
   const out = []
+  const dayOf = dayShift ? (t) => dayOfShifted(t, dayShift) : _dayOf
   let prevDay = dayOf(timeOf(bars[0]))
   for (let i = 1; i < bars.length; i++) {
     const t = timeOf(bars[i])
@@ -44,10 +49,11 @@ export function sessionBreakTimes(bars) {
  * The latest session's pre-market range from the loaded bars: { high, low, highTime, lowTime }
  * (prices from each bar's high / low), or null when that session has no pre-market bars. Pure.
  */
-export function preMarketRange(bars) {
+export function preMarketRange(bars, dayShift = 0) {
   if (!Array.isArray(bars) || !bars.length) return null
   const lastT = timeOf(bars[bars.length - 1])
   if (typeof lastT !== 'number' || !Number.isFinite(lastT)) return null
+  const dayOf = dayShift ? (t) => dayOfShifted(t, dayShift) : _dayOf
   const day = dayOf(lastT)
   let hi = -Infinity, lo = Infinity, hiT = null, loT = null
   for (let i = bars.length - 1; i >= 0; i--) {

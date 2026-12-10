@@ -1,0 +1,408 @@
+// app/src/lib/quietReload.js — a new build is applied by itself, at a QUIET moment (2026-12-09).
+//
+// THE PROBLEM. A page (a browser tab, or the desktop app, which loads the site) keeps the JS it loaded. A new build
+// only showed a dismissible toast (components/UpdateReadyToast.jsx), so a member who leaves the app open all week runs
+// last week's code: none of the day's fixes reach them until they happen to reload.
+//
+// WHAT THIS DOES. Once the build watcher has CONFIRMED a newer build (lib/buildVersion.createBuildWatcher: the same id
+// on two polls), this module looks every CHECK_MS, and the moment the app is hidden, and reloads the page when EVERY
+// rule below holds (`decide`, pure, one sentence per rule; each is proved by its own mutant in quietReload.test.js):
+//
+//   1. a NEWER build is confirmed for this page (lib/buildWatch.js arms this only for a build stamped later than the
+//      page's own, seen on two polls of the same source: two pods on different builds cannot bounce a page), and this page has not already reloaded toward it (LOOP_GUARD_MS: a
+//      stale CDN that keeps serving the old entry must not reload a page in a loop);
+//   2. NO MEMBER WORK WOULD BE LOST: nothing holds (lib/reloadHolds: ANY text field, textarea or contenteditable typed
+//      into and not yet saved, whoever rendered it; plus the editors, recordings, the Desk video, voice and agent runs
+//      that register by hand), no dialog or modal is open, no text is being typed into a focused field, no <video> or
+//      <audio> is playing, no pop-out window is open (a reload closes it) and this page is not a Terminal pop-out child
+//      (lib/reloadGuard.shouldDeferReload);
+//   3. NEVER DURING INPUT OR A SWITCH: no input (pointer, key, wheel, touch) in the last INPUT_SETTLE_MS, even hidden
+//      (so the debounced saves an input starts, the charts layout's included, have gone out and come back);
+//   4. QUIET: the app is HIDDEN (the tab, or every window of the desktop app: lib/deskVisibility.isAppVisible), at any
+//      hour; or, visible, no input for QUIET_IDLE_MS OUTSIDE the regular session (a visible chart during the session
+//      is being watched, mouse or not);
+//   5. THE SERVER HAS NOT TURNED IT OFF: /api/health `quiet_reload` is true, read fresh right before the reload (at
+//      most once per KILL_CHECK_MS). Anything else, an error or a missing field included, is off (FAIL CLOSED): the
+//      server's QUIET_RELOAD_ENABLED (api/main.py) stops every open page at its next look, with no deploy.
+// THE CAP: FORCE_AFTER_MS after the build was confirmed, rule 4's session clause is dropped (a visible page idle for
+// QUIET_IDLE_MS reloads during the session too). Rules 1, 2, 3 and 5 never relax: until they hold, the toast stays,
+// exactly as before.
+//
+// AFTER THE RELOAD. The page comes back on the same URL (route, and the charts' layout, symbols and timeframes, which
+// persist on their own), and this module puts back the scroll positions it wrote just before it reloaded
+// (`RESTORE_KEY`, sessionStorage, read once and deleted). The bar store's MEMORY does not survive a reload (its registry
+// starts empty); its persisted copies (IndexedDB `uct_bars_v1`) and the device store (OPFS) do. So the reload also writes
+// down the copies the page held (`captureHeld`, newest first, MAX_WARM) and, once the new page's bar store is up, reads
+// them back into memory from those stores with no network (`rewarm` -> warmMemFromIDB): the first switches after the
+// reload find the same copies the page held before it. That re-read runs at IDLE priority, a few symbols per idle
+// callback (`rewarm`), so it never competes with the member's first switch. The charts' zoom and position come back
+// through their own view lock (components/StockChart.jsx `viewLockKey`, written at every pan or zoom settle on /charts,
+// so always written before the 30 s input settle ends). Scroll positions are BEST EFFORT (a list that renders
+// differently after the reload may land elsewhere). Not restored: which pane was active, and the zoom of a grid cell
+// (both are not persisted by the charts page). Each chart's COMMITTED view date (its date box) comes back too, through this
+// reload's one-shot note only (lib/restoredView.js: never stored anywhere a member's own reload would read it).
+//
+// Loaded lazily (lib/buildWatch.js imports it only once a newer build is confirmed, or to restore after a quiet
+// reload), so first open pays nothing for it.
+
+import { reloadHolds } from './reloadHolds'
+import { preferenceWritesOpen } from '../hooks/usePreferences'
+import { shouldDeferReload, reloadNow } from './reloadGuard'
+import { isAppVisible, onDeskHiddenChange } from './deskVisibility'
+import { inRegularSession } from '../data/deviceStore/fresh'
+import { serverNow } from './serverClock'
+import { captureViewDates, seedRestoredViewDates } from './restoredView'
+import { onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
+
+/** No input for this long and the visible page is quiet (outside the regular session, or past the cap). */
+export const QUIET_IDLE_MS = 10 * 60_000
+/** Never within this long of the last input, even hidden: a switch is still being answered, and every debounced save an
+ *  input starts (the charts layout: 500 ms + up to 3 s; a day reflection: 1.5 s; the terminal layout: 1 s) has been
+ *  sent and answered. */
+export const INPUT_SETTLE_MS = 30_000
+/** How often the rules are looked at while a newer build waits (and at once when the app becomes hidden). */
+export const CHECK_MS = 30_000
+/** The cap: this long after the build was confirmed, a quiet visible page reloads during the session too. */
+export const FORCE_AFTER_MS = 24 * 3600_000
+/** A page that reloaded toward a build does not reload toward the SAME build again within this long. */
+export const LOOP_GUARD_MS = 60 * 60_000
+/** The server's switch is asked at most this often. */
+export const KILL_CHECK_MS = 5 * 60_000
+/** sessionStorage: what the reload puts back (scroll positions) and which build it reloaded toward. */
+export const RESTORE_KEY = 'uct.quietReload.restore'
+export const LAST_KEY = 'uct.quietReload.last'
+/** A restore older than this is not applied (the page was reloaded by hand much later). */
+export const RESTORE_MAX_AGE_MS = 2 * 60_000
+/** Scrolled elements written down, at most. */
+export const MAX_SCROLLS = 40
+/** The bar store's held keys, as the store publishes them (data/barStore/index.js getBarStore; pinned equal). */
+export const HELD_KEYS_GLOBAL = '__uctBarStoreKeys'
+/** The store's warmers, once the bar store is loaded (utils/barsWarm.js STORE_WARMERS_KEY; pinned equal). */
+export const WARMERS_GLOBAL = '__uctStoreWarmers'
+/** Held copies written down for the re-warm, at most. */
+export const MAX_WARM = 300
+
+// a member's input: a key, a press, the wheel or a typed character through the page's ONE press clock (lib/pressClock.js:
+// a key listener of our own would be a raw one outside the shortcut registry, pages/command/keyListenerCensus.test.js),
+// plus the pointer moves and touches it does not watch
+const PRESSES = [...new Set([...PRESS, ...PRESS_OR_TYPE])]
+const INPUT_EVENTS = ['pointermove', 'touchstart']
+const DIALOG_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]'
+/** Symbols re-read per idle callback after a quiet reload (`rewarm`). */
+export const WARM_CHUNK = 8
+const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|datetime-local|month|week|)$/
+
+/**
+ * THE RULES (the header), pure. Returns { go: true } or { go: false, why } (the first rule that holds it).
+ * @param {object} s
+ * @param {string|null} s.target       the confirmed newer build id (null: none)
+ * @param {number} s.announcedAt       when it was confirmed (ms)
+ * @param {number} s.now               ms
+ * @param {number} s.lastInputAt       ms of the newest member input (-Infinity: none this load)
+ * @param {boolean} s.hidden           the app is hidden
+ * @param {boolean} s.rth              the regular session is open (the server's clock)
+ * @param {string[]} s.holds           what would be lost (reloadHolds + the page's own: dialogs, typing)
+ * @param {boolean} s.popouts          a reload would close a window in use (reloadGuard.shouldDeferReload)
+ * @param {boolean} s.looped           this page already reloaded toward `target` within LOOP_GUARD_MS
+ * @param {boolean|null} s.allowed     the server's switch (true: on; anything else: off). Asked LAST, by the caller.
+ */
+export function decide(s) {
+  if (!s.target) return { go: false, why: 'no newer build' }
+  if (s.looped) return { go: false, why: 'already reloaded toward this build' }
+  if (s.holds && s.holds.length) return { go: false, why: `would lose: ${s.holds.join(', ')}` }
+  if (s.popouts) return { go: false, why: 'a pop-out window is open' }
+  if (!(s.now - s.lastInputAt >= INPUT_SETTLE_MS)) return { go: false, why: 'input just now' }
+  if (!s.hidden) {
+    if (!(s.now - s.lastInputAt >= QUIET_IDLE_MS)) return { go: false, why: 'visible and in use' }
+    const capped = s.now - s.announcedAt >= FORCE_AFTER_MS
+    if (s.rth && !capped) return { go: false, why: 'visible during the session' }
+  }
+  if (s.allowed !== true) return { go: false, why: 'off on the server' }
+  return { go: true }
+}
+
+/** What open on the PAGE itself would be lost (beside the registered holds): an open dialog, text being typed, media
+ *  playing. */
+export function pageHolds(doc = typeof document !== 'undefined' ? document : null, shown = _shown) {
+  const out = []
+  if (!doc) return out
+  try {
+    for (const el of doc.querySelectorAll(DIALOG_SELECTOR)) {
+      if (shown(el)) { out.push('an open dialog'); break }
+    }
+    const a = doc.activeElement
+    if (a && a !== doc.body) {
+      const tag = String(a.tagName || '').toLowerCase()
+      const typed = (tag === 'textarea' || (tag === 'input' && TEXT_INPUT.test(String(a.type || '').toLowerCase())))
+        ? String(a.value || '').length > 0
+        : (a.isContentEditable === true || a.getAttribute?.('contenteditable') === 'true')
+      if (typed) out.push('text being typed')
+    }
+    for (const m of doc.querySelectorAll('video,audio')) {
+      if (m.paused === false && m.ended !== true) { out.push('media playing'); break }
+    }
+  } catch {
+    out.push('a page check that failed')
+  }
+  return out
+}
+
+function _shown(el) {
+  try {
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false
+    return el.getClientRects().length > 0
+  } catch { return true }
+}
+
+function _session() {
+  try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null } catch { return null }
+}
+
+function _readJson(store, key) {
+  try { const v = store?.getItem(key); return v ? JSON.parse(v) : null } catch { return null }
+}
+
+/** A CSS path for `el` from the body (tag and nth-of-type), stable across a reload of the same layout. */
+export function pathOf(el, doc = document) {
+  const parts = []
+  let n = el
+  while (n && n !== doc.body && n !== doc.documentElement && n.parentElement) {
+    const tag = n.tagName.toLowerCase()
+    let i = 1
+    for (let p = n.previousElementSibling; p; p = p.previousElementSibling) if (p.tagName === n.tagName) i++
+    parts.unshift(`${tag}:nth-of-type(${i})`)
+    n = n.parentElement
+  }
+  return parts.length ? `body > ${parts.join(' > ')}` : null
+}
+
+/** The page's scroll positions: the window, and every scrolled element (at most MAX_SCROLLS). */
+export function captureScroll(win = window, doc = document) {
+  const els = []
+  try {
+    for (const el of doc.querySelectorAll('body *')) {
+      if (els.length >= MAX_SCROLLS) break
+      if (el.scrollTop > 0 || el.scrollLeft > 0) {
+        const p = pathOf(el, doc)
+        if (p) els.push([p, el.scrollTop, el.scrollLeft])
+      }
+    }
+  } catch { /* nothing to keep */ }
+  return { x: win.scrollX || 0, y: win.scrollY || 0, els }
+}
+
+/** Put back what `captureScroll` wrote, retrying while the page fills in (lists load after the first paint). */
+export function applyScroll(saved, { win = window, doc = document, tries = 20, every = 250, setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
+  if (!saved) return
+  let left = tries
+  const pending = new Map((saved.els || []).map(([p, t, l]) => [p, [t, l]]))
+  let winDone = !(saved.x || saved.y)
+  const step = () => {
+    if (!winDone) {
+      try { win.scrollTo(saved.x || 0, saved.y || 0) } catch { /* none */ }
+      winDone = Math.abs((win.scrollY || 0) - (saved.y || 0)) < 2 && Math.abs((win.scrollX || 0) - (saved.x || 0)) < 2
+    }
+    for (const [p, [t, l]] of [...pending]) {
+      let el = null
+      try { el = doc.querySelector(p) } catch { pending.delete(p); continue }
+      if (!el) continue
+      el.scrollTop = t
+      el.scrollLeft = l
+      if (Math.abs(el.scrollTop - t) < 2 && Math.abs(el.scrollLeft - l) < 2) pending.delete(p)
+    }
+    if ((winDone && pending.size === 0) || --left <= 0) return
+    setTimer(step, every)
+  }
+  step()
+}
+
+/** The copies the bar store holds now, as [sym, tf] (regular keys only: no replay window, no '60e'), at most MAX_WARM. */
+export function captureHeld(g = globalThis) {
+  let keys = []
+  try { keys = g[HELD_KEYS_GLOBAL]?.() || [] } catch { keys = [] }
+  const out = []
+  for (const k of [...keys].reverse()) {                     // the newest held first (the registry's LRU order)
+    if (out.length >= MAX_WARM) break
+    if (typeof k !== 'string' || k.includes('@to=')) continue
+    const us = k.lastIndexOf('_')
+    if (us <= 0) continue
+    const sym = k.slice(0, us), tf = k.slice(us + 1)
+    if (!sym || !tf || tf === '60e') continue
+    out.push([sym, tf])
+  }
+  return out
+}
+
+/** Bring the copies the page held before the reload back into memory, from the device's own stores (IndexedDB, then
+ *  the device store: warmMemFromIDB, no network), once the bar store has registered its warmers. AT IDLE PRIORITY: one
+ *  chunk of WARM_CHUNK symbols per idle callback, the next only after the last one's reads are done, so the reads never
+ *  compete with the member's first switch. Returns a stop. */
+export function rewarm(pairs, {
+  g = globalThis, tries = 120, every = 500, setTimer = (f, ms) => setTimeout(f, ms), idle = _idle,
+} = {}) {
+  if (!pairs?.length) return () => {}
+  let stopped = false
+  let left = tries
+  const chunks = []
+  const byTf = new Map()
+  for (const [sym, tf] of pairs) { if (!byTf.has(tf)) byTf.set(tf, []); byTf.get(tf).push(sym) }
+  for (const [tf, syms] of byTf) for (let i = 0; i < syms.length; i += WARM_CHUNK) chunks.push([syms.slice(i, i + WARM_CHUNK), tf])
+  const next = (w) => {
+    if (stopped || !chunks.length) return
+    idle(async () => {
+      if (stopped) return
+      const [syms, tf] = chunks.shift()
+      try { await w.warmMemFromIDB(syms, [tf]) } catch { /* the next list warms it */ }
+      next(w)
+    })
+  }
+  const step = () => {
+    if (stopped) return
+    const w = g[WARMERS_GLOBAL]
+    if (w && typeof w.warmMemFromIDB === 'function') { next(w); return }
+    if (--left > 0) setTimer(step, every)
+  }
+  step()
+  return () => { stopped = true }
+}
+
+/** Run `fn` when the page is idle (requestIdleCallback; a short timer where there is none). */
+function _idle(fn) {
+  try {
+    if (typeof requestIdleCallback === 'function') { requestIdleCallback(() => { void fn() }, { timeout: 10_000 }); return }
+  } catch { /* fall through */ }
+  setTimeout(() => { void fn() }, 200)
+}
+
+/** On a page load: the restore a quiet reload left, applied once and deleted. Returns what it applied (tests). */
+export function restoreAfterQuietReload({
+  store = _session(), now = Date.now(), loc = typeof location !== 'undefined' ? location : null,
+  apply = applyScroll, warm = rewarm,
+} = {}) {
+  const r = _readJson(store, RESTORE_KEY)
+  try { store?.removeItem(RESTORE_KEY) } catch { /* none */ }
+  if (!r || !(now - r.at >= 0 && now - r.at <= RESTORE_MAX_AGE_MS)) return null
+  seedRestoredViewDates(r.views)                               // each chart's committed view date (lib/restoredView.js)
+  warm(r.warm)                                                 // the warm set, whatever page the reload came back on
+  const here = loc ? `${loc.pathname}${loc.search}${loc.hash}` : null
+  if (r.url === here) apply(r.scroll)
+  return r
+}
+
+/**
+ * Watch for the quiet moment to apply build `target` (confirmed at `announcedAt`). Returns { disarm, check, state }.
+ * Every dependency is injectable (tests); the defaults are the page's.
+ */
+export function armQuietReload(target, {
+  announcedAt = Date.now(),
+  now = () => Date.now(),
+  sessionNow = () => serverNow(),
+  win = typeof window !== 'undefined' ? window : null,
+  doc = typeof document !== 'undefined' ? document : null,
+  store = _session(),
+  visible = isAppVisible,
+  onDeskChange = onDeskHiddenChange,
+  holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean)],
+  page = pageHolds,
+  deferred = shouldDeferReload,
+  rth = inRegularSession,
+  fetchHealth = _fetchHealth,
+  reload = () => reloadNow(),
+  capture = () => captureScroll(win, doc),
+  held = () => captureHeld(),
+  views = () => captureViewDates(),
+  setTimer = (fn, ms) => setInterval(fn, ms),
+  clearTimer = (h) => clearInterval(h),
+  presses = (cb) => onPress(cb, PRESSES),
+} = {}) {
+  let lastInputAt = -Infinity
+  let allowed = null
+  let allowedAt = -Infinity
+  let busy = false
+  let done = false
+  let last = { go: false, why: 'not looked yet' }
+  const onInput = () => { lastInputAt = now() }
+  for (const ev of INPUT_EVENTS) win?.addEventListener(ev, onInput, { capture: true, passive: true })
+  let offPress = null
+  try { offPress = presses(onInput) } catch { /* none */ }
+  const onVis = () => { if (!visible()) void check() }
+  doc?.addEventListener('visibilitychange', onVis)
+  let offDesk = null
+  try { offDesk = onDeskChange(onVis) } catch { /* none */ }
+  const timer = setTimer(() => { void check() }, CHECK_MS)
+
+  function looped() {
+    const l = _readJson(store, LAST_KEY)
+    return !!l && l.target === target && now() - l.at >= 0 && now() - l.at < LOOP_GUARD_MS
+  }
+
+  function state() {
+    return {
+      target, announcedAt, now: now(), lastInputAt, hidden: !visible(), rth: rth(sessionNow()),
+      holds: [...holds(), ...page(doc)], popouts: deferred(), looped: looped(), allowed,
+    }
+  }
+
+  async function check() {
+    if (done || busy) return last
+    busy = true
+    try {
+      let s = state()
+      last = decide({ ...s, allowed: true })                  // every rule but the server's switch
+      if (!last.go) return last
+      if (now() - allowedAt >= KILL_CHECK_MS || allowed !== true) {
+        allowed = await fetchHealth().then((b) => b?.quiet_reload === true, () => false)
+        allowedAt = now()
+      }
+      s = state()                                             // the world again, after the wait
+      last = decide(s)
+      if (!last.go || done) return last
+      done = true
+      try {
+        store?.setItem(LAST_KEY, JSON.stringify({ target, at: now() }))
+        const here = win?.location ? `${win.location.pathname}${win.location.search}${win.location.hash}` : null
+        store?.setItem(RESTORE_KEY, JSON.stringify({ at: now(), url: here, target, scroll: capture(), warm: held(), views: views() }))
+      } catch { /* a reload without its restore is still a reload */ }
+      disarm()
+      reload()
+      return last
+    } finally {
+      busy = false
+    }
+  }
+
+  function disarm() {
+    try { clearTimer(timer) } catch { /* none */ }
+    for (const ev of INPUT_EVENTS) win?.removeEventListener(ev, onInput, { capture: true })
+    try { offPress?.() } catch { /* none */ }
+    doc?.removeEventListener('visibilitychange', onVis)
+    try { offDesk?.() } catch { /* none */ }
+  }
+
+  return { disarm() { done = true; disarm() }, check, state, last: () => last }
+}
+
+async function _fetchHealth() {
+  const ctl = new AbortController()
+  const t = setTimeout(() => ctl.abort(), 10_000)
+  try {
+    const r = await fetch('/api/health', { cache: 'no-store', signal: ctl.signal })
+    return r.ok ? await r.json() : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(t)
+  }
+}
+
+/** THE PAGE'S ONE quiet reload (lib/buildWatch.js): armed for the confirmed build `id`, disarmed by null (the server is
+ *  back on this page's own build). Arming the same build again changes nothing. */
+let _armed = null
+export function armForBuild(id) {
+  if (_armed && _armed.target === id) return _armed
+  try { _armed?.ctl.disarm() } catch { /* none */ }
+  _armed = id ? { target: id, ctl: armQuietReload(id) } : null
+  return _armed
+}
+/** The build the page's quiet reload is armed for (null: none). */
+export function armedBuild() { return _armed ? _armed.target : null }

@@ -816,6 +816,11 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # their own account row. Paid-gated; it appends NO definition, so it is not in `appends`.
         ("PUT", "/api/user-definitions/assistant-memory"),
         ("PUT", "/api/user-definitions/{def_id}"),
+        # 2026-12-09 (E4 named versions, f4189f1490): the owner names one saved version. Paid-gated
+        # (`label_definition_version` declares `require_paid`); it appends NO definition and no version (a label on
+        # an existing one), so it is not in `appends`. Added here 2026-12-10: the route landed without this row
+        # and the rail was red on master.
+        ("PUT", "/api/user-definitions/{def_id}/versions/{version}/label"),
     ], writes
 
     # every write is paid-gated — no exceptions, this is the security gate

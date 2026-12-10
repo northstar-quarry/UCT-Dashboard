@@ -3,12 +3,14 @@
 // tokens only. Rendered output is asserted wherever jsdom can see it; geometry jsdom cannot
 // compute (padding, variables) is asserted on the CSS source, like the tap-floor rails.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { lazy } from 'react'
+import { lazy, useState } from 'react'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import fs from 'node:fs'
 import path from 'node:path'
 
+const seen = vi.hoisted(() => ({ mounts: 0, chartShows: null, boom: null }))
+vi.mock('../../components/terminal/SecurityHeadline', () => ({ default: ({ sym }) => <div data-testid="headline">{sym}</div> }))
 vi.mock('../../hooks/useBreakpoint', () => ({ useIsPhone: () => false }))
 vi.mock('../../components/mobile', () => ({ FiltersSheet: () => null }))
 
@@ -17,7 +19,9 @@ vi.mock('../../components/mobile', () => ({ FiltersSheet: () => null }))
 // the shell's Suspense fallback can be inspected.
 vi.mock('./panels', async (importOriginal) => {
   const real = await importOriginal()
-  const { useInTerminalPanel } = await import('../../components/terminal/terminalPanel')
+  const { useInTerminalPanel, usePanelShownSym } = await import('../../components/terminal/terminalPanel')
+  // a price chart that still draws another security says so (chartShows), as the real one does; no other panel does
+  const Shows = ({ sym }) => { usePanelShownSym(sym); return null }
   const stubs = new Map()
   const never = lazy(() => new Promise(() => {}))
   return {
@@ -28,8 +32,12 @@ vi.mock('./panels', async (importOriginal) => {
         stubs.set(name, function Stub(props) {
           const frame = useInTerminalPanel()
           const plain = Object.fromEntries(Object.entries(props).filter(([, v]) => typeof v !== 'function'))
+          const [born] = useState(() => { seen.mounts += 1; return seen.mounts })
+          if (props.sym === seen.boom) throw new Error('stub blew up')
           return (
-            <div data-testid={`stub-${name}`} data-frame={JSON.stringify(frame)} data-props={JSON.stringify(plain)} />
+            <div data-testid={`stub-${name}`} data-born={born} data-frame={JSON.stringify(frame)} data-props={JSON.stringify(plain)}>
+              {name === 'Chart' ? <Shows sym={seen.chartShows ?? props.sym} /> : null}
+            </div>
           )
         })
       }
@@ -44,17 +52,66 @@ import CalendarHeader from '../calendar/CalendarHeader'
 import { TerminalPanelContext } from '../../components/terminal/terminalPanel'
 import { BY_CODE } from './functions'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); seen.mounts = 0; seen.chartShows = null; seen.boom = null })
 
-function renderPanel(panel, extra = {}) {
-  return render(
+const panelEl = (panel, extra = {}) => (
     <MemoryRouter>
       <Panel index={0} panel={{ id: 'p1', args: [], ...panel }} focused syms={{}} auth={{}} channel={null}
         onFocus={() => {}} onChannelMenu={() => {}} onRun={() => {}} helpProps={{}} canClose isPhone={false}
         onClose={() => {}} onDuplicate={() => {}} onPopout={() => {}} onBringBack={() => {}} {...extra} />
-    </MemoryRouter>,
-  )
-}
+    </MemoryRouter>
+)
+const renderPanel = (panel, extra = {}) => render(panelEl(panel, extra))
+
+// (2026-12-09) A PRICE CHART SWITCHES SECURITY WITHOUT BEING REBUILT: every pick destroyed the chart and made another
+// (a black panel, then a first frame at the default zoom). Its header names the security whose candles are on screen.
+describe('a price chart keeps its panel across securities', () => {
+  const body = () => screen.getByTestId('stub-Chart')
+
+  it('a new security is a prop, never a remount (CONTROL: another panel starts fresh)', () => {
+    const { rerender } = renderPanel({ code: 'GP', sym: 'NVDA' })
+    const born = body().getAttribute('data-born')
+    rerender(panelEl({ code: 'GP', sym: 'ATEN' }))
+    expect(JSON.parse(body().getAttribute('data-props')).sym).toBe('ATEN')
+    expect(body().getAttribute('data-born')).toBe(born)
+    cleanup()
+    const other = renderPanel({ code: 'CN', sym: 'NVDA' })
+    const was = screen.getByTestId('stub-News').getAttribute('data-born')
+    other.rerender(panelEl({ code: 'CN', sym: 'ATEN' }))
+    expect(screen.getByTestId('stub-News').getAttribute('data-born')).not.toBe(was)
+  })
+
+  it('the title and the headline name the candles on screen, then the new security once the chart draws it', () => {
+    const { rerender } = renderPanel({ code: 'GP', sym: 'NVDA' })
+    expect(screen.getByTestId('headline').textContent).toBe('NVDA')
+    seen.chartShows = 'NVDA'
+    rerender(panelEl({ code: 'GP', sym: 'ATEN' }))
+    expect(screen.getByTestId('headline').textContent, 'never a new name over old candles').toBe('NVDA')
+    expect(screen.getByRole('region').getAttribute('aria-label')).toContain('NVDA GP')
+    seen.chartShows = null
+    rerender(panelEl({ code: 'GP', sym: 'ATEN' }))
+    expect(screen.getByTestId('headline').textContent).toBe('ATEN')
+    expect(screen.getByRole('region').getAttribute('aria-label')).toContain('ATEN GP')
+  })
+
+  it('a chart that reported a security names nothing for the next panel in its slot', () => {
+    seen.chartShows = 'NVDA'
+    const { rerender } = renderPanel({ code: 'GP', sym: 'NVDA' })
+    rerender(panelEl({ code: 'CN', sym: 'ATEN' }))
+    expect(screen.getByTestId('headline').textContent).toBe('ATEN')
+  })
+
+  it('a chart that crashed on one security draws the next one', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      seen.boom = 'BOOM'
+      const { rerender } = renderPanel({ code: 'GP', sym: 'BOOM' })
+      expect(screen.queryByTestId('stub-Chart')).toBeNull()
+      rerender(panelEl({ code: 'GP', sym: 'ATEN' }))
+      expect(screen.getByTestId('stub-Chart')).toBeTruthy()
+    } finally { spy.mockRestore() }
+  })
+})
 
 const frameOf = (testId) => JSON.parse(screen.getByTestId(testId).getAttribute('data-frame'))
 

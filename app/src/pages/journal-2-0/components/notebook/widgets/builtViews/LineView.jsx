@@ -32,6 +32,8 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  * line. The y axis reaches the running high the band hangs from. A shared body draws none of it (W10-R7).
  */
 const H0 = 190
+/** The least a board draws a line chart in a short frame, so its notes fit without a scroll bar. */
+export const H_MIN_BOARD = 120
 const PAD_R = 10
 const PAD_T = 26
 const PAD_B = 26
@@ -78,7 +80,8 @@ export function readoutPlace({ ys, h, x, w, width, padL, height = H0 }) {
 
 export default function LineView({ params, onDrill, width: forced, height: tall, board = false, look = null }) {
   // A host that knows how tall its frame is (a Journal board widget) may ask for more than the standing height.
-  const H = Math.max(H0, Math.floor(Number(tall) || 0))
+  const room = Math.floor(Number(tall) || 0)
+  const H = board && room > 0 ? Math.max(H_MIN_BOARD, room) : Math.max(H0, room)
   const p = params || {}
   const model = tableModelOf(p)
   const ms = measuresOf(p)
@@ -157,9 +160,9 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
   const speechOf = (r) => `${r.label}: ${ms.map((m, k) => `${multi ? `${nameOf(m, k)} ` : ''}${valueSpeech(r, k, m)}`).join('; ')}`
   const missing = ms.map((m, k) => ({ m, k, rows: rows.filter((r) => typeof r.values[k]?.value !== 'number' && !r.values[k]?.hidden) }))
     .filter((x) => x.rows.length)
-  const hidden = rows.flatMap((r) => ms.map((m, k) => (r.values[k]?.hidden ? `${r.label}${multi ? ` (${nameOf(m, k)})` : ''}: ${r.values[k].text}` : null)))
+  const hidden = rows.flatMap((r) => ms.map((m, k) => (r.values[k]?.hidden ? `${shown(r)}${multi ? ` (${nameOf(m, k)})` : ''}: ${r.values[k].text}` : null)))
     .filter(Boolean)
-  const small = rows.flatMap((r) => ms.map((m, k) => (r.values[k]?.small ? `${r.label}${multi ? ` (${nameOf(m, k)})` : ''}` : null)))
+  const small = rows.flatMap((r) => ms.map((m, k) => (r.values[k]?.small ? `${shown(r)}${multi ? ` (${nameOf(m, k)})` : ''}` : null)))
     .filter(Boolean)
   // The pointer overlay: x (in the SVG, which is drawn at scale 1) to the nearest period.
   const xAt = (e) => {
@@ -323,7 +326,7 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
       )}
       {missing.map((x) => (
         <p key={`n${x.k}`} className={styles.caption}>
-          {`No data for ${x.rows.map((r) => r.label).join(', ')}${multi ? ` (${nameOf(x.m, x.k)})` : ''}.`}
+          {`No data for ${x.rows.map(shown).join(', ')}${multi ? ` (${nameOf(x.m, x.k)})` : ''}.`}
         </p>
       ))}
       {hidden.length > 0 && <p className={styles.caption}>{hidden.join(' · ')}</p>}

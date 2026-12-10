@@ -671,6 +671,115 @@ def test_a_poll_that_succeeded_after_the_close_lets_the_stored_path_derive(store
     assert _overlay(tf) is not None
 
 
+# ── 2026-12-10, the ticker sweep: THE POLL'S SUCCESS OUTLIVES THE PROCESS THAT POLLED ────────────────────────────────
+def _restart(monkeypatch):
+    """What a bars-api restart loses: every value in this process's memory. The store (bars.db) stays."""
+    bls._reset_for_tests()
+    monkeypatch.setitem(bls._state, "daily_last_ok_wall", None)
+
+
+def _freeze_completed(tf, periods, sym="AAA"):
+    """The last completed period behind the tail as the R2 merge leaves it: its first partial bar (one print, the open)."""
+    p = dict(periods[-2])
+    p.update(h=p["o"], l=p["o"], c=p["o"], v=1)
+    bars_sqlite.put_bars(sym, tf, [p], date_tf=True)
+    return p
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_after_a_restart_past_the_polls_window_the_first_answer_is_still_the_dailys(store, monkeypatch, clock, tf):
+    clock(2026, 11, 18, 21, 0)                                     # 21:00 ET: the poll stopped at 20:00
+    daily, periods, _ = _seed_through(tf, WED, monkeypatch)
+    _freeze_completed(tf, periods)
+    bls.apply_daily_report(("ok", 1, ["AAA"]))                     # the poll succeeded (its wall time is after the close)...
+    _restart(monkeypatch)                                          # ...and the process that knew it is gone
+    rows = _overlay(tf)
+    assert rows is not None, "nothing derived: the first W/M answer is the stored table"
+    got = {int(r[0]): tuple(r[1:5]) for r in rows[0]}
+    for want in periods[-2:]:                                      # the completed period AND the current one
+        assert got[int(want["t"].replace("-", ""))] == (want["o"], want["h"], want["l"], want["c"])
+
+
+@pytest.mark.parametrize("tf", ["W", "M"])
+def test_a_saved_mid_session_success_is_still_not_settled_after_a_restart(store, monkeypatch, clock, tf):
+    at = clock(2026, 11, 18, 21, 0)
+    _seed_through(tf, WED, monkeypatch)
+    _restart(monkeypatch)
+    assert bls._save_daily_ok(at.replace(hour=11).timestamp()) is True      # the poll died at 11:00
+    assert bls.daily_last_ok_wall() == at.replace(hour=11).timestamp()
+    assert _overlay(tf) is None, "W/M derived from a daily the poll last wrote mid-session"
+
+
+def test_a_follower_reads_the_leaders_success_then_the_saved_one(store, monkeypatch, clock):
+    at = clock(2026, 11, 18, 21, 0)
+    saved, led = at.replace(hour=17).timestamp(), at.replace(hour=18).timestamp()
+
+    class _View:
+        wall = led
+
+        def view(self):
+            return {"daily_last_ok_wall": self.wall}
+    _restart(monkeypatch)
+    bls._save_daily_ok(saved)
+    v = _View()
+    bls.install_view(v)
+    assert bls.daily_last_ok_wall() == led
+    v.wall = None                                                  # the leader restarted after the window
+    assert bls.daily_last_ok_wall() == saved
+
+
+def _timed_save(wall):
+    t0 = time.monotonic()
+    return bls._save_daily_ok(wall), time.monotonic() - t0
+
+
+def test_the_save_never_waits_for_a_held_write_lock(store, monkeypatch):
+    """It runs in the poll-report thread: a wait of DAILY_ALIVE_S there reads as a dead poll (daily coverage off)."""
+    monkeypatch.setattr(bls, "DAILY_OK_WAIT_S", 0.1)
+    held, go = threading.Event(), threading.Event()
+
+    def _hold():
+        with bars_sqlite._WRITE_LOCK:
+            held.set()
+            go.wait(10)
+    t = threading.Thread(target=_hold, daemon=True)
+    t.start()
+    assert held.wait(5)
+    try:
+        ok, took = _timed_save(1_700_000_000.0)
+    finally:
+        go.set()
+        t.join(5)
+    assert ok is False and took < 3, took
+    assert bls._save_daily_ok(1_700_000_000.0) is True          # dropped, not throttled: the next report saves it
+    assert bls.daily_last_ok_wall() == 1_700_000_000.0
+
+
+def test_the_save_never_waits_for_another_connections_write(store, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(bls, "DAILY_OK_WAIT_S", 0.1)
+    c = bars_sqlite._conn()
+    c.execute("PRAGMA busy_timeout=30000")                       # the serving tier's own
+    c.execute(bls._DAILY_OK_DDL)
+    other = sqlite3.connect(bars_sqlite._DB_PATH)
+    other.execute("BEGIN IMMEDIATE")                             # the daily child process, mid-write
+    try:
+        ok, took = _timed_save(1_700_000_000.0)
+    finally:
+        other.rollback()
+        other.close()
+    assert ok is False and took < 5, took
+    assert c.in_transaction is False, "a failed save left a transaction open on the report thread"
+    assert c.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    assert bls._save_daily_ok(1_700_000_000.0) is True
+
+
+def test_a_database_with_no_saved_success_is_unknown(store, monkeypatch, clock):
+    clock(2026, 11, 18, 21, 0)
+    _restart(monkeypatch)
+    assert bls.daily_last_ok_wall() is None
+
+
 # ── follow-up to #3001: the interior daily hole is repaired; "more volume = newer" needs the same close and basis ────
 from api.services import massive as _massive
 

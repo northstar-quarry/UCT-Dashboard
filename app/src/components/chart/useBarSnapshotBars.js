@@ -37,7 +37,7 @@ import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
-import { isNativeTf, fetchTf, resampleSpec } from './timeframes'
+import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
@@ -47,6 +47,7 @@ import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intrada
 import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { HANDOFF_HANG_MS } from '../../hooks/handoffBudget'
+import { forcedCommitUntil } from '../../hooks/forcedCommit'
 
 /** How long a member rests on a symbol (after the background warm starts) before its other intraday
  *  timeframes' lake depth loads: a scan past a row never pays for it. */
@@ -310,7 +311,7 @@ function _boardOffNow(vis) {
 }
 
 export function useBarSnapshotBars({
-  sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight = false, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (2026-12-05) a currency pair (ChartPane): warmed on every timeframe a member flips to, like a stock
   roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
@@ -426,7 +427,7 @@ export function useBarSnapshotBars({
   const _deviceRefused = snap?.deviceRows === true && _intradayLike && !_hasOverride && !replayCutoff
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
-    && !!deviceRefusalOf(snap, { extended: !!showExtended, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
   // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
@@ -519,7 +520,7 @@ export function useBarSnapshotBars({
   // the answer as before. ⛔ (review of #4456) The session clock still comes first: rows short of the forming bucket in
   // session are behind (`_behindUnanswered`'s first rule, and the edge's `_localTailComplete`), whatever the stamp says.
   // The rows' rules (the view's need, the lake, the deep history) are unchanged.
-  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
+  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !showOvernight && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
     && (() => { try { return deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true } catch { return false } })()
   // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
   // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of
@@ -745,7 +746,24 @@ export function useBarSnapshotBars({
   // ('due' -> 'done') and re-rendered the whole chart for nothing on screen
   const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
   const _rowsNow = Array.isArray(chosen) ? chosen.length : 0
-  const _deepWatch = ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || (_shortArmed && _rowsNow < _shortPressRef.current.need)
+  // ⛔⛔ (2026-12-09) DO THE ROWS HELD COVER THE VIEW? The symbol switch's own question (useSymbolHandoff paintsWholeNow /
+  // dailyHoldNeeded): a regular-hours view counts the rows it DRAWS (1,152 stored 5m rows can draw 468), and a thin name
+  // whose device copy is its whole series covers any view (heldRows -> prefetch._viewRows). A custom timeframe counts
+  // its own rows, or its base key's.
+  const _covers = (need) => {
+    if (_rowsNow >= need && (isDateTf(resolvedTf) || _isCustomTf)) return true
+    if (isDateTf(resolvedTf) && !_isCustomTf) return false
+    if (!_isCustomTf) return (heldRows(sym, resolvedTf, { showExtended, viewWindow, upTo: need }) || _rowsNow) >= need
+    const base = resampleSpec(resolvedTf)?.base
+    const baseNeed = baseBarsFor(resolvedTf, need)
+    return !!base && heldRows(sym, String(base), { showExtended, viewWindow, upTo: baseNeed }) >= baseNeed
+  }
+  // a first paint a SYMBOL SWITCH brought (another symbol's candles are what the chart last showed), short of its view. A
+  // first load is not one: it paints as it always has.
+  const _switchShort = _firstShort && !_pressShort && !_isTfSwitch && !!_shown && _shown.sym !== sym && !_covers(_viewNeedRows)
+  const _forcedUntil = _switchShort ? forcedCommitUntil(sym, resolvedTf) : null
+  const _armedShort = _shortArmed && (_shortPressRef.current.drawn ? !_covers(_shortPressRef.current.need) : _rowsNow < _shortPressRef.current.need)
+  const _deepWatch = ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || _switchShort || _armedShort
   // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
   // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
   // intraday, native or custom on its base key: the lake's depth (lakePending / lakeUnavailable, follow-up of #3391)
@@ -825,7 +843,23 @@ export function useBarSnapshotBars({
   // paints at once.
   const _viewDrawsNone = _intradayLike && !showExtended && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen.length > 0 && rthRowCount(chosen, null, 1) === 0
-  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone) ? null : chosen
+  // ⛔⛔ (2026-12-09, the owner's rule: never a staged paint; review of #4483) A SWITCH ITS CLOCK FORCED NEVER SHOWS SHORT CANDLES
+  // BEFORE THAT CLOCK ENDS. The hand-off shows a short key only when it is forced, and a run of fast clicks forces one as
+  // young as CHAIN_MIN_OWN_MS: the symbol is shown (header, the chart's loading state) and its candles wait for the rows
+  // that cover the view, or for the depth's end ('done' / 'unavailable'). ⛔ ONE CLOCK: until HANDOFF_HANG_MS after the
+  // switch was asked (hooks/forcedCommit), never a second wait on top of it; a switch forced at its own 4 s ('hang') waits
+  // no longer. Past it the held rows paint under "Loading full history" (`_historyPartial`). Not a first load, not a
+  // timeframe press, not a hidden layer (the double buffer's shadow, a kept board): those paint as before.
+  const _switchBoard = useLayerBoard()
+  // eslint-disable-next-line react-hooks/purity
+  const _forcedLeft = _forcedUntil == null ? 0 : _forcedUntil - Date.now()
+  const _forcedHold = _forcedLeft > 0 && _forcedLeft <= HANDOFF_HANG_MS && _deepDue && !_listingWhole && !boardHiddenNow(_switchBoard)
+  useEffect(() => {
+    if (!_forcedHold) return undefined
+    const id = setTimeout(() => _setLakeTick((n) => n + 1), Math.max(0, _forcedUntil - Date.now()) + 1)
+    return () => clearTimeout(id)
+  }, [_forcedHold, _forcedUntil, key])
+  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone || _forcedHold) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
@@ -841,8 +875,12 @@ export function useBarSnapshotBars({
   // only on 'unavailable', a due first paint that later failed stayed silent (the arm never fired again once painted).
   // `press`: a timeframe press (its pressed button is the busy marker) or a first paint (no button to mark)
   // (counted in the rows the chart draws, `chosen`: a custom timeframe's are its resample, not its base key's rows)
-  if ((_pressShort || _firstShort) && _deepState !== 'done' && chosen.length < _viewNeedRows) _shortPressRef.current = { key, need: _viewNeedRows, press: _pressShort || (_shortPressRef.current?.key === key && !!_shortPressRef.current.press) }
-  else if (_shortPressRef.current && (_shortPressRef.current.key !== key || _deepState === 'done' || !((Array.isArray(chosen) ? chosen.length : 0) < _shortPressRef.current.need))) _shortPressRef.current = null
+  // (2026-12-09) `drawn`: a symbol switch's short paint is short in the rows it DRAWS, so its note stays until those cover the
+  // view; `forced`: its clock forced it, so the note shows at once (below)
+  if ((_pressShort || _firstShort) && _deepState !== 'done' && (_switchShort || chosen.length < _viewNeedRows)) {
+    const _prev = _shortPressRef.current?.key === key ? _shortPressRef.current : null
+    _shortPressRef.current = { key, need: _viewNeedRows, press: _pressShort || !!_prev?.press, drawn: _switchShort, forced: _forcedUntil != null }
+  } else if (_shortPressRef.current && (!_shortArmed || _deepState === 'done' || !_armedShort)) _shortPressRef.current = null
   const _shortShown = !!bars?.length && !!key && _shortPressRef.current?.key === key
   // 'press' (a timeframe press painted short: StockChart's pending marker) | 'first' (a first paint short: the loading note
   // on every host) | false
@@ -862,7 +900,7 @@ export function useBarSnapshotBars({
     const id = setTimeout(() => _setFirstNoteKey(_firstDueKey), FIRST_NOTE_DELAY_MS)
     return () => clearTimeout(id)
   }, [_firstDueKey, _firstNoteKey])
-  const _historyPartial = _partialNow === 'first' ? (_firstNoteKey === key ? 'first' : false) : _partialNow
+  const _historyPartial = _partialNow === 'first' ? (_firstNoteKey === key || _shortPressRef.current?.forced ? 'first' : false) : _partialNow
   const _historyUnavailable = _shortShown && _deepState === 'unavailable' && !_listingWhole ? bars.length : 0
   // ⛔⛔ (lead, on #3381's Unsure 1) A SHORT CHART WHOSE DEEP HISTORY NOBODY ASKS FOR STAYS SHORT FOREVER. A host with no warm
   // (backgroundWarm off) and no symbol hand-off never asked a plain switch's deep history: deepPending read "due" for good,

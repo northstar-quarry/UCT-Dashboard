@@ -401,7 +401,7 @@ export default function TradeJournalTab({ settings }) {
               disabled={trades.length === 0}
               title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
             >
-              <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete All
+              <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all
             </button>
           )}
           {showShares && (
@@ -419,7 +419,7 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              + Add Trade
+              + Add trade
             </button>
           )}
         </div>

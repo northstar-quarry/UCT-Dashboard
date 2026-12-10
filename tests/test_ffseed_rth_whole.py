@@ -35,19 +35,21 @@ def test_reach_a_request_that_began_at_the_serve_paths_limit_proves_the_series()
     assert _proof({})("THIN", "5") is False
 
 
-def test_a_derived_timeframe_is_proved_by_its_bases_request_and_at_its_own_reach():
+def test_each_timeframe_is_proved_by_its_own_stored_rows_and_at_its_own_reach():
     at400 = (ASOF - timedelta(days=400)).isoformat()
     p = _proof({"15": {"THIN": at400}, "5": {"THIN": at400}})
     assert p("THIN", "5") is True                                        # 400 days reaches 5m's 365
     assert p("THIN", "15") is False and p("THIN", "30") is False and p("THIN", "60") is False   # 3200 not reached
-    deep = _proof({"15": {"THIN": (ASOF - timedelta(days=3200)).isoformat()}})
-    assert deep("THIN", "15") is True and deep("THIN", "30") is True and deep("THIN", "60") is True
-    assert _proof({"5": {"THIN": at400}})("THIN", "60") is False         # its base (15m) was never asked
+    at3200 = {"THIN": (ASOF - timedelta(days=3200)).isoformat()}
+    deep = _proof({"15": at3200, "30": at3200})
+    assert deep("THIN", "15") is True and deep("THIN", "30") is True
+    assert deep("THIN", "60") is False                                   # its base was, its own rows were not
+    assert _proof({"5": {"THIN": at400}})("THIN", "60") is False         # 60m itself was never asked
 
 
 def test_listing_a_symbol_that_listed_inside_the_request_has_nothing_older():
     began = ASOF - timedelta(days=400)
-    asked = {"15": {"YOUNG": began.isoformat()}}
+    asked = {"60": {"YOUNG": began.isoformat()}}
     ymd = lambda d: int(d.strftime("%Y%m%d"))
     inside = began + timedelta(days=fi.LISTED_INSIDE_DAYS)
     assert _proof(asked, first=ymd(inside))("YOUNG", "60") is True
@@ -159,3 +161,68 @@ def test_the_delta_carries_the_new_packs_names_and_the_proof_refuses_one_that_do
     other = pack("B2", "2026-11-20", date(2026, 11, 20), ["AAA"])
     with pytest.raises(ffseed_delta.DeltaError):
         ffseed_delta.verify_delta(base, delta, other)
+
+
+# ---- a copy CUT at a gap (2026-12-10): `bars_fetch.read_newest` stops a series at the first gap of over 7 days nobody
+# proved empty, and the rows behind it are still stored. A pack that called such a copy whole drew it at once, and the
+# chart then filled in.
+
+def _gapped():
+    """(the stored 5m rows of a thin name: two sessions in October, then the as-of day's; where the recent run
+    starts)."""
+    old = [b for d in _trading_days(date(2026, 10, 5), 2) for b in _eth_day(d, 5)]
+    new = _eth_day(ASOF, 5)
+    return [(b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in old + new], new[0]["t"]
+
+
+@pytest.fixture
+def gapped(monkeypatch):
+    from api.services import bars_fetch, bars_sqlite
+    rows, start = _gapped()
+    reads = []
+
+    def get_bars(sym, tf, n):
+        reads.append(n)
+        return rows[-n:]
+    monkeypatch.setattr(bars_sqlite, "get_bars", get_bars)
+    bars_fetch._proven_cache.clear()
+    yield rows, start, reads
+    bars_fetch._proven_cache.clear()
+
+
+def _build_gapped():
+    data, st = ffseed.build_tf("5", ["THIN"], ASOF, "B1", depth=300, read=ffseed.store_read, complete=_ALL,
+                               series_whole=lambda s, t: True, series_from=lambda s, t, n: _gapped()[0][0][0])
+    return fmt.read_trailer(data), st, fmt.read_served(data, "THIN")
+
+
+def test_a_copy_cut_at_a_gap_is_never_named_whole(gapped):
+    """The depth record says the provider's answer was stored back to its reach (`whole_series`: yes), and the store does
+    hold it all; THIS copy does not."""
+    rows, start, reads = gapped
+    tr, st, bars = _build_gapped()
+    assert bars[0]["t"] >= start and 0 < len(bars) < 300                # the copy is the recent run alone, and short
+    assert "rth_whole" not in tr and "series_from" not in tr
+    assert st["rth_whole"] == 0 and st["series_from"] == 0 and st["short"] == 1
+    assert ffseed.seed_window_all("THIN", "5", 5000, 20261118)[1] is False
+    assert len(reads) == 2, "a deeper read cannot reach behind the gap, so none is made"
+
+
+def test_the_same_series_is_named_once_the_gap_is_proved(gapped):
+    from api.services import bars_fetch
+    rows, start, _reads = gapped
+    bars_fetch.note_provider_span("THIN", "5", rows[0][0], rows[-1][0] + 300)
+    tr, st, bars = _build_gapped()
+    assert bars[0]["t"] < start                                          # every stored row is in the copy
+    assert tr["rth_whole"] == ["THIN"] and st["rth_whole"] == 1 and tr["series_from"] == {"THIN": rows[0][0]}
+
+
+def test_rows_outside_the_session_are_not_a_cut(gapped, monkeypatch):
+    """`read_newest` also leaves out rows no chart draws (20:00 to 04:00 ET): the copy still holds every row it could."""
+    from api.services import bars_sqlite
+    day = [(b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in _eth_day(ASOF, 5)]
+    night = [(day[-1][0] + 3600 + 300 * i, 1.0, 1.0, 1.0, 1.0, 1) for i in range(3)]
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda s, tf, n: (night_before + day)[-n:])
+    night_before = [(t - 86400, *rest) for t, *rest in night]
+    tr, st, _bars = _build_gapped()
+    assert tr["rth_whole"] == ["THIN"] and st["rth_whole"] == 1

@@ -508,6 +508,81 @@ def lookahead_repair(problems: List[Mapping[str, Any]]) -> str:
     return (LOOKAHEAD_REPAIR_LINE.replace("{calls}", calls).replace("{examples}", examples)
             .replace("{those}", "each of them" if len(problems) > 1 else "it"))
 
+#: (rule 19) a `for` header, its two bounds, and an array's size less one in a bound (the function or the method form)
+_FOR_HEADER = re.compile(r"^(?P<ind>[ \t]*)for[ \t]+[A-Za-z_]\w*[ \t]*=[ \t]*(?P<lo>.+?)[ \t]+to[ \t]+(?P<hi>.+?)"
+                         r"(?:[ \t]+by[ \t]+.+?)?[ \t]*(?://.*)?$")
+_SIZE_CALL = r"(?:array\.size\([ \t]*[A-Za-z_]\w*[ \t]*\)|[A-Za-z_]\w*\.size\([ \t]*\))"
+_SIZE_LESS_ONE = re.compile(rf"^(?P<n>{_SIZE_CALL}|[A-Za-z_]\w*)[ \t]*-[ \t]*1$")
+_GUARD_MAX = 20
+
+
+def _size_bound(bound: str, script: str) -> Optional[str]:
+    """The array size a loop bound counts from (``array.size(a)``, ``a.size()``, or a name holding one), as written."""
+    m = _SIZE_LESS_ONE.match(bound.strip())
+    if not m:
+        return None
+    n = m.group("n")
+    if re.fullmatch(_SIZE_CALL, n):
+        return n
+    held = re.search(rf"(?m)^[ \t]*(?:var[ \t]+)?(?:int[ \t]+)?{re.escape(n)}[ \t]*:?=[ \t]*{_SIZE_CALL}[ \t]*(?://.*)?$",
+                     script)
+    return n if held else None
+
+
+def _indent(line: str) -> str:
+    return line[:len(line) - len(line.lstrip(" \t"))]
+
+
+def _guarded(lines: List[str], at: int, size: str) -> bool:
+    """Whether a block enclosing line ``at`` is an `if` that names ``size``."""
+    width = len(_indent(lines[at]))
+    want = re.sub(r"\s+", "", size)
+    for line in reversed(lines[:at]):
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        w = len(_indent(line))
+        if w < width:
+            width = w
+            if re.match(r"[ \t]*(?:if|else[ \t]+if)\b", line) and want in re.sub(r"\s+", "", line):
+                return True
+            if w == 0:
+                return False
+    return False
+
+
+def guard_empty_array_loops(script: Any) -> Any:
+    """(rule 19) Every `for` loop counting over an array's indexes (a bound of ``array.size(a) - 1``) that no enclosing
+    `if` guards is put under ``if <size> > 0``, its body indented one step more. On an empty array such a loop runs
+    i = 0 and -1, and ``array.get`` stops the script. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or "for" not in script:
+        return script
+    lines = script.split("\n")
+    for _ in range(_GUARD_MAX):
+        hit = None
+        for i, line in enumerate(lines):
+            m = _FOR_HEADER.match(line)
+            if not m:
+                continue
+            size = _size_bound(m.group("hi"), script) or _size_bound(m.group("lo"), script)
+            if size and not _guarded(lines, i, size):
+                hit = (i, m.group("ind"), size)
+                break
+        if hit is None:
+            break
+        i, ind, size = hit
+        end = i + 1
+        while end < len(lines) and (not lines[end].strip() or len(_indent(lines[end])) > len(ind)):
+            end += 1
+        while end > i + 1 and not lines[end - 1].strip():        # trailing blank lines stay outside the block
+            end -= 1
+        body = [b for b in lines[i + 1:end] if b.strip()]
+        step = _indent(body[0])[len(ind):] if body else "    "
+        step = step or "    "
+        moved = [b[:len(ind)] + step + b[len(ind):] if b.strip() else b for b in lines[i:end]]
+        lines = lines[:i] + [f"{ind}if {size} > 0"] + moved + lines[end:]
+    return "\n".join(lines)
+
+
 #: ⭐ ONE SENTENCE PER PITFALL, keyed by the generator's pitfall id (`PITFALL_PROBES`). Printed only
 #: while the reference says that pitfall still STANDS (its probe did not run fully).
 PITFALL_WORDS: Dict[str, str] = {
@@ -577,7 +652,7 @@ THE RULES
 13. {percent_format}
 14. {fill_in}
 15. {strict_pivot}
-16. N BARS, DAYS OR SESSIONS IS N VALUES. "The 20-day average" reads 20 values: the current bar and the 19 before it (ta.sma(x, 20), or a loop over offsets 0 to 19). "The 20 days BEFORE today" is offsets 1 to 20. A loop or a buffer over history runs over exactly N rows; count them before you return the script.
+16. N BARS, DAYS OR SESSIONS IS N VALUES. "The 20-day average" reads 20 values: the current bar and the 19 before it (ta.sma(x, 20), or a loop over offsets 0 to 19). "The 20 days BEFORE today" is offsets 1 to 20. A loop or a buffer over history runs over exactly N rows; count them before you return the script. {empty_array_loop}
 17. {prior_period}
 18. {financial_period}"""
 
@@ -634,6 +709,14 @@ FINANCIAL_PERIOD_RULE = (
     "or read from any other variable, is refused, because which figure is read must be known before the script runs. "
     "Offer only periods the engine serves for that figure: when it refuses one (a fiscal-year series it does not hold), "
     "leave that option out and say so in `reply`.")
+
+#: ⭐⭐ RULE 16, ITS LAST SENTENCE (2026-12-10, local rig): A LOOP OVER AN ARRAY'S INDEXES IS GUARDED. `for i = 0 to array.size(a) - 1` on
+#: an empty array runs i = 0 and then -1 (Pine counts DOWN to a smaller bound), and `array.get(a, 0)` stops the script on
+#: the bars before the first value is pushed. The same guard is put in after the script is written, for a loop the model
+#: missed (`guard_empty_array_loops`).
+EMPTY_ARRAY_LOOP_RULE = (
+    "A loop to `array.size(a) - 1` runs i = 0 and -1 on an EMPTY array (Pine counts down) and `array.get` stops the "
+    "script: put it under `if array.size(a) > 0`, or use `for x in a`.")
 
 #: ⭐ RULE 14: A FIGURE THE MEMBER MUST FILL IN (found by the first full live run of the value cases, 2026-11-22). On
 #: the formula door an "average cost" setting was drawn bare: a line at price 0 until filled, squeezing the chart. A
@@ -892,7 +975,7 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{number_on_bars}", NUMBER_ON_BARS_RULE)
             .replace("{percent_format}", PERCENT_FORMAT_RULE).replace("{fill_in}", FILL_IN_RULE)
             .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{prior_period}", PRIOR_PERIOD_RULE)
-            .replace("{financial_period}", FINANCIAL_PERIOD_RULE))
+            .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE))
 
 
 def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[str]] = None) -> str:

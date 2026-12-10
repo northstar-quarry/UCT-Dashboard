@@ -375,6 +375,8 @@ EVENT_SCHEMAS.update({
         "examples": (int,),
         "mended": (str,),
         "usd": _N, "input_tokens": _N, "output_tokens": _N,
+        # ⭐⭐ (2026-12-10) the turn's HOUSE cost (the intent spec, DOOR_SPEC): never charged to the member
+        "house_usd": _N,
         "cache_read_tokens": _N, "cache_write_tokens": _N, "latency_ms": _N,
         "op_kinds": (str,), "preflight": (bool,), "browser_codes": (str,),
         "prompt_sha": (str,), "vocab_version": (str,), "model": (str,), "engine": (int,),

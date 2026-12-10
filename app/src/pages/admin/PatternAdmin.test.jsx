@@ -61,9 +61,9 @@ describe('PatternAdmin — Packet Y CP1 engine health stats', () => {
 
   it('leaves the existing /recent feed and stat strip untouched', () => {
     render(<PatternAdmin />)
-    expect(screen.getByText('Pattern Verification')).toBeTruthy()
+    expect(screen.getByText('Pattern verification')).toBeTruthy()
     expect(screen.getByText('Detections')).toBeTruthy()
     expect(screen.getByText('Reviewed')).toBeTruthy()
-    expect(screen.getByText('Accept Rate')).toBeTruthy()
+    expect(screen.getByText('Accept rate')).toBeTruthy()
   })
 })

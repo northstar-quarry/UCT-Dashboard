@@ -196,7 +196,7 @@ export default function UctNewsPanel({ sym = null }) {
         <label className={form.field} htmlFor={`${ids}-q`}>Filter</label>
         <Input id={`${ids}-q`} type="search" className={`${form.input} ${form.grow}`} value={draft} maxLength={FILTER_MAX}
           placeholder="A word, a phrase or a ticker" autoComplete="off" spellCheck={false}
-          onChange={(e) => setDraft(e.target.value)} data-testid="terminal-unews-filter" />
+          onChange={(e) => setDraft(e.target.value)} data-testid="terminal-unews-filter" data-reload-safe="" />
       </form>
       <div className={market.toolbar} role="toolbar" aria-label={`${UCT_NEWS_NAME} controls`}>
         <div className={market.group} role="group" aria-label="Headline type">

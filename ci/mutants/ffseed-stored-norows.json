@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The pack universe admits every store-only symbol the server holds RECENT rows for, in its canonical spelling. The known no-rows list names only delisted symbols the server answers with no rows at every intraday timeframe, re-checked at claim time, with its provider asks after the publish. Each rule, broken once, must turn its rail red (PR #4426).",
+ "mutants": [
+  {
+   "id": "FSN-1",
+   "mutant": "the store-only symbols leave the ext universe",
+   "file": "api/services/ffseed.py",
+   "from": "    return sorted(listing), admitted\n",
+   "to": "    return sorted(listing), []\n",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_a_symbol_only_the_store_holds_is_an_ext_and_fill_symbol",
+   "expectRed": "test_a_symbol_only_the_store_holds_is_an_ext_and_fill_symbol"
+  },
+  {
+   "id": "FSN-2",
+   "mutant": "one timeframe's verdict proves all four",
+   "file": "api/services/ffseed_norows.py",
+   "from": "    for tf in PROOF_TFS:\n",
+   "to": "    for tf in PROOF_TFS[:1]:\n",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_only_a_symbol_the_server_answers_with_no_rows_at_every_timeframe_is_named",
+   "expectRed": "test_only_a_symbol_the_server_answers_with_no_rows_at_every_timeframe_is_named"
+  },
+  {
+   "id": "FSN-3",
+   "mutant": "a ledger symbol the store now holds rows of stays proved",
+   "file": "api/services/ffseed_norows.py",
+   "from": "        if s not in cset or not eligible(s):",
+   "to": "        if s not in cset:",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_a_symbol_that_gains_rows_leaves_the_next_pack",
+   "expectRed": "test_a_symbol_that_gains_rows_leaves_the_next_pack"
+  },
+  {
+   "id": "FSN-4",
+   "mutant": "a symbol another claim or pack speaks for is named twice",
+   "file": "api/services/ffseed.py",
+   "from": "        mine = sorted({str(s).upper() for s in (got or ()) if s} - taken)",
+   "to": "        mine = sorted({str(s).upper() for s in (got or ()) if s})",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_the_claim_joins_the_servers_reason_once_and_never_all_session",
+   "expectRed": "test_the_claim_joins_the_servers_reason_once_and_never_all_session"
+  },
+  {
+   "id": "FSN-5",
+   "mutant": "the claim names a ledger symbol without checking the store again",
+   "file": "api/services/ffseed_norows.py",
+   "from": "_day(book, s) > oldest and eligible(s))",
+   "to": "_day(book, s) > oldest)",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_the_claim_asks_no_provider_and_checks_again_now",
+   "expectRed": "test_the_claim_asks_no_provider_and_checks_again_now"
+  },
+  {
+   "id": "FSN-6",
+   "mutant": "the provider asks never run after the publish",
+   "file": "api/services/ffseed.py",
+   "from": "    _prune_cache(m[\"build\"])\n    _prove_no_rows_after_publish()\n",
+   "to": "    _prune_cache(m[\"build\"])\n",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_the_proofs_run_only_after_the_manifest_is_published",
+   "expectRed": "test_the_proofs_run_only_after_the_manifest_is_published"
+  },
+  {
+   "id": "FSN-7",
+   "mutant": "every store spelling is admitted (BRK.B beside BRK-B)",
+   "file": "api/services/ffseed.py",
+   "from": "            if spell(s) != s:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_a_store_only_symbol_is_admitted_once_in_its_canonical_spelling_and_only_when_recent",
+   "expectRed": "test_a_store_only_symbol_is_admitted_once_in_its_canonical_spelling_and_only_when_recent"
+  },
+  {
+   "id": "FSN-8",
+   "mutant": "a store-only symbol is admitted however old its newest row",
+   "file": "api/services/ffseed.py",
+   "from": "        if days and max(days) >= oldest:",
+   "to": "        if days:",
+   "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_the_store_only_admission_follows_the_pass_reach",
+   "expectRed": "test_the_store_only_admission_follows_the_pass_reach"
+  }
+ ]
+}

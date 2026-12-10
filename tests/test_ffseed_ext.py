@@ -53,6 +53,9 @@ def test_ext_universe_is_barspack_MINUS_the_device_packs(monkeypatch):
     monkeypatch.setenv("FFSEED_EXT", "1")
     import api.services.barspack as bp
     monkeypatch.setattr(bp, "_universe", lambda: ["AAA", "ccc", "BBB", "SMALL1", "SMALL2", ""])
+    # the LISTING's half alone: the store's half is tests/test_ffseed_stored_norows.py's. Unpinned, this read the shared
+    # test store, where another file's rows (test_bars_coverage.py's TCOVA) joined the answer.
+    monkeypatch.setattr(ffseed, "stored_symbols", lambda keys=None: [])
     assert ffseed.ext_universe(["AAA", "BBB"]) == ["CCC", "SMALL1", "SMALL2"]
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
     assert ffseed.fill_universe() == ["AAA", "BBB", "CCC", "SMALL1", "SMALL2"]

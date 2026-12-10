@@ -4193,7 +4193,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const extLive = Object.values(prices || {}).some(q => q?.ext_session)
                 return (
                   <span className={styles.sessSeg} role="group" aria-label="Trading session" data-guide="watchlist.session">
-                    {[['rth', 'RTH', 'Regular trading hours'], ['ext', 'EXT', extLive ? 'Pre-market / after-hours prices' : 'Pre-market / after-hours prices (no extended session right now: showing regular numbers)']].map(([k, lab, tip]) => (
+                    {[['rth', 'RTH', 'Regular trading hours'], ['ext', 'EXT', extLive ? 'Pre-market / after-hours / overnight prices' : 'Pre-market / after-hours / overnight prices (no extended session right now: showing regular numbers)']].map(([k, lab, tip]) => (
                       <button key={k} type="button" aria-pressed={sessionMode === k} title={tip}
                         className={`${styles.sessBtn}${sessionMode === k ? ' ' + styles.sessBtnOn : ''}${k === 'ext' && !extLive ? ' ' + styles.sessBtnIdle : ''}`}
                         onClick={() => onSessionMode(k)}>{lab}</button>

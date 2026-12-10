@@ -56,8 +56,10 @@ import {
   ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
-import { clampToExtendedSession } from './extendedSession'
+import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
+import { serverPrice } from '../deviceStore/price'
+import { pairCandidate } from '../../lib/cryptoPairs'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -169,7 +171,9 @@ function toBar(r, tf, extra) {
   // dropped) is the server's (`bars_fetch._fmt_sqlite_bars`); a breadth count is signed, and the positive-only rule here
   // dropped 3,307 of NYAD's 4,399 days. Not by registry: a row must not depend on whether the registry has landed.
   if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
-  return { t, o, h, l, c, v: _vol(r.v ?? r.volume), ...extra }
+  const v = r.v ?? r.volume
+  // (`vu`: the copy does not know this bar's volume, which is not the same as none: `_noTradeDay`)
+  return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
 const freezeBar = (b) => (Object.isFrozen(b) ? b : Object.freeze(b))
@@ -202,7 +206,9 @@ function devToRow(d) {
   // A forming row restored from the caches (LOCAL) closes as a local row: it never ranks 'rest'.
   const rank = d.src === DEV_SRC.TICK || d.provisional || d.ticked ? 'tick'
     : (d.src === DEV_SRC.SERVER ? 'rest' : (d.src === DEV_SRC.LOCAL ? 'local' : 'push'))
-  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank })
+  // a bar ticks made or touched TRADED: no volume on it means unknown (`vu`), never none
+  const vu = rank === 'tick' && !(d.v > 0) ? { vu: true } : null
+  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank, ...vu })
 }
 
 // ── closed-row merge (the one rule for `bars`) ───────────────────────────────
@@ -397,6 +403,7 @@ function _mergeRows(state, rows, span, skip) {
   let changed = false
   let i = 0, j = 0
   const room = _bucketRoom(state.tf)
+  const grain = !pairCandidate(state.sym)      // (a currency pair is served to every digit the vendor gave: 4 decimals show)
   const inSpan = (t) => span && t >= span[0] && finite(span[1]) && _endsBy(t, span[1], state, room)
   const strip = (r) => { if (!('_sealed' in r)) return freezeBar(r); const { _sealed, ...b } = r; return freezeBar(b) }
   if (skip) {
@@ -421,13 +428,29 @@ function _mergeRows(state, rows, span, skip) {
       out.push(strip(r)); changed = true; j++
     } else {
       if (_wins(r, h, state) && !_sameBar(r, h)) {
-        if (_restates(r, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(r.rev))); out.push(h) }
-        else { out.push(strip(r)); changed = true }
+        const d = grain ? _asDrawn(r, h) : r
+        if (_sameBar(d, h)) out.push(h)            // (the same answer again, the drawn prices put back: nothing changed)
+        else if (_restates(d, h)) { _restatedRev.set(h, Math.max(revOf(_restatedRev.get(h)), revOf(d.rev))); out.push(h) }
+        else { out.push(strip(d)); changed = true }
       } else out.push(h)
       i++; j++
     }
   }
   return changed ? out : held
+}
+
+/**
+ * ⛔ A CANDLE IS NOT REDRAWN FOR A DIFFERENCE BELOW THE SERVER'S OWN GRAIN (2026-12-10). The grain is 4 decimals
+ * (bars_fetch PRICE_DP) and the device packs hold it, but bars-api's store kept the live feed's longer prices until #4497
+ * and still holds those rows: AEIS 222.9513 from the device, 222.951321 in the answer 0.2 s later (60 of one sweep's 89
+ * redraws). The row `inc` takes the place of `held` with the prices already drawn, where all four are the same price at
+ * that grain. A price under 1 has none to spare, nor has a currency pair (`_mergeRows`): they are compared as they are.
+ */
+function _asDrawn(inc, held) {
+  const same = (a, b) => a === b || (a >= 1 && b >= 1 && serverPrice(a) === serverPrice(b))
+  if (inc.o === held.o && inc.h === held.h && inc.l === held.l && inc.c === held.c) return inc
+  return same(inc.o, held.o) && same(inc.h, held.h) && same(inc.l, held.l) && same(inc.c, held.c)
+    ? { ...inc, o: held.o, h: held.h, l: held.l, c: held.c } : inc
 }
 
 /**
@@ -557,8 +580,34 @@ function _sameFields(a, b) {
   return ka.every((k) => a[k] === b[k] || (Number.isNaN(a[k]) && Number.isNaN(b[k])))
 }
 
+/**
+ * ⛔ (2026-12-10, the ticker sweep: RDACU and BTCK drew 2-3 days their stock did not trade) A DAY WITH NO TRADE IS NO
+ * CANDLE, HERE AS ON THE SERVER. The server drops a daily bar of volume 0 whose four prices are equal from every answer,
+ * except the NEWEST (api/services/bars_fillers.py: a session not traded yet is the chart's present). So each evening the
+ * device's pack and the saved copy rightly end with one, and the next day it stayed behind, a flat candle for a day
+ * that never traded. Once a later day is held (a row, or the forming bar) it goes. Read over the newest rows only: an
+ * older one can only come from an answer, which the server has cleaned. ⛔ A series that shows no volume at all there (an
+ * index, a breadth line) is never read for it. ⛔ UNKNOWN IS NOT ZERO (review of #4504): only a row a copy or an answer
+ * STATES as volume 0 counts. A day ticks opened while the stream was down carries no volume and did trade (`vu`, which
+ * the saved copy keeps as a null volume); a live feed's row (push, final, tick) is never one.
+ */
+const NO_TRADE_LOOK = 32
+function dropNoTradeDays(bars, dev) {
+  const lo = Math.max(0, bars.length - NO_TRADE_LOOK)
+  const end = dev ? bars.length : bars.length - 1        // (exclusive: the newest bar stays)
+  let traded = false, found = false
+  for (let i = lo; i < bars.length; i++) {
+    const b = bars[i]
+    if (b.v > 0) traded = true
+    else if (i < end && _noTradeDay(b)) found = true
+  }
+  return found && traded ? bars.filter((b, i) => i < lo || i >= end || !_noTradeDay(b)) : bars
+}
+const _noTradeDay = (b) => b.v === 0 && !b.vu && (b.src === 'rest' || b.src === 'local') && b.o === b.c && b.h === b.c && b.l === b.c
+
 function finalize(prev, next, ctx) {
   const n = { ...prev, ...next }
+  if (n.tf === 'D' && n.bars.length > 1 && (n.bars !== prev.bars || n.developing?.t !== prev.developing?.t)) n.bars = dropNoTradeDays(n.bars, n.developing)
   // the closed bucket the switch painted this copy without: settled once the copy holds it (a row at or after it, or a
   // developing bar of a later bucket)
   if (n.awaitingClosed != null) {
@@ -1057,7 +1106,9 @@ function applyRest(state, action, ctx, kind) {
   if (contract) {
     if (p.developing) {
       const d = toBar(p.developing, state.tf, {})
-      if (d) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
+      // (2026-12-10) the answer's forming bar obeys the session rule like every other live door (`_offSession`):
+      // a server that still sends an overnight one (its store holds overnight minutes) opens nothing here.
+      if (d && !_offSession(state, d.t)) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
     }
   } else if (rows.length) {
     const last = rows[rows.length - 1]
@@ -1598,6 +1649,13 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // ⭐ `deviceExt` (2026-12-10): the device's rows hold BOTH sessions (an extended-hours pack's, persist `eth`), so an
+    // extended view may draw them (prefetch.deviceRefusalOf). ⛔ Only of a seed, or of a join its shared rows prove leaving
+    // no hole; a regular-session copy on the entry, before or after it, takes the mark away: its older rows lack the
+    // pre- and post-market the server's answer would add.
+    ...(source === 'device' && (p.eth === true || state.deviceExt) ? {
+      deviceExt: p.eth === true && joinProven && localHoleFrom == null && (state.deviceRows !== true || state.deviceExt === true),
+    } : {}),
   }, ctx)
 }
 
@@ -1629,6 +1687,7 @@ function applyPush(state, action, ctx, isFinal) {
   // A bar's `t` is its bucket start; a frame off the grid is malformed (folding is the
   // ingest's job for stored rows — a live frame is never re-keyed).
   if (!isDateTf(state.tf) && bucketOf(f.t, state) !== f.t) return state
+  if (_offSession(state, f.t)) return state            // no live bucket outside the session (see `_offSession`)
   // I4 by trade time, in unix: the newest trade must lie inside the frame's own bucket.
   if (f.tradeTs != null) {
     const ts = Math.floor(f.tradeTs / 1000)
@@ -1723,7 +1782,19 @@ export function tickAdmission(state, ev) {
   const t = bucketOf(ts, state)
   if (!finite(t)) return null
   if ((last && t <= last.t) || (dev && t < dev.t)) return null
+  if (_offSession(state, t)) return null
   return { price, ts, t }
+}
+
+// ⭐ (2026-12-10) THE EXTENDED-SESSION RULE, AT THE LIVE DOORS TOO. A stored row outside a stock's extended session is
+// dropped at ingest (`clampToExtendedSession`, below); a LIVE price was not judged, because until overnight trading
+// began (2026-12-06) none arrived there. Since then the quote feed carries prints from 20:00 to 04:00 ET, and each
+// opened a developing bucket: a flat candle with no volume at the current minute, drawn after the 19:55 bar on every
+// intraday chart at night (seen 2026-12-09 23:05 ET). A tick or a push frame whose bucket lies outside the session
+// opens nothing. The overnight session has its own series, drawn in the 24-hour view from real bars
+// (components/chart/useOvernightBars.js). D/W/M and a name with no session (a pair, a future) are not judged.
+function _offSession(state, t) {
+  return !isDateTf(state.tf) && typeof t === 'number' && sessionClampApplies(state.sym) && !inExtendedSession(t)
 }
 
 function applyTick(state, action, ctx) {

@@ -75,12 +75,14 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
+from api.services import ffseed_known_wrong
 # the session calendar lives in its own small module, so bars-api can read it without importing this builder (its threads)
 from api.services.rth_calendar import ET, RTH_CLOSE_MIN, RTH_OPEN_MIN, is_trading_day, rth_close_min
 
@@ -105,9 +107,21 @@ WM_TFS = ("W", "M")
 SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
 
 
+def _wm_form() -> str:
+    """FFSEED_WM, read per build: "1" (the default) the exceptions packs, "full" every served row, "0" none."""
+    return os.environ.get("FFSEED_WM", "1")
+
+
 def wm_enabled() -> bool:
-    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
-    return os.environ.get("FFSEED_WM", "1") != "0"
+    """Does the nightly path build the W and M packs of every served row (`FFSEED_WM=full`, read per build)? Off since
+    2026-12-10: no device read them (a worker's W / M rows are not bars-api's), and the exceptions packs replace them."""
+    return _wm_form() == "full"
+
+
+def wm_exceptions_enabled() -> bool:
+    """The W / M EXCEPTIONS packs (ffseed_wm_exceptions, after the build is published; wm_served on bars-api): on unless
+    FFSEED_WM is 0 or full."""
+    return _wm_form() not in ("0", "full")
 
 
 def publish_tfs() -> Tuple[str, ...]:
@@ -428,21 +442,32 @@ def select_window(served: List[dict], tf: str, n: int, asof_ymd: int) -> List[di
     return out[-n:] if n > 0 else []
 
 
+#: `store_read`'s row count for a copy CUT at a gap (see there): more than any ask, so it never reads as every stored row.
+CUT = 1 << 62
+
+
 def store_read(sym: str, tf: str, count: int) -> Tuple[List[dict], int]:
-    """(served bars, raw stored rows read) through the `/api/bars` warm path. Zero provider calls:
+    """(served bars, stored rows read: fewer than `count` ONLY when they are every stored row) through the `/api/bars`
+    warm path. ⛔ (2026-12-10) An intraday series is cut at the first gap of over 7 days that nothing proves empty
+    (`bars_fetch.read_newest`): the rows behind the gap are stored, and the served chart holds them as soon as the
+    server has asked the provider about the gap. Counted after the cut, such a copy read as every stored row and was
+    named the whole series (`rth_whole`), so a device drew the short copy at once and the chart then filled in. It
+    counts `CUT` rows instead: no claim is made of it, and no deeper read is tried (the same run ends every one).
+    Zero provider calls:
     `suppress_meta_warm` keeps a cold-metadata daily sanitize on the metadata-free path (the same
     path the serve takes for that request) instead of scheduling a vendor fetch, exactly as the
     barspack builder does."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
-    rows = bars_fetch.read_newest(sym, tf, count)   # the serve path's read (no island spliced in)
+    rows, stored = bars_fetch.read_newest(sym, tf, count, with_raw=True)   # the serve path's read (no island spliced in)
     if not rows:
         return [], 0
+    read = CUT if len(rows) < stored else len(rows)
     if tf == "60" and any(bars_sqlite.is_old_grid_60m_ts(r[0]) for r in rows):
         # `/api/bars` never serves the pre-2026-11-10 clock-hour layout: it REBUILDS the series from
         # 15m/30m first (a store write). The seed never writes: it leaves the symbol out.
         raise OldGridSeries(sym)
     with bars_sanitize.suppress_meta_warm():
-        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), len(rows)
+        return bars_fetch._fmt_sqlite_bars(rows, tf, sym), read
 
 
 def seed_window(sym: str, tf: str, n: int, asof_ymd: int,
@@ -457,12 +482,13 @@ def seed_window_all(sym: str, tf: str, n: int, asof_ymd: int,
                     read: Callable[[str, str, int], Tuple[List[dict], int]] = store_read,
                     read_max: int = READ_MAX) -> Tuple[List[dict], bool]:
     """(`seed_window`'s bars, were they selected from EVERY stored row?). True only when the last read came back
-    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max` proves nothing."""
+    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max`, or at a gap (`CUT`),
+    proves nothing."""
     count = FIRST_PAINT_READ[tf]
     while True:
         served, raw = read(sym, tf, count)
         sel = select_window(served, tf, n, asof_ymd)
-        if len(sel) >= n or raw < count or count >= read_max:
+        if len(sel) >= n or raw < count or raw == CUT or count >= read_max:
             return sel, raw < count
         count = min(read_max, count * 2)
 
@@ -616,7 +642,8 @@ def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]
 #:   no-period     the daily derives no period at or after the stored tail's
 #:   tail-period   the newest derived period is not the as-of session's
 #:   ahead-range   the stored row of the period in progress has a higher high or a lower low than the daily derives
-#:   ahead-volume  that row has only more volume than the daily derives (its range is inside the daily's)
+#:   ahead-volume  that row has more volume than the daily derives, its range inside the daily's, and another open, high,
+#:                 low or close (the same four prices are packed: `keep_volume`)
 #:   basis         the first derived period opens a split-sized step away from its stored row
 #:   error         the overlay raised
 #:   unknown       it answered None and told no reason (a path this list does not know: a rail fails first)
@@ -671,7 +698,12 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
             _why(why, "stale-tail")
         else:
             said: List[str] = []
-            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append)
+            # ⛔ (2026-12-10) `keep_volume`: the M pack of 2026-12-10 was REFUSED (1,133 symbols, floor 1,500): 2,385 symbols
+            # left out as `overlay-ahead-volume`, a stored month with more volume than its stored days. The worker re-buys
+            # the month until 20:00 ET and the day once (~17:00), so one after-hours share was enough. The same prices
+            # with only more volume are the same sessions: packed, with the stored (later, larger) volume.
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append,
+                                        keep_volume=True)
             if ov is not None:
                 rows, derived = ov[0], True
             else:
@@ -740,12 +772,114 @@ def ext_enabled() -> bool:
 
 
 def ext_universe(main: Optional[Iterable[str]] = None) -> List[str]:
-    """The barspack universe minus the device packs' symbols (sorted). Empty unless FFSEED_EXT=1."""
-    if not ext_enabled():
+    """The barspack universe, plus every symbol the store holds rows for (`stored_symbols`), minus the device packs'
+    symbols (sorted). Empty unless FFSEED_EXT=1."""
+    listing, stored = ext_universe_parts(main)
+    return sorted(set(listing) | set(stored))
+
+
+#: (2026-12-09) A store key the ext universe takes as it is: a plain ticker spelling. A key of another shape (an index
+#: `I:SPX`, `^VIX`, a `$` or `/` key) is written by its own routed path, and the fill passes must never ask the stock
+#: provider for it and write that answer under its key.
+_STORED_KEY = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,15}")
+
+
+def stored_enabled() -> bool:
+    return os.environ.get("FFSEED_STORED", "1").strip() != "0"
+
+
+def stored_symbols(keys: Optional[Callable[[], Iterable[str]]] = None) -> List[str]:
+    """(2026-12-09) EVERY SYMBOL THE SERVER HOLDS ROWS FOR, whatever its type (sorted; [] when off or unreadable): each
+    ticker of the store's `ohlcv` (`bars_sqlite.iter_tickers`: one index seek per ticker) with a plain spelling.
+    WHY: the universe was the reference feed's ACTIVE stocks listing plus the cap list and the themes. A ticker the
+    server serves rows for that the listing does not name (an OTC name, a delisted one the store still holds, a listing
+    the snapshot predates) was in NO pack, so every switch to it went to the network (54 slow typed records on
+    2026-12-09; an edge answer is 65-107 ms at p50, never under 60). In the ext universe it is packed by the same gates as
+    every ext symbol: the fill passes prove it, and a pack holds it only where it is proven."""
+    if not stored_enabled():
         return []
+    try:
+        if keys is None:
+            from api.services import bars_sqlite
+            got = bars_sqlite.iter_tickers(bars_sqlite._conn())
+        else:
+            got = keys()
+        return sorted({k for k in got if isinstance(k, str) and _STORED_KEY.fullmatch(k)})
+    except Exception:  # noqa: BLE001 - the store unreadable: the listing alone, as before
+        log.exception("[ffseed] the store's tickers could not be read (the ext universe is the listing alone)")
+        return []
+
+
+#: the store timeframes whose newest row says how recently a store-only symbol traded (`admit_stored`)
+_RECENT_TFS = ("5", "15", "D")
+
+
+def _row_day(tf: str, ts) -> Optional[date]:
+    """The ET day of a stored row's `ts` (a daily's is YYYYMMDD, an intraday's epoch seconds), None if unreadable."""
+    try:
+        t = int(ts)
+        if tf in fmt.DATE_TFS:
+            return date(t // 10000, t // 100 % 100, t % 100)
+        return datetime.fromtimestamp(t, ET).date()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def admit_stored(syms: Iterable[str], asof: date, *, last_ts: Optional[Callable[[str, str], Optional[int]]] = None,
+                 spell: Optional[Callable[[str], str]] = None) -> Tuple[List[str], Dict[str, int]]:
+    """(review of #4426) The store-only symbols worth a place in the ext universe (sorted), and the counts left out.
+    The store holds every ticker ever cold-fetched; each one admitted costs the fill passes 2 provider asks a night.
+      - SPELLING: only the canonical one (`ticker_search_index.reference_symbol`: the hyphen form). A `BRK.B` key
+        beside `BRK-B` is the same security: never a second symbol (`spelling`).
+      - RECENT: a row within the fill pass's own reach of `asof` (`ffseed_intraday.reach_days`, calendar days) at 5m,
+        15m or the daily. That is the gate's own horizon: the pass joins no tail older than it, so an older symbol is
+        never proven, and a pack holds no symbol the pass did not prove complete or quiet (`stale`).
+    Any doubt about a symbol: left out (`unreadable`)."""
+    if last_ts is None:
+        from api.services import bars_sqlite
+        last_ts = bars_sqlite.get_last_ts
+    if spell is None:
+        from api.services.ticker_search_index import reference_symbol as spell
+    from api.services import ffseed_intraday
+    oldest = asof - timedelta(days=ffseed_intraday.reach_days())
+    out: List[str] = []
+    skipped = {"spelling": 0, "stale": 0, "unreadable": 0}
+    for s in sorted(set(syms)):
+        try:
+            if spell(s) != s:
+                skipped["spelling"] += 1
+                continue
+            days = [d for d in (_row_day(tf, last_ts(s, tf)) for tf in _RECENT_TFS) if d is not None]
+        except Exception:  # noqa: BLE001 - any doubt: left out
+            skipped["unreadable"] += 1
+            continue
+        if days and max(days) >= oldest:
+            out.append(s)
+        else:
+            skipped["stale"] += 1
+    return out, skipped
+
+
+def ext_universe_parts(main: Optional[Iterable[str]] = None,
+                       asof: Optional[date] = None) -> Tuple[List[str], List[str]]:
+    """(the listing's ext symbols, the ext symbols ONLY the store names), both sorted and minus the device packs'
+    symbols. Both empty unless FFSEED_EXT=1. The second part is `admit_stored`'s (its counts logged); its pack cost
+    is logged on its own (`build_tf` `tally`)."""
+    if not ext_enabled():
+        return [], []
     from api.services.barspack import _universe
     have = {str(s).upper() for s in (main if main is not None else universe())}
-    return sorted({str(s).upper() for s in _universe() if s} - have)
+    listing = {str(s).upper() for s in _universe() if s} - have
+    extra = set(stored_symbols()) - listing - have
+    if not extra:
+        return sorted(listing), []
+    try:
+        admitted, skipped = admit_stored(extra, asof or last_closed_session())
+    except Exception:  # noqa: BLE001 - the listing alone, as before
+        log.exception("[ffseed] the store-only symbols could not be read (the ext universe is the listing alone)")
+        return sorted(listing), []
+    log.info("[ffseed] store-only symbols: %d admitted, left out %s", len(admitted), skipped)
+    return sorted(listing), admitted
 
 
 def fill_universe() -> List[str]:
@@ -789,6 +923,41 @@ def _proven_complete(asof: date) -> Callable[[str, str], bool]:
     return ffseed_intraday.known_complete(asof)
 
 
+def set_totals(stats: dict, symbols: int) -> None:
+    """The stats that follow from the per-symbol counts, for a pack of `symbols` symbols."""
+    stats["symbols"] = symbols
+    traded = symbols - stats["quiet"]
+    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
+
+
+def _counted(symbols: Iterable[str], stats: dict, out: dict):
+    """Yield `symbols`; `out[symbol]` = what it added to the counts of `stats`: {("stale", None): 1} or, for a nested
+    counter, {("underived_why", reason): 1}. `move_counts` takes one back or adds it (ffseed_parallel's splice)."""
+    def now() -> dict:
+        got = {}
+        for k, v in stats.items():
+            if isinstance(v, dict):
+                got.update({(k, sub): x for sub, x in v.items()})
+            elif type(v) is int:
+                got[(k, None)] = v
+        return got
+    before = now()
+    for sym in symbols:
+        yield sym
+        after = now()
+        out[sym] = {k: v - before.get(k, 0) for k, v in after.items() if v != before.get(k, 0)}
+        before = after
+
+
+def move_counts(stats: dict, counts: Optional[dict], sign: int) -> None:
+    """Add (`sign` 1) or take back (-1) one symbol's `_counted` counts."""
+    for (k, sub), v in (counts or {}).items():
+        box, at = (stats, k) if sub is None else (stats.setdefault(k, {}), sub)
+        box[at] = box.get(at, 0) + sign * v
+        if box[at] == 0 and (sub is not None or k in ("clipped", "shortened")):   # counters that exist only once something counts
+            del box[at]
+
+
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
@@ -798,8 +967,15 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
              thin: Optional[Callable[[str], bool]] = None,
-             series_from: Optional[Callable[[str, str, int], Optional[int]]] = None) -> Tuple[bytes, dict]:
-    """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
+             tally: Optional[frozenset] = None,
+             series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
+             per_symbol: Optional[dict] = None) -> Tuple[bytes, dict]:
+    """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
+    when given) is told what each symbol added to the stats (`_counted`).
+
+    `tally` (2026-12-09): a set of symbols whose share of the pack is counted on its own, `stats["tally"]` = {symbols,
+    bars, bytes (their compressed records), read_s}: the cost of the store-only ext symbols (`ext_universe_parts`).
+    Counting only: no symbol is packed or left out by it.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
     session is proven complete (default: the post-close pass's ledger, so a store nobody completed packs
@@ -854,6 +1030,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_whole = ffseed_intraday.whole_series(asof)
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
+        stats["known_wrong"] = 0
     # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
     # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
     # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
@@ -872,7 +1049,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     # formatter (`read`), the pack encoder (`encode`), the trailer and compression (`finish`). The build took 1h45m to
     # 3h42m for the same work on four nights (12-06..12-09), published 00:53 ET on 12-09: these say which step grew.
     t_read = t_enc = 0.0
-    for sym in symbols:
+    # in `stats` from the start, so `_counted` sees each symbol's share and a symbol ffseed_parallel splices is recounted
+    tal = {"symbols": 0, "bars": 0, "bytes": 0, "read_s": 0.0} if tally is not None else None
+    if tal is not None:
+        stats["tally"] = tal
+    for sym in (symbols if per_symbol is None else _counted(symbols, stats, per_symbol)):
         if gate is not None:
             try:
                 proven = bool(gate(sym, tf))
@@ -904,6 +1085,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             continue
         finally:
             t_read += time.perf_counter() - _r0
+            if tal is not None and sym in tally:
+                tal["read_s"] += time.perf_counter() - _r0
         # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
         bars, clipped = clip_pre_epoch(bars, tf)
         if clipped:
@@ -912,6 +1095,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         if not bars:
             stats["no_bars"] += 1
             continue
+        if gate is not None:
+            bars = ffseed_known_wrong.checked(sym, tf, bars)
+            if bars is None:                        # (2026-12-10) the store's rows are known wrong: the server answers
+                stats["known_wrong"] += 1
+                continue
         is_quiet = False
         if not reaches_asof(bars[-1], tf, asof_ymd):
             q = None
@@ -943,7 +1131,21 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         _e0 = time.perf_counter()
         try:
-            facts = pb.add_served(sym, bars)
+            try:
+                facts = pb.add_served(sym, bars)
+            except fmt.InexactError:
+                # (2026-12-10) HUGE OLD PRICES (NUWE, TOPS, UVXY ...: reverse splits): the daily is packed from the first
+                # bar the rest of it can be held exactly with, and named PARTIAL, as a symbol that filled the depth is:
+                # its older history joins from the server. Never fewer bars than the chart's first paint reads (a
+                # shorter copy would draw and then fill in), and never in a shallow pack, which cannot say partial.
+                kept = fmt.newest_exact(bars, tf, FIRST_PAINT_READ["D"]) if full and tf == "D" else []
+                if not kept:
+                    raise
+                log.info("[ffseed] %s tf=D: the %d oldest of %d bars are not exact beside the rest: left out (partial)",
+                         sym, len(bars) - len(kept), len(bars))
+                bars, whole = kept, False
+                stats["shortened"] = stats.get("shortened", 0) + 1
+                facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
             log.warning("[ffseed] %s tf=%s not encodable: %s", sym, tf, exc)
             stats["inexact"] += 1
@@ -951,6 +1153,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         finally:
             t_enc += time.perf_counter() - _e0
         stats["bars"] += facts["bars"]
+        if tal is not None and sym in tally:
+            tal["symbols"] += 1
+            tal["bars"] += facts["bars"]
+            tal["bytes"] += pb.record_bytes(sym)
         if packed is not None:
             packed.add(str(sym).upper())             # (2026-12-06) `build`: the `absent` list never names one of these
         if full and not whole:
@@ -980,14 +1186,14 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["reach_last"] += 1
     if tf == "1" and complete_1m is not None:
         stats["proven"] = True
-    stats["symbols"] = len(pb)
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
-    traded = stats["symbols"] - stats["quiet"]
-    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
+    set_totals(stats, len(pb))
     _f0 = time.perf_counter()
     data = pb.finish()
     stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}
+    if tal is not None:
+        tal["read_s"] = round(tal["read_s"], 1)
     return data, stats
 
 
@@ -1025,6 +1231,8 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         "skipped": {k: stats.get(k, 0) for k in ("no_bars", "stale", "old_grid", "inexact", "error", "incomplete")},
         "short": stats["short"],
     }
+    if stats.get("known_wrong"):
+        entry["skipped"]["known_wrong"] = stats["known_wrong"]
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]
@@ -1243,7 +1451,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           trades_after: Optional[Callable[[str], bool]] = None,
           no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
           reference: Optional[Callable[[], Optional[dict]]] = None,
-          workers: Optional[int] = None) -> dict:
+          workers: Optional[int] = None,
+          no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1257,7 +1466,16 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     path only (`ffseed_parallel.nightly_packs`) and builds serially everywhere else. Either way the packs are consumed
     here in the order below, so the manifest, the refusals and every hand-over are the serial build's."""
     symbols = list(symbols) if symbols is not None else universe()
-    ext_syms = list(ext_symbols) if ext_symbols is not None else ext_universe(symbols)
+    stored_only: Optional[frozenset] = None
+    if ext_symbols is not None:
+        ext_syms = list(ext_symbols)
+    else:
+        listing, stored = ext_universe_parts(symbols, asof or last_closed_session(now.astimezone(ET) if now else None))
+        ext_syms = sorted(set(listing) | set(stored))
+        stored_only = frozenset(stored)
+        if ext_syms:
+            log.info("[ffseed] ext universe: %d symbols (%d the listing names, %d more only the store holds rows for)",
+                     len(ext_syms), len(listing), len(stored))
     asof = asof or last_closed_session(now.astimezone(ET) if now else None)
     bid = build_id(now)
     manifest = {
@@ -1322,7 +1540,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         claim = tf in GATED_TFS                # the `absent` claim covers these timeframes and no other
         specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
         if ext_syms:
-            specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid), dict(kw_tf), claim)
+            specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid),
+                                        dict(kw_tf, **({"tally": stored_only} if stored_only else {})), claim)
     # the audit always rebuilds every symbol a split list of this build names (ffseed_parallel.audit_sample)
     named = set((sp or {}).get("symbols") or {}) | set(wm_list or ())
     pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
@@ -1332,7 +1551,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     finally:
         pool.finish()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
-                dead)
+                dead, no_rows)
     return {"manifest": manifest, "packs": packs}
 
 
@@ -1409,16 +1628,86 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 packed |= xadd
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
-                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s", tf, xstats["symbols"],
-                         xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"))
+                log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s%s", tf, xstats["symbols"],
+                         xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"),
+                         f" (store-only: {xstats['tally']})" if xstats.get("tally") else "")
                 if on_ext:
                     on_ext(tf, xdata, xe)
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
 
 
+def _once(fn: Callable[[], Optional[dict]]) -> Callable[[], Optional[dict]]:
+    """`fn` called at most once; its answer (or its exception) every time after."""
+    box: list = []
+
+    def call() -> Optional[dict]:
+        if not box:
+            try:
+                box.append((True, fn()))
+            except Exception as e:  # noqa: BLE001 - raised again to every caller, as the first one saw it
+                box.append((False, e))
+        ok, v = box[0]
+        if not ok:
+            raise v
+        return v
+    return call
+
+
+#: (asof, reference, taken) of the last build's no-rows claim: what `_prove_no_rows_after_publish` asks about
+_NOROWS_NEXT: list = []
+
+
+def _prove_no_rows_after_publish() -> None:
+    """(review of #4426) The no-rows list's provider asks, AFTER the manifest is published (`build_and_publish`): they
+    feed the next night's claim and never delay this one. Never raises."""
+    if not _NOROWS_NEXT:
+        return
+    asof, ref, taken = _NOROWS_NEXT.pop()
+    try:
+        from api.services import ffseed_norows
+        ffseed_norows.prove(asof, ref, taken)
+    except Exception:  # noqa: BLE001 - the next night claims from the ledger as it stands
+        log.exception("[ffseed] the no-rows proofs failed (the next build claims from the ledger as it stands)")
+
+
+def _no_rows_claim(absent: dict, symbols: List[str], ext_syms: List[str], packed: set, asof: date,
+                   ref: Callable[[], Optional[dict]],
+                   no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> None:
+    """(2026-12-09) THE KNOWN NO-ROWS LIST (`ffseed_norows`): delisted names the server answers with no rows, each one
+    proved by the server's own verdict, added to `absent.reasons.no_provider_data` (the reason that answer carries). Never
+    a symbol of this build's universe or packs, of the plain list or of another reason (one claim per symbol), and never
+    under `allSession`: a named symbol's claim ends at the next session's open, as the plain list's does. Withdrawn with
+    the index list (`FFSEED_ABSENT_NPD=0` publishes that reason empty). Any error: nothing of it.
+    ⛔ (review of #4426) NO PROVIDER IS ASKED HERE, before the publish: `ffseed_norows.claim` reads the saved ledger and
+    checks each symbol again now (nothing stored, the live stock path, a delisted-only listing). The asks run AFTER the
+    manifest is published (`_prove_no_rows_after_publish`, from `build_and_publish`) and feed the next night."""
+    from api.services.bars_fetch import NO_PROVIDER_DATA_REASON as npd
+    if not absent_npd_enabled():
+        return
+    try:
+        reasons = absent.get("reasons") or {}
+        taken = ({str(s).upper() for s in list(symbols) + list(ext_syms) if s} | set(packed)
+                 | {str(s).upper() for s in absent.get("symbols") or ()}
+                 | {s for r, v in reasons.items() if r != npd for s in v})
+        try:
+            r = ref()
+        except Exception:  # noqa: BLE001
+            r = None
+        if no_rows is None:
+            from api.services import ffseed_norows
+            no_rows = ffseed_norows.claim
+            _NOROWS_NEXT[:] = [(asof, r, frozenset(taken))]      # tonight's proofs, after the publish
+        got = no_rows(asof, r, set(taken))
+        mine = sorted({str(s).upper() for s in (got or ()) if s} - taken)
+        if mine:
+            absent.setdefault("reasons", {})[npd] = sorted(set(reasons.get(npd) or ()) | set(mine))
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the no-rows list could not be read (the absent list is published without it)")
+
+
 def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
-                dead) -> None:
+                dead, no_rows=None) -> None:
     """`build` after its packs: the `absent` list, the universe counts, the refusals."""
     # ABSENT (2026-12-06): the symbols of this build's universe PROVEN to have no intraday bars
     # (`ffseed_intraday.proved_absent`), so a device can say "no data" for one at once instead of waiting on the
@@ -1438,13 +1727,27 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
         log.exception("[ffseed] the absent list could not be read (published without it)")
         manifest.pop("absent", None)
     if "absent" in manifest:
+        ref_once = _once(reference or _fresh_reference)       # ONE whole reference read for every claim below
         by_reason = _absent_reasons(delisted, symbols, ext_syms, packed, no_provider_data, asof,
-                                    manifest["absent"]["symbols"], reference,
+                                    manifest["absent"]["symbols"], ref_once,
                                     served_dead=frozenset(dead))
         if by_reason:
             manifest["absent"].update(by_reason)
+        if ext_syms or no_rows is not None:
+            _no_rows_claim(manifest["absent"], symbols, ext_syms, packed, asof, ref_once, no_rows)
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
+    # (2026-12-10) the tickers a device may build W / M for from the daily it holds (wm_from_daily `device_symbols`): DARK, no
+    # field at all unless BARS_WM_FROM_D=1
+    try:
+        from api.services import wm_from_daily
+        if wm_from_daily.enabled():
+            names = wm_from_daily.named()
+            if names:
+                manifest["wm_from_d"] = {"symbols": names}
+    except Exception:  # noqa: BLE001 - no list: devices ask the server, as now
+        log.exception("[ffseed] the W / M from daily list could not be read (published without it)")
+        manifest.pop("wm_from_d", None)
     if refused:
         manifest["refused"] = refused
     if not manifest["tfs"]:
@@ -1462,11 +1765,34 @@ def _upload_pack(entry: dict, data: bytes) -> None:
         raise SeedBuildError(f"upload failed: {entry['key']}")
 
 
+#: one writer of `latest.json` at a time: a build's publish, and `restate_wm` between builds
+_MANIFEST_LOCK = threading.Lock()
+
+
+def restate_wm(names: list) -> bool:
+    """(2026-12-10) The published manifest's `wm_from_d` list set to `names` (none: the field removed), everything else as it
+    is. A device reads the manifest again within 25 minutes, so a ticker goes live, or is taken back, between builds.
+    Returns whether it was uploaded; nothing is written when it already says so, or could not be read."""
+    from api.services import data_sync
+    with _MANIFEST_LOCK:
+        m = _read_published_manifest()
+        want = {"symbols": list(names)} if names else None
+        if m is None or m.get("wm_from_d") == want:
+            return False
+        m.pop("wm_from_d", None)
+        if want:
+            m["wm_from_d"] = want
+        body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
+        return bool(data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"))
+
+
 def _publish_manifest(m: dict, keep: Iterable[str] = ()) -> dict:
     """Upload the manifest, then prune old builds (never one named in `keep`)."""
     from api.services import data_sync
     body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
-    if not data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"):
+    with _MANIFEST_LOCK:
+        put = data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json")
+    if not put:
         raise SeedBuildError("manifest upload failed")
     try:
         prune(KEEP_BUILDS, m["build"], tuple(keep))
@@ -1697,9 +2023,15 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf == "D" and wm_exceptions_enabled():
+            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
+    _prove_no_rows_after_publish()
     return m
 
 
@@ -2064,6 +2396,8 @@ def _nightly(asof: date, *, forced: bool = False) -> dict:
     left out of its timeframe by the build, and a timeframe left too thin is refused alone. A refused
     gated timeframe is then retried on later ticks (`note_refused`, `gated_retry_due`); a `forced`
     rebuild's refusals get fresh retries."""
+    from api.services import split_auto
+    split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
@@ -2178,16 +2512,53 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+def wm_step(now: Optional[datetime] = None) -> bool:
+    """(2026-12-10) THE W / M EXCEPTIONS (ffseed_wm_exceptions), when the published build of the last session has none yet:
+    a tick's LAST work, so every build's publish, marker and force token are down first and a restart in here repeats
+    nothing but this. Tried again each tick (bars-api's rows may come later; a gated retry is a new build), never in the
+    regular session. Returns whether the manifest now names them."""
+    now = now or datetime.now(ET)
+    if not wm_exceptions_enabled() or (is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN):
+        return False
+    m = _read_published_manifest()
+    if (m is None or m.get("asof") != last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat()
+            or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
+        return False
+
+    def dailies():
+        for entry, name in ((m["tfs"]["D"], "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+            data = _base_pack(entry, m["build"], name) if entry else None
+            if data is not None:
+                yield data
+    from api.services import ffseed_wm_exceptions
+    _building.set()                    # (the history pre-warm waits for this too)
+    try:
+        return "W" in ffseed_wm_exceptions.after_publish(m, dailies)["tfs"]
+    finally:
+        _building.clear()
+
+
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
-        try:
-            tick()
-        except SeedBuildError as e:
-            log.warning("[ffseed] not published: %s", e)
-        except Exception:  # noqa: BLE001
-            log.exception("[ffseed] build failed (non-fatal)")
+        _loop_once()
+        from api.services import ffseed_eth
+        ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         time.sleep(_SLEEP_SECONDS)
+
+
+def _loop_once() -> None:
+    """One pass: the builds (`tick`), then the W / M exceptions."""
+    try:
+        tick()
+    except SeedBuildError as e:
+        log.warning("[ffseed] not published: %s", e)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] build failed (non-fatal)")
+    try:
+        wm_step()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] W / M exceptions failed (non-fatal)")
 
 
 def start_ffseed_builder() -> bool:

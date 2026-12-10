@@ -54,6 +54,14 @@ PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
 
+#: ⭐⭐ (2026-12-10, local rig) A LINE WITH ALMOST NO VALUES IS NOT WORKING. VOL:UDR and VOL:TRIN had 3 finite values
+#: in 1,500 bars and the door said the line "plots with values". Under this share of its bars (on at least
+#: ``SPARSE_MIN_BARS`` bars) a line has too little history to use, unless its values are one unbroken run to the newest
+#: bar of at least ``SPARSE_MIN_VALUES`` (a long look-back's warmup on the check's short window, not missing data).
+SPARSE_SHARE = 0.05
+SPARSE_MIN_BARS = 40
+SPARSE_MIN_VALUES = 5
+
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
 
@@ -93,6 +101,8 @@ class Verdict:
     findings: List[Finding] = field(default_factory=list)
     facts: Dict[str, Any] = field(default_factory=dict)
     seconds: float = 0.0
+    #: (2026-12-10, plan step 4) what the run DREW, for `door_check` / `door_describe` (`run_record`); empty when not run
+    record: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -150,6 +160,17 @@ def tf_word(tf: str) -> str:
 
 # ------------------------------------------------------------------------------------------------------------ checks
 
+def _sparse(col: Any) -> bool:
+    """A column with values on under ``SPARSE_SHARE`` of its bars that is not a warmup (one unbroken run of at least
+    ``SPARSE_MIN_VALUES`` values ending on the newest bar)."""
+    col = list(col or [])
+    at = [i for i, v in enumerate(col) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+    if len(col) < SPARSE_MIN_BARS or not at or len(at) >= SPARSE_SHARE * len(col):
+        return False
+    warmup = at[-1] == len(col) - 1 and at[-1] - at[0] + 1 == len(at)
+    return not (warmup and len(at) >= SPARSE_MIN_VALUES)
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
@@ -159,6 +180,10 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         name = _label(key, spec)
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
+        elif _sparse(columns.get(key)):
+            out.append(Finding("plots-sparse", key,
+                               f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
+                               f"history to use, so it is not working on this chart"))
         elif not intent.constant_ok and len(vals) >= 2 and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out
@@ -317,6 +342,30 @@ def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
     return []
 
 
+def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
+    """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
+    values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
+    (Pine: ``{live, ops, lost}``; JavaScript: ``{count, kinds}``). Never raises."""
+    outs: Dict[str, Any] = {}
+    try:
+        for key, spec in _outputs(meta).items():
+            col = columns.get(key) or []
+            vals = _finite(col)
+            row = {"type": str(spec.get("type", "line")), "label": _label(key, spec),
+                   "color": spec.get("color") if isinstance(spec.get("color"), str) else None,
+                   "hidden": bool(spec.get("hidden")), "finite": len(vals),
+                   "distinct": len({round(v, 9) for v in vals[:2000]})}
+            if row["type"] in EVENT_TYPES + ("barcolor",):
+                row["fired"] = len(_fired(col))
+            outs[key] = row
+        draw = dict(drawings) if isinstance(drawings, Mapping) else None
+        if draw is not None:
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds")}
+        return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
+    except Exception:                                  # noqa: BLE001
+        return {"outputs": outs, "drawings": None}
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
@@ -329,6 +378,8 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
 # ------------------------------------------------------------------------------------------------------- the words
 
 def _where(facts: Mapping[str, Any]) -> str:
+    if not all(k in facts for k in ("bars", "sym", "tf")):
+        return "this chart's bars"                 # (2026-12-10) a spec finding with no run behind it
     return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
 
 
@@ -364,7 +415,9 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
-    return (f"[{lane}:verify] UCT ran this on {_where(facts)} and it does not do what was asked: {said}. Fix exactly "
+    lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
+            else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
+    return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
             f"that and keep everything else.{hint}")
 
 
@@ -456,6 +509,7 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.record = run_record(meta, cols, full.get("drawings"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -503,6 +557,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.record = run_record(meta, cols, answer.get("drawings"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

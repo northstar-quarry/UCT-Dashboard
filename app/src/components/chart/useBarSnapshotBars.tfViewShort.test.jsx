@@ -34,6 +34,7 @@ import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { memClear } from '../../utils/barsMemCache'
 import { viewNeedOfSpan } from './paintLog'
+import { noteForcedCommit, clearForcedCommit } from '../../hooks/forcedCommit'
 
 const day = 86400
 const END = Math.floor(Date.UTC(2026, 10, 25) / 1000)
@@ -264,6 +265,43 @@ describe('a timeframe press onto D / W / M and the rows the view it will show ne
     land('D', 2400)                                                    // the join lands at 300 ms
     await wait(FIRST_NOTE_DELAY_MS + 200); seen.push(result.current._historyPartial)
     expect(seen, 'the note flashed on a fast join').toEqual([false, false, false])
+  })
+  // ⛔⛔ (2026-12-09, review of #4483) a D switch the hand-off's clock forced: no short candles before that clock ends, one clock
+  it('FC1 a chain-forced D switch short while due: no candles until its clock ends, then the held rows under the note at once', async () => {
+    vi.useFakeTimers()
+    arm('D', true)
+    noteForcedCommit('VSX', 'D', Date.now() + 3000)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    expect(result.current.bars, 'short candles on a forced switch').toBeNull()
+    await wait(2900)
+    expect(result.current.bars).toBeNull()
+    await wait(200)
+    expect(result.current.bars?.length, 'waited past its one clock').toBe(300)
+    expect(result.current._historyPartial, 'short candles with no note').toBe('first')
+    clearForcedCommit('VSX', 'D')
+  })
+  it('FC2 the same on a HIDDEN layer: never held (nothing of it is on screen)', async () => {
+    vi.useFakeTimers()
+    arm('D', true)
+    noteForcedCommit('VSX', 'D', Date.now() + 3000)
+    const vis = createBoardVisibility({ layer: true, current: true })
+    vis.state = 'hidden'
+    const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: vis }, children)
+    const q = params('D', { _shownTfRef: ref({ sym: 'OLD', tf: 'D' }), _chartRef: chartShowing(600) })
+    const { result } = renderHook((x) => useBarSnapshotBars(x), { initialProps: q, wrapper })
+    land('D', 300)
+    await wait(2000)   // (a hidden layer's feed re-renders in its own idle task; its clock has 1 s left)
+    expect(result.current.bars?.length).toBe(300)
+    clearForcedCommit('VSX', 'D')
+  })
+  it('FC3 CONTROL: a FIRST LOAD is never held, whatever was forced elsewhere', () => {
+    arm('D', true)
+    noteForcedCommit('VSX', 'D', Date.now() + 3000)
+    const { result } = renderHook((q) => useBarSnapshotBars(q), { initialProps: params('D', { _shownTfRef: ref(null), _chartRef: chartShowing(600) }) })
+    land('D', 300)
+    expect(result.current.bars?.length).toBe(300)
+    clearForcedCommit('VSX', 'D')
   })
   it('S5 a failure right after a short first paint: the unavailable note at once, no delay', () => {
     const state = arm('D', true)

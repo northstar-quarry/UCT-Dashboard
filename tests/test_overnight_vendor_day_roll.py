@@ -140,6 +140,7 @@ def test_overnight_row_keeps_the_closed_sessions_numbers(night):
     assert row["ext_price"] == 132.12                # the overnight print, served beside it
     assert row["ext_session"] == "post_market"
     assert row["ext_fresh"] is True
+    assert row["overnight"] is True                  # the print is an overnight-session one
     assert "market_closed" not in row
 
 
@@ -150,6 +151,7 @@ def test_outside_the_overnight_window_the_row_is_built_as_before(night, monkeypa
     row = lp._fetch_snapshots(_Client(_night_snapshot()), ["NVDA"], "post_market")["NVDA"]
     assert row["price"] == 132.12
     assert row["day_close"] is None
+    assert row["overnight"] is False
 
 
 def test_overnight_row_without_a_proven_prior_close_is_the_last_session_row(night, monkeypatch):

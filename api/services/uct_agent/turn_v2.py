@@ -530,8 +530,9 @@ def not_done_lines(state: dict) -> list[str]:
     """HONEST COMPLETION: ONE fixed sentence per thing the member asked for that did not happen — per (action, target) —
     carrying the FINAL reason (AUDIT-2 12-08). The rule, over every attempt of the turn in the order it happened (each step,
     and each capability call the server refused):
-      * the LATEST attempt on an (action, target) decides: done / query / a card still waiting or declined by the member
-        → no line; refused / failed / timed out / never reported back → a line with ITS reason;
+      * the LATEST attempt on an (action, target) decides: done / query / a card still waiting or declined by the member /
+        a step the browser's excluded-chart gate left out (`excluded`, AUDIT-2 W1 — the member was told there) → no line;
+        refused / failed / timed out / never reported back → a line with ITS reason;
       * an attempt whose target was no ref at all (the server refused it as an unknown target) is the model correcting
         itself when it RETRIES: a later attempt of the same action in a LATER round supersedes it, and that attempt's own
         outcome is what counts (a parallel call in the same round is another thing asked for).
@@ -540,7 +541,7 @@ def not_done_lines(state: dict) -> list[str]:
     valid = set(state.get("valid_refs") or ()) | set(state.get("aliases") or ())
     attempts = []                                   # (order, action, target, why | None, round)
     for i, s in enumerate(steps):
-        missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined")
+        missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined") and not s.get("excluded")
         attempts.append(((i, 1), s["action"], s.get("target"), (s.get("why") or NOT_DONE_TIMEOUT) if missed else None, s.get("round", 0)))
     for r in state.get("server_refused") or []:    # refused before the step it would have been (`at` steps existed then)
         attempts.append(((r["at"], 0), r["action"], r["target"], r["why"], r.get("round", 0)))
@@ -942,6 +943,14 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
                 return _final(state, TURN_DEADLINE, "turn_deadline")
             return _final(state, STEP_TIMEOUT, "step_timeout")
         results.append(dict(res))
+    # ONE QUESTION A TURN (V2-FUNDAMENTALS double-question gap; with ask_member offered): a browser screen already ASKED the
+    # member (the step result says `asked`) — the turn ends here with no reply of the model's, so the member never gets a
+    # second question in the same turn. Their answer is the next message. (Without the ask tool: the loop goes on, as before.)
+    if state.get("ask") and any(r.get("asked") is True for r in results):
+        for (uid, cap, step), r in zip(group, results):
+            _settle_step(state, step, cap, r)
+        _rails(state)["asked_by_ui"] = _rails(state).get("asked_by_ui", 0) + 1
+        return _final(state, "", "asked_by_ui")
     if any(r.get("status") == "proposed" for r in results):
         # the group (or one step of it) became ONE approval card: the loop pauses; the card's outcome settles every
         # step that waits on it
@@ -978,6 +987,10 @@ def _settle_step(state: dict, step: dict, cap: dict, res: dict) -> None:
     if step["status"] in ("refused", "failed"):
         # UCT's own outcome text (the browser's executor wrote it), for the turn's Not-done line; never sent to the model here
         step["why"] = _clean(res.get("refusal") or res.get("receipt"), 240) or "the step did not take effect"
+    # AUDIT-2 P2 / W1 (12-09): a step the browser's excluded-chart gate left out before it ran — the distinct marker, never its
+    # words. The gate's own line already told the member it was left out, so not_done_lines says nothing more about it.
+    if step["status"] == "refused" and res.get("excluded") is True:
+        step["excluded"] = True
     alias = (step.get("args") or {}).get("as")
     if step["status"] == "done" and isinstance(alias, str) and alias:
         state["aliases"].add(alias)

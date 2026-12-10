@@ -72,12 +72,17 @@ describe('the Settings map (pick B)', () => {
     expect(S.cards.privacy).toEqual(expect.arrayContaining(['privacy', 'deviceSync', 'prefsBackup', 'disclaimers']))
   })
 
-  it("Compass's internal tools are not member cards: admins see them in their own list", () => {
-    const internal = ['voiceTelemetry', 'voiceHallucinations', 'voiceLearning', 'voiceSessions']
-    for (const id of internal) {
-      expect(S.cards.compass).not.toContain(id)
-      expect(S.adminCards).toContain(id)
+  it("Compass's voice testing tools are not in Settings at all: they live in the Admin console", () => {
+    // Moved 2026-12-09. They are operator tools (session traces, cost, hallucination audit, learning gaps), not a
+    // preference, so Settings keeps only what a member sets. Admin.jsx is read for the other half.
+    const internal = ['VoiceSessionsPanel', 'VoiceTelemetryPanel', 'VoiceHallucinationsPanel', 'VoiceLearningPanel']
+    const admin = fs.readFileSync(path.join(HERE, 'Admin.jsx'), 'utf8')
+    for (const name of internal) {
+      expect(SRC, `${name} still in Settings`).not.toContain(name)
+      expect(admin, `${name} missing from Admin`).toContain(`import('../components/voice/${name}')`)
     }
+    expect(S.adminCards).toEqual([])
+    expect(S.index.filter((e) => e.admin)).toEqual([])
     expect(S.cards.compass).toEqual(['compassPanel', 'voiceMemory', 'voiceDocs', 'voiceInsights'])
   })
 

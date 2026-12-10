@@ -172,8 +172,25 @@ const reactProfHook = () => ({
   transformIndexHtml: () => [{ tag: 'script', children: REACT_PROF_HOOK_SCRIPT, injectTo: 'head-prepend' }],
 })
 
+// ⭐ (2026-12-09, the quiet reload, review of #4443) THE BUILD'S OWN TIME, ONE VALUE IN TWO PLACES: the bundle carries
+// it as `__UCT_BUILT_AT__` and the dist as `.vite/uct-built-at.json`, which the servers answer as `built_at` on
+// /build.json and /api/health (api/services/build_manifest.built_at). An open page applies a different build by itself
+// only when that build's time is LATER than its own (lib/buildWatch.js), so two processes serving different builds can
+// never bounce a page between them. `apply: 'build'`: dev and vitest have no stamp, so nothing there is ever "newer".
+function uctBuiltAt() {
+  const at = new Date().toISOString()
+  return {
+    name: 'uct-built-at',
+    apply: 'build',
+    config: () => ({ define: { __UCT_BUILT_AT__: JSON.stringify(at) } }),
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: '.vite/uct-built-at.json', source: JSON.stringify({ built_at: at }) })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
+  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), uctBuiltAt(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
   ...(REACT_PROFILING ? {
     resolve: { alias: [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] },
     esbuild: { keepNames: true },
