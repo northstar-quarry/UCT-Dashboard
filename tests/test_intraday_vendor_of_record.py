@@ -74,13 +74,18 @@ def test_control_with_no_answer_from_massive_another_vendors_is_taken_whole(vend
     assert _get() == vendors["fmp"]
 
 
-def test_an_old_answer_is_kept_only_when_a_second_vendor_says_nothing_traded_since(vendors):
-    old = [_bar(9, 10, 0), _bar(8, 11, 0)]                      # nine sessions back: past the 5-day age rule
-    vendors["massive"] = old
-    assert _get() == []                                         # the other vendors are silent: nothing is inferred
-    vendors["yfinance"] = [_bar(8, 11, 0), _bar(0, 9, 45, v=0)]   # Yahoo reaches the session, with no volume since
-    assert _get() == old
-    vendors["yfinance"] = [_bar(8, 11, 0), _bar(6, 9, 45, v=0)]   # ...one that stops before it says nothing of today
+@pytest.mark.parametrize("tf", ["5", "15", "30", "60"])
+@pytest.mark.parametrize("yahoo", [[], [_bar(8, 11, 0), _bar(0, 9, 45, v=0)], [_bar(8, 11, 0), _bar(6, 4, 45, v=90)]])
+def test_massives_own_bars_are_the_chart_however_old_they_are(vendors, tf, yahoo):
+    """Review of #4511: a name whose last trade is past the 5-day age rule, with another vendor silent, padding, or
+    holding only old rows of its own."""
+    vendors["massive"] = [_bar(9, 10, 0), _bar(8, 11, 0)]
+    vendors["yfinance"] = yahoo
+    assert len(_get(tf)) == 2 and bf.last_intraday_source() == "massive"
+
+
+def test_another_vendors_old_answer_is_still_refused(vendors):
+    vendors["yfinance"] = [_bar(9, 10, 0), _bar(8, 11, 0)]       # Massive answered nothing
     assert _get() == []
 
 
@@ -102,6 +107,8 @@ def test_the_cold_fetch_stores_the_vendor_of_records_rows_alone(vendors, monkeyp
     bars_sqlite.init_db()
     vendors["massive"] = [_bar(9, 10, 0), _bar(8, 11, 0)]
     vendors["yfinance"] = [_bar(9, 9, 45, v=0), _bar(8, 11, 0), _bar(5, 9, 45, v=0), _bar(0, 9, 45, v=0)]
+    bf._cold_negative.clear()
     bf._do_cold_fetch("THIN", "15", 400, False)
+    assert bf.cold_negative("THIN", "15") is False, "a ticker with bars read as one no provider holds"
     assert [int(r[0]) for r in bars_sqlite.get_bars("THIN", "15", 50)] == [b["t"] for b in vendors["massive"]]
     bars_sqlite._drop_local_conn()

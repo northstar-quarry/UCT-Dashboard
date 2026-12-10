@@ -3746,16 +3746,16 @@ _intraday_src = _threading.local()
 _FALLBACK_INTRADAY_SOURCES = frozenset({"fmp", "yfinance"})
 
 
-def _set_intraday_source(source, quiet: bool = False) -> None:
+def _set_intraday_source(source) -> None:
     _intraday_src.name = source
-    _intraday_src.quiet = quiet
 
 
 def _stale_fetch(bars) -> bool:
-    """Is the latest `fetch_with_validation` answer on this thread too old to store (`_is_intraday_stale`)? ⛔ Not when a
-    second vendor SAID the name has not traded since its last bar (its own rows reach the session and every newer one
-    carries volume 0): that answer is whole, however old. A second vendor's silence says nothing, and the age rule holds."""
-    return _is_intraday_stale(bars) and not (bars and getattr(_intraday_src, "quiet", False))
+    """Is the latest `fetch_with_validation` answer on this thread too old to store (`_is_intraday_stale`)? ⛔ Never when
+    it is MASSIVE's valid answer (review of #4511): a thin name's real bars are its chart however old they are, and
+    refusing them left a cold ticker blank and negative-cached, where Yahoo's rows used to stand in for them. Nothing is
+    claimed about what came after. The age rule stays on another vendor's answer, which is what it was made for."""
+    return not bars or (last_intraday_source() != "massive" and _is_intraday_stale(bars))
 
 
 def last_intraday_source():
@@ -8165,20 +8165,14 @@ def fetch_with_validation(
         return None
 
     massive_rows = None                   # Massive's valid answer, when it stops before the expected session
-    quiet = False                         # another vendor said so: nothing traded after `massive_rows`
 
     def _offer(payload, source):
         """Another vendor's valid answer: as it is when Massive gave none, else only what it adds AFTER Massive's."""
-        nonlocal quiet
         if not massive_rows:
             return _accept(payload, source)
         last = int(massive_rows[-1]["t"])
         tail = [b for b in payload if int(b["t"]) > last and _safe_volume(b.get("v")) > 0]
-        if tail:
-            return _accept(list(massive_rows) + tail, source)
-        if _payload_last_session_yyyymmdd(payload) >= expected_session:
-            quiet = True
-        return None
+        return _accept(list(massive_rows) + tail, source) if tail else None
 
     def _ask(fn):
         """(payload, clean): the source's answer and whether it faulted while answering. ⛔⛔ (2026-11-28) A CLEAN
@@ -8265,8 +8259,10 @@ def fetch_with_validation(
     # No source reached the expected session — return the freshest valid
     # payload we saw (better a few sessions behind than a blank chart). The
     # caller's _is_intraday_stale guard still rejects absurdly old (>5d) data.
+    if massive_rows and _is_intraday_stale(best_stale[1]):
+        best_stale = (0, massive_rows, "massive")   # (an old tail another vendor added is dropped, never all of it)
     if best_stale:
-        _set_intraday_source(best_stale[2], quiet=quiet and best_stale[2] == "massive")
+        _set_intraday_source(best_stale[2])
         return best_stale[1]
     return None
 
