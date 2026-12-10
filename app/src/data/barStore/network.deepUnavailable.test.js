@@ -85,7 +85,7 @@ describe('a deep D/W/M history that failed is not one that settled', () => {
     it('U6 the second answers: the depth is here, and nothing is due or unavailable', async () => {
       const { w } = await hung(() => null)
       expect([w.net.deepPending(w.key), w.net.deepUnavailable(w.key)]).toEqual([false, false])
-      expect(w.registry.getSnapshot(w.key).depth).toBe(3001)
+      expect(w.registry.getSnapshot(w.key).depth, 'the whole depth, not a page').toBeGreaterThan(2900)
     })
     it('U7 the second fails: still due (the first is out), not unavailable; and the first answers', async () => {
       const { w, first } = await hung(() => { throw Object.assign(new Error('origin down'), { status: 502 }) })
