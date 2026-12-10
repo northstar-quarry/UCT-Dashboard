@@ -858,7 +858,7 @@ describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unkn
     expect(h.network.windowSource(K)).toBe('origin')
   })
 
-  it('(F-E, 2026-12-10) ...and the origin is asked at the chart's rank, not the warm's: a lake that stalls, one that is short', async () => {
+  it('(F-E, 2026-12-10) ...and the origin is asked at the rank of the chart, not of the warm: a lake that stalls, one that is short', async () => {
     const { WINDOW_LAKE_HEAD_START_MS } = await import('./network')
     for (const [name, join] of [['a chart', (h, K) => h.network.start(K)], ['a switch', (h, K) => { h.network.fetchOnce(K, { priority: 'visible' }) }], ['CONTROL nobody', () => {}]]) {
       const o = originOf(M)
