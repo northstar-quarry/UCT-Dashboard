@@ -1362,6 +1362,13 @@ def main():
         _bars_rebuild.start_background_sync()
     except Exception as e:
         log.warning(f"bars-rebuild sync failed to start (non-fatal): {e}")
+    # Every split the vendor lists, applied to THIS store (the device packs are built from it) and alerted when it
+    # cannot be. OFF unless BARS_SPLIT_AUTO. Rails: tests/test_split_auto.py.
+    try:
+        from api.services import split_auto as _split_auto
+        _split_auto.start()
+    except Exception as e:
+        log.warning(f"the split check failed to start (non-fatal): {e}")
     try:
         from api.services.barspack import start_barspack_builder
         start_barspack_builder()

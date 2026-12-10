@@ -169,6 +169,18 @@ class _MassiveRestClient:
         resp.raise_for_status()
         return resp.json()
 
+    def get_rest_json(self, path: str, *, timeout: float = 12.0) -> dict:
+        """One page of a read this module has no method of its own for: `path` is `/v3/...` with its query, or the
+        `next_url` the last page answered. The host and the key are added HERE, so a caller holds neither, and a
+        `next_url` of any other host is refused rather than sent the key. Raises on anything but a 2xx JSON body."""
+        if path.startswith(_REST_BASE + "/"):
+            path = path[len(_REST_BASE):]
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("not a path of Massive's REST API")
+        if "apiKey=" not in path:
+            path += f"{'&' if '?' in path else '?'}apiKey={self._api_key}"
+        return self._get(_REST_BASE + path, timeout=timeout)
+
     def _typed_get(self, path: str, *, timeout: Optional[float] = None) -> dict:
         """Shared typed transport for the NEW ProviderResult-returning
         methods (`get_quote`/`get_batch_quotes`) — rate-limited, raises
