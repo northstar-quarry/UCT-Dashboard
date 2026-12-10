@@ -1518,6 +1518,11 @@ export function createPrefetch(o = {}) {
     try { answered = !!S().network?.answered?.(key) } catch { answered = null }
     return { on: w.on, ms: Math.round(_monoMs() - w.at), answered }
   }
+  /** (diagnostics) What became of the device copies just offered to the chart's key (persist.deviceTrailOf), or null. */
+  function deviceTrailOf(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return key ? S().persist?.deviceTrailOf?.(key) ?? null : null
+  }
   /** key → why its last prepare reported 'error' (diagnostics: prepareErrorWhy; bounded, oldest out). */
   const errWhy = new Map()
   function _noteErrWhy(key, why) {
@@ -3594,7 +3599,7 @@ export function createPrefetch(o = {}) {
 
   return {
     keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
-    deviceHold, savedHold, askForDisplay, noDataNow,
+    deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
@@ -3625,6 +3630,8 @@ export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDi
 export function prepareErrorWhy(sym, tf, opts = {}) { return _f().prepareErrorWhy(sym, tf, opts) }
 /** (diagnostics) which await the intraday prepare of (sym, tf) sits on now, or null (createPrefetch `prepareWaitOf`). */
 export function prepareWaitOf(sym, tf, opts = {}) { return _f().prepareWaitOf(sym, tf, opts) }
+/** (diagnostics) what became of the device copies just offered to the chart's key (createPrefetch `deviceTrailOf`) */
+export function deviceTrailOf(sym, tf, opts = {}) { return _f().deviceTrailOf(sym, tf, opts) }
 export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, tf, opts) }
 export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts) }
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }

@@ -5,13 +5,14 @@
 //   W1 `route`, and `wait`: the await the prepare still sat on at the hang (prefetch.prepareWaitOf)
 //   W2 `ops`: the worker's unanswered messages in the order sent, and `mine`, the place of this switch's own read
 //   W3 a switch LEFT before it committed leaves a record too: outcome 'left', painted 'none', no worker question
+//   W4 `join`: what became of the device copies offered to the chart's key (prefetch.deviceTrailOf)
 //   C1 CONTROL: a prepare that reported: `wait` null
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, wait: null }
+const st = { prepared: null, wait: null, trail: null }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => false,
   lakePending: () => false,
@@ -21,6 +22,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   deviceVerdict: () => ({ paints: false, reason: 'held:idb', held: 'idb' }),
   prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
   prepareWaitOf: () => st.wait,
+  deviceTrailOf: (sym) => (sym === 'B' ? st.trail : null),
   prepareErrorWhy: () => null,
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
@@ -49,7 +51,7 @@ const switchTo = (tf, to) => {
   return h
 }
 
-beforeEach(() => { Object.assign(st, { prepared: null, wait: null }); why.mockClear(); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { prepared: null, wait: null, trail: null }); why.mockClear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.deviceStore.diag') })
 
 describe('the switch record names what the switch waited on', () => {
@@ -80,6 +82,15 @@ describe('the switch record names what the switch waited on', () => {
     expect(log[0]).toMatchObject({ sym: 'B', tf: '5', outcome: 'left', painted: 'none', route: 'prepare', wait: { on: 'race' } })
     expect(log[0].ops.mine, 'B is not among the reads the worker owes').toBeNull()
     expect(why).not.toHaveBeenCalled()
+  })
+
+  it('W4 what became of the device copies offered to the chart', async () => {
+    st.prepared = 'current'
+    st.trail = [{ ago: 80, why: 'stamped' }]
+    await load()
+    switchTo('5', 'B')
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(window.__uctDeviceDiag.log()[0].join).toEqual([{ ago: 80, why: 'stamped' }])
   })
 
   it('C1 CONTROL: a prepare that reported: no await left (wait null), one record', async () => {
