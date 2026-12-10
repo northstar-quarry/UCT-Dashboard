@@ -866,7 +866,7 @@ export function createNetwork({
     // answers this read, and the record keeps asking the lake (`windowLakeOff` stays off)
     let transient = false
     const askedGen = registry.getSnapshot(r.key).gen   // (F-H) the life this read's answer lands in
-    const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld })).then(
+    const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld, wanted: () => !warm || !!rec?.wantPlain || _onScreen(r.key), rank: () => _lakeRank(r.key) })).then(
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
         return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
@@ -1482,7 +1482,7 @@ export function createNetwork({
     return _send(r, 'scroll', `lake:${r.key}<${oldest}`, opts.priority || 'urgent', async (got) => {
       if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true }
       return _landBackground(r, opts.priority || 'urgent', () => _joinLakeWindow(r, gen, got, oldest))
-    }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal }) })
+    }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal, wanted: () => r.scrollers > 0, rank: () => _lakeRank(r.key) }) })
   }
 
   /**
@@ -2032,7 +2032,7 @@ export function createNetwork({
     if (inf?.kind === 'tail') {
       const best = _best(inf.priority, priority)
       // (review of #2986, F1) a window still reading the lake: a non-warm joiner makes its origin fallback non-warm
-      if (inf.viaLake && !inf.sent && !opts.warm) { inf.wantPlain = true; try { inf.onJoin?.() } catch { /* the read's */ } }
+      if (inf.viaLake && !inf.sent && !opts.warm) { inf.wantPlain = true; _lakeRaise(); try { inf.onJoin?.() } catch { /* the read's */ } }
       // ⛔ A NON-WARM CALLER NEVER RIDES A `&warm=1` REQUEST (#1118 finding 4): the server may
       // shed a warm, and the chart would get 'warming' for its own data.
       if (inf.warm && !opts.warm) {
@@ -2192,6 +2192,12 @@ export function createNetwork({
   }
   /** The signal of `r`'s subscribed life: aborted when its last subscriber leaves (`stop`). Null where the platform has
    *  no AbortController. */
+  /** Is `key` on a chart the member can see now? */
+  function _onScreen(key) { const r = keys.get(key); return !!r && r.refs > 0 && !_hiddenOnly(r) }
+  /** Whose the lake pieces of `key` are, when no chart waits on them: a shown chart's depth, or a row's around it. */
+  const _lakeRank = (key) => (_onScreen(key) ? 1 : 2)
+  /** A chart began to wait: the pieces it wants that wait their turn go now (historyLake/lane.js). */
+  const _lakeRaise = () => { try { history?.raise?.() } catch { /* the lane's own turn */ } }
   function _leaveSignal(r) {
     if (typeof AbortController !== 'function') return null
     if (!r.leaveCtl) r.leaveCtl = new AbortController()
@@ -2282,7 +2288,9 @@ export function createNetwork({
           else {
             // (2026-12-10) ...ended when the last chart leaves the key (`_leaveSignal`), as the rest of its depth is
             const signal = _leaveSignal(r)
-            try { if (signal) history.prime(key, { signal }); else history.prime(key) } catch { /* a warm only */ }
+            // ...and wanted while the chart has nothing to show: its first paint may be the newest of these
+            const wanted = () => _onScreen(key) && !registry.peek(key)?.bars?.length
+            try { history.prime(key, { ...(signal ? { signal } : {}), wanted }) } catch { /* a warm only */ }
           }
         }
       } else {
@@ -2446,7 +2454,7 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
-      if (awaited && !ahead) { lakeWanted.add(key); try { history.raise?.() } catch { /* the lane's own turn */ } }
+      if (awaited && !ahead) { lakeWanted.add(key); _lakeRaise() }
       if (running && !bounded && lakeBounded.has(key)) {
         // the load in flight is a first frame's: this caller's whole depth is asked once it has landed (still due then)
         try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ }
@@ -2505,7 +2513,7 @@ export function createNetwork({
       let complete = false
       let joined = false
       const p = Promise.resolve()
-        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, wanted: () => lakeWanted.has(key), ...(loadSignal ? { signal: loadSignal } : {}) }))
+        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, wanted: () => lakeWanted.has(key), rank: () => _lakeRank(key), ...(loadSignal ? { signal: loadSignal } : {}) }))
         // ⚡ (2026-12-08) a load nothing waits on builds its rows BEFORE the quiet gate, in short tasks (reducer
         // `preIngestLocal`): the join's one task then only merges them. An awaited load builds them in its dispatch, as
         // before (no extra turn before a paint that waits).
@@ -2918,8 +2926,12 @@ export function createNetwork({
       const r = _rec(key)
       const run = () => _scrollJob(r, { bars, priority })
       _flushIdle(r)   // a window waiting for idle lands first (its rows are what this scroll reads its oldest bar from)
+      // (2026-12-10) a member scrolling waits on it, and on the window before it in the queue (`scrollers`, `_lakeScrollJob`);
+      // nobody does on one asked ahead (a list's row, or a chart's own older bars while the member rests)
+      const waits = priority !== 'grid' && priority !== 'background'
+      if (waits) { r.scrollers = (r.scrollers || 0) + 1; _lakeRaise() }
       const out = r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
-      out.finally(() => _gc(r))
+      out.finally(() => { if (waits) r.scrollers--; _gc(r) })
       return out
     },
     /**

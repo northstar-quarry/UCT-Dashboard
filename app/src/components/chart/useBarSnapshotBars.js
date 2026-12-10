@@ -947,7 +947,7 @@ export function useBarSnapshotBars({
       // a row at its press, painted that row's page (468 of the 600 rows a 5m regular-hours view draws) and asked the
       // WHOLE depth here, awaited and never cancelled, for a row the member was passing through. A timeframe press and a
       // custom timeframe (its rows are a resample of the key's) ask the whole depth, as before.
-      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard) })?.catch?.(() => {})
+      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard), ahead: hidden })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])
