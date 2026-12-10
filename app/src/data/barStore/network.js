@@ -370,12 +370,17 @@ export function createNetwork({
   lastInput = lastTypedInput,
   // () => ms of the last key / pointer press / text input (the shown depth's quiet gate; tests pass their own)
   lastPress = lastPagePress,
+  // () => ms now, on THEIR clock: the PC's (lib/pressClock). ⛔ Never `now`, which the app's store sets to the server's
+  // (lib/serverClock): on a PC 48 s fast every press lay 48 s ahead of it, so a shown chart's depth waited 49 s
+  pressNow = () => Date.now(),
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
   // the most rows one staged window asks (STAGE_DEEP_MAX_BARS; tests pass a smaller one to rail the pager on a small entry)
   stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
+  /** How long ago `at` (a press) was. One later than now: the PC's clock was set back under it, nothing to wait for. */
+  const sincePress = (at) => { const ms = pressNow() - at; return ms < 0 ? Infinity : ms }
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
@@ -2192,12 +2197,12 @@ export function createNetwork({
       if (keys.get(r.key) !== r || !(r.refs > 0) || !r.shownOwed?.size) { r.shownDepth = null; r.shownOwed = null; return }
       // every subscriber went hidden meanwhile: the depth is owed the hidden way (paid on the next show)
       if (_hiddenOnly(r)) { const w = r.shownOwed; r.shownOwed = null; r.shownDepth = null; for (const x of w) _owe(r, x); return }
-      const quietFor = now() - quietSince()
+      const quietFor = sincePress(quietSince())
       if (quietFor < SHOWN_DEPTH_QUIET_MS) { h = setTimer(go, SHOWN_DEPTH_QUIET_MS - quietFor); return }
       cancelIdle = idle(() => {
         cancelIdle = null
         // a press came while idle time was awaited: wait for quiet again
-        if (now() - quietSince() < SHOWN_DEPTH_QUIET_MS) { go(); return }
+        if (sincePress(quietSince()) < SHOWN_DEPTH_QUIET_MS) { go(); return }
         const w = r.shownOwed
         r.shownOwed = null
         r.shownDepth = null
@@ -2217,7 +2222,7 @@ export function createNetwork({
     const go = () => {
       h = null
       if (keys.get(r.key) !== r || !r.owed || !_hiddenOnly(r)) { r.quietDepth = null; return }
-      const quietFor = now() - lastInput()
+      const quietFor = sincePress(lastInput())
       if (quietFor < HIDDEN_DEPTH_QUIET_MS) { arm(HIDDEN_DEPTH_QUIET_MS - quietFor); return }
       cancelIdle = idle(() => {
         cancelIdle = null
@@ -2458,15 +2463,15 @@ export function createNetwork({
       // most), still ONE dispatch: never a half-joined series. An awaited load never waits, and a caller that starts
       // waiting on a running one ends the wait at once (`lakeWake`).
       const quiet = (since = lastInput) => new Promise((resolve) => {
-        const t0 = now()
+        const t0 = pressNow()
         let timer = null
         let done = false
         const check = () => {
           if (done) return
           if (timer != null) { clearTimer(timer); timer = null }
           if (aborted() || lakeAwaited.has(key)) { done = true; return resolve() }
-          const left = since() + TYPED_JOIN_QUIET_MS - now()
-          if (left > 0 && now() - t0 < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
+          const left = TYPED_JOIN_QUIET_MS - sincePress(since())
+          if (left > 0 && sincePress(t0) < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
           done = true
           resolve()
         }
