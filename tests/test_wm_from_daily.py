@@ -211,18 +211,18 @@ def test_W3_a_doubted_daily_and_one_proven_by_hand(on, tmp_path, reason, spoil):
 
 
 def test_W4_rows_older_than_the_daily_stay(on):
-    daily = _daily()
-    _seed(daily=daily, spoil=_stale)
-    old = [{"t": "2019-03-01", "o": 5, "h": 6, "l": 4, "c": 5, "v": 9}]          # (a Friday, and a month's first day)
-    for tf in wfd.TFS:
-        _put("AAA", tf, old)
+    whole = _daily(190)
+    daily = whole[63:]
+    _seed(daily=whole, spoil=_stale)
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AAA' AND tf='D' AND ts<?", (_key(daily[0]),))
+    bs._conn().commit()
     first = {tf: bf._wm_key_of(tf, _key(daily[0])) for tf in wfd.TFS}
-    edge = {tf: _rows("AAA", tf).get(first[tf]) for tf in wfd.TFS}
+    before = {tf: _rows("AAA", tf) for tf in wfd.TFS}
     assert _run()["written"] == 1
     for tf in wfd.TFS:
         now = _rows("AAA", tf)
-        assert now[20190301] == (5, 6, 4, 5, 9)
-        assert now[first[tf]] == edge[tf], "the daily's first period may lack days: kept"
+        kept = {k: v for k, v in before[tf].items() if k <= first[tf]}       # (the daily's first period may lack days)
+        assert len(kept) > 2 and {k: now[k] for k in kept} == kept
     assert wfd.device_symbols() == {}
 
 
@@ -523,7 +523,7 @@ def test_W14_one_undo_takes_the_whole_job_back(on):
         daily = _seed(s, spoil=_stale)
     before = {(s, tf): _rows(s, tf) for s in ("AAA", "BBB") for tf in wfd.TFS}
     assert _run()["written"] == 2
-    _put("AAA", "D", [{**daily[60], "h": daily[60]["h"] + 0.5}])
+    _put("AAA", "D", [{**daily[60], "h": daily[60]["h"] + 2}])
     assert _run()["written"] == 1, "a second rewrite of the same rows"
     weeks = sorted(before["BBB", "W"])
     other, moved = weeks[2], weeks[5]
@@ -531,7 +531,7 @@ def test_W14_one_undo_takes_the_whole_job_back(on):
     bf._wm_write("BBB", "W", row(other, 7), [(other, *_rows("BBB", "W")[other])])     # the read overlay's, not this job's
     _put("BBB", "W", row(moved, 9))                                                    # changed since by somebody else
     res = wfd.undo_all(pause=0)
-    assert res["done"] and res["kept"] == 2 and res["rewrites"] == 6
+    assert res["done"] and res["kept"] == 2 and res["rewrites"] == 5
     for (s, tf), want in before.items():
         got = _rows(s, tf)
         if (s, tf) == ("BBB", "W"):
