@@ -34,6 +34,8 @@ function _peek(sym, src) {
   return _kept.get(sym)?.get(src)?.rows || NONE
 }
 
+const markOvernight = (b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, on: 1 })
+
 /** `rows` with `tail` (rows from `tail[0].t` on) replacing its end. The SAME array when nothing changed. */
 export function spliceTail(rows, tail) {
   if (!Array.isArray(tail) || tail.length === 0) return rows
@@ -97,7 +99,9 @@ export function useOvernightBars({ sym, minutes, on, paused }) {
   // Before this mount's first answer: the rows kept from the symbol's last visit, so a return draws at once.
   const raw = !active ? NONE : (state && state.sym === sym && state.src === src ? state.raw : _peek(sym, src))
   // Bucketed once per (rows, timeframe): the chart's memo chain keys on this array's identity.
-  const rows = useMemo(() => (raw.length ? resampleOvernight(raw, minutes, src) : NONE), [raw, minutes, src])
+  // Each row carries `on: 1`: the mark day-anchored readers (VWAP) use to put an overnight bar in the trading day
+  // its session ends in. New objects, so the kept raw rows stay as the server sent them.
+  const rows = useMemo(() => (raw.length ? resampleOvernight(raw, minutes, src).map(markOvernight) : NONE), [raw, minutes, src])
   const live = !!(active && state && state.sym === sym && state.src === src && state.live)
   return useMemo(() => ({ rows, live }), [rows, live])
 }

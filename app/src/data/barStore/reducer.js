@@ -56,7 +56,7 @@ import {
   ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
-import { clampToExtendedSession } from './extendedSession'
+import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
@@ -1620,6 +1620,7 @@ function applyPush(state, action, ctx, isFinal) {
   // A bar's `t` is its bucket start; a frame off the grid is malformed (folding is the
   // ingest's job for stored rows — a live frame is never re-keyed).
   if (!isDateTf(state.tf) && bucketOf(f.t, state) !== f.t) return state
+  if (_offSession(state, f.t)) return state            // no live bucket outside the session (see `_offSession`)
   // I4 by trade time, in unix: the newest trade must lie inside the frame's own bucket.
   if (f.tradeTs != null) {
     const ts = Math.floor(f.tradeTs / 1000)
@@ -1714,7 +1715,19 @@ export function tickAdmission(state, ev) {
   const t = bucketOf(ts, state)
   if (!finite(t)) return null
   if ((last && t <= last.t) || (dev && t < dev.t)) return null
+  if (_offSession(state, t)) return null
   return { price, ts, t }
+}
+
+// ⭐ (2026-12-10) THE EXTENDED-SESSION RULE, AT THE LIVE DOORS TOO. A stored row outside a stock's extended session is
+// dropped at ingest (`clampToExtendedSession`, below); a LIVE price was not judged, because until overnight trading
+// began (2026-12-06) none arrived there. Since then the quote feed carries prints from 20:00 to 04:00 ET, and each
+// opened a developing bucket: a flat candle with no volume at the current minute, drawn after the 19:55 bar on every
+// intraday chart at night (seen 2026-12-09 23:05 ET). A tick or a push frame whose bucket lies outside the session
+// opens nothing. The overnight session has its own series, drawn in the 24-hour view from real bars
+// (components/chart/useOvernightBars.js). D/W/M and a name with no session (a pair, a future) are not judged.
+function _offSession(state, t) {
+  return !isDateTf(state.tf) && typeof t === 'number' && sessionClampApplies(state.sym) && !inExtendedSession(t)
 }
 
 function applyTick(state, action, ctx) {

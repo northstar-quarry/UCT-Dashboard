@@ -89,3 +89,24 @@ describe('the trading day rolls at 20:00 in the 24-hour view', () => {
     expect(computePrevDayLevels(day, TRADING_DAY_SHIFT_SEC)).toEqual(computePrevDayLevels(day))
   })
 })
+
+describe('VWAP in the 24-hour view anchors at 20:00 ET', () => {
+  it('an overnight bar starts the next trading day; unmarked bars bucket as before', async () => {
+    const { computeVWAP } = await import('./indicators')
+    const { etUnix } = await import('../../data/barStore/__fixtures__/seededSeries')
+    const at = (d, h, m = 0) => etUnix(d, h * 60 + m)
+    const bar = (t, px, v, on) => ({ t, o: px, h: px, l: px, c: px, v, ...(on ? { on: 1 } : {}) })
+    const day1 = [bar(at('2026-12-08', 10), 100, 10), bar(at('2026-12-08', 19, 55), 110, 10)]
+    const night = [bar(at('2026-12-08', 21), 200, 10, true), bar(at('2026-12-09', 2), 220, 10, true)]
+    const day2 = [bar(at('2026-12-09', 4), 240, 10)]
+    const out = computeVWAP([...day1, ...night, ...day2]).map((p) => p.value)
+    expect(out[1]).toBe(105)                     // day 1 on its own
+    expect(out[2]).toBe(200)                     // 21:00 starts a new day: not (100 + 110 + 200) / 3
+    expect(out[3]).toBe(210)                     // midnight does not reset it
+    expect(out[4]).toBe(220)                     // the 04:00 open continues the same day
+    // the same bars without the mark: the old calendar-day buckets, untouched
+    const plain = computeVWAP([...day1, ...night, ...day2].map(({ on: _on, ...b }) => b)).map((p) => p.value)
+    expect(plain[2]).toBeCloseTo((100 + 110 + 200) / 3, 9)
+    expect(plain[3]).toBe(220)
+  })
+})
