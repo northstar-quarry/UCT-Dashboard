@@ -93,6 +93,15 @@ describe('WS1b the read switch: ON by default since the exceptions packs', () =>
   })
 })
 
+describe('WS1c packsHere: does this browser hold W / M packs at all', () => {
+  it('no only on the client's own word; not loaded, not said yet, or ready: yes', () => {
+    const at = (client) => createDeviceSource({ load: async () => client, current: () => client }).packsHere('W')
+    for (const ds of ['ready', 'gap', 'starting', undefined]) expect(at({ dsOf: () => ds }), String(ds)).toBe(true)
+    expect([at(null), at({})]).toEqual([true, true])
+    for (const ds of ['seeding', 'no-quota', 'no-opfs', 'no-worker', 'off:stored-0']) expect(at({ dsOf: () => ds }), ds).toBe(false)
+  })
+})
+
 describe('WS2 no W / M pack on this browser is a clean no-op', () => {
   it('peek, read and why answer null / the worker\'s rule, and the D copy is never asked', async () => {
     const client = clientOf({ D: dailyCols('2026-08-03', '2026-11-19') })
