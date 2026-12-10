@@ -285,6 +285,15 @@ def regular_session_rule(lane: str = "script") -> str:
     return REGULAR_SESSION_RULE.format(start=start, inside=inside, never=never)
 
 
+#: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A RUNNING VALUE SEEDED FROM A WARM-UP SERIES. The
+#: stop was seeded on bar 0 from the ATR, which is na until it has its bars, and max(na, x) kept it na for good.
+FORMULA_SEED_RULE = (
+    "A RUNNING VALUE SEEDED FROM A SERIES THAT IS BLANK WHILE IT WARMS UP (atr, ema, sma, rsi: na until they have "
+    "their bars) starts on the first bar that series has a value: read the previous value as nz(self, D) inside the "
+    "update (accum(D, max(nz(self, D), D), 300) with D = close - 3 * atr(high, low, close, 14)), never self alone: "
+    "max or min with a blank value is blank, and the line would never draw.")
+
+
 #: ⭐⭐ (2026-12-10, house gallery round 2) THE GALLERY'S READINGS IN THE FORMULA LANE'S OWN TERMS (the Pine lane has them as
 #: `pine_authoring.LATEST_EVENT_RULE` and siblings, #4592; the JavaScript contract as its rules 17-21). On the 1531d7 rig
 #: high-52w-proximity was built here with `highest(high, 252)[1]` and its guides were legend rows named "0 times Close".
@@ -329,6 +338,8 @@ RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machin
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: (2026-12-10, house gallery atr-trailing-stop) a running value seeded from a warm-up series, formula terms
+ONLY_IN["formula"] += (FORMULA_SEED_RULE,)
 #: (2026-12-10, house gallery round 2) the gallery's readings, in the formula lane's terms; the reply-names-every-condition
 #: rule is here for the formula lane only (the JavaScript contract states it as rule 21, the Pine lane in rule 3)
 ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMULA_GUIDE_LINE_RULE,
