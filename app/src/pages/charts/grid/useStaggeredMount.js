@@ -36,7 +36,7 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
   const toldRef = useRef(mountedIds)
   const tell = useCallback(() => {
     const now = mountedRef.current
-    if (toldRef.current.size === now.size && [...now].every((id) => toldRef.current.has(id))) return
+
     toldRef.current = new Set(now)
     setMountedIds(toldRef.current)
   }, [])
