@@ -349,6 +349,12 @@ def _start_background_work() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] split repair nightly did not start (non-fatal): %s", e)
     try:
+        # Every split the vendor lists, applied to THIS store and alerted when it cannot be (OFF unless BARS_SPLIT_AUTO).
+        from api.services import split_auto
+        split_auto.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the split check did not start (non-fatal): %s", e)
+    try:
         from api.services import bars_wal_checkpointer
         bars_wal_checkpointer.start_bars_wal_checkpointer()
     except Exception as e:  # noqa: BLE001

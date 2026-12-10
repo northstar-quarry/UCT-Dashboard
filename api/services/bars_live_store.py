@@ -3664,6 +3664,11 @@ def status() -> dict:
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
+        try:
+            from api.services import split_auto
+            s["split_auto"] = split_auto.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         if enabled1():
             m1 = {k: v for k, v in _s1.items() if k != "m1_last_push_mono"}
             m1.update(covered1=len(_covered1), gap1_pending=len(_gap1_from),
