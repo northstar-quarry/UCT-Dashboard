@@ -1046,7 +1046,13 @@ function applyRest(state, action, ctx, kind) {
   if (ckChanged || histRose) {
     // The full answer of the new history replaces the entry ATOMICALLY (one snapshot)...
     const keepBelow = !ckChanged && kind === 'full' ? keepsHeldBelow(state, p) : NaN
-    const fresh = { ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
+    // ⛔ (2026-12-10, review of #4616) ...BUT THE CANDLE STILL FORMING IS NOT TAKEN BACK. An answer read a few seconds behind the
+    // stream carries the same forming bar with a lower high and less volume; taken as it is, the candle shrank mid-bucket.
+    // Where a shared bar closes the same, the one held goes on and the two merge by the ordinary rule below, as under an
+    // answer of the same history. Another basis, an older history, or no shared close: the answer's, as before.
+    const forming = rose && !ckChanged && contract && state.developing && p.developing
+      && normT(p.developing.t, state.tf) === state.developing.t && _sharesAClose(state.bars, p, state.tf) ? state.developing : null
+    const fresh = { ...initialState(state.key, ctx), developing: forming, baseRev: state.baseRev + 1, devRev: state.devRev + 1,
       gen: state.gen, depthFloor: state.depthFloor, invalidatedFor: ckChanged ? ckWhy : 'history_rev' }
     if (finite(keepBelow)) {
       // ...unless the server states the held rows below the answer did not change (keepsHeldBelow, #3232): they are
