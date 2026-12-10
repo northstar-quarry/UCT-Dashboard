@@ -752,8 +752,10 @@ def test_the_sentence_about_the_bar_is_the_windows_and_word_for_word_this_one():
     client = (here / "converseClient.js").read_text(encoding="utf-8")
     assert "s.waits_for_the_bar === true ? { waitsForTheBar: true }" in client
     # with the reply whole again, the disclosure is never cut by it
+    # (2026-12-09, audit D8) the disclosure has its own allowance beyond the reply's limit, and is never cut
+    from api.services import reply_voice
     long = pa.said_with_disclosure("x" * 2000, None)
-    assert len(long) <= pa.SAID_MAX_CHARS and long.endswith(pa.UNCHECKED_LINE)
+    assert len(long) <= pa.REPLY_MAX_CHARS + reply_voice.DOOR_LINES_ALLOWANCE and long.endswith(pa.UNCHECKED_LINE)
 
 
 # ═══ rule 11: a script draws only what was asked, and offers the rest ═══════════════
@@ -843,6 +845,37 @@ def test_a_loop_already_guarded_or_not_over_a_size_is_left_alone():
     plain = "for i = 0 to 19\n    s += close[i]\nfor x in a\n    s += x\n"
     assert pa.guard_empty_array_loops(plain) == plain
     assert pa.guard_empty_array_loops(None) is None
+
+
+# ⭐⭐ (2026-12-10, house gallery macd-histogram-regime) A COLOUR CHOSEN BY A `?:` NESTED IN AN ARM IS NOT READ by the
+# chart ("colour not reproduced": four colours asked for, the plot drawn in the text colour). The same choice written as
+# one flat chain is read. The door rewrites the nested form to the chain, with no call, when every test is plain
+# (no function call, so no `ta.*` call site is duplicated) and every leaf is a colour.
+
+MACD4 = ("up = h > nz(h[1], h)\n"
+         "c = h >= 0 ? (up ? color.new(color.green, 0) : color.new(color.green, 65)) : "
+         "(not up ? color.new(color.red, 0) : color.new(color.red, 65))\n"
+         "plot(h, \"Hist\", color=c, style=plot.style_columns)\n")
+
+
+def test_a_nested_colour_choice_becomes_one_flat_chain():
+    out = pa.flatten_colour_choices(MACD4)
+    assert ("c = h >= 0 and up ? color.new(color.green, 0) : h >= 0 ? color.new(color.green, 65) : "
+            "not up ? color.new(color.red, 0) : color.new(color.red, 65)\n") in out
+    assert pa.flatten_colour_choices(out) == out
+    inline = "plot(h, \"Hist\", color = h > 0 ? (h > h[1] ? color.lime : color.green) : color.red)\n"
+    assert pa.flatten_colour_choices(inline) == (
+        "plot(h, \"Hist\", color = h > 0 and h > h[1] ? color.lime : h > 0 ? color.green : color.red)\n")
+
+
+def test_a_flat_chain_a_test_with_a_call_or_a_non_colour_leaf_is_left_alone():
+    flat = "c = a ? color.red : b ? color.green : color.gray\n"
+    assert pa.flatten_colour_choices(flat) == flat
+    called = "c = ta.rising(h, 1) ? (h > 0 ? color.lime : color.green) : color.red\n"
+    assert pa.flatten_colour_choices(called) == called            # a call site is never duplicated
+    numbers = "x = a ? (b ? 1 : 2) : 3\n"
+    assert pa.flatten_colour_choices(numbers) == numbers
+    assert pa.flatten_colour_choices(None) is None
 
 
 # ⭐⭐ (2026-12-10, house gallery) READINGS THE GALLERY GOT WRONG, one rule each: the latest event (anchored-vwap-earnings

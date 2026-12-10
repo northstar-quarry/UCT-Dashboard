@@ -234,7 +234,7 @@ def test_THE_TOOLS_F040_both_script_tools_ask_what_the_build_estimates():
 def test_THE_LINE_F040_the_estimates_follow_any_reply_and_an_empty_list_adds_nothing():
     answer = {"not_built": ["send a message"], "estimates": ["delta and gamma from a pricing model, not quoted Greeks"]}
     said = sc.with_not_built("Draws delta and gamma.", answer)
-    assert said.startswith("Draws delta and gamma.") and "This does not: send a message." in said
+    assert said.startswith("Draws delta and gamma.") and "Not included: send a message." in said
     assert "Estimates, not read values: delta and gamma from a pricing model, not quoted Greeks." in said
     assert sc.with_not_built("Draws the high.", {"not_built": [], "estimates": []}) == "Draws the high."
 

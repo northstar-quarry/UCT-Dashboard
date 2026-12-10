@@ -420,3 +420,23 @@ def test_a_failure_prints_only_the_type_and_where_never_the_message(capsys, monk
     out = capsys.readouterr().out
     assert "ValueError at test_history_lake_cloud_daily.py:" in out
     assert secret_row not in out and "412" not in out
+
+
+def test_a_refused_request_says_which_one_and_its_status_and_nothing_else():
+    class ClientError(Exception):                       # botocore's shape
+        operation_name = "HeadObject"
+        response = {"Error": {"Code": "403", "Message": "key AKIASECRET may not read s3://private/x"},
+                    "ResponseMetadata": {"HTTPStatusCode": 403, "HostId": "hush"}}
+
+    def line(e):
+        try:
+            raise e
+        except Exception as exc:      # noqa: BLE001
+            return CD.failure_line(exc)
+
+    got = line(ClientError("key AKIASECRET may not read s3://private/x"))
+    assert got.startswith("ClientError (HeadObject 403) at test_history_lake_cloud_daily.py:")
+    assert "AKIA" not in got and "private" not in got and "hush" not in got
+    odd = ClientError()
+    odd.operation_name, odd.response = "Head s3://private", {"ResponseMetadata": {"HTTPStatusCode": "AKIASECRET"}}
+    assert line(odd).startswith("ClientError at ")      # anything but a plain name and a number is left out

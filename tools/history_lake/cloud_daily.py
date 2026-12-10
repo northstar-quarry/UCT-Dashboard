@@ -423,6 +423,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     def put_bytes(key, data, ctype):
         r2.put_object(Bucket=bucket, Key=key, Body=data, ContentType=ctype)
 
+    publish.refuse_lost_history(r2, bucket, prefix, [(s, p) for s, p, _entries in per_pack], indexes)
     state.renew(LEASE_TTL_S)          # fail closed: never publish on a lease that expired or changed hands
     # ⛔ ONLY the packs this run rebuilt are in `local`: a pack read by its trailer is never sent.
     force = {f"{prefix}{pack.pack_relpath(s, p)}" for (s, p) in local}
@@ -505,11 +506,17 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 def failure_line(e: BaseException) -> str:
-    """`<ExceptionType> at <file>:<line>` of the innermost frame: no message, no values."""
+    """`<ExceptionType> at <file>:<line>` of the innermost frame: no message, no values. A storage or vendor refusal
+    also says which request was refused and the status code (`HeadObject 403`): the request's name and a number, never
+    a key, a bucket, a URL or the answer's text. Without them a refused vendor download and a refused R2 write read
+    the same (2026-12-10)."""
     import traceback
     tb = traceback.extract_tb(e.__traceback__)
     where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
-    return f"{type(e).__name__}{where}"
+    op = getattr(e, "operation_name", None)
+    status = (getattr(e, "response", None) or {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+    what = f" ({op} {status})" if isinstance(op, str) and op.isalnum() and isinstance(status, int) else ""
+    return f"{type(e).__name__}{what}{where}"
 
 
 if __name__ == "__main__":

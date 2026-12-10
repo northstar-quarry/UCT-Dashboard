@@ -370,12 +370,17 @@ export function createNetwork({
   lastInput = lastTypedInput,
   // () => ms of the last key / pointer press / text input (the shown depth's quiet gate; tests pass their own)
   lastPress = lastPagePress,
+  // () => ms now, on THEIR clock: the PC's (lib/pressClock). ⛔ Never `now`, which the app's store sets to the server's
+  // (lib/serverClock): on a PC 48 s fast every press lay 48 s ahead of it, so a shown chart's depth waited 49 s
+  pressNow = () => Date.now(),
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
   // the most rows one staged window asks (STAGE_DEEP_MAX_BARS; tests pass a smaller one to rail the pager on a small entry)
   stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
+  /** How long ago `at` (a press) was. One later than now: the PC's clock was set back under it, nothing to wait for. */
+  const sincePress = (at) => { const ms = pressNow() - at; return ms < 0 ? Infinity : ms }
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
@@ -434,6 +439,7 @@ export function createNetwork({
   const deepSettled = new Map()    // key -> bars its entry held when its history join settled on this page
   const deepSubs = new Map()       // key -> Set<cb>: waiters on the key's history join settling
   const deepWanted = new Map()     // key -> ms until which a display waits on its join (its job: visible)
+  const wantRank = new Map()       // key -> the best rank of those waiting (`_rankNow`)
   // ⭐⭐ (2026-11-28, the cold-coverage run) key -> Set<cb>: listeners of the key's depth SETTLING (its history join or its lake
   // load), whatever it added. A settle that adds nothing moves no entry, so a waiter woken only by the entry (the switch's
   // hold: prefetch.watch) never learned that nothing more was coming, and held the previous chart to the hang guard.
@@ -627,7 +633,14 @@ export function createNetwork({
     // ⭐ (2026-11-28, cold-arch 3.3 item 1) W AND M TOO: their history URL is known from the calendar now (barsHistorySplit
     // calendarSealedDate), so it leaves beside the tail like D's. A cold W cover from the origin was 160-189 ms of server
     // work on production (sqlite get_bars of 2,000 weeks 32-71 ms cold, the W-from-D overlay, the JSON build).
-    if (split && isDateTf(p.tf) && r.cover > 0 && wanted > bars && !r.histAsked && !r.edgeFallback && api.deepPending(r.key)) {
+    // ⭐⭐ (2026-12-10, a market-hours sweep: W / M clicks p50 142 ms, p90 591, nearly all of them this wait) ...BUT A W / M PAGE OF
+    // THE ORDINARY SIZE IS ASKED WHOLE, BESIDE THE HISTORY. The cut was made for a zoomed-out page of 2,000 rows; FIRST_PAINT_BARS
+    // weeks cost about 10 ms more than 30 (measured on production, 160 reads: p50 97 ms against 86, p90 no worse), and for
+    // seven tickers in ten that one answer is all the switch needs: it covers the view, or the server says the series starts
+    // there (`_statedWhole`). The history's answer (an edge miss: 0.3 - 3 s) is then nobody's wait. D, and a page deeper than
+    // that, are cut as before.
+    const viewPage = (p?.tf === 'W' || p?.tf === 'M') && bars <= FIRST_PAINT_BARS
+    if (split && !viewPage && isDateTf(p.tf) && r.cover > 0 && wanted > bars && !r.histAsked && !r.edgeFallback && api.deepPending(r.key)) {
       bars = Math.min(bars, EDGE_TAIL_BARS)
       r.edgeCutAt = now()
       _armEdgeFallback(r)
@@ -1176,7 +1189,8 @@ export function createNetwork({
   // A key a switch waits on has no subscriber yet, so its record's own rank is still 'background': the cover queued behind a
   // slow tail, took the key's one slot when that landed, and sat in the lane behind every background hold, while the history
   // the switch was waiting for stood behind it, already fetched. (`_queueHistory`: and one already here goes first.)
-  const _rankNow = (r) => (_wantedNow(r.key) ? _best(r.priority, 'visible') : r.priority)
+  // (a ticker still being typed waits at `urgent`, never beside the charts on screen: the waiter's own rank)
+  const _rankNow = (r) => (_wantedNow(r.key) ? _best(r.priority, wantRank.get(r.key) ?? 'urgent') : r.priority)
   function _fireEdgeFallback(r) {
     if (r.edgeTimer != null) { clearTimer(r.edgeTimer); r.edgeTimer = null }
     r.edgeFallback = true
@@ -2192,12 +2206,12 @@ export function createNetwork({
       if (keys.get(r.key) !== r || !(r.refs > 0) || !r.shownOwed?.size) { r.shownDepth = null; r.shownOwed = null; return }
       // every subscriber went hidden meanwhile: the depth is owed the hidden way (paid on the next show)
       if (_hiddenOnly(r)) { const w = r.shownOwed; r.shownOwed = null; r.shownDepth = null; for (const x of w) _owe(r, x); return }
-      const quietFor = now() - quietSince()
+      const quietFor = sincePress(quietSince())
       if (quietFor < SHOWN_DEPTH_QUIET_MS) { h = setTimer(go, SHOWN_DEPTH_QUIET_MS - quietFor); return }
       cancelIdle = idle(() => {
         cancelIdle = null
         // a press came while idle time was awaited: wait for quiet again
-        if (now() - quietSince() < SHOWN_DEPTH_QUIET_MS) { go(); return }
+        if (sincePress(quietSince()) < SHOWN_DEPTH_QUIET_MS) { go(); return }
         const w = r.shownOwed
         r.shownOwed = null
         r.shownDepth = null
@@ -2217,7 +2231,7 @@ export function createNetwork({
     const go = () => {
       h = null
       if (keys.get(r.key) !== r || !r.owed || !_hiddenOnly(r)) { r.quietDepth = null; return }
-      const quietFor = now() - lastInput()
+      const quietFor = sincePress(lastInput())
       if (quietFor < HIDDEN_DEPTH_QUIET_MS) { arm(HIDDEN_DEPTH_QUIET_MS - quietFor); return }
       cancelIdle = idle(() => {
         cancelIdle = null
@@ -2458,15 +2472,15 @@ export function createNetwork({
       // most), still ONE dispatch: never a half-joined series. An awaited load never waits, and a caller that starts
       // waiting on a running one ends the wait at once (`lakeWake`).
       const quiet = (since = lastInput) => new Promise((resolve) => {
-        const t0 = now()
+        const t0 = pressNow()
         let timer = null
         let done = false
         const check = () => {
           if (done) return
           if (timer != null) { clearTimer(timer); timer = null }
           if (aborted() || lakeAwaited.has(key)) { done = true; return resolve() }
-          const left = since() + TYPED_JOIN_QUIET_MS - now()
-          if (left > 0 && now() - t0 < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
+          const left = TYPED_JOIN_QUIET_MS - sincePress(since())
+          if (left > 0 && sincePress(t0) < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
           done = true
           resolve()
         }
@@ -2718,6 +2732,8 @@ export function createNetwork({
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
       // is no longer wanted (its cover fallback then sends nothing)
       if (want && !wantSignal?.aborted) {
+        wantRank.set(key, _wantedNow(key) ? _best(wantRank.get(key) ?? priority, priority) : priority)
+        if (wantRank.size > 500) wantRank.delete(wantRank.keys().next().value)
         deepWanted.set(key, now() + DEEP_WANT_MS)
         if (wantSignal) {
           let set = wantHolders.get(key)

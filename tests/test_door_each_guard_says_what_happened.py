@@ -206,21 +206,30 @@ def test_THE_RAIL_CAN_FAIL_the_other_ways():
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))
 def test_a_guards_refusal_resolves_to_ITS_sentence_for_the_member_and_names_its_gate_to_the_model(gate):
     refused = dc._Refused(gate, "outputs[0]: the diagnostic")
-    assert refused.reason == dc.GUARD_REFUSALS[gate] == dc.REFUSALS[gate] != THE_FALSE_SENTENCE
-    assert refused.for_model() == f"[{gate}] {dc.GUARD_REFUSALS[gate]} -- outputs[0]: the diagnostic"
+    assert refused.reason == dc.GUARD_REFUSALS[gate] == dc.REFUSALS[gate] != dc.member_voice(THE_FALSE_SENTENCE)
+    # ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES of ONE sentence: the model and the log read the gate's AUDIT
+    # sentence (third person); the member reads it in the first person with a way forward, derived from it
+    audit = dc.GUARD_AUDIT[gate]
+    assert refused.for_model() == f"[{gate}] {audit} -- outputs[0]: the diagnostic"
+    assert audit.startswith("the assistant ") and "nothing was offered to apply" in audit
     sentence = dc.GUARD_REFUSALS[gate]
-    assert sentence.startswith("the assistant ") and "nothing was offered to apply" in sentence
+    assert sentence == dc.member_voice(audit) and sentence.startswith(("I ", "My "))
+    assert "the assistant" not in sentence and "nothing was offered to apply" not in sentence
+    assert "I changed nothing" in sentence and dc.REFUSAL_WAY_FORWARD in sentence
     # a member's sentence carries no path, no code and no gate name
     assert not any(mark in sentence for mark in ("`", "[", "ops", "envelope", "outputs", "tf(", "_"))
 
 
 def test_the_sentence_that_was_false_still_belongs_to_the_one_check_it_is_true_for():
-    assert dc.REFUSALS[BORROWED] == THE_FALSE_SENTENCE and BORROWED not in dc.GUARD_REFUSALS
-    assert dc._Refused(BORROWED, "ops[0] create: two outputs share one key").reason == THE_FALSE_SENTENCE
+    member = dc.member_voice(THE_FALSE_SENTENCE)                  # (2026-12-09, audit D10) said in the first person
+    assert dc.REFUSALS[BORROWED] == member and BORROWED not in dc.GUARD_REFUSALS
+    assert member.startswith("My change named a part of the indicator that does not exist, so I changed nothing.")
+    assert dc._Refused(BORROWED, "ops[0] create: two outputs share one key").reason == member
 
 
 def test_the_day_length_sentence_is_ONE_string():
-    assert dc.GUARD_REFUSALS["envelope:days-as-bars"] is dc.DAYS_BELOW_A_DAY_MEMBER
+    assert dc.GUARD_AUDIT["envelope:days-as-bars"] is dc.DAYS_BELOW_A_DAY_MEMBER
+    assert dc.GUARD_REFUSALS["envelope:days-as-bars"] == dc.member_voice(dc.DAYS_BELOW_A_DAY_MEMBER)
     assert "counting the days you asked for as bars of this chart" in dc.DAYS_BELOW_A_DAY_MEMBER
     # ⭐⭐ U-DAILY (e96): below a day the assistant builds a daily measure on daily bars (the rail below holds it true)
     assert dc.DAYS_BELOW_A_DAY_MEMBER.endswith("Below a day it builds each daily measure on daily bars, as of the last "
@@ -306,7 +315,7 @@ def test_THE_FINDING_days_refused_twice_tell_the_member_what_happened(conv, clea
     client = model([emits(STAND_IN), emits(STAND_IN)])
     r = conv.converse(DAYS_WORDS, user_id="u1", view=empty_view(0), chart=FIVE)
     assert r["ok"] is False and len(client.calls) == 2
-    assert r["gate"] == "envelope:days-as-bars" and r["reason"] == dc.DAYS_BELOW_A_DAY_MEMBER
+    assert r["gate"] == "envelope:days-as-bars" and r["reason"] == dc.member_voice(dc.DAYS_BELOW_A_DAY_MEMBER)
     assert "does not exist" not in r["reason"] and "envelope" not in r                      # nothing false, nothing to apply
 
 
@@ -332,4 +341,4 @@ def test_CONTROL_a_part_that_does_not_exist_still_reads_as_one(conv, clean_env, 
     bad = env(0, [{"op": "create", "name": "Two", "placement": "pane", "outputs": [{"key": "a", "tree": close}, {"tree": close}]}], reply="Built it.")
     client = model([emits(bad), emits(bad)])
     r = conv.converse("plot the close twice", user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["ok"] is False and len(client.calls) == 2 and r["gate"] == BORROWED and r["reason"] == THE_FALSE_SENTENCE
+    assert r["ok"] is False and len(client.calls) == 2 and r["gate"] == BORROWED and r["reason"] == dc.member_voice(THE_FALSE_SENTENCE)

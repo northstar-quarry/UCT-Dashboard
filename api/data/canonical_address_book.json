@@ -77,7 +77,7 @@
         "get_bars_before",
         "get_bars_first"
       ],
-      "distinct_projections_over_this_table": 14,
+      "distinct_projections_over_this_table": 15,
       "authority": "authoritative",
       "undeclared_by_this_store": [
         "cadence",
