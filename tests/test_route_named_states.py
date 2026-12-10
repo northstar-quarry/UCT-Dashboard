@@ -44,3 +44,44 @@ def test_CONTROL_plain_asks_and_near_misses_stay_on_the_formula_lane(ask):
 
 def test_never_raises():
     assert ob.needs_state(None) is False and ob.needs_state(12) is False
+
+
+# ── a follow-up after a script build is its edit (the dock asked "change or new?" on these) ────────────────────────
+MEAN_REV = """//@version=5
+indicator("Mean reversion state", overlay=false)
+th = input.float(10, "RSI(2) threshold")
+r = ta.rsi(close, 2)
+basis = ta.sma(close, 20)
+dev = 2 * ta.stdev(close, 20)
+oversold = close < basis - dev and r < th
+plot(oversold ? 1 : 0, "State")
+"""
+COIL = """//@version=5
+indicator("Consolidation states", overlay=true)
+n = input.int(5, "Inside bars")
+inside = high <= high[1] and low >= low[1]
+plotshape(inside, "Inside bar", shape.circle)
+"""
+CHART = {"sym": "AAPL", "tf": "D"}
+
+
+@pytest.mark.parametrize("prior,words", [
+    (MEAN_REV, "change RSI(2) threshold to 5"), (COIL, "change to 7 bars"), (MEAN_REV, "allow 2%"),
+    (COIL, "stop at 50%"), (MEAN_REV, "split by up and down days"), (COIL, "allow 8-25%"),
+    (COIL, "require two inside bars in a row")])
+def test_a_tuning_follow_up_after_a_script_is_its_edit(prior, words):
+    from api.services import definition_conversation as dc
+    carried = {"lane": "pine", "source": prior, "name": "x"}
+    assert dc.carried_intent(words, carried, CHART) == dc.CARRIED_EDIT
+
+
+@pytest.mark.parametrize("words", ["hmm", "draw something cool"])
+def test_CONTROL_words_nothing_recognises_are_still_asked(words):
+    from api.services import definition_conversation as dc
+    assert dc.carried_intent(words, {"lane": "pine", "source": MEAN_REV, "name": "x"}, CHART) == dc.CARRIED_ASK
+
+
+@pytest.mark.parametrize("words", ["show the 14 day RSI", "plot a vwap"])
+def test_CONTROL_another_indicator_is_not_an_edit(words):
+    from api.services import definition_conversation as dc
+    assert dc.carried_intent(words, {"lane": "pine", "source": COIL, "name": "x"}, CHART) in (dc.CARRIED_ASK, dc.CARRIED_NEW)
