@@ -145,6 +145,11 @@ def test_at_midnight_yesterday_is_an_earlier_day(sq, monkeypatch):
     assert bar()["h"] == 723.0
 
 
+def test_the_settle_may(sq):
+    """Its read of a day counts however late it runs (tests/test_bars_live_settle.py), and the spike repair follows it."""
+    assert bs.put_bars("SPY", "15", [BAD], any_wick=True) == 1 and bar() == only(BAD)
+
+
 def test_off(sq, monkeypatch):
     monkeypatch.setenv("BARS_KEEP_WICKS", "0")
     put(h=724.02)
