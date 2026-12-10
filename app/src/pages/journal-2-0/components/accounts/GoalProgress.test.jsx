@@ -20,7 +20,7 @@ const renderGP = (account) =>
 describe('GoalProgress', () => {
   it('renders the Goal Progress section with the period cards', () => {
     renderGP({ id: 'a1', name: 'Robinhood', goals: {} })
-    expect(screen.getByText('Goal Progress')).toBeInTheDocument()
+    expect(screen.getByText('Goal progress')).toBeInTheDocument()
     expect(screen.getByText('Daily')).toBeInTheDocument()
     expect(screen.getByText('Weekly')).toBeInTheDocument()
   })

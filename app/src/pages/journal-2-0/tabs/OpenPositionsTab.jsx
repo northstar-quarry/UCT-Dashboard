@@ -2,7 +2,7 @@
  * Open Positions tab — Journal 2.0.
  * Spec §7.
  *
- * Stats header + positions table + columns picker + Add Position
+ * Stats header + positions table + columns picker + Add position
  * button. Phase 3 is read-only; Add/Edit/Close arrive in Phase 4,
  * so those buttons are disabled stubs here.
  *
@@ -243,7 +243,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   // used to fall to <body>. The rows around it are recorded now, by the `data-hub-pos` id
   // the table row and the phone card already carry, in the order they show (the table
   // sorts, so data order is not screen order), and the dialog's `fallbackFocus` finds them
-  // after the delete: the next row, else the one before, else "+ Add Position".
+  // after the delete: the next row, else the one before, else "+ Add position".
   const wrapRef = useRef(null)
   const addPositionRef = useRef(null)
   const deleteAfterRef = useRef([])
@@ -491,7 +491,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              + Add Position
+              + Add position
             </button>
           )}
           {showOptions && (
@@ -500,7 +500,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               className="btn btn-ghost"
               onClick={() => setOptionsAddOpen(true)}
             >
-              + Option Strategy
+              + Option strategy
             </button>
           )}
         </div>
@@ -556,7 +556,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       )}
 
       {/* Option strategies now render as rows inside PositionsTable above
-          (merged with shares). Manual add is the "+ Option Strategy" button;
+          (merged with shares). Manual add is the "+ Option strategy" button;
           expiring/close/delete flow via the row actions + ExpiredBanner. */}
 
 
