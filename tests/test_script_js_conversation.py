@@ -98,3 +98,16 @@ def test_a_pine_script_on_unserved_data_says_so_in_ucts_words():
     line = sc.DATA_NOT_SERVED_LINE.format(what=sc.DATA_CAPABILITY_WORDS["request-events"])
     out = sc.said_with_line("Here is a script.", line)
     assert "does not run earnings" in out and out.startswith("Here is a script.")
+
+
+# ⭐⭐ (2026-12-10, house gallery round 2) THE GALLERY'S READINGS, IN THE JS LANE'S OWN TERMS (Pine's rules 3, 4 and 9 went in
+# with #4592; on the rig anchored-vwap-earnings was built on THIS lane and anchored on the first report it read).
+def test_the_js_contract_carries_the_gallery_readings():
+    text = sjs.contract()
+    rules = text[text.index("## Rules"):]
+    assert "17. " in rules and "the MOST RECENT bar where the event fires" in rules     # latest event
+    assert "draw nothing and say so" in rules                                            # honest no-event fallback
+    assert "18. " in rules and "INCLUDES this bar" in rules and "bar.ta.highest('high', 252)" in rules
+    assert "19. " in rules and "`hline`" in rules and "0 * close" in rules              # a fixed guide is a level
+    assert "20. " in rules and "PRICE swings" in rules
+    assert "21. " in rules and "EVERY condition" in rules
