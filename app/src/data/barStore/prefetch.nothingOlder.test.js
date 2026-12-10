@@ -88,11 +88,13 @@ describe('nothing older is coming for a thin name', () => {
     expect(w.older()).toBe(false)
   })
   it('N4 CONTROL: the lake still loading: not yet', async () => {
-    let land = null
-    const w = await page({ lake: () => new Promise((resolve) => { land = resolve }) })
+    // (two loads: the first frame's pieces, then the whole depth; both wait on the one gate)
+    let open = null
+    const gate = new Promise((resolve) => { open = resolve })
+    const w = await page({ lake: async () => { await gate; return { bars: [], exhausted: true } } })
     expect(w.held()).toBe(4)
     expect(w.older()).toBe(false)
-    land({ bars: [], exhausted: true })
+    open()
     await vi.advanceTimersByTimeAsync(50)
     expect(w.older()).toBe(true)
   })
