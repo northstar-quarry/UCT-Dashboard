@@ -172,7 +172,8 @@ def test_no_list_published_changes_nothing(site, monkeypatch):
         assert kw.feed_at() == 123.5
 
 
-@pytest.mark.parametrize("entry", ["7", '"x"', "[[1]]", "not json", "[[1, [1, 2, 3, 4], null]]"])
+@pytest.mark.parametrize("entry", ["7", '"x"', "[[1]]", "not json", "[[1, [1, 2, 3, 4], null]]",
+                                   json.dumps([[BAD["t"], OHLC(BAD), ["a", "b", "c", "d", "e"]]])])
 def test_one_bad_entry_of_it_costs_that_ticker_only(site, entry):
     lines = [json.dumps({"at": 5}), f"15\tAAA\t{entry}", f"15\tBBB\t{json.dumps([FIX])}"]
     site(gzip.compress("\n".join(lines).encode()))
