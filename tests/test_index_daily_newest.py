@@ -78,8 +78,8 @@ def test_the_warm_loop_reads_it_once_for_each(env, monkeypatch):
 def test_a_follower_reads_the_leaders_copy_again(env, monkeypatch):
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: True)
     mem = {"saved_at": NOON, "series": DAILY}
-    assert index_bars._follower_fresh_or_none(mem, "D", 21600, at("16:29")) is mem
-    assert index_bars._follower_fresh_or_none(mem, "D", 21600, at("16:31")) is None
+    assert index_bars._follower_fresh_or_none(mem, "W", 86400, at("16:29")) is mem
+    assert index_bars._follower_fresh_or_none(mem, "W", 86400, at("16:31")) is None
 
 
 # ---- the newer of the two wins ------------------------------------------------------------------------------------
