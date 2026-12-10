@@ -2068,8 +2068,8 @@ import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, peekBars as storePeekBars } from '../data/barStore/prefetch'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './chart/rangeNav'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -9473,6 +9473,7 @@ function StockChartBody({
   const pendingNavRef = useRef(null)   // deferred time-nav awaiting full history: null | { kind:'origin'|'date'|'year', target }
   const originSawFetchRef = useRef(false)   // saw the deep fetch actually start (isValidating→true)
   const originBaseLenRef = useRef(0)        // filteredBars length at click — detects the deeper history landing
+  const originBaseFirstRef = useRef(null)   // ...and its first bar's time (intraday: a live bar appended is no history)
   const [originLoading, setOriginLoading] = useState(false)  // "Loading chart history…" until the true first bar lands
   // Fix 2 dwell: gate the FIRST-PAINT edge deep fetch on the sym/tf being stable ~150ms, so a
   // fast scroll-through (theme tracker) doesn't fire a heavy 12.5k-bar deep fetch for tickers
@@ -21034,9 +21035,15 @@ function StockChartBody({
   }
   // Request full history + defer a nav until it LANDS (shared by Origin + date/year
   // jumps that reach past the loaded window). Shows "Loading chart history…".
+  // (2026-12-10) is the lake's depth of this intraday chart still to come (rangeNav.intradayDeepLoaded)? Bar store only.
+  const _lakeDepthDue = () => {
+    if (!BARSTORE || !isIntraday) return false
+    try { return storeLakePending(sym, resolvedTf, { showExtended }) && !storeLakeUnavailable(sym, resolvedTf, { showExtended }) } catch { return false }
+  }
   const startNavLoad = (nav) => {
     pendingNavRef.current = nav
     originBaseLenRef.current = filteredBarsRef.current?.length || 0
+    originBaseFirstRef.current = filteredBarsRef.current?.[0]?.t ?? null
     originSawFetchRef.current = false
     setOriginLoading(true)
     if (fetchDepth !== _fullTarget) setFetchDepth(_fullTarget)
@@ -21048,6 +21055,21 @@ function StockChartBody({
     // attempts). A member who clicks Origin is asking for that history NOW, so ask the
     // key to revalidate rather than waiting out a backoff they cannot see.
     try { _histMutateRef.current?.() } catch { /* unbound mid-mount */ }
+    // ⭐ (2026-12-10) AN INTRADAY CHART'S OLDER ROWS ARE THE LAKE'S: asked now, its whole depth, as a chart waiting on them.
+    // Rows it brings are framed by the effect below as they are drawn; a load that brings none (or fails) is framed at
+    // once, never at the stall timer.
+    if (BARSTORE && isIntraday) {
+      const firstT = () => { try { return storePeekBars(sym, resolvedTf, { showExtended })?.[0]?.t ?? null } catch { return null } }
+      const before = firstT()
+      const settled = () => {
+        if (!stallStillOurs(pendingNavRef.current, nav) || firstT() !== before) return
+        if (!applyPendingNav()) return
+        pendingNavRef.current = null
+        originSawFetchRef.current = false
+        setOriginLoading(false)
+      }
+      Promise.resolve().then(() => storeLakeForView(storeViewKeyFor(sym, resolvedTf, { showExtended }), { showExtended })).then(settled, settled)
+    }
     setTimeout(() => {
       // stalled fetch — apply on whatever loaded so it can't trap the pill. ⛔ Only THIS press (rangeNav.stallStillOurs):
       // a newer press replaced or framed past it, and an older press landing after it moved the view the member asked for
@@ -21068,10 +21090,13 @@ function StockChartBody({
   // ran and returned no more — a genuinely short history).
   useEffect(() => {
     if (!pendingNavRef.current) return
-    if (isValidating) { originSawFetchRef.current = true; return }  // fetch in flight — wait
+    // (a fetch in flight: wait. Not on an intraday bar store chart, whose fetch is its tail's poll: its history is the lake's)
+    if (isValidating) { originSawFetchRef.current = true; if (!(BARSTORE && isIntraday)) return }
     if (barCount !== _fullTarget) return
-    const grew = (__heavy.filteredBars?.length || 0) > originBaseLenRef.current
-    if (!(grew || originSawFetchRef.current)) return  // deep bars haven't landed yet
+    const grew = BARSTORE && isIntraday
+      ? (__heavy.filteredBars?.[0]?.t ?? Infinity) < (originBaseFirstRef.current ?? -Infinity)
+      : (__heavy.filteredBars?.length || 0) > originBaseLenRef.current
+    if (!(grew || (originSawFetchRef.current && !(BARSTORE && isIntraday)))) return  // deep bars haven't landed yet
     if (applyPendingNav()) {
       pendingNavRef.current = null
       originSawFetchRef.current = false
@@ -21134,7 +21159,7 @@ function StockChartBody({
       }
       const _loadedRows0 = _rows.length
       const _deepLoaded0 = isIntraday
-        ? (barCount === _fullTarget && !isValidating && _loadedRows0 > 1)
+        ? intradayDeepLoaded({ store: BARSTORE, depthDue: _lakeDepthDue(), barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows0 })
         : (_loadedRows0 > _fpBars && !isValidating && _loadedRows0 > 1)
       _plan = rangePressPlan({ val, pending: pendingNavRef.current, historyComplete: _complete, deepLoaded: _deepLoaded0,
         cutoffMs: _cut, firstMs: _first, fetchDepth, fullTarget: _fullTarget, intraday: isIntraday })
@@ -21174,7 +21199,7 @@ function StockChartBody({
       // there too, but that is a separate change with its own acceptance.
       const _loadedRows = __heavy.committed.filteredBars?.length || 0
       const deepLoaded = (_plan && _plan.action === 'frame') || (isIntraday
-        ? (barCount === _fullTarget && !isValidating && _loadedRows > 1)
+        ? intradayDeepLoaded({ store: BARSTORE, depthDue: _lakeDepthDue(), barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows })
         : (_loadedRows > _fpBars && !isValidating && _loadedRows > 1))
       if (deepLoaded) {
         pendingNavRef.current = { kind: 'origin' }
