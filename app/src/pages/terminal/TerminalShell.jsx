@@ -2046,7 +2046,7 @@ export default function TerminalShell() {
         )}
         {!isPhone && arrangements.length > 1 && (
           <Select className={styles.arrSelect} value={arrangement.id} aria-label="Arrangement"
-            title="How the panels are arranged" data-testid="terminal-arrangement"
+            title="How the panels are arranged" data-testid="terminal-arrangement" data-reload-safe=""
             options={arrangements.map((a) => ({ value: a.id, label: a.label }))}
             onChange={(e) => onArrangement(e.target.value)} />
         )}

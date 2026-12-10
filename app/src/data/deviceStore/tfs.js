@@ -47,6 +47,9 @@ export const DEVICE_WM_FROM_FULL_D = false
  * device only when DEVICE_WM_READS_DEFAULT is true or this browser's localStorage `uct.deviceWM` is '1' ('0' forces off):
  * the per-browser key is how the published packs are tried on one machine before the default flips. Flip the default
  * only after `python tools/ffseed_wm_parity.py --packs` has been read against the first published W / M packs.
+ * ⭐ (2026-12-10) The packs published now hold only the server's bars the D copy does not give, proven per ticker against what
+ * BARS-API serves (api/services/ffseed_wm_exceptions.py): an answer is the D copy's own weeks / months with those laid over
+ * (resample.composeServed). The default flips once a sweep with the key set shows no W / M mismatch.
  */
 export const DEVICE_WM_STORAGE_KEY = 'uct.deviceWM'
 export const DEVICE_WM_READS_DEFAULT = false

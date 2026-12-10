@@ -75,7 +75,7 @@ export default function CryptoBoardPanel() {
           <label className={form.field} htmlFor={`${id}-q`}>Search</label>
           <Input id={`${id}-q`} type="search" className={`${form.input} ${form.grow}`} value={q} maxLength={CRYPTO_MAX_QUERY}
             autoComplete="off" spellCheck={false} placeholder="a coin or symbol"
-            onChange={(e) => table.setView({ filters: { q: e.target.value.slice(0, CRYPTO_MAX_QUERY) } })} data-testid="terminal-crypto-search" />
+            onChange={(e) => table.setView({ filters: { q: e.target.value.slice(0, CRYPTO_MAX_QUERY) } })} data-testid="terminal-crypto-search" data-reload-safe="" />
         </form>
         <div role="group" aria-label="Order">
           {CRYPTO_ORDERS.map((o) => (

@@ -1429,9 +1429,11 @@ def colour_words_text() -> str:
 #: Checked by `tests/test_door_sweep_dec2.py` (every gate accepts it; on 5-minute bars it fires once a session).
 OPENING_RANGE_ONCE_RULE = (
     "THE FIRST BREAK OF THE OPENING RANGE EACH SESSION (\"one arrow per day\", \"only the first breakout\"): "
-    "close > openingRangeHigh(N) && (sessionfirst || offset 1 of accum(close, sessionfirst ? close : max(self, close), "
-    "300) <= openingRangeHigh(N)), and for the low side close < openingRangeLow(N) && (sessionfirst || offset 1 of "
-    "accum(close, sessionfirst ? close : min(self, close), 300) >= openingRangeLow(N)). An opening range reaches back "
+    "regularhours && close > openingRangeHigh(N) && (regularfirst || offset 1 of accum(close, regularfirst ? close : "
+    "max(self, close), 300) <= openingRangeHigh(N)), and for the low side regularhours && close < openingRangeLow(N) && "
+    "(regularfirst || offset 1 of accum(close, regularfirst ? close : min(self, close), 300) >= openingRangeLow(N)) "
+    "(regularfirst is the 09:30 bar and regularhours the regular session, so on a chart with premarket bars nothing "
+    "fires before the open and a premarket close never hides the session's first break). An opening range reaches back "
     "one whole session, the entire lookback budget, so NOTHING may be wrapped around it: no offset, average, crossOver, "
     "barssince, valuewhen or accum of openingRangeHigh / openingRangeLow; compare and combine it only.")
 _OPENING_RANGE_CALLS = frozenset({"openingRangeHigh", "openingRangeLow"})

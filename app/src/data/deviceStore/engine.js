@@ -21,7 +21,7 @@
 //   - a read looks in the main pack, then in the ext pack (_lookup); the answer is marked `ext` and its rule 'ext:<rule>';
 //   - it is downloaded only beside a main pack of the SAME build, and after every main file (ingestAll, tfs.SLOTS);
 //   - its "no room" is its own record (never the marker a main download reads), and a main pack that finds no room
-//     removes the ext packs and asks again (_evictExt): if both do not fit, main wins;
+//     removes the ext packs and asks again (_evictSide): if both do not fit, main wins;
 //   - a manifest that names no ext pack for a timeframe whose main pack is that build's removes the one held.
 // A new build is a new generation: the old one keeps serving until the new one is committed, then is
 // closed and deleted. A crash at any point leaves either the old committed generation or the new one.
@@ -56,7 +56,7 @@
 //       period, never a loop on a browser that cannot hold the seed (a private window, a tiny quota, a full disk).
 //       Any other write failure removes the partial too, without the marker.
 //       ⭐ MAIN WINS ON A REFUSED WRITE TOO (2026-12-08): a main pack (or its delta) whose write the disk refuses first
-//       removes the ext packs (_evictExt) and tries once more; only a second refusal records "no room". In a browser
+//       removes the ext packs (_evictSide) and tries once more; only a second refusal records "no room". In a browser
 //       that is the real full-disk signal: Chrome's estimate() is not the disk (M5b).
 //   M5b THE PC'S OWN FREE DISK (2026-12-08, owner: "make sure they have the space and can handle it on their PCs").
 //       ⛔ estimate().quota IS NOT THE DISK'S FREE SPACE. Chrome reports usage + 10 GiB to every page (the static
@@ -68,7 +68,7 @@
 //       min(2 GiB, 10% of the disk) (chromium storage/browser/quota/quota_settings.cc + quota_features.cc), below
 //       which Chrome starts evicting sites' data (quota_temporary_storage_evictor.cc `diskspace_shortage`). An ext pack
 //       needs EXT_FLOOR_EXTRA_BYTES more, so it never takes the room the main packs' next generation needs, and held ext
-//       packs go (_evictExt) once the free disk is under the main floor. A floor refusal records NOTHING: the measure
+//       packs go (_evictSide) once the free disk is under the main floor. A floor refusal records NOTHING: the measure
 //       costs nothing, so every next ingest asks again, and the full set comes back as soon as the room does.
 //       Unknown free disk (every browser) changes nothing: the PC is then guarded by the browser's own eviction of
 //       best-effort data (the store asks persist() only for a member who set it ON by hand: client.js) and by the
@@ -944,7 +944,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
       // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
       const d = _diskNow()
-      if (d && d.free < diskFloorOf(d.total)) await _evictExt('disk')
+      if (d && d.free < diskFloorOf(d.total)) {
+        await _evictSide('disk', isEthSlot)
+        if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isExtSlot)
+      }
       await api.setSplits(manifest)
       await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
       await api.setWmNamed(manifest)
@@ -1026,13 +1029,16 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  True when something was removed (the caller asks the room again). `forTf` 'disk': the PC's free disk fell under
    *  the main floor (M5b). The records expire on the usual schedule, and the next ingest after that asks again: the
    *  full set comes back once there is room (never a one-way downgrade). */
-  async function _evictExt(forTf) {
+  // ⛔ (2026-12-10) THE EXTENDED-HOURS PACKS GO FIRST, and on their own: they are an addition (the server answers those charts
+  // without them), the ext packs are every ticker outside the main universe. `which`: the slots to give up.
+  const _givesUpFor = (tf) => (isEthSlot(tf) ? [] : isExtSlot(tf) ? [isEthSlot] : [isEthSlot, isExtSlot])
+  async function _evictSide(forTf, which) {
     let all
     try { all = _scan(await io.list()) } catch { return false }
     let any = false
     const at = now()
     for (const slot of ALL_SLOTS) {
-      if (!isSideSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
+      if (!which(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
       spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
       state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
@@ -1086,7 +1092,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     _fresh.add(out)
     return out
   }
-  /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictExt). */
+  /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictSide). */
   function _clearNoRoom(tf) {
     if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
   }
@@ -1168,16 +1174,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
 
   /** ⭐ MAIN WINS ON A REFUSED WRITE TOO (M5, 2026-12-08): a main pack whose write the disk refused takes the ext packs'
-   *  room (_evictExt) and tries ONCE more; only the second refusal stands as "no room". ⛔ ONLY A REFUSAL OF THIS
+   *  room (_evictSide) and tries ONCE more; only the second refusal stands as "no room". ⛔ ONLY A REFUSAL OF THIS
    *  ATTEMPT (`_fresh`, review of #4332): a "no room" a stored record answers (ingestBlocked) is never retried, or every
    *  ingest on a full disk would evict the ext packs, clear the record and download again. */
   async function _ingestAny(entry, opts = {}) {
-    const r = await _ingestOnce(entry, opts)
+    let r = await _ingestOnce(entry, opts)
     const tf = String(entry?.tf)
-    if (!_fresh.has(r) || r.why !== 'write' || isSideSlot(tf) || !(await _evictExt(tf))) return r
-    _clearNoRoom(tf)
-    await _saveState()
-    return _ingestOnce(entry, opts)
+    for (const which of _givesUpFor(tf)) {
+      if (!_fresh.has(r) || r.why !== 'write') return r
+      if (!(await _evictSide(tf, which))) continue
+      _clearNoRoom(tf)
+      await _saveState()
+      r = await _ingestOnce(entry, opts)
+    }
+    return r
   }
 
   async function _ingestOnce(entry, opts = {}) {
@@ -1196,8 +1206,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const deltaFirst = entry.delta != null && !_deltaRefusal(entry, cur)
     const want = entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry))
     let room = await _room(want, tf)
-    // a MAIN pack short of room takes the ext packs' (_evictExt), then asks once more
-    if (!room.ok && !isSideSlot(tf) && await _evictExt(tf)) room = await _room(want, tf)
+    // a MAIN pack short of room takes the extended-hours packs', then the ext packs' (an ext pack the former's), asking again
+    for (const which of _givesUpFor(tf)) if (!room.ok && await _evictSide(tf, which)) room = await _room(want, tf)
     if (!room.ok) {
       await _dropUncommitted(tf)
       // M5b: under the PC's free-disk floor: nothing recorded, the next ingest measures again

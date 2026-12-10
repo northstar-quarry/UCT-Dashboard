@@ -9,6 +9,7 @@
 // risk %, which lives on the member's device (uct.chartIq.riskPct, 1% default, 2% max). Nothing here is sent anywhere.
 import { useEffect, useId, useState } from 'react'
 import { STYLE, planRows, loadRisk, saveRisk, clampRisk, RISK_MAX, saveView, viewOf } from './chartIqPlan'
+import { markFieldsSaved } from '../../../lib/reloadHolds'
 
 const TH = STYLE.theme
 const sub = { color: 'var(--text-muted, #8b949e)', fontSize: 11 }
@@ -43,7 +44,9 @@ export function ChartIqPlanCard({ plan, phone = false, style = null }) {
     setOpen(next)
     try { window.localStorage.setItem(CARD_OPEN_KEY, next ? '1' : '0') } catch { /* does not stick */ }
   }
-  const commit = () => setRisk(draft)
+  // committed (blur or Enter) = saved on this device: the field stops holding the quiet reload (lib/reloadHolds.js);
+  // a typed value NOT yet committed still holds it, so it is never lost
+  const commit = (e) => { setRisk(draft); markFieldsSaved(e?.currentTarget) }
   return (
     <section data-testid="chart-iq-plan-card" aria-label={card.title} onPointerDown={(e) => e.stopPropagation()}
       style={{ pointerEvents: 'auto', width: phone ? 'min(300px, calc(100vw - 24px))' : 270, boxSizing: 'border-box', fontSize: 12,
@@ -78,7 +81,7 @@ export function ChartIqPlanCard({ plan, phone = false, style = null }) {
               <label htmlFor={`${uid}-risk`} style={sub}>My risk per trade</label>
               <input id={`${uid}-risk`} data-testid="chart-iq-plan-risk" type="number" inputMode="decimal" min="0.1" max={RISK_MAX} step="0.25"
                 value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') commit() }}
+                onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') commit(e) }}
                 style={{ width: 56, minHeight: phone ? 36 : 22, fontSize: 12, padding: '1px 4px', borderRadius: 4, color: 'inherit',
                   background: 'var(--bg, #0d1117)', border: '1px solid var(--border, #2a2f36)' }} />
               <span style={sub}>% of the account (max {RISK_MAX}%)</span>

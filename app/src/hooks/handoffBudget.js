@@ -12,6 +12,8 @@ export const HANG_COVER_GRACE_MS = 1500
  *  W/M arrow freeze of 11-28), but a switch younger than this is never forced by it: a forced commit skips the cover check,
  *  and a member clicking rows 120-320 ms apart had every new row forced at 0 ms. Its own guard is HANDOFF_HANG_MS. */
 export const CHAIN_MIN_OWN_MS = 1000
+/** (2026-12-10) how many times one switch held on its newest closed bar may ask for it again (prefetch recheckBehind). */
+export const RECHECK_MAX = 4
 /** The longest a switch waits for its panes' server columns before it commits anyway. */
 export const COLUMNS_WAIT_MS = 300
 /** ⛔ (review of #3034) the linked group's round bound is DERIVED: past the slowest member's own (the hang guard, the cover

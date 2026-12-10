@@ -604,11 +604,11 @@ def which_pass(now: datetime) -> Optional[str]:
 
 
 def _quiet(now: datetime) -> bool:
-    """At night, and neither the settle (running or about to) nor the night fill is at work."""
+    """At night, and neither the settle (running or about to), the night fill nor the vendor check is at work."""
     from api.services import bars_live_store as bls
-    from api.services import bars_night_fill
+    from api.services import bars_night_fill, bars_vendor_check
     return (which_pass(now) is not None and not bls._settle.get("running") and not bls._settle_due(now)
-            and not bars_night_fill._state.get("running"))
+            and not bars_night_fill._state.get("running") and not bars_vendor_check._state.get("running"))
 
 
 def _open(st: dict, now: datetime) -> dict:

@@ -128,6 +128,26 @@ describe('the extended-hours packs on the device', () => {
     expect([b.eng.read(SYM, 'e5'), b.eng.why(SYM, 'e5')]).toEqual([null, 'split'])
   })
 
+  it('a main pack short of room takes theirs first, and the ext packs\' only when that is not enough', async () => {
+    const GIB = 1024 ** 3
+    const of = (name, seedStep) => seedPackOf({ [SYM]: yesterday(seedStep) }, { tf: '5', asof: '2026-11-17', build: name })
+    const files = { m1: of('b1', 600), x1: of('b1', 1200), m2: of('b2', 300), e1: of('h1', 900) }
+    const entry = (u, build) => ({ url: u, bytes: files[u].length, sha256: sha(files[u]), build })
+    const main = (b, m, x) => ({ v: 1, kind: 'ffseed', build: b, tfs: { 5: entry(m, b) }, ext: { 5: entry(x, b) } })
+    const eth = { v: 1, kind: 'ffseed', session: 'eth', build: 'h1', tfs: { 5: entry('e1', 'h1') } }
+    for (const [free, left] of [[files.e1.length, ['x5']], [0, []]]) {
+      const eng = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async (u) => new Response(files[u]), now: () => AFTER_DAY })
+      await eng.ingestAll(main('b1', 'm1', 'x1'))
+      await eng.ingestEth(eth)
+      expect([Object.keys(eng.info().ext), Object.keys(eng.info().eth)], 'NON-VACUITY').toEqual([['5'], ['e5']])
+      // room for the new main pack once `free` more bytes are given back (the second case: not even then)
+      eng.setDisk({ free: 2 * GIB + files.m2.length - (free || files.e1.length + 1), total: 128e9 })
+      const r = await eng.ingest({ ...entry('m2', 'b2'), tf: '5' })
+      expect(r.status).toBe('ingested')
+      expect([Object.keys(eng.info().ext).map((t) => `x${t}`), eng.info().eth ?? null]).toEqual([left, null])
+    }
+  })
+
   it('they outlive a reload, and the main manifest\'s next ingest neither asks for nor removes them', async () => {
     const first = await boot()
     const { disk, main } = first
