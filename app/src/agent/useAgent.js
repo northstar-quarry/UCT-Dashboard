@@ -111,6 +111,7 @@ import { isCoachMessage } from './capabilities/coach'
 // member's answer to its question runs the existing `indicator.draft` for that chart. See indicatorEntry.js.
 import { beginAuthoringIntent, takeAuthoringIntent, peekAuthoringIntent, clearAuthoringIntent, authoringPrompt, authoringOp, isCancelWords, INDICATOR_DOORS, openIndicatorDoor } from './indicatorEntry'
 import { studyRefsOf } from './studyRefs'
+import { useReloadHold } from '../lib/useReloadHold'
 
 registerBuiltins()
 // (H-RDR-1) F5's "all charts" check reads "every chart less the exclusions" as the set the words name (indicatorAuthoring)
@@ -913,6 +914,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [])
   const [items, setItems] = useState([])
   const [busy, setBusy] = useState(false)
+  useReloadHold(busy, 'an agent run')                                   // lib/quietReload.js
   // the member's line and "typing…" are on screen: the turn's first visible feedback
   useEffect(() => { if (busy) turnVisible() }, [busy])
   // ⛔ ONE thing at a time: a send, an Apply, an Undo or a choice. A ref (not the
