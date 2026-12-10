@@ -7,16 +7,21 @@
 //   S1 a touched toolbar select marked safe does not hold; a draft form's select still does
 //   S2 a real marked control (PositionPanel): the saved account fields do not hold; the unsaved entry price does
 //   S3 a field that saves on commit (Chart IQ's risk) holds while typed, and stops once committed
+//   S5 the chart's date box (like S3): a date typed and not yet gone to holds; Enter (Go) commits it and releases;
+//      leaving the field without Enter drops the draft (the box shows the chart's date again) and releases too
+//   S6 the mark is read when the hold is DECIDED, not when the field changed: a pick that turns the mark off on its
+//      re-render (ScatterPanel: an unwritable pick) holds; turned back on, it releases
 //   S4 THE CENSUS: every control marked on 2026-12-10 is still marked, and the drafts are not
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import React from 'react'
-import { render, fireEvent, cleanup } from '@testing-library/react'
+import { render, fireEvent, cleanup, act } from '@testing-library/react'
 import { watchFieldInput, reloadHolds, __resetReloadHoldsForTests } from './reloadHolds'
 import PositionPanel from '../components/chart/PositionPanel'
 import { ChartIqPlanCard } from '../components/chart/chartIq/ChartIqPlanCard'
+import ChartDateNav from '../pages/charts/widgets/ChartDateNav'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SRC = path.resolve(HERE, '..')
@@ -88,6 +93,61 @@ describe('data-reload-safe', () => {
     expect(reloadHolds()).toEqual(HOLD(1))
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(reloadHolds()).toEqual([])
+  })
+
+  it('S5 the date box: held while a date is typed, released once it is gone to (Enter) or the draft is dropped', () => {
+    watchFieldInput(document)
+    const went = []
+    const RIGHT = Date.UTC(2026, 11, 8)
+    const paneRef = { current: {
+      getDateMeta: () => ({ rightMs: RIGHT, firstYear: 2000, lastYear: 2026, fullyLoaded: true, loading: false }),
+      goToDate: (ms) => { went.push(ms) },
+    } }
+    const r = render(h(ChartDateNav, { paneRef }))
+    const input = r.getByPlaceholderText('M/D/YYYY')
+    // typed, not committed: holds (and keeps holding while the member stays in the field)
+    act(() => { input.focus() })
+    fireEvent.change(input, { target: { value: '3/2/2026' } })
+    expect(reloadHolds()).toEqual(HOLD(1))
+    expect(reloadHolds()).toEqual(HOLD(1))
+    // Enter = Go: the chart goes to the date (its committed view date, which the reload carries) and the hold ends
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(went).toEqual([Date.UTC(2026, 2, 2)])
+    expect(reloadHolds()).toEqual([])
+    // a draft left without Enter: the box drops it (shows the chart's date again), so nothing is left to lose
+    act(() => { input.focus() })
+    fireEvent.change(input, { target: { value: '1/5/2024' } })
+    expect(reloadHolds()).toEqual(HOLD(1))
+    act(() => { input.blur() })
+    expect(input.value).toBe('12/8/2026')
+    expect(went).toHaveLength(1)
+    expect(reloadHolds()).toEqual([])
+  })
+
+  it('S6 a mark removed after the event holds; put back, it releases', () => {
+    watchFieldInput(document)
+    // the ScatterPanel shape: marked only while the pick can be saved, the mark set on the re-render AFTER the change
+    function Picker() {
+      const [v, setV] = React.useState('saved')
+      return h('select', { 'aria-label': 'axis', value: v, onChange: (e) => setV(e.target.value), 'data-reload-safe': v === 'local' ? undefined : '' },
+        h('option', { value: 'saved' }, 'Saved'), h('option', { value: 'local' }, 'This device only'))
+    }
+    const r = render(h(Picker))
+    const sel = r.getByLabelText('axis')
+    fireEvent.change(sel, { target: { value: 'local' } })      // marked when the event fired, unmarked by its re-render
+    expect(sel.hasAttribute('data-reload-safe')).toBe(false)
+    expect(reloadHolds()).toEqual(HOLD(1))
+    fireEvent.change(sel, { target: { value: 'saved' } })
+    expect(sel.hasAttribute('data-reload-safe')).toBe(true)
+    expect(reloadHolds()).toEqual([])
+    // plain DOM: an ancestor's mark taken away after the input
+    const box = document.createElement('div'); box.setAttribute('data-reload-safe', '')
+    const field = document.createElement('input'); box.appendChild(field); document.body.appendChild(box)
+    field.value = 'x'; fireEvent.input(field)
+    expect(reloadHolds()).toEqual([])
+    box.removeAttribute('data-reload-safe')
+    expect(reloadHolds()).toEqual(HOLD(1))
+    box.remove()
   })
 
   it('S4 the census: every control marked on 2026-12-10 is still marked, and the drafts are not', () => {
