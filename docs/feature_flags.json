@@ -112,6 +112,16 @@
       "default": "unset (off)",
       "note": "Planner v2 only (UCT_AGENT_PLANNER=v2). When '1', the v2 tool loop offers the model an `ask_member` tool (strict, in the cached fixed prefix) and one prompt sentence: a call ALONE in its response ends the turn as a `clarify` envelope {question: {text, choices}} (choices cleaned, at most 12 of 80 chars; v1's claim rule turn._honest_question when no change ran); an ask beside other steps is a tool error and the steps run. The browser (steps.js finish) shows it as a question with choices and keeps the member's words with it (askedFor/askedAt), as v1's model clarify does; the v2 store row keeps the question's text for the next turn's history. No wording rule: a prose question stays an answer. Unset or any other value: no tool, no sentence, every v2 request byte for byte as before; v1 is never affected. PENDING: built for a later v2 arm (free oracle measured; a real-AI v2 eval before arming). Rails: tests/test_uct_agent_v2_ask.py, app/src/agent/agentV2Ask.test.jsx. ARM: set UCT_AGENT_V2_ASK_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
     },
+    "UCT_AGENT_V2_FINISH_TURN_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn_v2.py::finish_enabled (exactly '1' is on)",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "since": "2026-12-10",
+      "default": "unset (off)",
+      "note": "Planner v2 only (UCT_AGENT_PLANNER=v2). (c2) finish with the calls. When '1', the model is offered a `finish_turn` tool (plus one prompt sentence) that it may call in the SAME response as the action calls that complete the request, with its short reply. The server ends the turn without a further model round ONLY when that response made at least one step and EVERY one is an ordinary change whose outcome is done AND confirmed by the browser's board read-back (app/src/agent/steps.js finishReadBack, before the results are posted); any query, refusal, failure, server refusal, guarded step or approval card, web lookup or unverifiable step refuses the finish with an is_error result and the loop continues exactly as today. A step the read-back does not find is posted failed, and the pre-written reply is hidden if the turn-end read-back misses. Not-done lines are the same as without the flag. Structural only: no word lists. Unset or any other value: no tool, no sentence, no event key; every request and event is master's. DARK: the early-finish / silent-omission RATE needs a paid run (owner-gated); not in the frozen eval. Rails: tests/test_uct_agent_v2_finish_turn.py, app/src/agent/agentPlannerV2FinishTurn.test.jsx. ARM: set UCT_AGENT_V2_FINISH_TURN_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_RAIL_REPAIR_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::rail_repair_enabled ('1' after strip is on)",

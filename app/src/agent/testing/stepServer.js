@@ -48,7 +48,8 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       srv.turnSteps = []
       srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: 70 + srv.idx, usage: { citations: item.sources || [] },
         envelope: { disposition: 'answer', reply: item.reply, question: null, ops: [], unsupported_category: null, planner: 'v2', steps,
-          ...(item.not_done ? { not_done: item.not_done } : {}) } })
+          ...(item.not_done ? { not_done: item.not_done } : {}),
+          ...(item.finished ? { finished: true } : {}) } })     // (c2) a reply written with finish_turn (turn_v2._settle_finish)
       srv.stream.close()
       return
     }
@@ -63,7 +64,8 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       // as the server (routers/uct_agent._with_conversation): every step event names the turn's chat
       srv.stream.emit({ t: 'step', turnId: srv.turnId, conversationId: 'ac_1', id: `s${srv.steps}`, round: srv.steps, action: it.action, target: it.target,
         args: it.args || {}, mode: it.mode || 'apply', ...(gid ? { group: { id: gid, index: i, size: items.length } } : {}),
-        ...(it.reference ? { reference: it.reference } : {}) })   // (option 3) a declared reference rides on the step
+        ...(it.reference ? { reference: it.reference } : {}),     // (option 3) a declared reference rides on the step
+        ...(it.finish ? { finish: true } : {}) })                 // (c2) a step of a response that carried finish_turn
     })
   }
 
