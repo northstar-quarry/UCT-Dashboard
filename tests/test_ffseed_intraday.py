@@ -63,6 +63,7 @@ def _private_and_offline(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for name in ("FFSEED_MIN_TAIL_PCT", "FFSEED_INTRADAY_BACKFILL", "FFSEED_1M_BACKFILL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FFSEED_SECOND_LOOK", "0")       # tests/test_ffseed_second_look.py
     for tf in ("5", "15"):                       # the depth request is off unless a test asks for it (`depth=`)
         monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", "0")
     for tf in ffseed.SEED_TFS:

@@ -123,6 +123,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed
 from api.services import ffseed_onemin as onemin
+from api.services.ffseed_second_look import SecondLook
 
 log = logging.getLogger(__name__)
 
@@ -815,6 +816,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         log.warning("[ffseed-intraday] pass for %s skipped: %s (it runs only between that session's extended "
                     "close + %ds and the next trading day's 04:00 ET)", asof, why, SETTLE_S)
         return stats
+    look = SecondLook(asof)
     t0 = clock()
     # the deadline, and never past the end of the quiet gap: the next session's writes are not ours to race
     stop_at = t0 + min(float(deadline if deadline is not None else deadline_s()), gap_end(asof) - now_ts)
@@ -1017,7 +1019,11 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         checked = time.time()
         with lock:
             stats["requests"] += 1
-        rows = fetch(sym, tf, frm, asof)                 # raises on a failed read: nothing below is then recorded
+        # (THE SECOND LOOK, 2026-12-10) the session before comes in the same request; `rows` is what it was without it
+        # raises on a failed read: nothing below is then recorded
+        rows = fetch(sym, tf, look.start(frm) if lt is not None else frm, asof)
+        if lt is not None:
+            rows = look.part(sym, tf, rows, frm)
         if absent_on:
             # no rows, and not the provider's clean "I hold nothing" (`CleanEmpty`): it says nothing either way
             if rows or lt is not None or isinstance(rows, CleanEmpty):
@@ -1189,6 +1195,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     if gap is not None:
                         refuse_short(sym, tf, last, gap)
                         continue
+                look.apply(sym, tf, checked, store)
                 n = int(store(sym, tf, rows, checked) or 0)
                 if not n:
                     bump(tf, "failed")            # the provider answered and nothing reached the store
@@ -1255,6 +1262,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     if gap is not None:
                         refuse_short(sym, tf, last, gap)
                         continue
+                look.derived(sym, tf, base_checked, store)
                 n = int(store(sym, tf, rows, base_checked) or 0)
                 if not n:
                     bump(tf, "failed")
@@ -1281,6 +1289,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     if absent_new[0]:
         save_absent(absent)
     stats["secs"] = round(clock() - t0, 1)
+    stats["second_look"] = look.stats
     log.info("[ffseed-intraday] pass %s", stats)
     return stats
 
