@@ -70,7 +70,7 @@ export default function PartWidget({ part }) {
   const Draw = BOUND[part]
   if (!Draw) return null
   return (
-    <div className={s.part} data-testid="part-widget" data-part={part}>
+    <div className={s.part} data-jboard-part="" data-testid="part-widget" data-part={part}>
       <Suspense fallback={<p className={s.wNote} role="status">{LOADING_SENTENCE}</p>}>
         <BoardPartContext.Provider value>
           <Draw settings={ctx?.settings} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)} />

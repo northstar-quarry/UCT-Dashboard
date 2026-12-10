@@ -90,7 +90,7 @@ PATH_DEPENDENT = frozenset({"max_drawdown", "max_win_streak", "max_loss_streak",
 #: How the client formats each builder measure's value. Every builder measure has a row (railed).
 MEASURE_FMT: dict[str, str] = {
     # money
-    "net_pnl": "money", "gross_pnl": "money", "fees": "money", "avg_win": "money", "avg_loss": "money",
+    "net_pnl": "money", "gross_pnl": "money", "fees": "money", "avg_win": "money", "avg_loss": "money_plain",
     "expectancy": "money", "best_trade": "money", "worst_trade": "money", "max_drawdown": "money",
     "avg_day_pnl": "money", "unrealised_pnl": "money", "open_risk": "money",
     # a share, stored as a fraction (0.6 = 60%)
