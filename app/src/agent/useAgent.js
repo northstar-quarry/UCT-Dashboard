@@ -308,12 +308,13 @@ export function asCreatedSetWords(text, created, host) {
   return { text: `${t.slice(0, m.index)}them${t.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ').trim(), refs }
 }
 // the session memory with "them" bound to exactly `refs` for this one message (the created set — no tickers to match by)
+// (the WORDS bind these — "the new charts", "the new one" — so they are live whatever came between: references.js RECENCY)
 const withCreatedSet = (memory, refs) => (memory
-  ? { ...memory, lastTurn: (epoch) => ({ ...(memory.lastTurn?.(epoch) || {}), charts: refs, ops: [] }) }
+  ? { ...memory, lastTurn: (epoch) => ({ ...(memory.lastTurn?.(epoch) || {}), charts: refs, ops: [] }), pronounLive: () => true }
   : memory)
 // the session memory with "it" bound to `subject` for this one message (the created chart)
 const withSubject = (memory, subject) => (subject && memory
-  ? { ...memory, subject: (kind, epoch) => (kind === 'chart' ? { ref: subject, symbol: null, at: Date.now(), epoch } : memory.subject(kind, epoch)) }
+  ? { ...memory, subject: (kind, epoch) => (kind === 'chart' ? { ref: subject, symbol: null, at: Date.now(), epoch } : memory.subject(kind, epoch)), pronounLive: () => true }
   : memory)
 // review #771 (6): what a part of a split request IS, from its plan — "a new chart for QQQ", "the change to Chart (SPY)"
 export function partLabel(ops, host) {
