@@ -1,0 +1,210 @@
+"""Report night: a company's result reaches every earnings table within minutes of the vendor having it.
+
+Every minute in the report windows, one market-wide FMP call (`earnings-calendar` for the day) says
+who has actuals. A company whose own record does not say the same is rebuilt, past the vendor caches
+that would hide the report for an hour, and goes on the changed list; a page asks for that list
+(`/api/earningspack/changed`) and refreshes the table it is showing.
+
+Compared against the RECORD, not against the last tick, so a restart neither misses a report nor
+rebuilds a night's worth again. Runs in web's jobs process (api/services/jobs_split.py), never beside
+members' requests; the record and the list are on disk, so every web process answers from the same ones.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from api.services import fundamentals_snapshot_store as snap_store
+
+_log = logging.getLogger(__name__)
+_ET = ZoneInfo("America/New_York")
+
+_KIND, _KEY = "earnings_changed", "*"
+_KEEP_S = 48 * 3600
+_READ_S = 10                          # how long a process answers from its own copy of the list
+MAX_PER_TICK = 20
+#: A record still behind after a rebuild (the vendor's two feeds do not land together): seconds
+#: to the next try. Past the last, not asked again until the vendor's figure moves.
+RETRY_S = (120, 300, 900, 1800, 3600)
+
+_lock = threading.Lock()
+_list = {"at": 0.0, "map": {}}
+_tries: dict = {}                     # sym -> {"saw": figures, "n": tries, "next": when}
+
+
+def enabled() -> bool:
+    return os.environ.get("EARNINGS_LIVE_ENABLED", "1").strip() not in ("0", "false", "off")
+
+
+# ── the changed list ────────────────────────────────────────────────────────
+def _map() -> dict:
+    with _lock:
+        if _list["at"] and time.monotonic() - _list["at"] < _READ_S:
+            return _list["map"]
+    got = snap_store.get(_KIND, _KEY)
+    m = got[0] if got and isinstance(got[0], dict) else {}
+    with _lock:
+        _list.update(at=time.monotonic(), map=m)
+    return m
+
+
+def changed(since: float = 0) -> dict:
+    return {s: t for s, t in _map().items() if t > since}
+
+
+def changed_at(sym: str) -> float:
+    """When the record we hold for `sym` was rebuilt on a report; 0 when it was not."""
+    t = _map().get(sym)
+    return t if isinstance(t, (int, float)) else 0
+
+
+def _mark(sym: str, at: float) -> None:
+    got = snap_store.get(_KIND, _KEY)
+    m = {s: t for s, t in ((got[0] if got else None) or {}).items() if t > time.time() - _KEEP_S}
+    m[sym] = at
+    snap_store.put(_KIND, _KEY, m, _KEEP_S)
+    with _lock:
+        _list.update(at=time.monotonic(), map=m)
+
+
+# ── who has reported ────────────────────────────────────────────────────────
+def _days(now: datetime) -> list[date]:
+    """Today; and in the morning, now and then, the last trading day, whose late reports land overnight."""
+    out = [now.date()]
+    if now.hour < 12 and now.minute % 10 == 0:
+        d = now.date() - timedelta(days=1)
+        while d.weekday() > 4:
+            d -= timedelta(days=1)
+        out.append(d)
+    return out
+
+
+def _calendar(day: date) -> list[dict]:
+    from api.services import fmp_client, fmp_response_cache
+    iso = day.isoformat()
+    fmp_response_cache.drop("/stable/earnings-calendar", {"from": iso, "to": iso})
+    try:
+        return fmp_client.get_earnings_calendar(iso, iso).value or []
+    except fmp_client.FMPNotFound:
+        return []
+
+
+def _differs(ours, theirs, tolerance: float) -> bool:
+    if theirs is None:
+        return False
+    return ours is None or abs(ours - theirs) > tolerance
+
+
+def behind(row: dict, record: dict | None) -> bool:
+    """Does the vendor have figures for this report that our record does not show?"""
+    eps, rev = row.get("epsActual"), row.get("revenueActual")
+    if eps is None and rev is None:
+        return False
+    try:
+        day = date.fromisoformat(str(row.get("date"))[:10])
+    except ValueError:
+        return False
+    for q in (record or {}).get("quarters") or []:
+        try:
+            near = abs((date.fromisoformat(str(q.get("report_date"))[:10]) - day).days) <= 4
+        except ValueError:
+            continue
+        if near:
+            return (_differs(q.get("eps_actual"), eps, 0.005)
+                    or _differs(q.get("revenue_actual"), rev, abs(rev or 0) * 0.005))
+    return True
+
+
+def _forget_vendor(sym: str) -> None:
+    """Drop what would answer this rebuild with the world before the report."""
+    from api.services import fmp_response_cache
+    from api.services.cache import cache
+    for path in ("/stable/earnings", "/stable/analyst-estimates"):
+        fmp_response_cache.drop(path, symbol=sym)
+    cache.delete_prefix(f"mb_year_earnings_{sym}_")
+    for leg in ("fmp", "fh"):
+        cache.invalidate(f"raw_earn_hist_{leg}_{sym}")
+
+
+def _ready(sym: str, row: dict, now: float) -> bool:
+    saw = (row.get("epsActual"), row.get("revenueActual"))
+    t = _tries.get(sym)
+    if t is None or t["saw"] != saw:
+        _tries[sym] = {"saw": saw, "n": 0, "next": 0.0}
+        return True
+    return t["n"] <= len(RETRY_S) and now >= t["next"]
+
+
+def tick(now: datetime | None = None) -> dict:
+    """One pass. Never raises: a scheduler job that dies on a vendor blip stops for the night."""
+    out = {"reported": 0, "rebuilt": 0, "changed": []}
+    if not enabled():
+        return out
+    try:
+        from api.services import earnings_intel as ei
+        from api.services import earnings_pack
+        now = now or datetime.now(_ET)
+        rows = {}
+        for day in _days(now):
+            for r in _calendar(day):
+                sym = str(r.get("symbol") or "").upper()
+                if sym and (r.get("epsActual") is not None or r.get("revenueActual") is not None):
+                    rows.setdefault(sym, r)
+        known = set(earnings_pack.universe()) if rows else set()
+        for sym, row in rows.items():
+            if sym not in known:
+                continue
+            out["reported"] += 1
+            held = snap_store.get(ei._KIND, sym)
+            old = held[0] if held else None
+            if not behind(row, old) or not _ready(sym, row, time.time()):
+                continue
+            if out["rebuilt"] >= MAX_PER_TICK:
+                break
+            out["rebuilt"] += 1
+            t = _tries[sym]
+            t["next"] = time.time() + RETRY_S[min(t["n"], len(RETRY_S) - 1)]
+            t["n"] += 1
+            _forget_vendor(sym)
+            fresh = ei.refresh_earnings(sym)
+            if fresh and fresh.get("quarters") != (old or {}).get("quarters"):
+                _mark(sym, (fresh.get("meta") or {}).get("retrieved_at") or time.time())
+                out["changed"].append(sym)
+        if out["rebuilt"]:
+            _log.info("[earnings_live] %s", out)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_live] tick failed: %s", e)
+    return out
+
+
+_started = False
+
+
+def _due_now(now: datetime) -> bool:
+    """Every minute in the report windows, every ten between them, nothing at night or weekends (ET)."""
+    if now.weekday() > 4:
+        return False
+    return now.hour in (6, 7, 8, 9, 16, 17, 18, 19, 20) or (10 <= now.hour <= 15 and now.minute % 10 == 0)
+
+
+def _loop() -> None:
+    time.sleep(90)
+    while True:
+        now = datetime.now(_ET)
+        if _due_now(now):
+            tick(now)
+        time.sleep(max(1, 60 - time.time() % 60))
+
+
+def start_in_jobs() -> None:
+    global _started
+    with _lock:
+        if _started:
+            return
+        _started = True
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-live").start()
