@@ -104,7 +104,7 @@ describe('what a copy says it is', () => {
       expect(s.deltaFrom, 'the next ask covers them').toBeLessThanOrEqual(at(10, 9))
     }
     // from the lake, days behind
-    const lake = run(K, live, { type: ACTION.LAKE_HIT, payload: { bars: hours(at(9, 19)) } })
+    const lake = run(K, { type: ACTION.LAKE_HIT, payload: { bars: hours(at(9, 19)) } }, live)
     expect(lake.bars.length).toBeGreaterThan(40)
     expect(lake.status).toBe(STATUS.PROVISIONAL)
     // CONTROL: nothing missing
