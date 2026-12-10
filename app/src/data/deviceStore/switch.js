@@ -77,12 +77,7 @@ function _defaultSwitchOn() { return _defaultSwitchForTests ?? DEVICE_STORE_DEFA
 /** Does the default turn the store ON in this browser (see the header)? Desktop only, never on a metered connection.
  *  Never throws; anything it cannot read answers OFF. Read once per page load, through `_defaultOn`. */
 export function deviceStoreDefaultOn() {
-  return _defaultSwitchOn() && desktopOnGoodLine()
-}
-
-/** Is this a desktop (the app, or a wide window with a mouse) on a connection not known to be metered or slow? The rule
- *  above without its rollback, for whatever else is too large for a phone (lib/lightPacks.js). Never throws. */
-export function desktopOnGoodLine() {
+  if (!_defaultSwitchOn()) return false
   try {
     const c = typeof navigator !== 'undefined' ? navigator.connection : null
     if (c && (c.saveData === true || c.type === 'cellular' || METERED_EFFECTIVE.has(String(c.effectiveType || '')))) return false

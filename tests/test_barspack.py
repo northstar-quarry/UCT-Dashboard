@@ -287,8 +287,9 @@ def test_build_skips_tickers_with_no_bars(monkeypatch):
     built = barspack.build(depth=300, num_shards=4, tickers=["AAPL", "EMPTY1", "EMPTY2"], date="2026-08-14")
     assert built["manifest"]["ticker_count"] == 1
     decoded = {}
-    for gz in built["shards"].values():
-        decoded.update(_decode_shard(gz))
+    for key, gz in built["shards"].items():
+        if not key.endswith("/spark.json.gz"):      # (not bars: its own test)
+            decoded.update(_decode_shard(gz))
     assert set(decoded) == {"AAPL"}
 
 

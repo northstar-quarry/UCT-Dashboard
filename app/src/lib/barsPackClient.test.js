@@ -487,7 +487,7 @@ describe('a light browser (lib/lightPacks.js): the nightly delta, never the shar
       expect(manifests).toContain('/api/barspack/manifest')
       expect(manifests).toContain('/api/breadthpack/manifest')
       expect(manifests.includes('/api/intradaypack/manifest')).toBe(intraday)
-      expect(asked().some((u) => /^\/api\/barspack\/2026-12-09\/\d+$/.test(u)), 'a D/W/M shard').toBe(!on)
+      expect(asked().some((u) => /\/api\/barspack\/2026-12-09\/\d+$/.test(u)), 'a D/W/M shard').toBe(!on)
     } finally { vi.useRealTimers() }
   })
 })

@@ -1,7 +1,7 @@
 // Which browsers go without the whole-universe bar packs (lib/lightPacks.js).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { packsSkipped, LIGHT_PACKS_KEY, LIGHT_PACKS_DEFAULT_ON, __resetLightPacksForTests } from './lightPacks'
-import { DEVICE_STORE_DESKTOP_QUERY, deviceStoreDefaultOn, desktopOnGoodLine, __setDeviceStoreDefaultSwitchForTests } from '../data/deviceStore/switch'
+import { DEVICE_STORE_DESKTOP_QUERY, deviceStoreDefaultOn } from '../data/deviceStore/switch'
 
 const realMatchMedia = window.matchMedia
 const DESKTOP = true
@@ -23,7 +23,6 @@ afterEach(() => {
   Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true })
   delete window.uctDesktop
   localStorage.clear()
-  __setDeviceStoreDefaultSwitchForTests(null)
   __resetLightPacksForTests()
 })
 
@@ -53,10 +52,30 @@ describe('packsSkipped', () => {
     expect(packsSkipped()).toBe(true)
   })
 
-  it('does not follow the device packs\' own rollback: a desktop left without those keeps these', () => {
-    __setDeviceStoreDefaultSwitchForTests(false)
-    expect(browser(DESKTOP, WIFI)).toBe(false)
-    expect(desktopOnGoodLine()).toBe(true)
-    expect(deviceStoreDefaultOn()).toBe(false)
+  // one rule, kept in two places for the first chunk's size: they may differ only where the connection is not named
+  it('is the device packs\' rule wherever the connection is named', () => {
+    let n = 0
+    for (const desktop of [true, false]) {
+      for (const app of [true, false]) {
+        for (const effectiveType of ['slow-2g', '2g', '3g', '4g', undefined]) {
+          for (const type of ['cellular', 'wifi', undefined]) {
+            for (const saveData of [true, false, undefined]) {
+              const c = { effectiveType, type, saveData }
+              expect(browser(desktop, c, { app }), JSON.stringify({ desktop, app, ...c })).toBe(!deviceStoreDefaultOn())
+              n++
+            }
+          }
+        }
+      }
+    }
+    expect(n).toBe(180)
+    expect([browser(DESKTOP, IOS), deviceStoreDefaultOn()], 'not named: the device packs go, these do not').toEqual([true, true])
+  })
+
+  it('a browser that cannot say what its screen is, is light', () => {
+    browser(PHONE, WIFI)
+    window.matchMedia = undefined
+    __resetLightPacksForTests()
+    expect(packsSkipped()).toBe(true)
   })
 })
