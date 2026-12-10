@@ -1217,9 +1217,13 @@ function applyRest(state, action, ctx, kind) {
         const srv = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
         const vt = numOrNull(p.verified_through)
         const covers = finite(dev.seenAt) && vt != null && vt >= dev.seenAt
-        dev = (!srv || covers) ? srv : Object.freeze({
-          ...srv, h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l), v: Math.max(srv.v, dev.v),
-        })
+        // ⛔ (2026-12-10, review of #4616) ...and the wider pair is what later frames merge FROM (`authHigh` / `authLow`): left
+        // at the answer's own, the next live frame brought the kept high down again. ⛔ Intraday only: a day, week or month is
+        // open so long that a bad print in the saved copy, corrected since, would keep its wick to the end of it; there the
+        // answer's own pair stands, and the next one puts it right.
+        const wide = srv && !covers ? { h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l) } : null
+        dev = !wide ? srv : Object.freeze({ ...srv, ...wide, ...(isDateTf(state.tf) ? null : { authHigh: wide.h, authLow: wide.l }),
+          v: Math.max(srv.v, dev.v) })
       } else if (devIn.legacy && !finite(dev.rev)) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
         const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
