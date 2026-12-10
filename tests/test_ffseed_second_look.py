@@ -111,13 +111,14 @@ def test_a_cancelled_block(real):
     assert look(stats) == {"mode": "on", "day": "2026-11-19", "judged": 1, "tickers": 1, "bars": 2, "lacks": 0, "derived": 2, "skipped": {}}
 
 
-def test_off_is_as_it_was_and_costs_the_same_requests(real, monkeypatch):
+def test_off_is_as_it_was_and_costs_the_same_requests(real, monkeypatch, caplog):
     monkeypatch.setenv("FFSEED_SECOND_LOOK", "0")
     cancelled()
     calls = []
     stats = run(calls=calls)
     assert sorted(calls) == [("AMD", "15", FRI, FRI), ("AMD", "5", FRI, FRI)] and stats["requests"] == 2
     assert rows("AMD", "5", THU)[T][4] == 201_015 and look(stats)["mode"] == "off" and len(proven()) == 4
+    assert not [r for r in caplog.records if "second-look" in r.getMessage()], "and says nothing"
 
 
 @pytest.mark.parametrize("value", [None, "", "dry", "what"])

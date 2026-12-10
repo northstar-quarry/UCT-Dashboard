@@ -100,10 +100,11 @@ class SecondLook:
             n[why] = n.get(why, 0) + 1
 
     def end(self) -> Dict[str, object]:
-        """The pass is over: its counts, said once."""
-        log.warning("[ffseed-second-look] %s %s: %d tickers judged, %d with a wrong bar (%d bars); not judged: %s",
-                    self.stats["mode"], self.stats["day"], self.stats["judged"], self.stats["tickers"], self.stats["bars"],
-                    self.stats["skipped"] or "none")
+        """The pass is over: its counts, said once (not by a look that is switched off)."""
+        if self.mode != "off" or self.stats["skipped"]:
+            log.warning("[ffseed-second-look] %s %s: %d tickers judged, %d with a wrong bar (%d bars); not judged: %s",
+                        self.stats["mode"], self.stats["day"], self.stats["judged"], self.stats["tickers"],
+                        self.stats["bars"], self.stats["skipped"] or "none")
         return self.stats
 
     # ---- the request ------------------------------------------------------------------------------------------
