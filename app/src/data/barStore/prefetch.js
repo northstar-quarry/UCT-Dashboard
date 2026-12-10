@@ -2518,7 +2518,7 @@ export function createPrefetch(o = {}) {
   // ABORTED visit (A, then B, then A again while A's first warm was held) or of ANOTHER chart on the symbol, which may
   // leave first, never stands in for this one.
   const _keptOut = new Map()
-  function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false, keep = false } = {}) {
+  function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false, keep = false, rank = 'grid' } = {}) {
     let n = 0
     // (2026-12-04) a LIST's rows (no signal: a chart's own dwell carries one): their lake primes wait for the rest
     const listRows = network && !tail && !signal
@@ -2547,7 +2547,7 @@ export function createPrefetch(o = {}) {
         await _hydrate(k, own ? undefined : WARM)                            // the device
         if (signal?.aborted) return                                          // (lane C) the member left meanwhile
         // ('tail': a visible row's page in the chart's own URL, shared by the edge's tail cache; never `&warm=1`)
-        if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: 'grid', ...(signal ? { signal } : {}) }); return }
+        if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: rank, ...(signal ? { signal } : {}) }); return }
         if (!network) return                                                 // ('device': a whole list, the device alone)
         if (date) {                                                          // the edge's history
           if (!S().deepPending?.(k)) return
@@ -2647,11 +2647,12 @@ export function createPrefetch(o = {}) {
 
   /** Multi-Chart grid: every cell × every tf, behind everything else in the lane.
    *  ⛔ (2026-12-10) It asked at `grid`, up to 64 `&warm=1` origin reads in arrival order through the lane's two slots, so
-   *  the timeframes of the cell being worked in (useWorkedCellWarm, `grid`) waited behind all of them. */
+   *  the timeframes of the cell being worked in (useWorkedCellWarm, `grid`) waited behind all of them. Each is the chart's
+   *  own page now, which the edge shares between members, never `&warm=1`, which only the origin answers. */
   function prefetchGridWarm(tickers) {
     if (!tickers?.length) return
     const list = [...new Set(tickers.filter(Boolean))].slice(0, SCAN_WARM_CAP)
-    for (const tf of GRID_WARM_TFS) _many(list, tf, 'background', { warm: true })
+    for (const tf of GRID_WARM_TFS) _warmFromEdge(list, tf, undefined, { tail: true, rank: 'background' })
   }
 
   /**

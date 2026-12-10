@@ -221,6 +221,7 @@ describe('grid herd — N cells share THE lane gate', () => {
     w.pf.prefetchGridWarm(CELLS)
     await w.server.flush(60)
     expect(w.server.open().length, 'NON-VACUITY: the warm of every cell is out and queued').toBe(MAX_CONCURRENT)
+    expect(w.server.calls.some((c) => /warm=1/.test(c.url)), 'the page the edge shares').toBe(false)
     const sent = new Set(w.server.calls)
     const TFS = ['60', '15', 'W']
     w.pf.prefetchAllTimeframes('G8', { tfs: TFS, showExtended: true, edge: 'tail', signal: new AbortController().signal })
