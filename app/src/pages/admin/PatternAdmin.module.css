@@ -388,7 +388,7 @@
 
 /* ── Responsive ─────────────────────────────────────────────────────── */
 
-@media (max-width: 1000px) {
+@media (max-width: 1024px) {
   .card {
     grid-template-columns: 1fr;
     gap: 12px;
