@@ -212,8 +212,8 @@ describe('K5 the server sends them', () => {
   })
 })
 
-describe('K5b a live feed's closed bar', () => {
-  it('stays the live feed's: an answer for it from before its last frame does not replace it', () => {
+describe('K5b a closed live bar', () => {
+  it('stays live: an answer for it from before its last frame does not replace it', () => {
     const w = saved('5', NPFD)
     const t = at(WED, hm(10, 40))
     const hi = px(t).h + 5
