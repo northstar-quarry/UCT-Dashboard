@@ -363,6 +363,10 @@ export { TAIL_LAG_WINDOW_MS }
  *  lacking a closed bar (_untilClosed): its own ask or the row's push stream, whichever brings the bar first; then what the
  *  server answered paints, under its honest status (UPDATING while it still lacks the bar). */
 export const ROLL_HOLD_MAX_MS = 400
+/** (2026-12-10) An intraday answer short of the view, its whole series unproved: the server is asked in full again this long
+ *  after it, at most SHORT_SETTLE_ROUNDS times, before the switch may show it as all there is (prefetch _settleShort). */
+export const SHORT_SETTLE_MS = 500
+export const SHORT_SETTLE_ROUNDS = 4
 /** ⛔ (review of #2721 round 2) Rule a ("no frame for M = no trade") holds for the NEWEST closed bucket only this long after
  *  its end: until then "no frame" can mean "not delivered yet" (the server's 0.25 s ahead poll plus 100-300 ms delivery). Inside
  *  it the copy is behind: the roll hold, then UPDATING. (Every missing bucket older than M closed a bucket ago: no margin.) */
@@ -1400,7 +1404,7 @@ export function createPrefetch(o = {}) {
    * HANDOFF_HANG_MS) WHICH AWAIT THE INTRADAY PREPARE SITS ON, per key: 'hydrate' (the saved copy's read, bounded
    * HYDRATE_WAIT_MS), 'race' (its own request against a local copy and the lake), 'roll' (the closed-bar roll hold, bounded
    * ROLL_HOLD_MAX_MS), 'join' (the lake's depth, bounded LAKE_JOIN_WAIT_MS), 'full-ask' (the full read of a copy short of the
-   * view: NOT bounded, only by the hang guard). Set before each await, dropped when the prepare reports. Read by the
+   * view: NOT bounded, only by the hang guard), 'settle' (a thin name's answer asked once more: _settleShort). Set before each await, dropped when the prepare reports. Read by the
    * switch's record at its commit (a hang commits while the prepare still waits: the record names the await), by nothing
    * that decides. The page's monotonic clock (an age, never a time of day).
    */
@@ -1434,8 +1438,47 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
     if (key) errWhy.delete(key)
     let out
-    try { out = await _prepareForDisplay(sym, tf, opts) } finally { if (key) waits.delete(key) }   // (its report: no await left)
+    try {
+      out = await _prepareForDisplay(sym, tf, opts)
+      if (key && (out === 'current' || out === 'authoritative')) out = await _settleShort(key, out, opts)
+    } finally { if (key) waits.delete(key) }   // (its report: no await left)
     if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
+    return out
+  }
+
+  /**
+   * ⛔⛔ (2026-12-10, the 250-switch random-ticker sweep: GEMQ 1m, MUNJ 1m, XVNV 60m held 4.04 s, HANDOFF_HANG_MS) A THIN NAME'S
+   * CHART IS NOT HELD FOR ROWS NOBODY IS FETCHING. The switch shows a copy short of its view only on PROOF that it is the
+   * whole series (useSymbolHandoff paintsWholeNow, _wholeSeries), and the server states that proof (`series_from`) only
+   * after a deep fetch it never runs for a first page, and never for a name that has not traded today. So a name with 1,
+   * 4 or 251 rows got its full answer, the prepare reported 'current', the switch refused it, and nothing more was asked:
+   * it sat out the hang guard, then painted the same rows.
+   * A report short of the view and unproved is now followed by the one question that can settle it: the server is asked in
+   * FULL again SHORT_SETTLE_MS on (its own background fetch, which the first full ask starts, has had that long), and when
+   * that answer brings nothing older, with the lake's depth not due, the rows held are all there is to show: 'settled'.
+   * ⛔ The switch's rule is unchanged (paintsWholeNow): a copy that covers the view, or is proved whole, commits by it at
+   * once; older rows in the second answer, a lake still due, or a failed ask, keep the hold exactly as before, up to the
+   * hang guard. At most SHORT_SETTLE_ROUNDS rounds; nothing is asked while the lake's depth is still due.
+   */
+  async function _settleShort(key, out, { signal = null, showExtended, need = 0 } = {}) {
+    const p = parseKey(key)
+    if (!p || p.window || !isIntradayTf(p.tf) || !(need > 0)) return out
+    const rows = () => _viewRows(S().peek(key), key, extOf(showExtended), need)
+    // (a view that draws none of the rows held is the switch's own rule: viewDrawsNone)
+    const short = () => !signal?.aborted && rows() > 0 && rows() < need && !_wholeSeries(key)
+    const due = () => !!S().lakePending?.(key) && !S().lakeUnavailable?.(key)
+    const oldest = () => S().peek(key)?.bars?.[0]?.t ?? null
+    let prev = oldest()
+    for (let i = 0; i < SHORT_SETTLE_ROUNDS && short(); i++) {
+      await _on(key, 'settle', new Promise((resolve) => setTimer(resolve, SHORT_SETTLE_MS)))
+      if (!short()) return out
+      if (due()) { prev = oldest(); continue }
+      const s = await _on(key, 'settle', ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, full: true }))
+      if (!short() || !s || s.error || !s.restSeen) return out
+      const now0 = oldest()
+      if (now0 != null && now0 === prev && !due()) return 'settled'
+      prev = now0
+    }
     return out
   }
 

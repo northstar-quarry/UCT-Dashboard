@@ -798,7 +798,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // (zero rows counted: a source that cannot count them, so the report commits as before; and a key whose view
         // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
-        if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) commitHere()
+        // ⭐ (2026-12-10) 'settled' (prefetch _settleShort): asked in full twice, the server brought nothing older and the lake
+        // has none due: a thin name's rows are all there is, and holding on is only delay before the same short paint
+        if (failed || uncounted || outcome === 'settled' || !BARSTORE || !INTRADAY.has(String(rv.tf)) || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) commitHere()
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })
 
       // A poll alongside it, because the ±6 neighbour warmer may repair this
