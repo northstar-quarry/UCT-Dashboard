@@ -2838,9 +2838,11 @@ def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd,
             "exposure_usd": round(exp_total, 6), "n_samples": n_samples, "n_turns": n_turns}
 
 
-def check_launch_gate_file(path, sha, set_sha: str, guard_usd: float, product_turn_usd) -> dict:
+def check_launch_gate_file(path, sha, set_sha: str, guard_usd: float, product_turn_usd, cap_usd=None) -> dict:
     """batch 8n follow-up: a LIVE run needs a passed gate record (written by `launch-gate --write` / `interleave`), pinned
-    by its sha256, for this set, this guard and this arm's stated per-turn cap."""
+    by its sha256, for this set, this guard and this arm's stated per-turn cap. For a CAPPED plan's gate (AUDIT-1 C1) the
+    run's --cap-usd may not exceed min(the gate's global cap, committed at the gate + the plan cap): a hand-run sub-run
+    with a larger cap is refused even with a valid gate file."""
     if not path or not sha:
         raise Refused("live needs --launch-gate GATE.json and --launch-gate-sha256 (a passed launch gate: `launch-gate` / `interleave`)")
     if sha256_file(path) != str(sha).strip().lower():
@@ -2859,6 +2861,11 @@ def check_launch_gate_file(path, sha, set_sha: str, guard_usd: float, product_tu
     if product_turn_usd is None or all(abs(float(c.get("product_turn_usd") or -1) - float(product_turn_usd)) > 1e-9
                                        for c in (g.get("configs") or {}).values()):
         raise Refused("the launch gate has no config with this run's --product-turn-usd")
+    if g.get("plan_cap_usd") is not None:
+        allowed = round(min(float(g["global_cap_usd"]), float(g["committed_at_gate_usd"]) + float(g["plan_cap_usd"])), 6)
+        if cap_usd is None or float(cap_usd) > allowed + 1e-9:
+            raise Refused(f"--cap-usd {cap_usd} exceeds this plan's allowance ${allowed:.6f} (min(global cap, committed at the "
+                          "gate + plan cap)): refused")
     return g
 
 
@@ -4202,7 +4209,7 @@ def cmd_run(a) -> int:
     gate_rec = None
     if a.mode == "live":
         g_ = check_launch_gate_file(getattr(a, "launch_gate", None), getattr(a, "launch_gate_sha256", None), set_sha,
-                                    a.max_usd_per_sample, getattr(a, "product_turn_usd", None))
+                                    a.max_usd_per_sample, getattr(a, "product_turn_usd", None), getattr(a, "cap_usd", None))
         gate_rec = {"sha256": str(a.launch_gate_sha256).strip().lower(), "margin": g_.get("margin"),
                     "margin_override_auth_sha256": (g_.get("margin_override") or {}).get("auth_sha256"), "order_seed": g_.get("order_seed")}
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)

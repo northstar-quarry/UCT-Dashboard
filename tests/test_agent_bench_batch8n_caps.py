@@ -97,6 +97,31 @@ def test_a_live_run_needs_a_passed_gate_for_this_set_guard_and_cap(tmp_path):
         ab.check_launch_gate_file(None, None, "0" * 64, 1.5, 0.25)
 
 
+def test_a_capped_plans_gate_refuses_a_sub_run_whose_cap_exceeds_the_plans_allowance(tmp_path):
+    """AUDIT-1 C1: with a capped plan's gate (committed at the gate 5.0, plan cap 4.50, global cap 14.0) a hand-run sub-run
+    may use --cap-usd up to min(14.0, 5.0 + 4.50) = 9.50; a larger cap is refused even with the valid gate file, and so is a
+    missing one. The global cap binds when it is lower."""
+    p, sha = _gate_file(tmp_path, plan_cap_usd=4.50, committed_at_gate_usd=5.0, global_cap_usd=14.0)
+    for ok in (9.5, 9.0, 5.0):
+        assert ab.check_launch_gate_file(p, sha, "0" * 64, 1.5, 0.25, ok)["ok"]
+    for bad in (9.500001, 9.51, 14.0, 20.0, None):
+        with pytest.raises(ab.Refused, match="exceeds this plan's allowance"):
+            ab.check_launch_gate_file(p, sha, "0" * 64, 1.5, 0.25, bad)
+    p, sha = _gate_file(tmp_path, plan_cap_usd=4.50, committed_at_gate_usd=11.0, global_cap_usd=14.0)
+    assert ab.check_launch_gate_file(p, sha, "0" * 64, 1.5, 0.25, 14.0)["ok"]
+    with pytest.raises(ab.Refused, match="allowance \\$14.000000"):
+        ab.check_launch_gate_file(p, sha, "0" * 64, 1.5, 0.25, 15.5)            # committed 11 + 4.50 > the global cap
+    p, sha = _gate_file(tmp_path)                                                 # an uncapped gate: unchanged
+    assert ab.check_launch_gate_file(p, sha, "0" * 64, 1.5, 0.25, 20.0)["ok"]
+
+
+def test_the_run_passes_its_cap_usd_to_the_gate_file_check():
+    """AUDIT-1 C1: cmd_run hands --cap-usd to the check (source pin)."""
+    import inspect
+    src = inspect.getsource(ab.cmd_run)
+    assert 'getattr(a, "product_turn_usd", None), getattr(a, "cap_usd", None))' in src
+
+
 # ── 2. the product's per-turn cap: the AUTH's production value, never overridden ──────────────────────────────────
 def test_turn_usd_is_retired_and_refused_before_anything_is_set_up(tmp_path, monkeypatch):
     monkeypatch.setattr(ab, "product_paths", lambda a: (_ for _ in ()).throw(AssertionError("set-up reached")))
