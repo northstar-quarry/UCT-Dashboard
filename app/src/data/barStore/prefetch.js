@@ -2184,6 +2184,17 @@ export function createPrefetch(o = {}) {
    *  then prepares instead of painting a held shallow set at once (see prepareDailyForDisplay). */
   /** (2026-11-28) Is the key's whole history here, proved (store historyComplete: a sealed deep join, or a lake load that
    *  took every older piece)? Keyed as heldRows keys it (a custom timeframe: its native base key). */
+  /** (2026-12-10) The rows held for (sym, tf), ONLY where their silence means something: the server answered the key on this
+   *  page, and nothing says a row may be missing or late (an error, a window still filling, a tail behind, a hole, a deep
+   *  history due or failed, a re-read owed). Null otherwise. What a chart may say "did not trade then" from. */
+  function settledRows(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const s = key ? S().peek(key) : null
+    if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.localHoleFrom != null || s.liveGapFrom != null) return null
+    if (s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
+    if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
+    return s.bars
+  }
   function historyComplete(sym, tf, { showExtended } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     return !!key && !!S().historyComplete?.(key)
@@ -3561,6 +3572,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -3601,6 +3613,7 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
+export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (2026-12-09) Does a regular-hours view draw nothing of the rows held for (sym, tf)? (createPrefetch `viewDrawsNone`) */
 export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sym, tf, opts) }
