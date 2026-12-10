@@ -401,13 +401,22 @@ export function createPersist({
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
   const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s)))
   /**
-   * ⭐ (2026-12-08) ON THE SWITCH'S OWN LOOK (`over`, prefetch peekDisplayable: urgent), A SERVER ANSWER THE SWITCH
-   * WILL NOT PAINT: one behind the clock (`over.behind`, prefetch `_behindClock`: a closed bucket missing, no grace).
-   * Measured on production, 2026-12-08, typed stage: 57 typed switches past 60 ms with the device's copy fine (`why=ok`) and
-   * the key held by such an answer (`held:rest`, `join=-`): the device copy was never read, and the switch waited for the
-   * server's next answer (~100 ms). What the copy may do on landing is `_joinRefused`'s (`_answerRefused` below), never this.
+   * ⭐ (2026-12-08 / 12-09, #4315 + #4419 folded: ONE door) A HELD COPY THE SWITCH SAYS IS BEHIND THE CLOCK (`over`). Two kinds
+   * shut the device read out (`_deviceMay`), so the device's good copy was never in hand and the switch waited ~100 ms for
+   * the server: a SERVER ANSWER missing a closed bucket (production 2026-12-08, typed stage: 57 switches, `held:rest`,
+   * `join=-`), and a SAVED COPY with a stamp or a forming bar of its own (the whole-feed ledger's biggest bucket, 29 records:
+   * `LATE MWG 60 idb ... commit+92ms rest/ext:ok pre=held:idb gate=route:prepare`). The member's own ask (`urgent`) carries
+   * the switch's judge (prefetch `_deviceOver`: `behind` is `_behindClock`, on the session grid; persist never judges the
+   * clock itself). Why the read may not move the entry, or null: asked when the read starts AND again when it lands.
+   *   answered  nothing for it to move: a copy that is NOT behind (an answer that caught up meanwhile), empty, not intraday
+   *   shown     a chart shows the key (`onScreen`): a join there would be a second paint over the first
+   * What the copy may do on landing is `_joinRefused`'s.
    */
-  const _deviceMayOver = (s, over) => !!over && !!s?.restSeen && over.behind(s) === true
+  const _overRefused = (s, over) => {
+    if (!s || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return 'answered'
+    try { if (onScreen && onScreen(s.key) !== false) return 'shown' } catch { return 'shown' }
+    return over.behind(s) === true ? null : 'answered'
+  }
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /**
    * ⭐ (2026-11-21) THE JOIN: a device copy landing on a held copy that is not its own. Every universe symbol holds
@@ -443,9 +452,20 @@ export function createPersist({
     // copy's is joined like any other local copy: only by a fresh device copy, only with no forming bar of its own, and
     // the reducer joins them only where the rows they share prove one price basis. One that is as new stays its own.
     const stamped = _stamped(before)
-    if (before.developing && !_devEq(before.developing, ownDev)) return stamped ? 'stamped' : 'forming'
     if (!deviceCopyFresh(got.through, p.tf, now())) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
+    // ⭐ (2026-12-09) A SAVED COPY'S OWN FORMING BAR IS AS OLD AS ITS SAVE: on a copy the switch says is behind
+    // (`over`, _overRefused) it is REPLACED where the fresh device copy holds that bucket CLOSED (its last closed row at or
+    // past it: the device's own word that the bucket ended), and only a bar the save left (LOCAL, never ticked by a live
+    // trade): the reducer drops such a bar on a device copy (applyLocal) and the device's complete bucket stands. Any other
+    // forming bar refuses, as before (the device's own, `ownDev`, is not this case).
+    if (before.developing && !_devEq(before.developing, ownDev)) {
+      const dv = before.developing
+      const closedLast = Number.isFinite(got.formingT) && normT(got.formingT, p.tf) === last
+        ? (got.rows.length > 1 ? normT(got.rows[got.rows.length - 2].t, p.tf) : -Infinity) : last
+      const replaced = !!over && isIntradayTf(p.tf) && dv.src === 'local' && !dv.ticked && closedLast >= dv.t
+      if (!replaced) return stamped ? 'stamped' : 'forming'
+    }
     // ⭐ (2026-12-05) THE TAIL THE DEVICE COPY IS HELD TO IS THE HELD COPY'S NEWEST REGULAR-SESSION ROW. The device packs
     // hold the regular session only; a held intraday copy (the lake's rows, a saved answer) ends with that day's
     // after-hours rows, so its tail read "newer" than a device copy complete through the same close and every such key
@@ -473,12 +493,10 @@ export function createPersist({
     return null
   }
   /**
-   * ⭐ (2026-12-08) THE DEVICE COPY OVER A SERVER ANSWER BEHIND THE CLOCK (the switch's own look only: `over`, see
-   * `_deviceMayOver`). The copy REPLACES the answer (reducer DEVICE_HIT `over_answer`: the entry becomes exactly what a
+   * ⭐ (2026-12-08) THE DEVICE COPY OVER A SERVER ANSWER BEHIND THE CLOCK (the switch's own ask only: `over`, see
+   * `_overRefused`, which has already held that the answer is STILL behind and that no chart shows the key). The copy REPLACES the answer (reducer DEVICE_HIT `over_answer`: the entry becomes exactly what a
    * never-answered key holding that copy is, and the answer already in flight lands on it as on any device copy). A
    * replace drops the answer's rows, so it is held to more than a join, and refused unless ALL of:
-   *   answered  the answer is STILL behind the clock now (`over.behind`): one that caught up paints as it is
-   *   shown     no chart shows the key (`onScreen`): a chart on screen is never redrawn from another copy
    *   not-fresh the copy is fresh by its stamp (deviceStore/fresh.js), the same rule as every join above
    *   view      the device's own paint rule passes for the view the switch shows (`over.paints`: prefetch's
    *             deviceRefusalOf, the one refusal the chart's paint rule asks: the 120 s rule, the current bucket's start,
@@ -495,8 +513,6 @@ export function createPersist({
    *   basis     ...and at least one such row is shared (the reducer then proves the basis over them: its split guard)
    */
   function _answerRefused(before, p, got, over) {
-    if (over.behind(before) !== true) return 'answered'
-    try { if (onScreen?.(before.key) === true) return 'shown' } catch { return 'shown' }
     if (!deviceCopyFresh(got.through, p.tf, now())) return 'not-fresh'
     if (over.paints(before, got) !== true) return 'view'
     const rows = got.rows
@@ -648,8 +664,8 @@ export function createPersist({
   // key -> the entry (frozen state) and the device copy the reducer last answered with that same entry. Both held WEAKLY
   // (a memo never keeps the store's rows or the device's columns alive, persist.reuse R5); bounded like `devThrough`.
   const _sameAnswer = new Map()
-  /** (2026-12-08) DIAGNOSTICS ONLY: key -> the rule that last kept a device copy from taking the key (`_joinRefused`'s
-   *  reason, or 'reducer': the reducer answered without making it the device's, its basis proof). Forgotten when a copy
+  /** (2026-12-08) DIAGNOSTICS ONLY: key -> the rule that last kept a device copy from taking the key (`_overRefused`'s or
+   *  `_joinRefused`'s reason, or 'reducer': the reducer answered without making it the device's, its basis proof). Forgotten when a copy
    *  takes the key. Bounded like `devThrough`. Read by no decision (joinRefusalOf: the switch's device record). */
   const joinRefusal = new Map()
   const _noteRefusal = (key, why) => {
@@ -666,7 +682,7 @@ export function createPersist({
    *  the rule read `through` as unknown, answered 'stale', and the copy that had just landed was never painted
    *  (devgates 2026-11-21, 0 of 28 with the watcher against 3 of 28 with the 25 ms poll it replaced). A copy the
    *  reducer refuses, or one that does not leave the key the device's, puts both stamps back as they were. */
-  // `over` (2026-12-08): the switch's own look at a key a server answer holds (`_deviceMayOver`); `_answerRefused` decides
+  // `over`: the switch's ask over a held copy behind the clock (`_overRefused`); `_joinRefused` / `_answerRefused` decide
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, over = null) {
     // (`n`: the copy's row count without building its rows, deviceStore/source.js; a copy with no `n` has rows)
     if (!got || !(got.n ?? got.rows?.length)) return false
@@ -692,7 +708,9 @@ export function createPersist({
       idle(() => _runWaiting(key, job))
       return false
     }
-    const refused = _joinRefused(before, p, got, ownDev, over)
+    // (review of #4419) an ask over a held copy is judged on the entry as it is NOW: a chart that subscribed while the read was
+    // out keeps its first paint, an answer that caught up keeps the key (`_overRefused`)
+    const refused = (over && !_deviceMay(before) ? _overRefused(before, over) : null) ?? _joinRefused(before, p, got, ownDev, over)
     if (refused) { _noteRefusal(key, refused); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
@@ -1094,10 +1112,11 @@ export function createPersist({
     refreshDevice(key, { urgent = false, newer = false, over = null } = {}) {
       const p = parseKey(key)
       _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now
-      // (`over`: only with `urgent`, the switch's own look at a server answer behind the clock, `_deviceMayOver`)
-      const ov = urgent === true && over ? over : null
+      // (`over`: only with `urgent`, the switch's own ask over a held copy behind the clock, `_overRefused`)
       const s0 = registry.peek(key)
-      if (!p || p.window || !_devKey(p) || !(_deviceMay(s0) || _deviceMayOver(s0, ov))) return Promise.resolve(false)
+      const may = _deviceMay(s0)
+      const ov = urgent === true && over && !may && !_overRefused(s0, over) ? over : null
+      if (!p || p.window || !_devKey(p) || !(may || ov)) return Promise.resolve(false)
       const gen = registry.getSnapshot(key).gen
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf), null, false, ov)) return Promise.resolve(true) } catch { /* optional */ }
       // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes

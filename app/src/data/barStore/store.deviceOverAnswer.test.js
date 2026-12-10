@@ -13,6 +13,8 @@
 //   V3 the refusals (`_answerRefused`), each leaving the answer exactly as it was: a row that differs from the answer's,
 //      a chart showing the key, a copy short of the view, a copy that is not fresh, and an answer whose stale forming bar
 //      is a bucket the copy does not hold closed
+//   V5 (#4315 + #4419 folded) the PREPARE asks with the same judge, once; an answer that caught up meanwhile keeps the key; in
+//      market hours a device copy behind the session clock never takes it
 //   V4 the reducer's own guards (applyDeviceHit): a copy on ANOTHER price basis, or sharing no row with the answer, never
 //      replaces it (the split guard); `over_answer` on an entry no server answered is plain applyLocal
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -137,10 +139,9 @@ describe('the device copy over a server answer behind the clock', () => {
   })
 
   describe('V3 the refusals leave the answer exactly as it was', () => {
-    async function refused(copy, why, { need = NEED, shown = false } = {}) {
+    async function refused(copy, why, { need = NEED } = {}) {
       const device = fakeDevice(copy)
       const { store, pf } = boot(device)
-      const off = shown ? store.subscribe(KEY, () => {}) : null
       await vi.advanceTimersByTimeAsync(1)
       const before = store.peek(KEY)
       expect(look(pf, need)).toBe(false)
@@ -149,15 +150,37 @@ describe('the device copy over a server answer behind the clock', () => {
       expect(store.peek(KEY)).toBe(before)                         // ...and nothing changed
       expect(store.persist.joinRefusalOf(KEY)).toBe(why)
       expect(look(pf, need)).toBe(false)
-      off?.()
       store.dispose()
     }
     it('V3a a row the answer holds differs from the copy\'s (a revised close): refused', async () => {
       const rows = [...YESTERDAY, ...today(655), bar(T(660))].map((b) => (b.t === T(600) ? { ...b, c: b.c + 0.01 } : b))
       await refused(deviceCopy({ rows }), 'differs')
     })
-    it('V3b a chart shows the key: refused', async () => {
-      await refused(deviceCopy(), 'shown', { shown: true })
+    it('V3b a chart shows the key: not even read; one that subscribes while the read is out: refused on landing', async () => {
+      const device = fakeDevice(deviceCopy())
+      const a = boot(device)
+      const offA = a.store.subscribe(KEY, () => {})
+      await vi.advanceTimersByTimeAsync(1)
+      device.read.mockClear()                                     // (the chart's own hydrate)
+      const was = a.store.peek(KEY)
+      expect(look(a.pf)).toBe(false)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(device.read).not.toHaveBeenCalled()
+      expect(a.store.peek(KEY)).toBe(was)
+      offA()
+      a.store.dispose()
+      const late = fakeDevice(deviceCopy())
+      const b = boot(late)
+      const before = b.store.peek(KEY)
+      expect(look(b.pf)).toBe(false)
+      await Promise.resolve()
+      expect(late.read, 'NON-VACUITY: the read is out').toHaveBeenCalled()
+      const offB = b.store.subscribe(KEY, () => {})
+      await vi.advanceTimersByTimeAsync(10)
+      expect(b.store.peek(KEY)).toBe(before)
+      expect(b.store.persist.joinRefusalOf(KEY)).toBe('shown')
+      offB()
+      b.store.dispose()
     })
     it('V3c the copy is short of the view (and not the whole series): refused', async () => {
       await refused(deviceCopy(), 'view', { need: 200 })
@@ -196,6 +219,59 @@ describe('the device copy over a server answer behind the clock', () => {
     it('V3e the answer\'s stale forming bar (10:55, with trades) is a bucket the copy does not hold closed: refused', async () => {
       await refused(deviceCopy({ rows: [...YESTERDAY, ...today(650), bar(T(660))] }), 'forming')
     })
+  })
+})
+
+describe('V5 the prepare asks with the same judge (#4315 + #4419 folded: one read, one paint)', () => {
+  const prepare = (pf) => {
+    const ctl = new AbortController()
+    let out = 'pending'
+    pf.prepareForDisplay('NEWB', '5', { need: NEED, showExtended: false, signal: ctl.signal }).then((r) => { out = r })
+    return { ctl, out: () => out }
+  }
+  it('V5a one refreshDevice call, one worker read; the copy replaces the answer and the prepare reports on it, no answer in', async () => {
+    const device = fakeDevice(deviceCopy())
+    const { store, pf } = boot(device)
+    const asks = vi.spyOn(store.persist, 'refreshDevice')
+    const run = prepare(pf)
+    await vi.advanceTimersByTimeAsync(40)
+    expect(asks.mock.calls).toEqual([[KEY, { urgent: true, over: { behind: expect.any(Function), paints: expect.any(Function) } }]])
+    expect(device.read).toHaveBeenCalledTimes(1)
+    expect(store.peek(KEY).source).toBe('device')
+    expect(run.out()).toBe('current')
+    expect(look(pf)).toBe(true)
+    run.ctl.abort()
+    store.dispose()
+  })
+
+  it('V5b an answer that caught up while the read was out keeps the key (refused: answered)', async () => {
+    const device = fakeDevice(deviceCopy())
+    const { store, pf } = boot(device)
+    expect(look(pf)).toBe(false)
+    await Promise.resolve()
+    expect(device.read, 'NON-VACUITY: the read is out').toHaveBeenCalled()
+    store.registry.dispatch(KEY, { type: ACTION.REST_FULL, key: KEY, gen: store.peek(KEY).gen,
+      payload: { ...BEHIND, bars: today(655), developing: { t: T(660), ...px(T(660)) }, verified_through: T(662), series_rev: 1001 } })
+    const caught = store.peek(KEY)
+    expect(caught.source).toBe('rest')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(store.peek(KEY)).toBe(caught)
+    expect(store.persist.joinRefusalOf(KEY)).toBe('answered')
+    store.dispose()
+  })
+
+  it('V5c IN SESSION, a device copy behind the session clock never takes the key (fresh by its 120 s, short of the bucket)', async () => {
+    vi.setSystemTime((T(660) + 40) * 1000)                         // 11:00:40: the 11:00 bucket just opened
+    const device = fakeDevice(deviceCopy({ rows: [...YESTERDAY, ...today(655)], through: T(659), formingT: T(655) }))
+    const { store, pf } = boot(device)
+    const before = store.peek(KEY)
+    expect(look(pf)).toBe(false)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(device.read, 'NON-VACUITY: the copy was read').toHaveBeenCalled()
+    expect(store.peek(KEY)).toBe(before)
+    expect(store.persist.joinRefusalOf(KEY)).toBe('view')
+    expect(look(pf)).toBe(false)
+    store.dispose()
   })
 })
 

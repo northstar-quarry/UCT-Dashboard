@@ -521,18 +521,57 @@ export function createPrefetch(o = {}) {
    * every other warm, through the whole D/W/M hold. The two prepares ask here, urgently, exactly as deviceWarm
    * does. Nothing with the device store off (persist.refreshDevice: no source).
    */
-  function _deviceNow(key) {
-    try { return Promise.resolve(S().persist?.refreshDevice?.(key, URGENT)).catch(() => false) } catch { return Promise.resolve(false) }
+  function _deviceNow(key, how = URGENT) {
+    try { return Promise.resolve(S().persist?.refreshDevice?.(key, how)).catch(() => false) } catch { return Promise.resolve(false) }
+  }
+  /**
+   * ⭐ (2026-12-08 / 12-09, #4315 + #4402 + #4419 folded: ONE judge, ONE read per prepare, ONE paint rule) THE DEVICE COPY OVER
+   * A HELD COPY BEHIND THE CLOCK. The switch will not paint a held SERVER ANSWER or SAVED COPY that lacks a closed bucket by
+   * the clock (`_behindClock`, the handoff's own measure on the session grid: off hours a copy complete through the close is
+   * NOT behind), and both shut the device's read out (persist `_deviceMay`), so the switch waited ~100 ms for the server with a
+   * good device copy in the browser (production 2026-12-08: 57 typed switches `held:rest`; 2026-12-09: the whole-feed ledger's
+   * "local copy held", `pre=held:idb`). This is the judge the switch's ask hands persist (refreshDevice `over`), read again
+   * when the copy LANDS, on the entry as it is then; null where the key holds no such copy (the plain urgent read).
+   *   behind  an answer that caught up meanwhile keeps the key
+   *   paints  (a server answer only, which a copy REPLACES: persist `_answerRefused`) the device's paint rule for THIS view,
+   *           the one the chart asks of the copy once it holds the key (deviceRefusalOf: the 120 s rule, the current bucket's
+   *           start, extended hours, a kill), and the copy holds the rows the view draws (`need`; a copy that is the whole
+   *           regular-session series covers any view, as `_viewRows` reads it): a switch is never given a shallower copy.
+   * A saved copy is JOINED under persist `_joinRefused` (fresh, newer, one price basis). ⛔ Whatever lands is judged by every
+   * paint rule the switch has: a device copy behind the session clock does not paint (`_deviceRefusal`, `_behindClock`).
+   */
+  function _deviceOver(key, showExtended, need) {
+    try {
+      const p = parseKey(key)
+      const s = S().peek(key)
+      if (!p || p.window || !isIntradayTf(p.tf) || !s || _deviceHeld(s) || !_behindClock(key, s, showExtended)) return null
+      const ext = extOf(showExtended)
+      const want = Number.isFinite(need) && need > 0 ? need : COVER_ROWS
+      return {
+        behind: (cur) => !!cur && !_deviceHeld(cur) && _behindClock(key, cur, showExtended),
+        paints: (cur, got) => !deviceRefusalOf({ ...cur, deviceRows: true, restSeen: false }, { extended: ext, through: got?.through ?? null, nowMs: now(), killed: deviceStoreKillSeen() })
+          && ((got?.n ?? got?.rows?.length ?? 0) >= want || Number.isFinite(got?.rthWholeFrom)),
+      }
+    } catch { return null }
+  }
+  /** The switch's one device read of `key`: urgent, with the judge above where a held copy is behind. ⛔ Exactly one
+   *  refreshDevice call per prepare: the race judges THIS read's landing (a held DEVICE copy is re-read by `_hydrate`
+   *  itself, urgently: that is the prepare's one read, and this one is not made). */
+  function _deviceRead(key, showExtended, need) {
+    const over = _deviceOver(key, showExtended, need)
+    return _deviceNow(key, over ? { urgent: true, over } : URGENT)
   }
   /**
    * ⭐ (2026-12-09, typed intraday `prepare`) THE SWITCH'S OWN DEVICE READ RACES THE ANSWER. The prepare asks the device
-   * (`_deviceNow`, urgent) beside the server, but the hydrate waits for the device only DEVICE_HYDRATE_WAIT_MS (persist):
+   * (`_deviceRead`, urgent) beside the server, but the hydrate waits for the device only DEVICE_HYDRATE_WAIT_MS (persist):
    * a copy that landed after that never took part, and the switch waited for the server's answer although the copy it
    * would paint was in (production records, typed stage: `rest|held:rest|why=ext:ok`, the device copy fine and committed
    * from the server ~100 ms later). Now the read's landing is one more contender, judged EXACTLY as a hydrated local copy
    * (`localFirst`: `_localPaints`, behind the clock held up to ROLL_HOLD_MAX_MS), and the report it wins is the local
    * copy's (`_markShort`, the lake's join, and a copy still short of the view unproved waits for the answer: never a short
-   * paint). An entry the rule refuses once the read settled never resolves (the answer decides, as before).
+   * paint). A device copy JOINED onto a saved one (`_deviceOver` above: the reducer marks its rows `deviceRows`) is
+   * judged by the same rule, on the same contender. An entry the rule refuses once the read settled never resolves (the
+   * answer decides, as before). Created ONCE per prepare and raced by both races (one of them runs).
    */
   function _deviceFirst(dev, key, tf, showExtended) {
     // (judged on the entry once the read settled: the hydrate's own device read may be the one that put the copy in)
@@ -542,7 +581,7 @@ export function createPrefetch(o = {}) {
       if (!_deviceRows(h) || !_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
       if (!_behindClock(key, h, showExtended)) return DEVICE_WON
       return new Promise((resolve) => setTimer(() => resolve(DEVICE_WON), ROLL_HOLD_MAX_MS))
-    })
+    }).catch(() => new Promise(() => {}))
   }
   /** _deviceFirst's win (the switch's own device read landed first and its copy paints) */
   const DEVICE_WON = Symbol('device-won')
@@ -1134,7 +1173,7 @@ export function createPrefetch(o = {}) {
   }
 
   // ── the handoff ─────────────────────────────────────────────────────────────
-  // `need` (2026-12-08): the rows the switch's view draws (useSymbolHandoff paintsWholeNow), for `_deviceOverAnswer`
+  // `need` (2026-12-08): the rows the switch's view draws (useSymbolHandoff paintsWholeNow), for `_deviceOver`
   function peekDisplayable(sym, tf, { showExtended, viewWindow = null, need = COVER_ROWS } = {}) {
     if (!sym || !tf) return false
     if (!isNativeTf(tf) || !isIntradayTf(tf)) return true
@@ -1142,9 +1181,6 @@ export function createPrefetch(o = {}) {
     if (!key) return true
     const held = S().peek(key)
     if (!held) _hydrate(key)   // the mem half lands synchronously
-    // ⭐ (2026-12-08) ...and a SERVER answer the switch will not paint (behind the clock) is looked at against the device's
-    // copy, which may replace it (`_deviceOverAnswer`; persist `_answerRefused` decides on landing)
-    else if (held.restSeen) _deviceOverAnswer(key, held, showExtended, need)
     // A held DEVICE copy is brought forward (its synchronous half lands now; a worker read, the poll sees)
     // ⭐ ...and one the rule refuses as 'stale' is re-read NEWER, here (review of #2565 against #2563). The switch's look
     // (its route, and every wake of its waiter) is the one door every member's switch goes through; the device rule's own
@@ -1160,6 +1196,9 @@ export function createPrefetch(o = {}) {
     // read: the first peek made the entry, and a warmer may have promoted the key since (the
     // handoff's 25 ms poll exists to see exactly that).
     else if (!(held.depth || held.restSeen || held.developing)) { try { S().persist.hydrateMem(key) } catch { /* derived */ } }
+    // ⭐ (2026-12-08) ...and a held copy the switch will not paint (behind the clock) is looked at against the device's copy
+    // (`_deviceOver`): its synchronous half (a copy read lately) lands now, a worker read wakes the waiter
+    else { const over = _deviceOver(key, showExtended, need); if (over) _deviceNow(key, { urgent: true, over }) }
     const s = S().peek(key)
     if (_deviceRefusal(s, showExtended)) return false
     // (A status in HANDOFF_PAINTS already means rows are held: status.deriveStatus answers
@@ -1185,36 +1224,6 @@ export function createPrefetch(o = {}) {
     if (!held) _hydrate(key)
     else if (!(held.depth || held.restSeen || held.developing || held.error)) { try { S().persist.hydrateMem(key) } catch { /* derived */ } }
     return S().peek(key)?.status === STATUS.UNAVAILABLE
-  }
-
-  /**
-   * ⭐ (2026-12-08) THE DEVICE COPY OVER A SERVER ANSWER BEHIND THE CLOCK. Measured on production (typed stage): 57 typed
-   * switches past 60 ms with the device's copy fine and the key held by a server answer that lacked a closed bucket by the
-   * clock (a thin name with no `verified_through` proof, or an answer read before the roll), so the switch asked again and
-   * waited for that answer (~100 ms). The device copy, when fresh, says itself what the answer could not: complete through
-   * its stamp (status.js `_deviceProves`). So the switch's look (only here: peekDisplayable, the urgent door every switch
-   * passes) asks the device for the key's copy, urgently, and persist lets that copy REPLACE the answer only under
-   * `_answerRefused` (persist.js: not on screen, fresh, no forming bar of the answer's still open, every row the answer
-   * holds from the copy's first row on held by the copy value for value, the reducer's basis proof over them). The judge
-   * handed to persist is read when the copy LANDS, on the entry as it is then:
-   *   behind  `_behindClock` (the switch's own rule): an answer that caught up meanwhile keeps the key
-   *   paints  the device's paint rule for THIS view, the one the chart's paint rule asks of the copy once it holds the key
-   *           (deviceRefusalOf: the 120 s rule, the current bucket's start, extended hours, a kill), and the copy holds
-   *           the rows the view draws (`need`; a copy that is the whole regular-session series covers any view, as
-   *           `_viewRows` reads it). A switch that would still wait is never given a shallower copy.
-   * The answer already in flight lands on the device copy as on any device copy (reducer applyRest P3-L1 / P4-L3).
-   */
-  function _deviceOverAnswer(key, s, showExtended, need) {
-    const p = parseKey(key)
-    if (!p || p.window || !isIntradayTf(p.tf) || !_behindClock(key, s, showExtended)) return
-    const ext = extOf(showExtended)
-    const want = Number.isFinite(need) && need > 0 ? need : COVER_ROWS
-    const over = {
-      behind: (cur) => !!cur?.restSeen && _behindClock(key, cur, showExtended),
-      paints: (cur, got) => !deviceRefusalOf({ ...cur, deviceRows: true, restSeen: false }, { extended: ext, through: got?.through ?? null, nowMs: now(), killed: deviceStoreKillSeen() })
-        && ((got?.n ?? got?.rows?.length ?? 0) >= want || Number.isFinite(got?.rthWholeFrom)),
-    }
-    try { S().persist?.refreshDevice?.(key, { urgent: true, over }) } catch { /* a device copy is optional */ }
   }
 
   /** Is the entry the device's copy (no server answer yet, and no other copy has taken the key since)? What the
@@ -1469,8 +1478,11 @@ export function createPrefetch(o = {}) {
       // otherwise the request leaves now and a local copy that paints still commits if it lands
       // before the answer.
       const t0 = now()
+      // (a held DEVICE copy: _hydrate re-reads it itself, urgently, and that read is the one the race judges)
+      const viaHydrate = _deviceHeld(S().peek(key))
       const hyd = _hydrate(key, URGENT)
-      const dev = _deviceNow(key)
+      const dev = viaHydrate ? hyd : _deviceRead(key, showExtended, need)
+      const devWon = date ? new Promise(() => {}) : _deviceFirst(dev, key, tf, showExtended)
       // The lake's whole depth loads from here, in parallel with the server (after the saved-copy
       // read: a saved copy is never overtaken). See _lakeAlone / _joined.
       // ⭐⭐ (2026-12-04, production: a click on a 5m + 60m board made ~80-95 /api/hist requests, most for symbols the
@@ -1512,7 +1524,7 @@ export function createPrefetch(o = {}) {
           if (!_behindClock(key, h, showExtended)) return LOCAL_PAINTS
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })
-        let won = await _on(key, 'race', Promise.race([req, localFirst, date ? new Promise(() => {}) : _deviceFirst(dev, key, tf, showExtended), _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
+        let won = await _on(key, 'race', Promise.race([req, localFirst, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
         if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join())); return _paintedOutcome(key) }
         if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
         if (won === LAKE_PAINTS) return 'lake'
@@ -1562,7 +1574,7 @@ export function createPrefetch(o = {}) {
       // for the same URL joins it.
       const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
-      let s = await _on(key, 'race', Promise.race([req, date ? new Promise(() => {}) : _deviceFirst(dev, key, tf, showExtended), _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
+      let s = await _on(key, 'race', Promise.race([req, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
       if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
       if (s === LAKE_PAINTS) return 'lake'
       if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended }))
@@ -2007,8 +2019,9 @@ export function createPrefetch(o = {}) {
       // (its history joined on an earlier visit) is not due, and takes the old path.
       const t0 = now()
       if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: rank, want: true, wantSignal: signal })
+      const viaHydrate = _deviceHeld(S().peek(key))   // a held DEVICE copy: _hydrate's own urgent read is the one read
       const hyd = _hydrate(key, typedAhead ? undefined : URGENT)
-      if (!typedAhead) _deviceNow(key)
+      if (!typedAhead && !viaHydrate) _deviceNow(key)
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
       if (!S().deepPending?.(key)) {
         const s = await ensure(key, { until: DAILY_PREPARED, priority: 'urgent', signal, _s0: s0 ?? null, cover })
