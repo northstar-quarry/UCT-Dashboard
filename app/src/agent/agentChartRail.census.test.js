@@ -155,8 +155,12 @@ function census() {
 // the host writers that can re-symbol, remove or replace charts on screen
 const FORBIDDEN_PATCH = new Set(['symbol', 'remove', 'grid', 'gridUndo', 'restore', 'do'])
 // a kind's writer source, minus the one chart write that cannot re-symbol: the chart's own settings object, alone
-// (indicatorEdits: host.charts.commit(chartRef, { settings: step.cs }))
-const writerSource = (kind) => String(kind.commit || '').replace(/charts\.commit\(\s*[\w.]+\s*,\s*\{\s*settings:\s*[\w.]+\s*\}\s*\)/g, '')
+// (indicatorEdits: host.charts.commit(chartRef, { settings: step.cs })) — and the same write as a ternary whose other branch is
+// the LITERAL "drop the stored settings blob" ({ settings: null, drop: ['settings'] }: the host deletes only tf / settings, main
+// tab only). Any other drop list, any other key, or a computed patch is left in and still reads as a chart writer.
+const SETTINGS_OR_DROP = /charts\.commit\(\s*[\w.]+\s*,\s*[\w.!]+\s*\?\s*\{\s*settings:\s*null\s*,\s*drop:\s*\[\s*'settings'\s*\]\s*\}\s*:\s*\{\s*settings:\s*[\w.]+\s*\}\s*\)/g
+const SETTINGS_ONLY = /charts\.commit\(\s*[\w.]+\s*,\s*\{\s*settings:\s*[\w.]+\s*\}\s*\)/g
+const writerSource = (kind) => String(kind.commit || '').replace(SETTINGS_OR_DROP, '').replace(SETTINGS_ONLY, '')
 const CHART_WRITERS = /charts\.commit|applyBoard|widgets\.remove|layouts\.open|enterGrid|applyGridTemplate|applyCustomLayout|restoreSnapshot|updateCellAt|setSymbol/
 
 describe('CHART RAIL census — by tool, from the registry', () => {
@@ -217,6 +221,31 @@ describe('CHART RAIL census — by tool, from the registry', () => {
       }
       expect(checked, r.name).toBeGreaterThan(0)
     }
+  })
+})
+
+// the structural strip itself, on fixture writer sources (never product code): only the settings write, alone or as the literal
+// drop-settings ternary, is stripped; every wider form still reads as a chart writer
+describe('CHART RAIL census — the structural strip (controls)', () => {
+  const structural = (src) => !CHART_WRITERS.test(writerSource({ commit: src }))
+  const TERNARY = (drop, key = 'settings') => `commit(host, step) { if (!host.charts.commit(chartRef, dropSettings ? { settings: null, drop: ${drop} } : { ${key}: step.cs })) throw fail('x') }`
+  it('(1) the settings object alone still strips (structural)', () => {
+    expect(structural(`commit(host, step) { if (!host.charts.commit(chartRef, { settings: step.cs })) throw fail('x') }`)).toBe(true)
+  })
+  it("(2) a drop list wider than ['settings'] still reads as a chart writer", () => {
+    expect(structural(TERNARY("['settings', 'symbol']"))).toBe(false)
+    expect(structural(TERNARY("['tf']"))).toBe(false)
+    expect(structural(TERNARY('keys'))).toBe(false)
+  })
+  it('(3) a symbol key still reads as a chart writer — alone or in the ternary', () => {
+    expect(structural(`commit(host, step) { host.charts.commit(chartRef, { symbol: step.sym }) }`)).toBe(false)
+    expect(structural(TERNARY("['settings']", 'symbol'))).toBe(false)
+  })
+  it("(4) the literal drop-settings ternary reads as structural", () => {
+    expect(structural(TERNARY("['settings']"))).toBe(true)
+  })
+  it('a second writer beside a stripped settings write still reads as a chart writer', () => {
+    expect(structural(`${TERNARY("['settings']")} host.charts.setSymbol(chartRef, 'X')`)).toBe(false)
   })
 })
 
