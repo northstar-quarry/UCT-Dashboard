@@ -53,6 +53,8 @@ export function deriveStatus(s, ctx = {}) {
   if (s.restSeen && s.pendingHistoryRev != null) return STATUS.UPDATING
   // ⭐ (review of #2721) the switch painted this copy without a bucket that has closed (its hold ran out): it is not current
   if (s.awaitingClosed != null) return STATUS.UPDATING
+  // ⛔ (2026-12-10) it holds bars the server's answer lacked (reducer `keptFrom`): asked again, never called current
+  if (s.keptFrom != null) return STATUS.UPDATING
 
   if (isDateTf(s.tf)) {
     let behind = false
