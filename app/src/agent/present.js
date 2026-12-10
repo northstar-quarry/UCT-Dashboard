@@ -39,12 +39,37 @@ export const STUDY_MAX_FACT_CHARS = 600
 export const moreFactsLine = (n) => `${n} more ${n === 1 ? 'fact is' : 'facts are'} under Details.`
 export const STUDY_FACTS_HELD = 200   // the most kept at all (the server's own worst case is under STUDY_MAX_FACTS, pinned)
 
-const str = (v, n = 400) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n))
+// ⭐ NO SILENT CUTS (owner live findings 2026-12-05: "some summaries are truncated"). A string past its bound ends on a
+// WORD with "…" (never mid-word, never a bare slice), and its full value stays reachable: presentOf keeps every string it
+// shortened under Details (`details.clipped`, "In full"), bounded.
+export const clip = (s, n) => {
+  if (s.length <= n) return s
+  const room = s.slice(0, Math.max(1, n - 1))
+  const sp = room.lastIndexOf(' ')
+  const cut = sp >= Math.floor(n * 0.6) ? room.slice(0, sp + 1) : room
+  return `${cut.replace(/[\s,;:·—–-]+$/, '')}…`
+}
+const CLIPPED_KEPT = 10
+const CLIPPED_CHARS = 4000
+let clipped = null   // the strings presentOf shortened (set only while it runs; presentOf is synchronous)
+const str = (v, n = 400) => {
+  const s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim()
+  if (s.length <= n) return s
+  if (clipped && clipped.length < CLIPPED_KEPT) {
+    const full = clip(s, CLIPPED_CHARS)
+    if (!clipped.includes(full)) clipped.push(full)
+  }
+  return clip(s, n)
+}
 const items = (xs, n = 24) => (Array.isArray(xs) ? xs : []).filter(x => x && x.label != null && x.value != null).slice(0, n)
   .map(x => ({ label: str(x.label, 120), value: str(x.value, 120), ...(x.note ? { note: str(x.note, 160) } : {}), ...(x.tone ? { tone: str(x.tone, 12) } : {}),
     ...(Array.isArray(x.aka) && x.aka.length ? { aka: x.aka.slice(0, 6).map(a => str(a, 40).toLowerCase()) } : {}) }))
-const table = (t, n = 60, cols = 8) => (t && Array.isArray(t.columns) && Array.isArray(t.rows) && t.columns.length
-  ? { columns: t.columns.slice(0, cols).map(c => ({ key: String(c.key), label: str(c.label, 90) })), rows: t.rows.slice(0, n) }
+//: ⭐ NO SILENT COLUMN DROP (2026-12-05): a result keeps up to COLS_HELD columns (the card shows the first few and a
+//: "+N columns" control, AgentResult Rows); past that the view says how many it left out (`omitted`), never quietly
+export const COLS_HELD = 24
+const table = (t, n = 60, cols = COLS_HELD) => (t && Array.isArray(t.columns) && Array.isArray(t.rows) && t.columns.length
+  ? { columns: t.columns.slice(0, cols).map(c => ({ key: String(c.key), label: str(c.label, 90) })), rows: t.rows.slice(0, n),
+      ...(t.columns.length > cols ? { omitted: t.columns.length - cols } : {}) }
   : null)
 const link = (l) => (l && typeof l.href === 'string' && l.href.startsWith('/') ? { href: l.href, label: str(l.label, 80) || 'Open' } : null)
 // OPEN CHART (2026-10-13): the chart series / instrument a card represents, set by the CAPABILITY from
@@ -94,7 +119,19 @@ function conciseText(text, detail) {
   const heads = blockHeads(t)
   // (blocks that are nothing but their first line: all of it is in the lead, so there is nothing left to tuck away)
   if (heads) return { lead: heads.join('\n'), rest: lines.filter(l => l.trim()).length > heads.length ? t : '' }
-  return { lead: lines[0].length <= LEAD_CHARS * 1.6 ? lines[0] : `${lines[0].slice(0, LEAD_CHARS)}…`, rest: t }
+  return { lead: leadOf(lines[0]), rest: t }
+}
+// The lead line, held to the card: whole when short; otherwise its leading WHOLE SENTENCES that fit (a long scan summary
+// keeps "N stocks match (…). Showing the first 10 by …" and leaves the rest to Details); a first sentence that is itself
+// too long is cut at a word with "…" (2026-12-05: the 220-character slice cut summaries mid-word).
+const LEAD_MAX = LEAD_CHARS * 1.6
+function leadOf(line) {
+  if (line.length <= LEAD_MAX) return line
+  let end = 0
+  for (let i = 0; i < line.length && i < LEAD_MAX; i++) {
+    if ('.!?'.includes(line[i]) && (i + 1 === line.length || /\s/.test(line[i + 1]))) end = i + 1
+  }
+  return end > 0 ? line.slice(0, end) : clip(line, LEAD_CHARS)
 }
 
 /** Is this a usable view (a known kind with something to show)? */
@@ -115,7 +152,11 @@ export function isView(v) {
  * Any answer → one view. `answer` is what a query capability returned: a string, or
  * { text, table?, link?, sources?, present? }. `message` is the member's request (intent).
  */
-export function presentOf(answer, { message = '' } = {}) {
+export function presentOf(answer, opts = {}) {
+  clipped = []
+  try { return presentAnswer(answer, opts) } finally { clipped = null }
+}
+function presentAnswer(answer, { message = '' } = {}) {
   const a = typeof answer === 'string' || answer == null ? { text: answer || '' } : answer
   const detail = wantsDetail(message)
   const full = String(a.text || '').trim()
@@ -185,6 +226,9 @@ export function presentOf(answer, { message = '' } = {}) {
   if (p && tbl && view.kind !== 'table' && view.kind !== 'headlines' && !det.table) det.table = tbl
   // (a study: Details holds the full table at its own width, every column labelled)
   if (p && view.kind === 'study' && det.table) det.table = table(a.table, 60, 16) || det.table
+  // (every string shortened above, in full: "In full" under Details)
+  if (clipped.length) det.clipped = [...clipped]
+  clipped = null
   if (Object.keys(det).length) view.details = det
   if (lnk) view.link = lnk
   if (chart && view.kind !== 'error') view.chart = chart
@@ -200,6 +244,7 @@ export function compactView(view, max = VIEW_MAX_CHARS) {
   if (!isView(view)) return null
   const v = JSON.parse(JSON.stringify(view))
   const size = () => JSON.stringify(v).length
+  if (size() > max && v.details?.clipped) { delete v.details.clipped; v.details.trimmed = true }
   if (size() > max && v.details?.table) { delete v.details.table; v.details.trimmed = true }
   if (size() > max && v.details?.text) { v.details.text = `${v.details.text.slice(0, 1500)}…`; v.details.trimmed = true }
   if (size() > max && v.table) { v.table = { ...v.table, rows: v.table.rows.slice(0, 12) }; v.trimmed = true }
