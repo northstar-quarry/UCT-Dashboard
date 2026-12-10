@@ -4,7 +4,7 @@ Mutants this file must kill:
   DS-1 `modes()` reads any value as on                         -> test_modes_are_read_from_the_switch
   DS-2 the schema accepts a parameter with no provenance        -> test_the_schema_refuses_a_number_with_no_provenance
   DS-3 an invalid spec is returned as a spec                    -> test_an_invalid_spec_is_not_a_spec
-  DS-4 the call is made with the allowance spent                -> test_no_call_when_the_allowance_is_spent
+  DS-4 the call is made with the house budget spent             -> test_no_call_when_the_house_budget_is_spent
   DS-5 a material ambiguity WITH a default reads as clarify     -> test_act_of_asks_only_without_a_default
   DS-6 shadow records before the turn is answered               -> test_the_record_waits_for_both_halves
   DS-7 the switch off still starts a call                       -> test_off_starts_nothing
@@ -53,6 +53,7 @@ def model(monkeypatch):
     from api.services.catalyst import cost_guard
     monkeypatch.setattr(engine, "_get_anthropic_client", lambda: _Client(seen, state["answer"]))
     monkeypatch.setattr(cost_guard, "may_member_spend", lambda *_a, **_k: True)
+    monkeypatch.setattr(cost_guard, "may_synthesize", lambda *_a, **_k: True)
     monkeypatch.setattr(cost_guard, "record", lambda *_a, **_k: 0.01)
     monkeypatch.setattr(dc, "spend_for", lambda *_a, **_k: 0.0)
     monkeypatch.setattr(dc, "_record_spend", lambda *_a, **_k: None)
@@ -98,11 +99,13 @@ def test_an_invalid_spec_is_not_a_spec(model):
     assert out["status"] == "invalid" and out["spec"] is None and out["errors"]
 
 
-def test_no_call_when_the_allowance_is_spent(model, monkeypatch):
-    from api.services import definition_concierge as dc
-    monkeypatch.setattr(dc, "spend_for", lambda *_a, **_k: 5.0)
+def test_no_call_when_the_house_budget_is_spent(model, monkeypatch):
+    from api.services.catalyst import cost_guard
+    monkeypatch.setattr(cost_guard, "may_synthesize", lambda *_a, **_k: False)
     out = door_spec.compute("x", user_id=1, cap_usd=1.0)
     assert out["status"] == "cap" and model.seen == []
+    monkeypatch.setattr(cost_guard, "may_synthesize", lambda *_a, **_k: True)       # control: room, one call
+    assert door_spec.compute("x", user_id=1, cap_usd=1.0)["status"] == "ok" and len(model.seen) == 1
 
 
 def test_a_failed_call_never_raises(monkeypatch):
@@ -125,8 +128,12 @@ def test_act_of_asks_only_without_a_default():
 
 def test_lane_of_follows_the_shape():
     assert door_spec.lane_of(GOOD) == "formula"
-    assert door_spec.lane_of({**GOOD, "needs_state": True}) == "js"
-    assert door_spec.lane_of({**GOOD, "visuals": [{"kind": "box"}]}) == "js"
+    # (2026-12-10) the formula lane's drawing is READ from the capability registry: state alone is no script
+    assert door_spec.lane_of({**GOOD, "needs_state": True}) == "formula"
+    assert door_spec.lane_of({**GOOD, "visuals": [{"kind": "box"}]}) == "js"                 # formula: no box
+    assert door_spec.lane_of({**GOOD, "visuals": [{"kind": "table"}]}) == "formula"          # formula: yes
+    assert door_spec.lane_of({**GOOD, "visuals": [{"kind": "gradient", "where": "price"}]}) == "js"
+    assert door_spec.lane_of({**GOOD, "visuals": [{"kind": "gradient", "where": "pane"}]}) == "formula"
     assert door_spec.lane_of({**GOOD, "lane_requested": "pine", "needs_state": True}) == "pine"
     assert door_spec.lane_of({**GOOD, "kind": "edit"}, current="pine") == "pine"
 

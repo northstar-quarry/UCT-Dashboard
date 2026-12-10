@@ -186,10 +186,14 @@ def test_a_visual_that_drew_nothing_is_found():
 def test_an_edit_checks_only_what_it_changes():
     spec = {**SPEC, "kind": "edit", "edit_target": "Signal",
             "parts": [{**SPEC["parts"][0], "status": "kept"},
-                      {**SPEC["parts"][1], "status": "changed"}]}
+                      {**SPEC["parts"][1], "status": "new"}]}
     found = door_check.check(spec, door_check.from_formula(WITHOUT_RISING))
     assert [f.part for f in found] == ["rising_volume"]
     spec["parts"][1]["status"] = "kept"
+    assert door_check.check(spec, door_check.from_formula(WITHOUT_RISING)) == []
+    # (2026-12-10) a CHANGED part restates the formula it changes ("make it orange" re-reads the whole rule): its
+    # operands are not judged against a patch that holds only the change; its numbers are
+    spec["parts"][1]["status"] = "changed"
     assert door_check.check(spec, door_check.from_formula(WITHOUT_RISING)) == []
 
 
@@ -272,3 +276,104 @@ def test_built_of_reads_each_lane():
     assert door_check.built_of({"ok": True, "turn": "js", "script": {"source": "x"}})[0] == "js"
     assert door_check.built_of({"ok": True, "turn": "question"}) is None
     assert door_check.built_of({"ok": False}) is None
+
+
+# ── (2026-12-10) the three false-flag families of the first slice, each with a control ─────────────────────────────
+
+def _sym(value, series="close"):
+    return {"type": "sym", "value": value, "args": [_s(series)]}
+
+
+def _breadth_spec(provenance, what="percent of S&P 500 stocks above their 50-day moving average"):
+    return {**SPEC, "summary": "breadth divergence",
+            "parts": [{"id": "breadth", "role": "line", "what": what, "expression": "sym(S5FI).close",
+                       "conditions": [],
+                       "parameters": [{"name": "breadth_symbol", "value": "S5FI", "unit": "other",
+                                       "provenance": provenance}]}],
+            "visuals": []}
+
+
+def test_a_breadth_series_served_under_uct_s_own_name():
+    """breadth-013: the spec wrote TradingView's S5FI; the build reads UCTA50, the served series (the registry)."""
+    built = _env(_sym("UCTA50"))
+    assert "UCTA50" in door_check.registry_reads()
+    assert door_check.check(_breadth_spec("default"), door_check.from_formula(built)) == []
+    # the member typed S5FI: the served read counts only when its topic is what their words name
+    assert door_check.check(_breadth_spec("member"), door_check.from_formula(built)) == []
+    unrelated = _breadth_spec("member", what="the S5FI line")
+    assert {f.code for f in door_check.check(unrelated, door_check.from_formula(built))} == {"operand-missing"}
+    # control: no served read at all, the vendor ticker is still a missing operand
+    assert [f.code for f in door_check.check(_breadth_spec("default"), door_check.from_formula(
+        _env(_s("close"))))] == ["operand-missing"]
+
+
+def test_a_served_read_carries_the_numbers_in_its_name():
+    """breadth-026: "% above the 200 MA" built as UCTA200 holds the member's 200."""
+    spec = {**SPEC, "parts": [{"id": "breadth", "role": "line", "what": "percent above the 200-day MA",
+                               "expression": "breadth:S5TH", "conditions": [],
+                               "parameters": [{"name": "ma_length", "value": 200, "unit": "days",
+                                               "provenance": "member"}]}], "visuals": []}
+    assert door_check.check(spec, door_check.from_formula(_env(_sym("UCTA200")))) == []
+    assert [f.code for f in door_check.check(spec, door_check.from_formula(_env(_sym("UCTA50"))))] == [
+        "number-missing"]                                                                       # control
+
+
+def test_a_function_a_script_computes_by_hand():
+    """multi_part-019: ADX written out by hand (`adx = ta.rma(dx, alen)`) computes adx."""
+    spec = {**SPEC, "parts": [{"id": "adx_line", "role": "line", "what": "ADX", "expression": "adx($len)",
+                               "conditions": [], "parameters": []}], "visuals": []}
+    by_hand = ('//@version=5\nindicator("t")\nlen = input.int(14, "Len")\ntr = ta.rma(ta.tr, len)\n'
+               'dx = 100 * math.abs(tr - tr[1])\nadx = ta.rma(dx, len)\nplot(adx)\n')
+    assert door_check.check(spec, door_check.from_pine(by_hand)) == []
+    assert [f.code for f in door_check.check(spec, door_check.from_pine(by_hand.replace("adx", "trend")))] == [
+        "operand-missing"]                                                                       # control
+
+
+def test_a_highest_written_as_a_loop_or_an_expanding_max():
+    spec = {**SPEC, "parts": [{"id": "peak", "role": "value", "what": "the 20-bar high",
+                               "expression": "highest(high, 20)", "conditions": [], "parameters": []}], "visuals": []}
+    loop = ("export default { inputs: { len: { default: 20 } }, outputs: { hi: { type: 'line' } },\n"
+            "  calc(bar) { let top = -Infinity\n    for (let i = 0; i < 20; i++) { const h = bar.past('high', i)\n"
+            "      if (h > top) top = h }\n    return { hi: top } } }\n")
+    assert door_check.check(spec, door_check.from_js(loop)) == []
+    assert door_check.check(spec, door_check.from_formula(_env(_call("cummax", _s("high"))))) == []
+    flat = loop.replace("for (let i = 0; i < 20; i++) {", "{").replace("if (h > top) top = h", "top = h")
+    assert [f.code for f in door_check.check(spec, door_check.from_js(flat))] == ["operand-missing"]   # control
+
+
+def test_a_library_composite_computes_what_it_expands_to():
+    """multi_timeframe-019: `bbLower` IS an sma and a stdev (`call_expansions`)."""
+    spec = {**SPEC, "parts": [{"id": "band", "role": "line", "what": "lower Bollinger band",
+                               "expression": "sma(close, 20) - 2 * stdev(close, 20)", "conditions": [],
+                               "parameters": []}], "visuals": []}
+    assert door_check.check(spec, door_check.from_formula(_env(_call("bbLower", _s("close"), _num(20), _num(2))))) == []
+    assert [f.code for f in door_check.check(spec, door_check.from_formula(_env(_call("sma", _s("close"), _num(20)))))
+            ] == ["operand-missing"]                                                             # control: no stdev
+
+
+def test_a_bar_offset_is_a_number_of_the_build():
+    """stats_table-001: "selling 10 days later" is the build's `close[10]`."""
+    spec = {**SPEC, "parts": [{"id": "exit", "role": "stat", "what": "return 10 days later",
+                               "expression": "(close - close[$hold]) / close[$hold] * 100", "conditions": [],
+                               "parameters": [{"name": "hold", "value": 10, "unit": "days", "provenance": "member"}]}],
+            "visuals": []}
+    assert door_check.check(spec, door_check.from_formula(_env(_op("/", _s("close"), _off(10, _s("close")))))) == []
+    assert [f.code for f in door_check.check(spec, door_check.from_formula(
+        _env(_op("/", _s("close"), _off(5, _s("close"))))))] == ["number-missing"]               # control
+
+
+def test_a_stats_table_s_sketched_markers_are_not_required():
+    spec = {**SPEC, "parts": [{"id": "entry", "role": "signal", "what": "close above the 20-day high",
+                               "conditions": [], "parameters": []},
+                              {"id": "stats", "role": "table", "what": "win rate", "conditions": [], "parameters": []}],
+            "visuals": [{"kind": "table", "part": "stats", "where": "table"},
+                        {"kind": "marker", "part": "entry", "where": "price", "colour": "green",
+                         "colour_provenance": "default"}]}
+    table_only = {"disposition": "change", "ops": [
+        {"op": "create", "name": "t", "placement": "pane", "primary": "r",
+         "outputs": [{"key": "r", "label": "Rate", "tree": _s("close")}]}, {"op": "set_table", "cells": []}]}
+    assert door_check.check(spec, door_check.from_formula(table_only)) == []
+    no_table = {**spec, "visuals": [spec["visuals"][1]]}                                          # control
+    assert [f.code for f in door_check.check(no_table, door_check.from_formula(table_only))] == ["visual-missing"]
+    asked = {**spec, "visuals": [spec["visuals"][0], {**spec["visuals"][1], "colour_provenance": "member"}]}
+    assert [f.code for f in door_check.check(asked, door_check.from_formula(table_only))] == ["visual-missing"]
