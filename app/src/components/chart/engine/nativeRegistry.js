@@ -188,7 +188,7 @@ import { runHalfProgramBound, runHalfProgramStamped } from './runHalfProgram.js'
 import { registeredRunHalfObjectRail, runHalfSettingsAdmitted } from './runHalfRailSeam.js'
 // ⭐ SETTINGS PARITY (2c): the run half is handed the chart's own values (`runHalfInputs.js`)
 import { runHalfRunInputs, runHalfOnlySettingMoved } from './runHalfInputs.js'
-import { runtimeInputSpecsOf } from './runtime/runtimeInputs.js'
+import { runtimeInputSpecsOf, awaitingPickOf, awaitingPickSentence } from './runtime/runtimeInputs.js'
 import { noteRunHalfAnswer } from './runHalfTelemetry.js'
 import { runtimePaneEnabled, runtimePaneBuilt, runtimePanePermitted } from './runtimePaneGate'
 // ⭐ W5-T2 — the lower-timeframe gate is registered at this door (`lowerTfServing.js`),
@@ -2337,6 +2337,8 @@ export function runtimeRunStopOf(def, cols) {
   const first = Object.values(columnErrors(cols))[0]
   if (!first || !first.guard) return null
   const why = String(first.message || '').trim()
+  // ⭐ PICK ON THE CHART — a wait for the member, said in the member's words, never as a stop
+  if (first.guard === RUNTIME_AWAITING_PICK_GUARD) return { guard: first.guard, sentence: why, waiting: true }
   return {
     guard: first.guard,
     sentence: `not drawn on this chart (${first.guard}): ${why || 'the per-bar run computed nothing'}`,
@@ -2608,6 +2610,10 @@ export const RUNTIME_LOAD_FAILED_GUARD = 'runtime:load-failed'
  *  put on the kill list. */
 export const RUNTIME_SWITCHED_OFF_GUARD = 'runtime:switched-off'
 export const RUNTIME_KILLED_GUARD = 'runtime:killed'
+/** ⭐⭐ PICK ON THE CHART (2026-12-10) — a runtime document with a `confirm = true` input the member
+ *  has not picked yet (`runtimeInputs.js::awaitingPickOf`). A WAITING state, not a refusal: nothing
+ *  runs (TradingView creates no study until the pick, capture Q-D5), and the strip says what to do. */
+export const RUNTIME_AWAITING_PICK_GUARD = 'runtime:awaiting-pick'
 
 function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
   const keys = Object.keys((def.compute && def.compute.outputs) || {})
@@ -2643,6 +2649,10 @@ function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
         + 'definition is kept; it is drawn again once the bar has finished.')
     }
   }
+  // ⭐⭐ PICK ON THE CHART — asked after the gates above, before the lane loads or runs: the run would refuse the same way
+  // (`pineRuntimeFrontend.js::bindPickInput`), and the chart arms the pick from this answer.
+  const awaiting = awaitingPickOf(def, inputs)
+  if (awaiting) return reasonFor(RUNTIME_AWAITING_PICK_GUARD, awaitingPickSentence(awaiting.label))
   if (!_runtimeLane) {
     if (_runtimeLoadFailed !== null && runtimePaneEnabled()) {
       return reasonFor(RUNTIME_LOAD_FAILED_GUARD, 'the part of the app that draws a script bar by bar could not '
