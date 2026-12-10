@@ -400,6 +400,13 @@
  *  object door keep master's answer. Census 9: 11 servable v1/v2 scripts declined `pine:state` by the runtime lane.
  *  Rail: runtime/__tests__/censusW1V2SelfRef.test.js (every plot of the S1 capture, every bar; synthetic shapes by
  *  hand from bar 0). */
+/** NUMBER PENDING = (census wave 3; fix/census-run-stops) A SYMBOL'S TEXT IS A STRING IN THE RUNTIME LANE: a bare
+ *  `syminfo.ticker` / `root` / `timezone` / ... read by a runtime run (a table cell, a label, a concatenation) is the
+ *  binding's own settled text (`bind.js::symbolConstantsWith`, the one authority the plot and object lanes read),
+ *  lowered as a string constant as `timeframe.period` already was. It reached the columnar resolver, which can only ASK
+ *  about text, and the run stopped `interpret:bind-time-text` with the field settled. An unsettled field still refuses
+ *  by name. Census (run-owned drawings): 8 stopped this way. Witness: volatility-coil-edge-bullbyte RDDT 1D
+ *  (2026-11-17) grades MATCH (was DIVERGE). Rail: runtime/__tests__/censusSyminfoText.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
