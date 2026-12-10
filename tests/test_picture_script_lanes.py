@@ -1,0 +1,117 @@
+"""⭐⭐ (2026-12-10) A PICTURE TURN REACHES THE SCRIPT LANES.
+
+A member attaches a picture of an indicator whose parts no formula draws (boxes, labels, segments between bars, tables).
+The formula lane answers `unsupported` for those parts, and before this change the turn stopped there: a picture turn
+was a formula turn only, because the script lanes never saw the picture. Held here:
+  * a picture turn takes the ordinary routes: the formula lane's `unsupported` hands it to the JavaScript lane, and that
+    call carries the picture (image block first) and the script lanes' picture note;
+  * words that name a script object go to the Pine lane first, with the picture;
+  * a picture the reader refuses is refused before ANY lane is tried, the script lanes included;
+  * a failed script call is charged the picture's worst case in tokens, never its base64 bytes;
+  * a turn with no picture sends exactly the text it always did.
+
+The picture is the synthetic 8x4 PNG of `tests/fixtures/g1_picture_turn/`. No paid calls: every model call is scripted.
+"""
+from __future__ import annotations
+
+import pytest
+
+from api.services import definition_conversation as dc
+from api.services import indicator_from_image as vision
+from api.services import script_conversation as sc
+from api.services import script_js_conversation as sjs
+from tests.test_g1_picture_turn import PICTURE, PNG, vision_on  # noqa: F401 -- fixture by name
+from tests.test_p2_truth_server import _B, conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+from tests.test_script_conversation import lane, writes  # noqa: F401 -- fixture by name
+
+CHART = {"sym": "NVDA", "tf": "D"}
+ACCEPTS = ["note.by", "offer", "script", "js"]
+DECLINE = env(0, [], disposition="unsupported",
+              reply="A formula cannot draw the boxes and labels this picture shows.")
+PROGRAM = ("indicator({ name: 'Zones', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
+           "bar.box('z', bar.index - 5, bar.high, bar.index, bar.low, { border: '#2962ff' }); "
+           "return { a: bar.close } } })")
+
+
+def js_writes(source=PROGRAM, reply="Zones drawn as boxes, with the close."):
+    answer = {"disposition": "script", "name": "Zones", "source": source, "reply": reply}
+    return _B(content=[_B(type="tool_use", id="tu_js", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
+              usage=_B(input_tokens=900, output_tokens=400))
+
+
+def ask(conv, words="Recreate this indicator", accepts=ACCEPTS, **kw):
+    return conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=accepts, **kw)
+
+
+def first_content(call):
+    return call["messages"][0]["content"]
+
+
+def test_a_picture_the_formula_lane_declines_is_drawn_by_the_javascript_lane_which_sees_it(
+        conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes()])
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == "js"
+    content = first_content(client.calls[1])
+    assert content[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}
+    assert content[1]["type"] == "text" and content[1]["text"].endswith(sc.SCRIPT_PICTURE_NOTE)
+    assert "<member_request>" in content[1]["text"]
+
+
+def test_words_that_name_a_script_object_go_to_the_pine_lane_with_the_picture(conv, clean_env, model, vision_on, lane):
+    client = model([writes()])
+    r = ask(conv, "Show a label in the corner like this picture", image=PICTURE, accepts=["note.by", "offer", "script"])
+    assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    content = first_content(client.calls[0])
+    assert content[0]["type"] == "image" and content[1]["text"].endswith(sc.SCRIPT_PICTURE_NOTE)
+
+
+def test_a_refused_picture_is_refused_before_any_lane_the_script_lanes_included(conv, clean_env, model, vision_on, lane):
+    client = model([])
+    r = ask(conv, "Show a label in the corner like this picture", image={"media_type": "image/tiff", "data": PNG})
+    assert r["ok"] is False and r["gate"] == "vision:image-type" and client.calls == []
+    assert r["reason"] == vision.REFUSALS["vision:image-type"]
+
+
+def test_a_picture_while_the_reader_is_switched_off_reaches_no_lane(conv, clean_env, model, lane, monkeypatch):
+    monkeypatch.delenv("INDICATOR_VISION_ENABLED", raising=False)
+    client = model([])
+    r = ask(conv, "Show a label in the corner like this picture", image=PICTURE)
+    assert r["gate"] == "vision:disabled" and client.calls == []
+
+
+def test_a_turn_with_NO_picture_sends_the_script_lanes_text_as_it_always_was(conv, clean_env, model, lane):
+    client = model([emits(DECLINE), js_writes()])
+    ask(conv)
+    assert [isinstance(first_content(c), str) for c in client.calls] == [True, True]
+    assert sc.SCRIPT_PICTURE_NOTE not in first_content(client.calls[1])
+
+
+@pytest.mark.parametrize("lane_mod, build", [
+    (sjs, lambda words, picture: sjs._messages(words, CHART, None, picture=picture)),
+    (sc, lambda words, picture: sc._messages(words, CHART, None, picture=picture)),
+])
+def test_each_script_lane_puts_the_picture_first_and_the_words_after(lane_mod, build):
+    picture = {"media_type": "image/png", "data": PNG}
+    with_it, without = build("draw this", picture), build("draw this", None)
+    assert with_it[0]["content"][0]["source"]["data"] == PNG
+    assert with_it[0]["content"][1]["text"] == without[0]["content"] + sc.SCRIPT_PICTURE_NOTE
+
+
+def test_a_failed_script_call_is_charged_the_pictures_worst_case_never_its_bytes(conv, clean_env, model, vision_on,
+                                                                                  lane, monkeypatch):
+    charged = []
+    from api.services import definition_concierge as concierge
+    monkeypatch.setattr(concierge, "charge_unreported", lambda exc, *a: charged.append(a[-1]) or 0.0)
+
+    def boom(_messages):
+        raise RuntimeError("the call failed")
+    monkeypatch.setattr(sjs, "_call_model", boom)
+    model([emits(DECLINE)])
+    ask(conv, image=PICTURE)
+    js_request = [c for c in charged if c["tools"][0]["name"] == sjs.TOOL_NAME]
+    assert js_request, charged
+    block = js_request[0]["messages"][0]["content"][0]
+    assert block["source"]["data"] == "x" * vision.IMAGE_TOKENS_WORST

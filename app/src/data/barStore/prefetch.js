@@ -298,6 +298,8 @@ export const LAKE_JOIN_WAIT_MS = 550
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
  *  DAILY_HOLD_MAX_MS = 400), so the prepare's outcome, not the hang guard, commits. */
 export const DEEP_JOIN_WAIT_MS = 380
+/** (2026-12-10) The most older windows a prepare asks for a view wider than its rows (`_olderForView`). */
+export const OLDER_READS_MAX = 8
 /** The edge warm of a list (edgeWarmList): the chart timeframes that warm (the chart's own, then 60m,
  *  the deepest and slowest cold), the rows per list, the keys per page (each ~1 index GET + 2-23 HEADs),
  *  and how long after the latest list it starts. */
@@ -1512,9 +1514,36 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
     if (key) errWhy.delete(key)
     let out
-    try { out = await _prepareForDisplay(sym, tf, opts) } finally { if (key) waits.delete(key) }   // (its report: no await left)
+    try {
+      out = await _prepareForDisplay(sym, tf, opts)
+      if (key && out !== 'error' && out !== 'nodata' && out !== 'hang') await _on(key, 'older', _olderForView(key, opts))
+    } finally { if (key) waits.delete(key) }   // (its report: no await left)
     if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
     return out
+  }
+
+  /**
+   * ⛔⛔ (2026-12-10, a popular-names sweep: SLV 1m held 4.07 s on 1,155 of the 7,419 rows its view draws, SOXX 15m on 1,011 of
+   * 6,851, with nothing asked after the first 100 ms) A PREPARE NEVER REPORTS SHORT WITH NOTHING ON ITS WAY. The switch never
+   * commits a short page (useSymbolHandoff paintsWholeNow), so once the answer is in and the lake's load is over (it
+   * failed, was given up by the hidden layer that began it, or was refused on another price basis), a view wider than the
+   * first page waited for rows nobody had asked for, to the hang guard. So the rows just older than the held ones are
+   * asked, the chart's own scroll-back (the lake, else the server's window, joined by its rules), until the view is
+   * covered, there are none, or OLDER_READS_MAX. The switch's own watch commits the moment they cover it.
+   */
+  async function _olderForView(key, { signal = null, showExtended, need = 0 } = {}) {
+    const p = parseKey(key)
+    if (!(need > 0) || !p || p.window || !isIntradayTf(p.tf)) return
+    const st = S()
+    for (let i = 0; i < OLDER_READS_MAX && !signal?.aborted; i++) {
+      if (_viewRows(st.peek(key), key, extOf(showExtended), need) >= need || _wholeSeries(key) || st.nothingOlder?.(key)) return
+      // (a lake load still out, whoever began it: waited for, and no longer a quiet one's)
+      if (st.lakeLoading?.(key)) { try { await st.lakeSeed?.(key, { awaited: true }) } catch { /* it failed: asked below */ } continue }
+      let res = null
+      try { res = await st.scrollBack?.(key, { priority: 'visible' }) } catch { res = null }
+      if (res?.filling) await new Promise((resolve) => setTimer(resolve, Math.min(res.retryAfterMs || 1000, 1000)))   // (the server still reads it)
+      else if (!res?.aborted && !(res?.added > 0)) return   // (aborted: the layer that had the key left it; asked again)
+    }
   }
 
   async function _prepareForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, need = 0 } = {}) {

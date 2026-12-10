@@ -75,7 +75,7 @@ def test_CONTROL_words_that_do_not_name_the_extended_session_ask_for_nothing(wor
 def test_the_script_lanes_are_told_the_catalogues_own_facts():
     facts = cat.script_lane_facts(PRE)
     assert cat.CONDITIONAL_DATA[0][2] in facts and "Extended Hours" in facts
-    assert "say in the reply" not in facts                  # UCT's own line says it: never two "This does not:" lines
+    assert "say in the reply" not in facts                  # UCT's own line says it: never two "Not included:" lines
     # (re-review of #3852, N2) a conditional: a request that dismisses the session is never told to build from it
     assert "When the request asks for those bars" in facts and "Build what is asked from those bars" not in facts
     for request_text in (sjs._request_text, sc._request_text):
@@ -99,15 +99,15 @@ def test_the_formula_turns_note_is_the_same_construction():
 def test_a_built_script_says_where_it_does_not_draw(turn):
     r = dconv.with_served_where_said({"ok": True, "turn": turn, "reply": "It tracks the premarket range.",
                                       "envelope": {"reply": "It tracks the premarket range."}}, PRE)
-    assert r["reply"] == f"It tracks the premarket range. This does not: {WHERE}."
+    assert r["reply"] == f"It tracks the premarket range. Not included: {WHERE}."
     assert r["envelope"]["reply"] == r["reply"]
 
 
 def test_the_line_is_never_twice_never_a_cut_and_never_on_an_answer_that_built_nothing():
-    said = f"It tracks it. This does not: {WHERE}."
+    said = f"It tracks it. Not included: {WHERE}."
     assert dconv.with_served_where_said({"ok": True, "turn": "js", "reply": said}, PRE)["reply"] == said
-    joined = dconv.with_served_where_said({"ok": True, "turn": "js", "reply": "It tracks it. This does not: x."}, PRE)
-    assert joined["reply"] == f"It tracks it. This does not: x; {WHERE}."                  # one line, never two
+    joined = dconv.with_served_where_said({"ok": True, "turn": "js", "reply": "It tracks it. Not included: x."}, PRE)
+    assert joined["reply"] == f"It tracks it. Not included: x; {WHERE}."                  # one line, never two
     refused = {"ok": False, "gate": sjs.DECLINED_GATE, "reason": "no"}
     assert dconv.with_served_where_said(refused, PRE) == refused
     answer = {"ok": True, "turn": "patch", "disposition": "answer", "reply": "Pre-market is 04:00 to 09:30."}
@@ -122,7 +122,7 @@ def test_AT_THE_DOOR_a_built_formula_answer_says_it_and_its_turn_was_told(conv, 
     client = model([emits(env(0, ops, reply="The high is drawn."))])
     r = conv.converse(PRE, user_id="u1", view=empty_view(0), chart=FIVE)
     assert r["ok"] is True and r["disposition"] == "change"
-    assert r["reply"].endswith(f"This does not: {WHERE}.")
+    assert r["reply"].endswith(f"Not included: {WHERE}.")
     assert "served_only_where" in str(client.calls[0]["messages"][0]["content"])
     # CONTROL: the same build for words that ask nothing of the session says nothing of it
     client = model([emits(env(0, ops, reply="The high is drawn."))])
