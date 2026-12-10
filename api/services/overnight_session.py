@@ -61,6 +61,15 @@ def inside(ts) -> bool:
     return v
 
 
+def on_tape(ts) -> bool:
+    """`ts` lies inside an overnight session AND at or after its first tape minute (21:00 ET). The live stream's
+    gate: a late print in the 20:00 hour (the consolidated tape is dark until 21:00) forms no live bar, exactly as
+    before overnight trading, and every bar a chart draws live is one the tape will also serve as history."""
+    if not inside(ts):
+        return False
+    return datetime.fromtimestamp(int(ts), _ET).hour != OPEN_MIN // 60
+
+
 def trade_date(ts) -> date:
     """The trading day instant `ts` (unix seconds) belongs to: the day an overnight session ends in for an instant
     inside one, otherwise the instant's own New York calendar date (which may not be a trading day)."""
