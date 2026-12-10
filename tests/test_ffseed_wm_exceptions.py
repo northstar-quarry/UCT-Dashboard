@@ -11,8 +11,11 @@ bars a device cannot build from its daily, published beside the seed build.
   E6 the publish: after the build's own, only W and M added; another build out, no rows from bars-api, an old list, an error:
      the build stands as it was published; nothing is ever raised
   E7 nothing is written to the store
-  E8 when bars-api publishes: after the session's last daily poll, once, never in the day's trading hours, never with it off
-  E9 the nightly path: no full W / M packs, the step after the publish, with this build's D packs (ext's too)
+  E8 when bars-api publishes: after the session's last daily poll and its own split pass, once, never in the day's trading
+     hours, never with it off
+  E9 the nightly path: no full W / M packs; the step is a pass's last work, after the build's marker, with the published
+     build's D packs (ext's too), once a build, and tried again until it is done
+  E10 a ticker with a recent split: only where both stores agree; no split list, no packs
 All data synthetic.
 """
 import json
@@ -147,7 +150,7 @@ def _why(r2, names, **k):
     _export(names)
     tails = wx._tails(lambda tf: r2[wm_served.KEY.format(tf=tf)], WED.isoformat())
     dpack = _pack(names)
-    return wx.build(_manifest(), lambda: iter([dpack]), tails, **k)
+    return wx.build(_manifest(), lambda: iter([dpack]), tails, frozenset(), **k)
 
 
 def test_E3_a_ticker_that_cannot_be_proven_is_in_no_pack(r2, monkeypatch):
@@ -170,9 +173,9 @@ def test_E3_a_ticker_that_cannot_be_proven_is_in_no_pack(r2, monkeypatch):
     _export(["LACK"])
     tails = wx._tails(lambda tf: r2[wm_served.KEY.format(tf=tf)], WED.isoformat())
     dpack = _pack(["AAA"])
-    assert wx.build(_manifest(), lambda: iter([dpack]), tails)["W"][1]["why"] == {"not-served": 1}
+    assert wx.build(_manifest(), lambda: iter([dpack]), tails, frozenset())["W"][1]["why"] == {"not-served": 1}
     monkeypatch.setattr(fmt, "whole_symbols", lambda tr: frozenset())
-    assert wx.build(_manifest(), lambda: iter([dpack]), tails)["W"][1]["tickers"] == 0
+    assert wx.build(_manifest(), lambda: iter([dpack]), tails, frozenset())["W"][1]["tickers"] == 0
 
 
 def test_E3_bars_api_publishes_only_settled_rows(r2, monkeypatch):
@@ -185,6 +188,16 @@ def test_E3_bars_api_publishes_only_settled_rows(r2, monkeypatch):
     assert wm_served.symbols(WED_YMD) == ["AAA"]
     now_in = wx._label("W", WED.isoformat())
     assert max(fmt.decode_symbol(r2["wm-served/W.ffs"], tr, "AAA")["t"]) < now_in, "completed weeks only"
+    real = ffseed.wm_store_read
+
+    def races(sym, tf, *a, **k):                           # a correction lands just after the rows were read
+        got = real(sym, tf, *a, **k)
+        row = bs.get_bars(sym, tf, 600)[3]
+        bf._wm_write(sym, tf, [{"t": wx._iso(row[0]), **dict(zip("ohlcv", row[1:5])), "v": int(row[5]) + 1}], [row])
+        return got
+    monkeypatch.setattr(ffseed, "wm_store_read", races)
+    st = _export(["AAA"])
+    assert fmt.read_trailer(r2["wm-served/M.ffs"])["symbols"] == {} and st["why"]["moved"] == 2
 
 
 def test_E4_the_history_behind_the_newest_rows_is_the_workers(r2, monkeypatch):
@@ -222,7 +235,7 @@ def test_E6_the_publish(r2, monkeypatch):
     assert go() == m and r2[key] == base, "bars-api has published nothing"
     _export(["AAA"])
     for tf in TFS:                                                                        # an older session's rows
-        r2[f"wm-served/{tf}.ffs"] = r2[f"wm-served/{tf}.ffs"].replace(b'"asof":"2026-11-18"', b'"asof":"2026-11-16"')
+        r2[f"wm-served/{tf}.ffs"] = r2[f"wm-served/{tf}.ffs"].replace(b'"asof":"2026-11-18"', b'"asof":"2026-11-17"')
     assert go() == m and r2[key] == base
     _export(["AAA"])
     r2[key] = json.dumps({**m, "build": "20261119T0900Z"}).encode()
@@ -262,12 +275,28 @@ def test_E8_when_bars_api_publishes(r2, monkeypatch):
     settled = [True]
     monkeypatch.setattr(bf, "_wm_daily_poll_settled", lambda now: settled[0])
     monkeypatch.delenv("FFSEED_WM", raising=False)
-    assert [wm_served.due(at(18, h, m)) for h, m in ((3, 59), (4, 0), (12, 0), (20, 14), (20, 15))] == \
+    assert [wm_served.due(at(18, h, m)) for h, m in ((3, 59), (4, 0), (12, 0), (20, 44), (20, 45))] == \
         [date(2026, 11, 17), None, None, None, WED]
     assert wm_served.due(at(21, 12)) == date(2026, 11, 20), "a Saturday at noon: Friday's, if it is not out yet"
     settled[0] = False
     assert wm_served.due(at(18, 21)) is None
     settled[0] = True
+    # this store's split pass: waited for while it is on and at work or due, until 23:30
+    import sys
+    import types
+    sa = types.ModuleType("api.services.split_auto")
+    how, sa._status, coming = ["on"], {"running": True}, [False]
+    sa.mode, sa.due = (lambda: how[0]), (lambda now: coming[0])
+    monkeypatch.setitem(sys.modules, "api.services.split_auto", sa)
+    import api.services as pkg
+    monkeypatch.setattr(pkg, "split_auto", sa, raising=False)
+    assert [wm_served.due(at(18, 20, 45)), wm_served.due(at(18, 23, 29)), wm_served.due(at(18, 23, 30))] == [None, None, WED]
+    sa._status["running"], coming[0] = False, True
+    assert wm_served.due(at(18, 21)) is None, "it has not run yet"
+    coming[0] = False
+    assert wm_served.due(at(18, 21)) == WED, "it is over"
+    how[0], coming[0] = "dry", True
+    assert wm_served.due(at(18, 21)) == WED, "it writes nothing"
     for v in ("0", "full"):
         monkeypatch.setenv("FFSEED_WM", v)
         assert wm_served.due(at(18, 21)) is None and wm_served.start_nightly_loop() is False
@@ -291,7 +320,7 @@ def test_E9_the_nightly_path(r2, monkeypatch):
     monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: None)
     monkeypatch.setattr(ffseed, "_publish_manifest", lambda m, keep=(): order.append("publish") or m)
     import hashlib
-    e = lambda b, k: {"key": f"ffseed/{BUILD}/{k}.ffs", "sha256": hashlib.sha256(b).hexdigest()}   # noqa: E731
+    e = lambda b, k: {"key": f"ffseed/{BUILD}/{k}.ffs", "sha256": hashlib.sha256(b).hexdigest(), "symbols": 1, "bytes": len(b)}   # noqa: E731
 
     def fake_build(on_pack=None, on_ext=None, **kw):
         m = _manifest(tfs={"D": e(put["D"], "D")}, ext={"D": e(put["ext"], "ext/D")})
@@ -300,14 +329,55 @@ def test_E9_the_nightly_path(r2, monkeypatch):
         return {"manifest": m, "packs": {}}
     monkeypatch.setattr(ffseed, "build", fake_build)
     monkeypatch.setattr(ffseed, "_upload_pack", lambda entry, data: None)
-    monkeypatch.setattr(wx, "after_publish", lambda m, d: order.append(list(d())) or {**m, "done": 1})
-    assert ffseed.build_and_publish(asof=WED)["done"] == 1
-    assert order == ["publish", [put["D"], put["ext"]]]
+    monkeypatch.setattr(ffseed, "_write_marker", lambda ymd: order.append("marker"))
+    monkeypatch.setattr(wx, "after_publish", lambda m, d: order.append((list(d()), ffseed.building())) or said[0])
+    said = [ffseed.build_and_publish(asof=WED)]
+    assert order == ["publish"], "the build waits for none of it"
+    from api.services import ffseed_intraday, ffseed_onemin
+    monkeypatch.setattr(ffseed_onemin, "backfill_enabled", lambda: False)
+    monkeypatch.setattr(ffseed_onemin, "retention", lambda a: None)
+    monkeypatch.setattr(ffseed_intraday, "enabled", lambda: False)
+    monkeypatch.setattr(ffseed, "note_refused", lambda *a, **k: None)
+    monkeypatch.setattr(ffseed, "tick", lambda: ffseed.nightly(WED) and order.append("tick"))
+    night = datetime(2026, 11, 18, 22, tzinfo=ffseed.ET)
+    monkeypatch.setattr(ffseed, "datetime", type("D", (datetime,), {"now": classmethod(lambda c, tz=None: night)}))
+    out = []                                                     # what is published: this build, then with its W / M
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: out[-1] if out else None)
+    out.append(said[0])
+    order.clear()
+    ffseed._loop_once()
+    work = ([put["D"], put["ext"]], True)
+    assert order == ["publish", "marker", "tick", work] and ffseed.building() is False
+    monkeypatch.setattr(ffseed, "tick", lambda: 1 / 0)           # a pass with nothing to build, or a failed one
+    order.clear()
+    ffseed._loop_once()
+    assert order == [work], "not there yet: tried again"
+    out.append({**said[0], "tfs": {**said[0]["tfs"], "W": {"exceptions": True}}})
+    order.clear()
+    ffseed._loop_once()
+    assert order == [], "once a build"
+    out.append({**said[0], "asof": "2026-11-17"})
+    assert ffseed.wm_step() is False and order == [], "the session before's"
+    out.append(said[0])
+    assert ffseed.wm_step(datetime(2026, 11, 19, 11, tzinfo=ffseed.ET)) is False and order == [], "in the regular session"
     for v in ("0", "full"):
-        order.clear()
         monkeypatch.setenv("FFSEED_WM", v)
-        ffseed.build_and_publish(asof=WED)
-        assert order == ["publish"]
+        assert ffseed.wm_step() is False and order == []
+
+
+def test_E10_a_recent_split_needs_both_stores(r2, monkeypatch):
+    names = lambda packs: list(packs["W"][1]["symbols"]) if packs else None    # noqa: E731
+    _seed("NEAR", spoil=_old)                                                  # (within 2% of its daily: they agree)
+    _seed("FAR", spoil=lambda tf, i, p: i == 4 and p.update({k: p[k] * 2 for k in "ohlc"}))      # one week on another scale
+    whole = _daily(160)
+    _seed("OLDER", daily=whole[50:], stored_from=whole)                        # a week no daily can confirm
+    all_ = ["FAR", "NEAR", "OLDER"]
+    assert names(_run(r2, all_)) == all_, "CONTROL: no split listed"
+    listed = [frozenset(all_)]
+    monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: listed[0])
+    assert names(_run(r2, all_)) == ["NEAR"]
+    listed[0] = None
+    assert _run(r2, all_) is None, "no list: no packs"
 
 
 def test_numpy_floats_are_the_packs_own():

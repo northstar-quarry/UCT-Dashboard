@@ -4,12 +4,13 @@ A device holds the whole daily and can build any week or month from it. The serv
 always that (an old vendor value, a correction, a week frozen as its first days), so the nightly seed build ships the rows
 that differ (`ffseed_wm_exceptions`). Which rows differ is a question about what members are SERVED, and the store that
 serves them is this process's: the worker's W / M rows are its own. So once a session, after the live daily poll has settled
-(bars_fetch `_wm_daily_poll_settled`: until then the served rows are not yet the settled ones), the leader writes the newest
+(bars_fetch `_wm_daily_poll_settled`: until then the served rows are not yet the settled ones) and this store's own split pass
+is over (`_splits_settling`: a split mended when a chart is served moves no history_rev), the leader writes the newest
 `ffseed.WM_TAIL_READ` served rows of every ticker, COMPLETED periods only, as one W and one M pack to R2
 (`wm-served/<tf>.ffs`), each ticker with the `history_rev` /api/bars answers for it.
 
 READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
-20:15 ET, busy a third of the time at most. Off: FFSEED_WM=0.
+20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ from typing import Callable, Iterable, List, Optional, Tuple
 
 _log = logging.getLogger(__name__)
 KEY = "wm-served/{tf}.ffs"
-READY_MIN = 20 * 60 + 15          # ET: the live daily poll's window has closed
+READY_MIN = 20 * 60 + 45          # ET: the live daily poll's window has closed, and the split pass begun at 20:00 is over
+SPLITS_UNTIL_MIN = 23 * 60 + 30   # ...waited for until then, no longer (the seed build leaves every split ticker in doubt out)
 RETRY_S = 30 * 60
 _MARK = ".wm_served.json"
 
@@ -45,6 +47,7 @@ def history_rev(sym: str, tf: str, rows: list) -> Optional[int]:
 def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: dict) -> Optional[Tuple[list, int]]:
     """(the newest served rows of completed periods, their history_rev), or None."""
     from api.services import bars_fetch as bf, ffseed
+    before = history_rev(sym, tf, [])
     rows, _raw, derived = ffseed.wm_store_read(sym, tf, ffseed.WM_TAIL_READ, asof_ymd, recent=recent, why=why)
     if not derived:
         return None
@@ -52,8 +55,12 @@ def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: d
     done = [b for b in rows if int(b["t"].replace("-", "")) < now_in]
     if not done or done[0]["t"] < "1970":
         return None
+    # ⛔ THE REVISION ON BOTH SIDES OF THE READ: a write between them would stamp the old rows as the new history
     rev = history_rev(sym, tf, done)
-    return None if rev is None else (done, rev)
+    if rev is None or rev != before:
+        why["moved"] = why.get("moved", 0) + 1
+        return None
+    return done, rev
 
 
 def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, put=None,
@@ -99,14 +106,26 @@ def _done(asof: date) -> bool:
         return False
 
 
+def _splits_settling(now: datetime) -> bool:
+    """Is this store's split pass (split_auto, from 20:00 ET; none where that is off or absent) still to come or at work?"""
+    if not READY_MIN <= now.hour * 60 + now.minute < SPLITS_UNTIL_MIN:
+        return False
+    try:
+        from api.services import split_auto
+        return split_auto.mode() == "on" and bool(split_auto._status.get("running") or split_auto.due(now))
+    except Exception:  # noqa: BLE001 - no such pass here
+        return False
+
+
 def due(now: datetime) -> Optional[date]:
-    """The session to publish now (ET), or None: in the day's trading hours, already done, or the daily not yet settled."""
+    """The session to publish now (ET), or None: in the day's trading hours, already done, the daily not yet settled, or
+    this store's split pass not over."""
     from api.services import bars_fetch as bf, ffseed
     m = now.hour * 60 + now.minute
     if not ffseed.wm_exceptions_enabled() or (ffseed.is_trading_day(now.date()) and 240 <= m < READY_MIN):
         return None
     asof = ffseed.last_closed_session(now, after_min=READY_MIN)
-    return None if _done(asof) or not bf._wm_daily_poll_settled(now) else asof
+    return None if _done(asof) or not bf._wm_daily_poll_settled(now) or _splits_settling(now) else asof
 
 
 def tick(now: datetime, seen: dict) -> bool:
