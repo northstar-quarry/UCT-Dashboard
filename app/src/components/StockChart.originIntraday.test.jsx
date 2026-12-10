@@ -117,16 +117,6 @@ vi.mock('lightweight-charts', async (importOriginal) => {
   }
   return { ...real, createChart: (_el, o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale); return chart }, createSeriesMarkers: () => ({ setMarkers: () => {} }) }
 })
-// the lake's depth, as the test says it is (`T.lake`: null = the real store's own answers)
-vi.mock('../data/barStore/prefetch', async (orig) => {
-  const real = await orig()
-  return {
-    ...real,
-    lakePending: (...x) => (T.lake ? T.lake.due : real.lakePending(...x)),
-    lakeUnavailable: (...x) => (T.lake ? false : real.lakeUnavailable(...x)),
-    lakeForView: (...x) => { if (!T.lake) return real.lakeForView(...x); T.lake.asks++; return T.lake.load },
-  }
-})
 vi.mock('../utils/intradayTiming', async (orig) => {
   const real = await orig()
   return { ...real, timingMarkEmpty: (...a) => { T.markEmpty = (T.markEmpty || 0) + 1; return real.timingMarkEmpty(...a) } }
@@ -242,6 +232,18 @@ beforeEach(async () => {
   T.series.length = 0; T.empties.length = 0; T.push = null; T.onBar = null; T.historyAsks = 0; T.tailAsks = []
   _real = await vi.importActual('lightweight-charts')
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
+  // the lake's depth, as the test says it is (`T.lake`: null = the real store's own answers)
+  // ⛔ doMock, for every test: a vi.mock factory runs once, and the modules are loaded anew for each test, so the second
+  // test's prefetch read the FIRST test's store while its chart drew from its own
+  vi.doMock('../data/barStore/prefetch', async (orig) => {
+    const real = await orig()
+    return {
+      ...real,
+      lakePending: (...x) => (T.lake ? T.lake.due : real.lakePending(...x)),
+      lakeUnavailable: (...x) => (T.lake ? false : real.lakeUnavailable(...x)),
+      lakeForView: (...x) => { if (!T.lake) return real.lakeForView(...x); T.lake.asks++; return T.lake.load },
+    }
+  })
   const mod = await loadWithBarStore(true, () => import('./StockChart'))
   StockChart = mod.default; BARSTORE_ON = mod.__barStore
   ;({ TF_SWITCH_EMPTY_HOLD_MS } = await import('./chart/useBarSnapshotBars'))
@@ -346,9 +348,11 @@ describe('Origin on an intraday chart (real StockChart)', () => {
     const { getBarStore } = await import('../data/barStore')
     const { registry } = getBarStore()
     const key = 'SYN_1'
+    const { peekBars } = await import('../data/barStore/prefetch')
     expect(registry.peek(key)?.bars?.length, 'NON-VACUITY: the present chart is held').toBeGreaterThan(0)
     await act(async () => { registry.dispatch(key, { type: 'scroll-back', key, gen: registry.getSnapshot(key).gen, payload: { ticker: 'SYN', tf: '1', bars: [9, 10].flatMap(session) }, server: true }) })
     expect(registry.peek(key).bars[0].t, 'NON-VACUITY: it landed').toBe(et(9, 9, 30))
+    expect(peekBars('SYN', '1')?.[0]?.t, 'NON-VACUITY: the chart and its readers share one store').toBe(et(9, 9, 30))
     await settle()
     expect(await until(atOrigin, 3000), 'not framed').not.toBeNull()
     expect(realCandles()[0].time > today - 8 * 86400 && realCandles()[0].time < today, 'on the present chart').toBe(true)
