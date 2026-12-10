@@ -3,7 +3,7 @@
 // trails its clock by 30 s (bars_live_store LIVE_LATE_S), so for 30 s after each bar closes such an answer says `unverified`
 // and reads behind the clock. Measured on production 10:53:21Z: FTI 1m, newest bar 16:00 the day before, verified_through
 // 10:52:51; verified nine seconds later.
-//   R1 the cause, pinned: the prepare reports it ('updating'), and peekDisplayable still refuses it
+//   R1 the cause, pinned: the prepare reports it ('authoritative'), and peekDisplayable still refuses it
 //   R2 only its newest bar is unproved: true · R3 5m the same · R4 a proof two bars short: false · R5 none: false
 //   R6 a saved copy, no server answer: false · R7 a failed answer: false
 //   R8 a dated window, read once: nothing older is coming once answered; not while it is `filling`
@@ -57,7 +57,7 @@ async function prepared(o = {}) {
 describe("a quiet name's answer inside the 30 s the server's proof trails", () => {
   it('R1 the cause: reported, covering the view, and refused by peekDisplayable', async () => {
     const w = await prepared()
-    expect(w.out()).toBe('updating')
+    expect(w.out()).toBe('authoritative')   // (the server answered and has nothing newer)
     expect(w.pf.heldRows('QUIET', '1', { ...EXT, answered: true })).toBeGreaterThanOrEqual(COVER_ROWS)
     expect(w.pf.peekDisplayable('QUIET', '1', EXT)).toBe(false)
   })
@@ -65,7 +65,7 @@ describe("a quiet name's answer inside the 30 s the server's proof trails", () =
   it('R3 the same on 5m', async () => { expect((await prepared({ tf: '5' })).newest()).toBe(true) })
   it('R4 CONTROL a proof two bars short: more than one bar could still land', async () => {
     const w = await prepared({ vt: NOW - 21 - 61 })             // the newest closed 1m bar opened at NOW - 21 - 60
-    expect(w.out(), 'non-vacuity: reported').toBe('updating')
+    expect(w.out(), 'non-vacuity: reported').toBe('authoritative')
     expect(w.newest()).toBe(false)
   })
   it('R5 CONTROL no proof at all', async () => { expect((await prepared({ vt: null })).newest()).toBe(false) })
