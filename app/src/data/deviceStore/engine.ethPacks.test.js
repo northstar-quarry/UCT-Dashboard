@@ -131,7 +131,7 @@ describe('the extended-hours packs on the device', () => {
   it('a main pack short of room takes theirs first, and the ext packs\' only when that is not enough', async () => {
     const GIB = 1024 ** 3
     const of = (name, seedStep) => seedPackOf({ [SYM]: yesterday(seedStep) }, { tf: '5', asof: '2026-11-17', build: name })
-    const files = { m1: of('b1', 300), x1: of('b1', 600), m2: of('b2', 60), e1: of('h1', 900) }
+    const files = { m1: of('b1', 600), x1: of('b1', 1200), m2: of('b2', 300), e1: of('h1', 900) }
     const entry = (u, build) => ({ url: u, bytes: files[u].length, sha256: sha(files[u]), build })
     const main = (b, m, x) => ({ v: 1, kind: 'ffseed', build: b, tfs: { 5: entry(m, b) }, ext: { 5: entry(x, b) } })
     const eth = { v: 1, kind: 'ffseed', session: 'eth', build: 'h1', tfs: { 5: entry('e1', 'h1') } }
