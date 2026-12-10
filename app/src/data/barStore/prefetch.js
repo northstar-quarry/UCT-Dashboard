@@ -363,6 +363,9 @@ export const TAIL_LAG_RETRY_MS = 1000
 export const TAIL_LAG_RETRIES = 2
 // (2026-12-09) defined beside the one currentness rule that reads it too (marketSession intradayBarCurrentness)
 export { TAIL_LAG_WINDOW_MS }
+/** (2026-12-10) A name holding this many bars in a row, up to the one the server has not proved, trades in every bar
+ *  (createPrefetch `_tradesEveryBar`). */
+export const ACTIVE_BARS = 10
 /** ⭐ (review of #2721; owner: "no lag, proper instant feeling") The longest a switch holds the previous chart for a copy
  *  lacking a closed bar (_untilClosed): its own ask or the row's push stream, whichever brings the bar first; then what the
  *  server answered paints, under its honest status (UPDATING while it still lacks the bar). */
@@ -1541,12 +1544,15 @@ export function createPrefetch(o = {}) {
       // join (a join that proved the series whole, or covered the view, reports at once). A copy that covers the view, the
       // whole series held (a thin name, reloaded too: reducer `wholeFrom`), or no need named: no request.
       const stillShort = () => short() && !_wholeSeries(key)
+      // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
+      // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
+      const depth = viewWindow && !date ? need : 0
       const shortAsk = (from) => (stillShort()
-        ? ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
+        ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
       const s0 = await _on(key, 'hydrate', Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))]))
       if (s0 === undefined) {
-        const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true })
+        const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true })
         // a local copy behind the clock paints after ROLL_HOLD_MAX_MS if the answer has not won by then (UPDATING: _markShort)
         const localFirst = hyd.then((h) => {
           if (!_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
@@ -1601,7 +1607,7 @@ export function createPrefetch(o = {}) {
       // warmers' two lane slots and their backoff (first candles 353 ms median against the
       // legacy path's 30 ms). At `visible` rank it leaves at once, and the chart's own request
       // for the same URL joins it.
-      const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
+      const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
       let s = await _on(key, 'race', Promise.race([req, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
       if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
@@ -2130,6 +2136,76 @@ export function createPrefetch(o = {}) {
   function nothingOlder(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().nothingOlder?.(key)
+  }
+  /**
+   * ⭐⭐ (2026-12-10, the extended-hours sweep: 4 s freezes on quiet names, FTI, MOH, TAP, SF, TME, SPXC...) IS ONLY THE NEWEST
+   * CLOSED BAR OF THE HELD ANSWER UNPROVED? The server proves a name that printed nothing only LIVE_LATE_S (30 s) behind
+   * its clock (api/services/bars_live_store proven_through_s), so for 30 s after every bar closes a quiet name's answer
+   * reads `unverified` and the copy reads behind the clock (_behindClock). The prepare's contract is to paint it UPDATING
+   * once its own ask and the roll hold are spent (_untilClosed); but the switch asked peekDisplayable again, read
+   * "behind", and nothing could wake it: no request was due before its 4 s hang guard.
+   * True when the server ANSWERED on this page and its proof (`verified_through`) reaches INTO the last minute before the
+   * newest bar closed: every bar before that one is proved held or proved empty, and the market's data for that minute has
+   * landed (the proof never passes the newest minute the stream delivered for the whole market). ⛔ A proof that stops any
+   * earlier (a store that lags, 7-42 s at the open; a stream that broke; none) is false: a bar could land after the
+   * paint, for any name. Read by the switch only once its prepare has reported (useSymbolHandoff), never as "current".
+   */
+  function onlyNewestUnproven(sym, tf, opts = {}) { return newestBarWhy(sym, tf, opts) === null }
+  /**
+   * The rule of onlyNewestUnproven that refuses (the switch's record: `hold`), or null when it holds:
+   *   'unserved'   D / W / M, a dated window     'unanswered'  no server answer on this page
+   *   'reread'     a full read of it is due, or it failed
+   *   'no-proof'   the server proved nothing     'proof-short' its proof stops a minute or more before the newest bar closed
+   *   ⛔ (review of #4554: a name that IS printing would show one bar short, and the bar pop in: the staged paint)
+   *   'open'       the newest closed bar is the session's FIRST: a copy ending last session lacks it and the overnight gap
+   *                (#2733), and the opening price can rescale the chart
+   *   'gap'        the missing bar goes in BEFORE a forming one on screen (a live gap: reducer liveGapStart)
+   *   the newest row is the bar just before the missing one, so the name is PRINTING and the store may not have landed the
+   *   bar that just closed (_ownGrace's rule; 7-42 s late at the open). Split by how it trades (_tradesEveryBar):
+   *   'active'     in every bar: refused, with no time limit, until the bar lands or is proved
+   *   'printing'   in some bars: refused less than TAIL_LAG_WINDOW_MS after the roll
+   * All are read when they are ASKED, on the copy held then: the same answer whichever path the prepare reported on (a saved,
+   * lake or device copy reports before the server's answer lands, with no roll hold spent on that answer).
+   */
+  function newestBarWhy(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf)) return 'unserved'
+    const s = S().peek(key)
+    if (!_answeredHere(s, key) || !s.bars.length) return 'unanswered'
+    if (s.needsFull || s.pendingHistoryRev != null || s.error) return 'reread'
+    const rollMs = _proofRollMs(key, p.tf, showExtended)
+    const newest = bucketStartUnix(Math.floor(rollMs / 1000) - 1, p.tf)
+    if (!Number.isFinite(s.verifiedThrough) || !Number.isFinite(newest)) return 'no-proof'
+    if (s.verifiedThrough * 1000 <= rollMs - 60_000) return 'proof-short'   // (verifiedThrough: unix s; it subsumes `< newest`)
+    const opened = _sessionOpenUnix(now(), _viewExt(key, showExtended))
+    if (opened != null && newest <= opened) return 'open'
+    if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'
+    const tail = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
+    if (bucketEndUnix(tail, p.tf) >= newest) {
+      if (_tradesEveryBar(s, p.tf, newest, _viewExt(key, showExtended))) return 'active'
+      if (now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
+    }
+    return null
+  }
+  /**
+   * Does the name trade in EVERY bar: are all the ACTIVE_BARS buckets before `missing` (a bucket's start, unix s) held? Only
+   * buckets of the session `missing` is in count, so the overnight gap never makes a busy name look sparse; on an extended
+   * view the pre-market, the regular session and the after-hours are three (a busy name's thin pre-market says nothing
+   * of it at 09:35). Fewer than ACTIVE_BARS of them so far: not known, so true (the safe side).
+   */
+  function _tradesEveryBar(s, tf, missing, ext) {
+    const from = Math.max(...[_sessionOpenUnix(missing * 1000, ext), _sessionOpenUnix(missing * 1000, false), closedSessionCloseUnix(missing, false)]
+      .filter((t) => Number.isFinite(t) && t <= missing))
+    let i = s.bars.length - 1
+    let t = missing
+    for (let n = 0; n < ACTIVE_BARS; n++) {
+      t = bucketStartUnix(t - 1, tf)
+      if (!(t >= from)) return true
+      while (i >= 0 && s.bars[i].t > t) i--
+      if (!(i >= 0 && s.bars[i].t === t) && s.developing?.t !== t) return false
+    }
+    return true
   }
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
@@ -3373,7 +3449,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3409,6 +3485,8 @@ export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts)
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
 export function nothingOlder(sym, tf, opts = {}) { return _f().nothingOlder(sym, tf, opts) }
+export function onlyNewestUnproven(sym, tf, opts = {}) { return _f().onlyNewestUnproven(sym, tf, opts) }
+export function newestBarWhy(sym, tf, opts = {}) { return _f().newestBarWhy(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailable(sym, tf, opts) }
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }

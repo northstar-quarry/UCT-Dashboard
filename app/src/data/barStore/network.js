@@ -2520,10 +2520,19 @@ export function createNetwork({
      * server holding only today's few rows while it backfills shares no bar with a lake that ends yesterday, the
      * reducer keeps none of it, and the history that exists would fill in after the paint. False without a lake.
      * ⛔ Not the proof of a whole series (reducer `wholeFrom`, historyComplete): the server may still be fetching more.
+     * ⭐ A WINDOW (a chart at a past date) is read ONCE, whole (`_nextDelay`), and never scrolls back: once answered, and not
+     * `filling`, nothing more of it is coming, however wide the view (the sweep's dated charts under a 5,800-bar zoom, 600
+     * and 4,000 rows: held 4 s every time). Not while a read of it is out, or rows of the lake's wait to join it.
      */
     nothingOlder(key) {
       const p = parseKey(key)
-      if (!p || p.window || !isIntradayTf(p.tf) || !history?.olderBars) return false
+      if (!p || !isIntradayTf(p.tf)) return false
+      if (p.window) {
+        const w = registry.peek(key)
+        const r = keys.get(key)
+        return !!w?.restSeen && w.bars.length > 0 && !w.error && !r?.inflight && !r?.side && !r?.filling && !r?.pendingDeepen && !fillRounds.has(key)
+      }
+      if (!history?.olderBars) return false
       const from = heldFrom.get(key)
       const s = registry.peek(key)
       return from != null && !!s?.restSeen && s.bars.length > 0 && s.bars[0].t <= from
