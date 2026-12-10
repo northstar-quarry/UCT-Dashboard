@@ -31,7 +31,6 @@ import pytest
 from api.services import bar_contract as bc
 from api.services import bars_fetch as bf
 from api.services import bars_sqlite as bs
-from api.services import serve_epoch
 
 ROOT = Path(__file__).resolve().parents[1]
 ET = ZoneInfo("America/New_York")
@@ -379,7 +378,7 @@ def test_property_complete_through_is_bounded_monotonic_and_final(store, monkeyp
         served, c = _answer("AAA", tf, clock.now, rows=rows)
         served = c.pop("_bars", served)
         if h0 is None:
-            h0 = c["history_rev"] - serve_epoch.EPOCH         # the served number, less the serve code's epoch: the store's
+            h0 = c["history_rev"]
         ct = c["complete_through"]
         stored = _store_rows("AAA", tf)
         sealed_ends = [r[0] + step for r in stored if r[0] + step <= clock.now]

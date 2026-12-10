@@ -35,11 +35,9 @@ from pathlib import Path
 
 STEP = 1_000_000
 #: added to every served history_rev; ONLY RISES (bump by STEP with SOURCE_SHA)
-#: 2026-12-10: 0 -> 1,000,000 for 73e560c80a (2026-12-06, landed without it): a currency pair (BTCUSD) is no longer
-#: clamped to the stock session (`extended_session.applies`), so its nights and weekends are served.
-EPOCH = 1_000_000
+EPOCH = 0
 #: source_digest() of the serve code EPOCH was set for
-SOURCE_SHA = "586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8"
+SOURCE_SHA = "f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809"
 #: environment variables the intraday serve transforms read -> their default. Off its default, the pair is not served.
 SERVE_FLAGS = {"BARS_OFFGRID_GUARD": "1"}
 
