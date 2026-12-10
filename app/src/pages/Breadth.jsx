@@ -46,7 +46,7 @@ import TodayTab from './breadth/today/TodayTab'
 import { TabBody as TodayTabBody } from './breadth/signature/sigKit'
 import { STUDY_VIEWS, legacyViewsTab } from './breadth/legacyViewsLink'
 import ColumnsMenu from './breadth/ColumnsMenu'
-import useMonitorCustomColumns from './breadth/customColumns'
+import useMonitorCustomColumns, { shadeWords } from './breadth/customColumns'
 import useBreadthTip from './breadth/today/useBreadthTip'
 import CustomMetricBuilder from './breadth/today/CustomMetricBuilder'
 import customizeStyles from './breadth/CustomizePanel.module.css'
@@ -531,7 +531,7 @@ function customColumnNote(col) {
 
 /** A custom column's cell: shaded by rarity in its own history (breadth/customColumns.js). */
 function customShadeClass(s) {
-  return s ? styles[`sh${s.tone === 'bull' ? 'Up' : 'Dn'}${s.level}`] : ''
+  return s ? styles[`sh${s.tone === 'bull' ? 'Up' : s.tone === 'neutral' ? 'Nu' : 'Dn'}${s.level}`] : ''
 }
 
 function cellClass(col, val, row = null, universe = DEFAULT_UNIVERSE) {
@@ -1809,7 +1809,7 @@ export default function Breadth() {
                     return (
                       <td
                         key={col.key}
-                        className={`${styles.td} ${col.custom ? customShadeClass(customCols.shade(col, val)) : cellClass(col, val, row, universe)} ${isStaleAaii && !carried ? styles.aaiiStale : ''} ${carried ? styles.carriedValue : ''} ${isDrillable ? styles.drillable : ''} ${liveGrade === 'carried' ? styles.liveCarried : ''} ${liveGrade === 'approximate' ? styles.liveApprox : ''}`}
+                        className={`${styles.td} ${col.custom ? customShadeClass(customCols.shade(col, val, row?.date)) : cellClass(col, val, row, universe)} ${isStaleAaii && !carried ? styles.aaiiStale : ''} ${carried ? styles.carriedValue : ''} ${isDrillable ? styles.drillable : ''} ${liveGrade === 'carried' ? styles.liveCarried : ''} ${liveGrade === 'approximate' ? styles.liveApprox : ''}`}
                         title={
                           liveGrade === 'carried'
                             ? `Last night's reading (${liveBreadth.carriedFrom}) — not live`
@@ -1821,7 +1821,8 @@ export default function Breadth() {
                                 : carried ? undefined   // its as-of shows in the age tooltip below
                                   : isStaleAaii ? `Survey: ${row.aaii_survey_date}`
                                     : hasList ? 'Click to see stocks'
-                                      : isDrillable ? 'Click to see where this reading sits in history' : undefined
+                                      : isDrillable ? 'Click to see where this reading sits in history'
+                                        : col.custom ? shadeWords(customCols.shade(col, val, row?.date), col) : undefined
                         }
                         {...(carried ? {
                           'data-value-age': col.key,
