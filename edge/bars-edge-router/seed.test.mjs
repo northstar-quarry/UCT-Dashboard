@@ -248,6 +248,14 @@ test("only the two exact path forms reach the bucket", async () => {
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/W.ffs`), null);          // W and M have no ext pack
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/5.delta.ffs`), null);    // no delta form
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/other/5.ffs`), null);
+  // the extended-hours packs: their own manifest, builds and deltas under eth/
+  assert.deepEqual(parseSeedPath("/api/seed/v1/eth/latest.json"), { kind: "manifest", key: "eth/latest.json" });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/60.ffs`), { kind: "pack", key: `eth/${FIX.build}/60.ffs`, build: FIX.build, tf: "60", eth: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/1.delta.ffs`),
+    { kind: "pack", key: `eth/${FIX.build}/1.delta.ffs`, build: FIX.build, tf: "1", eth: true, delta: true });
+  for (const bad of ["eth/other.json", `eth/${FIX.build}/D.ffs`, `eth/${FIX.build}/../5.ffs`, "eth/latest.json/x", `eth/${FIX.build}/latest.json`]) {
+    assert.equal(parseSeedPath(`/api/seed/v1/${bad}`), null, bad);
+  }
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/../5.ffs`), null);
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/M.delta.ffs`),
     { kind: "pack", key: `${FIX.build}/M.delta.ffs`, build: FIX.build, tf: "M", delta: true });

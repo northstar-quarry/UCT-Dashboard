@@ -95,6 +95,22 @@ export const tfOfSlot = (slot) => (isExtSlot(slot) ? slot.slice(1) : String(slot
 export const EXT_SLOTS = Object.freeze([...EXT_TFS.filter((tf) => tf !== 'D'), 'D'].map(extSlot))
 /** Every file slot, in ingest order: every main file, then the ext packs. */
 export const SLOTS = Object.freeze([...FILE_TFS, ...EXT_SLOTS])
+/**
+ * ⭐ THE EXTENDED-HOURS PACKS (2026-12-10, extHours.js): the newest rows of both sessions at these timeframes, kept under
+ * their own slots ('e5': `e5.<gen>.pack`; 'e60' is the extended clock grid, the store's '60e') with every rule of a pack.
+ * They come from their own manifest (engine.ingestEth), never the main one, and like an ext pack they never hold a main
+ * pack up: their "no room" is their own record and a main pack short of room removes them. A page reads one by its slot.
+ */
+export const ETH_TFS = Object.freeze(['5', '60', '15', '30', '1'])
+export const ethSlot = (tf) => `e${tf}`
+export const isEthSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 101 && ETH_TFS.includes(slot.slice(1))
+export const ETH_SLOTS = Object.freeze(ETH_TFS.map(ethSlot))
+/** A slot beside the main files: an ext pack's or an extended-hours pack's. */
+export const isSideSlot = (slot) => isExtSlot(slot) || isEthSlot(slot)
+/** The timeframe a slot's FILE is written in ('e5' and 'x5' -> '5'). */
+export const packTfOf = (slot) => (isEthSlot(slot) ? slot.slice(1) : tfOfSlot(slot))
+/** Every slot a file may be held under. */
+export const ALL_SLOTS = Object.freeze([...SLOTS, ...ETH_SLOTS])
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS
@@ -119,4 +135,4 @@ export function wmNamedTf(cacheTf) { return _wmNamed && (cacheTf === 'W' || cach
  *  DEVICE_WM_FROM_PACKS, or from the D copy for the tickers the build names)? */
 export function deviceServesTf(cacheTf) { return _SERVED.has(String(cacheTf)) || wmNamedTf(String(cacheTf)) }
 /** Does the worker answer a read of `tf` (the stored timeframes only)? */
-export function workerServesTf(tf) { return _WORKER.has(String(tf)) }
+export function workerServesTf(tf) { return _WORKER.has(String(tf)) || isEthSlot(String(tf)) }

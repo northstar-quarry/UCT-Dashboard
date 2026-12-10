@@ -93,15 +93,17 @@ import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
 import { isoOfYmd, nextSessionISO, absentClaimUntil } from './sessions'
 import { closeMinuteOf } from './fresh'
-import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
+import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 
-import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot } from './tfs'
+import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot,
+  ETH_TFS, ALL_SLOTS, ethSlot, isEthSlot, isSideSlot, packTfOf } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
 // (a slot: a timeframe, or 'x' + a stored timeframe for its EXT pack, tfs.js)
-const NAME_RE = /^(x?(?:1|5|15|30|60|D)|W|M)\.(\d+)\.(pack|ok|prog)$/
+// (...or 'e' + an intraday one for its extended-hours pack)
+const NAME_RE = /^(x?(?:1|5|15|30|60|D)|e(?:1|5|15|30|60)|W|M)\.(\d+)\.(pack|ok|prog)$/
 const packName = (tf, gen) => `${tf}.${gen}.pack`
 const okName = (tf, gen) => `${tf}.${gen}.ok`
 const progName = (tf, gen) => `${tf}.${gen}.prog`
@@ -183,8 +185,8 @@ function _asofMaxOf(index) {
   if (a && typeof a.length === 'number') for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]
   return m > 0 ? isoOfYmd(m) : null
 }
-/** Slots whose "no room" is their own record and blocks nothing else: the W / M packs and the ext packs. */
-const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isExtSlot(slot)
+/** Slots whose "no room" is their own record and blocks nothing else: the W / M packs, the ext and extended-hours packs. */
+const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isSideSlot(slot)
 const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
@@ -198,7 +200,7 @@ function _stateOf(j, nowMs) {
     if (_ownRoom(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
   }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
-    if (SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
+    if (ALL_SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
         && b.tries > 0 && (b.until === null || Number.isFinite(b.until))) {
       const wait = BAD_PACK_RETRY_MS[Math.min(b.tries, BAD_PACK_RETRY_MS.length) - 1]
       out.bad[tf] = { ...b, until: b.until === null ? null : Math.min(b.until, nowMs + wait) }
@@ -377,7 +379,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tb = new Uint8Array(tlen)
     const dataEnd = size - PACK_TAIL_BYTES - tlen
     h.read(tb, dataEnd)
-    return parseTrailer(tb, dataEnd, { tf: tfOfSlot(tf) })
+    return parseTrailer(tb, dataEnd, { tf: packTfOf(tf) })
   }
   /** Open the newest valid generation of one stored timeframe (`gens`: _scan's map for it). */
   async function _openTf(tf, gens) {
@@ -498,6 +500,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // before the ext pack existed. `ext` false (a page's measurement switch, client.EXT_PACKS_KEY): the ext pack is not
     // looked at. Not in the main pack: 'missing' when the ext pack is held (or not asked) and does not hold it either,
     // 'no-ext-file' when no ext pack of this timeframe is held.
+    // ⭐ AN EXTENDED-HOURS PACK (tfs.ETH_TFS), asked for by its slot: that file and no other
+    if (isEthSlot(tf)) {
+      const L = live.get(tf)
+      if (!L || typeof sym !== 'string') return { out: null, why: 'no-file' }
+      const name = _rowName(L, sym)
+      return name == null ? { out: null, why: 'missing' } : _serveEth(L, name, tf)
+    }
     const M = live.get(String(tf))
     const X = ext && EXT_TFS.includes(String(tf)) ? live.get(extSlot(tf)) : null
     if ((!M && !X) || typeof sym !== 'string') return { out: null, why: 'no-file' }
@@ -578,6 +587,25 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (add.forming && add.cols) out.forming = add.forming
     return { out, why: 'ok' }
   }
+  /** The copy of `S` in an extended-hours pack `L`: the pack's rows of both sessions, complete through the extended close of
+   *  their as-of day, then today's (live.js, the same slot). Under the split guard; only a proven pack. */
+  function _serveEth(L, S, slot) {
+    const i = L.index.row.get(S)
+    const asof = isoOfYmd(L.index.asof[i])
+    if (!_basisHolds(S, asof)) return { out: null, why: 'split' }
+    if (L.proven !== true) return { out: null, why: 'unproven' }
+    let seed
+    try { seed = _decodeRow(L, i) } catch { L.bad++; return { out: null, why: 'bad' } }
+    if (!seed) return { out: null, why: 'bad' }
+    const through = fromChartTime(Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 20 * 3600)
+    const add = overlay ? overlay.read(S, slot, asof) : null
+    const out = add?.cols ? _append(seed, add.cols) : seed
+    out.through = Math.max(through, add?.through ?? 0)
+    if (add?.forming && add.cols) out.forming = add.forming
+    const seriesFrom = L.index.seriesFrom?.get(S)
+    if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
+    return { out, why: add ? 'ok' : `seed-only:${!overlay ? 'no-overlay' : overlay.why ? overlay.why(S, slot, asof) : 'refused'}` }
+  }
   /** The seed's columns followed by the overlay's bars that are newer than its last one. */
   function _append(seed, add) {
     const last = seed.t.length ? seed.t[seed.t.length - 1] : -Infinity
@@ -628,7 +656,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         return _scan(all)
       })()
-      for (const tf of SLOTS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
+      for (const tf of ALL_SLOTS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
       opening = Promise.all([listing, ...tfOpening.values()]).then(() => api.info())
       return opening
     },
@@ -780,7 +808,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  what the leader compares with the build it expects (successor.js). */
     heldAsof() {
       let m = null
-      for (const [slot, L] of live) if (!isExtSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
+      for (const [slot, L] of live) if (!isSideSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
       return m
     },
     /**
@@ -832,7 +860,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const held = { main: {}, ext: {} }
       let bytes = 0
       let packs = 0
-      for (const [slot, L] of live) { (isExtSlot(slot) ? held.ext : held.main)[tfOfSlot(slot)] = L.bytes; bytes += Number(L.bytes) || 0; packs++ }
+      for (const [slot, L] of live) { (isSideSlot(slot) ? held.ext : held.main)[tfOfSlot(slot)] = L.bytes; bytes += Number(L.bytes) || 0; packs++ }
       const d = _diskNow()
       return {
         packs, bytes, held,
@@ -880,8 +908,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       // (`ext`: the ext packs held, by timeframe; `tfs` is the main files only, as before)
       const tfs = {}
       const ext = {}
-      for (const [slot, L] of live) (isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
-      return { tfs, ext }
+      const eth = {}
+      for (const [slot, L] of live) (isEthSlot(slot) ? eth : isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
+      return Object.keys(eth).length ? { tfs, ext, eth } : { tfs, ext }
     },
 
     /**
@@ -933,13 +962,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         if (!e || typeof e !== 'object' || (only && !only.includes(tf))) continue
         if (signal?.aborted) break
-        const url = base ? new URL(e.url, base).href : e.url
-        // the delta's url resolves against the manifest like the pack's (a malformed one is refused in ingest)
-        let delta = e.delta
-        if (delta && typeof delta === 'object' && typeof delta.url === 'string' && delta.url && base) {
-          try { delta = { ...delta, url: new URL(delta.url, base).href } } catch { delta = { ...delta, url: '' } }
-        }
-        try { out.push(await api.ingest({ build: manifest.build, ...e, tf, url, delta }, { signal })) } catch (err) {
+        try { out.push(await api.ingest(_entryAt(manifest, e, tf, base), { signal })) } catch (err) {
           out.push(_pub({ tf, status: 'error', error: String(err?.message || err) }))
         }
         // M5: after an intraday no-room the next timeframe would not fit either; after D's (the big one) it may
@@ -947,6 +970,21 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // (W / M come last and block nothing: a W without room still lets M try)
         // (nor does an ext pack's: its record is its own)
         if (last?.status === 'no-room' && last.tf !== 'D' && !PACK_TFS.includes(last.tf) && last.ext !== true) break
+      }
+      return out
+    },
+
+    /** The extended-hours packs of THEIR manifest (tfs.ETH_TFS), one at a time. Nothing of a main or ext pack moves. */
+    async ingestEth(manifest, { base = null } = {}) {
+      await api.open()
+      const out = []
+      for (const tf of ETH_TFS) {
+        const e = manifest?.tfs?.[tf]
+        if (!e || typeof e !== 'object') continue
+        if (api.ingestBlocked()) break
+        try { out.push(await api.ingest(_entryAt(manifest, e, ethSlot(tf), base))) } catch (err) {
+          out.push({ tf: ethSlot(tf), status: 'error', error: String(err?.message || err) })
+        }
       }
       return out
     },
@@ -959,6 +997,16 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
   }
 
+  /** A manifest's entry `e` as `ingest` takes it, its urls against the manifest's (`base`). A malformed delta url is
+   *  refused in ingest. */
+  function _entryAt(manifest, e, tf, base) {
+    const url = base ? new URL(e.url, base).href : e.url
+    let delta = e.delta
+    if (delta && typeof delta === 'object' && typeof delta.url === 'string' && delta.url && base) {
+      try { delta = { ...delta, url: new URL(delta.url, base).href } } catch { delta = { ...delta, url: '' } }
+    }
+    return { build: manifest.build, ...e, tf, url, delta }
+  }
   /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
   const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)
   const _genEvent = (slot, build, gen) => {
@@ -983,8 +1031,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     try { all = _scan(await io.list()) } catch { return false }
     let any = false
     const at = now()
-    for (const slot of SLOTS) {
-      if (!isExtSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
+    for (const slot of ALL_SLOTS) {
+      if (!isSideSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
       spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
       state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
@@ -996,7 +1044,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
   function _checkEntry(entry) {
     const tf = String(entry?.tf)
-    if (!SLOTS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
+    if (!ALL_SLOTS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
         || !Number.isSafeInteger(entry.bytes) || entry.bytes <= PACK_TAIL_BYTES || !SHA_RE.test(entry.sha256 || '')) {
       throw new IngestError(`ingest: bad manifest entry for ${tf}`)
     }
@@ -1063,11 +1111,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     const d = _diskNow()
     if (out.ok && d) {
-      const floor = diskFloorOf(d.total, isExtSlot(slot))
+      const floor = diskFloorOf(d.total, isSideSlot(slot))
       if (d.free - bytes < floor) out = { ok: false, why: 'disk-floor', free: d.free, need: bytes + floor, floor }
     }
     lastRoom = { at: now(), slot, bytes, verdict: out.ok ? 'ok' : out.why, quotaFree: Number.isFinite(quota - usage) ? quota - usage : null,
-      ...(d ? { diskFree: d.free, floor: diskFloorOf(d.total, isExtSlot(slot)) } : {}) }
+      ...(d ? { diskFree: d.free, floor: diskFloorOf(d.total, isSideSlot(slot)) } : {}) }
     return out
   }
   /** M5 (review of #2563, LOW-4): the bytes of THIS build's resumable partial download of `tf` already on disk (its
@@ -1126,7 +1174,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _ingestAny(entry, opts = {}) {
     const r = await _ingestOnce(entry, opts)
     const tf = String(entry?.tf)
-    if (!_fresh.has(r) || r.why !== 'write' || isExtSlot(tf) || !(await _evictExt(tf))) return r
+    if (!_fresh.has(r) || r.why !== 'write' || isSideSlot(tf) || !(await _evictExt(tf))) return r
     _clearNoRoom(tf)
     await _saveState()
     return _ingestOnce(entry, opts)
@@ -1149,7 +1197,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const want = entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry))
     let room = await _room(want, tf)
     // a MAIN pack short of room takes the ext packs' (_evictExt), then asks once more
-    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want, tf)
+    if (!room.ok && !isSideSlot(tf) && await _evictExt(tf)) room = await _room(want, tf)
     if (!room.ok) {
       await _dropUncommitted(tf)
       // M5b: under the PC's free-disk floor: nothing recorded, the next ingest measures again
@@ -1228,7 +1276,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _ingestDelta(tf, entry, cur, { signal = null } = {}) {
     const d = entry.delta
     const bytes = await _fetchDelta(tf, d, signal)
-    const dt = parseDelta(bytes, { tf: tfOfSlot(tf) })
+    const dt = parseDelta(bytes, { tf: packTfOf(tf) })
     if (dt.build !== entry.build) throw new IngestError(`delta: ${tf} builds ${dt.build}, the manifest says ${entry.build}`)
     if (dt.base !== d.base || dt.base !== cur.build) throw new IngestError(`delta: ${tf} applies to ${dt.base}, held ${cur.build}`)
     // the new build's symbol set, before a byte is written: what the manifest says the full pack holds
