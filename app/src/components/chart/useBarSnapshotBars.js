@@ -29,11 +29,11 @@ import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnap
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { listingStartOf } from './engine/listingSeed'
-import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
+import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -113,6 +113,8 @@ export const FIRST_NOTE_DELAY_MS = 800
 export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
 export const DEEP_ARM_MS = 250
+/** (2026-12-10) How long a chart must rest on a DAILY chart before its W and M are read from the device (below). */
+export const WM_IDLE_READ_MS = 150
 /** How often one older-history window is asked again after an error / a `filling` answer. */
 export const DEEP_RETRIES = 3
 
@@ -1278,6 +1280,35 @@ export function useBarSnapshotBars({
       try { ac?.abort() } catch { /* ignore */ }
     }
   }, [sym, backgroundWarm])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ⭐ (2026-12-10) A DAILY CHART ON SCREEN READS ITS TICKER'S W AND M FROM THE DEVICE, so a press onto them paints the right bars
+  // at once: with neither held, the press drew the weeks of the held daily, then the device's own a moment later (the
+  // server's bars that differ), two paints. Two on-device reads, one after the other, each in the browser's own idle time;
+  // any switch drops what is left. No request. Nothing where the device does not serve W / M (persist.wmHere), on a
+  // hidden layer, in a grid cell (backgroundWarm off), or without a real idle signal (Safari).
+  const _wmIdle = resolvedTf === 'D' && !!sym && !!backgroundWarm && !breadthSeries && !_hasOverride && !replayCutoff && !!bars?.length
+  useEffect(() => {
+    if (!_wmIdle || typeof requestIdleCallback !== 'function') return undefined
+    return whileBoardShown(_askBoard, () => {
+      let left = false
+      let idle = null
+      const read = (tfs) => {
+        idle = requestIdleCallback(() => {
+          idle = null
+          if (left) return
+          let k = null
+          try { k = keyOf({ sym, tf: tfs[0] }) } catch { return }
+          if (!store.persist?.wmHere?.(k)) return
+          const next = () => { if (!left && tfs.length > 1) read(tfs.slice(1)) }
+          const held = store.peek(k)
+          if (held && (held.restSeen || held.deviceRows)) { next(); return }   // (held already: the answer, or the device's)
+          deviceWarm(sym, tfs[0], { background: true, dwell: true }).then(next, () => {})
+        })
+      }
+      const id = setTimeout(() => read(['W', 'M']), WM_IDLE_READ_MS)
+      return () => { left = true; clearTimeout(id); if (idle != null) { try { cancelIdleCallback(idle) } catch { /* gone */ } } }
+    })
+  }, [sym, _wmIdle, store])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,

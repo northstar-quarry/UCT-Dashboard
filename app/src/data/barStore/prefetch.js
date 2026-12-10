@@ -1896,20 +1896,27 @@ export function createPrefetch(o = {}) {
   // (review of #3723, A) `background`: the same two steps on the device client's BACKGROUND lane (no `urgent`), for a read
   // that is not a key press's (the typed text's second and third completions). The hydrate still goes first: a caller
   // going to persist.refreshDevice itself makes the empty entry this function exists to prevent.
-  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false } = {}) {
+  // (2026-12-10) `dwell`: a read for a row a member rests on (with `background`): the entry it makes goes first out of the
+  // registry once no chart shows the symbol, as every dwell warm's does (registry _evict).
+  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false, dwell = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key || deviceTfOf(parseKey(key)?.cacheTf) == null) return Promise.resolve(false)
     const st = S()
+    const made = dwell && !st.peek(key)
+    let read = null
     const lane = background ? undefined : URGENT
     // (two literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
     // arguments, so each lane is pinned: the key press's URGENT, the typed text's later completions plain, never held)
     try {
       if (!st.peek(key)) {
-        if (background) _hydrate(key)
+        if (background) read = _hydrate(key)
         else _hydrate(key, URGENT)
       }
     } catch { /* a store with no registry: the read below still leaves */ }
-    try { return Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { return Promise.resolve(false) }
+    let moved
+    try { moved = Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { moved = Promise.resolve(false) }
+    if (made) Promise.allSettled([read, moved]).then(() => { try { st.registry?.setDwell?.(key, true) } catch { /* ordinary */ } })
+    return moved
   }
 
   /**

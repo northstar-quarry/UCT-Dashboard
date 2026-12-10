@@ -434,7 +434,12 @@ export function createPersist({
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
     try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
   }
-  // (2026-12-10) the keys whose old saved W / M copy is shown after all, for a while: `releaseWm` (below)
+  /** (2026-12-10) does this browser run the device store, serve W / M from it, and hold their packs? */
+  const _wmHere = (p) => {
+    if (!DEV || !p || !(p.tf === 'W' || p.tf === 'M') || !_devKey(p) || deviceStoreKillSeen()) return false
+    try { return DEV.packsHere?.(p.tf) !== false } catch { return false }
+  }
+  // the keys whose old saved W / M copy is shown after all, for a while: `releaseWm` (below)
   const _wmReleased = new Map()
   const WM_RELEASE_MS = 60_000
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
@@ -1090,12 +1095,12 @@ export function createPersist({
      * those show their saved copy as they always did). ⛔ Never for a key RELEASED: its wait ran out (`releaseWm`).
      */
     wmRefuses(key) {
-      const p = parseKey(key)
-      if (!DEV || !p || !(p.tf === 'W' || p.tf === 'M') || !_devKey(p) || deviceStoreKillSeen()) return false
-      try { if (DEV.packsHere?.(p.tf) === false) return false } catch { return false }
+      if (!_wmHere(parseKey(key))) return false
       const at = _wmReleased.get(key)
       return !(at != null && now() - at < WM_RELEASE_MS)
     },
+    /** Does this browser's device serve the W / M `key`? */
+    wmHere(key) { return _wmHere(parseKey(key)) },
     /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
      *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
     releaseWm(key) {
