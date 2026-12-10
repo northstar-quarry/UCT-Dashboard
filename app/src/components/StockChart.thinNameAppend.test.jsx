@@ -245,13 +245,18 @@ const margin = () => Math.round(T.ts.rightOffset * 100) / 100
 const axis = (t) => realCandles()[0].time + (t - et(11, 9, 30))
 async function until(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(20) } return false }
 let registry
+const answer = (bars) => act(async () => { registry.dispatch(KEY, { type: 'rest-full', key: KEY, gen: registry.getSnapshot(KEY).gen, payload: { ticker: 'SYN', tf: '1', bars } }) })
 async function mount() {
-  T.until = LAST
+  T.until = LAST - 60
   serve()
   render(<StockChart sym="SYN" tf="1" backgroundWarm={false} forceExtendedHours={false} />)
-  expect(await until(() => realCandles().length > 0 && realCandles().at(-1).time === axis(LAST), 8000), 'the chart painted through 12:20').toBe(true)
-  await wait(600)
+  expect(await until(() => realCandles().length > 0 && realCandles().at(-1).time === axis(LAST - 60), 8000), 'the chart painted through 12:19').toBe(true)
   ;({ registry } = (await import('../data/barStore')).getBarStore())
+  // (the axis line is first written at a bar that lands on the built chart)
+  T.until = LAST
+  await answer(minutes(LAST))
+  expect(await until(() => realCandles().at(-1).time === axis(LAST), 3000), '...and through 12:20').toBe(true)
+  await wait(600)
   expect(T.ts.points.filter((t) => t > axis(LAST)).length, 'NON-VACUITY: the axis holds places past the newest bar').toBeGreaterThan(10)
 }
 const live = (t) => act(async () => { registry.dispatch(KEY, { type: 'push-bar', key: KEY, event: { sym: 'SYN', t, ...px, rev: NOW * 1000 } }) })
@@ -270,8 +275,7 @@ describe('a thin name prints again (real StockChart)', () => {
   it('N2 the same for a closed bar of an answer', async () => {
     await mount()
     const was = margin()
-    T.until = null
-    await act(async () => { registry.dispatch(KEY, { type: 'rest-full', key: KEY, gen: registry.getSnapshot(KEY).gen, payload: { ticker: 'SYN', tf: '1', bars: [...minutes(LAST), { t: et(11, 12, 40), ...px }, { t: et(11, 12, 45), ...px }] } }) })
+    await answer([...minutes(LAST), { t: et(11, 12, 40), ...px }, { t: et(11, 12, 45), ...px }])
     expect(await until(() => realCandles().at(-1)?.time === axis(et(11, 12, 45)), 3000), 'the new bars are drawn').toBe(true)
     await wait(400)
     expect(margin()).toBeCloseTo(was, 1)
