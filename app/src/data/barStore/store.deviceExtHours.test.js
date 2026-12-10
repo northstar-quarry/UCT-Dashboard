@@ -24,8 +24,9 @@ const PRE = Date.UTC(2026, 10, 19, 13, 2, 30)                  // Thu 08:02:30 E
 function both(n, end = CLOSE_20) {
   const out = []
   for (let t = end - 300; out.length < n; t -= 300) {
-    const etMin = ((t - 5 * 3600) % 86400) / 60                // (EST, no Sunday reached)
-    if (etMin >= 240 && etMin < 1200) out.unshift({ t, o: 5, h: 5.1, l: 4.9, c: 5.05, v: 100 })
+    const etMin = ((t - 5 * 3600) % 86400) / 60                // (EST)
+    const day = new Date((t - 5 * 3600) * 1000).getUTCDay()
+    if (day !== 0 && day !== 6 && etMin >= 240 && etMin < 1200) out.unshift({ t, o: 5, h: 5.1, l: 4.9, c: 5.05, v: 100 })
   }
   return out
 }

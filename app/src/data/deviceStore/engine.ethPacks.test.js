@@ -18,7 +18,7 @@ import { STORED_TFS } from './tfs'
 
 const fixture = (name) => new Uint8Array(fs.readFileSync(new URL(`../../../../tests/fixtures/minute_frames/${name}`, import.meta.url)))
 const DAY = JSON.parse(Buffer.from(fixture('day_regular.json')).toString('utf8'))   // 2026-11-18
-const FRAMES = () => todayFrames(fixture('day_regular.today.bin'))
+const FRAMES = () => [...todayFrames(fixture('day_regular.today.bin'))]
 const SYM = Object.keys(DAY.expected)[0]
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const AFTER_DAY = Date.UTC(2026, 10, 19, 1, 30)                       // 20:30 ET
@@ -129,7 +129,9 @@ describe('the extended-hours packs on the device', () => {
   })
 
   it('they outlive a reload, and the main manifest\'s next ingest neither asks for nor removes them', async () => {
-    const { disk, main } = await boot()
+    const first = await boot()
+    const { disk, main } = first
+    first.eng.close()
     const asked = []
     const eng = createDeviceEngine({ io: memoryIO(disk), fetchFn: async (u) => { asked.push(u); throw new Error('no') }, now: () => AFTER_DAY })
     await eng.open()
