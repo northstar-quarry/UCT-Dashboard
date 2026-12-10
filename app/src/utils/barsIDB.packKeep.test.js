@@ -30,25 +30,25 @@ describe('_keepLocalOverPack', () => {
     const run = (from, to, without = []) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((n) => !without.includes(n)).map((n) => ({ t: day(n), c: 5 }))
     const pack = { bars: run(1, 20) }
     const keep = (rows) => _keepLocalOverPack({ v: V, bars: rows, lastT: rows[rows.length - 1].t }, pack)
-    it('one that ends before the nightly update starts (the pack's 7th newest bar) is replaced, however deep', () => {
+    it('one that ends before the nightly update starts (the 7th newest bar of the pack) is replaced, however deep', () => {
       expect(keep(run(-20, 13))).toBe(false)
     })
-    it('one the update still joins is kept, for the days it lacks at its end are the update's', () => {
+    it('one the update still joins is kept, for the update brings the days it lacks at its end', () => {
       expect(keep(run(-20, 14))).toBe(true)
       expect(keep(run(-20, 19))).toBe(true)
     })
-    it('one with a day missing inside the pack's dates is replaced, however deep', () => {
+    it('one with a day missing inside the dates of the pack is replaced, however deep', () => {
       expect(keep(run(-25, 20, [9]))).toBe(false)
       expect(keep(run(-25, 17, [9, 10, 11]))).toBe(false)
       // (newer bars of its own never stand in for the missing one)
       expect(keep([...run(-25, 20, [9]), { t: day(21), c: 5 }, { t: day(22), c: 5 }])).toBe(false)
     })
-    it('a deeper copy, nothing missing inside the pack's dates, is kept (a gap before them says nothing)', () => {
+    it('a deeper copy, nothing missing inside the dates of the pack, is kept (a gap before them says nothing)', () => {
       expect(keep(run(-25, 20))).toBe(true)
       expect(keep(run(-25, 22))).toBe(true)
       expect(keep(run(-25, 20, [-3, -4, -5]))).toBe(true)
     })
-    it('neither rule is the Breadth Pack's, nor an intraday copy's', () => {
+    it('neither rule is for the Breadth Pack, nor for an intraday copy', () => {
       const rows = run(-25, 20, [9])
       expect(_keepLocalOverPack({ v: V, bars: rows, lastT: day(20), sha: 'a' }, { ...pack, sha: 'a' }, true)).toBe(true)
       const at = (n) => ({ t: n * 300, c: 5 })
