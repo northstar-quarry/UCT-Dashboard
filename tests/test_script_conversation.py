@@ -398,12 +398,12 @@ def test_the_line_is_said_once_never_cut_and_only_without_a_reference():
     assert pine_authoring.said_with_disclosure("It marks the pattern.", None) == "It marks the pattern. " + line
     assert pine_authoring.said_with_disclosure("It marks the pattern.", "zigzag-percent") == "It marks the pattern."
     assert pine_authoring.said_with_disclosure("", None) == line and pine_authoring.said_with_disclosure(None, None) == line
-    long = "x" * (pine_authoring.REPLY_MAX_CHARS * 2)
+    long = "x" * (pine_authoring.SAID_MAX_CHARS * 2)
     told = pine_authoring.said_with_disclosure(long, None)
-    assert told.endswith(" " + line) and len(told) <= pine_authoring.REPLY_MAX_CHARS
+    assert told.endswith(" " + line) and len(told) <= pine_authoring.SAID_MAX_CHARS
     assert pine_authoring.said_with_disclosure(told, None) == told             # never twice
     assert pine_authoring.said_with_disclosure("It marks the pattern. " + line, None) == "It marks the pattern. " + line
-    assert len(pine_authoring.said_with_disclosure(long, "zigzag-percent")) == pine_authoring.REPLY_MAX_CHARS
+    assert len(pine_authoring.said_with_disclosure(long, "zigzag-percent")) == pine_authoring.SAID_MAX_CHARS
 
 
 def test_a_recipe_backed_answer_carries_no_line_and_names_its_recipe(conv, clean_env, model, lane):
@@ -493,7 +493,7 @@ def test_a_script_that_reads_where_the_chart_ends_is_said_to_wait_for_the_bar(co
     # and a lone table, box or label that reads the last bar is drawn all session)
     assert pine_authoring.FINISHED_BARS_LINE not in r["reply"]
     assert r["reply"] == "A label with the last close. " + pine_authoring.UNCHECKED_LINE
-    assert r["envelope"]["reply"] == r["reply"] and len(r["reply"]) <= pine_authoring.REPLY_MAX_CHARS
+    assert r["envelope"]["reply"] == r["reply"] and len(r["reply"]) <= pine_authoring.SAID_MAX_CHARS
     # CONTROL: the same picture updated on every bar reads nothing past its own bar, and is not said to wait
     model([writes(EVERY_BAR, name="Last close", reply="A label with the last close.")])
     r = ask(conv)
@@ -607,20 +607,20 @@ def test_the_recipe_comparison_is_bounded_whatever_the_browser_sends():
 
 
 def test_the_assistants_words_are_never_cut_mid_word_to_make_room():
-    room = pine_authoring.REPLY_MAX_CHARS - len(pine_authoring.UNCHECKED_LINE) - 1
-    sentences = "This draws a channel. " * 40
+    room = pine_authoring.SAID_MAX_CHARS - len(pine_authoring.UNCHECKED_LINE) - 1
+    sentences = "This draws a channel. " * 80
     said = pine_authoring.said_with_disclosure(sentences, None)
-    assert len(said) <= pine_authoring.REPLY_MAX_CHARS and said.endswith(pine_authoring.UNCHECKED_LINE)
+    assert len(said) <= pine_authoring.SAID_MAX_CHARS and said.endswith(pine_authoring.UNCHECKED_LINE)
     body = said[:-len(pine_authoring.UNCHECKED_LINE)].rstrip()
     assert body.endswith("This draws a channel.") and len(body) <= room         # cut at the end of a sentence
     # one long sentence with no full stop: cut at a word, and marked
-    words = ("regression " * 80).strip()
+    words = ("regression " * 160).strip()
     said = pine_authoring.said_with_disclosure(words, None)
     body = said[:-len(pine_authoring.UNCHECKED_LINE)].rstrip()
-    assert body.endswith("regression...") and len(said) <= pine_authoring.REPLY_MAX_CHARS
+    assert body.endswith("regression...") and len(said) <= pine_authoring.SAID_MAX_CHARS
     # one unbroken run of letters: still bounded, still marked
     said = pine_authoring.said_with_disclosure("x" * 2000, None)
-    assert len(said) <= pine_authoring.REPLY_MAX_CHARS and said.endswith(pine_authoring.UNCHECKED_LINE) and "..." in said
+    assert len(said) <= pine_authoring.SAID_MAX_CHARS and said.endswith(pine_authoring.UNCHECKED_LINE) and "..." in said
     # CONTROL: a reply that fits is not touched
     assert pine_authoring.said_with_disclosure("A table.", None) == "A table. " + pine_authoring.UNCHECKED_LINE
     assert pine_authoring._fit("A table.", 600) == "A table."
@@ -692,3 +692,21 @@ def test_a_sector_request_is_told_the_charts_sector_etf(monkeypatch):
     # CONTROL: a request that names no sector, or a chart with no symbol, is told nothing
     assert sc.sector_fact("add an RSI", {"sym": "NVDA"}) == "" and sc.sector_fact("vs sector", {}) == ""
     assert "SPDR sector ETF is XLK" in sc._request_text("plot relative strength vs its sector", {"sym": "NVDA"})
+
+
+def test_uct_lines_never_cut_the_assistants_words_or_each_other():
+    """(2026-12-10, house gallery rsi-divergence) a reply at the model's own limit, then UCT's unchecked line, then the
+    pivot line: the third line cut the assistant's sentence mid-way ("but the...") and pushed the unchecked line out.
+    What the member reads holds the assistant's words (at most `REPLY_MAX_CHARS`) WHOLE plus every UCT line, within
+    `SAID_MAX_CHARS`."""
+    words = ("Divergences are read at confirmed RSI pivots, comparing each pivot with the previous one only. " * 6).strip()
+    words = words[:pine_authoring.REPLY_MAX_CHARS]
+    said = pine_authoring.said_with_disclosure(words, None)
+    pivot = "A pivot is confirmed only 5 bars after it forms, so it is drawn back on the pivot bar itself once confirmed."
+    said = sc.said_with_line(said, pivot)
+    assert said == f"{words} {pine_authoring.UNCHECKED_LINE} {pivot}"
+    assert "..." not in said and len(said) <= pine_authoring.SAID_MAX_CHARS
+    # CONTROL: the member's text is still bounded, and a line is still never said twice
+    huge = sc.said_with_line("x" * 5000, pivot)
+    assert len(huge) <= pine_authoring.SAID_MAX_CHARS and huge.endswith(pivot)
+    assert sc.said_with_line(said, pivot) == said

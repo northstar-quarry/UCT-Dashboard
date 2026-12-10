@@ -54,6 +54,12 @@ DRAWING_X_RULE = (
     "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
+#: ⭐⭐ (2026-12-10, house gallery rsi-divergence) WHAT THE MEMBER READS: the assistant's words (at most `REPLY_MAX_CHARS`,
+#: the tool schema's limit) and UCT's own lines after them (the unchecked line, the pivot, step-cap, not-built and
+#: verified lines). Capped at the assistant's limit, each UCT line cut the assistant's sentence mid-way ("but the...")
+#: and pushed the line before it out. The JavaScript lane's reply limit is the same number
+#: (`script_js_conversation.REPLY_MAX_CHARS`).
+SAID_MAX_CHARS = 1200
 
 #: ⭐ WHAT EACH ADMITTED CAPABILITY IS, IN THE WORDS THE ASSISTANT READS. Keyed by the runtime lane's
 #: capability id. A capability with no entry here is NOT written into the document (a new id is
@@ -1566,8 +1572,8 @@ def said_with_disclosure(said: Any, reference: Optional[str]) -> str:
     the script, UCT's own line saying so. The line is never cut and never said twice."""
     text = str(said or "").strip()
     if reference is not None or UNCHECKED_LINE in text:
-        return text[:REPLY_MAX_CHARS]
-    room = REPLY_MAX_CHARS - len(UNCHECKED_LINE) - 1
+        return text[:SAID_MAX_CHARS]
+    room = SAID_MAX_CHARS - len(UNCHECKED_LINE) - 1
     return (_fit(text, room) + " " + UNCHECKED_LINE).strip()
 
 
