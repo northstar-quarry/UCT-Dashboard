@@ -1542,7 +1542,22 @@ def get_ticket_stats() -> dict:
         open_count = conn.execute("SELECT COUNT(*) FROM support_tickets WHERE status = 'open'").fetchone()[0]
         in_progress = conn.execute("SELECT COUNT(*) FROM support_tickets WHERE status = 'in_progress'").fetchone()[0]
         resolved = conn.execute("SELECT COUNT(*) FROM support_tickets WHERE status = 'resolved'").fetchone()[0]
-        return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved}
+        # Waiting = an unresolved ticket where the member has written since our last reply (or we never replied).
+        # It has waited since the member's FIRST message after that reply, not their latest: a member who writes
+        # twice has not waited less. This is the number that says how members are being treated; a count of
+        # "open" tickets cannot (an open ticket we answered an hour ago is not waiting on us).
+        waiting, oldest = conn.execute(
+            "SELECT COUNT(ws), MIN(ws) FROM ("
+            "  SELECT (SELECT MIN(m.created_at) FROM ticket_messages m"
+            "          WHERE m.ticket_id = t.id AND m.sender_role != 'admin'"
+            "            AND m.created_at > COALESCE((SELECT MAX(a.created_at) FROM ticket_messages a"
+            "                                         WHERE a.ticket_id = t.id AND a.sender_role = 'admin'), '')"
+            "         ) AS ws"
+            "  FROM support_tickets t WHERE t.status != 'resolved'"
+            ")"
+        ).fetchone()
+        return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved,
+                "waiting": waiting or 0, "oldest_waiting_at": oldest}
     finally:
         conn.close()
 

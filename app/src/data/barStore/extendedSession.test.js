@@ -73,3 +73,44 @@ describe('the store never ingests a bar outside the session', () => {
     expect([...s.bars.map((b) => b.t), s.developing?.t].filter(Boolean)).toHaveLength(0)
   })
 })
+
+// (2026-12-10) Since overnight trading began the quote feed carries prints from 20:00 to 04:00 ET. A live price in
+// that window opened a developing bucket: a flat, volume-less candle at the current minute on every intraday chart.
+describe('a live price outside the session opens no bucket', () => {
+  const NIGHT = at('2026-12-09T23:05')
+  const EVENING = at('2026-12-09T19:30')
+  const bar = (t, c = 100) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 10 })
+  const seeded = (sym, tf, nowSec, session) => {
+    const ctx = { nowMs: nowSec * 1000, streamLive: false }
+    const rows = [bar(at('2026-12-09T19:00')), bar(at('2026-12-09T19:05'))]
+    return [reduce(initialState(keyOf({ sym, tf, ...(session ? { session } : {}) }), ctx), { type: 'rest-full', payload: { bars: rows } }, ctx), ctx]
+  }
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a tick at 23:05 ET: nothing forms on a stock chart; CONTROL: the same tick at 19:30 does', () => {
+    vi.setSystemTime(NIGHT * 1000)
+    const [s, ctx] = seeded('SPY', '5', NIGHT, 'eth')
+    expect(reduce(s, { type: 'tick-fallback', event: { price: 100.4, ts: NIGHT * 1000 } }, ctx)).toBe(s)
+    vi.setSystemTime(EVENING * 1000)
+    const [e, ectx] = seeded('SPY', '5', EVENING, 'eth')
+    const out = reduce(e, { type: 'tick-fallback', event: { price: 100.4, ts: EVENING * 1000 } }, ectx)
+    expect(out.developing?.t).toBe(EVENING)
+  })
+  it('a push frame stamped 23:05 ET: refused; CONTROL: 19:30 is taken', () => {
+    vi.setSystemTime(NIGHT * 1000)
+    const [s] = seeded('SPY', '5', NIGHT, 'eth')
+    const ctx = { nowMs: NIGHT * 1000, streamLive: true }
+    const frame = (t) => ({ type: 'push-bar', event: { bar: { t: t * 1000, o: 100, h: 100.5, l: 99.8, c: 100.2, v: 9 }, rev: t * 1000 } })
+    expect(reduce(s, frame(NIGHT), ctx)).toBe(s)
+    vi.setSystemTime(EVENING * 1000)
+    const [e] = seeded('SPY', '5', EVENING, 'eth')
+    const out = reduce(e, frame(EVENING), { nowMs: EVENING * 1000, streamLive: true })
+    expect([out.developing?.t, ...out.bars.map((b) => b.t)]).toContain(EVENING)
+  })
+  it('a pair trades around the clock: its 23:05 tick still forms a bar', () => {
+    vi.setSystemTime(NIGHT * 1000)
+    const [s, ctx] = seeded('BTCUSD', '5', NIGHT)
+    expect(reduce(s, { type: 'tick-fallback', event: { price: 100.4, ts: NIGHT * 1000 } }, ctx).developing?.t).toBe(NIGHT)
+  })
+})

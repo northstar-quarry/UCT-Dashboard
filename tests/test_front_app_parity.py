@@ -212,7 +212,7 @@ def test_build_json_is_the_same_answer(dist, monkeypatch):
     app = front_app.create_app(dist=str(dist), upstream="127.0.0.1:1")
     front = _front_route(app, "/build.json")()
     web = main.build_json()
-    assert json.loads(front.body) == json.loads(web.body) == {"build_id": "assets/index-abc123.js", "commit": "cafe1234"}
+    assert json.loads(front.body) == json.loads(web.body) == {"build_id": "assets/index-abc123.js", "commit": "cafe1234", "built_at": ""}
     assert front.headers["cache-control"] == web.headers["cache-control"] == "no-store"
 
 

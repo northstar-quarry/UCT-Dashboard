@@ -89,3 +89,56 @@ describe('the trading day rolls at 20:00 in the 24-hour view', () => {
     expect(computePrevDayLevels(day, TRADING_DAY_SHIFT_SEC)).toEqual(computePrevDayLevels(day))
   })
 })
+
+describe('VWAP in the 24-hour view anchors at 20:00 ET', () => {
+  it('an overnight bar starts the next trading day; unmarked bars bucket as before', async () => {
+    const { computeVWAP } = await import('./indicators')
+    const { etUnix } = await import('../../data/barStore/__fixtures__/seededSeries')
+    const at = (d, h, m = 0) => etUnix(d, h * 60 + m)
+    const bar = (t, px, v, on) => ({ t, o: px, h: px, l: px, c: px, v, ...(on ? { on: 1 } : {}) })
+    const day1 = [bar(at('2026-12-08', 10), 100, 10), bar(at('2026-12-08', 19, 55), 110, 10)]
+    const night = [bar(at('2026-12-08', 21), 200, 10, true), bar(at('2026-12-09', 2), 220, 10, true)]
+    const day2 = [bar(at('2026-12-09', 4), 240, 10)]
+    const out = computeVWAP([...day1, ...night, ...day2]).map((p) => p.value)
+    expect(out[1]).toBe(105)                     // day 1 on its own
+    expect(out[2]).toBe(200)                     // 21:00 starts a new day: not (100 + 110 + 200) / 3
+    expect(out[3]).toBe(210)                     // midnight does not reset it
+    expect(out[4]).toBe(220)                     // the 04:00 open continues the same day
+    // the same bars without the mark: the old calendar-day buckets, untouched
+    const plain = computeVWAP([...day1, ...night, ...day2].map(({ on: _on, ...b }) => b)).map((p) => p.value)
+    expect(plain[2]).toBeCloseTo((100 + 110 + 200) / 3, 9)
+    expect(plain[3]).toBe(220)
+  })
+})
+
+describe('the live stream builds the forming overnight candle', () => {
+  it('frameRow: a push frame inside an overnight session becomes a row; anything else is null', async () => {
+    const { frameRow } = await import('./useOvernightBars')
+    const { etUnix } = await import('../../data/barStore/__fixtures__/seededSeries')
+    const night = etUnix('2026-12-09', 22 * 60 + 15), day = etUnix('2026-12-09', 10 * 60), fri = etUnix('2026-12-11', 22 * 60)
+    expect(frameRow({ bar: { t: night * 1000, o: 1, h: 2, l: 0.5, c: 1.5, v: 300 }, rev: 9 })).toEqual({ t: night, o: 1, h: 2, l: 0.5, c: 1.5, v: 300 })
+    expect(frameRow({ t_s: night, bar: { t: night * 1000, o: 1, h: 2, l: 0.5, c: 1.5 } }).v).toBe(0)
+    expect(frameRow({ bar: { t: day * 1000, o: 1, h: 2, l: 0.5, c: 1.5, v: 1 } })).toBe(null)     // the store's own session
+    expect(frameRow({ bar: { t: fri * 1000, o: 1, h: 2, l: 0.5, c: 1.5, v: 1 } })).toBe(null)     // Friday night: no session
+    expect(frameRow({ bar: { t: night * 1000, o: 1, h: 'x', l: 0.5, c: 1.5 } })).toBe(null)
+    expect(frameRow(null)).toBe(null)
+  })
+  it('frames tick the forming bar in place and open the next one', () => {
+    let rows = [b(100), b(200)]
+    rows = spliceTail(rows, [b(200, 5)]); expect(rows.map((r) => [r.t, r.c])).toEqual([[100, 1], [200, 5]])
+    rows = spliceTail(rows, [b(300, 6)]); expect(rows.map((r) => r.t)).toEqual([100, 200, 300])
+  })
+  it('settleBefore: the read corrects closed buckets and never touches the forming one', async () => {
+    const { settleBefore } = await import('./useOvernightBars')
+    const rows = [b(100), b(200, 2), b(300, 7)]                       // 300 is forming, built from the stream
+    // the read is a few seconds behind: its 300 says 6.5, and it has the true close of 200
+    const out = settleBefore(rows, [b(200, 2.5), b(300, 6.5)], 300)
+    expect(out.map((r) => [r.t, r.c])).toEqual([[100, 1], [200, 2.5], [300, 7]])
+    // a read that agrees changes nothing, same array
+    expect(settleBefore(rows, [b(200, 2), b(300, 1)], 300)).toBe(rows)
+    // a read that has not reached the just-closed bucket keeps the stream's copy of it
+    expect(settleBefore([b(100), b(200, 2), b(300, 7)], [b(100, 1.1)], 300).map((r) => [r.t, r.c])).toEqual([[100, 1.1], [200, 2], [300, 7]])
+    // nothing before the forming bucket in the read: untouched
+    expect(settleBefore(rows, [b(300, 6.5)], 300)).toBe(rows)
+  })
+})

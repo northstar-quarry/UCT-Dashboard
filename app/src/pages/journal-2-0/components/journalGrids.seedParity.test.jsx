@@ -23,6 +23,12 @@
 // that one tag, and the 31 per-click digests moved because they hash the whole table. The
 // PositionsTable entries and the empty state are untouched.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-10 (the Journal boards' full review). Four labels went to sentence case,
+// read off the snapshot diff line by line: "Entry Date" -> "Entry date", "Exit Date" -> "Exit date" (TradesTable
+// headers), "+ Add Trade" -> "+ Add trade" and "+ Add Position" -> "+ Add position" (the empty states). A
+// deliberate member-visible change. Nothing else differs: the per-click digests moved because they hash the
+// whole table.
+//
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the
 // option row, the unstopped row, the unpriced row):

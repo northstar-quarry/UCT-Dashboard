@@ -1491,6 +1491,8 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
             headers = {}
     if tail_status and asked:
         _stamp_series_from(payload, ticker, tf, session, asked)
+        if store_backed:
+            _stamp_held_from(payload, ticker, tf, session)
         _stamp_history_from(payload, ticker, tf)
     payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
     out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
@@ -1527,6 +1529,26 @@ def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int)
         first = _bars_fetch.series_from(ticker, src, src_ask)
         if first is not None:
             payload["series_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_held_from(payload: dict, ticker: str, tf: str, session) -> None:
+    """⭐ (2026-12-10) `held_from`: THE FIRST ROW THE SERVER HOLDS of this intraday series, on every full answer. Not a claim of
+    the whole series (`series_from`, above: only after a recorded deep fetch, which a first page never runs): it says
+    the answer was not cut, so nothing older is held here. The client shows a thin name's short rows on it only when
+    the history lake, too, has answered that it holds nothing older (barStore network `nothingOlder`); it held the
+    previous ticker for 4 s instead. An answer cut by its row cap starts later than this and proves nothing.
+    One point read. Never raises."""
+    try:
+        rows = payload.get("bars")
+        if tf not in _INTRADAY_TFS or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        from api.services.bar_contract import source_series
+        from api.services import bars_sqlite as _bs
+        first = _bs.get_first_ts(str(ticker).upper(), source_series(tf, session))
+        if first is not None:
+            payload["held_from"] = int(first)
     except Exception:
         return
 

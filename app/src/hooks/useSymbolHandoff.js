@@ -157,6 +157,11 @@ function sessOf(showExtended, member = null, tf = null) {
 }
 
 const DAILY_SYM = /^[A-Z0-9.^-]{1,12}$/i
+/** Is the daily copy held for `sym` one the chart would refuse to paint (prefetch.dailyCopyRefused)? Never throws. */
+function copyRefused(sym, tf) {
+  if (!BARSTORE) return false
+  try { return storePrefetch.dailyCopyRefused?.(sym, tf) === true } catch { return false }
+}
 /** ⛔ (review of #3391, a) Is the lake's depth DUE for an intraday key: pending, and not failed (prefetch lakeUnavailable)?
  *  A failed lake load is expected within no bound: the switch commits at once and the chart's first paint says it is short
  *  (useBarSnapshotBars `_historyUnavailable`). (a source without the read, a test's partial prefetch: unknown is not failed) */
@@ -181,7 +186,8 @@ function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
 /** (2026-12-09, members' field data: `daily-hold` 2/24 within 60 ms) WHICH RULE HELD IT, one of SWITCH_HOLD_WHY
  *  (lib/switchSpeed), or null when the D/W/M switch need not hold: the switch route record (noteSwitchRoute) and a
  *  tester's DIAG gate (`route:daily-hold:<why>`) both name it. The one rule; dailyHoldNeeded is this being non-null.
- *    'promote'        (a) the set is not held in memory yet: promoted or fetched first
+ *    'promote'        (a) the set is not held in memory yet, or what is held is a copy the chart refuses to paint
+ *                     (copyRefused): promoted or fetched first
  *    'deep-uncounted' (b) a source that cannot count rows, the deep history due and the device's copy not painting
  *    'deep-device'    (b) the deep history due, no answered rows covering the view, and the device's copy not painting
  *    'deep-short'     (b) the same, the device's copy painting but holding fewer rows than the view draws */
@@ -197,8 +203,10 @@ function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
   const deep = !!storePrefetch.deepPending(sym, tf)
   // (a count of zero: a source that cannot count rows, so the rule before this one decides, unchanged)
   if (!rows) return deep && !devicePaints(sym, tf) ? 'deep-uncounted' : null
-  // nothing more is coming (the deep history joined or settled): what is held is the set
-  if (!deep) return null
+  // nothing more is coming (the deep history joined or settled): what is held is the set...
+  // ⛔ (2026-12-09) ...UNLESS IT IS A SAVED COPY THE CHART ITSELF REFUSES (an earlier day's: prefetch.dailyCopyRefused). It
+  // was shown at once, drew nothing, and a linked group's daily chart came up alone after its answer.
+  if (!deep) return copyRefused(sym, tf) ? 'promote' : null
   // the deep history still due: shown now only on rows that cover the view and that the chart paints: this life's
   // answer (a saved copy alone may be behind, and the chart refuses it), or the device's current copy
   if (covers(sym, tf, { answered: true }, need)) return null
@@ -240,6 +248,11 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
  *  without the read */
 function viewDrawsNone(sym, tf, sess) {
   try { return storePrefetch.viewDrawsNone?.(sym, tf, sess) === true } catch { return false }
+}
+/** (the intraday prepare) neither the server nor the lake has an older row (prefetch.nothingOlder); false for a source
+ *  without it, or a failure */
+function nothingOlder(sym, tf, sess) {
+  try { return storePrefetch.nothingOlder?.(sym, fetchTf(tf), sess) === true } catch { return false }
 }
 /** (paintsWholeNow) the store's proof that it holds the name's whole series for the key; false for a source without it */
 function holdsWholeSeries(sym, tf, sess) {
@@ -719,8 +732,28 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // (zero rows counted: a source that cannot count them, so the bound and the report commit as before)
         const uncounted = () => BARSTORE && !(storePrefetch.heldRows?.(requestedSym, tf, {}) ?? 0)
         const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || !storePrefetch.deepPending?.(requestedSym, tf)
-        const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || whole()) land(outcome) }
+        // (2026-12-09) ...nor on a copy the chart refuses: the watcher below lands the answer (HANDOFF_HANG_MS the guard)
+        const refused = () => copyRefused(requestedSym, tf)
+        // ⛔ (review of #4502) ...AND IT IS ASKED FOR WHEREVER IT IS FOUND. A copy only in IndexedDB (a returning member's usual
+        // case) is not in memory when this hold starts; the prepare loads it, counts it as prepared and asks nothing, so
+        // asked only at the start the switch sat to the hang guard. Asked once, at the start, the report or the bound,
+        // whichever first sees it, at a shown chart's rank. One that settles with no answer is shown, as any failure is.
+        let asked = false
+        const askRefused = () => {
+          if (asked || !live) return
+          asked = true
+          try {
+            Promise.resolve(storePrefetch.askForDisplay(requestedSym, tf, { signal: ctl.signal }))
+              .then(() => landWhole(refused() ? 'error' : 'current'), () => land('error'))
+          } catch { land('error') }
+        }
+        const landWhole = (outcome) => {
+          if (outcome === 'error' || outcome === 'nodata') { land(outcome); return }
+          if (!whole()) return
+          if (refused()) askRefused(); else land(outcome)
+        }
         P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
+        if (refused()) askRefused()
         const bound = setTimeout(() => landWhole('hold-timeout'), DAILY_HOLD_MAX_MS)
         // ⛔ (2026-11-28, #3034) NEVER A 30-ROW CUT AS THE CHART: at the guard, a cut tail still short of its cover asks it
         // (or finds it still out) and the hold waits for it (the watcher lands it), bounded by HANG_COVER_GRACE_MS; past
@@ -746,7 +779,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           seePre()
           // (2026-12-06) the key says "no data" now (the server's answer, or the build's proof reaching the page): shown
           if (noDataFor(requestedSym, rv.tf, sess)) { land('nodata'); return true }
-          if (devicePaints(requestedSym, tf) && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
+          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)
@@ -806,6 +839,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const prepCtl = typeof AbortController !== 'undefined' ? new AbortController() : null
       let committed = false
       const commitHere = () => { committed = true; commit() }
+      // ⭐ (2026-12-10: GEMQ 1m with 1 row, MUNJ 1m with 4, XVNV 60m with 251, each held to the 4 s hang guard) ...and once the
+      // prepare has reported, a thin name's rows are shown when neither the server nor the lake has an older one
+      // (prefetch nothingOlder): nothing is coming that the hold could wait for. paintsWholeNow's proof rule is unchanged.
+      let reported = false
+      const settled = () => paintsWholeNow(requestedSym, rv.tf, sess, rv.need) || (reported && nothingOlder(requestedSym, rv.tf, sess))
       P.prefetchBarsToIDB([requestedSym], fetchTf(tf), { priority: true, immediate: true, ...sess })
       // (B9) `need`: the rows this view draws, in the prepared key's rows (routeView): a local copy short of it is asked for
       P.prepareForDisplay(requestedSym, fetchTf(tf), { signal: prepCtl?.signal ?? null, ...sess, need: rv.need }).then((outcome) => {
@@ -814,11 +852,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // ⭐⭐ (2026-11-27) NEVER A SHORT PAGE: a prepare that reports while the held rows are still short of the view
         // (its lake wait ran out first) does not commit; the watcher commits the moment they cover it, and the hang guard
         // below stays. A failure or an empty answer commits (the chart shows its own honest state).
+        reported = true
         const failed = outcome === 'error' || outcome === 'nodata' || outcome === 'hang'
         // (zero rows counted: a source that cannot count them, so the report commits as before; and a key whose view
         // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
-        if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) commitHere()
+        if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || settled()) commitHere()
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })
 
       // A poll alongside it, because the ±6 neighbour warmer may repair this
@@ -836,14 +875,14 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const tick = () => {
         if (!alive || genRef.current !== gen) return
         seePre()
-        if (noData() || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { commitHere(); return }
+        if (noData() || settled()) { commitHere(); return }
         timer = setTimeout(tick, POLL_MS)
       }
       seePre()   // (the route was just decided on this entry: what the device rule said of it then)
       unwatchI = watchEntry(requestedSym, fetchTf(tf), sess, () => {
         if (!unwatchI || !alive || genRef.current !== gen || committed) return
         seePre()
-        if (noData() || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { stopWatchI(); commitHere() }
+        if (noData() || settled()) { stopWatchI(); commitHere() }
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
 
