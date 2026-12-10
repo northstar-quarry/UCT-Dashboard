@@ -2112,7 +2112,7 @@ def test_proved_absent_needs_both_timeframes_reaching_the_session_from_a_full_wi
 def test_the_absent_record_is_off_with_its_switch(monkeypatch):
     monkeypatch.setenv("FFSEED_ABSENT", "0")
     st, calls = FakeStore(), []
-    intraday.save_depth({tf: {"NONE": _span(tf, THU).isoformat()} for tf in DEEP})
+    intraday.save_depth({tf: {"NONE": _span("5" if tf == "5" else "15", THU).isoformat()} for tf in ffseed.GATED_TFS})
     _night(st, FRI, provider(calls, empty={"NONE"}), depth=DEEP)
     assert sorted(calls) == [("NONE", "15", FRI, FRI), ("NONE", "5", FRI, FRI)]     # the requests as they were
     assert intraday.load_absent() is None

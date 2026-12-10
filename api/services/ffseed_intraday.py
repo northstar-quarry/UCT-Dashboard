@@ -1025,7 +1025,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         if deep is not None:
             bump(tf, "deepened")
             if lt is None and isinstance(rows, CleanEmpty):
-                note_depth(sym, tf, deep)     # the provider holds nothing and neither does this store: nothing to take
+                # the provider holds nothing and neither does this store: there is nothing to take, here or derived
+                for t in (tf,) + (tuple(derived_tfs) if tf == derived_base else ()):
+                    if last_ts(sym, t) is None:
+                        note_depth(sym, t, deep)
         return rows, frm, checked, tail, seam, deep
 
     def refuse_short(sym: str, tf: str, last: int, gap: Tuple[str, int]) -> None:
