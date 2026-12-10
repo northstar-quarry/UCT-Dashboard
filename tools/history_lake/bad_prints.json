@@ -1,5 +1,6 @@
 {
- "about": "Single minutes of the vendor day files whose high or low is a print out of place, as our own stored bars (or their repair) have it: [ticker, minute start, the file's [open, high, low, close], the high to keep, the low to keep]. Read by build.py read_day; a minute the vendor has since rewritten is left as it is.",
+ "about": "Single minutes of the vendor day files whose high or low is a print out of place, as our own stored bars (or their repair) have it: [ticker, minute start, the file's [open, high, low, close], the high to keep, the low to keep]. Read by build.py read_day. A whole-file build of one of these days stops unless every minute listed is exactly as listed, and unless each day of night_rows has some.",
+ "night_rows": ["2026-12-07", "2026-12-08", "2026-12-09"],
  "days": {
   "2026-12-07": [
    ["AEVA", 1796653800, [10.355, 10.55, 10.29, 10.29], 10.41, 10.29],

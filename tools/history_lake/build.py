@@ -179,6 +179,8 @@ class DayData:
 
 # The first session whose vendor file carries the night session's minutes (read_day).
 NIGHT_ROWS_FROM = "2026-12-07"
+_BAD_PRINTS = json.loads((Path(__file__).resolve().parent / "bad_prints.json").read_text(encoding="utf-8"))
+NIGHT_DAYS = frozenset(_BAD_PRINTS["night_rows"])
 
 
 def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
@@ -302,20 +304,28 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     stats.update(rows=int(sym.size), symbols=len(names),
                  outside_0400_2000=int(((mod < 240) | (mod >= 1200)).sum()))
     dd = DayData(day, names, offs, dense, cols, stats)
-    stats["bad_prints"] = _keep_to_good_prints(dd, bad_prints(day))
+    fixes = bad_prints(day)
+    stats["bad_prints"] = _keep_to_good_prints(dd, fixes)
+    if symbols is None:
+        # ⛔ THE FILE MUST BE THE ONE THE LIST WAS MADE FROM. A listed minute that is not as listed, or a listed day without
+        # its night rows, means the vendor rewrote the file: somebody looks before it goes into the lake.
+        if stats["bad_prints"] != len(fixes):
+            raise BuildError(f"{path}: {stats['bad_prints']} of the {len(fixes)} bad prints listed for {day} are as listed "
+                             f"(bad_prints.json): the vendor has rewritten the file. Check the list against it")
+        if day in NIGHT_DAYS and not stats["night_rows"]:
+            raise BuildError(f"{path}: no night-session rows on {day}: the vendor has rewritten the file")
     return dd
 
 
 def bad_prints(day: str) -> list:
     """The day's minutes whose high or low is a print out of place (bad_prints.json, beside this file)."""
-    doc = json.loads((Path(__file__).resolve().parent / "bad_prints.json").read_text(encoding="utf-8"))
-    return doc["days"].get(day) or []
+    return _BAD_PRINTS["days"].get(day) or []
 
 
 def _keep_to_good_prints(dd: DayData, fixes: list) -> int:
     """Pull the listed minutes' high and low back to the good ones, before any longer bar is made of them. Open,
-    close, volume and count stay. ONLY a minute that is exactly as listed: one the vendor has rewritten since is left
-    as it is, and so is any other minute. Returns how many were changed."""
+    close, volume and count stay. ONLY a minute that is exactly as listed; any other stays as it is. Returns how many
+    were changed."""
     micro = lambda x: int(round(x * piece.WORK_SCALE))                                           # noqa: E731
     at = {nm: i for i, nm in enumerate(dd.names)}
     c, n = dd.cols, 0

@@ -543,7 +543,14 @@ def test_build_refuses_instead_of_guessing(workroot, syn_raw):
     for listed, want in (([100, 150, 99, 100], 101), ([100, 149, 99, 100], 150)):
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, listed, 101, 99], ["NOPE", t, listed, 101, 99]])
-            dd = BLD.read_day(path, "2026-11-10")
+            dd = BLD.read_day(path, "2026-11-10", frozenset({"AAA"}))
+            with pytest.raises(BLD.BuildError, match=f"{int(want == 101)} of the 2 bad prints listed"):
+                BLD.read_day(path, "2026-11-10")                     # the whole file: every listed minute, or it stops
+            mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, [100, 150, 99, 100], 101, 99]])
+            assert BLD.read_day(path, "2026-11-10").stats["bad_prints"] == 1
+            mp.setattr(BLD, "NIGHT_DAYS", frozenset({"2026-11-10"}))
+            with pytest.raises(BLD.BuildError, match="no night-session rows"):
+                BLD.read_day(path, "2026-11-10")
         assert dd.cols["h"].tolist() == [101_000_000, want * 1_000_000, 102_000_000]
         assert dd.cols["l"].tolist() == [99_000_000, 99_000_000, 98_000_000]
         assert dd.stats["bad_prints"] == (want == 101)
