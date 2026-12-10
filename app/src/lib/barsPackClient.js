@@ -31,7 +31,7 @@
  * pins this; `'omit'` here reads as a cacheability optimisation and is a
  * total outage.
  */
-import { FIRST_CHART_PAINT_EVENT, whenFirstChartPainted } from './firstChartPaint'
+import { afterFirstChartPaint } from './firstChartPaint'
 import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
@@ -39,6 +39,9 @@ import { packsSkipped } from './lightPacks'
 // The worker client loads on the first pack job, so it stays off the page's first-open bytes.
 let _packClientP = null
 const _packClient = () => (_packClientP ||= import('./barsPackWorkerClient').then((m) => m.packWorkerClient()))
+
+// The page's first chart paint lives in a leaf of its own; re-exported for its older importers (tests).
+export { FIRST_CHART_PAINT_EVENT, PACK_START_MAX_WAIT_MS, markFirstChartPaint, afterFirstChartPaint, __resetFirstChartPaint } from './firstChartPaint'
 
 // The decoder lives with the shard job (barsPackShard.js) so the worker and the page share it.
 export { decodeShardPayload }
@@ -179,31 +182,7 @@ export async function _ingestHotPack(cfg) {
 // completes never stamps it. So: start after StockChart reports its first chart (markFirstChartPaint)
 // or after PACK_START_MAX_WAIT_MS, whichever is first, then still wait for idle. Pages without a
 // chart start at the time limit.
-export const PACK_START_MAX_WAIT_MS = 15000
-// (the event's name lives in lib/firstChartPaint.js, one authority for it and for the modules that wait on it there)
-export { FIRST_CHART_PAINT_EVENT }
-let _firstChartPainted = false
-
-/** Called by StockChart when a page's first chart has been created (its bars are in). Once. */
-export function markFirstChartPaint() {
-  if (_firstChartPainted) return
-  _firstChartPainted = true
-  // Also a performance mark: real-user reports (lib/perfBeacon.js `candles`) and the desktop launch
-  // proofs read "time to first candles" from it. Marks are buffered, so a late reader still sees it.
-  try { performance.mark(FIRST_CHART_PAINT_EVENT) } catch { /* no performance API */ }
-  try { window.dispatchEvent(new Event(FIRST_CHART_PAINT_EVENT)) } catch { /* no window */ }
-}
-
-/** Runs `fn` after the first chart paint, or after `maxWaitMs`, whichever comes first. Once. */
-export function afterFirstChartPaint(fn, { maxWaitMs = PACK_START_MAX_WAIT_MS } = {}) {
-  if (_firstChartPainted) { fn(); return }
-  // ONE wait (the leaf's: the event, else the timer), not two implementations of it
-  whenFirstChartPainted(fn, { maxWaitMs, checkMark: false })
-}
-
-/** Test seam: forget that a chart painted. */
-export function __resetFirstChartPaint() { _firstChartPainted = false }
-
+// (both live in lib/firstChartPaint.js, which the charts import: this module is loaded on demand, components/Layout.jsx)
 function _whenIdle(fn) {
   try {
     if (typeof requestIdleCallback === 'function') {

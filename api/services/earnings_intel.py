@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v12"
+_KIND = "earnings_intel_v13"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
@@ -313,20 +313,18 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
         return rows
     this_year = date.today().year
     collisions = 0
-    # Newest first, so a year with nothing in it is where the company's record starts.
-    for year in range(this_year, this_year - _QUARTERS_BACK // 4 - 1, -1):
-        deep = year < this_year - _RECENT_YEARS
+    reports = _placed_reports(sym, cal, this_year - _QUARTERS_BACK // 4)
+    batches = [reports]
+    for year in range(this_year - _RECENT_YEARS, this_year + 1):
         try:
-            # An old year is read out of the one full-history answer the recent years already
-            # fetched: no gap-filling feed, so ten years cost the calls three did.
-            got = (ee._year_earnings_from_fmp(sym, year) if deep
-                   else ee.get_year_earnings(sym, year, fresh=True)) or []
-            if deep and not got:
-                break
+            got = ee.get_year_earnings(sym, year, fresh=True) or []
         except Exception as e:  # noqa: BLE001
             _log.debug("get_year_earnings %s %s failed: %s", sym, year, e)
             continue
-        for r in got:
+        # FMP's own reports are placed already, all of them and from the whole history.
+        batches.append([(r, None) for r in got if not (reports and r.get("leg") == "fmp")])
+    for got in batches:
+        for r, placed in got:
             if r.get("eps_actual") is None and r.get("revenue_actual") is None:
                 continue
             rd = r.get("date")
@@ -334,12 +332,15 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
             # go through the report lag; a period end put through it lands one quarter
             # early and takes that quarter's numbers with it.
             kind = r.get("date_kind") or "report"
-            if kind == "period_end":
+            if placed:
+                pass
+            elif kind == "period_end":
                 placed = {**cal.resolve(rd), "period_end": str(rd or "")[:10] or None}
             elif kind == "calendar_quarter_end":
                 placed = cal.quarter_for_calendar_quarter_end(rd)
             else:
                 placed = cal.period_end_for_report(rd)
+            deep = kind == "report" and str(rd or "")[:4] < str(this_year - _RECENT_YEARS)
             if kind != "report":
                 rd = None                     # not an announcement: no reaction, no date shown
             leg = r.get("leg")
@@ -413,7 +414,53 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
     if collisions:
         _log.info("earnings_intel %s: %d report(s) collided onto an occupied fiscal quarter",
                   sym, collisions)
+    # Finnhub can list a company's last result again under the quarter it has not reported yet
+    # (AVGO: Q3's $3.91 as "Q4", hours before Q4 came out).
+    if rows:
+        last = max(rows)
+        before = rows.get(_prev_fiscal(*last))
+        if rows[last]["_rank"] == 1 and before and before.get("eps_actual") == rows[last]["eps_actual"]:
+            del rows[last]
     return rows
+
+
+def _placed_reports(sym: str, cal: FiscalCalendar, since: int) -> list:
+    """[(report, its fiscal quarter)] for each of FMP's reports from `since` on.
+
+    Two reports weeks apart are never one quarter's. Where the dates alone put both there, the
+    later is the next quarter's if that one had ended by then and nothing else claims it (Costco:
+    Q4 on 24 September, Q1 on 10 December, its filing still to come); else the earlier is the
+    quarter before's (a year-end report in April, then Q1's in May)."""
+    from api.services import earnings_estimates as ee
+    try:
+        found = [r for r in ee.fmp_reports(sym) if r["date"][:4] >= str(since)]
+    except Exception as e:  # noqa: BLE001
+        _log.debug("fmp_reports %s failed: %s", sym, e)
+        return []
+    out = []
+    for r in found:
+        p = cal.period_end_for_report(r["date"])
+        if p.get("fiscal_year") and p.get("fiscal_quarter"):
+            out.append([r, p, p["fiscal_year"] * 4 + p["fiscal_quarter"] - 1])
+    taken = {n for _, _, n in out}
+
+    def move(item, n):
+        end = cal.expected_end(n // 4, n % 4 + 1)
+        lag = (date.fromisoformat(item[0]["date"]) - end).days if end else -1
+        if n in taken or not _REPORT_LAG_MIN <= lag <= _REPORT_LAG_LATE:
+            return False
+        item[1] = {"period_end": end.isoformat(), "fiscal_year": n // 4, "fiscal_quarter": n % 4 + 1,
+                   "confidence": "derived"}
+        item[2] = n
+        taken.add(n)
+        return True
+    for a, b in zip(out, out[1:]):
+        if a[2] == b[2] and not move(b, b[2] + 1):
+            move(a, a[2] - 1)
+    return [(r, p) for r, p, _ in out]
+
+
+_REPORT_LAG_MIN, _REPORT_LAG_LATE = 5, 200
 
 
 # ── forward consensus quarters ──────────────────────────────────────────────
@@ -507,12 +554,21 @@ def _median(xs):
     return xs[len(xs) // 2] if xs else None
 
 
+#: What a dollar can buy of a currency close to it: a gap outside this is not an exchange rate.
+_NEAR_A_DOLLAR = {"EUR": (0.80, 0.97), "GBP": (0.68, 0.85), "CHF": (0.75, 0.97), "CAD": (1.25, 1.50),
+                  "AUD": (1.35, 1.65), "SGD": (1.20, 1.45), "NZD": (1.50, 1.85)}
+
+
 def _foreign_enough(rev_ratio: float, currency: str | None) -> bool:
     """May this revenue gap be read as an exchange rate? Never for a dollar filer: a bank's
     gross statement revenue runs past twice its net (Goldman). With the currency unread,
     only a gap no accounting definition explains."""
     if currency:
-        return currency.upper() != "USD"
+        code = currency.upper()
+        if 0.5 <= rev_ratio <= 2.0:
+            lo, hi = _NEAR_A_DOLLAR.get(code, (1, 0))
+            return lo <= rev_ratio <= hi
+        return code != "USD"
     return rev_ratio > 5 or rev_ratio < 0.2
 
 
@@ -531,8 +587,14 @@ def _history_scale(tier1: dict, tier2: dict) -> dict | None:
             if a and b and a > 0 and b > 0:
                 out.append(b / a)
         return out
-    rev = _median(ratios("revenue_actual"))
-    if rev is None or 0.5 <= rev <= 2.0:
+    revs = ratios("revenue_actual")
+    rev = _median(revs)
+    if rev is None:
+        return None
+    # A dollar is close to a euro: a small gap is an exchange rate only when every quarter shows
+    # the same one (ASML reports 12.97 in dollars against 11.1 filed in euros).
+    steady = len(revs) >= 3 and all(abs(x / rev - 1) <= 0.08 for x in revs)
+    if 0.5 <= rev <= 2.0 and not (steady and abs(rev - 1) > 0.03):
         return None
     return {"rev": rev, "eps": _median(ratios("eps_actual"))}
 
@@ -546,7 +608,12 @@ def _rescale_estimates(estimates: list, scale: dict | None, full: dict) -> bool:
     done = False
     for e in estimates:
         rev = e.get("revenue_estimate")
-        if not rev or not last or 0.4 <= rev / last <= 2.5:
+        if not rev or not last:
+            continue
+        # Size says which currency it is in, unless the two are close in size: then the analyst
+        # feed, which quotes the reporting currency (and is the one with a range), is what says.
+        near = 0.5 <= scale["rev"] <= 2.0
+        if ("eps_low" not in e and "revenue_low" not in e) if near else 0.4 <= rev / last <= 2.5:
             continue
         e["revenue_estimate"] = rev / scale["rev"]
         for k, by in (("revenue_low", "rev"), ("revenue_high", "rev"), ("eps_low", "eps"), ("eps_high", "eps")):
