@@ -198,11 +198,14 @@ plot(s / 86400000.0)
     try { computeRuntimeColumns(runtimeDoc(text), ONE_BAR, CLOSED); return null } catch (e) { return String(e.message) }
   }
   const REFUSED = [
-    ['timestamp("18 May 2022 00:00")', /not written in the captured form/],
-    ['timestamp("2024-01-01")', /not written in the captured form/],
-    ['timestamp("2022-05-18T00:00:00")', /not written in the captured form/],
-    ['timestamp("18 May 2022 00:00 GMT+10")', /not written in the captured form/],
-    ['timestamp("18 May 2022 00:00:00 +0000")', /not written in the captured form/],
+    // ⚰️ RULING-0927 r3 (2026-12-10): "18 May 2022 00:00", "2024-01-01", "2022-05-18T00:00:00", "… GMT+10" and
+    // "… 00:00:00 +0000" stood here; each is captured now (EVIDENCE.md, 2026-12-10) and serves (below). What a
+    // capture does not hold still refuses:
+    ['timestamp("2022-05-18 00:00")', /not written in the captured form/],
+    ['timestamp("2022-05-18T00:00:00Z")', /not written in the captured form/],
+    ['timestamp("18 May 2022 00:00 -0500")', /not written in the captured form/],
+    // r3: a timezone argument is a TradingView COMPILE error as a default (`vw-input-time-forms-tzarg-spy-d.json`)
+    ['timestamp("UTC", 2022, 5, 18, 0, 0)', /does not compile/],
     // ⚰️ C1 (engine 84, coordinator ruling 2026-11-19): `timestamp("UTC", …)` and a literal count of milliseconds
     // stood here; the reference alone settles both, so they serve (below)
     ['timestamp("18 May 2022 00:00 +0000"), "S", confirm = true', /confirm = true/],
@@ -213,7 +216,7 @@ plot(s / 86400000.0)
       const r = t.outputs[0].refusal
       expect(r && r.guard, args).toBe('pine:input-kind')
       expect(r.message).toMatch(why)
-      expect(r.message).toMatch(/RULING-0927 r1/)
+      expect(r.message).toMatch(/RULING-0927 r[13]/)
     }
     const rt = runtimeWhy(src(args))
     // ⭐ PICK ON THE CHART (2026-12-10, capture Q-D5): on the runtime lane a `confirm = true` input
@@ -223,7 +226,7 @@ plot(s / 86400000.0)
       return
     }
     expect(rt, `runtime served ${args}`).toMatch(why)
-    expect(rt).toMatch(/RULING-0927 r1/)
+    expect(rt).toMatch(/RULING-0927 r[13]/)
   })
 
   it.each([
@@ -231,8 +234,16 @@ plot(s / 86400000.0)
     ['timestamp("18 May 2022 00:00 +0000"), "S", confirm = false', 19130],
     ['defval = timestamp("01 Jan 2023 00:00 +0000"), title = "S"', Date.UTC(2023, 0, 1) / 86400000],
     // ⭐ C1 (engine 84) — the forms the reference alone settles, the same instant as the captured form
-    ['timestamp("UTC", 2022, 5, 18, 0, 0)', 19130],
     ['1652832000000', 19130],
+    // ⭐ RULING-0927 r3 (2026-12-10) — the forms the 2026-12-10 captures witness
+    ['timestamp("18 May 2022 00:00")', 19130],
+    ['timestamp("18 May 2022")', 19130],
+    ['timestamp("2024-01-01")', Date.UTC(2024, 0, 1) / 86400000],
+    ['timestamp("2022-05-18T00:00:00")', 19130],
+    ['timestamp("18 May 2022 00:00:00 +0000")', 19130],
+    ['timestamp("18 May 2022 00:00 +0530")', (Date.UTC(2022, 4, 18) - 5.5 * 3600000) / 86400000],
+    ['timestamp("18 May 2022 00:00 GMT-5")', (Date.UTC(2022, 4, 18) + 5 * 3600000) / 86400000],
+    ['timestamp("18 May 2022 00:00 GMT+10")', (Date.UTC(2022, 4, 18) - 10 * 3600000) / 86400000],
   ])('the captured form, input.time(%s), serves on pane and runtime alike', (args, want) => {
     const t = pane(src(args))
     const got = interpret(parseFormula(t.outputs[0].formula).ast, ONE_BAR, {}, undefined, undefined, { tf: 'D' })
