@@ -516,6 +516,18 @@ describe('one window at a time per pack (2026-11-10)', () => {
   })
 })
 
+describe('the downloader of the packs is not in the first chunk of the page (2026-12-10)', () => {
+  it('nothing imports it statically; Layout loads it on demand and starts it', () => {
+    const root = path.resolve(globalThis.process.cwd(), 'src')
+    const files = fs.readdirSync(root, { recursive: true }).map(String).filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$/.test(f))
+    expect(files.length, 'NON-VACUITY').toBeGreaterThan(500)
+    const importers = files.filter((f) => /from\s+['"][^'"]*\/barsPackClient(?:\.js)?['"]/.test(fs.readFileSync(path.join(root, f), 'utf8')))
+    expect(importers).toEqual([])
+    const layout = fs.readFileSync(path.join(root, 'components/Layout.jsx'), 'utf8')
+    expect(layout).toContain("import('../lib/barsPackClient').then((m) => m.initBarsPack())")
+  })
+})
+
 describe('the full pack ingests wait for the first chart (2026-11-10)', () => {
   // Measured: in 20 timed /charts loads, the 5 that ingested pack shards drew first candles in
   // 1.6-3.0 s and the 15 that did not in 0.43-0.9 s. The ingest now starts after the page's first

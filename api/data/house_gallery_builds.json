@@ -1,0 +1,1795 @@
+{
+ "_note": "VERIFIED HOUSE GALLERY BUILDS (2026-12-10). One known-good answer per gallery entry: the door's own answer to the entry's exact prompt that passed the blind grade on the pinned sha, served instead of a fresh model sample when a member opens the entry from the library (api/services/house_gallery_builds.py). Served only for an APPROVED entry, only for the unedited prompt on a fresh conversation, and only while it passes the door's own self-verify on the current engine; else the door builds live and logs why. To refresh one: rerun the gallery on the rig, grade it, and copy the door's answer for that turn here with its sha.",
+ "builds": {
+  "adr-percent": {
+   "prompt": "Plot average daily range percent in its own pane: for each of the last 20 bars take high divided by low minus one, average them, and show it as a percent. Add a dashed reference line at 4% so I can see at a glance whether a name moves enough to be worth trading.",
+   "lane": "formula",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 90
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "change",
+    "reply": "Built it in its own pane: the 20-bar average of high divided by low, less one, times 100, so it reads straight off as a percent. The 4% reference is a separate dashed grey line at a constant 4, so you can see at a glance whether the name clears it.",
+    "turn": "patch",
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "ADR %",
+       "placement": "pane",
+       "primary": "adr",
+       "outputs": [
+        {
+         "key": "adr",
+         "label": "ADR %",
+         "tree": {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "call",
+              "name": "sma",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 20
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "op": "add_output",
+       "key": "ref",
+       "label": "4%",
+       "tree": {
+        "type": "num",
+        "value": 4
+       }
+      },
+      {
+       "op": "set_style",
+       "output": "ref",
+       "lineStyle": "dashed",
+       "color": "#787B86"
+      }
+     ],
+     "assumptions": [
+      {
+       "text": "“average daily range percent” is built with the numbers you gave. UCT's definition is: the average of (high / low - 1) over the last 20 bars, as a percent (20 sessions on a daily chart, the classic ADR %, the Screener's). Describe your own rule to change it.",
+       "by": "uct"
+      },
+      {
+       "slot": "adr#0.0.1",
+       "text": "20 bars (20 trading days on this daily chart), UCT's classic ADR % definition; the length is adjustable in the settings."
+      }
+     ],
+     "reply": "Built it in its own pane: the 20-bar average of high divided by low, less one, times 100, so it reads straight off as a percent. The 4% reference is a separate dashed grey line at a constant 4, so you can see at a glance whether the name clears it."
+    },
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [
+    "plots-flat"
+   ],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "distribution-day-counter": {
+   "prompt": "Count distribution days in its own pane: a bar that closes down at least 0.2% on volume higher than the previous bar. Show the running count over the last 25 bars as a step line, with reference lines at 4 and 6, and mark each distribution day on the price chart with a small dot above the bar.",
+   "lane": "formula",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 88
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "change",
+    "reply": "Built the running count of distribution days over the last 25 bars in its own pane as a step line, with reference lines at 4 and 6. The dot above each distribution day belongs on the price chart, which is a separate placement, so it is handed on as a second indicator of its own; this count pane stays as it is. One thing this does not do: O'Neil's count also drops a distribution day once the index closes 5% above that day's close, which a fixed 25-bar window does not test.",
+    "turn": "patch",
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "Distribution Day Count",
+       "placement": "pane",
+       "primary": "dcount",
+       "outputs": [
+        {
+         "key": "dcount",
+         "label": "Distribution days (25)",
+         "tree": {
+          "type": "call",
+          "name": "sum",
+          "args": [
+           {
+            "type": "op",
+            "name": "?:",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "<=",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "op",
+                  "name": "*",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 0.998
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "volume"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             },
+             {
+              "type": "num",
+              "value": 0
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 25
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "op": "set_style",
+       "output": "dcount",
+       "style": "stepline",
+       "width": 2
+      },
+      {
+       "op": "set_levels",
+       "values": [
+        4,
+        6
+       ]
+      }
+     ],
+     "assumptions": [
+      {
+       "text": "“distribution days” is built with the numbers you gave. UCT's definition is: a day the close is down 0.2% or more from the day before, on higher volume than the day before. Describe your own rule to change it.",
+       "by": "uct"
+      },
+      {
+       "text": "Not tested here: O'Neil's count also drops a distribution day once the index closes 5% above that day's close (it otherwise stays 25 sessions); a count over a fixed window of sessions does not test the 5% rally.",
+       "by": "uct"
+      },
+      {
+       "slot": "dcount#0.0.0.1.1",
+       "text": "A distribution day is a close at least 0.2% below the prior close on volume above the prior bar's, counted over the last 25 bars, as you specified (the same as UCT's own definition)."
+      }
+     ],
+     "note": "Second indicator: mark each distribution day on the price chart with a small dot above the bar - a yes/no output, close <= close[1] * 0.998 && volume > volume[1], drawn as a small circle marker above the bar, overlaid on price.",
+     "reply": "Built the running count of distribution days over the last 25 bars in its own pane as a step line, with reference lines at 4 and 6. The dot above each distribution day belongs on the price chart, which is a separate placement, so it is handed on as a second indicator of its own; this count pane stays as it is. One thing this does not do: O'Neil's count also drops a distribution day once the index closes 5% above that day's close, which a fixed 25-bar window does not test."
+    },
+    "not_understood": [],
+    "unavailable": [],
+    "second_indicator": {
+     "ok": true,
+     "disposition": "answer",
+     "turn": "script",
+     "reply": "Marks a small circle above every bar where the close is at or below 0.998 times the prior close (a drop of at least 0.2%, adjustable) and volume is above the prior bar's volume. Both numbers are settings; the close drop is entered as a percent, so 0.2 gives the 0.998 multiplier you wrote. A script here must plot at least one value, so the yes/no flag is plotted invisibly; I can add a count, labels or an alert next turn. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: no count, labels or alert on the marked days. The indicator you are building stays as it is: one indicator draws in one place, so this is a second indicator of its own, drawn beside it when you add it.",
+     "script": {
+      "name": "Distribution day dots",
+      "pine": "//@version=5\nindicator(\"Distribution day dots\", overlay=true)\ndropPct = input.float(0.2, \"Minimum close drop (%)\", minval=0.0, step=0.1)\nvolUp = input.bool(true, \"Require volume above prior bar\")\nisDist = close <= close[1] * (1 - dropPct / 100) and (not volUp or volume > volume[1])\nplotshape(isDist, \"Distribution day\", shape.circle, location.abovebar, color.red, size=size.tiny)\nplot(isDist ? 1 : 0, \"Distribution day flag\", color=color.new(color.gray, 100))",
+      "round": 0,
+      "reference": null,
+      "waits_for_the_bar": false,
+      "request": "mark each distribution day on the price chart with a small dot above the bar - a yes/no output, close <= close[1] * 0.998 && volume > volume[1], drawn as a small circle marker above the bar, overlaid on price.",
+      "companion": true
+     },
+     "envelope": {
+      "contract": "uct.authoring.patch/1",
+      "baseRevision": 0,
+      "ops": [],
+      "disposition": "answer",
+      "reply": "Marks a small circle above every bar where the close is at or below 0.998 times the prior close (a drop of at least 0.2%, adjustable) and volume is above the prior bar's volume. Both numbers are settings; the close drop is entered as a percent, so 0.2 gives the 0.998 multiplier you wrote. A script here must plot at least one value, so the yes/no flag is plotted invisibly; I can add a count, labels or an alert next turn. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: no count, labels or alert on the marked days. The indicator you are building stays as it is: one indicator draws in one place, so this is a second indicator of its own, drawn beside it when you add it."
+     },
+     "answered_by": "assistant",
+     "not_understood": [],
+     "unavailable": []
+    }
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "ema21-pullback": {
+   "prompt": "Plot the 21 day exponential moving average. Put a marker under any bar where the low touches or dips below the 21 EMA but the close finishes above it, and only when the 21 EMA is above the 50 day simple moving average, so it shows pullbacks in an uptrend and not breakdowns.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 90
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Plots the 21-period EMA and marks a bar with a green triangle below it when that bar's low is at or below the 21 EMA, its close is above the 21 EMA, and the 21 EMA is above the 50-period SMA on that same bar. Both averages are taken from the chart's own timeframe, so on a daily chart they are the 21-day EMA and 50-day SMA as asked; lengths and price source are settings. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: The 50 SMA itself is not drawn, only used as the filter condition.",
+    "script": {
+     "name": "21 EMA pullback in uptrend",
+     "pine": "//@version=5\nindicator(\"21 EMA pullback in uptrend\", overlay=true)\nsrc = input.source(close, \"Source\")\nlenE = input.int(21, \"EMA length\", minval=1)\nlenS = input.int(50, \"SMA length\", minval=1)\ne = ta.ema(src, lenE)\ns = ta.sma(src, lenS)\ntouch = low <= e and close > e and e > s\nplot(e, \"21 EMA\", color=color.blue, linewidth=2)\nplotshape(touch, \"Pullback\", shape.triangleup, location.belowbar, color.green, size=size.tiny)\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Plots the 21-period EMA and marks a bar with a green triangle below it when that bar's low is at or below the 21 EMA, its close is above the 21 EMA, and the 21 EMA is above the 50-period SMA on that same bar. Both averages are taken from the chart's own timeframe, so on a daily chart they are the 21-day EMA and 50-day SMA as asked; lengths and price source are settings. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: The 50 SMA itself is not drawn, only used as the filter condition."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "gap-up-volume-box": {
+   "prompt": "Find gap ups where the open is at least 3% above the prior close and volume is at least 1.5 times its 50 day average. For each one draw a box from the prior bar's high to the gap bar's low, extending to the right until a later close fills the gap back below the prior high. Show at most the last 5 gaps.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 82
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Marks each session whose open is at least 3% above the prior close while volume is at least 1.5x its 50-day average (the gap is measured UCT-style, open against the prior close), and draws a box spanning the prior bar's high and the gap bar's low from the prior bar onward; the box keeps extending right until a later bar closes back below that prior high, where it is frozen at that bar and greyed, and only the last 5 gaps are kept. It also plots the newest gap's prior-high level as a faint line so the boxes are owned by the run. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: No marker, label or alert on each gap (can be added next turn).",
+    "script": {
+     "name": "Gap-up zones (3% / 1.5x volume)",
+     "pine": "//@version=5\nindicator(\"Gap-up zones\", overlay=true, max_boxes_count=100)\ngapPct = input.float(3.0, \"Smallest gap up %\", minval=0.1)\nvolMult = input.float(1.5, \"Volume x average\", minval=0.1)\nvolLen = input.int(50, \"Volume average length\", minval=1)\nkeep = input.int(5, \"Gaps kept\", minval=1)\nvar box[] bs = array.new_box(0)\nvar float[] tops = array.new_float(0)\nvar bool[] open_ = array.new_bool(0)\nav = ta.sma(volume, volLen)\ngu = close[1] > 0 and (open - close[1]) / close[1] * 100 >= gapPct and not na(av) and volume >= av * volMult\nif gu\n    ph = high[1]\n    t = math.max(ph, low)\n    b = math.min(ph, low)\n    array.push(bs, box.new(bar_index - 1, t, bar_index, b, extend=extend.right, bgcolor=color.new(color.green, 85), border_color=color.green))\n    array.push(tops, ph)\n    array.push(open_, true)\n    if array.size(bs) > keep\n        box.delete(array.shift(bs))\n        array.shift(tops)\n        array.shift(open_)\nif array.size(bs) > 0\n    for i = 0 to array.size(bs) - 1\n        if array.get(open_, i) and not gu and close < array.get(tops, i)\n            bx = array.get(bs, i)\n            box.set_extend(bx, extend.none)\n            box.set_right(bx, bar_index)\n            box.set_bgcolor(bx, color.new(color.gray, 90))\n            box.set_border_color(bx, color.gray)\n            array.set(open_, i, false)\nlvl = array.size(tops) > 0 ? array.last(tops) : na\nplot(lvl, \"Newest gap prior high\", color=color.new(color.green, 60))",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Marks each session whose open is at least 3% above the prior close while volume is at least 1.5x its 50-day average (the gap is measured UCT-style, open against the prior close), and draws a box spanning the prior bar's high and the gap bar's low from the prior bar onward; the box keeps extending right until a later bar closes back below that prior high, where it is frozen at that bar and greyed, and only the last 5 gaps are kept. It also plots the newest gap's prior-high level as a faint line so the boxes are owned by the run. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: No marker, label or alert on each gap (can be added next turn)."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": false
+   }
+  },
+  "inside-day-nr7": {
+   "prompt": "Mark inside days (high below the prior high and low above the prior low) with a small label 'ID', and mark NR7 days (the smallest high-minus-low range of the last 7 bars) with 'NR7'. When a bar is both, label it 'ID/NR7'.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 86
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Each bar gets a small label above it: 'ID' when its high is below the prior high and its low is above the prior low (strict on both sides), 'NR7' when its high-minus-low range is the smallest of the last 7 bars counting the current bar, and 'ID/NR7' when both are true. Up to 500 labels are kept, so older marks drop off on long histories; a hidden plot of the bar range is there only because a script here must plot at least one value. I can add a count table or alerts next turn if you want them. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: no count table; no alertcondition.",
+    "script": {
+     "name": "Inside day / NR7",
+     "pine": "//@version=5\nindicator(\"Inside day / NR7\", overlay=true, max_labels_count=500)\nnrLen = input.int(7, \"NR range lookback (bars)\", minval=2)\nrng = high - low\nid = high < high[1] and low > low[1]\nnr = rng <= ta.lowest(rng, nrLen)\ntxt = id and nr ? \"ID/NR7\" : id ? \"ID\" : nr ? \"NR7\" : \"\"\ncol = id and nr ? color.orange : id ? color.blue : color.purple\nif txt != \"\"\n    label.new(bar_index, high, txt, style=label.style_none, textcolor=col, size=size.tiny)\nplot(rng, \"Bar range\", color=color.new(color.gray, 100))",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Each bar gets a small label above it: 'ID' when its high is below the prior high and its low is above the prior low (strict on both sides), 'NR7' when its high-minus-low range is the smallest of the last 7 bars counting the current bar, and 'ID/NR7' when both are true. Up to 500 labels are kept, so older marks drop off on long histories; a hidden plot of the bar range is there only because a script here must plot at least one value. I can add a count table or alerts next turn if you want them. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: no count table; no alertcondition."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [
+    "off-price-scale"
+   ],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "macd-histogram-regime": {
+   "prompt": "Plot the 12, 26, 9 MACD histogram in its own pane. Use four colours: strong green when above zero and rising, pale green when above zero and falling, strong red when below zero and falling, pale red when below zero and rising.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 90
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Draws the MACD histogram (12/26 EMA difference minus its 9-period EMA signal) in its own pane as a histogram, with a zero guide line. Each bar is coloured by two tests: above or below zero, and rising or falling against the previous bar's histogram value (a bar exactly equal to the previous one counts as falling). Lengths and the four colours are settings. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: the MACD and signal lines themselves (histogram only, as asked) — I can add them next turn.",
+    "script": {
+     "name": "MACD histogram, four colours",
+     "pine": "//@version=5\nindicator(\"MACD histogram, four colours\", overlay=false)\nfl = input.int(12, \"Fast EMA length\", minval=1)\nsl = input.int(26, \"Slow EMA length\", minval=1)\nsg = input.int(9, \"Signal length\", minval=1)\ncUp = input.color(color.green, \"Above zero, rising\")\ncUpF = input.color(color.new(color.green, 60), \"Above zero, falling\")\ncDn = input.color(color.red, \"Below zero, falling\")\ncDnR = input.color(color.new(color.red, 60), \"Below zero, rising\")\nmacd = ta.ema(close, fl) - ta.ema(close, sl)\nsig = ta.ema(macd, sg)\nh = macd - sig\nrising = h > nz(h[1])\nc = h >= 0 and rising ? cUp : h >= 0 ? cUpF : not rising ? cDn : cDnR\nplot(h, \"MACD histogram\", color=c, style=plot.style_histogram, linewidth=2)\nhline(0, \"Zero\")",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Draws the MACD histogram (12/26 EMA difference minus its 9-period EMA signal) in its own pane as a histogram, with a zero guide line. Each bar is coloured by two tests: above or below zero, and rising or falling against the previous bar's histogram value (a bar exactly equal to the previous one counts as falling). Lengths and the four colours are settings. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: the MACD and signal lines themselves (histogram only, as asked) — I can add them next turn."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "opening-range-breakout": {
+   "prompt": "On an intraday chart, mark the high and low of the first 30 minutes of each regular session and extend both lines to the session close. Put a marker on the first bar of the session that closes above the opening range high or below the opening range low. Make the opening range length a setting, and do nothing on daily or longer timeframes.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 85
+   },
+   "chart": {
+    "sym": "SPY",
+    "tf": "5m"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "The script tracks the high and low of the first N minutes of the regular session (09:30 New York, premarket bars ignored) and holds both as flat lines for the rest of that session, stopping at the close; nothing is drawn on daily or longer timeframes. It marks the first regular-session bar that closes above the range high (triangle up) and the first that closes below the range low (triangle down), one of each per session, resetting every session. The lines start only after the opening range finishes, since that is when the levels are known. Built from your description; there's no checked reference for this pattern, so check it against your own reading.",
+    "script": {
+     "name": "Opening Range Breakout",
+     "pine": "//@version=5\nindicator(\"Opening Range Breakout\", overlay=true)\nmins = input.int(30, \"Opening range minutes\", minval=1, maxval=240)\nnewSess = session.isfirstbar_regular\nvar int sStart = na\nvar float orH = na\nvar float orL = na\nvar bool upDone = false\nvar bool dnDone = false\nif newSess\n    sStart := time\n    orH := high\n    orL := low\n    upDone := false\n    dnDone := false\ninRange = not na(sStart) and time - sStart < mins * 60000\nif inRange and not newSess\n    orH := math.max(orH, high)\n    orL := math.min(orL, low)\nshow = timeframe.isintraday and session.ismarket and not inRange\nbrkUp = show and not upDone and close > orH\nbrkDn = show and not dnDone and close < orL\nif brkUp\n    upDone := true\nif brkDn\n    dnDone := true\nplot(show ? orH : na, \"Opening range high\", color=color.green, style=plot.style_linebr, linewidth=2)\nplot(show ? orL : na, \"Opening range low\", color=color.red, style=plot.style_linebr, linewidth=2)\nplotshape(brkUp, \"First close above range\", shape.triangleup, location.belowbar, color.green, size=size.tiny)\nplotshape(brkDn, \"First close below range\", shape.triangledown, location.abovebar, color.red, size=size.tiny)\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "The script tracks the high and low of the first N minutes of the regular session (09:30 New York, premarket bars ignored) and holds both as flat lines for the rest of that session, stopping at the close; nothing is drawn on daily or longer timeframes. It marks the first regular-session bar that closes above the range high (triangle up) and the first that closes below the range low (triangle down), one of each per session, resetting every session. The lines start only after the opening range finishes, since that is when the levels are known. Built from your description; there's no checked reference for this pattern, so check it against your own reading."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": false
+   }
+  },
+  "pocket-pivot-marker": {
+   "prompt": "Mark a pocket pivot below the bar on any up day (close above the prior close) whose volume is greater than the largest volume of any down day in the previous 10 bars. Only mark it when the close is above the 10 day moving average, so it fires on constructive action rather than in a downtrend.",
+   "lane": "js",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 85
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "js",
+    "reply": "Marks a triangle below each bar that closes above the prior close, with volume above the highest volume of any down day (close below its own prior close) in the 10 bars before this one — that window excludes the current bar — and with the close above the 10-day simple moving average. A 10-bar window holding no down day reads a threshold of 0, so any up day there with volume above zero qualifies; nothing is marked until the full 11 bars of history exist. UCT's own stricter pocket-pivot definition also wants a top-half close, the 50/200 SMA trend filter and a low touching the 10-day MA — say the word and I'll add those as optional toggles. This does not: UCT's fuller pocket-pivot filters (top-half close, 50/200 SMA, low at the 10-day MA) not applied.",
+    "script": {
+     "name": "Pocket pivot",
+     "source": "indicator({\n  name: 'Pocket pivot',\n  pane: 'price',\n  inputs: {\n    lookback: { type: 'int', default: 10, min: 1, max: 100, label: 'Down-day lookback' },\n    maLen: { type: 'int', default: 10, min: 1, max: 500, label: 'MA length' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    pp: { type: 'marker', label: 'Pocket pivot', position: 'below', shape: 'triangleUp', color: '#26a69a' },\n  },\n  compute(bar) {\n    let maxDown = null\n    for (let k = 1; k <= bar.input.lookback; k++) {\n      const c = bar.past('close', k), p = bar.past('close', k + 1), v = bar.past('volume', k)\n      if (c === null || p === null || v === null) { maxDown = null; break }\n      maxDown = Math.max(maxDown ?? 0, c < p ? v : 0)\n    }\n    const pc = bar.past('close')\n    const ma = bar.ta.sma('close', bar.input.maLen)\n    const hit = maxDown !== null && pc !== null && ma !== null &&\n      bar.close > pc && bar.volume > maxDown && bar.close > ma\n    if (hit) bar.alert('Pocket pivot at ' + bar.close.toFixed(2))\n    return { pp: hit }\n  },\n})",
+     "data": [],
+     "round": 0
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Marks a triangle below each bar that closes above the prior close, with volume above the highest volume of any down day (close below its own prior close) in the 10 bars before this one — that window excludes the current bar — and with the close above the 10-day simple moving average. A 10-bar window holding no down day reads a threshold of 0, so any up day there with volume above zero qualifies; nothing is marked until the full 11 bars of history exist. UCT's own stricter pocket-pivot definition also wants a top-half close, the 50/200 SMA trend filter and a low touching the 10-day MA — say the word and I'll add those as optional toggles. This does not: UCT's fuller pocket-pivot filters (top-half close, 50/200 SMA, low at the 10-day MA) not applied."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": false
+   }
+  },
+  "rs-line-vs-spy": {
+   "prompt": "Make a relative strength line in its own pane: the close divided by SPY's close. Mark a dot on the line on any bar where the ratio closes at its highest value of the last 252 bars, and make the dot stand out more when the ratio makes that new high before price itself does.",
+   "lane": "formula",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 80
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "change",
+    "reply": "Built a relative strength line in its own pane (close divided by SPY's close), with a dot on every bar where the ratio closes at its highest value of the last 252 bars. The dot is a small grey one when price is also at a 252-bar closing high, and a larger green one when the ratio makes the new high while price has not yet — the leadership case. The 252 is adjustable in the settings; say the word if you'd rather measure price's new high on the bar's high instead of its close.",
+    "turn": "patch",
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "RS vs SPY",
+       "placement": "pane",
+       "primary": "rs",
+       "outputs": [
+        {
+         "key": "rs",
+         "label": "RS vs SPY",
+         "tree": {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "sym",
+            "value": "SPY",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           }
+          ]
+         }
+        },
+        {
+         "key": "nh",
+         "label": "RS new high",
+         "tree": {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "sym",
+                "value": "SPY",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "highest",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "sym",
+                  "value": "SPY",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 252
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "call",
+              "name": "highest",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "num",
+                "value": 252
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        },
+        {
+         "key": "lead",
+         "label": "RS new high, price not yet",
+         "tree": {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "sym",
+                "value": "SPY",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "highest",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "sym",
+                  "value": "SPY",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 252
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "<",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "call",
+              "name": "highest",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "num",
+                "value": 252
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "op": "set_marker",
+       "output": "nh",
+       "shape": "circle",
+       "position": "inBar",
+       "size": 1,
+       "color": "#787B86"
+      },
+      {
+       "op": "set_marker",
+       "output": "lead",
+       "shape": "circle",
+       "position": "inBar",
+       "size": 2.5,
+       "color": "#089981"
+      },
+      {
+       "op": "set_style",
+       "output": "rs",
+       "color": "#2962FF",
+       "width": 2
+      }
+     ],
+     "assumptions": [
+      {
+       "slot": "nh#0.1.1",
+       "text": "\"Highest value of the last 252 bars\" includes this bar, so a bar that sets the high is marked (252 daily bars is about a year on this chart)."
+      },
+      {
+       "text": "\"Before price itself does\" is read as: the ratio is at a 252-bar high while the close is NOT at its own 252-bar high — those bars get the bigger green dot; bars where both are at new highs get a small grey dot."
+      }
+     ],
+     "reply": "Built a relative strength line in its own pane (close divided by SPY's close), with a dot on every bar where the ratio closes at its highest value of the last 252 bars. The dot is a small grey one when price is also at a 252-bar closing high, and a larger green one when the ratio makes the new high while price has not yet — the leadership case. The 252 is adjustable in the settings; say the word if you'd rather measure price's new high on the bar's high instead of its close."
+    },
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": false
+   }
+  },
+  "rsi-divergence": {
+   "prompt": "Plot the 14 bar RSI in its own pane with lines at 30 and 70. Find swing highs and lows using 5 bars on each side. Mark a bearish divergence when price makes a higher swing high but RSI makes a lower one, and a bullish divergence when price makes a lower swing low but RSI makes a higher one. Draw a line between the two RSI points for each divergence.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 80
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "The script plots the 14-bar RSI in its own pane with guide lines at 70 and 30, finds swing highs and lows on PRICE with 5 bars each side (TradingView's pivot rule, which allows a bar equal to one of the bars before it), reads the RSI at those same pivot bars, and compares each pivot only with the one before it: a higher price swing high with a lower RSI high marks bearish, a lower price swing low with a higher RSI low marks bullish. Each divergence draws a line between the two RSI points, and since a pivot is only confirmed 5 bars later the line appears 5 bars after its right-hand pivot bar wh Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: No markers, labels or alerts on each divergence (lines only) — I can add any of those next turn. A pivot is confirmed only 5 bars after it forms, so it is drawn back on the pivot bar itself once confirmed; until then the newest bars can still gain one, and once confirmed it does not change.",
+    "script": {
+     "name": "RSI Divergence (price pivots)",
+     "pine": "//@version=5\nindicator(\"RSI Divergence (price pivots)\", overlay=false, max_lines_count=500)\nlen = input.int(14, \"RSI length\", minval=2)\nL = input.int(5, \"Pivot bars left\", minval=1)\nR = input.int(5, \"Pivot bars right\", minval=1)\nosc = ta.rsi(close, len)\nph = ta.pivothigh(high, L, R)\npl = ta.pivotlow(low, L, R)\nvar float pHiPx = na\nvar float pHiOsc = na\nvar int pHiBar = na\nvar float pLoPx = na\nvar float pLoOsc = na\nvar int pLoBar = na\nif not na(ph)\n    b = bar_index - R\n    o = osc[R]\n    if not na(pHiPx) and ph > pHiPx and o < pHiOsc\n        line.new(pHiBar, pHiOsc, b, o, color=color.red, width=2)\n    pHiPx := ph\n    pHiOsc := o\n    pHiBar := b\nif not na(pl)\n    b = bar_index - R\n    o = osc[R]\n    if not na(pLoPx) and pl < pLoPx and o > pLoOsc\n        line.new(pLoBar, pLoOsc, b, o, color=color.green, width=2)\n    pLoPx := pl\n    pLoOsc := o\n    pLoBar := b\nplot(osc, \"RSI\", color=color.purple)\nhline(70, \"Overbought\", color=color.gray)\nhline(30, \"Oversold\", color=color.gray)\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "The script plots the 14-bar RSI in its own pane with guide lines at 70 and 30, finds swing highs and lows on PRICE with 5 bars each side (TradingView's pivot rule, which allows a bar equal to one of the bars before it), reads the RSI at those same pivot bars, and compares each pivot only with the one before it: a higher price swing high with a lower RSI high marks bearish, a lower price swing low with a higher RSI low marks bullish. Each divergence draws a line between the two RSI points, and since a pivot is only confirmed 5 bars later the line appears 5 bars after its right-hand pivot bar wh Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: No markers, labels or alerts on each divergence (lines only) — I can add any of those next turn. A pivot is confirmed only 5 bars after it forms, so it is drawn back on the pivot bar itself once confirmed; until then the newest bars can still gain one, and once confirmed it does not change."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [
+    "drawings-none"
+   ],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "squeeze": {
+   "prompt": "In its own pane, show a row of dots: red when the 20 bar, 2 standard deviation Bollinger Bands are entirely inside the 20 bar, 1.5 ATR Keltner Channels (volatility is squeezed), green when they are not. Under the dots, plot a momentum histogram of the close minus its 20 bar average so I can see which way it fires.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 85
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "In its own pane this draws a row of dots at zero — red when both Bollinger Bands (20, 2 SD) sit inside the Keltner Channels (20, 1.5 ATR), meaning upper BB below upper KC and lower BB above lower KC, green otherwise — with the momentum histogram (close minus its 20-bar simple average) as columns around the same zero line, so the dots sit on top of the bars. ATR is TradingView's (RMA of true range), and the histogram is drawn in one plain colour since you named colours only for the dots; I can colour it by direction or add a zero guide line next turn. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Histogram not coloured by direction; No zero guide line or alerts.",
+    "script": {
+     "name": "Squeeze dots + momentum",
+     "pine": "//@version=5\nindicator(\"Squeeze dots + momentum\", overlay=false)\nbbLen = input.int(20, \"Bollinger length\", minval=1)\nbbMult = input.float(2.0, \"Bollinger standard deviations\", minval=0.1)\nkcLen = input.int(20, \"Keltner length\", minval=1)\nkcMult = input.float(1.5, \"Keltner ATR multiplier\", minval=0.1)\nmomLen = input.int(20, \"Momentum average length\", minval=1)\nbasis = ta.sma(close, bbLen)\ndev = bbMult * ta.stdev(close, bbLen)\nbbU = basis + dev\nbbL = basis - dev\nkcB = ta.sma(close, kcLen)\nkcR = kcMult * ta.atr(kcLen)\nkcU = kcB + kcR\nkcL = kcB - kcR\nsqz = bbU < kcU and bbL > kcL\nmom = close - ta.sma(close, momLen)\nplot(mom, \"Momentum histogram\", color=color.blue, style=plot.style_columns)\nplot(0, \"Squeeze dots\", color=sqz ? color.red : color.green, style=plot.style_circles, linewidth=3)\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "In its own pane this draws a row of dots at zero — red when both Bollinger Bands (20, 2 SD) sit inside the Keltner Channels (20, 1.5 ATR), meaning upper BB below upper KC and lower BB above lower KC, green otherwise — with the momentum histogram (close minus its 20-bar simple average) as columns around the same zero line, so the dots sit on top of the bars. ATR is TradingView's (RMA of true range), and the histogram is drawn in one plain colour since you named colours only for the dots; I can colour it by direction or add a zero guide line next turn. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Histogram not coloured by direction; No zero guide line or alerts."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [
+    "never-fires"
+   ],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "stage-background": {
+   "prompt": "Colour the price chart background by trend stage using a 150 day simple moving average (about 30 weeks). Stage 2 (advancing): close above the average and the average rising over the last 20 bars, tint green. Stage 4 (declining): close below the average and the average falling, tint red. Anything else is a basing or topping stage, tint grey. Keep the tints faint so the candles stay readable.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 88
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Shades the chart background faint green when the close is above the 150-bar simple moving average and that average is higher than it was 20 bars ago, faint red when the close is below it and the average is lower than 20 bars ago, and faint grey on every other bar; the average and the 20-bar slope lookback are both settings, as is the tint opacity. Rising/falling is read as the average's value now versus 20 bars back (not a bar-by-bar monotone rise) — say the word and I'll switch it to strictly rising every bar. The 150-bar average is plotted invisibly because a script here must plot at least o Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: 150-bar SMA line is hidden, not drawn.",
+    "script": {
+     "name": "Trend Stage Background (150 SMA)",
+     "pine": "//@version=5\nindicator(\"Trend Stage Background (150 SMA)\", overlay=true)\nlen = input.int(150, \"SMA length\", minval=1)\nslopeLb = input.int(20, \"Slope lookback (bars)\", minval=1)\nop = input.int(92, \"Tint transparency\", minval=50, maxval=99)\nma = ta.sma(close, len)\nrising = ma > ma[slopeLb]\nfalling = ma < ma[slopeLb]\nstage2 = close > ma and rising\nstage4 = close < ma and falling\nbgcolor(na(ma) or na(ma[slopeLb]) ? na : stage2 ? color.new(color.new(color.green, 80), op) : stage4 ? color.new(color.new(color.red, 80), op) : color.new(color.new(color.gray, 80), op), title=\"Trend stage tint\")\nplot(ma, \"150 SMA\", color=color.new(color.gray, 100))\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Shades the chart background faint green when the close is above the 150-bar simple moving average and that average is higher than it was 20 bars ago, faint red when the close is below it and the average is lower than 20 bars ago, and faint grey on every other bar; the average and the 20-bar slope lookback are both settings, as is the tint opacity. Rising/falling is read as the average's value now versus 20 bars back (not a bar-by-bar monotone rise) — say the word and I'll switch it to strictly rising every bar. The 150-bar average is plotted invisibly because a script here must plot at least o Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: 150-bar SMA line is hidden, not drawn."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "weekly-ma-on-daily": {
+   "prompt": "On a daily chart, draw the 10 week and 40 week simple moving averages calculated from weekly closes, so each line holds its value through the week and steps when a new week closes. Label them 10W and 40W.",
+   "lane": "pine",
+   "sha": "b62f8e76199f1b575dc17f7684f03be088d05cad",
+   "graded": {
+    "run": "gallery-b62f8e-h",
+    "score_out_of_100": 85
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Both lines read weekly simple moving averages of weekly closes with look-ahead on and a one-bar offset, so on every daily bar they show the last CLOSED week's value and step only when a new week closes (no repainting inside the week). \"Label them 10W and 40W\" is done as the two plot titles in the legend; say the word and I'll add price labels at the right edge of each line instead. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Price labels drawn on the chart beside each line (the names are shown as plot titles in the legend).",
+    "script": {
+     "name": "10W / 40W weekly SMAs",
+     "pine": "//@version=5\nindicator(\"10W / 40W weekly SMAs\", overlay=true)\nl1 = input.int(10, \"Weeks (fast)\", minval=1)\nl2 = input.int(40, \"Weeks (slow)\", minval=1)\nma1 = request.security(syminfo.tickerid, \"W\", ta.sma(close, l1)[1], lookahead = barmerge.lookahead_on)\nma2 = request.security(syminfo.tickerid, \"W\", ta.sma(close, l2)[1], lookahead = barmerge.lookahead_on)\nplot(ma1, \"10W\", color=color.blue, linewidth=2)\nplot(ma2, \"40W\", color=color.red, linewidth=2)",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": true
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Both lines read weekly simple moving averages of weekly closes with look-ahead on and a one-bar offset, so on every daily bar they show the last CLOSED week's value and step only when a new week closes (no repainting inside the week). \"Label them 10W and 40W\" is done as the two plot titles in the legend; say the word and I'll add price labels at the right edge of each line instead. Built from your description; there's no checked reference for this pattern, so check it against your own reading. This does not: Price labels drawn on the chart beside each line (the names are shown as plot titles in the legend)."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "97453d1d1075193b9b7ba64b39e349ea93c33539",
+    "ran": true
+   }
+  },
+  "trend-template-check": {
+   "prompt": "Build a trend template check on the price chart. Plot the 50, 150 and 200 day simple moving averages. Colour the background green on bars where all of these are true: close is above the 50, 150 and 200 SMA; the 50 is above the 150; the 150 is above the 200; the 200 SMA is higher than it was 21 bars ago; close is at least 30% above its 52-week low and within 25% of its 52-week high. Leave the background clear otherwise.",
+   "lane": "formula",
+   "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+   "graded": {
+    "run": "gallery-d30b49-h",
+    "score_out_of_100": 84
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "change",
+    "reply": "On the price chart I drew the 50 (blue), 150 (orange) and 200 (grey) day simple moving averages, and the background turns green only on bars where all your rules hold at once: close above all three averages, 50 above 150, 150 above 200, the 200 higher than 21 bars ago, close at least 30% above the 252-bar low and within 25% of the 252-bar high. Every other bar is left with no shading, and nothing shades until there are 252 bars of history. UCT's own trend template also tests a relative strength ranking, which I did not add since you listed your rules. Want an alert when the background first turns green?",
+    "turn": "patch",
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "Trend template check",
+       "placement": "price",
+       "primary": "ma50",
+       "outputs": [
+        {
+         "key": "ma50",
+         "label": "50 SMA",
+         "tree": {
+          "type": "call",
+          "name": "sma",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 50
+           }
+          ]
+         }
+        },
+        {
+         "key": "ma150",
+         "label": "150 SMA",
+         "tree": {
+          "type": "call",
+          "name": "sma",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 150
+           }
+          ]
+         }
+        },
+        {
+         "key": "ma200",
+         "label": "200 SMA",
+         "tree": {
+          "type": "call",
+          "name": "sma",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 200
+           }
+          ]
+         }
+        },
+        {
+         "key": "tt",
+         "label": "Trend template passed",
+         "hidden": true,
+         "tree": {
+          "type": "op",
+          "name": "&&",
+          "args": [
+           {
+            "type": "op",
+            "name": "&&",
+            "args": [
+             {
+              "type": "op",
+              "name": "&&",
+              "args": [
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "&&",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "&&",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "&&",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": ">",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "call",
+                            "name": "sma",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 50
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": ">",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "call",
+                            "name": "sma",
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "close"
+                             },
+                             {
+                              "type": "num",
+                              "value": 150
+                             }
+                            ]
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": ">",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         },
+                         {
+                          "type": "call",
+                          "name": "sma",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "close"
+                           },
+                           {
+                            "type": "num",
+                            "value": 200
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": ">",
+                      "args": [
+                       {
+                        "type": "call",
+                        "name": "sma",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         },
+                         {
+                          "type": "num",
+                          "value": 50
+                         }
+                        ]
+                       },
+                       {
+                        "type": "call",
+                        "name": "sma",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "close"
+                         },
+                         {
+                          "type": "num",
+                          "value": 150
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": ">",
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "sma",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       },
+                       {
+                        "type": "num",
+                        "value": 150
+                       }
+                      ]
+                     },
+                     {
+                      "type": "call",
+                      "name": "sma",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       },
+                       {
+                        "type": "num",
+                        "value": 200
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "sma",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     },
+                     {
+                      "type": "num",
+                      "value": 200
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 21,
+                    "args": [
+                     {
+                      "type": "call",
+                      "name": "sma",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       },
+                       {
+                        "type": "num",
+                        "value": 200
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": ">=",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "op",
+                  "name": "*",
+                  "args": [
+                   {
+                    "type": "num",
+                    "value": 1.3
+                   },
+                   {
+                    "type": "call",
+                    "name": "lowest",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     },
+                     {
+                      "type": "num",
+                      "value": 252
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": ">=",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 0.75
+                 },
+                 {
+                  "type": "call",
+                  "name": "highest",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "num",
+                    "value": 252
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": ">",
+            "args": [
+             {
+              "type": "num",
+              "value": 1
+             },
+             {
+              "type": "num",
+              "value": 0
+             }
+            ]
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "op": "set_paint",
+       "output": "tt",
+       "channel": "bgcolor",
+       "color": "#089981"
+      },
+      {
+       "op": "set_style",
+       "output": "ma50",
+       "color": "#2962FF",
+       "width": 2
+      },
+      {
+       "op": "set_style",
+       "output": "ma150",
+       "color": "#FF9800",
+       "width": 2
+      },
+      {
+       "op": "set_style",
+       "output": "ma200",
+       "color": "#787B86",
+       "width": 2
+      }
+     ],
+     "assumptions": [
+      {
+       "text": "“trend template” is built with the numbers you gave. UCT's definition is: the close above its 150 and 200-day averages, the 150 above the 200, the 200 higher than 21 bars ago, the 50 above the 150 and the 200, the close above the 50, the close 30% or more above the lowest low of the last 252 bars an",
+       "by": "uct"
+      },
+      {
+       "text": "Not tested here: Minervini's last rule, a relative strength ranking of 70 or more, is IBD's RS Rating, another publisher's number, and is not part of this formula; UCT's own RS Rating is added only when you ask for it.",
+       "by": "uct"
+      },
+      {
+       "text": "The 52-week low and high are the lowest low and highest high of the last 252 daily bars, this bar included; 30% above the low is close >= 1.3x the low, within 25% of the high is close >= 0.75x the high."
+      },
+      {
+       "output": "ma50",
+       "text": "All three averages are simple averages of the close on this chart's daily bars, as asked."
+      }
+     ],
+     "reply": "On the price chart I drew the 50 (blue), 150 (orange) and 200 (grey) day simple moving averages, and the background turns green only on bars where all your rules hold at once: close above all three averages, 50 above 150, 150 above 200, the 200 higher than 21 bars ago, close at least 30% above the 252-bar low and within 25% of the 252-bar high. Every other bar is left with no shading, and nothing shades until there are 252 bars of history. UCT's own trend template also tests a relative strength ranking, which I did not add since you listed your rules. Want an alert when the background first turns green?"
+    },
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+    "ran": true
+   }
+  },
+  "up-down-volume-ratio": {
+   "prompt": "Plot an up/down volume ratio in its own pane: over the last 50 bars, add up volume on bars that closed up and divide by the volume on bars that closed down. Draw a reference line at 1.0 and colour the line green above it and red below it.",
+   "lane": "formula",
+   "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+   "graded": {
+    "run": "gallery-d30b49-h",
+    "score_out_of_100": 88
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "change",
+    "reply": "In its own pane I plot the volume of the up-closing bars of the last 50 days divided by the volume of the down-closing bars, with a dotted reference line at 1.0. The line is green while the ratio is above 1 (more volume into up days) and red while it is at or below 1. On a stretch with no down days at all the ratio has no value, so the line breaks there. Want an alert when it crosses 1?",
+    "turn": "patch",
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "Up/Down Volume Ratio (50)",
+       "placement": "pane",
+       "primary": "udr",
+       "outputs": [
+        {
+         "key": "udr",
+         "label": "Up/Down Volume Ratio",
+         "tree": {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "call",
+            "name": "sum",
+            "args": [
+             {
+              "type": "op",
+              "name": "?:",
+              "args": [
+               {
+                "type": "op",
+                "name": ">",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 0
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 50
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "sum",
+            "args": [
+             {
+              "type": "op",
+              "name": "?:",
+              "args": [
+               {
+                "type": "op",
+                "name": "<",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 0
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 50
+             }
+            ]
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "op": "set_levels",
+       "values": [
+        1
+       ]
+      },
+      {
+       "op": "set_color_states",
+       "output": "udr",
+       "states": [
+        {
+         "color": "#089981",
+         "when": {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "call",
+              "name": "sum",
+              "args": [
+               {
+                "type": "op",
+                "name": "?:",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": ">",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 0
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 50
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "sum",
+              "args": [
+               {
+                "type": "op",
+                "name": "?:",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "<",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 0
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 50
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         }
+        }
+       ],
+       "otherwise": "#F23645"
+      }
+     ],
+     "assumptions": [
+      {
+       "text": "An up bar is a close above the previous bar's close and a down bar a close below it; bars that close unchanged are counted on neither side."
+      },
+      {
+       "text": "The 50 bars are 50 trading days on this daily chart, and the length is adjustable in the settings."
+      }
+     ],
+     "reply": "In its own pane I plot the volume of the up-closing bars of the last 50 days divided by the volume of the down-closing bars, with a dotted reference line at 1.0. The line is green while the ratio is above 1 (more volume into up days) and red while it is at or below 1. On a stretch with no down days at all the ratio has no value, so the line breaks there. Want an alert when it crosses 1?"
+    },
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+    "ran": true
+   }
+  },
+  "atr-trailing-stop": {
+   "prompt": "Draw an ATR trailing stop on the price chart: 14 bar ATR times 3 below the highest close since the trend started. The line can only rise while price stays above it; when a close falls below it, flip it to sit above price and trail down instead. Colour it green when below price and red when above, with settings for the ATR length and multiple.",
+   "lane": "pine",
+   "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+   "graded": {
+    "run": "gallery-d30b49-h",
+    "score_out_of_100": 91
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "The single stepped line is the ATR trailing stop: green while it sits below price (uptrend) and red while it sits above (downtrend). In an uptrend it is the highest close since the trend began minus the ATR multiple and it can only ratchet up; the moment a bar closes below it, the trend flips, the line jumps above price at the lowest close since the flip plus the ATR multiple, and from there it can only ratchet down until a close back above it flips it again. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it.",
+    "script": {
+     "name": "ATR Trailing Stop",
+     "pine": "//@version=5\nindicator(\"ATR Trailing Stop\", overlay=true)\nlen = input.int(14, \"ATR length\", minval=1)\nm = input.float(3.0, \"ATR multiple\", minval=0.1, step=0.1)\na = ta.atr(len)\nvar float stp = na\nvar int dir = 1\nvar float ext = na\nif na(stp)\n    if not na(a)\n        dir := 1\n        ext := close\n        stp := close - m * a\nelse\n    if dir == 1\n        ext := math.max(ext, close)\n        stp := math.max(stp, ext - m * a)\n        if close < stp\n            dir := -1\n            ext := close\n            stp := close + m * a\n    else\n        ext := math.min(ext, close)\n        stp := math.min(stp, ext + m * a)\n        if close > stp\n            dir := 1\n            ext := close\n            stp := close - m * a\nplot(stp, \"ATR trailing stop\", color = dir == 1 ? color.green : color.red, linewidth=2, style=plot.style_stepline)",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "The single stepped line is the ATR trailing stop: green while it sits below price (uptrend) and red while it sits above (downtrend). In an uptrend it is the highest close since the trend began minus the ATR multiple and it can only ratchet up; the moment a bar closes below it, the trend flips, the line jumps above price at the lowest close since the flip plus the ATR multiple, and from there it can only ratchet down until a close back above it flips it again. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "d30b4972b1f935fa8eec9f6646573cbdde7e5877",
+    "ran": false
+   }
+  },
+  "vcp-contraction-boxes": {
+   "prompt": "Find volatility contractions in a base: look back over the last 60 bars for swing highs and the lows that follow them, measure each pullback as a percent from high to low, and draw a box over each pullback labelled with its depth. Highlight the boxes in a brighter colour when each pullback is smaller than the one before it, which is the tightening I'm looking for.",
+   "lane": "pine",
+   "sha": "d57c5d0dda266f9db7c110ee00558593c76933f8",
+   "graded": {
+    "run": "class-d57c5d-h",
+    "score_out_of_100": 82
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "script",
+    "reply": "Each swing high and the swing low that follows it is drawn as a box from the high's bar down to the low's bar, labelled with the pullback depth in percent. A box is aqua with an aqua border when its depth is shallower than the pullback before it (the tightening); the rest stay faint grey. Only pullbacks whose high sits inside the lookback window are kept, and both swings use 5 bars on each side by default, which you can change in the settings along with the window; a swing is confirmed 5 bars after it prints, and the swing rule counts a bar equal to one before it as a swing. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it.",
+    "script": {
+     "name": "Contracting pullbacks in a base",
+     "pine": "//@version=5\nindicator(\"Contracting pullbacks in a base\", overlay=true, max_boxes_count=100)\nswing = input.int(5, \"Swing bars each side\", minval=1)\nlook = input.int(60, \"Lookback bars\", minval=10)\nph = ta.pivothigh(high, swing, swing)\npl = ta.pivotlow(low, swing, swing)\nvar int[] hb = array.new_int(0)\nvar float[] hp = array.new_float(0)\nvar int[] lb = array.new_int(0)\nvar float[] lp = array.new_float(0)\nvar float[] dp = array.new_float(0)\nvar float lastHigh = na\nvar int lastHighBar = na\nvar bool await = false\nif not na(ph)\n    lastHigh := ph\n    lastHighBar := bar_index - swing\n    await := true\nif not na(pl) and await\n    d = 100 * (lastHigh - pl) / lastHigh\n    array.push(hb, lastHighBar)\n    array.push(hp, lastHigh)\n    array.push(lb, bar_index - swing)\n    array.push(lp, pl)\n    array.push(dp, d)\n    await := false\nbool trim = true\nwhile trim\n    trim := array.size(hb) > 0 ? array.get(hb, 0) < bar_index - look : false\n    if trim\n        if array.size(hb) > 0\n            array.shift(hb)\n        if array.size(hp) > 0\n            array.shift(hp)\n        if array.size(lb) > 0\n            array.shift(lb)\n        if array.size(lp) > 0\n            array.shift(lp)\n        if array.size(dp) > 0\n            array.shift(dp)\nvar box[] bx = array.new_box(0)\nn = array.size(dp)\nif n > 0\n    for i = 0 to n - 1\n        if array.size(bx) <= i\n            array.push(bx, box.new(bar_index, high, bar_index, low, border_color=color.gray, bgcolor=color.new(color.gray, 88), text_color=color.white, text_size=size.tiny))\n        b = array.get(bx, i)\n        d = array.get(dp, i)\n        prev = i > 0 ? array.get(dp, i - 1) : na\n        tight = not na(prev) and d < prev\n        box.set_lefttop(b, array.get(hb, i), array.get(hp, i))\n        box.set_rightbottom(b, array.get(lb, i), array.get(lp, i))\n        box.set_bgcolor(b, tight ? color.new(color.aqua, 65) : color.new(color.gray, 88))\n        box.set_border_color(b, tight ? color.aqua : color.gray)\n        box.set_text(b, str.tostring(d, \"#.#\") + \"%\")\nif array.size(bx) > n\n    for i = n to array.size(bx) - 1\n        s = array.get(bx, i)\n        box.set_bgcolor(s, color.new(color.gray, 100))\n        box.set_border_color(s, color.new(color.gray, 100))\n        box.set_text(s, \"\")\nplot(n > 0 ? array.get(dp, n - 1) : na, \"Latest pullback depth %\", color=color.new(color.gray, 100))\n",
+     "round": 0,
+     "reference": null,
+     "waits_for_the_bar": false
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "Each swing high and the swing low that follows it is drawn as a box from the high's bar down to the low's bar, labelled with the pullback depth in percent. A box is aqua with an aqua border when its depth is shallower than the pullback before it (the tightening); the rest stay faint grey. Only pullbacks whose high sits inside the lookback window are kept, and both swings use 5 bars on each side by default, which you can change in the settings along with the window; a swing is confirmed 5 bars after it prints, and the swing rule counts a bar equal to one before it as a swing. I wrote this from your description, with no checked reference to compare it to, so check a few of its marks against the chart before trading on it."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "d57c5d0dda266f9db7c110ee00558593c76933f8",
+    "ran": false
+   }
+  }
+ }
+}

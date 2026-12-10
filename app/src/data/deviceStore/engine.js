@@ -876,6 +876,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Attach (or detach, null) today's overlay (live.js), read by every read() after this. */
     attachLive(o) { overlay = o || null },
     /** The name a held file uses for `sym` ('BRK-B' or 'BRK.B' spelling), or null when none holds it. */
+    /** Is an extended-hours pack held (tfs.ETH_TFS)? */
+    ethHeld() { return ETH_TFS.some((tf) => live.has(ethSlot(tf))) },
+    /** The tickers the held ones hold, NOW: a list of its own (live.js keeps it for the day). */
+    ethNames() {
+      const out = new Set()
+      for (const tf of ETH_TFS) for (const k of live.get(ethSlot(tf))?.index.row.keys() || []) out.add(k)
+      return out
+    },
     seedName(sym) {
       if (!names) { names = new Set(); for (const L of live.values()) for (const k of L.index.row.keys()) names.add(k) }
       if (typeof sym !== 'string') return null

@@ -31,7 +31,7 @@
       "summary": "Boxes successive pullbacks inside a base so you can see whether each one is shallower than the last.",
       "category": "pattern",
       "prompt": "Find volatility contractions in a base: look back over the last 60 bars for swing highs and the lows that follow them, measure each pullback as a percent from high to low, and draw a box over each pullback labelled with its depth. Highlight the boxes in a brighter colour when each pullback is smaller than the one before it, which is the tightening I'm looking for.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "pocket-pivot-marker",
@@ -79,7 +79,7 @@
       "summary": "Boxes the gap left by a strong gap up on heavy volume, so you can see whether later pullbacks hold it.",
       "category": "volume",
       "prompt": "Find gap ups where the open is at least 3% above the prior close and volume is at least 1.5 times its 50 day average. For each one draw a box from the prior bar's high to the gap bar's low, extending to the right until a later close fills the gap back below the prior high. Show at most the last 5 gaps.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "high-52w-proximity",
@@ -111,7 +111,7 @@
       "summary": "Shows when Bollinger Bands sit inside Keltner Channels, a sign of compressed volatility before an expansion.",
       "category": "volatility",
       "prompt": "In its own pane, show a row of dots: red when the 20 bar, 2 standard deviation Bollinger Bands are entirely inside the 20 bar, 1.5 ATR Keltner Channels (volatility is squeezed), green when they are not. Under the dots, plot a momentum histogram of the close minus its 20 bar average so I can see which way it fires.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "market-direction-ftd",
@@ -127,7 +127,7 @@
       "summary": "The MACD histogram coloured by whether momentum is building or fading on each side of zero.",
       "category": "momentum",
       "prompt": "Plot the 12, 26, 9 MACD histogram in its own pane. Use four colours: strong green when above zero and rising, pale green when above zero and falling, strong red when below zero and falling, pale red when below zero and rising.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "rsi-divergence",
@@ -135,7 +135,7 @@
       "summary": "Marks where price makes a new swing high or low that the 14-period RSI does not confirm.",
       "category": "momentum",
       "prompt": "Plot the 14 bar RSI in its own pane with lines at 30 and 70. Find swing highs and lows using 5 bars on each side. Mark a bearish divergence when price makes a higher swing high but RSI makes a lower one, and a bullish divergence when price makes a lower swing low but RSI makes a higher one. Draw a line between the two RSI points for each divergence.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "weekly-ma-on-daily",
@@ -151,7 +151,7 @@
       "summary": "Draws the high and low of the first 30 minutes and marks the first break of either side.",
       "category": "intraday",
       "prompt": "On an intraday chart, mark the high and low of the first 30 minutes of each regular session and extend both lines to the session close. Put a marker on the first bar of the session that closes above the opening range high or below the opening range low. Make the opening range length a setting, and do nothing on daily or longer timeframes.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "distribution-day-counter",

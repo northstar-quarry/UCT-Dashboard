@@ -69,13 +69,16 @@ function tickerSearch(raw, st) {
   return [...exact, ...prefix, ...named].slice(0, 20)
 }
 
-export function setupPanel({ tickerEcho = false, tickers = [] } = {}) {
+export function setupPanel({ tickerEcho = false, tickers = [], firstVisit = false } = {}) {
   // `tickers`: extra tickers the server knows in this test (a screen's own result rows, a fixture list's symbols)
+  // `firstVisit`: play the first-visit welcome (900 ms of real "typing" before the first message can be sent). Off by
+  // default: the harness member (id 1) has been welcomed already, so mounts don't wait on it. Its own pins: agentWelcome.test.jsx
   const st = { envelopes: [], calls: [], selected: null, tickerEcho, known: new Set(tickers.map(t => String(t).toUpperCase())) }
   const env = (disposition, ops, reply = '') => ({ disposition, reply, question: null, ops, unsupported_category: null })
   _simulateReload()
   try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* */ }
   try { localStorage.clear() } catch { /* */ }
+  if (!firstVisit) try { localStorage.setItem('uct.agent.welcomed.1', '1') } catch { /* */ }   // AgentPanel welcomedKey(member.id); member id 1 below
   _resetAuthoring(); _resetDraftPreview(); _resetProposedPlans()
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null

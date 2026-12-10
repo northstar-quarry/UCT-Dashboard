@@ -1,0 +1,22 @@
+//@version=6
+indicator("UCTPROBE_VW_INPUT_TIME_SPELL_ISOSPACE", overlay = false)
+
+// PROVENANCE: written 2026-12-10 for the Pine census's remaining input.time default spellings (RULING-0927
+// follow-up to docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/). One spelling GROUP per file, so one
+// compile error cannot sink the others. Every row plots its default in raw MILLISECONDS. Expected values below
+// are what a natural reading gives (UTC 2022-05-18 00:00 = 1652832000000); TradingView's reading is the witness.
+//   S01  "2022-05-18 09:30"        no zone (GMT+0?)  -> 1652866200000
+//   S02  "2022-05-18 09:30:15"     no zone (GMT+0?)  -> 1652866215000
+//   S03  "2022-05-18T09:30"        T, no seconds, no zone -> 1652866200000
+// CAPTURE: AMEX:SPY 1D and AMEX:SPY 15, inputs at defaults.
+
+f0 = input.time(timestamp("18 May 2022 00:00 +0000"), "F00")
+t1 = input.time(timestamp("2022-05-18 09:30"), "S01")
+t2 = input.time(timestamp("2022-05-18 09:30:15"), "S02")
+t3 = input.time(timestamp("2022-05-18T09:30"), "S03")
+
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(f0, "F00_T16_FORM_CONTROL_ms")
+plot(t1, "S01_ms")
+plot(t2, "S02_ms")
+plot(t3, "S03_ms")
