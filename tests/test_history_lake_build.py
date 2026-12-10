@@ -530,6 +530,34 @@ def test_build_refuses_instead_of_guessing(workroot, syn_raw):
     with pytest.raises(BLD.BuildError, match="not on ET date 2026-11-10"):
         _build(raw, _newdir(workroot, "before_out2"), "2026-11-10")
 
+    # a listed bad print (bad_prints.json): that minute's high and low are pulled back, in the 1m and in every longer
+    # bar made of it; its neighbours, its volume, and a minute that is not exactly as listed stay
+    t = _ts("2026-11-10", 11, 29)
+    aaa = [list(r) for r in rows if r[0] == "AAA"][:3]
+    for r, m, hl in zip(aaa, (28, 29, 30), ((101, 99), (150, 99), (102, 98))):
+        r[2:6] = ["100.000000", "100.000000", f"{hl[0]}.000000", f"{hl[1]}.000000"]
+        r[6] = _ts("2026-11-10", 11, m) * 1_000_000_000
+    raw = _newdir(workroot, "print_raw")
+    _write_day(raw, "2026-11-10", aaa)
+    path = raw / "2026" / "2026-11-10.csv.gz"
+    for listed, want in (([100, 150, 99, 100], 101), ([100, 149, 99, 100], 150)):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, listed, 101, 99], ["NOPE", t, listed, 101, 99]])
+            dd = BLD.read_day(path, "2026-11-10")
+        assert dd.cols["h"].tolist() == [101_000_000, want * 1_000_000, 102_000_000]
+        assert dd.cols["l"].tolist() == [99_000_000, 99_000_000, 98_000_000]
+        assert dd.stats["bad_prints"] == (want == 101)
+        assert [int(x) for x in BLD.aggregate(dd, "15")[0]["h"]] == [want * 1_000_000, 102_000_000]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BLD, "bad_prints", lambda day: [["AAA", t, [100, 150, 99, 100], 99.5, 99]])
+        with pytest.raises(BLD.BuildError, match="leaves the open or the close out"):
+            BLD.read_day(path, "2026-11-10")
+    for day, items in json.loads((Path(BLD.__file__).parent / "bad_prints.json").read_text(encoding="utf-8"))["days"].items():
+        assert items == sorted(items) and BLD.bad_prints(day) == items
+        for name, at, (o, h, low, c), keep_h, keep_l in items:
+            assert low <= keep_l <= min(o, c) and max(o, c) <= keep_h <= h and (keep_h, keep_l) != (h, low)
+            assert str(_et_date(at)) == day and at % 60 == 0
+
     # rows with NO ticker (the vendor's 2006-08-31 file has nine): left out and counted, and the
     # named rows build exactly as they would without them
     raw = _newdir(workroot, "unnamed_raw")
