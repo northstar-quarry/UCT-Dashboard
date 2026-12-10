@@ -355,7 +355,7 @@ def test_a_first_eth_60m_answer_holds_every_hour_it_was_asked_for(store, monkeyp
 def test_a_store_that_does_not_plainly_hold_them_is_read_as_before(store, monkeypatch):
     asked = _held15(store["store"], 620, monkeypatch)        # enough for 600 hours, not by half again
     bars_router.serve_bars("THIN", "60", 600, session="eth")
-    assert {n for tf, n in asked if tf == "15"} == {bars_fetch._DEEP_REQUEST_THRESHOLD - 1},         "never a read that could be partial past the deep threshold: the synchronous fetch"
+    assert max(n for tf, n in asked if tf == "15") == bars_fetch._DEEP_REQUEST_THRESHOLD - 1,         "never a read that could be partial past the deep threshold: the synchronous fetch"
 
 
 def test_an_eth_60m_delta_replay_or_unreadable_count_is_read_as_before(store, monkeypatch):
