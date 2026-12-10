@@ -516,7 +516,7 @@ export function createMinuteFrameConsumer({
     if (result?.retry && tailOnly) return retryMs              // (its own bound: `tailRetries`)
     if (result?.retry && ++misses <= LATE_TRIES) {
       const wait = result.wait && misses === 1 ? result.wait : misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : Math.min(retryMs * 2 ** Math.max(0, misses - 3), LATE_WAIT_MAX_MS)
-      return Math.min(wait + (misses > 2 ? Math.floor(random() * jitterMs) : 0), untilNextDue(t))
+      return Math.min(wait + (misses > 2 ? Math.floor(random() * jitterMs) : 0), Math.max(STEP_MIN_MS, untilNextDue(t)))
     }
     misses = 0
     const sec = Math.floor(t / 1000)
