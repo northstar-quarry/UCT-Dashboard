@@ -1,0 +1,191 @@
+"""V2 LAYOUT REFS (C:/w/pl-notes/V2-CHART-REFS-1210.md; DARK): UCT_AGENT_V2_LAYOUT_REFS exactly "1" serves `v2_layout_refs: true`
+to ADMINS; the v2 request changes ONLY when the context carries the layout (one prompt line + an `anchor` field on chart-kind
+tools). Flag off, or a context without layout: every v2 request is byte for byte the merge-base's (8bf69b02) on the GOLDEN
+manifest, tool schemas included (AUDIT-1/AUDIT-2 12-10)."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from api.routers import uct_agent as rx
+from api.services.uct_agent import turn
+from api.services.uct_agent import turn_v2 as v2
+from tests.test_uct_agent_planner_v2 import resp, scripted, text, tool_use, waiter
+
+GOLDEN = json.loads(Path(__file__).resolve().parents[1].joinpath("app/src/agent/contract/manifest.golden.json").read_text(encoding="utf-8"))["capabilities"]
+MSG = "make the one under QQQ weekly"
+CTX_PLAIN = {"surface": "charts", "charts": [
+    {"ref": "c1", "label": "Top-left chart (SPY)", "position": "top-left", "symbol": "SPY", "timeframe": "D"},
+    {"ref": "c2", "label": "Top-right chart (QQQ)", "position": "top-right", "symbol": "QQQ", "timeframe": "D"}]}
+CTX_GRID = {"surface": "charts", "charts": [
+    {**CTX_PLAIN["charts"][0], "grid": {"row": 0, "col": 0, "rows": 1, "cols": 2, "rowSpan": 1, "colSpan": 1},
+     "neighbors": {"above": None, "below": None, "left": None, "right": ["c2"]}},
+    {**CTX_PLAIN["charts"][1], "grid": {"row": 0, "col": 1, "rows": 1, "cols": 2, "rowSpan": 1, "colSpan": 1},
+     "neighbors": {"above": None, "below": None, "left": ["c1"], "right": None}}]}
+H = lambda o: hashlib.sha256(json.dumps(o, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]  # noqa: E731
+
+#: merge-base 8bf69b02 (origin/master at build time), flag off: system / tools / messages per roles × ask × tools mode × context
+MERGE_BASE = {
+    "roles0/ask0/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
+    "roles0/ask0/index/plain": {"messages": "1a60df35bf9a1d07", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
+    "roles0/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "7d851c6db71ab7ad"},
+    "roles0/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "7d851c6db71ab7ad"},
+    "roles0/ask1/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
+    "roles0/ask1/index/plain": {"messages": "1a60df35bf9a1d07", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
+    "roles0/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "bcdcaf351341ba4a"},
+    "roles0/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "bcdcaf351341ba4a"},
+    "roles1/ask0/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
+    "roles1/ask0/index/plain": {"messages": "1a60df35bf9a1d07", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
+    "roles1/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "6abf6f2266c2deb5"},
+    "roles1/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "6abf6f2266c2deb5"},
+    "roles1/ask1/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
+    "roles1/ask1/index/plain": {"messages": "1a60df35bf9a1d07", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
+    "roles1/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "356b7e6e6ee387f2"},
+    "roles1/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "356b7e6e6ee387f2"},
+}
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    for k in (v2.PLANNER_ENV, v2.TOOLS_ENV, v2.ASK_ENV, turn.TARGET_ROLES_ENV, v2.LAYOUT_REFS_ENV):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv(v2.PLANNER_ENV, "v2")
+    monkeypatch.setattr(turn, "_record_cost", lambda r: 0.0)
+
+
+def _wire(monkeypatch):
+    out = {}
+    for roles in ("0", "1"):
+        monkeypatch.setenv(turn.TARGET_ROLES_ENV, roles)
+        for ask in ("0", "1"):
+            monkeypatch.setenv(v2.ASK_ENV, ask)
+            for mode in ("index", "search"):
+                monkeypatch.setenv(v2.TOOLS_ENV, mode)
+                for cn, ctx in (("plain", CTX_PLAIN), ("grid", CTX_GRID)):
+                    s = v2._start(MSG, ctx, [], GOLDEN, None, None, None, None, "tok")
+                    out[f"roles{roles}/ask{ask}/{mode}/{cn}"] = {"system": H(s["system"]), "tools": H(s["tools"]), "messages": H(s["messages"]),
+                                                                 "_s": s}
+    return out
+
+
+# ── the reader and the config key ──────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("val", [None, "", "0", "true", "on", " 1", "1 ", "yes", "TRUE"])
+def test_off_unless_exactly_1_and_the_config_key_is_absent(monkeypatch, val):
+    if val is not None:
+        monkeypatch.setenv(v2.LAYOUT_REFS_ENV, val)
+    assert v2.layout_refs_enabled() is False
+    assert "v2_layout_refs" not in rx.agent_config(user={"id": 1, "role": "admin"})
+
+
+def test_on_for_admins_only(monkeypatch):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    assert v2.layout_refs_enabled() is True
+    assert rx.agent_config(user={"id": 1, "role": "admin"})["v2_layout_refs"] is True
+    for u in ({"id": 2}, {"id": 2, "role": "member"}, {"id": 2, "role": "Admin"}):
+        assert "v2_layout_refs" not in rx.agent_config(user=u)
+
+
+def test_the_flag_name():
+    assert v2.LAYOUT_REFS_ENV == "UCT_AGENT_V2_LAYOUT_REFS"
+
+
+# ── WIRE: flag off = the merge-base bytes (GOLDEN, tools included); flag on + plain context = the same ─────────────────────────
+def test_wire_flag_off_is_the_merge_base_bytes(monkeypatch):
+    got = {k: {kk: vv for kk, vv in v.items() if kk != "_s"} for k, v in _wire(monkeypatch).items()}
+    assert got == MERGE_BASE
+
+
+def test_wire_flag_on_without_layout_in_the_context_is_the_merge_base_bytes(monkeypatch):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    got = _wire(monkeypatch)
+    for k, v in got.items():
+        if k.endswith("/plain"):
+            assert {kk: vv for kk, vv in v.items() if kk != "_s"} == MERGE_BASE[k], k
+
+
+def test_wire_flag_on_twin_with_layout_changes_only_the_rule_and_the_anchor_field(monkeypatch):
+    off = _wire(monkeypatch)
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    on = _wire(monkeypatch)
+    for k in on:
+        if not k.endswith("/grid"):
+            continue
+        a, b = off[k]["_s"], on[k]["_s"]
+        assert b["messages"] == a["messages"], k                                           # the context bytes are the browser's
+        sa, sb = a["system"][0]["text"], b["system"][0]["text"]
+        assert sb == sa + "\n\n" + v2.V2_LAYOUT_RULE, k                                     # exactly one line, last
+        assert a.get("layout") is None and b.get("layout") is True
+        ta, tb = a["tools"], b["tools"]
+        assert len(ta) == len(tb)
+        for x, y in zip(ta, tb):
+            if x == y:
+                continue
+            props = dict(y["input_schema"]["properties"])
+            assert props.pop("anchor") == v2.ANCHOR_SCHEMA, (k, y["name"])
+            assert {**y, "input_schema": {**y["input_schema"], "properties": props,
+                                          "required": [r for r in y["input_schema"]["required"] if r != "anchor"]}} == x, (k, y["name"])
+        if k.split("/")[2] == "search":
+            assert any("anchor" in t.get("input_schema", {}).get("properties", {}) for t in tb), k
+
+
+def test_flag_on_cost_worst_case_is_pinned(monkeypatch):
+    """the flagship cost: the most the flag adds to one v2 request on GOLDEN (search layout: every chart-kind tool carries anchor)"""
+    off = _wire(monkeypatch)
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    on = _wire(monkeypatch)
+    n = lambda s: len(json.dumps(s["system"], ensure_ascii=False)) + len(json.dumps(s["tools"], ensure_ascii=False))  # noqa: E731
+    added = {k: n(on[k]["_s"]) - n(off[k]["_s"]) for k in on if k.endswith("/grid")}
+    # index layout (the default): the rule line only, until a chart tool is loaded (+ its anchor field, lean); search layout:
+    # every DEFERRED chart-kind tool carries the anchor field (billed only once tool search loads it)
+    assert {k: v for k, v in added.items() if "/index/" in k} == {k: 555 for k in added if "/index/" in k}
+    assert {k: v for k, v in added.items() if "/search/" in k} == {k: 32535 for k in added if "/search/" in k}
+
+
+def test_anchor_only_on_chart_kinds_never_a_query():
+    for a in (turn.validate_manifest([g])[0] for g in GOLDEN):
+        t = v2.cap_tool(a, layout=True)
+        has = "anchor" in t["input_schema"]["properties"]
+        assert has == (a.get("target") in v2.CHART_TARGET_KINDS and not a.get("query")), a["name"]
+        assert "anchor" not in v2.cap_tool(a)["input_schema"]["properties"]                # never without layout
+
+
+# ── the anchor on a step: a valid one rides on the event; an invalid one is a tool error (never a silent null) ──────────────
+def _turn(monkeypatch, ctx, anchor, events):
+    c = scripted(resp(tool_use("load_actions", {"names": ["chart__setTimeframe"]}, "t0")),
+                 resp(tool_use("chart__setTimeframe", {"target": "c2", "args": {"timeframe": "W"}, "anchor": anchor}, "t1")),
+                 resp(text("Done.")))
+    v2.run_turn_v2(message=MSG, context=ctx, history=[], capabilities=GOLDEN, caller=c, meter=None,
+                   on_event=events.append, wait_step=waiter({"status": "done", "receipt": "ok"}))
+    return c
+
+
+@pytest.mark.parametrize("anchor, want", [
+    ({"ref": "c1", "side": "below"}, {"ref": "c1", "side": "below"}),
+    (None, None),
+])
+def test_a_valid_anchor_rides_on_the_step_event(monkeypatch, anchor, want):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    events = []
+    _turn(monkeypatch, CTX_GRID, anchor, events)
+    step = next(e for e in events if e.get("t") == "step")
+    assert step.get("anchor") == want
+
+
+@pytest.mark.parametrize("anchor", [{"ref": "zz9", "side": "below"}, {"ref": "c1", "side": "under"}, {"ref": 1, "side": "below"}, "c1"])
+def test_an_invalid_anchor_is_an_objection_to_the_model_never_a_silent_null(monkeypatch, anchor):
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    events = []
+    c = _turn(monkeypatch, CTX_GRID, anchor, events)
+    assert not [e for e in events if e.get("t") == "step"]
+    res = [b for m in c.calls[2]["messages"] if isinstance(m.get("content"), list) for b in m["content"]
+           if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") == "t1"]
+    assert res and res[0].get("is_error") is True and "unknown anchor" in json.dumps(res[0])
+
+
+def test_flag_off_an_anchor_never_rides(monkeypatch):
+    events = []
+    _turn(monkeypatch, CTX_GRID, {"ref": "c1", "side": "below"}, events)
+    assert all("anchor" not in e for e in events)

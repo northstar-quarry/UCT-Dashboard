@@ -274,6 +274,33 @@ const gridChanged = (host) => { const grid = host?.charts?.grid?.(); return grid
 // → { text, subject }: `subject` = the chart "the new one" names (review #771: exactly ONE chart the latest committing request
 // created — `created`, never the conversation subject a later step of that request moved). Several or none → the words
 // are left alone (the instant path asks which chart; the model reads them).
+/** V2 LAYOUT REFS — P, the charts the words POSITIVELY identify: exactly three readers (AUDIT-2 Q3) — a board ticker shown on
+ *  exactly ONE chart (`boardTickers`: the existing target-ticker reader's, on the board), a chart's full label (unique on the board),
+ *  a chart's own position words in canonical order ("bottom right" / "bottom-right") on a FULLY placed board. → { P, placedBoard } */
+export function layoutPositives({ words, live = [], boardTickers = [] }) {
+  const lower = String(words || '').toLowerCase()
+  const sym = (c) => String(c?.symbol || '').toUpperCase()
+  const P = new Set()
+  for (const t of boardTickers) { const on = live.filter(c => sym(c) === t); if (on.length === 1) P.add(String(on[0].ref)) }   // ticker-unique
+  for (const c of live) {                                                                                                         // label-exact
+    const l = String(c.label || '').toLowerCase()
+    if (l && lower.includes(l) && live.filter(o => String(o.label || '').toLowerCase() === l).length === 1) P.add(String(c.ref))
+  }
+  const placedBoard = live.length > 1 && live.every(c => c.position) && new Set(live.map(c => c.position)).size === live.length
+  if (placedBoard) {                                                                                                              // position-exact
+    for (const c of live) {
+      const pw = String(c.position).toLowerCase().split('-').map(w => w.replace(/[^a-z]/g, '')).filter(Boolean)
+      if (pw.length && new RegExp(`\\b${pw.join('[\\s-]+')}\\b`).test(lower)) P.add(String(c.ref))
+    }
+  }
+  return { P, placedBoard }
+}
+/** V2 LAYOUT REFS: conversation_memory.last_change_charts is FRESH only (AUDIT-1 12-10) — none once the open question was set
+ *  aside or the words switch the subject ("the chart I just changed"); else the charts the last turn wrote (null when none). */
+export function lastChangeChartsFresh({ setAside = false, subjectChanged = false, written = null } = {}) {
+  if (setAside || subjectChanged) return null
+  return written && written.size ? [...written] : null
+}
 export function asSubjectWords(text, created = null, changed = null) {
   const t = String(text || '')
   let out = t.replace(THAT_ONE, 'it')
@@ -2775,11 +2802,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   //   otherwise (every written chart in P, no anchor): it runs.
   const freshLastChangeCharts = (text) => {
     try {
-      if (questionSetAsideRef.current) return null
-      if (targetRailsRef.current(text)?.sw0?.changed) return null
       const t = memoryRef.current?.lastTurn?.(epochOf(host))
-      const w = t ? chartsWrittenOn(host, t.ops) : null
-      return w && w.size ? [...w] : null
+      return lastChangeChartsFresh({ setAside: !!questionSetAsideRef.current, subjectChanged: !!targetRailsRef.current(text)?.sw0?.changed,
+        written: t ? chartsWrittenOn(host, t.ops) : null })
     } catch { return null }
   }
   const layoutVerdictRef = useRef(null)
@@ -2792,20 +2817,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const sym = (c) => String(c?.symbol || '').toUpperCase()
     const wrote = [...written]
     // ── P: the three admitted positive readers ──
-    const P = new Set()
     const boardTickers = targetTickers(words, live, new Map(), lexiconFor(host).words).filter(t => live.some(c => sym(c) === t))
-    for (const t of boardTickers) { const on = live.filter(c => sym(c) === t); if (on.length === 1) P.add(String(on[0].ref)) }   // ticker-unique
-    for (const c of live) {                                                                                                         // label-exact
-      const l = String(c.label || '').toLowerCase()
-      if (l && lower.includes(l) && live.filter(o => String(o.label || '').toLowerCase() === l).length === 1) P.add(String(c.ref))
-    }
-    const placedBoard = live.length > 1 && live.every(c => c.position) && new Set(live.map(c => c.position)).size === live.length
-    if (placedBoard) {                                                                                                              // position-exact
-      for (const c of live) {
-        const pw = String(c.position).toLowerCase().split('-').map(w => w.replace(/[^a-z]/g, '')).filter(Boolean)
-        if (pw.length && new RegExp(`\\b${pw.join('[\\s-]+')}\\b`).test(lower)) P.add(String(c.ref))
-      }
-    }
+    const { P, placedBoard } = layoutPositives({ words, live, boardTickers })
     // ── the declared anchors (real refs; `invalid`: not a context ref) ──
     const anc = (anchors || []).filter(Boolean)
     if (anc.some(a => a.invalid)) return { tier: 'S', why: 'anchor-unknown', rails: ['layout-anchor'], wrote, candidates: [] }
@@ -2822,7 +2835,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     try { const k = spatialConstraints(text, live, sel, { subject: subj }); placed = !!(k.allowed?.size || k.excluded?.size || k.count != null) } catch { placed = true }
     const groundsAny = live.some(c => wordsGroundWrites(text, live, sel, new Set([c.ref])))
     const lcc = freshLastChangeCharts(text)
-    if (live.length > 1 && !named.size && !boardTickers.length && !placed && !groundsAny && !sel && !subj && !relationCue && !d?.ask && !d?.refuse) {
+    // (a reference CUE, never a P member) every word of some chart's position, in any order ("the right bottom chart"): the
+    // member referred to a chart, so a write there is unconfirmed (a card), never "did not refer to any chart"
+    const toks = new Set(lower.split(/[^a-z]+/).filter(Boolean))
+    const positionCue = placedBoard && live.some(c => { const pw = String(c.position).toLowerCase().split(/[^a-z]+/).filter(Boolean); return pw.length > 0 && pw.every(w => toks.has(w)) })
+    if (live.length > 1 && !named.size && !boardTickers.length && !placed && !positionCue && !groundsAny && !sel && !subj && !relationCue && !d?.ask && !d?.refuse) {
       return { tier: 'H', why: 'no-reference', rails: ['layout-none'], wrote, candidates: [] }
     }
     // (narrow, AUDIT-2 Q3): the writes MISS every chart the words positively identify. A group that writes an identified chart AND
