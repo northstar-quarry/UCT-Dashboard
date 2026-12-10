@@ -192,6 +192,24 @@ def send_broker_reconnect_email(email: str, display_name: str, brokerage: str) -
     return send_email(email, "Action needed: reconnect your brokerage — UCT Intelligence", html)
 
 
+def send_support_reply_email(email: str, display_name: str, ticket_subject: str, reply_text: str, url: str) -> bool:
+    """A member's ticket has a reply from the team. The reply's first lines are quoted so the member can read it in
+    the email; the button opens the conversation. Everything the member or an admin typed is HTML-escaped."""
+    import html as _html
+    greeting = _html.escape(display_name or "there")
+    subject = _html.escape((ticket_subject or "your ticket").removeprefix("[URGENT] ").strip() or "your ticket")
+    text = (reply_text or "").strip()
+    excerpt = text if len(text) <= 600 else text[:600].rsplit(" ", 1)[0] + "\u2026"
+    body = _html.escape(excerpt).replace("\n", "<br>")
+    html = _wrap_html(f"""\
+<h1 style="font-size:20px;font-weight:600;color:#e8e6df;text-align:center;margin:0 0 4px 0;">We replied to your ticket</h1>
+<p style="font-size:14px;color:#a8a290;text-align:center;margin:0 0 24px 0;">Hey {greeting}, there is a new reply on &ldquo;{subject}&rdquo;.</p>
+<div style="font-size:13px;color:#d8d5cc;line-height:1.65;background:#1c1d1b;border-radius:8px;padding:14px 16px;margin:0 0 8px 0;">{body}</div>
+{_button_html(url, "Open the conversation")}
+<p style="font-size:12px;color:#6b6a60;text-align:center;margin:16px 0 0 0;">Reply on the Support page; replies to this email are not read.</p>""")
+    return send_email(email, f"Re: {ticket_subject.removeprefix('[URGENT] ').strip() if ticket_subject else 'your support ticket'} \u2014 UCT Support", html)
+
+
 def send_subscription_confirmation(email: str, display_name: str) -> bool:
     greeting = display_name or "there"
     html = _wrap_html(f"""\

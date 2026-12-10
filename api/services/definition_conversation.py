@@ -1085,6 +1085,15 @@ def _call_timeout(client: Any) -> Any:
     return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
 
 
+def bounded_client(shared: Any) -> Any:
+    """The shared Anthropic client for ONE door model call, in ANY lane: no HTTP retries, and inside a bounded turn the
+    read bound cut to what is left of it (`_call_timeout`). ⭐⭐ (2026-12-09) the JS and Pine lanes used the client's 60 s
+    bound alone, so a hand-off call ran past the 90 s ceiling and `_bounded_turn` answered nothing while it spent."""
+    timeout = _call_timeout(shared)
+    return (shared.with_options(max_retries=dc.MAX_HTTP_RETRIES) if timeout is None
+            else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
+
+
 def _timed_out(exc: BaseException) -> bool:
     """A model call that ran out its time after the request was sent (never a connect-phase timeout)."""
     try:
@@ -14412,10 +14421,7 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
     """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants. ⭐⭐ (T199 / T165) inside a bounded turn its read
     bound is what is left of the turn, and its connect phase is short (`_call_timeout`)."""
     from api.services.engine import _get_anthropic_client
-    shared = _get_anthropic_client()
-    timeout = _call_timeout(shared)
-    client = (shared.with_options(max_retries=dc.MAX_HTTP_RETRIES) if timeout is None
-              else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
+    client = bounded_client(_get_anthropic_client())
     msg = client.messages.create(
         model=dc.MODEL,
         max_tokens=dc.MAX_TOKENS,

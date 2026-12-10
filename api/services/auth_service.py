@@ -1436,8 +1436,8 @@ def get_user_tickets(user_id: str) -> list[dict]:
         rows = conn.execute(
             "SELECT t.*, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id) as message_count, "
-            "(SELECT message FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1) as last_message, "
-            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1) as last_sender "
+            "(SELECT message FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message, "
+            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender "
             "FROM support_tickets t WHERE t.user_id = ? ORDER BY t.updated_at DESC",
             (user_id,),
         ).fetchall()
@@ -1462,7 +1462,7 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
         messages = conn.execute(
             "SELECT tm.*, u.email, u.display_name FROM ticket_messages tm "
             "LEFT JOIN users u ON tm.sender_id = u.id "
-            "WHERE tm.ticket_id = ? ORDER BY tm.created_at ASC",
+            "WHERE tm.ticket_id = ? ORDER BY tm.created_at ASC, tm.rowid ASC",
             (ticket_id,),
         ).fetchall()
         return {"ticket": dict(ticket), "messages": [dict(m) for m in messages]}
@@ -1516,7 +1516,7 @@ def get_all_tickets(status_filter: str = None, limit: int = 50) -> list[dict]:
         query = (
             "SELECT t.*, u.email, u.display_name, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id) as message_count, "
-            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1) as last_sender "
+            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.

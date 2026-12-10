@@ -52,6 +52,7 @@ import { hasSomethingToSend } from './sendConversation'
 import ReportIssueButton from './ReportIssueButton'
 import DockInsight from './DockInsight'
 import { insightLane } from './insightLane'
+import NotWhatIMeantButton from './NotWhatIMeantButton'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -889,6 +890,17 @@ export default function IndicatorStudio({
     <button type="button" className={styles.gold} data-testid="create-indicator-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
   )
 
+  // ⭐ LEARNING LOOP P3 -- "Not what I meant" on a reply that built something: the member's ask, what was built (the
+  // reply's own first sentence), the lane and the chart; a follow-up when an earlier member turn came before the ask
+  const notMeant = (t, built, lane) => {
+    const words = memberWordsOf(t)
+    const before = transcript.slice(0, Math.max(0, transcript.indexOf(t))).filter((x) => x && x.role === 'member').length
+    return (
+      <NotWhatIMeantButton className={styles.sendLink} request={words} built={built} lane={lane} sym={sym} tf={tf}
+        followup={before > 1} />
+    )
+  }
+
   // ─── ONE REPLY ───
   const renderUct = (t) => {
     const words = memberWordsOf(t)
@@ -946,6 +958,7 @@ export default function IndicatorStudio({
           {t.script && typeof t.script.pine === 'string' && (
             <details className={styles.support} data-testid="create-indicator-script-text"><summary>View code</summary><pre className={styles.code}>{t.script.pine}</pre></details>
           )}
+          {t.script && t.script.runs && notMeant(t, lead, 'pine')}
         </div>
       )
     }
@@ -975,6 +988,7 @@ export default function IndicatorStudio({
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
           )}
+          {js.runs && notMeant(t, lead, 'js')}
         </div>
       )
     }
@@ -1015,6 +1029,7 @@ export default function IndicatorStudio({
             </p>
           )}
           {current && doesNot.length > 0 && <DoesNot items={doesNot} />}
+          {!t.bySetting && notMeant(t, lead || plainText((t.lines || [])[0] || ''), 'formula')}
         </div>
       )
     }
