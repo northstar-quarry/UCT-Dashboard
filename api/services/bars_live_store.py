@@ -2479,7 +2479,7 @@ def _settle_due(now: datetime) -> bool:
     return _settle["done_ymd"] != ymd
 
 
-def _second_look(d: date):
+def _second_look(d):
     """(2026-12-10) The settle's look at the session before `d`, in the same vendor calls: counted and logged, nothing
     written (`ffseed_second_look`). None: off."""
     try:
