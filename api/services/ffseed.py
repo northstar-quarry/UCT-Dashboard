@@ -1690,12 +1690,12 @@ def build_and_publish(**kw) -> dict:
         log.warning("[ffseed] rebuilding as-of %s: no record of the build its first build diffed against; deltas "
                     "are from %s (the same session's build)", asof, published.get("build"))
 
-    def bases_for(tf: str) -> List[dict]:
+    def bases_for(tf: str, of: str = "tfs") -> List[dict]:
         """The manifests to diff `tf` against, in order: the recorded base, then the published build (when
         the recorded one lacks `tf`, or its pack cannot be read or proven: never no delta for that alone)."""
         out: List[dict] = []
         for m in (first_base, published):
-            if m and tf in m["tfs"] and all(m["build"] != o["build"] for o in out):
+            if m and tf in (m.get(of) or {}) and all(m["build"] != o["build"] for o in out):
                 out.append(m)
         return out
 
@@ -1734,7 +1734,17 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf in WM_TFS:
+            # (2026-12-10) a W / M ext pack carries a delta, from the ext pack devices hold (the base's `ext` read as
+            # its `tfs`; the base pack's bytes come from R2, this worker caches main packs only): never ~30 MB a night
+            for base_m in bases_for(tf, "ext"):
+                if attach_delta(tf, data, entry, {**base_m, "tfs": base_m["ext"]}, asof.isoformat(),
+                                lambda key, blob: data_sync.put_bytes(key, blob, CONTENT_TYPE)) is not None:
+                    break
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     return m

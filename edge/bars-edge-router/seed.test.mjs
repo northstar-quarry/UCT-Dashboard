@@ -245,8 +245,13 @@ test("only the two exact path forms reach the bucket", async () => {
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/W.ffs`), { kind: "pack", key: `${FIX.build}/W.ffs`, build: FIX.build, tf: "W" });
   // an EXT pack, whole (the device store downloads it): its own R2 key under <build>/ext/
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/5.ffs`), { kind: "pack", key: `${FIX.build}/ext/5.ffs`, build: FIX.build, tf: "5", ext: true });
-  assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/W.ffs`), null);          // W and M have no ext pack
+  // (2026-12-10) W and M have ext packs, and theirs alone have a delta form
+  for (const tf of ["W", "M"]) {
+    assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/${tf}.ffs`), { kind: "pack", key: `${FIX.build}/ext/${tf}.ffs`, build: FIX.build, tf, ext: true });
+    assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/${tf}.delta.ffs`), { kind: "pack", key: `${FIX.build}/ext/${tf}.delta.ffs`, build: FIX.build, tf, ext: true, delta: true });
+  }
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/5.delta.ffs`), null);    // no delta form
+  assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/Y.ffs`), null);
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/other/5.ffs`), null);
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/../5.ffs`), null);
   assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/M.delta.ffs`),

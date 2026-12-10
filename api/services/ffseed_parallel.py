@@ -220,7 +220,8 @@ class OneMin:
 #: The 12-09 seconds of each pack (the slowest night; an ext pack holds ~2.4x the main pack's symbols, and its time
 #: includes the main pack's upload). The longest is started first, and each pack's time limit is derived from it.
 PACK_WEIGHT = {"ext/15": 1780, "ext/5": 1733, "D": 1325, "ext/1": 1278, "5": 1251, "15": 1110, "1": 1086,
-               "ext/D": 650, "30": 616, "ext/60": 592, "ext/30": 581, "W": 500, "60": 463, "M": 340}
+               "ext/D": 650, "30": 616, "ext/W": 600, "ext/60": 592, "ext/30": 581, "W": 500, "ext/M": 500, "60": 463,
+               "M": 340}     # (ext/W, ext/M: estimates until a build logs them, FFSEED_WM_EXT)
 
 
 def timeout_for(key: str) -> float:
