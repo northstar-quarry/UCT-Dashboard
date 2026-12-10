@@ -411,6 +411,13 @@
  *  A script whose heaviest bar took more than 200,000 instructions and was refused `runtime:limit` now runs (k-clustering's
  *  tables and poor-man's-volume-profile's 40 labels match TradingView). Every other budget is unchanged; a runaway is
  *  still stopped by name (rail: runtime/__tests__/runawayStillStopped.test.js). */
+/** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
+ *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
+ *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
+ *  `docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`); they were refused `pine:input-kind`.
+ *  ⛔ `timestamp(timezone, y, m, d, …)` (engine 84's `"UTC"`/`"GMT"` carve-out included) is REFUSED now: TradingView does
+ *  not compile it as a default (the tzarg witness). `confirm = true` stays refused. Rail:
+ *  vendorHarness/vendorHarness.ruling0927r3TimeDefaults.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
