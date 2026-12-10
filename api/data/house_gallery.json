@@ -79,7 +79,7 @@
       "summary": "Boxes the gap left by a strong gap up on heavy volume, so you can see whether later pullbacks hold it.",
       "category": "volume",
       "prompt": "Find gap ups where the open is at least 3% above the prior close and volume is at least 1.5 times its 50 day average. For each one draw a box from the prior bar's high to the gap bar's low, extending to the right until a later close fills the gap back below the prior high. Show at most the last 5 gaps.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "high-52w-proximity",
@@ -127,7 +127,7 @@
       "summary": "The MACD histogram coloured by whether momentum is building or fading on each side of zero.",
       "category": "momentum",
       "prompt": "Plot the 12, 26, 9 MACD histogram in its own pane. Use four colours: strong green when above zero and rising, pale green when above zero and falling, strong red when below zero and falling, pale red when below zero and rising.",
-      "approved": false
+      "approved": true
     },
     {
       "id": "rsi-divergence",
