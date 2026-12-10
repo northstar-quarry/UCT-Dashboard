@@ -257,7 +257,9 @@ export function ConceptToggles({ data, layers, onLayer, sheet = false }) {
   )
 }
 
-export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
+// The popover hangs from the strip on the side the strip is anchored to (owner 12/10 screenshot: anchored right while the
+// strip sat at the left, it ran off the chart's left edge and cut every row's first letters).
+export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null, alignRight = false }) {
   const [key, setKey] = useState(false)
   const [tune, setTune] = useState(false)
   const uid = useId()
@@ -353,7 +355,7 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     )
   }
   return (
-    <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches" className={`${css.panel} ${css.pop}`}
+    <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches" className={`${css.panel} ${css.pop}${alignRight ? ' ' + css.popRight : ''}`}
       style={popMax != null ? { maxHeight: popMax, overflowY: 'auto', overscrollBehavior: 'contain' } : undefined}>
       {body}
     </div>
@@ -453,7 +455,7 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           <ChartIqFactsRow data={data} style={UNDER_ROW} />
         </div>
       ) : null}
-      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)}
+      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} alignRight={legendTop == null} onDone={() => setOpen(false)}
         onPickSymbol={onPickSymbol ? (s) => { setOpen(false); onPickSymbol(s) } : null} /> : null}
     </div>
   )
