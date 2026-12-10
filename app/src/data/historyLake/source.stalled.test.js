@@ -1,7 +1,7 @@
 // @vitest-environment node
 // ⛔ (2026-12-10) A LAKE READ THAT NEVER ANSWERS IS GIVEN UP AFTER A MINUTE OF SILENCE (utils/stalledFetch). Nothing ended one:
-// it held its place among the background pieces the page may have out (lane.js), and a hung index held its symbol for good.
-//   LS1 a hung piece is given up, and no longer held by its place; asked again it is a new request, and the bars are exact
+// every later ask for that piece, or that symbol's index, joined it and waited too, until the page was reloaded.
+//   LS1 a hung piece is given up and its load ends; asked again it is a new request, and the bars are exact
 //   LS2 a hung index is asked again by the next read
 //   LS4 a read that joined a warm's hung piece asks for it itself when the warm's is given up
 //   LS3 CONTROL a piece that is slow but still coming is never given up, and its bars are exact
@@ -54,7 +54,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) 
 afterEach(() => { vi.useRealTimers() })
 
 describe('a lake read that never answers', () => {
-  it('LS1 gives its place to the next piece, and is asked again when it is wanted', async () => {
+  it('LS1 ends its load, and is asked again when it is wanted', async () => {
     let dead = true
     const e = edge({ hang: (p) => dead && p.includes('2026Q4') })
     const src = createHistorySource({ fetch: e.fetch, yieldTask: () => null, lane: createLakeLane({ max: 1 }) })
