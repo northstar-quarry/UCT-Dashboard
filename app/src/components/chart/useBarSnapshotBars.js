@@ -643,7 +643,7 @@ export function useBarSnapshotBars({
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
-      answeredAt: _answeredAt, unanswered: () => _behindUnanswered(snap, tail, f) })
+      answeredAt: _answeredAt == null ? null : (store.network.answeredTime?.(key) ?? _answeredAt), unanswered: () => _behindUnanswered(snap, tail, f) })
   })()
   function _behindUnanswered(snap, tail, f) {
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming

@@ -9,12 +9,13 @@ import { useEffect, useRef, useState } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import { createPortal } from 'react-dom'
 import useMarketOpen from '../../../hooks/useMarketOpen'
+import { serverStampNow } from '../../../lib/serverClock'   // (the market's time, not the PC's: 2026-12-10)
 import { sessionModel, nextOpenHint } from '../../../components/dashboard/sessionModel'
 import styles from '../ChartsWorkspace.module.css'
 
 export default function ChartMarketClock() {
   const session = useMarketOpen()
-  const [now, setNow] = useState(() => new Date())
+  const [now, setNow] = useState(() => new Date(serverStampNow()))
   const [hover, setHover] = useState(false)
   const rootRef = useRef(null)
   // The popup is PORTALED to <body> and positioned fixed. It used to be an absolutely
@@ -59,7 +60,7 @@ export default function ChartMarketClock() {
   const layerBoard = useLayerBoard()
   // (review of #2901, H3) on a hidden layer keep-alive board this does nothing; the show runs it once, in its own task
   useEffect(() => {
-    const f = forwardWhileShown(layerBoard, () => setNow(new Date()))
+    const f = forwardWhileShown(layerBoard, () => setNow(new Date(serverStampNow())))
     const id = setInterval(f.cb, 1000)
     return () => { clearInterval(id); f.stop() }
   }, [layerBoard])

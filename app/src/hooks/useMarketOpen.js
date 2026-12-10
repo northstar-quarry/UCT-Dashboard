@@ -69,7 +69,9 @@ function _arm() {
   if (_timer != null || !_listeners.size) return
   const now = serverNow()
   _armedMinute = Math.floor(now / 60_000)
-  _timer = setTimeout(_onMinute, 60_000 - (now % 60_000))
+  // (never under 50 ms: the server's clock can stand still for a moment while a fast PC is corrected, and one standing
+  // just short of the minute re-armed this at once, over and over)
+  _timer = setTimeout(_onMinute, Math.max(50, 60_000 - (now % 60_000)))
 }
 function _onMinute() {
   _timer = null

@@ -750,7 +750,7 @@ export function classifyIntradayTail(lastTUnixSec, tf, nowArg = undefined) {
   // sound repair base (kept, repaired with `since=`), never current.
   // ⚠️ RTH-anchored on purpose: this is the repair-base question. Extended-hours
   // DISPLAY currentness is `intradayBarCurrentness(..., {session:'extended'})`.
-  const _frontier = expectedLatestCompletedBar(tf)
+  const _frontier = expectedLatestCompletedBar(tf, Number.isFinite(nowArg) ? nowArg : undefined)
   if (_frontier != null && _etDateOfUnix(_frontier) > tailDate) return 'behind'
   // Complete iff it reached the close; an incomplete one is BEHIND (sound history,
   // short tail), not gapped.

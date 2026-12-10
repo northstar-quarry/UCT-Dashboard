@@ -3161,7 +3161,7 @@ if (typeof window !== 'undefined') {
 // (rare tz edge case) just degrades to the short cache — never wrong data.
 function _etPeriodStartISO(tf) {
   try {
-    const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }))
+    const et = new Date(new Date(serverNow()).toLocaleString('en-US', { timeZone: 'America/New_York' }))
     if (tf === 'W') { const back = (et.getDay() + 6) % 7; et.setDate(et.getDate() - back) }
     else if (tf === 'M') { et.setDate(1) }
     const y = et.getFullYear(), m = String(et.getMonth() + 1).padStart(2, '0'), d = String(et.getDate()).padStart(2, '0')
