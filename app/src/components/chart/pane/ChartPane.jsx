@@ -92,6 +92,7 @@ import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDo
 import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
 import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
+import { quietBackgroundTask } from '../typedLinkedPrime'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -253,7 +254,9 @@ const SHIFT_F = chordById('SHIFT_F')
  *   onSymbolChange         omit to LOCK the symbol — the identity row then
  *                          renders a static label (trade drawer, drill modal)
  *   onTypedIntent          (sym) => void, optional: told the settled typed text beside the
- *                          chart's own typed warm (ChartWidget: the linked group's device reads)
+ *                          chart's own typed warm (ChartWidget: the linked group's device reads),
+ *                          and, with the device store on, the typed text's top completion once the
+ *                          text holds still (typedLinkedPrime: a background task, never the keystroke)
  *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
@@ -1346,11 +1349,21 @@ function ChartPane({
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
   const typedTextRef = useRef(null)   // { top, at }
+  // (review of #4296) the linked charts' prime of the typed text's top name: after input quiet, on a background task, for
+  // the newest text only, and only while it still names this chart's newest top (typedLinkedPrime)
+  const linkedPrimeRef = useRef(null)
+  if (!linkedPrimeRef.current) {
+    linkedPrimeRef.current = quietBackgroundTask(({ top, center }) => {
+      if (symRef.current !== center || typedTextRef.current?.top !== top) return
+      hostTypedIntentRef.current?.(top)
+    })
+  }
   const handleTypedLocal = useCallback((list, opts) => {
     // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
     // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
     // switch that is under way.
     if (list == null) {
+      linkedPrimeRef.current.cancel()
       typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
       return
     }
@@ -1371,9 +1384,20 @@ function ChartPane({
       // the same chart symbol, and this is still the newest typed text's top name on either lane
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
     })
+    // ⭐ (2026-12-08, production 05:11Z: a 5m chart linked to a 60m one, just after the nightly packs published) ...AND THE
+    // LINKED CHARTS' DEVICE READS START BEFORE THE SETTLED TEXT. The read above is this pane's key only; the linked charts'
+    // copies were read only at the settled-text intent (handleTypedIntent -> the host), so with the device worker slow on
+    // a new generation Enter met the 5m copy in (4-11 ms) and the 60m one still on its way (the prepare, 70-140 ms). The
+    // host (ChartWidget: typedIntentPrime -> handoffGroups.primeGroup) starts every member's device read on the key its own
+    // switch reads, latest-only per chart. Device reads only: it decides and shows nothing.
+    // ⛔ (review of #4296) NEVER IN THE KEYSTROKE: each member's prime does the hydrate's memory half and a synchronous
+    // device-cache look, so the keystroke only enqueues (typedLinkedPrime: TYPED_LINKED_QUIET_MS of input quiet, then a
+    // background-priority task; the next keystroke cancels it). A list with no other name withdraws the one waiting.
+    if (topU) linkedPrimeRef.current.ask({ top: topU, center })
+    else linkedPrimeRef.current.cancel()
   }, [effectiveTf])
-  useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
-  useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
+  useEffect(() => { typedLocalRef.current?.end(); linkedPrimeRef.current?.cancel() }, [chartSym, effectiveTf])
+  useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }); linkedPrimeRef.current?.cancel() }, [])
   const handleTypedIntent = useCallback((s) => {
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
