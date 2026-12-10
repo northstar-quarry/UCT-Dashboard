@@ -420,7 +420,9 @@ def test_G2_every_ledger_writer_is_classified_as_audited():
     assert re.search(r"reserve_member_call\(\s*market_date,\s*ticker", vision)
     background = ("api/services/catalyst/synthesize.py", "api/services/catalyst/hunter.py",
                   "api/services/catalyst/curator.py", "api/services/catalyst/rule_learner.py",
-                  "api/services/call_recap.py", "api/services/calendar_sector_read.py")
+                  "api/services/call_recap.py", "api/services/calendar_sector_read.py",
+                  # the door's intent spec (2026-12-10): HOUSE cost under `_DOOR_SPEC`, never the member's allowance
+                  "api/services/door_spec.py")
     for rel, ticker in interactive.items():
         assert ticker in _ledger_tickers(rel), rel
     for rel in background:

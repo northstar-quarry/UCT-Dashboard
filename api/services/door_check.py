@@ -18,9 +18,10 @@ Each finding carries a precise repair sentence ("the ask's rule `volume > volume
 reads the prior bar's volume"). PRECISION OVER RECALL: anything the checker cannot judge (an unknown function, an
 operand in words) says nothing, because in ``DOOR_SPEC=check`` a finding costs the member a repair round.
 
-Wiring: `with_spec(verdict, lane, artifact)` returns the self-verify verdict with the spec's findings added, only under
-``DOOR_SPEC=check`` and only when the turn's spec is written; the door's existing one-repair self-verify loop then
-carries them. ⛔ NEVER RAISES.
+Wiring (``DOOR_SPEC=check`` only): `spec_findings(lane, built, ...)` gives the findings CONFIDENT enough to repair
+(`confidence`: the member's own words name what is missing); each lane sends them to the model as ONE repair
+(`repair_note`) and keeps the repaired build only when `keeps_repair` says it passes the check AND runs, the original
+build otherwise. ⛔ A finding is NEVER shown to the member. ⛔ NEVER RAISES.
 """
 from __future__ import annotations
 
@@ -139,6 +140,9 @@ class Finding:
     code: str
     part: str
     detail: str
+    #: what the finding rests on, for its confidence (`confidence`): ``(kind, value)`` such as ``("func", "ema")``,
+    #: ``("number", "50")`` or ``("visual", "gradient")``; ``("", "")`` for a finding no member word can back
+    basis: Tuple[str, str] = ("", "")
 
 
 @dataclass
@@ -688,7 +692,7 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
         pid = str(part.get("id") or "part")
         rule = _rule_text(part)
         params = _params(part)
-        missing: List[str] = []
+        missing: List[Tuple[str, Tuple[str, str]]] = []
         # a CHANGED part of an edit restates the formula it changes: only its numbers are judged (a patch holds the
         # change, not the whole rule); a NEW part is judged whole
         changed = spec.get("kind") == "edit" and part.get("status") == "changed"
@@ -696,22 +700,22 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
             need = needs_of(operand)
             for s in sorted(need.series & REQUIRED_SERIES):
                 if s not in art.series and not any(s == ls for ls, _n in art.lags):
-                    missing.append(f"it never reads {_SERIES_WORDS.get(s, s)}")
+                    missing.append((f"it never reads {_SERIES_WORDS.get(s, s)}", ("series", s)))
             for f in sorted(need.funcs):
                 if f in ("change", "mom") and art.lags:
                     continue                           # a one-bar difference written as `x - x[1]`
                 if f in known_funcs() and not _has_func(f, art.funcs, art.assigned):
-                    missing.append(f"it never computes `{f}`")
+                    missing.append((f"it never computes `{f}`", ("func", f)))
             for sym in sorted(need.symbols):  # noqa: B007
                 if not re.search(r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])", text_upper) \
                         and not _served_instead(sym, part, spec, art):
-                    missing.append(f"it never reads {sym}")
+                    missing.append((f"it never reads {sym}", ("sym", sym)))
         for s, n in sorted(set() if changed else _self_lags(part)):
             if (s, n) not in art.lags and (s in art.series or any(s == ls for ls, _ in art.lags)):
-                missing.append(f"it never compares with {_SERIES_WORDS.get(s, s)} {n} bar{'s' if n != 1 else ''} "
-                               f"back (`{s}[{n}]`)")
-        for said in dict.fromkeys(missing):
-            found.append(Finding("operand-missing", pid, f"the ask's rule `{rule}` is not in the build: {said}"))
+                missing.append((f"it never compares with {_SERIES_WORDS.get(s, s)} {n} bar{'s' if n != 1 else ''} "
+                                f"back (`{s}[{n}]`)", ("lag", s)))
+        for said, basis in dict.fromkeys(missing):
+            found.append(Finding("operand-missing", pid, f"the ask's rule `{rule}` is not in the build: {said}", basis))
         for name, p in params.items():
             value, unit = p.get("value"), p.get("unit")
             if (isinstance(value, str) and p.get("provenance") == "member" and unit != "colour"
@@ -719,7 +723,7 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
                     and not re.search(r"(?<![A-Z0-9])" + re.escape(value) + r"(?![A-Z0-9])", art.text)
                     and not _served_instead(value, part, spec, art)):
                 found.append(Finding("operand-missing", pid, f"the member's {value} ({name}) is not in the build: it "
-                                                             f"never reads {value}"))
+                                                             f"never reads {value}", ("sym", value)))
                 continue
             if unit == "colour" or isinstance(value, str):
                 if not isinstance(value, str) or _hue(value) is None:
@@ -728,7 +732,7 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
                         colour_matches(value, c) for c in art.colours):
                     found.append(Finding("colour-missing", pid,
                                          f"the member's colour {value} for {part.get('what') or pid} is not in the "
-                                         "build"))
+                                         "build", ("colour", value)))
                 elif p.get("editable") is True and art.lane in ("pine", "js") and not any(
                         colour_matches(value, c) for c in art.editable_colours):
                     found.append(Finding("not-editable", pid,
@@ -742,7 +746,7 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
             if p.get("provenance") == "member" and unit in NUMBER_UNITS and not _has(art.numbers, forms):
                 found.append(Finding("number-missing", pid,
                                      f"the member's {_num(value)}{' %' if unit == 'percent' else ''} ({name}) for "
-                                     f"`{rule}` is not in the build"))
+                                     f"`{rule}` is not in the build", ("number", _num(value))))
             elif (art.lane in ("pine", "js") and (unit in INPUT_UNITS or p.get("editable") is True)
                   and _has(art.numbers, forms) and not _has(art.editable, forms)):
                 found.append(Finding("not-editable", pid,
@@ -807,7 +811,8 @@ def _visual_findings(spec: Mapping[str, Any], art: Artifact, record: Optional[Ma
         if not (ok & art.visuals):
             out.append(Finding("visual-missing", part or str(kind),
                                f"the ask wants {VISUAL_WORDS.get(kind, kind)}"
-                               + (f" for `{part}`" if part else "") + ", and the build draws none"))
+                               + (f" for `{part}`" if part else "") + ", and the build draws none",
+                               ("visual", str(kind))))
             continue
         if kind in DRAWN_KINDS and isinstance(record, Mapping) and record.get("outputs") is not None:
             n = _drawn_count(str(kind), record)
@@ -820,51 +825,135 @@ def _visual_findings(spec: Mapping[str, Any], art: Artifact, record: Optional[Ma
                 and _hue(colour) is not None and not any(colour_matches(colour, c) for c in art.colours)):
             out.append(Finding("colour-missing", part or str(kind),
                                f"the member asked for {colour} {VISUAL_WORDS.get(kind, kind)}, and no {colour} is in "
-                               "the build"))
+                               "the build", ("colour", colour)))
     return out
 
 
-# ── the repair loop ────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── confidence ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ⭐⭐ (2026-12-10, paired grading of the check slice) A FINDING TRIGGERS A REPAIR ONLY WHEN THE MEMBER'S OWN WORDS BACK IT.
+# The spec is a model's reading of the ask: a function, a visual or a lag it sketched on its own is a guess, and the
+# graded slice showed such guesses flagging correct builds (a stats table's markers, a gradient, a breadth read). A
+# finding is CONFIDENT (`REPAIR_MIN_CONFIDENCE`, out of 100) when the thing it says is missing is named in the
+# member's message: the number, the colour, the ticker, the series, the study or the kind of drawing. Everything else
+# is recorded for the shadow record and never acted on.
+
+REPAIR_MIN_CONFIDENCE = 80
+CONFIDENT, UNSURE = 90, 30
+
+#: the words a member uses for a study the spec says is missing, where its own name is not one: every other study is
+#: named by its own name as a word (`ema`, `adx`, `rsi`), so this table never lists the catalogue (`enumerationSites`)
+FUNC_WORDS = {"highest": r"\bhighest\b|\bhighs?\b", "lowest": r"\blowest\b|\blows?\b",
+              "stdev": r"\bstd ?dev|standard deviation"}
+#: the words that name a kind of drawing
+VISUAL_KIND_WORDS = {
+    "bar_colour": r"candle|colou?r (the )?bars|bars? colou?r|paint (the )?bars",
+    "background": r"background|shade|shading", "gradient": r"gradient|blend|fade", "label": r"\blabels?\b|\btext\b",
+    "box": r"\bbox(es)?\b", "line_drawing": r"trend ?lines?|draw (a )?lines?|\bray\b", "table": r"\btable\b",
+    "polyline": r"polyline|zig ?zag", "fill": r"\bfill|\bcloud\b|ribbon", "histogram": r"histogram|columns",
+    "marker": r"marker|arrow|triangle|\bdots?\b|circle|\bshapes?\b",
+}
+_PREVIOUS_BAR = r"previous|prior|yesterday|day before|last bar|up days?|down days?|higher close|lower close|rising|falling"
+
+
+def confidence(f: Finding, message: Any) -> int:
+    """How sure the check is that ``f`` names something the member asked for and the build lacks, out of 100: CONFIDENT
+    when the member's message names it (`FUNC_WORDS`, `VISUAL_KIND_WORDS`, the number, colour, ticker or series
+    itself), UNSURE otherwise and for every finding no member word can back (a drawing that drew nothing on these
+    bars, a number fixed in the code). Never raises."""
+    try:
+        kind, value = f.basis
+        text = str(message or "").lower()
+        if not kind or not text or not value:
+            return UNSURE
+        v = str(value).lower()
+        if kind == "number":
+            v = re.sub(r"\.0+$", "", v)
+            hit = re.search(r"(?<![\d.])" + re.escape(v) + r"(?![\d])", text)
+        elif kind in ("colour", "sym"):
+            hit = re.search(r"(?<![a-z0-9])\$?" + re.escape(v) + r"(?![a-z0-9])", text)
+        elif kind == "series":
+            hit = re.search(r"\b" + re.escape(v) + r"\b", text)
+        elif kind == "func":
+            hit = re.search(FUNC_WORDS.get(v, r"\b" + re.escape(v) + r"\b"), text)
+        elif kind == "lag":
+            hit = re.search(_PREVIOUS_BAR, text)
+        elif kind == "visual":
+            hit = re.search(VISUAL_KIND_WORDS[v], text) if v in VISUAL_KIND_WORDS else None
+        else:
+            hit = None
+        return CONFIDENT if hit else UNSURE
+    except Exception:                               # noqa: BLE001
+        return UNSURE
+
+
+# ── the repair ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ⭐⭐ (2026-12-10, paired grading) A CHECK FINDING IS NEVER SHOWN TO THE MEMBER. It reaches only the model, as ONE
+# repair (`repair_note`); the repaired build is kept only when it passes the check AND runs (`keeps_repair`), and the
+# original build ships otherwise, with no word about the check.
 
 REPAIR_LEAD = "[spec:check] The build is missing what the member asked for: "
+REPAIR_TAIL = (". Add exactly that and keep everything else. Write the reply as if this were your first answer: never "
+               "mention a check, a fix, a repair or anything being kept \"as before\".")
+GATE = "envelope:spec-check"
 
 
 def repair_note(findings: List[Finding]) -> str:
+    """The repair turn's text, for the MODEL only."""
     said = "; ".join(f.detail for f in findings[:4])
-    return f"{REPAIR_LEAD}{said}. Add exactly that and keep everything else."
+    return f"{REPAIR_LEAD}{said}{REPAIR_TAIL}"
 
 
-def as_self_verify(findings: List[Finding]) -> List[Any]:
-    """The findings as `door_self_verify.Finding`s (``spec-<code>``), for the self-verify repair loop."""
-    from api.services import door_self_verify as dsv
-    return [dsv.Finding(f"spec-{f.code}", f.part, f.detail) for f in findings]
-
-
-def with_spec(verdict: Any, lane: str, built: Any, working: Any = None) -> Any:
-    """``verdict`` with the turn's spec findings added, under ``DOOR_SPEC=check`` only, when the turn's spec is
-    written in time. The same object otherwise (the run cache in `door_self_verify` is never mutated). Every check made
-    is kept on the turn's spec handle for the shadow record. Never raises."""
+def spec_findings(lane: str, built: Any, working: Any = None, record: Optional[Mapping[str, Any]] = None
+                  ) -> List[Finding]:
+    """The findings of ``built`` against the turn's spec that are confident enough to repair (`confidence`), under
+    ``DOOR_SPEC=check`` only; [] otherwise. A FOLLOW-UP (the member already has a build) never waits for the spec: it
+    is judged only when the spec is already written. Every check made is kept, with each finding's confidence, on the
+    turn's spec handle for the shadow record. Never raises."""
     try:
         from api.services import door_spec
         handle = door_spec.current()
         if handle is None or not door_spec.checking():
-            return verdict
-        spec = handle.wait(door_spec.wait_s())
+            return []
+        follow_up = getattr(handle, "current", None) is not None
+        spec = handle.wait(0.0 if follow_up else door_spec.wait_s())
         if spec is None:
-            return verdict
-        record = getattr(verdict, "record", None) if getattr(verdict, "ran", False) else None
-        findings = check(spec, artifact_of(lane, built, working), record)
-        handle.checks.append({"lane": lane, "findings": findings_dicts(findings)})
-        if not findings:
-            return verdict
-        from api.services import door_self_verify as dsv
-        return dsv.Verdict(ran=bool(getattr(verdict, "ran", False)),
-                           findings=list(getattr(verdict, "findings", []) or []) + as_self_verify(findings),
-                           facts=dict(getattr(verdict, "facts", {}) or {}), seconds=getattr(verdict, "seconds", 0.0),
-                           record=dict(getattr(verdict, "record", {}) or {}))
+            handle.checks.append({"lane": lane, "skipped": "not-ready" if follow_up else "no-spec"})
+            return []
+        found = check(spec, artifact_of(lane, built, working), record)
+        message = getattr(handle, "message", "")
+        rated = [(f, confidence(f, message)) for f in found]
+        handle.checks.append({"lane": lane, "findings": [{**findings_dicts([f])[0], "confidence": c}
+                                                         for f, c in rated]})
+        return [f for f, c in rated if c >= REPAIR_MIN_CONFIDENCE]
     except Exception:                               # noqa: BLE001
-        logger.exception("[door-check] with_spec failed")
-        return verdict
+        logger.exception("[door-check] spec_findings failed")
+        return []
+
+
+def record_of(verdict: Any) -> Optional[Mapping[str, Any]]:
+    """What a self-verify run drew, for the visual checks; None when it did not run."""
+    return getattr(verdict, "record", None) if getattr(verdict, "ran", False) else None
+
+
+def keeps_repair(lane: str, built: Any, verdict: Any, original: Any, working: Any = None) -> bool:
+    """True when a REPAIRED build (``built``, its own run ``verdict``) may replace the original (whose run is
+    ``original``): it passes the check (no confident finding) AND runs (its own run finds nothing, and it ran wherever
+    the original did). The outcome is kept on the spec handle. Never raises (False on any failure)."""
+    try:
+        runs = (bool(getattr(verdict, "ran", False)) or not getattr(original, "ran", False)) and not list(
+            getattr(verdict, "findings", None) or [])
+        kept = bool(built) and runs and not spec_findings(lane, built, working, record_of(verdict))
+    except Exception:                               # noqa: BLE001
+        logger.exception("[door-check] keeps_repair failed")
+        kept = False
+    try:
+        from api.services import door_spec
+        handle = door_spec.current()
+        if handle is not None:
+            handle.checks.append({"lane": lane, "repair": "kept" if kept else "original"})
+    except Exception:                               # noqa: BLE001
+        pass
+    return kept
 
 
 def built_of(result: Any, working: Any = None) -> Optional[Tuple[str, Any, Any]]:
@@ -883,4 +972,5 @@ def built_of(result: Any, working: Any = None) -> Optional[Tuple[str, Any, Any]]
 
 
 def findings_dicts(findings: List[Finding]) -> List[Dict[str, str]]:
-    return [{"code": f.code, "part": f.part, "detail": f.detail} for f in findings]
+    return [{"code": f.code, "part": f.part, "detail": f.detail, **({"basis": ":".join(f.basis)} if f.basis[0] else {})}
+            for f in findings]
