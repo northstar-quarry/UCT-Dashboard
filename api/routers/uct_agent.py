@@ -244,7 +244,7 @@ def carryover_enabled() -> bool:
 
 #: ROUTING BUDGET 59 (owner 12-07, S4; app/src/agent/routing59.js): OFF unless set to 1/true/on/yes. On, the browser routes
 #: each request under a budget of 59 actions (manifest.contract.json routingThreshold otherwise) and registers the chart
-#: actions that need it (chart.setETF). Off, the config body is byte for byte the base's (the key is absent), so the catalog
+#: actions that need it (chart.setETF, chart.setHeaderStatLook). Off, the config body is byte for byte the base's (the key is absent), so the catalog
 #: and every request are too. Turning it on needs the real-AI validation result (57 arm vs 59 arm) and both AUDITs.
 ROUTING_59_ENV = "UCT_AGENT_ROUTING_59_ENABLED"
 

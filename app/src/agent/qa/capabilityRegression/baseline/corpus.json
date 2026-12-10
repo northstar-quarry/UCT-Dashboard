@@ -17332,6 +17332,82 @@
       ]
     },
     {
+      "id": "chart.setHeaderStatLook.marketCapBoldLarge",
+      "source": "AUDIT-1 authored 2026-12-07 for #4157 (Charts gap C6): one info-row stat's look from its own menu. Board ONE's default info row shows Market Cap (no header.fields stored), so no seed is needed.",
+      "capabilities": [
+        "chart.setHeaderStatLook"
+      ],
+      "board": "ONE",
+      "needs": [
+        "chart.setHeaderStatLook"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "chart.setHeaderStatLook",
+            "target": "$charts[0]",
+            "args": {
+              "stat": "Market Cap",
+              "labelColor": null,
+              "valueColor": null,
+              "valueUpColor": null,
+              "valueDownColor": null,
+              "box": null,
+              "boxColor": null,
+              "size": "l",
+              "weight": "bold",
+              "reset": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "setting": {
+          "key": "header.statStyle.mcap",
+          "value": {
+            "size": "l",
+            "weight": "bold"
+          }
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "make the market cap in the header bold and larger",
+        {
+          "text": "bold the market cap stat and bump it to size L",
+          "gaps": {
+            "a": {
+              "id": "GAP-HEADERSTAT-V1-ROUTE",
+              "router": "v1",
+              "reason": "v1 ONLY (the kill-switch fallback): measured 2026-12-07 by AUDIT-1, v1 routing does not send the charts group for this wording; the model can still ask for the group (need_groups). Routing v2 (production) reaches chart.setHeaderStatLook",
+              "owner": "agent-lead",
+              "mode": "\"bold the market cap stat and bump it to size L\" → chart.setHeaderStatLook"
+            }
+          }
+        },
+        "in the info row, set market cap to large bold text",
+        {
+          "text": "make Market Cap stand out up top: bold, large",
+          "gaps": {
+            "a": {
+              "id": "GAP-HEADERSTAT-V1-ROUTE",
+              "router": "v1",
+              "reason": "v1 ONLY (the kill-switch fallback): measured 2026-12-07 by AUDIT-1, v1 routing does not send the charts group for this wording; the model can still ask for the group (need_groups). Routing v2 (production) reaches chart.setHeaderStatLook",
+              "owner": "agent-lead",
+              "mode": "\"make Market Cap stand out up top: bold, large\" → chart.setHeaderStatLook"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "alert.family-create",
       "source": "Alerts family (pl-alertfam 11-23): the general alert reader (capabilities/alertPhrases.js) — instant, then the product's own writer",
       "capabilities": [

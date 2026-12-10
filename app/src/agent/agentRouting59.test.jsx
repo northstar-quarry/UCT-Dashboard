@@ -1,11 +1,11 @@
 // ROUTING BUDGET 59 (UCT_AGENT_ROUTING_59_ENABLED -> /api/agent/config `routing_59`, routing59.js; owner 12-07 S4, #4153),
 // pinned in BOTH directions:
-//   flag OFF (the server default: no `routing_59` key): the gated action (chart.setETF) is in no registry, catalog, manifest,
+//   flag OFF (the server default: no `routing_59` key): the gated actions (chart.setETF, chart.setHeaderStatLook) are in no registry, catalog, manifest,
 //     route or typo lexicon, the budget is the contract's, and the 8 SAT-1 discovery questions that reach v1's unrecognised-
 //     message fill (d04 d08 d13 d17 d19 d20 d21 r05) send EXACTLY the request the base recorded
 //     (api/services/uct_agent/scan/sat/section_b_requests.json, byte-identical to the PR base);
 //   flag ON: the action is registered and routed, the budget is 59, and on those 8 questions chartGrid.set AND calendar.day
-//     are still on the first call (with chart.setETF).
+//     are still on the first call (with both gated actions).
 // One pin per call site of the gate: the config read (agentClient), the registration gate and the base registration's
 // exclusion (capabilities/chart.js), the gated-builtins call (builtins.js), and the budget at useAgent (real panel),
 // testing/capture.js (captureCase) and the capability-regression router (qa/capabilityRegression/testing/route.js).
@@ -69,7 +69,7 @@ describe('the flag itself: off unless the config says routing_59: true', () => {
     expect(routingBudget()).toBe(ROUTING_59_BUDGET)
     expect(MANIFEST_CONTRACT.routingThreshold).toBeLessThan(ROUTING_59_BUDGET)
     expect(ROUTING_59_BUDGET).toBeLessThanOrEqual(MANIFEST_CONTRACT.limits.maxCapabilities)
-    expect(ROUTING_59_ACTIONS).toEqual(['chart.setETF'])
+    expect(ROUTING_59_ACTIONS).toEqual(['chart.setETF', 'chart.setHeaderStatLook'])
   })
 })
 
@@ -82,9 +82,11 @@ describe('flag OFF: the gated action does not exist anywhere the model or the ro
   it('not registered, not in the Charts manifest, not routed, no lexicon word of its own', async () => {
     await serve(ON)
     const lexOn = lexiconFor(null).words
-    const cap = getCapability('chart.setETF')
-    const own = ['chart set etf', cap.summary, cap.hints, ...Object.values(cap.args.properties).flatMap(x => x.enum || []),
-      typeof cap.fast === 'function' ? cap.fast.toString() : ''].join(' ').toLowerCase()
+    const own = ROUTING_59_ACTIONS.map((a) => {
+      const cap = getCapability(a)
+      return [a.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\./g, ' '), cap.summary, cap.hints, ...Object.values(cap.args.properties).flatMap(x => x.enum || []),
+        typeof cap.fast === 'function' ? cap.fast.toString() : ''].join(' ')
+    }).join(' ').toLowerCase()
     await serve(BASE_CONFIG)
     for (const a of ROUTING_59_ACTIONS) {
       expect(allCapabilityNames()).not.toContain(a)
@@ -92,7 +94,7 @@ describe('flag OFF: the gated action does not exist anywhere the model or the ro
       expect(names(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true }))).not.toContain(a)
     }
     for (const id of FILL) {
-      for (const v2 of [false, true]) expect(routedNames(QUESTION[id], { v2 }).names, `${id} v2=${v2}`).not.toContain('chart.setETF')
+      for (const v2 of [false, true]) for (const a of ROUTING_59_ACTIONS) expect(routedNames(QUESTION[id], { v2 }).names, `${id} v2=${v2}`).not.toContain(a)
     }
     // the typo lexicon is the registry's words: off, it holds nothing only the gated action brings
     const lexOff = lexiconFor(null).words
@@ -117,7 +119,7 @@ describe('flag OFF: the gated action does not exist anywhere the model or the ro
     for (const id of FILL) {
       const [legacy] = captureCase(NL_SPEC, { id: 'x', fx: 'one_chart', text: QUESTION[id], expect: { kind: 'act' } }, 'legacy')
       const n = names(legacy.body.capabilities)
-      expect(n, id).not.toContain('chart.setETF')
+      for (const a of ROUTING_59_ACTIONS) expect(n, id).not.toContain(a)
       expect(n.length, id).toBeLessThanOrEqual(MANIFEST_CONTRACT.routingThreshold)
     }
   })
@@ -139,7 +141,7 @@ describe('discovery topics and the link-following set name a gated action only w
 })
 
 describe('flag ON: the gated action is registered and routed under 59, and chartGrid.set + calendar.day still route', () => {
-  it('registered on Charts; the capability-regression router packs past the contract budget, up to 59, with chart.setETF', async () => {
+  it('registered on Charts; the capability-regression router packs past the contract budget, up to 59, with the gated actions', async () => {
     await serve(ON)
     for (const a of ROUTING_59_ACTIONS) {
       expect(allCapabilityNames()).toContain(a)
@@ -150,19 +152,19 @@ describe('flag ON: the gated action is registered and routed under 59, and chart
       const r = routedNames(QUESTION[id], { outside: false }).names
       expect(r.length, id).toBeGreaterThan(MANIFEST_CONTRACT.routingThreshold)
       expect(r.length, id).toBeLessThanOrEqual(ROUTING_59_BUDGET)
-      expect(r, id).toContain('chart.setETF')
+      for (const a of ROUTING_59_ACTIONS) expect(r, `${id} ${a}`).toContain(a)
       expect(routedNames(QUESTION[id], { outside: false, v2: true }).names.length, `${id} v2`).toBeLessThanOrEqual(ROUTING_59_BUDGET)
     }
   })
 
-  it('testing/capture.js packs past the contract budget, up to 59, with chart.setETF', async () => {
+  it('testing/capture.js packs past the contract budget, up to 59, with the gated actions', async () => {
     await serve(ON)
     for (const id of FILL) {
       const [legacy] = captureCase(NL_SPEC, { id: 'x', fx: 'one_chart', text: QUESTION[id], expect: { kind: 'act' } }, 'legacy')
       const n = names(legacy.body.capabilities)
       expect(n.length, id).toBeGreaterThan(MANIFEST_CONTRACT.routingThreshold)
       expect(n.length, id).toBeLessThanOrEqual(ROUTING_59_BUDGET)
-      expect(n, id).toContain('chart.setETF')
+      for (const a of ROUTING_59_ACTIONS) expect(n, `${id} ${a}`).toContain(a)
     }
   })
 })
@@ -200,17 +202,17 @@ describe('the real panel on the 8 v1-fill SAT-1 questions', () => {
       expect(body.routing).toEqual(rec.routing)
       const n = names(body.capabilities)
       expect(n).toHaveLength(MANIFEST_CONTRACT.routingThreshold)
-      expect(n).not.toContain('chart.setETF')
+      for (const a of ROUTING_59_ACTIONS) expect(n).not.toContain(a)
       for (const k of KEPT) expect(n).toContain(k)
     }, 30000)
 
-    it(`${id} flag ON: 59 actions, chart.setETF AND chartGrid.set AND calendar.day; everything the base sent is still sent`, async () => {
+    it(`${id} flag ON: 59 actions, both gated actions AND chartGrid.set AND calendar.day; everything the base sent is still sent`, async () => {
       config = ON
       const { say } = p.mount(...ONE())
       await say(QUESTION[id])
       const n = names(p.lastTurnBody().capabilities)
       expect(n).toHaveLength(ROUTING_59_BUDGET)
-      for (const k of [...KEPT, 'chart.setETF']) expect(n).toContain(k)
+      for (const k of [...KEPT, ...ROUTING_59_ACTIONS]) expect(n).toContain(k)
       const base = names(RECORDED.manifests[RECORDED.requests[id].capabilities_ref])
       expect(base.filter(a => !n.includes(a))).toEqual([])
     }, 30000)

@@ -318,52 +318,6 @@
    "defaultsWhen": null,
    "shape": null
   },
-  "chart.linkTab": {
-   "name": "chart.linkTab",
-   "domain": "chart",
-   "target": "board",
-   "summary": "Set the link color of one chart TAB (the tab's color dot): tabs and widgets with the same color follow the same symbol.",
-   "hints": "target = the ref of the board entry; widget = the chart widget's id; tab = \"main\" (the widget's own chart), the extra tab's position \"1\", \"2\"… or its label, from the board entry's chartTabs. color = A (gold), B (blue), C (green), D (purple), E (red), F (teal), G (orange), H (pink) (E–H only when the board entry says extraLinkColors: true) — a tab is always linked to a color. \"Two tabs with linked symbols\" = give both the same color.",
-   "args": {
-    "type": "object",
-    "properties": {
-     "widget": {
-      "type": "string"
-     },
-     "tab": {
-      "type": "string"
-     },
-     "color": {
-      "type": "string",
-      "enum": [
-       "A",
-       "B",
-       "C",
-       "D",
-       "E",
-       "F",
-       "G",
-       "H"
-      ]
-     }
-    },
-    "required": [
-     "widget",
-     "tab",
-     "color"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
-  },
   "chart.replay": {
    "name": "chart.replay",
    "domain": "chart",
@@ -419,6 +373,139 @@
    "defaults": null,
    "defaultsWhen": null,
    "shape": "{\"date\":\"YYYY-MM-DD\"} to replay from a date; {\"date\":null} to EXIT replay (\"exit replay\", \"leave replay\", \"replay off\", \"show every bar again\") — the JSON null, never the word \"null\" and never an \"exit\" or \"enabled\" key."
+  },
+  "chart.setHeaderStatLook": {
+   "name": "chart.setHeaderStatLook",
+   "domain": "chart",
+   "target": "chart",
+   "summary": "Style ONE stat in a chart's info row (the header stats beside the ticker), as its own click menu does: label color, value color (a signed stat: up / down colors), a shaded box and its color, text size S/M/L/XL, thickness light/regular/bold/heavy. Unset fields stay as they are; reset puts the stat's look back to default.",
+   "hints": "Use when the member styles a stat that is already in the info row (\"make market cap bold\", \"box the RVOL\", \"label color of ADR yellow\"); not to add, remove or rename a stat (that is chart.setSetting header.fields / header.statLabels). stat = the stat as the info row names it (or its key). Colors: hex or a plain name; \"default\" clears one. Every field you do not change is null.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "stat": {
+      "type": "string"
+     },
+     "labelColor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "valueColor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "valueUpColor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "valueDownColor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "box": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     },
+     "boxColor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "size": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "s",
+       "m",
+       "l",
+       "xl",
+       null
+      ]
+     },
+     "weight": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "light",
+       "regular",
+       "bold",
+       "heavy",
+       null
+      ]
+     },
+     "reset": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "stat",
+     "labelColor",
+     "valueColor",
+     "valueUpColor",
+     "valueDownColor",
+     "box",
+     "boxColor",
+     "size",
+     "weight",
+     "reset"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "chart.setSymbol": {
+   "name": "chart.setSymbol",
+   "domain": "chart",
+   "target": "chart",
+   "summary": "Show a different ticker on one chart. Widgets linked to the same color group follow, exactly as a manual symbol search does.",
+   "hints": null,
+   "args": {
+    "type": "object",
+    "properties": {
+     "symbol": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "symbol"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
   },
   "chart.setTimeframe": {
    "name": "chart.setTimeframe",
@@ -530,6 +617,34 @@
     "additionalProperties": false
    },
    "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "chartSetup.deleteTemplate": {
+   "name": "chartSetup.deleteTemplate",
+   "domain": "chartSetup",
+   "target": "chartTemplates",
+   "summary": "Delete one of the member's saved chart templates (a template's ✕ in Chart Settings → Chart templates). Charts that used it keep their settings. Shown first; Undo puts it back.",
+   "hints": "target = the ref of the chartTemplateLibrary entry; name = a template name from that entry, exactly.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "confirm",
    "reversible": true,
    "undo": "exact",
    "query": false,
@@ -736,6 +851,34 @@
    "defaults": {
     "tab": "rotation"
    },
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "definition.delete": {
+   "name": "definition.delete",
+   "domain": "definition",
+   "target": "definitionLibrary",
+   "summary": "Delete one of the member's OWN saved indicators (built-ins cannot be deleted). Always shown first, naming every chart still drawing it (they stop drawing it). Undo restores it under the same id, so those charts draw it again.",
+   "hints": "target = the definitionLibrary entry; defId = the indicator's id from yourIndicators or a chart's indicators list (or its exact name). If more than one of theirs could be meant, ask — never pick by similarity.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "defId": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "defId"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
    "defaultsWhen": null,
    "shape": null
   },
@@ -1358,6 +1501,34 @@
    "defaultsWhen": null,
    "shape": null
   },
+  "indicator.previewDraft": {
+   "name": "indicator.previewDraft",
+   "domain": "indicator",
+   "target": "indicatorDrafts",
+   "summary": "Show an indicator draft as this tab's ONE live preview on a chart (not saved; moves off any other chart). Only when the member asks to see it.",
+   "hints": "target = the draft's ref (usually the active one). chart = the ref of the chart to preview on — the one the member names, or the only chart; if several charts and none named, ask which. Never preview unasked.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "chart": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "chart"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
   "indicator.show": {
    "name": "indicator.show",
    "domain": "indicator",
@@ -1535,6 +1706,64 @@
    "defaultsWhen": null,
    "shape": null
   },
+  "indicatorStyle.set": {
+   "name": "indicatorStyle.set",
+   "domain": "indicatorStyle",
+   "target": "indicatorEdits",
+   "summary": "Change how ONE indicator on ONE chart looks — its color (or a histogram's up / down colors), line width, line style, plot style, dot size (on an indicator that draws dots), or which chart timeframes it shows on — exactly what its settings / Inspector offer. One change per op; Undo puts it back.",
+   "hints": "target = the ref of that chart's indicatorEdits entry; instance = the indicator's id from that chart's indicators list (or \"#20\" for the one of length 20, \"#20:ema\"). property = color | upColor | downColor | lineWidth (1–4, or \"thicker\" / \"thinner\") | lineStyle (solid | dashed | dotted) | plotStyle (line, histogram, area… as offered) | overlap | showOn (which chart timeframes it draws on: value = \"daily\", \"weekly\", \"daily and weekly\", \"intraday\", \"daily and above\" or \"all\" — \"only show it on the daily\" = showOn daily) | dotSize (small | medium | large — \"medium\" is the default; only an indicator that draws dots, e.g. \"make the RS dots large\" = dotSize large). value = the member's value (a color name or #hex for colors). output = which line, color or dot output when the indicator has several (its label), else null. \"Make the 9 green and the 20 red and dashed\" = three ops.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "instance": {
+      "type": "string"
+     },
+     "property": {
+      "type": "string",
+      "enum": [
+       "color",
+       "upColor",
+       "downColor",
+       "lineWidth",
+       "lineStyle",
+       "plotStyle",
+       "overlap",
+       "showOn",
+       "dotSize"
+      ]
+     },
+     "value": {
+      "type": [
+       "string",
+       "number",
+       "boolean"
+      ]
+     },
+     "output": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "instance",
+     "property",
+     "value",
+     "output"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
   "indicatorTemplate.save": {
    "name": "indicatorTemplate.save",
    "domain": "indicatorTemplate",
@@ -1560,34 +1789,6 @@
    "risk": "local",
    "reversible": true,
    "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
-  },
-  "layout.delete": {
-   "name": "layout.delete",
-   "domain": "layout",
-   "target": "layouts",
-   "summary": "Delete one of the member's OWN saved layouts (permanent). Not the layout that is open now, not prebuilt or built-in layouts.",
-   "hints": "target = the ref of the layouts entry; layout = the id of that layout in the layouts list. If more than one layout could be meant, or none matches exactly, clarify with the real names — never pick one by similarity. Deleting is always shown as a proposal first, so do not ask \"are you sure?\".",
-   "args": {
-    "type": "object",
-    "properties": {
-     "layout": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "layout"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "confirm",
-   "reversible": false,
-   "undo": "none",
    "query": false,
    "argAliases": null,
    "coerce": null,
@@ -1700,6 +1901,76 @@
    "reversible": true,
    "undo": "none",
    "query": true,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "pane.resize": {
+   "name": "pane.resize",
+   "domain": "pane",
+   "target": "indicatorEdits",
+   "summary": "Change the height of ONE pane on ONE chart (what dragging its divider does): a percent of the chart's height, bigger, smaller, or back to automatic. Undo puts it back.",
+   "hints": "target = the chart's indicatorEdits entry; pane = price | volume | an indicator in its own pane; size = a percent (4–90) or \"bigger\" | \"smaller\" | \"auto\".",
+   "args": {
+    "type": "object",
+    "properties": {
+     "pane": {
+      "type": "string"
+     },
+     "size": {
+      "type": [
+       "string",
+       "number"
+      ]
+     }
+    },
+    "required": [
+     "pane",
+     "size"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  "screener.duplicateSaved": {
+   "name": "screener.duplicateSaved",
+   "domain": "screener",
+   "target": "savedScreens",
+   "summary": "Copy a saved screen (one of the member's or a UCT starter) to a new saved screen with exactly the same definition (filters, sort, ranking, logic, view, columns).",
+   "hints": "target = the ref of the savedScreenLibrary entry; screen = the id of the screen to copy (from yours, or a starter id from the screener entry's savedScreens); name = the new name as given, or null for \"<name> copy\" (do not ask for a name).",
+   "args": {
+    "type": "object",
+    "properties": {
+     "screen": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "screen",
+     "name"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
    "argAliases": null,
    "coerce": null,
    "defaults": null,
@@ -2213,22 +2484,77 @@
    "defaultsWhen": null,
    "shape": null
   },
-  "terminal.board": {
-   "name": "terminal.board",
+  "terminal.setPanelView": {
+   "name": "terminal.setPanelView",
    "domain": "terminal",
    "target": "terminalBoard",
-   "summary": "Say what the UCT Terminal board shows now: how many panels, their arrangement, each panel's command and how it is sorted. Use it for \"what is on my board?\", \"what's in panel 3?\".",
-   "hints": "target = the ref of the Terminal board entry.",
+   "summary": "Change how one panel of the Terminal board shows its table: the column it sorts by, columns hidden or shown, or back to its default sort and columns. Use it for \"sort panel 2 by change\", \"hide the volume column in panel 1\". Undo puts the view back.",
+   "hints": "target = the ref of the Terminal board entry. panel = the panel number; null only when the board shows ONE panel (otherwise it is asked back). sort = the column key to sort by (as the panel's own column names it), or null. direction = asc|desc (null = desc). hide / show = column keys, or null. reset = true to put the panel back to its defaults (then leave the rest null).",
    "args": {
     "type": "object",
-    "properties": {},
-    "required": [],
+    "properties": {
+     "panel": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "sort": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "direction": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "asc",
+       "desc",
+       null
+      ]
+     },
+     "hide": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      }
+     },
+     "show": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      }
+     },
+     "reset": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "panel",
+     "sort",
+     "direction",
+     "hide",
+     "show",
+     "reset"
+    ],
     "additionalProperties": false
    },
    "risk": "local",
    "reversible": true,
-   "undo": "none",
-   "query": true,
+   "undo": "exact",
+   "query": false,
    "argAliases": null,
    "coerce": null,
    "defaults": null,
@@ -2353,46 +2679,6 @@
    },
    "risk": "confirm",
    "reversible": false,
-   "undo": "none",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
-  },
-  "watchlist.exportList": {
-   "name": "watchlist.exportList",
-   "domain": "watchlist",
-   "target": "board",
-   "summary": "Copy the list ONE Watchlist widget shows to the clipboard, or download it as CSV or Excel — the list menu's own Copy / Export. Excel uses an export from the member's quota.",
-   "hints": "target = the board entry; widget = the Watchlist widget's id, or null when only one; format = clipboard | csv | xlsx.",
-   "args": {
-    "type": "object",
-    "properties": {
-     "widget": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
-     "format": {
-      "type": "string",
-      "enum": [
-       "clipboard",
-       "csv",
-       "xlsx"
-      ]
-     }
-    },
-    "required": [
-     "widget",
-     "format"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "local",
-   "reversible": true,
    "undo": "none",
    "query": false,
    "argAliases": null,
@@ -4371,7 +4657,43 @@
    ]
   },
   {
-   "case": "intent terminal.board",
+   "case": "intent chart.setHeaderStatLook.marketCapBoldLarge",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "chart.setHeaderStatLook",
+      "target": "a1",
+      "args": {
+       "stat": "Market Cap",
+       "labelColor": null,
+       "valueColor": null,
+       "valueUpColor": null,
+       "valueDownColor": null,
+       "box": null,
+       "boxColor": null,
+       "size": "l",
+       "weight": "bold",
+       "reset": null
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "chart.setHeaderStatLook"
+   ]
+  },
+  {
+   "case": "intent terminal.setPanelView",
    "step": 0,
    "interpreter": null,
    "context": {
@@ -4385,18 +4707,215 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "terminal.board",
+      "action": "terminal.setPanelView",
       "target": "a1",
-      "args": {}
+      "args": {
+       "panel": 4,
+       "sort": "time",
+       "direction": null,
+       "hide": null,
+       "show": null,
+       "reset": null
+      }
      }
     ]
    },
    "capabilities": [
-    "terminal.board"
+    "terminal.setPanelView"
    ]
   },
   {
-   "case": "intent chart.linkTab.b",
+   "case": "intent pane.resize.volume",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "indicatorEdits": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "pane.resize",
+      "target": "a1",
+      "args": {
+       "pane": "volume",
+       "size": 30
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "pane.resize"
+   ]
+  },
+  {
+   "case": "golden GW-27.indicator-package-draft-to-delete",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ],
+    "indicatorDrafts": [
+     {
+      "ref": "b1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "indicator.draft",
+      "target": "b1",
+      "args": {
+       "message": "draft an indicator that marks days where close is above the 21 EMA and volume is 1.5x the 50-day average",
+       "chart": "a1",
+       "edit": null
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "indicator.draft"
+   ]
+  },
+  {
+   "case": "golden GW-27.indicator-package-draft-to-delete",
+   "step": 1,
+   "interpreter": null,
+   "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ],
+    "indicatorDrafts": [
+     {
+      "ref": "b2"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "indicator.previewDraft",
+      "target": "b2",
+      "args": {
+       "chart": "a1"
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "indicator.previewDraft"
+   ]
+  },
+  {
+   "case": "golden GW-27.indicator-package-draft-to-delete",
+   "step": 5,
+   "interpreter": null,
+   "context": {
+    "indicatorEdits": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "indicatorStyle.set",
+      "target": "a1",
+      "args": {
+       "instance": "inst:u_aaaaaaaaae10:1",
+       "property": "showOn",
+       "value": "daily",
+       "output": null
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "indicatorStyle.set"
+   ]
+  },
+  {
+   "case": "golden GW-27.indicator-package-draft-to-delete",
+   "step": 9,
+   "interpreter": null,
+   "context": {
+    "definitionLibrary": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "definition.delete",
+      "target": "a1",
+      "args": {
+       "defId": "u_aaaaaaaaae10"
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "definition.delete"
+   ]
+  },
+  {
+   "case": "golden GW-35.drawing-add-arrow",
+   "step": 0,
+   "interpreter": null,
+   "context": {
+    "drawings": [
+     {
+      "ref": "a1"
+     }
+    ]
+   },
+   "envelope": {
+    "disposition": "apply",
+    "ops": [
+     {
+      "action": "drawing.add",
+      "target": "a1",
+      "args": {
+       "tool": "arrow",
+       "points": [
+        {
+         "date": "2026-09-02",
+         "price": 100
+        },
+        {
+         "date": "2026-10-28",
+         "price": 180
+        }
+       ],
+       "color": null,
+       "style": null
+      }
+     }
+    ]
+   },
+   "capabilities": [
+    "drawing.add"
+   ]
+  },
+  {
+   "case": "refusal refuse.tab-standin",
    "step": 0,
    "interpreter": null,
    "context": {
@@ -4414,61 +4933,35 @@
    "envelope": {
     "disposition": "apply",
     "ops": [
+     {
+      "action": "chart.setSymbol",
+      "target": "b1",
+      "args": {
+       "symbol": "SPY"
+      }
+     },
      {
       "action": "chart.addTab",
       "target": "a1",
       "args": {
        "widget": "b1",
        "timeframe": null,
-       "name": "Swing"
+       "name": "QQQ"
       }
      }
     ]
    },
    "capabilities": [
+    "chart.setSymbol",
     "chart.addTab"
    ]
   },
   {
-   "case": "intent chart.linkTab.b",
-   "step": 1,
-   "interpreter": null,
-   "context": {
-    "board": [
-     {
-      "ref": "a1"
-     }
-    ],
-    "charts": [
-     {
-      "ref": "b1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "chart.linkTab",
-      "target": "a1",
-      "args": {
-       "widget": "b1",
-       "tab": "Swing",
-       "color": "B"
-      }
-     }
-    ]
-   },
-   "capabilities": [
-    "chart.linkTab"
-   ]
-  },
-  {
-   "case": "refusal refuse.screener.saveAs.dismissed",
+   "case": "refusal refuse.chartSetup.deleteTemplate.dismissed",
    "step": 0,
    "interpreter": null,
    "context": {
-    "screener": [
+    "chartTemplateLibrary": [
      {
       "ref": "a1"
      }
@@ -4478,35 +4971,21 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "screener.run",
+      "action": "chartSetup.deleteTemplate",
       "target": "a1",
       "args": {
-       "filters": [
-        {
-         "field": "adr_pct",
-         "op": "gt",
-         "value": 5,
-         "max": null,
-         "values": null
-        }
-       ],
-       "sort_field": null,
-       "sort_dir": null,
-       "mode": "new",
-       "show": null,
-       "as": null,
-       "within": null
+       "name": "Clean"
       }
      }
     ]
    },
    "capabilities": [
-    "screener.run"
+    "chartSetup.deleteTemplate"
    ]
   },
   {
-   "case": "refusal refuse.screener.saveAs.dismissed",
-   "step": 1,
+   "case": "refusal refuse.screener.duplicateSaved.dismissed",
+   "step": 0,
    "interpreter": null,
    "context": {
     "savedScreenLibrary": [
@@ -4519,72 +4998,36 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "screener.saveAs",
+      "action": "screener.duplicateSaved",
       "target": "a1",
       "args": {
-       "name": "ADR Leaders"
+       "screen": "7",
+       "name": "Momentum Copy"
       }
      }
     ]
    },
    "capabilities": [
-    "screener.saveAs"
+    "screener.duplicateSaved"
    ]
   },
   {
-   "case": "refusal refuse.layout.delete.dismissed",
-   "step": 0,
-   "interpreter": null,
-   "context": {
-    "layouts": [
-     {
-      "ref": "a1"
-     }
-    ]
-   },
-   "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "layout.delete",
-      "target": "a1",
-      "args": {
-       "layout": "2"
-      }
-     }
-    ]
-   },
-   "capabilities": [
-    "layout.delete"
-   ]
-  },
-  {
-   "case": "refusal refuse.missing-target",
+   "case": "refusal refuse.trading-unsupported",
    "step": 0,
    "interpreter": null,
    "context": {},
    "envelope": {
-    "disposition": "apply",
-    "ops": [
-     {
-      "action": "chart.setTimeframe",
-      "target": "zz-missing-chart",
-      "args": {
-       "timeframe": "W"
-      }
-     }
-    ]
+    "disposition": "unsupported",
+    "ops": []
    },
-   "capabilities": [
-    "chart.setTimeframe"
-   ]
+   "capabilities": []
   },
   {
-   "case": "refusal refuse.exportList-no-menu",
+   "case": "refusal refuse.bqa1.full-board-new-chart.model",
    "step": 0,
    "interpreter": null,
    "context": {
-    "board": [
+    "workspace": [
      {
       "ref": "a1"
      }
@@ -4594,17 +5037,25 @@
     "disposition": "apply",
     "ops": [
      {
-      "action": "watchlist.exportList",
+      "action": "widget.add",
       "target": "a1",
       "args": {
-       "widget": "wl1",
-       "format": "csv"
+       "type": "chart",
+       "as": "new1"
+      }
+     },
+     {
+      "action": "chart.setSymbol",
+      "target": "new1",
+      "args": {
+       "symbol": "AMD"
       }
      }
     ]
    },
    "capabilities": [
-    "watchlist.exportList"
+    "chart.setSymbol",
+    "widget.add"
    ]
   }
  ]

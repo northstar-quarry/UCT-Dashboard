@@ -27,8 +27,9 @@ export const NL1_CORE_GROUPS = ['charts', 'indicators', 'screener', 'agent']
 export const NL1_CORE_MAX = 45
 /** The chart-tab actions, carried by `workspace` (beside widget.addTab) for NL-1 ONLY, not by the core: at 42 actions the core
  *  left `lists` (17) no room under the budget. Core 37 + lists 17 = 54; + alerts = 57. Legacy and NLM-1 routing keep
- *  groupOfAction: nothing outside this file's selection reads this. */
-export const NL1_MOVED_FROM_CORE = Object.freeze({ 'chart.addTab': 'workspace', 'chart.selectTab': 'workspace', 'chart.closeTab': 'workspace', 'chart.renameTab': 'workspace', 'chart.linkTab': 'workspace' })
+ *  groupOfAction: nothing outside this file's selection reads this. chart.setHeaderStatLook (C6, 12-07) leaves the core for the
+ *  same reason, riding with `chartSetup` (16 + 1; `workspace` at 19 would no longer fit beside the core). */
+export const NL1_MOVED_FROM_CORE = Object.freeze({ 'chart.addTab': 'workspace', 'chart.selectTab': 'workspace', 'chart.closeTab': 'workspace', 'chart.renameTab': 'workspace', 'chart.linkTab': 'workspace', 'chart.setHeaderStatLook': 'chartSetup' })
 /** An action's group as NL-1's selector sees it. */
 export const nl1GroupOf = (name) => NL1_MOVED_FROM_CORE[name] || groupOfAction(name)
 /** The server's per-request maximum (60): never raised here. */

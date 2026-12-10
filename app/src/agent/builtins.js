@@ -145,7 +145,7 @@ export function registerServerGatedBuiltins() {
   registerHistoryCapability()            // W2-B2: history.afterEvent while the server serves `history.eventStudy`
   registerStudyCapabilities()            // Research S4-3: study.catalog / study.run while /config says `study` (a listed admin) and both kinds are served
   registerChartDescribeCapability()      // W2-B3: chart.describeSetup while the server serves `bars.daily`
-  registerChartRouting59Capabilities()   // routing budget 59 (#4153): chart.setETF while /config says `routing_59` (UCT_AGENT_ROUTING_59_ENABLED, default OFF)
+  registerChartRouting59Capabilities()   // routing budget 59 (#4153): chart.setETF + chart.setHeaderStatLook (#4157) while /config says `routing_59` (UCT_AGENT_ROUTING_59_ENABLED, default OFF)
   registerCoachCapabilities()            // Wave 3 (W3-1..4): coach.* / journal.* while the server serves `coach` (UCT_AGENT_COACH)
   registerCotCapability()                // Phase 2: cot.positioning while the server serves `cot.positioning`
   registerCatalystsCapability()          // Phase 2: news.movers while the server serves `catalysts.board`

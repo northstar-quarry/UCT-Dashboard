@@ -39,7 +39,8 @@ import { HEADER_FIELDS } from '../../components/chart/headerFields'
 // the stored list may hold any library stat a member picked in Chart Settings (headerStatCatalog.js); the Agent adds and
 // removes one of the picker's catalog stats at a time (INFO_ROW_MEMBERS below), through the picker's own toggle, and never
 // drops a member's other picks or their order
-import { headerStatKeys, headerStatTogglePatch, HEADER_STATS } from '../../components/chart/headerStatCatalog'
+import { headerStatKeys, headerStatTogglePatch, HEADER_STATS, headerStatMetaOf, statLabelsOf, withHeaderStatStyle } from '../../components/chart/headerStatCatalog'
+import { STAT_SIZES, STAT_WEIGHTS, STAT_SIZE_LABELS, STAT_WEIGHT_LABELS, cleanStatColor } from '../../components/chart/headerStatStyle'
 import { legendSettingOfWords } from './legendPhrases'
 import { BAR_INFO_FIELDS, barInfoFieldsOf, withBarInfoField } from '../../components/chart/barInfoFields'
 import { ELIGIBLE_SETTINGS, settingDescriptor, coerceSettingValue, settingUnavailable, withSetting, settingValue, canvasLock, settingHiddenNote } from '../../components/chart/chartSettingsDescriptors'
@@ -637,6 +638,36 @@ export function describeChart(snap, shortRef) {
 
 const onCharts = (ctx) => ctx.surface === 'charts'
 
+// ── chart.setHeaderStatLook: one info-row stat's look (the stat's own click menu) ──
+const STAT_COLOR_FIELDS = ['labelColor', 'valueColor', 'valueUpColor', 'valueDownColor', 'boxColor']
+const STAT_LOOK_FIELDS = [...STAT_COLOR_FIELDS, 'box', 'size', 'weight']
+/** A color arg → a hex / rgb(a) string, null for "default" (clears it), undefined when it is not a color. */
+export function statColorOf(v) {
+  if (v == null) return undefined
+  const s = String(v).trim()
+  if (/^(?:default|none|reset|clear)$/i.test(s)) return null
+  return normalizeColor(s) || cleanStatColor(s) || undefined
+}
+const statWord = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
+/** The name the info row shows for a stat: the member's rename, else its own label. */
+export const statNameOf = (header, meta) => statLabelsOf(header)[meta.key] || meta.label || meta.key
+/**
+ * The stat a style op names, among the stats the chart's info row SHOWS (the only ones with a menu): by key, by the
+ * name the row shows (a rename), or by its own label / short label. → { meta } | { why }.
+ */
+export function shownStatOf(header, stat) {
+  const keys = headerStatKeys(header)
+  const w = statWord(stat)
+  const metas = keys.map(k => headerStatMetaOf(header, k)).filter(Boolean)
+  const hit = metas.find(m => m.key === String(stat || '').trim())
+    || metas.find(m => [statLabelsOf(header)[m.key], m.label, m.short, m.key].some(n => n && statWord(n) === w))
+  if (hit) return { meta: hit }
+  const known = HEADER_STATS.find(s => s.key === String(stat || '').trim() || [s.label, s.short].some(n => n && statWord(n) === w))
+  if (known) return { why: `${known.label} isn't in this chart's info row, so it has no look to change — add it to the info row first.` }
+  const shown = metas.map(m => statNameOf(header, m))
+  return { why: `This chart's info row has no stat “${String(stat || '').trim()}”.${shown.length ? ` It shows ${shown.join(', ')}.` : ' It shows no stats.'}` }
+}
+
 // ── chart.setETF: a stock's leveraged / inverse single-stock ETF family ──
 // Read with the switcher's OWN key and fetcher (hooks/singleStockEtfsKey.js: GET /api/single-stock-etfs/{sym}), so the
 // Agent and the control can never disagree on the family. Rows arrive liquidity-descending, as the control lists them.
@@ -1029,7 +1060,80 @@ const CAPABILITIES = [
       return now === 'visible' ? 'Showed Volume' : now === 'hidden' ? 'Hid Volume' : 'Removed Volume'
     },
     noop: (b, a) => ({ visible: 'Volume is already showing', hidden: 'Volume is already hidden', removed: 'Volume is already removed' })[volState(a.cs)],
-  },  {
+  },
+  {
+    // C6 (charts gap list 11-30): the look a member gives ONE info-row stat from its own menu (pane/HeaderStatMenu.jsx: click a
+    // stat in the header): label color, shaded box and its color, text size and thickness (`header.statStyle`, written by
+    // the menu's own `withHeaderStatStyle`), and the value color (`header.colors[colorKey]`; a signed stat's `:pos` / `:neg`),
+    // as ChartPane's colorStat writes it. Only a stat the chart's info row SHOWS (the menu exists for no other).
+    name: 'chart.setHeaderStatLook',
+    summary: 'Style ONE stat in a chart\'s info row (the header stats beside the ticker), as its own click menu does: label color, value color (a signed stat: up / down colors), a shaded box and its color, text size S/M/L/XL, thickness light/regular/bold/heavy. Unset fields stay as they are; reset puts the stat\'s look back to default.',
+    hints: 'Use when the member styles a stat that is already in the info row ("make market cap bold", "box the RVOL", "label color of ADR yellow"); not to add, remove or rename a stat (that is chart.setSetting header.fields / header.statLabels). stat = the stat as the info row names it (or its key). Colors: hex or a plain name; "default" clears one. Every field you do not change is null.',
+    args: { type: 'object', properties: {
+      stat: { type: 'string' },
+      labelColor: { type: ['string', 'null'] }, valueColor: { type: ['string', 'null'] }, valueUpColor: { type: ['string', 'null'] }, valueDownColor: { type: ['string', 'null'] },
+      box: { type: ['boolean', 'null'] }, boxColor: { type: ['string', 'null'] },
+      size: { type: ['string', 'null'], enum: [...STAT_SIZES, null] }, weight: { type: ['string', 'null'], enum: [...STAT_WEIGHTS, null] },
+      reset: { type: ['boolean', 'null'] },
+    }, required: ['stat', 'labelColor', 'valueColor', 'valueUpColor', 'valueDownColor', 'box', 'boxColor', 'size', 'weight', 'reset'], additionalProperties: false },
+    check(st, args) {
+      const found = shownStatOf(st.cs?.header, args.stat)
+      if (found.why) return found.why
+      const { meta } = found
+      const name = statNameOf(st.cs?.header, meta)
+      for (const f of STAT_COLOR_FIELDS) {
+        if (args[f] != null && statColorOf(args[f]) === undefined) return `“${args[f]}” isn't a color I can set — use a hex such as #f59e0b, a plain name, or "default".`
+      }
+      if (args.valueColor != null && meta.signed) return `${name} is colored by its sign — give an up color and a down color instead.`
+      if ((args.valueUpColor != null || args.valueDownColor != null) && !meta.signed) return `${name} has one value color, not up / down colors.`
+      if (args.reset !== true && STAT_LOOK_FIELDS.every(f => args[f] == null)) return `What should change on ${name}? (label or value color, box, size, thickness)`
+      return null
+    },
+    apply(st, args) {
+      const header = st.cs?.header || {}
+      const { meta } = shownStatOf(header, args.stat)
+      if (!meta) return st                          // a stat the row does not show: check refuses; never a write
+      const look = {}
+      if (args.reset === true) for (const f of ['labelColor', 'box', 'boxColor', 'size', 'weight']) look[f] = null
+      if (args.labelColor != null) look.labelColor = statColorOf(args.labelColor)
+      if (args.box != null) look.box = args.box === true
+      if (args.boxColor != null) look.boxColor = statColorOf(args.boxColor)
+      if (args.boxColor != null && statColorOf(args.boxColor) && args.box == null) look.box = true   // a box color is a box (the menu's swatch sits on it)
+      if (args.size != null) look.size = args.size
+      if (args.weight != null) look.weight = args.weight
+      const statStyle = withHeaderStatStyle(header, meta.key, look)
+      const colors = { ...(header.colors && typeof header.colors === 'object' ? header.colors : {}) }
+      const k = meta.colorKey || meta.key
+      const put = (key, v) => { if (v) colors[key] = v; else delete colors[key] }
+      if (args.reset === true) { delete colors[k]; delete colors[`${k}:pos`]; delete colors[`${k}:neg`] }
+      if (args.valueColor != null) put(k, statColorOf(args.valueColor))
+      if (args.valueUpColor != null) put(`${k}:pos`, statColorOf(args.valueUpColor))
+      if (args.valueDownColor != null) put(`${k}:neg`, statColorOf(args.valueDownColor))
+      const next = { ...header, statStyle, colors }
+      if (!Object.keys(statStyle).length && !header.statStyle) delete next.statStyle
+      if (!Object.keys(colors).length && !header.colors) delete next.colors
+      return sameJson(next, header) ? st : { ...st, cs: set(st.cs, { header: next }) }
+    },
+    describe(b, a, args) {
+      const { meta } = shownStatOf(b.cs?.header, args.stat)
+      if (!meta || sameJson(b.cs?.header, a.cs?.header)) return null
+      const name = statNameOf(b.cs?.header, meta)
+      if (args.reset === true && STAT_LOOK_FIELDS.every(f => args[f] == null)) return `Reset ${name}'s look in the info row to default`
+      const said = []
+      const col = (v) => (statColorOf(v) ? colorName(statColorOf(v)) : 'default')
+      if (args.reset === true) said.push('reset its look')
+      if (args.labelColor != null) said.push(`label ${col(args.labelColor)}`)
+      if (args.valueColor != null) said.push(`value ${col(args.valueColor)}`)
+      if (args.valueUpColor != null) said.push(`up ${col(args.valueUpColor)}`)
+      if (args.valueDownColor != null) said.push(`down ${col(args.valueDownColor)}`)
+      if (args.box != null || (args.boxColor != null && statColorOf(args.boxColor))) said.push(args.box === false ? 'no box' : args.boxColor != null ? `${col(args.boxColor)} box` : 'a shaded box')
+      if (args.size != null) said.push(`size ${STAT_SIZE_LABELS[args.size]}`)
+      if (args.weight != null) said.push(STAT_WEIGHT_LABELS[args.weight].toLowerCase())
+      return `Changed ${name}'s look in the info row: ${said.join(', ')}`
+    },
+    noop: (b, a, args) => { const { meta } = shownStatOf(a.cs?.header, args.stat); return `${meta ? statNameOf(a.cs?.header, meta) : 'That stat'} already looks like that` },
+  },
+  {
     // ── chart.setSetting: ONE capability over the product's own descriptor table ──
     // Only rows classified `agent: 'eligible'` in components/chart/chartSettingsDescriptors.js
     // are offered (the id enum is generated from that table); the value is typed and validated
@@ -1307,7 +1411,7 @@ export function registerChartCapabilities() {
     key: 'otherWidgets',
     build: (host) => host?.otherWidgets?.() || [],
   })
-  // ROUTING_59_ACTIONS (chart.setETF) are registered by registerChartRouting59Capabilities only, behind UCT_AGENT_ROUTING_59_ENABLED
+  // ROUTING_59_ACTIONS (chart.setETF, chart.setHeaderStatLook) are registered by registerChartRouting59Capabilities only, behind UCT_AGENT_ROUTING_59_ENABLED
   for (const c of CAPABILITIES) if (!ROUTING_59_ACTIONS.includes(c.name)) registerCapability({ ...c, target: 'chart', surfaces: ['charts'], available: onCharts })
 }
 
