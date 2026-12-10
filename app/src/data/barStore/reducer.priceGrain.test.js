@@ -70,9 +70,12 @@ describe('one price grain', () => {
     expect(s2.bars[0].c).toBe(0.512321)
   })
 
-  it('an answer over an answer is the newer answer, to the last digit', () => {
-    const s1 = reduce(initialState(K, ctx), { type: 'rest-full', payload: answer(DEVICE, { complete_through: null }) }, ctx)
-    const s2 = reduce(s1, { type: 'rest-full', payload: answer(SERVER, { complete_through: null, series_rev: 2000 }) }, ctx)
-    expect(drawn(s2)).toEqual(drawn({ bars: SERVER }))
+  it('and the polls after that one draw nothing new either', () => {
+    let s = reduce(initialState(K, ctx), { type: 'device-hit', payload: { bars: DEVICE, grid: 'session' } }, ctx)
+    const first = drawn(s)
+    for (const rev of [1000, 1000, 2000, 3000]) {
+      s = reduce(s, { type: 'rest-full', payload: answer(SERVER, { complete_through: null, series_rev: rev }) }, ctx)
+      expect(drawn(s)).toEqual(first)
+    }
   })
 })
