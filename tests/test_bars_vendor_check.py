@@ -463,6 +463,7 @@ def test_one_ticker_cannot_go_past_tonights_share(sq, monkeypatch):
     out = run()
     assert out["wrong_bars"] == 1 and out["skipped"] == {"the rest another night": 1}
     assert len(set(everything(s)) - set(was)) == 1 and vc.due(AT) is None
+    assert "AAA" not in vc._load()["checked"]["on"], "so it comes first the next night"
     vc.run(NIGHT + 1, clock=lambda: AT, splits=lambda f: set())
     assert found("AAA") == {}
 
