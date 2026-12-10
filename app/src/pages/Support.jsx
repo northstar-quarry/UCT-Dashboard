@@ -205,12 +205,15 @@ function Lightbox({ item, onClose }) {
   useEffect(() => {
     const back = document.activeElement
     closeRef.current?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
-    document.addEventListener('keydown', onKey, true)
-    return () => { document.removeEventListener('keydown', onKey, true); back?.focus?.() }
-  }, [onClose])
+    return () => { back?.focus?.() }
+  }, [])
+  // Escape is handled on the dialog itself (focus is inside it), never on document (keyListenerCensus).
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+    else if (e.key === 'Tab') { e.preventDefault(); closeRef.current?.focus() }
+  }
   return (
-    <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label="Screenshot" onClick={onClose}>
+    <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label="Screenshot" onClick={onClose} onKeyDown={onKeyDown}>
       <img src={item.url} alt={item.filename || 'Screenshot'} onClick={e => e.stopPropagation()} />
       <button ref={closeRef} type="button" className={styles.lightboxClose} onClick={onClose} aria-label="Close screenshot">
         <UIcon name="x" size={16} gold={false} />
@@ -937,15 +940,17 @@ function StatusPill() {
   useEffect(() => {
     if (!open) return undefined
     const onDown = (e) => { if (!wrapRef.current?.contains(e.target)) setOpen(false) }
-    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); wrapRef.current?.querySelector('button')?.focus() } }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => { document.removeEventListener('mousedown', onDown, true) }
   }, [open])
   if (!status) return null
   const bad = status.status !== 'operational'
+  // Escape closes it from the pill (where focus is), handled here rather than on document (keyListenerCensus).
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); wrapRef.current?.querySelector('button')?.focus() }
+  }
   return (
-    <div className={styles.statusWrap} ref={wrapRef}>
+    <div className={styles.statusWrap} ref={wrapRef} onKeyDown={onKeyDown}>
       <button
         type="button"
         className={`${styles.statusPill} ${bad ? styles.statusPillBad : ''}`}
