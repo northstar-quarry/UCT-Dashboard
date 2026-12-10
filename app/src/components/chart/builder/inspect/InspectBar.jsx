@@ -49,7 +49,7 @@ export function barTimeOf(bar) {
 
 export default function InspectBar({
   source, bars, tf = 'D', names, build, compute, onGoToLine = null, defaultOpen = false,
-  sym = null, fileReport = undefined,
+  sym = null, fileReport = undefined, clickedBar = null,
 }) {
   const list = Array.isArray(bars) ? bars : []
   const [open, setOpen] = useState(defaultOpen)
@@ -58,6 +58,12 @@ export default function InspectBar({
   const [why, setWhy] = useState(null)                 // the variable whose reason is shown
   const ready = typeof names === 'function' && typeof build === 'function' && typeof compute === 'function'
   const at = index === null ? list.length - 1 : Math.max(0, Math.min(list.length - 1, index))
+  // (2026-12-09) a bar clicked on the chart (the dock, `DockInsight`) becomes the pinned bar (adjusted while rendering)
+  const [seenClick, setSeenClick] = useState(null)
+  if (clickedBar !== seenClick) {
+    setSeenClick(clickedBar)
+    if (clickedBar && Number.isInteger(clickedBar.index)) { setWhy(null); setIndex(clickedBar.index) }
+  }
 
   // read the script when the panel is open, and again when the script or the bars change
   const runId = useRef(0)

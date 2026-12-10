@@ -1,5 +1,5 @@
 // ⭐ (2026-12-09) the dock offers the editor's readers: "Why did it fire?" on a built formula's card, "Inspect a bar"
-// on a Pine script the conversation is about, and nothing for a JavaScript script. The real studio; the door is a stub.
+// on a Pine script the conversation is about, and its outputs on a JavaScript script (2026-12-09). The real studio; the door is a stub.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import * as registry from '../../engine/nativeRegistry'
@@ -10,12 +10,16 @@ vi.mock('../inspect/markCompute', () => {
   return { useMarkCompute: () => compute, loadMarkCompute: async () => compute, markComputeNow: () => compute }
 })
 vi.mock('../inspect/InspectBarPanel', () => ({
-  default: (props) => <div data-testid="inspect-stub" data-source={props.source} />,
+  default: (props) => <div data-testid="inspect-stub" data-source={props.source} data-clicked={props.clickedBar ? String(props.clickedBar.index) : ''} />,
+}))
+vi.mock('../inspect/JsInspectBar', () => ({
+  default: (props) => <div data-testid="js-inspect-stub" data-source={props.source} data-clicked={props.clickedBar ? String(props.clickedBar.index) : ''} />,
 }))
 
 import IndicatorStudio from './IndicatorStudio'
 import { INSIGHT_LABEL } from './insightLane'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
+import { createBarClickChannel, barClickSubscriber } from '../../barClickChannel'
 
 const tree = { type: 'op', name: '>', args: [{ type: 'series', name: 'close' }, { type: 'num', value: 10 }] }
 const REPLY = {
@@ -76,9 +80,27 @@ describe('the dock offers the readers for its lane', () => {
     expect((await screen.findByTestId('inspect-stub')).getAttribute('data-source')).toBe(PINE)
     expect(screen.queryByRole('button', { name: INSIGHT_LABEL.formula })).toBeNull()
   })
-  it('CONTROL: a saved JavaScript script offers neither', () => {
-    const def = definitionFromScript({ source: "indicator({ name: 'Stop line', pane: 'price', outputs: { stop: { type: 'line' } }, compute() { return { stop: 1 } } })", name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
+  it('⭐ (2026-12-09) a saved JavaScript script: "Inspect a bar" on its outputs, never the formula reader', async () => {
+    const SRC = "indicator({ name: 'Stop line', pane: 'price', outputs: { stop: { type: 'line' } }, compute() { return { stop: 1 } } })"
+    const def = definitionFromScript({ source: SRC, name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
     mount({ editRow: { def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } } })
-    expect(screen.queryByTestId('dock-insight')).toBeNull()
+    expect(screen.getByTestId('dock-insight').getAttribute('data-lane')).toBe('js')
+    expect(screen.queryByTestId('js-inspect-stub')).toBeNull()                  // nothing runs before the press
+    fireEvent.click(screen.getByRole('button', { name: INSIGHT_LABEL.js }))
+    expect((await screen.findByTestId('js-inspect-stub')).getAttribute('data-source')).toBe(SRC)
+    expect(screen.queryByRole('button', { name: INSIGHT_LABEL.formula })).toBeNull()
+  })
+  it('⭐ (2026-12-09) a bar clicked on the chart reaches the open inspector through `engineChart.onBarClick`', async () => {
+    const ch = createBarClickChannel()
+    const engineChart = { bars: bars(), ctx: { sym: 'AAPL', tf: 'D' }, bindings: () => [], onBarClick: barClickSubscriber({ current: ch }) }
+    mount({ editRow: PINE_ROW, engineChart })
+    expect(ch.size()).toBe(0)                                                    // CONTROL: closed, nothing listens
+    act(() => { ch.emit({ index: 5 }) })
+    expect(screen.queryByTestId('inspect-stub')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: INSIGHT_LABEL.pine }))
+    await screen.findByTestId('inspect-stub')
+    expect(screen.getByTestId('dock-insight-hint').textContent).toBe('Click a bar on the chart, or pick a date')
+    act(() => { ch.emit({ index: 7 }) })
+    expect(screen.getByTestId('inspect-stub').getAttribute('data-clicked')).toBe('7')
   })
 })

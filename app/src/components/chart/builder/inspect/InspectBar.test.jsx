@@ -180,6 +180,19 @@ describe('the panel', () => {
     expect(d.calls.build).toHaveLength(0)
   })
 
+  // (2026-12-09) a bar clicked on the chart (the dock's `DockInsight`) becomes the pinned bar; nothing is read again
+  it('a clicked bar is the pinned bar, read from the columns already computed', async () => {
+    const d = doors()
+    const { rerender } = mount(d)
+    await openPanel()
+    const builds = d.calls.build.length
+    expect(screen.getByTestId('inspect-bar-when').textContent).toMatch(/latest/)
+    rerender(<InspectBar source={SCRIPT} bars={BARS} tf="D" names={d.names} build={d.build} compute={d.compute} defaultOpen clickedBar={{ index: 3, n: 1 }} />)
+    expect(screen.getByTestId('inspect-bar-range').value).toBe('3')
+    expect(within(row('r')).getByTestId('inspect-bar-value').textContent).toBe('55.25')
+    expect(d.calls.build.length).toBe(builds)
+  })
+
   it('a bar\'s time is a date, with the clock time on intraday bars', () => {
     expect(barWhen({ time: 1762732800 })).toMatch(/2025/)
     expect(barWhen({ time: 1762732800 + 52200 }, true)).toMatch(/2025, \d{2}:\d{2}/)

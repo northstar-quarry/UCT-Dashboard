@@ -30,12 +30,19 @@ function conditionColumn(ast, bars, inputs) {
  * @param {object[]} props.bars           the chart's bars, oldest first
  * @param {boolean} [props.defaultOpen]   open on mount (a host that already asked behind its own toggle: the dock)
  * @param {boolean} [props.pickByDate]    offer "a bar by its date" without marking (the dock has no marks)
+ * @param {{index: number, n: number}|null} [props.clickedBar]  a bar clicked on the chart (the dock, `DockInsight`)
  */
-export default function WhyFiredPanel({ definition, bars, onMark = null, markOf = null, defaultOpen = false, pickByDate = false }) {
+export default function WhyFiredPanel({ definition, bars, onMark = null, markOf = null, defaultOpen = false, pickByDate = false, clickedBar = null }) {
   const [open, setOpen] = useState(!!defaultOpen)
   const [picked, setPicked] = useState(null)
   const [dateText, setDateText] = useState('')
   const [dateMiss, setDateMiss] = useState(false)
+  // (2026-12-09) a bar clicked on the chart becomes the picked bar (adjusted while rendering, not in an effect)
+  const [seenClick, setSeenClick] = useState(null)
+  if (clickedBar !== seenClick) {
+    setSeenClick(clickedBar)
+    if (clickedBar && Number.isInteger(clickedBar.index)) { setPicked(clickedBar.index); setDateMiss(false) }
+  }
   const ast = definition && definition.compute && definition.compute.kind === 'ast' ? definition.compute.ast : null
   const inputs = useMemo(() => (definition ? resolveInputs(definition, {}) : {}), [definition])
   const col = useMemo(() => (open && ast && Array.isArray(bars) && bars.length ? conditionColumn(ast, bars, inputs) : null),

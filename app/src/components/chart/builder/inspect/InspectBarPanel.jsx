@@ -20,12 +20,13 @@ import { names, build, computeFor } from './inspectDoors'
  * @param {string|null} [props.sym]
  * @param {(line: number) => void} [props.onGoToLine]
  * @param {boolean} [props.defaultOpen]  open on mount (the dock asks behind its own toggle)
+ * @param {{index: number, n: number}|null} [props.clickedBar]  a bar clicked on the chart (the dock)
  */
-export default function InspectBarPanel({ source, bars, tf = null, sym = null, onGoToLine = null, defaultOpen = false }) {
+export default function InspectBarPanel({ source, bars, tf = null, sym = null, onGoToLine = null, defaultOpen = false, clickedBar = null }) {
   const compute = useMemo(() => computeFor({ tf, sym }), [tf, sym])
   if (!memberPaneEnabled()) return null
   return (
     <InspectBar source={source} bars={bars} tf={tf || 'D'} names={names} build={build} compute={compute}
-      onGoToLine={onGoToLine} sym={sym} defaultOpen={defaultOpen} />
+      onGoToLine={onGoToLine} sym={sym} defaultOpen={defaultOpen} clickedBar={clickedBar} />
   )
 }
