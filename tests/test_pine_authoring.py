@@ -997,3 +997,8 @@ def test_every_lane_says_a_warm_up_seed_waits_for_its_input():
     assert pa.VAR_SEED_RULE in pa.contract() and "if na(" in pa.VAR_SEED_RULE
     assert rules.FORMULA_SEED_RULE in dc.system_prompt() and "nz(self" in rules.FORMULA_SEED_RULE
     assert "bar.state" in sjs.contract() and "warm-up" in sjs.contract()
+
+
+def test_rule_4_says_a_plot_title_is_a_plain_string():
+    """(2026-12-10, house gallery weekly-ma-on-daily) `str.tostring(l1) + "W SMA"` as a title came out as "script"."""
+    assert pa.PLOT_TITLE_RULE in pa.contract() and "str.tostring(len)" in pa.PLOT_TITLE_RULE
