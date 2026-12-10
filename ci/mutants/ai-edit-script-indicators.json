@@ -42,7 +42,7 @@
    "id": "AE-5",
    "mutant": "the reply no longer says how much of the script was kept",
    "file": "api/services/script_conversation.py",
-   "from": "said = with_kept_line(said, prior, pine)",
+   "from": "said = with_kept_line(said, prior, pine, trace[\"script\"])",
    "to": "said = said",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "keeps_the_unchanged_parts"

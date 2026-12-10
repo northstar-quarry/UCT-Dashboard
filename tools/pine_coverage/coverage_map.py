@@ -355,16 +355,26 @@ def member_served(prod_row, rt_row, u, src, admission):
     read live 2026-12-09). A script is served when the HOST lane transfers it fully (`transfers_fully`, the old
     headline, kept as `cleanHostOnly`), OR the runtime lane draws it cleanly by its own result (`runtime_own_clean`)
     AND the server admits it (`admission`: `parity_roadmap._admission` over the committed registry, the kill list
-    applied) AND it uses no capability admitted for closed-bar history only (the member door refuses those on a chart
-    whose newest bar is forming, which the census chart is) AND it is not a strategy that places orders."""
+    applied) AND it is not a strategy that places orders. A capability admitted for closed-bar history only bars the
+    RUN HALF (refused whole on a forming chart); since the owner's ruling of 2026-12-10 it no longer bars the runtime
+    document's own result, which the member door draws on every closed bar (`runtime_admitted`)."""
     return served_by(prod_row, rt_row, u, src, admission) is not None
 
 
-def runtime_admitted(u, admission):
+def runtime_admitted(u, admission, closed_bars_served=False):
     """The runtime lane's own gates, shared by its two branches (its own clean result, and a run half): the server
     admits the script (`admission`: `parity_roadmap._admission`, the kill list applied), it uses no capability
-    admitted for closed-bar history only, and it is not a strategy that places orders."""
+    admitted for closed-bar history only, and it is not a strategy that places orders.
+
+    ⭐⭐ OWNER RULING (2026-12-10, "count closed-bar drawings as served"): `closed_bars_served=True` is the RUNTIME
+    DOCUMENT's branch only. Since that ruling the member door draws a history-only runtime document on every closed
+    bar while the newest bar forms (`nativeRegistry.js::closedBarsAnswer`, railed in
+    `runtime/__tests__/historyOnlyClosedBars.test.js`), so its closed-bar census result is what a member sees and a
+    history-only admission no longer bars it. ⛔ A RUN HALF (and a run colour) is still refused whole on a forming
+    chart, so the run-half branch keeps the old gate: nothing is credited that a member cannot see."""
     a = admission or {}
+    if closed_bars_served:
+        a = dict(a, historyOnly=False)
     return not places_orders(u) and a.get("status") in SERVED_ADMISSION and not a.get("historyOnly")
 
 
@@ -377,10 +387,11 @@ def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
     declined `run-half:pane-off`; production runs the pane on, so the runtime-on row's run half is the answer."""
     if transfers_fully(prod_row, u, src):
         return "host"
+    # ⭐⭐ (owner ruling 2026-12-10) the runtime document's own clean result is credited on closed bars too
+    if runtime_admitted(u, admission, closed_bars_served=True) and runtime_own_clean(rt_row):
+        return "runtime"
     if not runtime_admitted(u, admission):
         return None
-    if runtime_own_clean(rt_row):
-        return "runtime"
     if bool((rt_row or {}).get("cleanByRunHalf")) and not host_listed:
         return "runtime-run-half"
     return None

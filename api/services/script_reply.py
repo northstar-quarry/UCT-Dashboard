@@ -21,7 +21,9 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-#: the reply call's whole output (1-3 sentences fit in well under this)
+from api.services import reply_voice  # noqa: E402 -- the shared reply rules
+
+#: the reply call's whole output (2-4 short sentences fit under this; a rail holds it at 200 or less for cost)
 REPLY_CALL_MAX_TOKENS = 200
 REPLY_CALL_EFFORT = "low"
 #: the reply call's own read bound, cut further to what the turn has left
@@ -30,12 +32,14 @@ CODE_MAX_CHARS = 12000
 
 REPLY_SYSTEM = (
     "You write the short reply a trader reads under an indicator script that was just built for their request. "
-    "Answer with plain prose only: no code, no markdown, no lists, no greeting.")
+    "Answer with plain prose only: no code, no markdown, no lists, no greeting. " + reply_voice.PLAIN_WORDS_RULE)
+#: ⭐⭐ (2026-12-09, communication audit D1-D3, D6) the shared reply rules: how to read it, the numbers chosen (the old
+#: "do not restate the settings" contradicted the formula lane's "say each default"), plain words, ONE offer
 REPLY_ASK = (
-    "In 1 to 3 plain sentences, say: what the script draws; the key rule it follows (exactly when it marks, colours, "
-    "fills, groups, alerts or resets); whether it repaints or reads another timeframe with look-ahead, when it does "
-    "either; and any ambiguity in the request you see it resolved, and how. Describe ONLY what this code does. Do not "
-    "restate the settings or quote code.")
+    "In 2 to 4 plain sentences, say: what the script draws and how to read it; the key rule it follows (exactly when "
+    "it marks, colours, fills, groups, alerts or resets); whether it repaints or reads another timeframe with "
+    "look-ahead, when it does either; and any ambiguity in the request you see it resolved, and how. Describe ONLY what "
+    "this code does, and never quote code. " + reply_voice.SCRIPT_REPLY_RULES)
 
 # -- deterministic repaint / look-ahead notes (the template's fallback) ------------------------------------------------
 _SECURITY_CALL = re.compile(r"\brequest\.security(?:_lower_tf)?[ \t]*\(")
