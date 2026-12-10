@@ -78,11 +78,14 @@ function newAgg(t, end) {
  * @param {(sym:string) => boolean} [opts.accept]  symbols to roll up (default: every one). A symbol it
  *        refuses holds no state at all here, and reaches the sink not at all: the device store
  *        keeps only the symbols its seed holds, so the other several thousand cost nothing.
+ * @param {Object<string, (sym:string) => boolean>} [opts.only]  a timeframe kept for some symbols alone: tf -> is `sym` one
+ *        (asked once per symbol, at its first minute)
  */
-export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto', recentMinutes = 15, accept = null } = {}) {
+export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto', recentMinutes = 15, accept = null, only = null } = {}) {
   if (!sink || typeof sink.upsert !== 'function') throw new Error('rollup needs a sink with upsert()')
   const higher = tfs.filter((tf) => tf !== '1')
   const emit1 = tfs.includes('1')
+  const tfsOf = (sym) => (only ? higher.filter((tf) => !only[tf] || only[tf](sym)) : higher)
   /** sym -> { recent: Map<minute, [o,h,l,c,v,av]>, b: { tf: { cur, prev } } } */
   const syms = new Map()
   /** tf -> Map<end, Set<sym>> of open (not final) current buckets */
@@ -95,7 +98,7 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
 
   function stateOf(sym) {
     let s = syms.get(sym)
-    if (!s) { s = { recent: new Map(), b: {} }; syms.set(sym, s) }
+    if (!s) { s = { recent: new Map(), b: {}, tfs: tfsOf(sym) }; syms.set(sym, s) }
     return s
   }
 
@@ -205,7 +208,7 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       stats.replaced++
       s.recent.set(minute, row)
       if (emit1) sink.upsert(sym, '1', { t: minute * 60, o, h, l, c, v }, true)
-      for (const tf of higher) mergeReplace(sym, s, tf, minute, row, old)
+      for (const tf of s.tfs) mergeReplace(sym, s, tf, minute, row, old)
       return
     }
     if (kind === KIND_REPLACE) {
@@ -213,7 +216,7 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       // exact, the buckets around it cannot be vouched for.
       stats.replaced++
       if (emit1) sink.upsert(sym, '1', { t: minute * 60, o, h, l, c, v }, true)
-      for (const tf of higher) { stats.stale++; sink.stale?.(sym, tf, bucketOf(minute * 60, tf)[0]) }
+      for (const tf of s.tfs) { stats.stale++; sink.stale?.(sym, tf, bucketOf(minute * 60, tf)[0]) }
       return
     }
     stats.minutes++
@@ -225,7 +228,7 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       for (const k of s.recent.keys()) if (k <= floor) s.recent.delete(k)
     }
     if (emit1) sink.upsert(sym, '1', { t: minute * 60, o, h, l, c, v }, true)
-    for (const tf of higher) mergeNew(sym, s, tf, minute, row)
+    for (const tf of s.tfs) mergeNew(sym, s, tf, minute, row)
   }
 
   /** Apply every record of a decoded frame (codec.decodeFrame), then close what its minute ended. */

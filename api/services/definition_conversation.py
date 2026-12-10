@@ -13921,6 +13921,7 @@ MEND_STATE_PAINT = "state-as-paint"
 MEND_BAR_FIELDS = "bar-field-order"
 #: ⭐ 2026-11-24 -- AN OPERATOR NODE NAMED AFTER A FUNCTION (`mend_operator_named_function`).
 MEND_OPERATOR_FUNCTION = "operator-named-function"
+MEND_CONSTANT_TERM = "constant-term"   # (2026-12-10) `&& (1 > 0)` dropped from a condition
 #: ⭐ 2026-11-24 -- A CHOICE OVER ITS LIMIT ONLY BECAUSE OF THE DOOR'S OWN WORDS (`mend_choice_phrases`).
 MEND_CHOICE_PHRASE = "choice-bars-phrase"
 _MEND_MAX_PASSES = 8
@@ -14231,6 +14232,55 @@ def _respell_function_ops(node: Any, functions: Mapping[str, Any], operators: fr
         count[0] += 1
         return {"type": "call", "name": name, "args": args}
     return out
+
+
+_CONSTANT_COMPARE = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b,
+                     "<=": lambda a, b: a <= b, "==": lambda a, b: a == b, "!=": lambda a, b: a != b}
+
+
+def _constant_true(node: Any) -> bool:
+    """A comparison of two written numbers that holds (`1 > 0`)."""
+    if not (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") in _CONSTANT_COMPARE):
+        return False
+    args = node.get("args")
+    if not (isinstance(args, list) and len(args) == 2 and all(isinstance(a, Mapping) and a.get("type") == "num"
+                                                               and isinstance(a.get("value"), (int, float))
+                                                               for a in args)):
+        return False
+    return bool(_CONSTANT_COMPARE[node["name"]](args[0]["value"], args[1]["value"]))
+
+
+def _drop_constant_terms(node: Any, count: List[int]) -> Any:
+    if isinstance(node, list):
+        return [_drop_constant_terms(x, count) for x in node]
+    if not isinstance(node, Mapping):
+        return node
+    work = {k: _drop_constant_terms(v, count) for k, v in node.items()}
+    args = work.get("args")
+    if work.get("type") == "op" and work.get("name") == "&&" and isinstance(args, list) and len(args) == 2:
+        kept = [a for a in args if not _constant_true(a)]
+        if len(kept) == 1:
+            count[0] += 1
+            return kept[0]
+    return work
+
+
+def mend_constant_terms(candidate: Any) -> Tuple[Any, int]:
+    """``(answer, n)``: (2026-12-10, house gallery trend-template-check) every term of an `&&` that is a TRUE comparison
+    of two written numbers (`&& (1 > 0)`) dropped, and how many. It changes nothing the condition means and reads as a
+    rule the member never asked for. A constant-false term and an `||` are left: dropping them changes the meaning.
+    An answer with none is returned untouched. Never raises."""
+    if not isinstance(candidate, Mapping) or not isinstance(candidate.get("ops"), list):
+        return candidate, 0
+    try:
+        count = [0]
+        ops = _drop_constant_terms(candidate["ops"], count)
+        if not count[0]:
+            return candidate, 0
+        return {**candidate, "ops": ops}, count[0]
+    except Exception:                              # noqa: BLE001 -- a mend never costs the turn
+        logger.exception("[converse] constant-term mend failed; the answer is checked as it came")
+        return candidate, 0
 
 
 def mend_operator_named_function(candidate: Any) -> Tuple[Any, int]:
@@ -15767,6 +15817,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
+            # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
+            # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
+            plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
+            if picture is not None and isinstance(plan_read, Mapping):
+                from api.services import picture_parts as _pp
+                result = _pp.with_not_held(result, plan_read)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
                 # block ends. The turn's own thread may still be inside a model call: what is
@@ -17430,6 +17486,31 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         again = script()
         return again if again.get("ok") else failed
 
+    if picture and not own and not (cancelled is not None and cancelled.is_set()):
+        # ⭐⭐ (2026-12-10, picture round 3) THE LANE IS CHOSEN FROM THE PICTURE'S PARTS, read by one cheap call before
+        # anything is built (`picture_parts.read_parts`): a part no formula draws (a zone, a box, a channel, a label, a
+        # table, a profile, a segment) sends the turn straight to a script lane, with the parts as its plan; a picture of
+        # plots, fills, markers and colours takes the ordinary routes. No plan (no room, the cap, a failed call): the
+        # ordinary routes, as before.
+        from api.services import picture_parts as _pp
+        plan = _pp.read_parts(picture, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
+        if plan is not None:
+            trace["picture_plan_read"] = plan
+            picture = {**picture, "plan": plan}
+            if _pp.needs_script(plan) and another_call_fits():
+                trace["picture_to_script"] = True
+                trace["handed_off"] = True             # a script call after a call: it carries the output budget
+                written = js() if js_open else script()
+                if written.get("ok") and not says_formula_only(written):
+                    return written
+                from api.services import output_budget as _ob
+                if out_of_time(written):
+                    if _ob.core_retry_fits() and not (cancelled is not None and cancelled.is_set()):
+                        trace["core_retry"] = True
+                        again = js() if js_open else script()
+                        if again.get("ok"):
+                            return again
+                    return written
     if not own:
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
@@ -19047,6 +19128,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
+        candidate, constant_terms = mend_constant_terms(candidate)   # `&& (1 > 0)` says nothing (gallery d30b49-h)
         candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)   # (maint1 3) a daily-only read below a day
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
@@ -19076,6 +19158,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_CHOICE_PHRASE]
         if respelled:
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
+        if constant_terms:
+            mended = list(mended) + [MEND_CONSTANT_TERM]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
         if read_into_daily:
