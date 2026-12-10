@@ -4,7 +4,8 @@
 // waited for never came. Real StockChart over the real store; the harness is tfViewShort's.
 //   O1 (red first) the lake has nothing more: framed as soon as its load has said so, the pill gone
 //   O2 the lake already settled: framed at once
-//   O3 the member's newer range press still wins over a pending Origin
+//   O3 the lake still owes its depth: the press asks for it and is framed when it settles
+//   O4 the member's newer range press still wins over a waiting Origin
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -111,6 +112,16 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     resize: () => {}, remove: () => {}, takeScreenshot: () => document.createElement('canvas'),
   }
   return { ...real, createChart: (_el, o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale); return chart }, createSeriesMarkers: () => ({ setMarkers: () => {} }) }
+})
+// the lake's depth, as the test says it is (`T.lake`: null = the real store's own answers)
+vi.mock('../data/barStore/prefetch', async (orig) => {
+  const real = await orig()
+  return {
+    ...real,
+    lakePending: (...x) => (T.lake ? T.lake.due : real.lakePending(...x)),
+    lakeUnavailable: (...x) => (T.lake ? false : real.lakeUnavailable(...x)),
+    lakeForView: (...x) => { if (!T.lake) return real.lakeForView(...x); T.lake.asks++; return T.lake.load },
+  }
 })
 vi.mock('../utils/intradayTiming', async (orig) => {
   const real = await orig()
@@ -219,6 +230,7 @@ function frame() {
 beforeEach(async () => {
   clock.retarget(NOW_ISO)
   cleanup()
+  T.lake = null
   T.series.length = 0; T.empties.length = 0; T.push = null; T.onBar = null; T.historyAsks = 0; T.tailAsks = []
   _real = await vi.importActual('lightweight-charts')
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
@@ -254,11 +266,33 @@ describe('Origin on an intraday chart (real StockChart)', () => {
     await origin()
     expect(await until(atOrigin, 600), 'the press did nothing').not.toBeNull()
   }, 30_000)
-  it('O3 a newer range press wins', async () => {
+  /** the lake still owes this chart its depth, until the returned call says it has settled (with nothing more) */
+  const owing = () => {
+    let done
+    T.lake = { due: true, asks: 0, load: new Promise((r) => { done = r }) }
+    return () => act(async () => { T.lake.due = false; done(true); await T.lake.load })
+  }
+  it('O3 the lake still owes its depth: asked for it, waits with the pill, and is framed the moment it settles with none', async () => {
     await mount()
+    const settle = owing()
+    await origin()
+    await wait(400)
+    expect(T.lake.asks, 'the press asked for the depth').toBe(1)
+    expect(atOrigin(), 'framed on a chart whose depth is still coming').toBe(false)
+    expect(pill()).toBe(true)
+    await settle()
+    expect(await until(atOrigin, 1000), 'not framed when the load settled').not.toBeNull()
+    await wait(100)
+    expect(pill()).toBe(false)
+  }, 30_000)
+  it('O4 a newer range press wins over an Origin still waiting', async () => {
+    await mount()
+    const settle = owing()
     await origin()
     await act(async () => { fireEvent.click(screen.getByText('3M')) })
-    await wait(2500)
+    await settle()
+    await wait(800)
+    expect(T.lake.asks, 'NON-VACUITY: the Origin press was waiting').toBe(1)
     expect(atOrigin(), 'the older Origin press moved the view after the newer one').toBe(false)
   }, 30_000)
 })
