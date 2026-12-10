@@ -4,19 +4,19 @@
  "mutants": [
   {
    "id": "G1-1",
-   "mutant": "a number used silently on a picture turn passes (any slot counts as said)",
+   "mutant": "a number used silently on a picture turn is left unsaid (every number counts as said)",
    "file": "api/services/definition_conversation.py",
-   "from": "                if float(value) in typed or slot in slots:",
-   "to": "                if float(value) in typed or True:",
+   "from": "                if float(value) in typed or slot in slots or any(s == slot for s, _v in out):",
+   "to": "                if True:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
-   "expectRed": "test_a_number_used_silently_is_refused_and_repaired"
+   "expectRed": "test_a_number_used_silently_is_SAID_BY_THE_DOOR"
   },
   {
    "id": "G1-2",
    "mutant": "a number the member typed is asked for as an assumption",
    "file": "api/services/definition_conversation.py",
-   "from": "                if float(value) in typed or slot in slots:",
-   "to": "                if slot in slots:",
+   "from": "                if float(value) in typed or slot in slots or any(s == slot for s, _v in out):",
+   "to": "                if slot in slots or any(s == slot for s, _v in out):",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_g1_picture_turn.py",
    "expectRed": "test_a_number_the_member_TYPED_is_theirs"
   },
