@@ -1381,6 +1381,9 @@ def better_of(rule: dict) -> str:
     """"higher" or "lower": the member's choice, else read off the rule. A net (strong minus weak) reads higher."""
     if rule.get("better") in BETTER:
         return rule["better"]
+    if rule.get("measure") == "formula":            # (owner 2026-12-10) read off what its parts mean
+        from api.services import breadth_custom_shade as bcsh
+        return "lower" if bcsh.shade_of(rule)["tone"] == "lower" else "higher"
     if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS + PICKS + ("groups",) or not rule.get("when"):
         return "higher"
     return "lower" if _lean(rule["when"]) < 0 else "higher"
@@ -2661,7 +2664,8 @@ def list_metrics(owner: str) -> list:
     out = []
     for mid, name, rule, text, at in rows:
         r = json.loads(rule)
-        out.append({"id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
+        from api.services import breadth_custom_shade as bcsh
+        out.append({"shade": bcsh.shade_of(r), "id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
                     "measure": r["measure"], "readback": readback(r, names), "created_at": at,
                     "better": better_of(r), "late_start": late_start(r), "start_min": start_minutes(r),
                     "universe": r.get("universe") or "uct", "by": r.get("by"),

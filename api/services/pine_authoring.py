@@ -54,6 +54,12 @@ DRAWING_X_RULE = (
     "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
+#: ⭐⭐ (2026-12-10, house gallery rsi-divergence) WHAT THE MEMBER READS: the assistant's words (at most `REPLY_MAX_CHARS`,
+#: the tool schema's limit) and UCT's own lines after them (the unchecked line, the pivot, step-cap, not-built and
+#: verified lines). Capped at the assistant's limit, each UCT line cut the assistant's sentence mid-way ("but the...")
+#: and pushed the line before it out. The JavaScript lane's reply limit is the same number
+#: (`script_js_conversation.REPLY_MAX_CHARS`).
+SAID_MAX_CHARS = 1200
 
 #: ⭐ WHAT EACH ADMITTED CAPABILITY IS, IN THE WORDS THE ASSISTANT READS. Keyed by the runtime lane's
 #: capability id. A capability with no entry here is NOT written into the document (a new id is
@@ -583,6 +589,132 @@ def guard_empty_array_loops(script: Any) -> Any:
     return "\n".join(lines)
 
 
+#: (rule 16) a read that stops the script on an empty array: function form `array.first(a` and method form `a.first(`
+#: (``get`` only at index 0: any other index can be out of range whatever the size, and a size test does not mend it)
+_ARRAY_READ = re.compile(r"\barray\.(?:first|last|pop|shift)\([ \t]*(?P<f>[A-Za-z_]\w*)\b"
+                         r"|\barray\.get\([ \t]*(?P<g>[A-Za-z_]\w*)[ \t]*,[ \t]*0[ \t]*\)"
+                         r"|(?<![\w.])(?P<m>[A-Za-z_]\w*)\.(?:first|last|pop|shift)\(")
+#: an array made with no values (`array.new_float()`, `array.new_box(0)`, `array.new<float>(0, na)`), as declared
+_EMPTY_NEW = re.compile(r"(?m)^[ \t]*(?:var[ \t]+|varip[ \t]+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>\n]*>)?[ \t]+)?"
+                        r"(?P<n>[A-Za-z_]\w*)[ \t]*:?=[ \t]*array\.new(?:_\w+|<[^>\n]*>)\([ \t]*(?:0[ \t]*(?:[,)])|\))")
+_HEADER = re.compile(r"^(?P<ind>[ \t]*)(?P<kw>if|else[ \t]+if|while)[ \t]+(?P<cond>.+?)[ \t]*(?P<cm>//.*)?$")
+_DECL = re.compile(r"^(?P<ind>[ \t]*)(?P<lhs>(?:var[ \t]+|varip[ \t]+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>\n]*>)?[ \t]+)?"
+                   r"[A-Za-z_]\w*[ \t]*=)(?!=)[ \t]*(?P<rhs>.+?)[ \t]*(?P<cm>//.*)?$")
+
+
+def _possibly_empty(script: str) -> set:
+    """The arrays of a script that can hold no value when read: made empty, or shrunk anywhere (pop, shift, remove,
+    clear). An array made with values and never shrunk is left alone."""
+    names = {m.group("n") for m in _EMPTY_NEW.finditer(script)}
+    for m in re.finditer(r"\barray\.(?:pop|shift|remove|clear)\([ \t]*([A-Za-z_]\w*)|(?<![\w.])([A-Za-z_]\w*)\."
+                         r"(?:pop|shift|remove|clear)\(", script):
+        names.add(m.group(1) or m.group(2))
+    return names
+
+
+def _size_guarded(lines: List[str], at: int) -> bool:
+    """Whether a block enclosing line ``at`` is an `if` / `while` / `for` that tests an array's size (its own, or a list
+    kept beside it and pushed together: the author has thought about the empty case there)."""
+    width = len(_indent(lines[at]))
+    for line in reversed(lines[:at]):
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        w = len(_indent(line))
+        if w < width:
+            width = w
+            if re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
+                return True
+            if w == 0:
+                return False
+    return False
+
+
+def _size_tested(line: str, name: str, upto: int, script: str = "") -> bool:
+    """Whether ``line`` already tests the array's size in a `?:` before position ``upto`` (a lazy arm): the size call
+    itself, or a name the script sets to it (``n = array.size(a)`` ... ``n > 0 ? array.last(a) : na``)."""
+    head = re.sub(r"\s+", "", line[:upto])
+    held = re.findall(rf"(?m)^[ \t]*(?:var[ \t]+)?(?:int[ \t]+)?([A-Za-z_]\w*)[ \t]*:?=[ \t]*(?:array\.size\([ \t]*{name}"
+                      rf"[ \t]*\)|{name}\.size\([ \t]*\))[ \t]*(?://.*)?$", script)
+    for size in [f"array.size({name})", f"{name}.size()"] + held:
+        for at in [k.start() for k in re.finditer(rf"(?<![\w.]){re.escape(size)}(?![\w(])" if size in held
+                                                   else re.escape(size), head)]:
+            if "?" in head[at:]:
+                return True
+    return False
+
+
+#: calls Pine allows only at the top level of a script (never inside an `if`): a read in one is guarded in place
+_GLOBAL_ONLY = re.compile(r"[ \t]*(?:plot\w*|bgcolor|barcolor|fill|hline|alertcondition)[ \t]*\(")
+
+
+def _call_end(code: str, start: int) -> Optional[int]:
+    """The index just past the bracket that closes the first `(` at or after ``start``; None when unbalanced."""
+    depth = 0
+    for k in range(code.index("(", start), len(code)):
+        depth += {"(": 1, ")": -1}.get(code[k], 0)
+        if depth == 0:
+            return k + 1
+    return None
+
+
+def guard_empty_array_reads(script: Any) -> Any:
+    """(rule 16) A read of a possibly-empty array (``array.first/last/get/pop/shift``, function or method form) that no
+    enclosing `if` / `while` on its size guards is put under one. Pine v5's `and` evaluates BOTH sides, so
+    ``array.size(a) > 0 and array.first(a) > x`` still stops the script on an empty array: an `if` / `while` test
+    becomes the lazy arm ``array.size(a) > 0 ? (<test>) : false`` (a leading size test joined by `and` is folded into
+    it), a declaration ``x = array.size(a) > 0 ? (<expr>) : na``, and any other statement goes under
+    ``if array.size(a) > 0``. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or not re.search(r"\.(?:first|last|get|pop|shift)\(", script):
+        return script
+    names = _possibly_empty(script)
+    if not names:
+        return script
+    lines = script.split("\n")
+    for _ in range(_GUARD_MAX):
+        hit = None
+        for i, line in enumerate(lines):
+            code = line.split("//", 1)[0]
+            if not code.strip() or re.match(r"[ \t]*for\b", code):
+                continue
+            for m in _ARRAY_READ.finditer(code):
+                name = m.group("f") or m.group("g") or m.group("m")
+                if name not in names or _size_tested(code, name, m.start(), script):
+                    continue
+                if _size_guarded(lines, i):
+                    continue
+                hit = (i, name, m.start())
+                break
+            if hit:
+                break
+        if hit is None:
+            break
+        i, name, at = hit
+        size = f"array.size({name})"
+        line = lines[i]
+        h = _HEADER.match(line)
+        end = _call_end(line, at) if _GLOBAL_ONLY.match(line) else None
+        d = None if h else _DECL.match(line)
+        nxt = next((x for x in lines[i + 1:] if x.strip()), "")
+        if end is not None:
+            lines[i] = f"{line[:at]}({size} > 0 ? {line[at:end]} : na){line[end:]}"
+        elif h:
+            cond = h.group("cond")
+            lead = re.match(rf"(?:array\.size\([ \t]*{name}[ \t]*\)|{name}\.size\([ \t]*\))[ \t]*(?:>[ \t]*0|>=[ \t]*1|!=[ \t]*0)"
+                            r"[ \t]+and[ \t]+(?P<rest>.+)$", cond)
+            rest = lead.group("rest") if lead and " or " not in lead.group("rest") else cond
+            lines[i] = f"{h.group('ind')}{h.group('kw')} {size} > 0 ? ({rest}) : false" + (
+                f" {h.group('cm')}" if h.group("cm") else "")
+        elif d and not d.group("lhs").lstrip().startswith("["):
+            lines[i] = f"{d.group('ind')}{d.group('lhs')} {size} > 0 ? ({d.group('rhs')}) : na" + (
+                f" {d.group('cm')}" if d.group("cm") else "")
+        elif len(_indent(nxt)) <= len(_indent(line)):
+            ind = _indent(line)
+            lines[i:i + 1] = [f"{ind}if {size} > 0", f"{ind}    {line[len(ind):]}"]
+        else:
+            names.discard(name)                  # a line that opens a block of its own: left as written
+    return "\n".join(lines)
+
+
 #: ⭐ ONE SENTENCE PER PITFALL, keyed by the generator's pitfall id (`PITFALL_PROBES`). Printed only
 #: while the reference says that pitfall still STANDS (its probe did not run fully).
 PITFALL_WORDS: Dict[str, str] = {
@@ -716,7 +848,10 @@ FINANCIAL_PERIOD_RULE = (
 #: missed (`guard_empty_array_loops`).
 EMPTY_ARRAY_LOOP_RULE = (
     "A loop to `array.size(a) - 1` runs i = 0 and -1 on an EMPTY array (Pine counts down) and `array.get` stops the "
-    "script: put it under `if array.size(a) > 0`, or use `for x in a`.")
+    "script: put it under `if array.size(a) > 0`, or use `for x in a`. The same for `array.first`, `array.last`, "
+    "`array.get`, `array.pop` and `array.shift` on an array that can be empty, and Pine's `and` evaluates both sides: "
+    "`array.size(a) > 0 and array.first(a) > x` still stops the script. Write `array.size(a) > 0 ? array.first(a) > x : "
+    "false`, or read it inside `if array.size(a) > 0`.")
 
 #: ⭐ RULE 14: A FIGURE THE MEMBER MUST FILL IN (found by the first full live run of the value cases, 2026-11-22). On
 #: the formula door an "average cost" setting was drawn bare: a line at price 0 until filled, squeezing the chart. A
@@ -1437,8 +1572,8 @@ def said_with_disclosure(said: Any, reference: Optional[str]) -> str:
     the script, UCT's own line saying so. The line is never cut and never said twice."""
     text = str(said or "").strip()
     if reference is not None or UNCHECKED_LINE in text:
-        return text[:REPLY_MAX_CHARS]
-    room = REPLY_MAX_CHARS - len(UNCHECKED_LINE) - 1
+        return text[:SAID_MAX_CHARS]
+    room = SAID_MAX_CHARS - len(UNCHECKED_LINE) - 1
     return (_fit(text, room) + " " + UNCHECKED_LINE).strip()
 
 

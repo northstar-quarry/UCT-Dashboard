@@ -752,7 +752,7 @@ def test_the_sentence_about_the_bar_is_the_windows_and_word_for_word_this_one():
     assert "s.waits_for_the_bar === true ? { waitsForTheBar: true }" in client
     # with the reply whole again, the disclosure is never cut by it
     long = pa.said_with_disclosure("x" * 2000, None)
-    assert len(long) <= pa.REPLY_MAX_CHARS and long.endswith(pa.UNCHECKED_LINE)
+    assert len(long) <= pa.SAID_MAX_CHARS and long.endswith(pa.UNCHECKED_LINE)
 
 
 # ═══ rule 11: a script draws only what was asked, and offers the rest ═══════════════
@@ -842,3 +842,70 @@ def test_a_loop_already_guarded_or_not_over_a_size_is_left_alone():
     plain = "for i = 0 to 19\n    s += close[i]\nfor x in a\n    s += x\n"
     assert pa.guard_empty_array_loops(plain) == plain
     assert pa.guard_empty_array_loops(None) is None
+
+
+# ⭐⭐ (2026-12-10, house gallery vcp-contraction-boxes) A READ OF A POSSIBLY-EMPTY ARRAY IS GUARDED TOO. In Pine v5 `and`
+# evaluates BOTH sides, so `while array.size(bs) > 0 and box.get_right(array.first(bs)) < x` still calls `array.first`
+# on an empty array and stops the script on bar 1 (the engine does as TradingView does). The guard rewrites the read
+# under a lazy `?:` arm (or an `if` block for a statement), which runs only while the array holds a value.
+
+VCP = """//@version=5
+indicator("Boxes", overlay=true)
+var box[] bs = array.new_box(0)
+if ta.pivotlow(low, 5, 5)
+    array.push(bs, box.new(bar_index - 5, high, bar_index, low))
+while array.size(bs) > 0 and box.get_right(array.first(bs)) < bar_index - 60
+    box.delete(array.shift(bs))
+plot(close, "Close")
+"""
+
+
+def test_a_read_after_a_size_test_joined_by_and_is_put_under_a_lazy_arm():
+    out = pa.guard_empty_array_reads(VCP)
+    assert "while array.size(bs) > 0 ? (box.get_right(array.first(bs)) < bar_index - 60) : false\n" in out
+    assert "    box.delete(array.shift(bs))\n" in out                     # inside the loop: the loop's test guards it
+    assert pa.guard_empty_array_reads(out) == out                        # guarded once, never twice
+    assert pa.compile_problem(out) is None
+
+
+def test_an_unguarded_statement_a_declaration_and_a_header_are_guarded():
+    script = ("var float[] xs = array.new_float()\n"
+              "label.delete(array.pop(ls))\n"
+              "last = array.last(xs)\n"
+              "if xs.first() > 2\n"
+              "    n := 1\n"
+              "var label[] ls = array.new_label()\n")
+    out = pa.guard_empty_array_reads(script)
+    assert "if array.size(ls) > 0\n    label.delete(array.pop(ls))\n" in out
+    assert "last = array.size(xs) > 0 ? (array.last(xs)) : na\n" in out
+    assert "if array.size(xs) > 0 ? (xs.first() > 2) : false\n    n := 1\n" in out
+    assert pa.guard_empty_array_reads(out) == out
+
+
+def test_a_read_already_guarded_or_of_a_filled_array_is_left_alone():
+    guarded = ("var a = array.new_float(0)\n"
+               "if array.size(a) > 0\n    x = array.last(a)\n"
+               "while a.size() > 0\n    array.shift(a)\n"
+               "y = array.size(a) > 0 ? array.first(a) : na\n")
+    assert pa.guard_empty_array_reads(guarded) == guarded
+    filled = "var b = array.new_float(5, 0.0)\nz = array.get(b, 0) + array.last(b)\n"
+    assert pa.guard_empty_array_reads(filled) == filled                 # five values from the start, never shrunk
+    shrunk = filled + "array.pop(b)\n"
+    assert pa.guard_empty_array_reads(shrunk) != shrunk                 # CONTROL: once shrunk it can be empty
+    assert pa.guard_empty_array_reads(None) is None
+
+
+def test_rule_16_names_the_reads_and_the_eager_and():
+    rule = pa.EMPTY_ARRAY_LOOP_RULE
+    for name in ("array.first", "array.last", "array.get", "array.pop", "array.shift"):
+        assert name in rule
+    assert "both sides" in rule and "? " in rule
+
+
+def test_a_read_in_a_plot_is_guarded_in_place_never_put_under_an_if():
+    """`plot` is allowed only at the top level of a script, so its read becomes a lazy arm where it stands."""
+    script = "var a = array.new_float()\nplot(array.get(a, 0), \"First\")\nn = array.size(a)\nplot(n > 0 ? array.last(a) : na, \"Last\")\n"
+    out = pa.guard_empty_array_reads(script)
+    assert "plot((array.size(a) > 0 ? array.get(a, 0) : na), \"First\")\n" in out
+    assert "plot(n > 0 ? array.last(a) : na, \"Last\")\n" in out          # the held size already guards it
+    assert pa.compile_problem(out) is None
