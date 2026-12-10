@@ -20,6 +20,11 @@ reach the newest day -> only then write `D:\uct-history\daily-state.json` (`publ
 A run whose publish failed leaves `published_through` behind the build ledger, so the next run publishes
 again even with nothing new to fold.
 
+**It publishes only a whole lake (2026-12-10).** Every publish replaces every symbol's index with one made from the packs
+it read. So a run stops, before it builds (`step: whole-lake`) and again before it sends anything, when the bucket holds a
+pack no `packs-*` folder here holds, or when SPY, QQQ, AAPL, MSFT or META would lose a period. A PC with only some of the
+years must not publish: copy the missing packs here first.
+
 **Schedule.** Massive's day files usually appear ~00:00-01:10 ET, but are documented complete only by
 ~11:00 ET the next day, and a file can be rewritten later. Runs at **00:30, 06:30, 10:30 and 15:30 CT**:
 the night run makes the lake current before premarket, the 10:30 run refolds a day the vendor completed

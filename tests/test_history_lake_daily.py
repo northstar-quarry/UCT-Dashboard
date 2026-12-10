@@ -215,6 +215,11 @@ class FakeState:
     def get_ref(self, name):
         return self.refs[name]
 
+    packs = ()
+
+    def pack_keys(self):
+        return list(self.packs)
+
 
 
 
@@ -239,6 +244,24 @@ def test_the_pc_never_publishes_over_days_the_bucket_holds_and_it_lacks(tmp_path
     assert _go(root, st, calls) == D.EXIT_OK
     assert not any(x.endswith("publish.py") for c in calls for x in c), "published over the cloud's newer lake"
     assert "put_json:ledger.json" not in st.log and st.log[-1] == "release"
+
+
+def test_a_pc_that_lacks_a_pack_the_bucket_holds_neither_builds_nor_publishes(tmp_path):
+    for sub, here, want in (("lacks", [], D.EXIT_FAILED), ("holds", ["packs-1/packs/1/2019-04.pack"], D.EXIT_OK)):
+        root = _world(tmp_path / sub, ["2026-11-12", "2026-11-13"], ["2026-11-13", "2026-11-16"])
+        for rel in here:                                          # any packs-* folder counts, not only the current tree
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"x")
+        calls, st = [], FakeState()
+        st.packs = ["1/2019-04.pack"]
+        assert _go(root, st, calls) == want, sub
+        ran = [x for c in calls for x in c if x.endswith(("build.py", "publish.py"))]
+        status = json.loads((root / "daily-status.json").read_text())
+        if here:
+            assert ran and status["ok"]
+        else:
+            assert not ran and status["step"] == "whole-lake" and "1 packs" in status["reason"]
+            assert not any(x.startswith("put_") for x in st.log) and st.log[-1] == "release"
 
 
 def test_under_the_lease_the_pc_shares_its_references_and_records_the_ledger_after_the_verify(tmp_path):
