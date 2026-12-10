@@ -253,6 +253,17 @@ test("which requests may use the copy: chart parameters only, GET only, never br
   assert.equal(tailCachePlan(u("/api/bars/AAPL?tf=D"), "POST"), null);
 });
 
+test("(2026-12-09) `rth_rows` (a first read in drawn rows) is cached under its own key, never an ask's without it", () => {
+  const u = (p) => new URL("https://uctintelligence.com" + p);
+  const withN = tailCachePlan(u("/api/bars/AAPL?tf=5&bars=1152&session=rth&rth_rows=600"));
+  const without = tailCachePlan(u("/api/bars/AAPL?tf=5&bars=1152&session=rth"));
+  assert.equal(withN.path, "/api/bars/AAPL?bars=1152&rth_rows=600&session=rth&tf=5");
+  assert.equal(without.path, "/api/bars/AAPL?bars=1152&session=rth&tf=5");
+  assert.notEqual(tailCachePlan(u("/api/bars/AAPL?tf=5&bars=1152&session=rth&rth_rows=900")).path, withN.path);
+  assert.equal(withN.ttl, without.ttl);
+  assert.equal(tailCachePlan(u("/api/bars/AAPL?tf=5&rth_rows=600&rth_rows=601")), null);
+});
+
 test("a non-GET, a breaker that is open, TAIL_CACHE=0 or no ctx.exports all take the old path", async () => {
   const r = rig();
   const head = await ask("/api/bars/KLIC?tf=D", r, { method: "HEAD" });

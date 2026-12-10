@@ -8,8 +8,9 @@ import NumberView from '../components/notebook/widgets/builtViews/NumberView'
 import TableView from '../components/notebook/widgets/builtViews/TableView'
 import ListView from '../components/notebook/widgets/builtViews/ListView'
 import BarView from '../components/notebook/widgets/builtViews/BarView'
-import LineView from '../components/notebook/widgets/builtViews/LineView'
-import { signedValue, periodText, spansYears } from '../components/notebook/widgets/builtViews/builtModel'
+import LineView, { H_MIN_BOARD } from '../components/notebook/widgets/builtViews/LineView'
+import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
+import { signedValue, periodText, spansYears, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import EngineWidget, { lineRoom } from './EngineWidget'
 
 const M = (label, fmt, unit = 'trades', kind = 'sum') => ({ label, unit, kind, fmt })
@@ -183,5 +184,78 @@ describe('the remaining views on a board', () => {
     expect(screen.getByTestId('columns-readout').textContent).toBe('Oct 1 +$1,500.00')
     fireEvent.blur(cols[0])
     expect(screen.queryByTestId('columns-readout')).toBeNull()
+  })
+})
+
+describe('one figure alone takes the room (a board)', () => {
+  it('marks a lone figure on a board only, never two figures and never a note\'s embed', () => {
+    const one = { ...NUM, measures: [M('Trades', 'count')], value: { v1: 28, n1: 28, s1: '', n: 28 } }
+    const lone = () => screen.getByTestId('built-number-view').hasAttribute('data-lone')
+    const a = render(<NumberView params={one} board />); expect(lone()).toBe(true); a.unmount()
+    const b = render(<NumberView params={NUM} board />); expect(lone()).toBe(false); b.unmount()
+    render(<NumberView params={one} />); expect(lone()).toBe(false)
+  })
+})
+
+describe('found by the all-widgets sweep (2026-12-10)', () => {
+  const MONTHS = { ...BASE, view: 'bar', measures: [M('Net P&L', 'money'), M('Win rate', 'pct', 'decisive trades', 'rate')], value: {},
+    rows: [{ label: '2026-09', label2: null, v1: -155.5, n1: 5, s1: '', v2: 0.6, n2: 5, s2: '', n: 5, drill: { split: '2026-09' } },
+      { label: '2026-10', label2: null, v1: 200, n1: 11, s1: '', v2: 0.4, n2: 11, s2: '', n: 11, drill: { split: '2026-10' } }] }
+
+  it('boardModel: a period row reads short in its label and first cell, keeps its drill, and other rows are untouched', () => {
+    const raw = tableModelOf(MONTHS)
+    const m = boardModel(raw)
+    expect(m.rows.map(r => r.label)).toEqual(['Sep 2026', 'Oct 2026'])
+    expect(m.rows[0].cells[0].text).toBe('Sep 2026')
+    expect(m.rows[0].cells[1].text).toBe(raw.rows[0].cells[1].text)
+    expect(m.rows[0].drill).toBe(raw.rows[0].drill)
+    const setups = tableModelOf({ ...MONTHS, rows: ROWS })
+    expect(boardModel(setups).rows[0]).toBe(setups.rows[0])
+  })
+
+  it('a board\'s table, bars and list name a month "Sep 2026"; a note\'s embed keeps the label as captured', () => {
+    const a = render(<TableView params={MONTHS} board />); expect(screen.getByText('Sep 2026')).toBeTruthy(); a.unmount()
+    const b = render(<BarView params={MONTHS} width={500} board />); expect(screen.getAllByText('Oct 2026').length).toBeGreaterThan(0); b.unmount()
+    const c = render(<ListView params={{ ...MONTHS, view: 'list' }} board />); expect(screen.getByText('Sep 2026')).toBeTruthy(); c.unmount()
+    render(<TableView params={MONTHS} />); expect(screen.getByText('2026-09')).toBeTruthy(); expect(screen.queryByText('Sep 2026')).toBeNull()
+  })
+
+  it('a board\'s table heads the counted column "From"; a note\'s embed keeps "(n)"', () => {
+    const heads = c => [...c.querySelectorAll('th')].map(t => t.textContent)
+    const a = render(<TableView params={MONTHS} board />)
+    expect(heads(a.container)).toContain('From'); expect(heads(a.container).some(h => h.endsWith('(n)'))).toBe(false); a.unmount()
+    const b = render(<TableAlt params={MONTHS} board />)
+    expect(heads(b.container)).toContain('From'); b.unmount()
+    const c = render(<TableView params={MONTHS} />)
+    expect(heads(c.container).some(h => h.endsWith('(n)'))).toBe(true); expect(heads(c.container)).not.toContain('From')
+  })
+
+  it('a figure that is words ("no data") is quiet on a board, like a hidden one', () => {
+    const none = { ...NUM, measures: [M('Trades', 'count'), M('Chance', 'pct')], value: { v1: 28, n1: 28, s1: '', v2: null, n2: 28, s2: '', n: 28 } }
+    const a = render(<NumberView params={none} board />)
+    const quiet = valueOf('no data').className
+    expect(quiet).not.toBe(valueOf('28').className)
+    a.unmount()
+    render(<NumberView params={none} />)
+    expect(valueOf('no data').className).not.toBe(quiet)
+  })
+
+  it('a short frame gets a shorter line chart on a board (never below the floor); a note\'s embed keeps its height', () => {
+    const line = { ...BASE, view: 'line', measures: [M('Net P&L', 'money')], value: {}, series: ROWS.map((r, i) => ({ ...r, label: `2026-10-0${i + 1}` })) }
+    const h = c => Number(c.querySelector('[data-testid="built-line-view"]').getAttribute('height'))
+    const a = render(<LineView params={line} width={400} board height={150} />); expect(h(a.container)).toBe(150); a.unmount()
+    const b = render(<LineView params={line} width={400} board height={40} />); expect(h(b.container)).toBe(H_MIN_BOARD); b.unmount()
+    const c = render(<LineView params={line} width={400} board />); const natural = h(c.container); c.unmount()
+    expect(natural).toBeGreaterThan(150)
+    render(<LineView params={line} width={400} height={150} />); expect(h(document.body)).toBe(natural)
+  })
+
+  it('a line\'s notes name a period the way its axis does', () => {
+    const line = { ...BASE, view: 'line', measures: [M('Win rate', 'pct', 'decisive trades', 'rate')], value: {},
+      series: [{ label: '2026-09', v1: 0.6, n1: 12, s1: '', n: 12 }, { label: '2026-10', v1: null, n1: 2, s1: 'hide', n: 2 }, { label: '2026-11', v1: 0.4, n1: 12, s1: '', n: 12 }] }
+    const { container } = render(<LineView params={line} width={400} board />)
+    const notes = [...container.querySelectorAll('p')].map(p => p.textContent).join(' | ')
+    expect(notes).toContain('Oct 2026: Not enough')
+    expect(notes).not.toMatch(/2026-\d\d/)
   })
 })

@@ -102,9 +102,7 @@
 }
 .statLbl {
   font-size: 11px;
-  letter-spacing: 1px;
   color: var(--color-text-muted, #9ca3af);
-  text-transform: uppercase;
   font-weight: 600;
   margin-bottom: 8px;
 }
@@ -163,8 +161,6 @@
   font-weight: 500;
   color: var(--color-text-muted, #9ca3af);
   font-size: 11px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   padding: 8px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }

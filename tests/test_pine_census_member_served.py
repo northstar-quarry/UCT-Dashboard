@@ -117,3 +117,44 @@ def test_assemble_asks_the_host_known_divergence_list_for_a_run_half(tmp_path, m
     monkeypatch.setattr(CM, "is_host_listed", lambda s, listed=None: True)
     out = CF.member_served_rows({"a": json.dumps(host(False)) + "\n"}, {"a": rh()}, {"a": str(src)})
     assert json.loads(out["a"])["servedBy"] is None
+
+
+# ⭐ 2026-12-10 — `serve` credits the production rows ON THE RUNNER (census9 was reported raw: assemble, which credits,
+# needed a local source cache that was gone). Idempotent: a credited row is never credited twice.
+def _shard(tmp_path, prod_rows, rt_rows):
+    import json
+    src = tmp_path / "s.pine"
+    src.write_text("//@version=5\nindicator('synthetic')\nvar float x = 0.0\nx := nz(x[1]) + close\nplot(x)\n",
+                   encoding="utf-8")
+    (tmp_path / "prod").mkdir()
+    (tmp_path / "rt").mkdir()
+    (tmp_path / "items.json").write_text(json.dumps([{"key": k, "path": str(src), "cap": 8} for k in prod_rows]),
+                                         encoding="utf-8")
+    (tmp_path / "prod" / "census.jsonl").write_text(
+        "".join(json.dumps({"key": k, **r}) + "\n" for k, r in prod_rows.items()), encoding="utf-8")
+    if rt_rows is not None:
+        (tmp_path / "rt" / "census.jsonl").write_text(
+            "".join(json.dumps({"key": k, **r}) + "\n" for k, r in rt_rows.items()), encoding="utf-8")
+
+
+def _serve(tmp_path):
+    import json
+    import census_full as CF
+    CF.main(["serve", "--items", str(tmp_path / "items.json"), "--prod", str(tmp_path / "prod"),
+             "--rt", str(tmp_path / "rt")])
+    return {r["key"]: r for r in (json.loads(l) for l in open(tmp_path / "prod" / "census.jsonl", encoding="utf-8"))}
+
+
+def test_serve_credits_the_runtime_served_row_on_the_runner_and_is_idempotent(tmp_path):
+    _shard(tmp_path, {"a": host(False), "b": host(True), "c": host(False)}, {"a": rt(), "c": rt(lossVerdict="partial")})
+    once = _serve(tmp_path)
+    assert [(once[k]["clean"], once[k]["servedBy"]) for k in "abc"] == [(True, "runtime"), (True, "host"), (False, None)]
+    assert once["a"]["cleanHostOnly"] is False and once["b"]["cleanHostOnly"] is True
+    twice = _serve(tmp_path)                                  # a credited row is never read as host-only again
+    assert twice == once
+
+
+def test_CONTROL_serve_with_no_runtime_lane_keeps_every_host_verdict(tmp_path):
+    _shard(tmp_path, {"a": host(False), "b": host(True)}, None)
+    out = _serve(tmp_path)
+    assert [(out[k]["clean"], out[k]["servedBy"]) for k in "ab"] == [(False, None), (True, "host")]

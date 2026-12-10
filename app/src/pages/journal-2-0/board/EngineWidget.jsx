@@ -92,7 +92,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       {empty
         ? <p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p>
         : asTable && view !== 'table'
-          ? <TableAlt params={p} onDrill={onDrill} look={fine} />
+          ? <TableAlt params={p} onDrill={onDrill} look={fine} board />
           : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} height={(view === 'line' || view === 'bar') && room ? room : undefined} />}
       {!empty && fine.notes && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
       {/* A goal widget says its own notice in place of its bar (ProgressView): never twice. */}
