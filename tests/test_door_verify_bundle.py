@@ -86,6 +86,10 @@ BROWSER_MODULES = [
     "app/src/components/chart/engine/ast/pine.js",
     "app/src/components/chart/engine/headlessCompute.js",
     "app/src/components/chart/engine/astColumns.js",
+    # (2026-12-09) the entry since then: the engine's answer plus a Pine script's drawings, by the dock's own rule
+    "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+    "app/src/components/chart/builder/memberPane/drawingLoss.js",
+    "app/src/components/chart/engine/hostObjects.js",
 ]
 
 
@@ -164,6 +168,32 @@ def test_IT_RUNS_a_pine_script_through_the_chart_door(engine):
 def test_IT_RUNS_a_pine_signal_that_never_fires_is_found(engine):
     v = dsv.verify_pine(NEVER_PINE, "buy signal", CHART)
     assert v.ran and "never-fires" in [f.code for f in v.findings], v
+
+
+#: (2026-12-09, frontier multi_part-005) a label guarded by the history of a STRING: the chart door drops it
+STRING_STATE_LABEL_PINE = ('//@version=5\nindicator("Stack", overlay=true)\ne1 = ta.ema(close, 8)\ne2 = ta.ema(close, 21)\n'
+                           'plot(e1, "Fast")\nplot(e2, "Slow")\n'
+                           'st = e1 > e2 ? "Bullish stack" : "Bearish stack"\n'
+                           'if st != st[1]\n    label.new(bar_index, high, st, style=label.style_label_down)\n')
+#: the CONTROL: the same label guarded by a NUMBER's history is drawn
+NUMBER_STATE_LABEL_PINE = STRING_STATE_LABEL_PINE.replace(
+    'st = e1 > e2 ? "Bullish stack" : "Bearish stack"\nif st != st[1]',
+    's = e1 > e2 ? 1 : -1\nst = s == 1 ? "Bullish stack" : "Bearish stack"\nif s != s[1]')
+
+
+def test_IT_RUNS_a_label_the_chart_door_drops_is_found_and_its_control_is_not(engine):
+    a = dve.run({"lane": "pine", "source": STRING_STATE_LABEL_PINE, "bars": dve.chart_bars(BARS), "sym": "TEST",
+                 "tf": "D", "cut": 0, "rerunMs": 500})
+    assert a and a["ok"] and "aren't supported yet" in a["drawings"]["lost"], a.get("drawings")
+    v = dsv.verify_pine(STRING_STATE_LABEL_PINE, "a label at each state change", CHART)
+    assert v.ran and "drawings-lost" in [f.code for f in v.findings], v
+    c = dve.run({"lane": "pine", "source": NUMBER_STATE_LABEL_PINE, "bars": dve.chart_bars(BARS), "sym": "TEST",
+                 "tf": "D", "cut": 0, "rerunMs": 500})
+    assert c and c["ok"] and c["drawings"]["lost"] is None and c["drawings"]["live"]["label"] > 0, c.get("drawings")
+    v = dsv.verify_pine(NUMBER_STATE_LABEL_PINE, "a label at each state change", CHART)
+    assert v.ran and not [f for f in v.findings if f.code in dsv.DRAWING_CODES], v
+    v = dsv.verify_pine(SMA_PINE, "a 10 bar moving average", CHART)              # the CONTROL: no drawings at all
+    assert v.ran and v.findings == [], v
 
 
 def test_IT_RUNS_a_formula_patch_through_the_builders_own_apply(engine):

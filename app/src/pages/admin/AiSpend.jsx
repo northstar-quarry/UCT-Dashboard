@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useConfirm } from './AdminConfirm'
 import { formatCompact } from '../../lib/presentation/presentationPrimitives'
 import styles from './AiSpend.module.css'
 
@@ -143,7 +144,24 @@ export function Budgets({ rows, doorOptions, onChanged }) {
       onChanged()
     } catch (e) { setErr(String(e)) } finally { setBusy(false) }
   }
+  // Block refuses Claude calls once the budget is spent; on the whole site that is every member AI feature. Ask first.
+  const [confirm, confirmDialog] = useConfirm()
+  const guardedSave = async (body) => {
+    if (body.mode === 'block' && !(await confirm({
+      title: `Block ${budgetLabel(body.door)} past its budget?`,
+      body: <>Once today&apos;s spend reaches <strong>{usd(body.daily_usd)}</strong>, {body.door === '*'
+        ? 'every member AI feature stops answering'
+        : body.door === '*background' ? 'background jobs skip their runs' : <>{budgetLabel(body.door)} stops answering</>} until midnight ET.</>,
+      confirmLabel: 'Turn on block', danger: true,
+    }))) return
+    return save(body)
+  }
   const remove = async (door) => {
+    if (!(await confirm({
+      title: `Remove the ${budgetLabel(door)} budget?`,
+      body: <>No alert or block applies to it after this.</>,
+      confirmLabel: 'Remove budget', danger: true,
+    }))) return
     setBusy(true); setErr(null)
     try {
       const r = await fetch(`/api/admin/llm-usage/budgets?door=${encodeURIComponent(door)}`, { method: 'DELETE', credentials: 'include' })
@@ -168,14 +186,14 @@ export function Budgets({ rows, doorOptions, onChanged }) {
               <td>{usd(b.daily_usd)}</td>
               <td>
                 <select aria-label={`mode for ${budgetLabel(b.door)}`} value={b.mode} disabled={busy}
-                  onChange={(e) => save({ door: b.door, daily_usd: b.daily_usd, mode: e.target.value, note: b.note })}>
-                  <option value="alert">alert</option><option value="block">block</option>
+                  onChange={(e) => guardedSave({ door: b.door, daily_usd: b.daily_usd, mode: e.target.value, note: b.note })}>
+                  <option value="alert">Alert</option><option value="block">Block</option>
                 </select>
               </td>
               <td>{usd(b.spent)}<div className={styles.share}><div style={{ width: pct(Math.min(1, b.pct)) }} /></div></td>
               <td>{usd(b.projected)}</td>
               <td><span className={`${styles.level} ${styles[`level_${b.level}`] || ''}`}>{b.blocking ? 'blocking' : b.level}</span></td>
-              <td><button type="button" className={styles.linkBtn} disabled={busy} onClick={() => remove(b.door)}>remove</button></td>
+              <td><button type="button" className={styles.linkBtn} disabled={busy} onClick={() => remove(b.door)}>Remove</button></td>
             </tr>
           ))}
         </tbody>
@@ -184,7 +202,7 @@ export function Budgets({ rows, doorOptions, onChanged }) {
         e.preventDefault()
         const usdN = Number(form.daily_usd)
         if (!(usdN > 0)) { setErr('Budget must be more than $0'); return }
-        save({ ...form, daily_usd: usdN })
+        guardedSave({ ...form, daily_usd: usdN })
       }}>
         <select aria-label="budget target" value={form.door} onChange={(e) => setForm({ ...form, door: e.target.value })}>
           <option value="*">Whole site</option>
@@ -194,13 +212,14 @@ export function Budgets({ rows, doorOptions, onChanged }) {
         <input aria-label="daily budget in dollars" type="number" min="0.01" step="0.01" placeholder="$ / day"
           value={form.daily_usd} onChange={(e) => setForm({ ...form, daily_usd: e.target.value })} />
         <select aria-label="budget mode" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>
-          <option value="alert">alert</option><option value="block">block</option>
+          <option value="alert">Alert</option><option value="block">Block</option>
         </select>
-        <input aria-label="note" placeholder="note (optional)" value={form.note} maxLength={300}
+        <input aria-label="note" placeholder="Note (optional)" value={form.note} maxLength={300}
           onChange={(e) => setForm({ ...form, note: e.target.value })} />
         <button type="submit" className={styles.dayBtnActive} disabled={busy}>Set budget</button>
       </form>
       {err ? <div className={styles.error}>{err}</div> : null}
+      {confirmDialog}
     </div>
   )
 }
@@ -225,7 +244,7 @@ export default function AiSpend() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div>
-          <h1 className={styles.h1}>AI Spend</h1>
+          <h1 className={styles.h1}>AI spend</h1>
           <p className={styles.sub}>
             Every Claude API call the site makes, named by the feature that made it. Recorded at the SDK, so a new
             feature shows up here the day it ships. Prices include cache reads/writes, web searches and the batch discount.

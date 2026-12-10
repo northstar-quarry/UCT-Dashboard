@@ -48,7 +48,8 @@ import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
-import { HANDOFF_HANG_MS } from './handoffBudget'
+import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS } from './handoffBudget'
+import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS } from './handoffBudget'
@@ -352,8 +353,8 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // (a switch LEFT before its commit painted nothing: 'none', and it asks the worker nothing more, so a sweep's left
     // records never queue engine questions ahead of the switches that do paint)
     const left = outcome === 'left'
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome: out, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops })
-    if (left) return
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), shown: null, outcome: out, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops })
+    if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
     try {
@@ -363,7 +364,9 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
     else deviceWhy(sym, vtf).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })
+    return rec
   } catch { /* diagnostics only */ }
+  return null
 }
 
 /** ⭐ DIAGNOSTICS (2026-11-21): the device rule's answer for this chart's key NOW, while no server answer holds it
@@ -504,7 +507,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       },
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
-        noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
+        const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
+        if (r) r.shown = r.at   // (shown in the key's own task: its commit is its show)
       },
     }))
   }, [scoped, scope, group, member, layerBoard])
@@ -583,11 +587,26 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // (the hang guard's origin: the oldest request this chart has left unshown, see unshownSinceRef)
       if (unshownSinceRef.current == null) unshownSinceRef.current = Date.now()
       const startedAt = unshownSinceRef.current
-      const hangIn = () => Math.max(0, startedAt + HANDOFF_HANG_MS - Date.now())   // what is left of the hang guard
+      // ⛔ (2026-12-09) THE GUARD: 4 s from THIS switch, or the run's bound (4 s from its first unshown request) but never
+      // before this switch is CHAIN_MIN_OWN_MS old (handoffBudget). A commit forced before its own 4 s is a 'chain', not a 'hang'.
+      const ownAt = Date.now()
+      const guardAt = Math.min(ownAt + HANDOFF_HANG_MS, Math.max(startedAt + HANDOFF_HANG_MS, ownAt + CHAIN_MIN_OWN_MS))
+      const hangIn = () => Math.max(0, guardAt - Date.now())   // what is left of the hang guard
+      // (the chart learns it was shown on this switch's clock, and when that clock ends: hooks/forcedCommit)
+      const forcedWhy = () => {
+        noteForcedCommit(requestedSym, tf, ownAt + HANDOFF_HANG_MS)
+        return Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
+      }
+      clearForcedCommit(requestedSym, tf)
+      // ⛔ (2026-12-09) THIS switch's outcome, never the last one's: a switch committed at once ('now', a watcher) set none, so
+      // after a hang each was recorded 'hang' again, a few ms after its own click
+      lastOutcomeRef.current = null
       const sess = sessOf(showExtended, member, tf)
       // the chart is ready: it is SHOWN with its group (groupReady), or alone when it has none
       let shown = false
-      const show = () => { if (genRef.current === gen) { shown = true; stopHold(); setDisplayedSym(requestedSym) } }
+      // (2026-12-09) the record's `shown`: when the chart was SHOWN (after its panes' columns and its group's round), beside
+      // `at`, its commit (the decision)
+      const show = () => { if (genRef.current === gen) { shown = true; stopHold(); if (rec) rec.shown = performance.now(); setDisplayedSym(requestedSym) } }
       // ⛔⛔ THE CHART'S OWN REFUSAL, ASKED AT THE MOMENT OF SHOWING (review of #2558, P4-M1). Every route below decides on
       // what the store holds NOW and shows the chart LATER: after its panes' columns (COLUMNS_WAIT_MS), after the intraday
       // prepare's lake join, after its group's last member. A bucket that ends in between makes the chart refuse the device
@@ -621,9 +640,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           if (late !== true && coverIfCut(requestedSym, fetchTf(tf), sess)) { guard = setTimeout(() => onGuard(true), HANG_COVER_GRACE_MS); return }
           stopHold()
           forced = true
-          lastOutcomeRef.current = 'hang'
+          lastOutcomeRef.current = forcedWhy()
           commitNow()
-        }, Math.max(0, startedAt + HANDOFF_HANG_MS - Date.now()))
+        }, hangIn())
         holdStop = () => { if (unwatch) unwatch(); if (poll) clearInterval(poll); clearTimeout(guard) }
       }
       const holds = DEVICE ? () => { if (!refusedNow()) return false; hold(); return true } : null
@@ -644,6 +663,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // waiting at most COLUMNS_WAIT_MS. Landed (or stored in this browser) commits in the same tick.
       // one device diagnostics record per switch, at its commit (noteDeviceFor)
       let noted = false
+      let rec = null        // (this switch's diagnostics record, once noted: its `shown` is stamped at show())
       let routeNow = null   // (the record's `route`, once decided below)
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
       // (deviceRuleBeforeAnswer); asked wherever the switch itself asks the rule, never on a timer of its own
@@ -653,7 +673,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted) return
         noted = true
         const g = gateRef.current
-        noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow)
+        rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
       }
       const commit = () => {
         if (genRef.current !== gen) return
@@ -711,8 +731,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // (or finds it still out) and the hold waits for it (the watcher lands it), bounded by HANG_COVER_GRACE_MS; past
         // that the NEW symbol is committed and its chart shows its loading state (useBarSnapshotBars refuses a cut short)
         let hang = setTimeout(function onHang() {
-          hang = coverIfCut(requestedSym, tf, {}) ? setTimeout(() => land('hang'), HANG_COVER_GRACE_MS) : null
-          if (!hang) land('hang')
+          hang = coverIfCut(requestedSym, tf, {}) ? setTimeout(() => land(forcedWhy()), HANG_COVER_GRACE_MS) : null
+          if (!hang) land(forcedWhy())
         }, hangIn())
         // the device's copy lands in ~1 ms (one worker read): paint it the moment it does; and the tail ANSWER's
         // rows the moment they cover the view (COVER_ROWS), whatever the deep join is still doing. ⛔ An answer
@@ -847,7 +867,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (!alive || genRef.current !== gen || forced) return
         // (#3034) a cut D/W/M tail whose cover never went out: asked now, and the guard waits for it once more
         if (late !== true && coverIfCut(requestedSym, fetchTf(tf), sess)) { deadline = setTimeout(() => onDeadline(true), HANG_COVER_GRACE_MS); return }
-        lastOutcomeRef.current = 'hang'
+        lastOutcomeRef.current = forcedWhy()
         forced = true      // (a hold's own guard fires at the same bound: never a second hold after it)
         stopHold()
         commitHere()

@@ -37,7 +37,6 @@ import { converseTurn } from '../authoring/converseClient'
 import { isDefinitionOffered, subscribeServerDefinitions, serverDefinitionsVersion } from '../../engine/serverCompute'
 import { conversationEditability, CARRIED_NOTE } from '../authoring/memberWords'
 import { ackCheckboxText } from '../authoring/repaintWarning'
-import { restoreNote } from '../authoring/restoreVersion'
 import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
 import { settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { useMarkCompute } from '../inspect/markCompute'
@@ -53,6 +52,7 @@ import ReportIssueButton from './ReportIssueButton'
 import DockInsight from './DockInsight'
 import { insightLane } from './insightLane'
 import NotWhatIMeantButton from './NotWhatIMeantButton'
+import SavedVersionsList from './SavedVersionsList'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -1323,18 +1323,8 @@ export default function IndicatorStudio({
               {conv.savedVersionsError ? <p className={styles.replyNote} role="alert" data-testid="create-indicator-versions-error">{conv.savedVersionsError}</p>
                 : !conv.savedVersions ? <p className={styles.replyNote} data-testid="create-indicator-versions-loading">Reading the saved versions…</p>
                   : (
-                    <ul className={styles.historyList}>
-                      {conv.savedVersions.map((v, i) => (
-                        <li key={v.version} className={styles.historyRow} data-testid="create-indicator-version" data-version={v.version} data-usable={v.usable ? 'yes' : 'no'}>
-                          <span className={styles.historyWhat}>
-                            Version {v.version} of {conv.savedVersions.length}{i === 0 ? ' (current)' : ''}{Number.isFinite(v.at) && v.at > 0 ? `, ${new Date(v.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
-                            {(v.usable ? restoreNote(v.lines) : v.text) ? <span className={styles.replyNote} data-testid="create-indicator-version-note"> {v.usable ? restoreNote(v.lines) : v.text}</span> : null}
-                          </span>
-                          {v.usable && <button type="button" className={styles.ghost} disabled={busy || saving} data-testid="create-indicator-version-use"
-                            onClick={() => { if (conv.restoreVersion(v.version).ok) setHistoryOpen(false) }}>Use this</button>}
-                        </li>
-                      ))}
-                    </ul>
+                    <SavedVersionsList rows={conv.savedVersions} busy={busy || saving} onLabel={conv.labelVersion}
+                      onUse={(version) => { if (conv.restoreVersion(version).ok) setHistoryOpen(false) }} />
                   )}
             </div>
           )}
