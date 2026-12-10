@@ -345,6 +345,36 @@ def build_index_tools(research: bool, ask: bool = False) -> list[dict]:
     return tools
 
 
+# ⭐ PLANNER GUIDES ON v2 (2026-12-05, V2-COVERAGE): a data kind's planner guide (gateway Kind.guide; study.run's is
+# study/guide.py: datasets, operators, plan format, CALENDAR/ANALOG/JOIN/DATES/EVENTS rules, worked plans) reached ONLY v1.
+# ROOT CAUSE: v1 renders turn._catalog_lines, which appends the guide lines AFTER the action's own line; v2's tool
+# description (_description) keeps only line [0] — so the v2 model never saw how to write a plan. The guide is ~16 KB:
+# over cap_tool's 1500-character description, so it travels ON DEMAND, with the action itself:
+#   • index layout (the default): load_actions' result carries the guide of each action it loads, once per turn;
+#   • search layout (deferred tools, loaded by the provider's search: no result of ours to carry it): the system prompt,
+#     as v1's request carries it whenever the action is offered.
+# Same per-caller gate as v1 (turn._CATALOG_GUIDE applies each kind's own gate): the caller is captured at _start (a
+# resumed turn runs outside the router's guide_caller). v1 is untouched (turn.py unchanged).
+GUIDE_HEAD = "PLANNER GUIDE for {name} (how to fill its args):"
+
+
+def guide_lines(state: dict, name: str) -> list[str]:
+    """The planner guide lines for action `name` for THIS turn's caller ([] for none / not admitted / no guides)."""
+    fn, who = t1._CATALOG_GUIDE, state.get("guide_caller")
+    if fn is None or not who:
+        return []
+    try:
+        return [str(x) for x in (fn(name, dict(who)) or [])]
+    except Exception:                   # a guide never breaks a turn: the action stays without it (as v1)
+        t1.log.warning("[uct-agent] v2 catalog guide failed for %s", name)
+        return []
+
+
+def _guide_text(state: dict, name: str) -> str:
+    lines = guide_lines(state, name)
+    return (GUIDE_HEAD.format(name=name) + "\n" + "\n".join(lines)) if lines else ""
+
+
 def load_actions(state: dict, names: Any) -> tuple[str, bool, int]:
     """The model's load_actions call: each known, not-yet-loaded name's tool definition is appended to the turn's tools.
     Returns (tool_result text, is_error, misses)."""
@@ -366,7 +396,17 @@ def load_actions(state: dict, names: Any) -> tuple[str, bool, int]:
         parts.append("loaded: " + ", ".join(dict.fromkeys(loaded)) + ". Call them now.")
     if unknown:
         parts.append("not in this member's action index: " + ", ".join(unknown) + " (use exact names from the index)")
-    return (" ".join(parts) or "nothing to load: name actions from the index"), not loaded, len(unknown) + (0 if names else 1)
+    guides, guided = [], state.setdefault("guided", set())
+    for tn in dict.fromkeys(loaded):              # each loaded action's planner guide, once per turn (after the result)
+        cap = state["caps"].get(cap_name_of(tn)) or state["caps"].get(tn)
+        if cap is None or cap["name"] in guided:
+            continue
+        text = _guide_text(state, cap["name"])
+        if text:
+            guided.add(cap["name"])
+            guides.append(text)
+    return ((" ".join(parts) or "nothing to load: name actions from the index") + "".join("\n\n" + g for g in guides),
+            not loaded, len(unknown) + (0 if names else 1))
 
 
 V2_SYSTEM_INDEX_HOW = """HOW TO WORK
@@ -690,6 +730,13 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
         parts = [V2_SYSTEM]
     if any(a["name"] == "breadth.show" for a in caps):
         parts.append(t1.BREADTH_RULE)
+    who = t1._GUIDE_CALLER.get()
+    guide_who = dict(who) if who else None
+    if mode != "index":                                 # search layout: no load result of ours to carry a guide (above)
+        for a in caps:
+            g = _guide_text({"guide_caller": guide_who}, a["name"])
+            if g:
+                parts.append(g)
     if UNDO_ACTION in {a["name"] for a in caps}:
         parts.append(V2_UNDO_RULE)                    # v2-readiness-2: only when the browser offers its Undo
     if ask:
@@ -709,6 +756,7 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
         "messages": messages, "caps": {a["name"]: a for a in caps}, "guarded": guarded,
         # the member's words, for the study.run date-bound check (study/bounds.py); never sent anywhere from here
         "member_text": msg,
+        "guide_caller": guide_who, "guided": set(),
         "valid_refs": t1._context_refs(context), "aliases": set(), "round": 0, "spent": 0.0, "steps": [],
         "results": [], "pending_uses": [], "researched": False, "started": time.monotonic(),
         "usage": {"model": t1.model(), "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "research_calls": 0,
