@@ -31,6 +31,16 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
     seededRef.current = ids.length > 0
   }
 
+  // What the last render was given: the same ids again set no state (a reconcile after a press that already said so must
+  // cost no render; a state updater that answers the old set still renders this hook's owner once).
+  const toldRef = useRef(mountedIds)
+  const tell = useCallback(() => {
+    const now = mountedRef.current
+    if (toldRef.current.size === now.size && [...now].every((id) => toldRef.current.has(id))) return
+    toldRef.current = new Set(now)
+    setMountedIds(toldRef.current)
+  }, [])
+
   const releaseRef = useRef(null)
   const admitRef = useRef(null)
   // A per-id safety timeout, consulted when each slot is armed (a ref, so its identity can never
@@ -72,9 +82,9 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
         break
       }
     }
-    if (changed) setMountedIds(new Set(mountedRef.current))
+    if (changed) tell()
     if (changed && minAdmitIntervalMs > 0) admitRef.current?.()   // arms the next paced admission
-  }, [limit, armTimer, minAdmitIntervalMs])
+  }, [limit, armTimer, minAdmitIntervalMs, tell])
   admitRef.current = admit
 
   const release = useCallback((id) => {
@@ -93,22 +103,32 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
     if (i < 0) return
     queueRef.current.splice(i, 1)
     mountedRef.current.add(id)
-    setMountedIds(new Set(mountedRef.current))
-  }, [])
+    tell()
+  }, [tell])
 
   /** ⭐ (2026-12-10) THE SAME ADMISSION, INSIDE THE PRESS. An id about to join `ids` (a ticker just picked for a chart on
    *  screen) is mounted at once where the next reconcile would mount it anyway: a slot is free and nothing waits for it.
-   *  `free`: it holds no slot (admitFree). Answers whether it is mounted; false leaves it to the queue. Called in the
-   *  event that changes `ids`, so the chart shows it in that one render, not in a second one after it. */
-  const admitNow = useCallback((id, { free = false } = {}) => {
+   *  `free`: it holds no slot (admitFree). `replaces`: the id that leaves `ids` in the same event (the cell's ticker before):
+   *  dropped here as the reconcile would drop it (its place, its slot, its timer), so the set is already the one the
+   *  reconcile makes and it renders nothing. Answers whether `id` is mounted; false leaves both to the queue. Called in
+   *  the event that changes `ids`, so the chart shows it in that one render, not in a second one after it. */
+  const admitNow = useCallback((id, { free = false, replaces = null } = {}) => {
     if (mountedRef.current.has(id)) return true
-    if (!free && (minAdmitIntervalMs > 0 || queueRef.current.length > 0 || pendingRef.current.size >= limit)) return false
-    queueRef.current = queueRef.current.filter((q) => q !== id)
+    const waiting = queueRef.current.filter((q) => q !== replaces)
+    const held = pendingRef.current.size - (replaces !== null && pendingRef.current.has(replaces) ? 1 : 0)
+    if (!free && (minAdmitIntervalMs > 0 || waiting.length > 0 || held >= limit)) return false
+    queueRef.current = waiting.filter((q) => q !== id)
+    if (replaces !== null) {
+      mountedRef.current.delete(replaces)
+      pendingRef.current.delete(replaces)
+      const t = timersRef.current.get(replaces)
+      if (t) { clearTimeout(t); timersRef.current.delete(replaces) }
+    }
     mountedRef.current.add(id)
     if (!free) { pendingRef.current.add(id); armTimer(id) }
-    setMountedIds(new Set(mountedRef.current))
+    tell()
     return true
-  }, [limit, armTimer, minAdmitIntervalMs])
+  }, [limit, armTimer, minAdmitIntervalMs, tell])
 
   // Safety timers for the initially seeded batch.
   useEffect(() => {
@@ -160,10 +180,9 @@ export default function useStaggeredMount(ids, { limit = 3, slotTimeoutMs = 5000
       lastAdmitRef.current = Date.now()
     }
     admit()
-    // (the same ids are the same set: a ticker admitted in its press costs no second render here)
-    setMountedIds((prev) => (prev.size === mountedRef.current.size && [...prev].every((id) => mountedRef.current.has(id)) ? prev : new Set(mountedRef.current)))
+    tell()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey, admit])
+  }, [idsKey, admit, tell])
 
   return { mountedIds, release, admitFree, admitNow }
 }
