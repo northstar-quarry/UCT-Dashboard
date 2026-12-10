@@ -433,6 +433,12 @@
  *  closed is drawn on every CLOSED bar (run on the bars before the newest, as closed history) and only the newest bar is
  *  withheld by name; it was refused whole. A run half and a run colour still wait whole. Rails:
  *  runtime/__tests__/historyOnlyClosedBars.test.js, __tests__/runtimeFormingRefusal.test.js. */
+/** NUMBER PENDING = (C45b; feat/c45-type-word-names) EIGHT MORE TYPE WORDS ARE ALSO VARIABLE NAMES: `float`, `int`, `bool`,
+ *  `string`, `line`, `label`, `box`, `table` standing alone before `=` bind a variable, as `color` already did (witness
+ *  `vw-type-word-names-spy-1d-2026-10-02`: all eight compiled and drew on TradingView); they were refused
+ *  `pine:statement`. A dotted name with a bindable type word's head (`color.r(color)`, `box.new`) stays Pine's namespace
+ *  when the word is also a variable (W01, W10); it was refused `pine:type`. `array`, `matrix`, `map`, `polyline`,
+ *  `linefill` as names still refuse. Rail: vendorHarness/vendorHarness.c45TypeWordNames.test.js. */
 /** NUMBER PENDING = (RULING-0927 r3; feat/ruling-0927-time-defaults) `input.time` DEFAULTS IN EVERY WITNESSED FORM SERVE:
  *  `"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"` (no zone = GMT+0, not the exchange's),
  *  `"D MMM YYYY hh:mm[:ss] +hhmm"` / `+hmm`, `"… GMT±h"` (natural sign), and a literal ms count (the 2026-12-10 captures,
