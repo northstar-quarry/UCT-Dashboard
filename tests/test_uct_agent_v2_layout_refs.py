@@ -117,6 +117,25 @@ def test_layout_on_needs_the_check_in_either_mode(monkeypatch):
         assert rx.agent_config(user={"id": 1, "role": "admin"})["v2_layout_refs"] is True
 
 
+# ── #4549 x #4562: the layout key and the yield key are gated INDEPENDENTLY (each present only with its own flags) ───────────────
+@pytest.mark.parametrize("layout_on, yield_on", [(False, False), (True, False), (False, True), (True, True)])
+def test_the_layout_key_and_the_yield_key_are_independent(monkeypatch, layout_on, yield_on):
+    monkeypatch.setenv(v2.ASK_ENV, "1")                           # the yield key also needs v2_ask (#4562); the planner is v2 (fixture)
+    monkeypatch.delenv(v2.LAYOUT_REFS_ENV, raising=False)
+    monkeypatch.delenv(v2.FASTPATH_ENV, raising=False)
+    if layout_on:
+        monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")                # (the target check is on: fixture)
+    if yield_on:
+        monkeypatch.setenv(v2.FASTPATH_ENV, "1")
+    cfg = rx.agent_config(user={"id": 1, "role": "admin"})
+    assert ("v2_layout_refs" in cfg) is layout_on
+    assert ("v2_fastpath" in cfg) is yield_on
+    if layout_on:
+        assert cfg["v2_layout_refs"] is True
+    if yield_on:
+        assert cfg["v2_fastpath"] == "yield"
+
+
 def test_the_flag_name():
     assert v2.LAYOUT_REFS_ENV == "UCT_AGENT_V2_LAYOUT_REFS_ENABLED"
 
