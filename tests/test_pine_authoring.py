@@ -78,7 +78,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     assert doc == pa.document() and doc.endswith("\n")
     # 2026-12-05: 40k -> 42k for three worked examples (simulated backtest, volume profile, zones until filled)
     # 2026-12-10: 42k -> 42.5k for rule 16's empty-array loop sentence (the document was within 40 characters of 42k)
-    assert 8_000 < len(doc) < 42_500
+    # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
+    assert 8_000 < len(doc) < 44_500
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
@@ -842,6 +843,54 @@ def test_a_loop_already_guarded_or_not_over_a_size_is_left_alone():
     plain = "for i = 0 to 19\n    s += close[i]\nfor x in a\n    s += x\n"
     assert pa.guard_empty_array_loops(plain) == plain
     assert pa.guard_empty_array_loops(None) is None
+
+
+# ⭐⭐ (2026-12-10, house gallery macd-histogram-regime) A COLOUR CHOSEN BY A `?:` NESTED IN AN ARM IS NOT READ by the
+# chart ("colour not reproduced": four colours asked for, the plot drawn in the text colour). The same choice written as
+# one flat chain is read. The door rewrites the nested form to the chain, with no call, when every test is plain
+# (no function call, so no `ta.*` call site is duplicated) and every leaf is a colour.
+
+MACD4 = ("up = h > nz(h[1], h)\n"
+         "c = h >= 0 ? (up ? color.new(color.green, 0) : color.new(color.green, 65)) : "
+         "(not up ? color.new(color.red, 0) : color.new(color.red, 65))\n"
+         "plot(h, \"Hist\", color=c, style=plot.style_columns)\n")
+
+
+def test_a_nested_colour_choice_becomes_one_flat_chain():
+    out = pa.flatten_colour_choices(MACD4)
+    assert ("c = h >= 0 and up ? color.new(color.green, 0) : h >= 0 ? color.new(color.green, 65) : "
+            "not up ? color.new(color.red, 0) : color.new(color.red, 65)\n") in out
+    assert pa.flatten_colour_choices(out) == out
+    inline = "plot(h, \"Hist\", color = h > 0 ? (h > h[1] ? color.lime : color.green) : color.red)\n"
+    assert pa.flatten_colour_choices(inline) == (
+        "plot(h, \"Hist\", color = h > 0 and h > h[1] ? color.lime : h > 0 ? color.green : color.red)\n")
+
+
+def test_a_flat_chain_a_test_with_a_call_or_a_non_colour_leaf_is_left_alone():
+    flat = "c = a ? color.red : b ? color.green : color.gray\n"
+    assert pa.flatten_colour_choices(flat) == flat
+    called = "c = ta.rising(h, 1) ? (h > 0 ? color.lime : color.green) : color.red\n"
+    assert pa.flatten_colour_choices(called) == called            # a call site is never duplicated
+    numbers = "x = a ? (b ? 1 : 2) : 3\n"
+    assert pa.flatten_colour_choices(numbers) == numbers
+    assert pa.flatten_colour_choices(None) is None
+
+
+# ⭐⭐ (2026-12-10, house gallery) READINGS THE GALLERY GOT WRONG, one rule each: the latest event (anchored-vwap-earnings
+# anchored on the FIRST report), distance from a high that includes this bar (high-52w-proximity read `[1]`), a fixed
+# guide line (`0 * close`), divergence on PRICE swings (rsi-divergence found pivots on the RSI), every condition the
+# script applies said (gap-up-volume-box added `low > high[1]` unsaid), and a colour choice the engine can read
+# (macd-histogram-regime's nested `?:` was drawn in the text colour).
+
+def test_the_contract_carries_the_gallery_readings():
+    text = pa.contract()
+    for rule in (pa.LATEST_EVENT_RULE, pa.FROM_HIGH_RULE, pa.GUIDE_LINE_RULE, pa.DIVERGENCE_RULE,
+                 pa.EVERY_CONDITION_RULE, pa.FLAT_COLOUR_RULE):
+        assert rule in text
+    assert "MOST RECENT" in pa.LATEST_EVENT_RULE and "ta.highest(high, 252)" in pa.FROM_HIGH_RULE
+    assert "hline(" in pa.GUIDE_LINE_RULE and "0 * close" in pa.GUIDE_LINE_RULE
+    assert "ta.pivothigh(high" in pa.DIVERGENCE_RULE and "low > high[1]" in pa.EVERY_CONDITION_RULE
+    assert "a ? x : b ? y : z" in pa.FLAT_COLOUR_RULE
 
 
 # ⭐⭐ (2026-12-10, house gallery vcp-contraction-boxes) A READ OF A POSSIBLY-EMPTY ARRAY IS GUARDED TOO. In Pine v5 `and`

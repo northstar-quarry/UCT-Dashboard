@@ -32,8 +32,9 @@ async function boot(errorMs, startMs, modeFor) {
   clock.__resetServerClockForTests({ wall: () => Date.now() + errorMs, mono: () => Date.now() + errorMs })
   const { createBarStore } = await import('./index')
   const P = await import('./prefetch')
+  const stream = fakeStream()
   const store = createBarStore({
-    stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
+    stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true,
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
   const pf = P.createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible: () => true, random: () => 0, deepNeighbors: () => false })
@@ -44,7 +45,7 @@ async function boot(errorMs, startMs, modeFor) {
       expect(clock.noteServerDate(new Date(Date.now()).toUTCString(), { sentAt: r - 40, receivedAt: r }), 'NON-VACUITY: a sample').toBe(true)
     }
   }
-  return { server, store, P, pf, clock, hear, k: (sym) => pf.keyFor(sym, '1'), error: () => clock.serverNow() - Date.now() }
+  return { server, store, stream, P, pf, clock, hear, k: (sym) => pf.keyFor(sym, '1'), error: () => clock.serverNow() - Date.now() }
 }
 async function serve(w, ms) {
   for (let t = 0; t < ms; t += 10) {
@@ -94,20 +95,20 @@ describe.each(PCS)('A. %s', (_name, errorMs, learn) => {
   })
 
   it('A3 the hold for a closed bar ends on time', async () => {
-    let mode = 'ok'
-    const w = await boot(errorMs, at(10, 0, 52), () => mode)
+    const w = await boot(errorMs, at(10, 0, 52), 'lag:180')  // (the server stores each bar three minutes late)
     w.pf.prefetchBars(['AAA'], '1', { urgent: true })
     await serve(w, 200)
     await tick(19_000)                                      // 10:01:11
-    mode = 'lag:180'                                        // the server has not stored the closed bar
+    w.stream.st.live.set('AAA:1', at(10, 1, 5))             // (the stream is live: it may still bring the bar, so the hold runs on)
     let done = null
     const t0 = Date.now()
     w.pf.prepareForDisplay('AAA', '1').then(() => { done = Date.now() - t0 })
-    await serve(w, 50)
+    await tick(5)                                           // the hold has begun, its ask is out
     learn(w)
     await serve(w, 3000)
     expect(done, 'the switch is still held').not.toBe(null)
-    expect(done).toBeLessThanOrEqual(w.P.BEHIND_HOLD_MAX_MS + 100)
+    expect(done).toBeLessThanOrEqual(w.P.ROLL_HOLD_MAX_MS + 100)
+    expect(done, 'NON-VACUITY: it was held').toBeGreaterThan(w.P.ROLL_HOLD_MAX_MS - 100)
     w.store.dispose()
   })
 })
