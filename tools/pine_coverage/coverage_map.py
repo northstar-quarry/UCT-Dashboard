@@ -329,9 +329,16 @@ def runtime_own_clean(rt_row):
     """⭐ 2026-12-09 (owner decision, delegated): did the RUNTIME lane itself draw this script cleanly at step 0?
     Attached by the runtime lane, installed, nothing lost or withheld, and no refusal of the runtime lane's own
     (`runtime:*`). The host lane's refusals the row carries (`pine:state`, `pine:reassign`, ...) do not count:
-    the runtime lane is what replaced them."""
+    the runtime lane is what replaced them.
+
+    ⭐⭐ RUN-OWNED DRAWINGS (2026-12-10): on a document whose drawings its own run makes (`runOwnsDrawings`), the
+    row's `lossVerdict` and `withheldObjects` are the RUN's, bound on the census reference bars (`runObjects`,
+    `coverageMapDoorCensus.measure.test.js::runObjectsBoundOf`), not the host translation's object program, which
+    that document does not draw. A run-owned step with no bound reading is never credited (nothing was SEEN)."""
     r = rt_row or {}
     st = (r.get("steps") or [{}])[0]
+    if st.get("runOwnsDrawings") and not isinstance(st.get("runObjects"), dict):
+        return False
     return (bool(r.get("attached")) and st.get("lane") == "runtime" and st.get("installed") is not False
             and st.get("lossVerdict") in ("clean", None) and not st.get("withheldObjects")
             and not (st.get("withheldPaints") or 0) > 0

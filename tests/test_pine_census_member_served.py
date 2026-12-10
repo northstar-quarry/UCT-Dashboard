@@ -47,6 +47,27 @@ def test_runtime_result_must_itself_be_clean():
         assert CM.member_served(host(False), rt(**bad), IND, None, ADMITTED) is False, bad
 
 
+def owned(state, verdict, held=()):
+    """A run-owned step (2026-12-10): its verdict is the bound run's, the host translation's beside it."""
+    return rt(runOwnsDrawings=True, hostLossVerdict="partial", withheldObjectsHost=True, lossVerdict=verdict,
+              runObjects={"state": state, "held": list(held), "live": {"label": 3}, "verdict": verdict})
+
+
+def test_a_run_that_draws_its_own_drawings_is_served_though_the_host_program_lost_them():
+    assert CM.member_served(host(False), owned("drawn", "clean"), IND, None, ADMITTED) is True
+
+
+def test_CONTROL_a_run_that_holds_back_a_kind_or_stops_is_not_served():
+    assert CM.member_served(host(False), owned("held", "partial", ["box"]), IND, None, ADMITTED) is False
+    assert CM.member_served(host(False), owned("stopped", "withheld"), IND, None, ADMITTED) is False
+
+
+def test_CONTROL_a_run_owned_step_with_no_bound_reading_is_never_credited():
+    row = rt(runOwnsDrawings=True, hostLossVerdict="clean", lossVerdict="clean")
+    assert CM.runtime_own_clean(row) is False
+    assert CM.served_by(host(False), row, IND, None, ADMITTED) is None
+
+
 def test_an_order_placing_strategy_is_never_served_by_the_runtime_branch():
     assert CM.member_served(host(False), rt(), STRAT_ORDERS, None, ADMITTED) is False
 
