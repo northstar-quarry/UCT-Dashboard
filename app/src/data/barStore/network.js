@@ -393,6 +393,9 @@ export function createNetwork({
    *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
   const tailEnds = new Map()
+  /** (2026-12-10) intraday key -> the first row the server holds, as its last FULL answer stated it (`held_from`,
+   *  api/routers/bars `_stamp_held_from`; bounded, oldest out): `nothingOlder` */
+  const heldFrom = new Map()
   /** keys whose last answer was a live pair's (pair-shaped, `live_poll_ms` present): `PAIR_MUTABLE_WINDOW_S` (bounded) */
   const livePairKeys = new Set()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -644,6 +647,11 @@ export function createNetwork({
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
       const type = delta ? ACTION.REST_DELTA : ACTION.REST_FULL
+      if (!delta) {
+        heldFrom.delete(r.key)
+        if (finite(json.held_from) && json.filling !== true) heldFrom.set(r.key, json.held_from)
+        if (heldFrom.size > 2000) heldFrom.delete(heldFrom.keys().next().value)
+      }
       // ⛔⛔ (2026-11-29, the history-replace rule) A FULL ANSWER OF ANOTHER ROW SERIES NEVER MAKES HISTORY VANISH. The reducer
       // resets the entry on it (rows held under the old cache_key / adj_basis / history_rev may be wrong under the new one),
       // so the chart dropped to the answer's window and its depth came back through later windows: visible. Held here while
@@ -2377,6 +2385,20 @@ export function createNetwork({
      *  out again? Not settled ("nothing more exists"): a chart short of its view says so (useBarSnapshotBars). */
     lakeUnavailable(key) {
       return lakeFailed.has(key) && !lakeSeeds.has(key) && !!lakeCarriesKey(key)
+    },
+    /**
+     * ⭐ (2026-12-10) IS THERE NOTHING OLDER TO COME for intraday `key`, by both sources that could bring it? The held rows reach
+     * back to the first row the SERVER holds (`heldFrom`: its full answer was not cut), and the history LAKE loaded and
+     * brought all it has (not due, and not a failed load, which says nothing). False without a lake, on any doubt.
+     * ⛔ Not the proof of a whole series (reducer `wholeFrom`, historyComplete): the server may still be fetching more.
+     */
+    nothingOlder(key) {
+      const p = parseKey(key)
+      if (!p || p.window || !isIntradayTf(p.tf) || !history?.olderBars) return false
+      const from = heldFrom.get(key)
+      const s = registry.peek(key)
+      return from != null && !!s?.restSeen && s.bars.length > 0 && s.bars[0].t <= from
+        && !api.lakePending(key) && !api.lakeUnavailable(key)
     },
     /**
      * Is the deep sealed history of D/W/M `key` still DUE (see `deepPrimes`)? The split applies, the

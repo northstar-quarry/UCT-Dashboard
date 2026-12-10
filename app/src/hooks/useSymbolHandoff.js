@@ -240,10 +240,10 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
 function viewDrawsNone(sym, tf, sess) {
   try { return storePrefetch.viewDrawsNone?.(sym, tf, sess) === true } catch { return false }
 }
-/** (the intraday prepare) a short, unproved report settled by one more full ask (prefetch.settleShort: 'settled' | null);
- *  null for a source without it, or a failure. Never rejects. */
-function settleShort(sym, tf, opts) {
-  try { return Promise.resolve(storePrefetch.settleShort?.(sym, tf, opts) ?? null).catch(() => null) } catch { return Promise.resolve(null) }
+/** (the intraday prepare) neither the server nor the lake has an older row (prefetch.nothingOlder); false for a source
+ *  without it, or a failure */
+function nothingOlder(sym, tf, sess) {
+  try { return storePrefetch.nothingOlder?.(sym, fetchTf(tf), sess) === true } catch { return false }
 }
 /** (paintsWholeNow) the store's proof that it holds the name's whole series for the key; false for a source without it */
 function holdsWholeSeries(sym, tf, sess) {
@@ -791,6 +791,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const prepCtl = typeof AbortController !== 'undefined' ? new AbortController() : null
       let committed = false
       const commitHere = () => { committed = true; commit() }
+      // ⭐ (2026-12-10: GEMQ 1m with 1 row, MUNJ 1m with 4, XVNV 60m with 251, each held to the 4 s hang guard) ...and once the
+      // prepare has reported, a thin name's rows are shown when neither the server nor the lake has an older one
+      // (prefetch nothingOlder): nothing is coming that the hold could wait for. paintsWholeNow's proof rule is unchanged.
+      let reported = false
+      const settled = () => paintsWholeNow(requestedSym, rv.tf, sess, rv.need) || (reported && nothingOlder(requestedSym, rv.tf, sess))
       P.prefetchBarsToIDB([requestedSym], fetchTf(tf), { priority: true, immediate: true, ...sess })
       // (B9) `need`: the rows this view draws, in the prepared key's rows (routeView): a local copy short of it is asked for
       P.prepareForDisplay(requestedSym, fetchTf(tf), { signal: prepCtl?.signal ?? null, ...sess, need: rv.need }).then((outcome) => {
@@ -799,19 +804,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // ⭐⭐ (2026-11-27) NEVER A SHORT PAGE: a prepare that reports while the held rows are still short of the view
         // (its lake wait ran out first) does not commit; the watcher commits the moment they cover it, and the hang guard
         // below stays. A failure or an empty answer commits (the chart shows its own honest state).
+        reported = true
         const failed = outcome === 'error' || outcome === 'nodata' || outcome === 'hang'
         // (zero rows counted: a source that cannot count them, so the report commits as before; and a key whose view
         // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
-        if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { commitHere(); return }
-        // ⭐ (2026-12-10) ...and a report still short and unproved is settled (prefetch settleShort): asked in full once more,
-        // the server brought nothing older and the lake has none due, so a thin name's rows are all there is to show, and
-        // holding on is only delay before the same paint (the hang guard's, 4 s on). Anything else keeps the hold.
-        settleShort(requestedSym, fetchTf(tf), { signal: prepCtl?.signal ?? null, ...sess, need: rv.need }).then((v) => {
-          if (v !== 'settled' || !alive || genRef.current !== gen || committed) return
-          lastOutcomeRef.current = v
-          commitHere()
-        })
+        if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || settled()) commitHere()
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })
 
       // A poll alongside it, because the ±6 neighbour warmer may repair this
@@ -829,14 +827,14 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const tick = () => {
         if (!alive || genRef.current !== gen) return
         seePre()
-        if (noData() || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { commitHere(); return }
+        if (noData() || settled()) { commitHere(); return }
         timer = setTimeout(tick, POLL_MS)
       }
       seePre()   // (the route was just decided on this entry: what the device rule said of it then)
       unwatchI = watchEntry(requestedSym, fetchTf(tf), sess, () => {
         if (!unwatchI || !alive || genRef.current !== gen || committed) return
         seePre()
-        if (noData() || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { stopWatchI(); commitHere() }
+        if (noData() || settled()) { stopWatchI(); commitHere() }
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
 

@@ -1,14 +1,14 @@
-// (2026-12-10) The switch shows a thin name's rows once they are 'settled' (prefetch settleShort: asked in full once more,
-// nothing older, the lake not due), instead of at the 4 s hang guard (GEMQ, MUNJ, XVNV in the 250-switch sweep).
-//   T1 (red first) the prepare reports 'current', short and unproved, and the settle says 'settled': shown at once
-//   T2 CONTROL the settle says no: held to the hang guard; the proof rule (paintsWholeNow) is untouched
-//   T3 CONTROL the member moved on before it settled: the row left never shows
+// (2026-12-10) The switch shows a thin name's short rows once its prepare has reported and neither the server nor the lake
+// has an older one (prefetch nothingOlder), instead of at the 4 s hang guard (GEMQ, MUNJ, XVNV in the 250-switch sweep).
+//   T1 (red first) reported, nothing older: shown at once
+//   T2 CONTROL reported, older rows may come: held to the hang guard; the proof rule (paintsWholeNow) is untouched
+//   T3 CONTROL nothing older, the prepare not reported (its closed-bar rules): held
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, settle: null }
+const st = { prepared: null, older: false }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true,
   lakePending: () => false,
@@ -16,13 +16,13 @@ vi.mock('../data/barStore/prefetch', () => ({
   holdsBars: () => false,
   holdsWholeSeries: () => false,
   viewDrawsNone: () => false,
+  nothingOlder: () => st.older,
   devicePaints: () => false,
   deviceVerdict: () => ({ paints: false, reason: 'held:rest', held: 'rest' }),
   prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
   heldRows: () => 4,
-  settleShort: () => Promise.resolve(st.settle?.() ?? null),
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../components/chart/engine/serverCompute', () => ({
@@ -30,7 +30,7 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 }))
 import useSymbolHandoff from './useSymbolHandoff'
 
-beforeEach(() => { st.prepared = null; st.settle = null; vi.useFakeTimers() })
+beforeEach(() => { st.prepared = null; st.older = false; vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 const switchTo = (to) => {
   const h = renderHook(({ s }) => useSymbolHandoff(s, '1'), { initialProps: { s: 'A' } })
@@ -38,15 +38,15 @@ const switchTo = (to) => {
   return h
 }
 
-describe('a thin intraday name shows on a settled prepare', () => {
-  it('T1 settled: shown at once', async () => {
+describe('a thin intraday name shows when nothing older is coming', () => {
+  it('T1 reported, nothing older: shown at once', async () => {
     st.prepared = 'current'
-    st.settle = () => 'settled'
+    st.older = true
     const { result } = switchTo('THIN')
     await act(async () => { await vi.advanceTimersByTimeAsync(20) })
     expect(result.current).toBe('THIN')
   })
-  it('T2 CONTROL: current on rows short of the view and unproved: held to the hang guard', async () => {
+  it('T2 CONTROL: older rows may come: held to the hang guard', async () => {
     st.prepared = 'current'
     const { result } = switchTo('THIN')
     await act(async () => { await vi.advanceTimersByTimeAsync(HANDOFF_HANG_MS - 100) })
@@ -54,14 +54,10 @@ describe('a thin intraday name shows on a settled prepare', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200) })
     expect(result.current).toBe('THIN')
   })
-  it('T3 CONTROL: the member moved on before it settled: the row left never shows', async () => {
-    st.prepared = 'current'
-    st.settle = () => new Promise((resolve) => setTimeout(() => resolve('settled'), 600))
-    const h = switchTo('THIN')
-    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
-    st.settle = () => new Promise(() => {})
-    act(() => { h.rerender({ s: 'NEXT' }) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(h.result.current).toBe('A')
+  it('T3 CONTROL: the prepare has not reported: held', async () => {
+    st.older = true
+    const { result } = switchTo('THIN')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(result.current).toBe('A')
   })
 })
