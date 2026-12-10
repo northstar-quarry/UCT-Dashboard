@@ -61,7 +61,7 @@ const hist = (w) => w.server.calls.filter((c) => c.q.history)
 const what = (c) => (c.q.history ? `${c.q.sym} history ${c.q.tf} d=${c.q.d}` : `${c.q.sym} tail ${c.q.tf} bars=${c.q.bars}`)
 const COVER = 2000   // a zoomed-out daily view (paintLog viewNeed): the chart's own cover
 
-describe('a ticker the universe knows: its linked charts do not wait on this chart's cache read', () => {
+describe('a ticker the universe knows: its linked charts do not wait on its own cache read', () => {
   it('they are asked while it is still being read', async () => {
     const w = await boot()
     const read = w.store.persist.hydrate

@@ -133,7 +133,7 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     expect(linked.size).toBe(w.LINKED_LAKE_MAX)
   })
 
-  it('L9 the pieces a first frame draws, not the depth: a held linked key, one not held, and an intraday chart's held one', async () => {
+  it('L9 the pieces a first frame draws, not the depth: a held linked key, one not held, and the held one of an intraday chart', async () => {
     const { lakeTargetBars } = await import('../../utils/historyPrepend')
     const { COVER_ROWS } = await import('./coverRows')
     const asks = (lake, key) => lake.calls.filter((c) => c.key === key).map((c) => c.bars)
@@ -153,7 +153,7 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     }
   })
 
-  it('L10 an extended 1h chart typed into: its own pieces are its frame's too, held or not; a regular one's are the depth, as before', async () => {
+  it('L10 an extended 1h chart typed into: only the pieces of its frame too, held or not; a regular one reads the depth, as before', async () => {
     const { COVER_ROWS } = await import('./coverRows')
     for (const [showExtended, held] of [[true, false], [true, true], [false, false]]) {
       const lake = lakeOf()
