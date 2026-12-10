@@ -10637,8 +10637,9 @@ function StockChartBody({
   // BEFORE THE BAR IS WRITTEN. The axis line holds a slot for every bucket after the newest candle; a bar that lands past
   // the first of them left the ones between as empty places, so the view was moved by all of them (chart/followNewest
   // counts places), and `_applyFutureWs` then took them off the axis before the library drew the move (it applies a set
-  // range at its next draw): the move stayed, the places did not. Written here for the new bar, the axis has nothing between
-  // and that effect finds its own signature. A bar on the very next slot, an earlier one, or another chart's line: nothing.
+  // range at its next draw): the move stayed, the places did not. Written here for the new bar, its own slot first, it lands
+  // as any bar on the very next slot does, and that effect finds its own signature. A bar on the next slot already, an
+  // earlier one, or another chart's line: nothing.
   const _passFutureSlots = (time) => {
     const held = _futureWsHeldRef.current
     const line = futureWsSeriesRef.current
@@ -10647,7 +10648,7 @@ function StockChartBody({
     const pts = buildFutureWhitespace(time, resolvedTf, FUTURE_MIN[resolvedTf] || 20)
     if (!pts.length) return
     try {
-      line.setData(pts)
+      line.setData([{ time }, ...pts])
       _futureWsSigRef.current = `${time}|${resolvedTf}|${null}|${pts.length}`
       _futureWsHeldRef.current = { key: held.key, next: pts[0].time, last: pts[pts.length - 1].time }
     } catch { _futureWsSigRef.current = null; _futureWsHeldRef.current = null /* rewritten in full by the effect */ }
@@ -13740,7 +13741,6 @@ function StockChartBody({
     // right after the developing bar's re-top below (either may add the newer bar)
     // (the newest bar the series holds; a render window cut on the right answers none, so the newest painted row then)
     const _newestNow = (rows) => newestSeriesBar(candleSeriesRef.current)?.time ?? (rows?.length ? adjustTime(rows[rows.length - 1].t) : null)
-    if (_append && __heavy.committed.displayBars?.length) _passFutureSlotsRef.current?.(adjustTime(__heavy.committed.displayBars[__heavy.committed.displayBars.length - 1].t))
     const _appendFollow = _append ? captureFollow(chartRef.current, _newestNow(prevPaintBarsRef.current)) : null
     if (_applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)) {
       drawnSeriesRef.current = { sym, tf: String(resolvedTf) }

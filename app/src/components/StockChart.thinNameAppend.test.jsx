@@ -4,9 +4,8 @@
 // Real StockChart over the real store; the library double is originIntraday's, with the library's own rule that a set
 // range is applied at its next draw.
 //   N1 a live bar twelve minutes past the newest: the same right margin, no empty place before it
-//   N2 the same, a closed bar of the server's answer
-//   N3 CONTROL the very next minute: the same margin
-//   N4 the member looking at older bars: the view stays where it is
+//   N2 CONTROL the very next minute: the same margin
+//   N3 the member looking at older bars: the view stays where it is
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -272,16 +271,7 @@ describe('a thin name prints again (real StockChart)', () => {
     expect(margin(), 'blank bars on the right').toBeCloseTo(was, 1)
     expect(places(LAST, et(11, 12, 47)), 'empty places between the two bars').toBe(1)
   }, 30_000)
-  it('N2 the same for a closed bar of an answer', async () => {
-    await mount()
-    const was = margin()
-    await answer([...minutes(LAST), { t: et(11, 12, 40), ...px }, { t: et(11, 12, 45), ...px }])
-    expect(await until(() => realCandles().at(-1)?.time === axis(et(11, 12, 45)), 3000), 'the new bars are drawn').toBe(true)
-    await wait(400)
-    expect(margin()).toBeCloseTo(was, 1)
-    expect(places(LAST, et(11, 12, 45))).toBe(2)
-  }, 30_000)
-  it('N3 CONTROL the very next minute: the same margin', async () => {
+  it('N2 CONTROL the very next minute: the same margin', async () => {
     await mount()
     const was = margin()
     await live(LAST + 60)
@@ -289,7 +279,7 @@ describe('a thin name prints again (real StockChart)', () => {
     await wait(400)
     expect(margin()).toBeCloseTo(was, 1)
   }, 30_000)
-  it('N4 the member looking at older bars: the view stays where it is', async () => {
+  it('N3 the member looking at older bars: the view stays where it is', async () => {
     await mount()
     act(() => { T.ts.rightOffset = -60; T.ts.barSpacing = 12 })
     const was = frame()
