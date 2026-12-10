@@ -157,6 +157,14 @@ def test_the_gate_asserts_the_global_room_covers_the_plans_need():
     assert _gate(_plan("p1.json", cap_usd=14.7779), 14.7779 - 4.20, items)["ok"]         # room $4.20 >= $4.19
 
 
+def test_the_plan_gate_refuses_an_arm_whose_flag_has_no_reader_at_its_product_root(monkeypatch):
+    items = [{"id": f"x{n}", "turns": [{}]} for n in range(15)]
+    assert _gate(_plan("p1.json", cap_usd=14.7779), 5.7779, items)["ok"]                # green with every flag read
+    monkeypatch.setattr(ab, "check_flag_readers", lambda root, names: ["X: no reader"])
+    g = _gate(_plan("p1.json", cap_usd=14.7779), 5.7779, items)
+    assert not g["ok"] and any(p.startswith("flag with no reader at the product root: ") for p in g["problems"])
+
+
 def test_the_plan_cap_is_validated():
     for bad in (0, -1, "4.5", True):
         with pytest.raises(ab.Refused, match="plan_cap_usd"):
