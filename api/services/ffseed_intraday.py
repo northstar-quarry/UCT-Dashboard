@@ -1289,7 +1289,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     if absent_new[0]:
         save_absent(absent)
     stats["secs"] = round(clock() - t0, 1)
-    stats["second_look"] = look.stats
+    stats["second_look"] = look.end()
     log.info("[ffseed-intraday] pass %s", stats)
     return stats
 
