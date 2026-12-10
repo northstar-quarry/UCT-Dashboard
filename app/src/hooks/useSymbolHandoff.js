@@ -377,12 +377,15 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
         ops = { ...o, mine: m ? m.pos : null }
       }
     } catch { ops = null }
+    // `join` (prefetch.deviceTrailOf): what became of the device copies just offered to this chart's key
+    let join = null
+    try { join = storePrefetch.deviceTrailOf?.(sym, vtf, INTRADAY.has(String(tf)) ? sess : {}) ?? null } catch { join = null }
     // (a switch LEFT before its commit painted nothing: 'none', and it asks the worker nothing more, so a sweep's left
     // records never queue engine questions ahead of the switches that do paint)
     const left = outcome === 'left'
     let bars = null
     try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops })
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()

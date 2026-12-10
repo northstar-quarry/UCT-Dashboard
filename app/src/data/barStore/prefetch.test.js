@@ -214,6 +214,22 @@ describe('grid herd — N cells share THE lane gate', () => {
     expect(Math.max(...Object.values(by))).toBe(1)
     expect(symsOf(w.server.calls)).toEqual(expect.arrayContaining(['L1', 'L2', 'L3']))
   })
+
+  it('(2026-12-10, red first) the timeframes of the cell being worked in go ahead of the warm of every cell, as the chart asks them', async () => {
+    const w = await boot()
+    const CELLS = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8']
+    w.pf.prefetchGridWarm(CELLS)
+    await w.server.flush(60)
+    expect(w.server.open().length, 'NON-VACUITY: the warm of every cell is out and queued').toBe(MAX_CONCURRENT)
+    const sent = new Set(w.server.calls)
+    const TFS = ['60', '15', 'W']
+    w.pf.prefetchAllTimeframes('G8', { tfs: TFS, showExtended: true, edge: 'tail', signal: new AbortController().signal })
+    await w.server.flush(60)
+    for (let i = 0; i < 4; i++) { w.server.open()[0].respond(); await w.server.flush(60) }
+    const next = w.server.calls.filter((c) => !sent.has(c)).slice(0, TFS.length)
+    expect(next.map((c) => `${c.q.sym}_${c.q.tf}`).sort()).toEqual(TFS.map((t) => `G8_${t}`).sort())
+    expect(next.some((c) => /warm=1/.test(c.url)), 'never the kind the server may refuse').toBe(false)
+  })
 })
 
 // ── abort on a symbol switch ───────────────────────────────────────────────

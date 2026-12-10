@@ -189,6 +189,23 @@ function accelerating(q, t) {
   return g.every(v => v != null) && g[0] > g[1] && g[1] > g[2]
 }
 
+/** Is there a spread of estimates behind this consensus, not one analyst's number? */
+const hasRange = q => q.eps_analysts > 1 || q.revenue_analysts > 1
+
+const SHARES_TIERS = [{ at: 1e9, suffix: 'B', decimals: 2 }, { at: 1e6, suffix: 'M', decimals: 1 }]
+
+/** What the filing for a period says beyond EPS and sales. */
+function profitFacts(q, ccy) {
+  const out = []
+  for (const [k, field] of [['Gross margin', 'gross_margin_pct'], ['Operating margin', 'operating_margin_pct'],
+    ['Net margin', 'net_margin_pct']]) {
+    if (q[field] != null) out.push({ k, v: `${Number(q[field]).toFixed(1)}%` })
+  }
+  if (q.free_cash_flow != null) out.push({ k: 'Free cash flow', v: salesIn(q.free_cash_flow, ccy) })
+  if (q.shares_diluted >= 1e6) out.push({ k: 'Diluted shares', v: formatCompact(q.shares_diluted, { tiers: SHARES_TIERS }) })
+  return out
+}
+
 // ── row + section model ─────────────────────────────────────────────────────
 function quarterRow(q, { estimate, ccy, growth, t, moves }) {
   const eps = epsOf(q, estimate)
@@ -210,8 +227,8 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
     accelerating: !estimate && growth !== 'qoq' && accelerating(q, t),
-    // Only a reported quarter has an actual-vs-estimate story to expand into.
-    expandable: !estimate,
+    // A result opens into actual against estimate; an estimate into who expects what.
+    expandable: !estimate || hasRange(q),
     source: q,
     ccy,
   }
@@ -233,8 +250,9 @@ function annualRow(a, ccy) {
     // says its GROWTH has no measured figure underneath it either, which the
     // section note and the cell tooltip both spell out.
     projectedGrowth: a.yoy_basis === 'vs_estimate',
-    expandable: false,
+    expandable: a.estimate ? hasRange(a) : profitFacts(a, ccy).length > 0,
     source: a,
+    ccy,
   }
 }
 
@@ -424,6 +442,15 @@ export function qualityFacts(intel) {
       hint: 'Change in net margin against the same fiscal quarter one year earlier, in percentage points.',
     })
   }
+  for (const [label, three, five] of [['EPS growth', s.eps_cagr_3y_pct, s.eps_cagr_5y_pct],
+    ['Sales growth', s.sales_cagr_3y_pct, s.sales_cagr_5y_pct]]) {
+    const n = five != null ? 5 : 3
+    const v = five ?? three
+    if (v == null) continue
+    const { text, tone } = moveCell(v)
+    out.push({ key: `cagr-${label}`, label: `${label}, ${n} years`, value: `${text} a year`, tone,
+      hint: `Compound yearly growth over the last ${n} reported fiscal years.` })
+  }
   // One fact under its own heading is chrome, not research.
   return out.length >= 2 ? out : []
 }
@@ -443,6 +470,17 @@ export function expansionModel(q, ccy = null) {
   const noConsensus = q.eps_surprise_note === 'no_comparable_estimate'
 
   const groups = []
+  const spread = (key, title, low, high, n, fmt) => {
+    if (n > 1 && low != null && high != null) {
+      groups.push({ key, title, range: `${fmt(low, ccy)} to ${fmt(high, ccy)}`, analysts: String(n) })
+    }
+  }
+  if (q.reported === false || q.estimate === true) {
+    spread('eps', 'EPS', q.eps_low, q.eps_high, q.eps_analysts, epsIn)
+    spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
+    const ends = fmtDateLong(q.period_end)
+    return { groups, facts: ends ? [{ k: 'Period ends', v: ends }] : [], notes: [] }
+  }
   if (q.eps_actual != null || q.eps_estimate != null) {
     groups.push({
       key: 'eps',
@@ -462,10 +500,7 @@ export function expansionModel(q, ccy = null) {
     })
   }
 
-  const facts = []
-  if (q.net_margin_pct != null) {
-    facts.push({ k: 'Net margin', v: `${Number(q.net_margin_pct).toFixed(1)}%` })
-  }
+  const facts = profitFacts(q, ccy)
   const ended = fmtDateLong(q.period_end)
   if (ended) facts.push({ k: 'Period ended', v: ended })
   const reported = fmtDateLong(q.report_date)

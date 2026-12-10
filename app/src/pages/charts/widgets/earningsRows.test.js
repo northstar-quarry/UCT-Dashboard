@@ -556,3 +556,42 @@ describe('currency: the symbol is the one the figures are in', () => {
     expect(m.groups.map(g => g.actual)).toEqual(['4.60', 'TWD 1.00B'])
   })
 })
+
+describe('what a row opens into', () => {
+  const est = { label: 'FY2027 Q1', fiscal_year: 2027, fiscal_quarter: 1, reported: false, eps_estimate: 2, revenue_estimate: 1e9,
+    eps_low: 1.8, eps_high: 2.3, eps_analysts: 9, revenue_low: 9e8, revenue_high: 1.1e9, revenue_analysts: 7 }
+
+  it('an estimate opens into its range and how many analysts made it', () => {
+    const row = buildRows({ quarters: [], estimates: [est] }).find(r => r.estimate)
+    expect(row.expandable).toBe(true)
+    const m = expansionModel(row.source, row.ccy)
+    expect(m.groups).toEqual([
+      { key: 'eps', title: 'EPS', range: '$1.80 to $2.30', analysts: '9' },
+      { key: 'rev', title: 'Revenue', range: '$900M to $1.10B', analysts: '7' },
+    ])
+  })
+
+  it('one analyst is not a range', () => {
+    const solo = { ...est, eps_analysts: 1, revenue_analysts: 1 }
+    const row = buildRows({ quarters: [], estimates: [solo] }).find(r => r.estimate)
+    expect(row.expandable).toBe(false)
+    expect(expansionModel(solo).groups).toEqual([])
+  })
+
+  it('a quarter and a year show what the filing says, in the filing currency', () => {
+    const q = { label: 'x', reported: true, eps_actual: 1, gross_margin_pct: 61.23, operating_margin_pct: 30, net_margin_pct: 20,
+      free_cash_flow: -2e9, shares_diluted: 24.5e9 }
+    expect(expansionModel(q).facts).toEqual([
+      { k: 'Gross margin', v: '61.2%' }, { k: 'Operating margin', v: '30.0%' }, { k: 'Net margin', v: '20.0%' },
+      { k: 'Free cash flow', v: '-$2.00B' }, { k: 'Diluted shares', v: '24.50B' }])
+    const y = { fiscal_year: 2025, estimate: false, eps: 1, revenue: 1, net_margin_pct: 5 }
+    const rows = buildRows({ annual: { reported: [y, { ...y, fiscal_year: 2024, net_margin_pct: null }], estimates: [] } }, 'annual')
+    expect(rows.map(r => r.expandable)).toEqual([true, false])
+  })
+
+  it('long-run growth reads five years, or three when five is not known', () => {
+    const of = s => qualityFacts({ summary: { net_margin_pct: 1, ...s } }).filter(f => f.key.startsWith('cagr')).map(f => [f.label, f.value])
+    expect(of({ eps_cagr_3y_pct: 30, eps_cagr_5y_pct: 25.4, sales_cagr_3y_pct: -3 }))
+      .toEqual([['EPS growth, 5 years', '+25.4% a year'], ['Sales growth, 3 years', '−3.0% a year']])
+  })
+})
