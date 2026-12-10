@@ -1289,6 +1289,13 @@ export default function IndicatorStudio({
               : (
                 <li key={t.id} className={styles.uct} data-role="uct" data-kind={t.kind}>
                   {renderUct(t)}
+                  {/* ⭐⭐ (2026-12-10, picture round 2) the parts a picture build left for later: ONE planned step */}
+                  {t.nextStep && (
+                    <div className={styles.nextSteps} data-testid="create-indicator-planned-step">
+                      <button type="button" className={styles.stepBtn} disabled={busy || saving}
+                        data-testid="create-indicator-planned-step-take" onClick={() => takeStep(t.nextStep)}>{t.nextStep.label}</button>
+                    </div>
+                  )}
                   {t === buildEntry && card}
                   {/* ⭐⭐ (2026-12-06, ruling (a)) each turn that changed the indicator can be gone back to; stored nowhere */}
                   {conv.stepActionOf(ti) && (
