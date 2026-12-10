@@ -506,6 +506,10 @@ def test_one_timeframe_whose_pack_was_not_published_waits(sq):
     built("60", "15")
     assert tick() == 1 and found("AAA") == {"5": [TEN]}
     assert tick() == 0 and vc._planned()
+    m = json.loads(R2["ffseed/latest.json"])
+    m["tfs"]["5"]["site_fixes"] = vc._planned() - 1
+    R2["ffseed/latest.json"] = json.dumps(m).encode()
+    assert tick() == 0, "its pack holds an older list"
     built()
     assert tick() == 1 and found("AAA") == {}
 
@@ -527,6 +531,12 @@ def test_a_bar_that_has_changed_since_is_listed_no_more(sq):
     assert tick() == 4
     vc.publish()
     assert {k for k in feed() if k[0] == "5"} == {("5", "CCC")}, "AAA and BBB were given up"
+    spoil(s, "CCC", "5", TEN, **dict(zip("ohlcv", want[TEN])))           # written, and since put back as it was
+    vc.publish()
+    assert not [k for k in feed() if k[0] == "5"]
+    spoil(s, "CCC", "5", TEN, **dict(zip("ohlcv", right)))
+    vc.publish()
+    assert [k for k in feed() if k[0] == "5"] == [("5", "CCC")]
     spoil(s, "CCC", "5", TEN, v=1)                                       # written, and changed since
     s.delete_rows("CCC", "60", [ts(9, 30)])                              # written, and gone
     vc.publish()
