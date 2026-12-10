@@ -6,8 +6,8 @@
       "id": "CM-1",
       "mutant": "the formula lane never reads the build rules",
       "file": "api/services/definition_conversation.py",
-      "from": "            + \"\\n\\n\" + door_build_rules.text(\"formula\"))        # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
-      "to": "            )\n",
+      "from": "            + \"\\n\\n\" + door_build_rules.text(\"formula\")         # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
       "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
     },
@@ -15,8 +15,8 @@
       "id": "CM-2",
       "mutant": "the JavaScript lane never reads the build rules",
       "file": "api/services/script_js_conversation.py",
-      "from": "            + \"\\n\\n\" + door_build_rules.text(\"js\"))             # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
-      "to": "            )\n",
+      "from": "            + \"\\n\\n\" + door_build_rules.text(\"js\")              # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
       "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
     },
@@ -24,8 +24,8 @@
       "id": "CM-3",
       "mutant": "the Pine lane never reads the build rules",
       "file": "api/services/script_conversation.py",
-      "from": "            + \"\\n\\n\" + door_build_rules.text())                 # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
-      "to": "            )\n",
+      "from": "            + \"\\n\\n\" + door_build_rules.text()                  # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
       "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
     },
