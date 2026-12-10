@@ -3850,13 +3850,26 @@ function guardInputSpecs(t, stamp, existing) {
  * `supertrend-strategy-{rddt,spy}-1d-2026-10-02`), while pmax-explorer's identical line with
  * `display=display.none` reads back `display: 0, visible: false`, and that one is 'author' here, hidden as
  * before. So a fill anchor's visibility follows ONLY its own `display` argument.
- * ('constant' keeps its lane's rule: the runtime lane draws it (B7), the host lane hides it as before.)
+ * ('constant' keeps its lane's rule: the runtime lane draws it (B7), the host lane hides it as before, EXCEPT a
+ * constant whose COLOUR follows the bars (`colouredConstant`).)
  */
 function paneHides(o) {
   // ⭐ e97 U6 — and a display that keeps it off the pane at every setting (`offPane`), or one this engine cannot read
   // (`displayUnread`, withheld by name: never guessed as drawn)
-  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor') || plotarrowWithheld(o)
+  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !colouredConstant(o)) || plotarrowWithheld(o)
     || !!(o && (o.offPane === true || o.displayUnread))
+}
+
+/** ⭐⭐ (2026-12-10, house gallery `squeeze`) A CONSTANT WHOSE COLOUR FOLLOWS THE BARS IS DRAWN. `plot(0, "Squeeze dots",
+ *  color = sqz ? color.red : color.green, style = plot.style_circles)` reads no bar for its VALUE, so `pine.js` marks it
+ *  `'constant'` (never offered as a column: screening), but its colour IS the signal and TradingView draws it. The host
+ *  lane left it undrawn with no word (the member got the histogram and no dots). A plain constant (one fixed colour)
+ *  keeps the host lane's rule. */
+function colouredConstant(o) {
+  if (!o || o.hiddenReason !== 'constant') return false
+  const p = pineRowPresentation(o)
+  return (typeof p.colorUp === 'string' && typeof p.colorDown === 'string' && !!p.colorCondition)
+    || (Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) || !!p.colorGradient
 }
 
 /** ⭐⭐ PLOTARROW, WITHHELD BY NAME (coordinator ruling 2026-11-19). The reference: `plotarrow` "Plots up and down
