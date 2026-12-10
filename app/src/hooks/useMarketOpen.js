@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { serverNow } from '../lib/serverClock'   // (the session is the server's clock's: 2026-12-10, lib/oneClock.test.js)
 import { sessionState } from '../lib/marketClock/marketClock'
 
 /**
@@ -39,7 +40,7 @@ function getMarketState() {
   return _current
 }
 function readMarketState() {
-  const now = Date.now()
+  const now = serverNow()
   const minute = Math.floor(now / 60_000)
   if (_minuteState.minute === minute && _minuteState.state) return _minuteState.state
   const s = sessionState(new Date(now))
@@ -66,7 +67,7 @@ let _timer = null
 let _armedMinute = null
 function _arm() {
   if (_timer != null || !_listeners.size) return
-  const now = Date.now()
+  const now = serverNow()
   _armedMinute = Math.floor(now / 60_000)
   _timer = setTimeout(_onMinute, 60_000 - (now % 60_000))
 }
@@ -83,7 +84,7 @@ function _onMinute() {
 // the morning would show last night's session until the next boundary. On a page becoming visible, shown again from
 // the back/forward cache, or focused, a minute that changed since the timer was armed is read now and the timer re-armed.
 function _onWake() {
-  if (!_listeners.size || Math.floor(Date.now() / 60_000) === _armedMinute) return
+  if (!_listeners.size || Math.floor(serverNow() / 60_000) === _armedMinute) return
   if (_timer != null) { clearTimeout(_timer); _timer = null }
   _current = readMarketState()
   for (const cb of [..._listeners]) cb()

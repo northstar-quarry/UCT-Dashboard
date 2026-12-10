@@ -218,7 +218,7 @@ function _sessQ(tf) { return barsSessionQuery(tf, _prefetchShowExtended) }
 // network. One function, so the warmer and the painter cannot disagree again.
 function _paintSession() { return _prefetchShowExtended ? 'extended' : 'rth' }
 function _paintCurrent(lastT, tf, bars = null) {
-  return isCacheCurrentForView(bars, lastT, tf, { session: _paintSession() })
+  return isCacheCurrentForView(bars, lastT, tf, { session: _paintSession(), nowMs: serverNow() })
 }
 // ⛔ THE KEY IS PINNED PER JOB, NEVER RE-READ AT WRITE TIME (#1061 review F3). A job
 // decides its cache key ONCE (`_ck` at its start, or from the URL it was queued with)
