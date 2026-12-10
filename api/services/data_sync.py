@@ -1901,6 +1901,9 @@ def _ensure_old_grid_fn(conn) -> None:
                          deterministic=True)
 
 
+_MERGE_BEHIND_SQL = "SELECT COALESCE(MIN(ts), 0) FROM snap.ohlcv WHERE ticker=? AND tf=?"
+
+
 def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     """Merge ONE (ticker, tf). Returns (rows added, rows corrected). Runs inside the
     caller's transaction; every statement is a primary-key range seek."""
@@ -1921,6 +1924,11 @@ def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
     interior = (tf in _MERGE_INTRADAY_TFS
                 and not _merge_split_near(ticker, window_floor)
                 and _merge_basis_agrees(conn, ticker, tf, mx, window_floor))
+    if tf in _DATE_KEYED_TFS and conn.execute(_MERGE_BEHIND_SQL, (ticker, tf)).fetchone()[0] > mx:
+        # ⛔ A DELTA HOLDS THE LAST DAYS ONLY (`_delta_cutoffs`). Where its oldest row is newer than our newest, what lies
+        # between is in neither: adding its rows would leave a hole behind a series that then looks up to date
+        # (2026-12-10, see bars_fetch._delta_days). The day's base, or the next read's own delta, brings the series whole.
+        return 0, 0
     floor = window_floor if interior else mx
     # Bar contract `history_rev`: THE store rule (`bars_sqlite._history_keys`) judges the
     # rows this merge is about to write below the local tail (hole fills + corrections) —

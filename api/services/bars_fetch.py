@@ -4265,6 +4265,21 @@ def _recent_daily_iso(ticker: str, days: int) -> list[dict]:
     return _fill_daily_tail_with_yf(ticker, massive_iso)
 
 
+def _delta_days(last_ts: int, least: int, spare: int = 0) -> int:
+    """How many calendar days back a D / W / M delta asks: to the newest stored bar (and `spare` more), `least` anyway.
+
+    ⚰️ 2026-12-10: the daily delta asked for the last TEN days however old the newest stored bar was, and wrote what it
+    got. On 08-31 and 09-01 the warm pass was widened to every ETF and stock: names untouched since May (XLP, UUP, XLU)
+    or July (EWY, USO) got the bars from 08-21 on, and since their newest bar was then today's, nothing looked back
+    again. XLP's daily chart went from 05-04 to 08-21."""
+    try:
+        s = str(int(last_ts))
+        old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+    except (TypeError, ValueError):
+        return least
+    return max(least, old + spare)
+
+
 def _delta_daily(ticker: str, last_ts: int) -> list[dict]:
     """Recent daily bars at-or-newer than ``last_ts`` (YYYYMMDD int).
 
@@ -4274,7 +4289,7 @@ def _delta_daily(ticker: str, last_ts: int) -> list[dict]:
     closes on D/W/M; the 5-min SWR TTL handles flicker, commit 8517729.)
     Massive-stale thin tickers are healed via the yfinance tail-fill inside
     ``_recent_daily_iso`` (FJET fix, 2026-06-12)."""
-    daily = _recent_daily_iso(ticker, 10)
+    daily = _recent_daily_iso(ticker, _delta_days(last_ts, 10))
     return [b for b in daily if int(b["t"].replace("-", "")) >= last_ts]
 
 
@@ -4283,7 +4298,8 @@ def _delta_weekly(ticker: str, last_ts: int) -> list[dict]:
     (>=). The in-progress weekly bar (week-to-date OHLC) keeps updating;
     without >= the cached W bar freezes at first-fetch. Massive-stale thin
     tickers are healed via the yfinance tail-fill in ``_recent_daily_iso``."""
-    daily = _recent_daily_iso(ticker, 14)
+    # (a week's key is its Friday: from the Monday before it, so the oldest week written is whole)
+    daily = _recent_daily_iso(ticker, _delta_days(last_ts, 14, 5))
     return [b for b in _resample_weekly_iso(daily) if int(b["t"].replace("-", "")) >= last_ts]
 
 
@@ -4292,7 +4308,7 @@ def _delta_monthly(ticker: str, last_ts: int) -> list[dict]:
     (>=). Current month's bar keeps evolving; without >= it freezes at
     first-fetch. Massive-stale thin tickers are healed via the yfinance
     tail-fill in ``_recent_daily_iso``."""
-    daily = _recent_daily_iso(ticker, 60)
+    daily = _recent_daily_iso(ticker, _delta_days(last_ts, 60))          # (a month's key is its 1st)
     return [b for b in _resample_monthly_iso(daily) if int(b["t"].replace("-", "")) >= last_ts]
 
 
