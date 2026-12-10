@@ -125,17 +125,41 @@ def test_a_row_read_well_after_bars_that_stopped_stands(env, stopped, read, stan
 H, L = max(b["h"] for b in TODAY_5M), min(b["l"] for b in TODAY_5M)
 
 
-@pytest.mark.parametrize("px, stands", [(dict(h=H, l=L), True), (dict(h=H * 0.9999, l=L * 1.0001), True), (dict(h=H * 0.9997, l=L), False),
-                                        (dict(h=H, l=L * 1.0003), False), (dict(h=H + 9, l=L - 9), True), (dict(h=None, l=None), True)])
-@pytest.mark.parametrize("when", ["in session", "settled"])
-def test_a_row_narrower_than_our_own_bars_never_stands(env, when, px, stands):
-    """It was made before them, whenever it was asked for."""
-    now, read = (at("14:00"), at("13:59")) if when == "in session" else (at("17:00"), at("16:31"))
-    env.pin(now)
+CH, CL = max(b["c"] for b in TODAY_5M), min(b["c"] for b in TODAY_5M)
+
+
+@pytest.mark.parametrize("px, stands", [
+    (dict(h=CH, l=CL), True), (dict(h=CH * 0.9999, l=CL * 1.0001), True), (dict(h=CH * 0.9997, l=CL), False),
+    (dict(h=CH, l=CL * 1.0003), False), (dict(h=CH + 9, l=CL - 9), True), (dict(h=None, l=None), True)])
+def test_a_row_read_in_session_that_our_own_bars_closed_past_never_stands(env, px, stands):
+    """It was made before them, whenever it was asked for. By their closes: a bad print is a wick."""
+    assert H > CH + 2 and L < CL - 2, "our wicks reach past every one of these"
+    env.pin(at("14:00"))
     five(env, "13:00", at("13:04"))
     row = {**WIDE, **px}
-    env.seed("SPX", "D", DAILY + [row], saved_at=read)
+    env.seed("SPX", "D", DAILY + [row], saved_at=at("13:59"))
     assert (last(env, row) == row) is stands
+
+
+@pytest.mark.parametrize("off, stands", [(0.02, True), (0.03, False)])
+def test_two_hundredths_of_a_point_are_allowed(env, off, stands):
+    """VIX at 17: 0.02% of it is less than its quote."""
+    env.pin(at("14:00"))
+    env.seed("SPX", "5", [{"t": at("09:30") + i * 300, "o": 17.0, "h": 17.0, "l": 17.0, "c": 17.0, "v": 0} for i in range(43)],
+             saved_at=at("13:04"))
+    for px in (dict(h=17.0 - off, l=10.0), dict(h=20.0, l=17.0 + off)):
+        row = {**WIDE, **px}
+        env.seed("SPX", "D", DAILY + [row], saved_at=at("13:59"))
+        assert (last(env, row) == row) is stands
+
+
+@pytest.mark.parametrize("read, stands", [("16:29", False), ("16:30", True), ("18:05", True)])
+def test_a_settled_row_always_stands(env, read, stands):
+    """However narrow: one bad print of ours must not beat the official daily all evening, and VIX goes on to 16:15."""
+    env.pin(at("19:00"))
+    five(env, "15:55", at("16:40"))
+    env.seed("SPX", "D", DAILY + [SNAP], saved_at=at(read))
+    assert (last(env, SNAP) == SNAP) is stands
 
 
 def test_old_bars_are_never_todays_row_where_there_was_none(env):
@@ -335,7 +359,13 @@ def test_the_week_in_progress_is_made_from_the_daily(env):
 def test_a_week_the_vendor_has_not_begun_is_added(env):
     c = five(env, "13:00", IN_SESSION - 60)
     got = period(env, "W", PREV)
+    assert got[-1]["v"] == DAILY[-1]["v"] + sum(b["v"] for b in TODAY_5M)
     assert got[0] == PREV and (got[-1]["t"], got[-1]["o"], got[-1]["c"]) == (key("2026-11-16"), DAILY[-1]["o"], c)
+
+
+def test_the_vendors_volume_stands_however_small(env):
+    five(env, "13:00", IN_SESSION - 60)
+    assert period(env, "W", PREV, {**WEEK, "v": 3})[-1]["v"] == 3
 
 
 def test_the_month(env):

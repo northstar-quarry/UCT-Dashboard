@@ -151,7 +151,7 @@ def test_a_stored_today_row_read_mid_session_is_replaced_by_the_5m_build(env):
 def test_a_today_row_the_store_read_after_the_close_is_the_settled_bar_and_stands(env):
     now = _et(f"{TODAY}T17:00:00")
     env.pin(now)
-    settled = {"t": TODAY_KEY, "o": 7400.0, "h": 7470.0, "l": 7360.0, "c": 7466.25, "v": 9}    # (as wide as its 5m)
+    settled = {"t": TODAY_KEY, "o": 7400.0, "h": 7470.0, "l": 7390.0, "c": 7466.25, "v": 9}
     env.seed("SPX", "5", _fives(TODAY, "09:30", "15:55"), saved_at=now - 60)
     env.seed("SPX", "D", DAILY + [settled], saved_at=_et(f"{TODAY}T16:45:00"))
     out = env.serve("SPX", DAILY + [settled])

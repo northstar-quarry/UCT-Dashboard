@@ -2041,9 +2041,9 @@ SETTLED_AFTER_CLOSE_S = 30 * 60
 DAILY_REREAD_S = 15 * 60
 #: The daily is read once more this long after the close: the first read may be of a vendor not yet done.
 SETTLED_AGAIN_S = 2 * 3600
-#: A vendor's daily row cannot be today's when the index's own bars reach past its high or its low by more than this: a
-#: day's high and low only widen, so it was made before them, whenever it was asked for.
-NARROWER = 0.0002
+#: A vendor's daily row read in session cannot be today's when the index's own bars closed past its high or its low by
+#: more than this share, and this many points: a day's high and low only widen, so it was made before them.
+NARROWER, NARROWER_POINTS = 0.0002, 0.02
 #: After a D / W / M read that failed, the next one waits this long.
 FAILED_PAUSE_S = 300
 #: A follower asks the disk for the leader's D / W / M copy at most this often.
@@ -2107,7 +2107,7 @@ def todays_index_daily_bar(ticker: str, now: Optional[float] = None) -> Optional
 
 
 def _todays_build(ticker: str, now: float, any_age: bool = False) -> Optional[tuple]:
-    """(`todays_index_daily_bar`, the instant its prices reach). `any_age`: however far behind now that is (there is a
+    """(`todays_index_daily_bar`, the instant its prices reach, its bars' lowest and highest close). `any_age`: however far behind now that is (there is a
     row for today to judge it against)."""
     sym = (ticker or "").upper().strip()
     if sym not in INDEX_MAP:
@@ -2137,7 +2137,8 @@ def _todays_build(ticker: str, now: float, any_age: bool = False) -> Optional[tu
                     f"behind; no daily bar for today is built from it")
         return None
     return {"t": _utc_midnight(today), "o": rows[0][1], "h": max(r[2] for r in rows),
-            "l": min(r[3] for r in rows), "c": rows[-1][4], "v": sum(r[5] for r in rows)}, reaches
+            "l": min(r[3] for r in rows), "c": rows[-1][4], "v": sum(r[5] for r in rows)}, reaches, (
+                min(r[4] for r in rows), max(r[4] for r in rows))
 
 
 def _previous_session(today):
@@ -2184,8 +2185,8 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
       - the tail IS today: it stands when the store read it at least `SETTLED_AFTER_CLOSE_S`
         after the close (the settled bar), or `DAILY_REREAD_S` after the bars it would be built from;
         otherwise it is a snapshot of an unfinished session and the bar built from the 5m series
-        replaces it. ⛔ A ROW NARROWER THAN THE INDEX'S OWN BARS NEVER STANDS (`NARROWER`): when it was
-        read is when we asked, not how old the vendor's prices were.
+        replaces it. ⛔ ONE READ IN SESSION AND NARROWER THAN THE INDEX'S OWN BARS NEVER STANDS
+        (`_narrower`): when it was read is when we asked, not how old the vendor's prices were.
         ⭐ THE NEWER OF THE TWO WINS, and while no bar can be built the vendor's own
         daily is read again (`_reread_daily`): a row from the morning never stands all day;
       - otherwise (yesterday's tail, or an empty `since` delta) → today's bar is appended.
@@ -2206,26 +2207,31 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
     today, _open, close_ts = _session_of(now)
     held = tail_t == _utc_midnight(today)
     read_at = float((_peek_entry(sym, "D", now) or {}).get("saved_at") or 0) if held else None
+    if held and read_at >= close_ts + SETTLED_AFTER_CLOSE_S:
+        return None
     made = _todays_build(sym, now, any_age=held)
     if made is None or made[1] < min(now, close_ts) - DEVELOPING_MAX_LAG_S:
         _reread_daily(sym, now)
     if made is None:
         return None
-    built, reaches = made
+    built, reaches, closes = made
     if tail_t is not None and tail_t > built["t"]:
         return None
     if not _runs_through_previous_session(ticker, bars, built["t"], now):
         return None
     if held:
-        newer = read_at >= close_ts + SETTLED_AFTER_CLOSE_S or read_at > reaches + DAILY_REREAD_S
-        return None if newer and not _narrower(tail, built) else bars[:-1] + [built]
+        stands = read_at > reaches + DAILY_REREAD_S and not _narrower(tail, closes)
+        return None if stands else bars[:-1] + [built]
     return bars + [built]
 
 
-def _narrower(row: dict, own: dict) -> bool:
-    """Does `own` reach past `row`'s high or low? (A row that cannot be read is judged by its time alone.)"""
+def _narrower(row: dict, closes: tuple) -> bool:
+    """Do the (lowest, highest) `closes` of the index's own bars reach past `row`'s low or high? Closes: a bad print is a
+    wick. (A row that cannot be read is judged by its time alone.)"""
+    lo, hi = closes
     try:
-        return float(row["h"]) < own["h"] * (1 - NARROWER) or float(row["l"]) > own["l"] * (1 + NARROWER)
+        return (float(row["h"]) < hi - max(hi * NARROWER, NARROWER_POINTS)
+                or float(row["l"]) > lo + max(lo * NARROWER, NARROWER_POINTS))
     except (KeyError, TypeError, ValueError):
         return False
 
@@ -2234,7 +2240,7 @@ def with_this_period(ticker: str, tf: str, bars: list, now: Optional[float] = No
     """The served W or M `bars` with the week or month in progress made from the index's own daily, or None to leave them
     as they are. Nothing rebuilt that bar: kept a day (`_TTL`), it served the last session's close until the next read
     (2026-12-10). No vendor call. The vendor's own stands once it was read after the daily's newest session settled; and
-    never across a gap. (Its volume counts for at least what the vendor's did: the two vendors count differently.)"""
+    never across a gap. (A bar the vendor has keeps its volume: the two vendors count differently.)"""
     import datetime as _dt
     sym = (ticker or "").upper().strip()
     if sym not in INDEX_MAP or tf not in ("W", "M") or not isinstance(bars, list) or not bars:
@@ -2263,7 +2269,7 @@ def with_this_period(ticker: str, tf: str, bars: list, now: Optional[float] = No
              "c": own[0]["c"], "v": sum(int(b.get("v") or 0) for b in own)}
     if tail_t == t0:
         return bars[:-1] + [dict(built, o=tail["o"], h=max(built["h"], tail["h"]), l=min(built["l"], tail["l"]),
-                                 v=max(built["v"], int(tail.get("v") or 0)))]
+                                 v=tail.get("v"))]
     if tail_t == _utc_midnight(start(first - _dt.timedelta(days=1))):
         return bars + [built]
     return None
