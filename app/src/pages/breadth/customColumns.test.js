@@ -6,17 +6,17 @@ const hist = Array.from({ length: 200 }, (_, i) => i)          // 0 … 199
 
 describe('a custom column is shaded by how rare its value is in its own history', () => {
   it('the top 25 / 10 / 3% read strong, the bottom weak, the middle plain', () => {
-    expect(shadeOf(199, hist)).toEqual({ tone: 'bull', level: 3 })
-    expect(shadeOf(182, hist)).toEqual({ tone: 'bull', level: 2 })
-    expect(shadeOf(155, hist)).toEqual({ tone: 'bull', level: 1 })
+    expect(shadeOf(199, hist)).toMatchObject({ tone: 'bull', level: 3 })
+    expect(shadeOf(182, hist)).toMatchObject({ tone: 'bull', level: 2 })
+    expect(shadeOf(155, hist)).toMatchObject({ tone: 'bull', level: 1 })
     expect(shadeOf(100, hist)).toBeNull()
-    expect(shadeOf(1, hist)).toEqual({ tone: 'bear', level: 3 })
+    expect(shadeOf(1, hist)).toMatchObject({ tone: 'bear', level: 3 })
   })
 
   it('a lower-is-better metric reads the other way, and a signed one never shades a positive red', () => {
-    expect(shadeOf(199, hist, { better: 'lower' })).toEqual({ tone: 'bear', level: 3 })
+    expect(shadeOf(199, hist, { better: 'lower' })).toMatchObject({ tone: 'bear', level: 3 })
     const signed = Array.from({ length: 200 }, (_, i) => i - 20)   // mostly positive history
-    expect(shadeOf(-19, signed, { signedZero: true })).toEqual({ tone: 'bear', level: 3 })
+    expect(shadeOf(-19, signed, { signedZero: true })).toMatchObject({ tone: 'bear', level: 3 })
     expect(shadeOf(2, signed, { signedZero: true })?.tone).not.toBe('bear')
   })
 
@@ -143,5 +143,35 @@ describe('outside data in a formula (step 5)', () => {
     expect(formulaValue({ series: 'XLK' }, () => null)).toBe(null)
     expect(readsSeries(expr)).toBe(true)
     expect(readsSeries({ sub: [{ col: 'vix' }, { num: 1 }] })).toBe(false)
+  })
+})
+
+describe('shading outside data (owner 2026-12-10)', () => {
+  const hist = Array.from({ length: 200 }, (_, i) => i)          // 0..199
+  it('neutral columns mark rarity without a good / bad color', async () => {
+    const { shadeOf } = await import('./customColumns')
+    expect(shadeOf(199, hist, { better: 'neutral' })).toMatchObject({ tone: 'neutral', level: 3, high: true })
+    expect(shadeOf(100, hist, { better: 'neutral' })).toBe(null)
+  })
+  it('a known level is at least Strong even when not rare', async () => {
+    const { shadeOf, shadeWords } = await import('./customColumns')
+    const s = shadeOf(120, hist, { better: 'lower', floors: { high: 110 } })
+    expect(s).toMatchObject({ tone: 'bear', level: 2, high: true, floor: 110 })
+    expect(shadeWords(s, {})).toBe('Strong high: past 110 (bearish)')
+    expect(shadeOf(35, [], { better: 'lower', floors: { high: 30 } })).toMatchObject({ tone: 'bear', level: 2 })
+  })
+  it('a trending series is ranked against the sessions before each day, not all of history', async () => {
+    const { shadeOf, rankBase, shadeWords } = await import('./customColumns')
+    // a rising series in a swing: at today's dip it still sits above most of its decades (high against all history),
+    // but against the last 3 years it is an ordinary day
+    const pts = Array.from({ length: 1951 }, (_, i) => [`d${String(i).padStart(5, '0')}`, i + 400 * Math.sin(2 * Math.PI * i / 200)])
+    const all = pts.map(p => p[1]).sort((a, b) => a - b)
+    const day = pts[1950]
+    expect(shadeOf(day[1], all, {})).toMatchObject({ high: true, level: 1 })
+    const base = rankBase(pts, all, 756, day[0], new Map())
+    expect(base).toHaveLength(756)
+    expect(shadeOf(day[1], base, {})).toBeNull()
+    expect(rankBase(pts, all, null, day[0])).toBe(all)
+    expect(shadeWords({ tone: 'bull', level: 3, high: true }, { window: 756 })).toBe('Extreme high: top 3% of the last 3 years (bullish)')
   })
 })

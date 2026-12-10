@@ -162,9 +162,18 @@ export function fmtFor(measure) {
   return v => (v == null || !Number.isFinite(v) ? '' : Math.round(v).toLocaleString())
 }
 
-/** { tone: 'bull' | 'bear', level: 1-3 } for a value against its column's sorted history, or null. */
-export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {}) {
-  if (v == null || !Number.isFinite(v) || !sorted || sorted.length < 40) return null
+/** { tone: 'bull' | 'bear' | 'neutral', level: 1-3 } for a value against its column's sorted history, or null.
+ *  better 'neutral' (owner 2026-12-10): rarity only, no good / bad claim (a yield, the dollar, COT positioning).
+ *  floors {high, low}: a well-known level (VIX 30): a reading at or past it is at least Strong. */
+export function shadeOf(v, sorted, { better = 'higher', signedZero = false, floors = null } = {}) {
+  if (v == null || !Number.isFinite(v)) return null
+  const floorSide = floors?.high != null && v >= floors.high ? true : floors?.low != null && v <= floors.low ? false : null
+  if (!sorted || sorted.length < 40) {
+    if (floorSide == null) return null
+    const good = better === 'lower' ? !floorSide : floorSide
+    return { tone: better === 'neutral' ? 'neutral' : good ? 'bull' : 'bear', level: 2, high: floorSide,
+      floor: floorSide ? floors.high : floors.low }
+  }
   let lo = 0, hi = sorted.length
   while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < v) lo = mid + 1; else hi = mid }
   const pct = (lo / sorted.length) * 100                         // share of days below this value
@@ -173,12 +182,46 @@ export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {
     if (pct >= 100 - p) { level = i + 1; high = true }
     if (pct <= p) { level = i + 1; high = false }
   })
+  let floor = null
+  if (floorSide != null && (!level || floorSide === high || level < 2)) {
+    if (level < 2) floor = floorSide ? floors.high : floors.low
+    level = Math.max(floorSide === high ? level : 0, 2)
+    high = floorSide
+  }
   if (!level) return null
   // a signed measure: zero sets the color (a positive net is never red), rarity sets the strength
   const up = signedZero ? v > 0 : high
   if (signedZero && v === 0) return null
+  if (better === 'neutral') return { tone: 'neutral', level, high, floor }
   const good = better === 'lower' ? !up : up
-  return { tone: good ? 'bull' : 'bear', level }
+  return { tone: good ? 'bull' : 'bear', level, high, floor }
+}
+
+const LEVEL_WORDS = ['', 'Notable', 'Strong', 'Extreme']
+const LEVEL_PCT = ['', 25, 10, 3]
+
+/** (owner 2026-12-10) a shaded cell's hover words: "Extreme high: top 3% of the last 3 years (bearish)". */
+export function shadeWords(s, col) {
+  if (!s) return undefined
+  const span = col?.window ? `the last ${Math.round(col.window / 252)} years` : 'its history'
+  const side = s.high ? 'high' : 'low'
+  const where = `${s.high ? 'top' : 'bottom'} ${LEVEL_PCT[s.level]}% of ${span}`
+  const mean = s.tone === 'bull' ? ' (bullish)' : s.tone === 'bear' ? ' (bearish)' : ''
+  return `${LEVEL_WORDS[s.level]} ${side}: ${s.floor ? `past ${s.floor}` : where}${mean}`
+}
+
+/** (owner 2026-12-10) the sorted history a value is ranked against: the whole history, or (`window` N, a column of
+ *  outside data, whose levels trend for decades) the N sessions before `date`, so a past day's color never changes.
+ *  `pts` = [[date, value]] oldest first; `cache` keeps one sort per (column, day). */
+export function rankBase(pts, sortedAll, window, date, cache) {
+  if (!window || !date || !pts?.length) return sortedAll
+  const hit = cache?.get(date)
+  if (hit) return hit
+  let lo = 0, hi = pts.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid][0] < date) lo = mid + 1; else hi = mid }
+  const out = pts.slice(Math.max(0, lo - window), lo).map(p => p[1]).filter(Number.isFinite).sort((a, b) => a - b)
+  cache?.set(date, out)
+  return out
 }
 
 /** A metric that counts stocks meeting a condition has a list per day; a median / mean of a field does not. */
@@ -209,22 +252,27 @@ export default function useMonitorCustomColumns(tip) {
       history: columns[m.key]?.history ?? { state: null }, over: m.rule?.over ?? null,
       expr: m.measure === 'formula' ? m.rule?.expr : null,
       ch: customCh(m.measure, m.rule),
+      tone: m.shade?.tone ?? m.better, window: m.shade?.window ?? null, floors: m.shade?.floors ?? null,
       // (owner 2026-12-08) a cell opens the stocks meeting the rule that day (liveDrill.drillTarget)
       customId: listable(m) ? m.id : null,
     }))
     const byDate = {}
     const sorted = {}
     const base = {}
+    const derived = {}
+    const windows = {}
     for (const c of cols) {
       base[c.key] = columns[c.key]?.points ?? EMPTY
       const pts = deriveSeries(base[c.key], c.over)
+      derived[c.key] = pts
+      windows[c.key] = new Map()
       byDate[c.key] = new Map(pts.map(([d, v]) => [d, v]))
       sorted[c.key] = pts.map(p => p[1]).filter(Number.isFinite).sort((a, b) => a - b)
     }
-    return { cols, byDate, sorted, base }
+    return { cols, byDate, sorted, base, derived, windows }
   }, [metrics, data])
   return useMemo(() => {
-    const { cols, byDate, sorted, base } = built
+    const { cols, byDate, sorted, base, derived, windows } = built
     // today's live value: the tip's (a formula: off the live row and the other columns' live values, as its history
     // reads their stored ones), then the column's own across-days math on its recent sessions
     const rawLive = (c, r) => (c.expr && readsSeries(c.expr) ? undefined : c.expr
@@ -249,9 +297,12 @@ export default function useMonitorCustomColumns(tip) {
       return { ...r, ...add }
     }
     const merge = rows => (cols.length ? rows.map(mergeRow) : rows)
-    const shade = (col, v) => shadeOf(v, sorted[col.key], {
-      better: col.better, signedZero: col.measure === 'net' || col.measure === 'median' || col.measure === 'mean',
+    const shade = (col, v, date) => shadeOf(v, rankBase(derived[col.key], sorted[col.key], col.window, date,
+      windows[col.key]), {
+      better: col.tone ?? col.better, floors: col.over ? null : col.floors,
+      signedZero: col.measure === 'net' || col.measure === 'median' || col.measure === 'mean',
     })
-    return { cols, byKey: Object.fromEntries(cols.map(c => [c.key, c])), merge, mergeRow, shade, refresh: mutate }
+    return { cols, byKey: Object.fromEntries(cols.map(c => [c.key, c])), merge, mergeRow, shade, shadeWords,
+      refresh: mutate }
   }, [built, tip, mutate])
 }
