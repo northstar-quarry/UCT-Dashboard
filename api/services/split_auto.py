@@ -604,11 +604,11 @@ def which_pass(now: datetime) -> Optional[str]:
 
 
 def _quiet(now: datetime) -> bool:
-    """At night, and neither the settle (running or about to), the night fill nor the vendor check is at work."""
+    """At night, and neither the settle (running or about to) nor the night fill is at work."""
     from api.services import bars_live_store as bls
-    from api.services import bars_night_fill, bars_vendor_check
+    from api.services import bars_night_fill
     return (which_pass(now) is not None and not bls._settle.get("running") and not bls._settle_due(now)
-            and not bars_night_fill._state.get("running") and not bars_vendor_check._state.get("running"))
+            and not bars_night_fill._state.get("running"))
 
 
 def _open(st: dict, now: datetime) -> dict:
@@ -621,11 +621,17 @@ def _open(st: dict, now: datetime) -> dict:
     return st
 
 
-def due(now: datetime) -> bool:
+def pending(now: datetime) -> bool:
+    """A pass to run now. The vendor check stops at its next ticker for it, and does not start (`_must_stop` there)."""
     if mode() == "off" or not _quiet(now):
         return False
     st = _open(_load(), now)
     return not st["done"] and time.time() - st["last_at"] >= RETRY_S
+
+
+def due(now: datetime) -> bool:
+    from api.services import bars_vendor_check
+    return not bars_vendor_check._state.get("running") and pending(now)
 
 
 def _wanted(st: dict, splits: dict, today: date, how: str) -> list:
