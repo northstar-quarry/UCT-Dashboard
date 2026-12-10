@@ -65,13 +65,16 @@ export function _resetMarketStateCacheForTests() { _minuteState = { minute: NaN,
 const _listeners = new Set()
 let _timer = null
 let _armedMinute = null
+let _armedAt = null
 function _arm() {
   if (_timer != null || !_listeners.size) return
   const now = serverNow()
   _armedMinute = Math.floor(now / 60_000)
-  // (never under 50 ms: the server's clock can stand still for a moment while a fast PC is corrected, and one standing
-  // just short of the minute re-armed this at once, over and over)
-  _timer = setTimeout(_onMinute, Math.max(50, 60_000 - (now % 60_000)))
+  // (the server's clock can stand still for a moment while a fast PC is corrected: one standing just short of the minute
+  // re-armed this at once, over and over)
+  const still = now === _armedAt
+  _armedAt = now
+  _timer = setTimeout(_onMinute, Math.max(still ? 50 : 0, 60_000 - (now % 60_000)))
 }
 function _onMinute() {
   _timer = null
