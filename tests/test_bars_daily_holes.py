@@ -450,9 +450,51 @@ def test_the_daily_update_carries_them_from_the_first_day_added(monkeypatch, tf,
     assert barspack._delta_bars([{"t": d} for d in days], tf, since) == [{"t": d} for d in days[-want:]]
 
 
+@pytest.fixture
+def split(monkeypatch):
+    from api.services import bars_night_fill
+    got = {"list": set(), "since": []}
+    monkeypatch.setattr(bars_night_fill, "split_names", lambda first: got["since"].append(first.isoformat()) or got["list"])
+    return got
+
+
+@pytest.mark.parametrize("splits, want", [
+    (set(), {"XLP": "2026-05-05", "BRK-B": "2026-07-01"}), ({"XLP", "AAPL"}, {"BRK-B": "2026-07-01"}),
+    ({"BRK.B"}, {"XLP": "2026-05-05"}), (None, {}),                                        # (the list could not be read)
+])
+def test_not_of_a_ticker_that_split_since(monkeypatch, split, splits, want):
+    """Its new bars would land beside the copy's old ones."""
+    split["list"] = splits
+    monkeypatch.setattr(dh, "recent_fills", lambda: {"XLP": "2026-05-05", "BRK-B": "2026-07-01"})
+    assert barspack._filled() == want and split["since"] == ["2026-05-05"]
+
+
+def test_with_nothing_filled_no_list_is_read(monkeypatch, split):
+    monkeypatch.setattr(dh, "recent_fills", dict)
+    assert barspack._filled() == {} and split["since"] == []
+
+
 def test_the_update_is_built_with_them(monkeypatch):
-    src = inspect.getsource(barspack.build)
-    assert "bars_daily_holes.recent_fills()" in src and "_delta_bars(bars, tf, filled.get(sym))" in src
+    """Every bar from the first day filled to the newest, none skipped, at each timeframe: the browser takes the first as
+    "joined from here on" (barsIDB joinOnly). The whole pack is what it was."""
+    d = [iso(x) for x in CAL]
+    series = {"D": d, "W": [p["t"] for p in _periods(None, "W", CAL)], "M": [p["t"] for p in _periods(None, "M", CAL)]}
+    monkeypatch.setattr(barspack, "_sanitized_bars", lambda s, tf, depth: [
+        {"t": t, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for t in series[tf]])
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    monkeypatch.setattr(barspack, "_DELTA_TAIL", 2)
+    monkeypatch.setattr(barspack, "_filled", lambda: {"XLP": iso(HOLE[3])})
+    monkeypatch.setattr(barspack, "publish", lambda built: built)
+    built = barspack.build_and_upload(num_shards=1, tickers=["XLP", "ZZZ"])
+    got = json.loads(gzip.decompress(built["shards"][built["manifest"]["delta"]["name"]]))["tickers"]
+    for tf in "DWM":
+        long, short = got["XLP"][tf]["t"], got["ZZZ"][tf]["t"]
+        assert short == series[tf][-2:] and long == series[tf][-len(long):]
+        k = dh._iso(bf._wm_key_of(tf, HOLE[3])) if tf != "D" else iso(HOLE[3])
+        assert long[0] == min(k, short[0])                          # the period HOLDING the first day filled
+    whole = json.loads(gzip.decompress(next(b for n, b in built["shards"].items() if n.endswith("000.json.gz"))))["tickers"]
+    assert whole["XLP"] == whole["ZZZ"]
 
 
 # ── W and M ─────────────────────────────────────────────────────────────────────────────────────────────────────
