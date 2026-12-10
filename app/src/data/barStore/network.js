@@ -416,6 +416,9 @@ export function createNetwork({
   /** (2026-12-10) intraday key -> the first row the server holds, as its last FULL answer stated it (`held_from`,
    *  api/routers/bars `_stamp_held_from`; bounded, oldest out): `nothingOlder` */
   const heldFrom = new Map()
+  /** (2026-12-10) intraday key -> { oldest, gen }: the oldest bar held, in that life of the entry, when a scroll-back asked the
+   *  lake and then the server and neither had one older (bounded, oldest out): `nothingOlder` */
+  const olderNone = new Map()
   /** keys whose last answer was a live pair's (pair-shaped, `live_poll_ms` present): `PAIR_MUTABLE_WINDOW_S` (bounded) */
   const livePairKeys = new Set()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -1482,7 +1485,7 @@ export function createNetwork({
     if (!history || !_lakeCarries(r)) return _serverScrollJob(r, opts)
     return _lakeScrollJob(r, opts).then((res) => {
       if (res?.aborted || res?.ok || res?.dropped) return res   // (dropped: a window for a chart the member left, _landBackground)
-      if (res?.exhausted) r.lakeDone = true            // nothing older in the lake: stop asking it
+      if (res?.exhausted) { r.lakeDone = true; r.lakeDoneAt = res.oldest }   // nothing older in the lake: stop asking it
       return new Promise((resolve) => { r.queue.push({ run: () => _serverScrollJob(r, opts), resolve }); _drain(r) })
     })
   }
@@ -1495,7 +1498,7 @@ export function createNetwork({
     // A lake window is as big as a piece (historyPrepend LAKE_WINDOW_BARS), never smaller than asked.
     const want = Math.max(opts.bars ?? HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS)
     return _send(r, 'scroll', `lake:${r.key}<${oldest}`, opts.priority || 'urgent', async (got) => {
-      if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true }
+      if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true, oldest }
       return _landBackground(r, opts.priority || 'urgent', () => _joinLakeWindow(r, gen, got, oldest))
     }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal, wanted: () => r.scrollers > 0, rank: () => _lakeRank(r.key) }) })
   }
@@ -1766,6 +1769,15 @@ export function createNetwork({
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
       const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json, oldest))
+      // ⭐ (2026-12-10) BOTH SIDES SAID SO: the lake had nothing older than this bar (`lakeDoneAt`: or than a newer one), and the
+      // server's window holds no older row either and is all there is (`window_complete`: the contract's one word for it; a short
+      // or an empty window without it proves nothing). One refused for its price basis does hold older rows: no proof.
+      olderNone.delete(r.key)
+      if (r.lakeDoneAt >= oldest && json.window_complete === true && res?.ok && !(res.added > 0)
+          && !json.bars.some((b) => !(Number(b?.t ?? b?.time) >= oldest))) {
+        olderNone.set(r.key, { oldest, gen })
+        if (olderNone.size > 2000) olderNone.delete(olderNone.keys().next().value)
+      }
       if (res?.added > 0) olderDone.delete(noteKey)
       else if (res?.ok && (res.refused || res.filling)) {
         // a window still filling that added nothing is not asked again before its Retry-After, and after
@@ -2669,6 +2681,10 @@ export function createNetwork({
       if (!history?.olderBars) return false
       const from = heldFrom.get(key)
       const s = registry.peek(key)
+      // ⭐ (2026-12-10) ...or a scroll-back asked both and both said there is none (`olderNone`): a thin name whose lake LOAD failed was
+      // held 4 s for rows that do not exist. Only at that very bar, in that life of the entry, and no load of it out.
+      const none = olderNone.get(key)
+      if (none && s?.restSeen && s.bars.length > 0 && s.bars[0].t === none.oldest && s.gen === none.gen && !lakeSeeds.has(key)) return true
       return from != null && !!s?.restSeen && s.bars.length > 0 && s.bars[0].t <= from
         && !api.lakePending(key) && !api.lakeUnavailable(key) && lakeAllHeld.has(key)
     },
