@@ -275,7 +275,7 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
             # browser sends no `choose` and the manifest is master's
             **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
-            # shortcut targets (UCT_AGENT_SHORTCUT_TARGETS, default OFF; turn.shortcut_targets_enabled): ABSENT while off
+            # shortcut targets (UCT_AGENT_SHORTCUT_TARGETS_ENABLED, default OFF; turn.shortcut_targets_enabled): ABSENT while off
             **({"shortcut_targets": True} if turn.shortcut_targets_enabled() else {}),
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)

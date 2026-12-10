@@ -125,7 +125,7 @@ export function loadAgentConfig() {
       serverStream.study = !!(c && c.study === true)            // Research S4 (UCT_AGENT_STUDY, a listed admin only): absent = off
       serverStream.carryover = !!(c && c.carryover === true)    // carry-over tools (UCT_AGENT_CARRYOVER, default OFF): absent = off
       serverStream.chooseLines = !!(c && c.choose_lines === true)  // tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF): absent = off
-      serverStream.shortcutTargets = !!(c && c.shortcut_targets === true)  // shortcut targets (UCT_AGENT_SHORTCUT_TARGETS, default OFF): absent = off
+      serverStream.shortcutTargets = !!(c && c.shortcut_targets === true)  // shortcut targets (UCT_AGENT_SHORTCUT_TARGETS_ENABLED, default OFF): absent = off
       serverStream.planRepair = !!(c && c.plan_repair === true)  // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR): absent = off
       serverStream.railRepair = !!(c && c.rail_repair === true)  // R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED, admin): absent = off
       serverStream.revertException = !!(c && c.revert_exception === true)  // GAP 2 REVERT EXCEPTION (UCT_AGENT_REVERT_EXCEPTION_ENABLED, admin): absent = off
@@ -172,7 +172,7 @@ export const serverTargetRoles = () => serverStream.targetRoles === true
 // v2 structured ask (config `v2_ask`, default OFF): false until the config has answered true, and on any error. Only then does a
 // v2 step result say `asked` — while off, every step-result body is master's (AUDIT B1, #4368)
 export const serverV2Ask = () => serverStream.v2Ask === true
-/** SHORTCUT TARGETS (UCT_AGENT_SHORTCUT_TARGETS → config `shortcut_targets`): true only when the server said so. */
+/** SHORTCUT TARGETS (UCT_AGENT_SHORTCUT_TARGETS_ENABLED → config `shortcut_targets`): true only when the server said so. */
 export const serverShortcutTargets = () => serverStream.shortcutTargets === true
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.

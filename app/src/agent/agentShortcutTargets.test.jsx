@@ -1,4 +1,4 @@
-// SHORTCUT TARGETS (owner 12-09: ONE target rule across every deterministic shortcut family; UCT_AGENT_SHORTCUT_TARGETS →
+// SHORTCUT TARGETS (owner 12-09: ONE target rule across every deterministic shortcut family; UCT_AGENT_SHORTCUT_TARGETS_ENABLED →
 // server config `shortcut_targets`, DARK, default off). On, every legacy fast-path write runs the SAME G1/G2 target gate the
 // model's plan and NLM-1's instant writes run (useAgent instantGateRef); a write the rails would ask about or re-aim is "not
 // sure" and YIELDS to the planner — nothing written first, exactly one planner turn. Off: master, byte for byte.

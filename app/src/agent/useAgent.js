@@ -2831,7 +2831,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
 
-  // ⭐ SHORTCUT TARGETS (owner 12-09: ONE target rule across every shortcut family; UCT_AGENT_SHORTCUT_TARGETS → config
+  // ⭐ SHORTCUT TARGETS (owner 12-09: ONE target rule across every shortcut family; UCT_AGENT_SHORTCUT_TARGETS_ENABLED → config
   // `shortcut_targets`, DARK, default off). The legacy readers resolve a write's chart their own way per branch (named ticker,
   // position, order, deixis, subject, the only chart); on, EVERY legacy fast-path write first runs THE SAME gate the NLM-1
   // instant writes run (instantGateRef: the G1/G2 target rails the model's plan runs, on the member's TYPED words). A write the

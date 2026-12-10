@@ -1,4 +1,4 @@
-"""SHORTCUT TARGETS (UCT_AGENT_SHORTCUT_TARGETS; DARK, default OFF): the flag is SERVER-delivered. With it unset (or anything
+"""SHORTCUT TARGETS (UCT_AGENT_SHORTCUT_TARGETS_ENABLED; DARK, default OFF): the flag is SERVER-delivered. With it unset (or anything
 but exactly "1") the config payload carries NO `shortcut_targets` key at all, so the body is master's; set, the key is
 present and true. The browser half (every legacy fast-path write behind the shared target gate) is
 app/src/agent/agentShortcutTargets.test.jsx."""
