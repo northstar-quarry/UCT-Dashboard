@@ -380,7 +380,7 @@ export function createNetwork({
   stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
   /** How long ago `at` (a press) was. One later than now: the PC's clock was set back under it, nothing to wait for. */
-  const sincePress = (at) => { const ms = pressNow() - at; return ms < 0 ? Infinity : ms }
+  const sincePress = (at) => { const ms = now() - at; return ms < 0 ? Infinity : ms }
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
