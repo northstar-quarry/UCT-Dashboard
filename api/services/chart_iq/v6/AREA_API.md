@@ -392,3 +392,41 @@ every other detected shape away at every level.
 - Round 2: slingshot_setup (live state, trigger = the 4-EMA of the highs), delayed_er (confirmed report dates only),
   rubber_band, capitulation, rs_new_high (the RS line from the held SPY closes). `MIN_LEVEL` demotes a concept that fires
   on too many charts: higher_low shows at level 4+ (lab control: recall 42% vs 35% on uncalled dates).
+
+## r20 B6b (v6.23): trend level 5 shows every pool line
+
+- `trend.sens_extras` keeps the level-4 pass (12 pool lines through the v11 proof) and adds `_level5_lines`: up to
+  `SENS5_MAX` 12 more of the first `SENS5_POOL_CAP` 40 pool lines, without the proof (a 3-8 bar flag line has neither
+  3 touches nor a 15-bar span). A line is dropped only when it IS a shown line (`_pool_dup`, or the same two anchors).
+  These carry `detail.l5` and `sens` 5. Switch: `SENS5_ALL`.
+- `compose.c14_hygiene` (C14a): an `l5` line ending at a drawn line's price is that line only when its start agrees too.
+- Ladders: trend level 5 8 -> 20, cycle level 5 14 -> 24 (cycle filled 14 on the average chart).
+- Lab (train, 104 charts, level 5): trend recall 47.8% -> 61.3% (55/88 trader lines), 3.0 -> 9.5 lines per chart.
+  A tangent-line generator (major high across the lower highs) was tried and dropped: 60.7%, more clutter.
+
+## r20 B9 (v6.24): Oops trigger (Setups & signals)
+
+- `concepts.oops_trigger`: opened under the prior session's low and traded back over it (the trader's intraday Oops;
+  the close need not hold). Only on the last `OOPS_LIVE` 2 bars (older ones fire on most charts). Label "Oops trigger",
+  kind `oops_trigger`, bull. The candle area's closing "Oops reversal" is unchanged.
+- Lab, half A: Oops calls 10.0% -> 67.5% recall, 20.0% on the same tickers' random dates (lift 3.4).
+
+## r20 (v6.25): Go signal shows at level 5 only
+
+- `concepts.MIN_LEVEL["go_signal"] = 5`: on the sealed half B it fired on 8% of the calls and 12% of random dates (an
+  intraday read the daily bars cannot see). Demoted, never deleted (owner rule).
+
+## r20 C19 (v6.26): one idea, one mark per bar (pre-review audit, 95 charts)
+
+- `compose.c19_concept_said_once` (in `cross_area`): a Setups & signals marker whose idea another area already names on
+  the same bar is dropped (`CONCEPT_SAID`: MA pullback vs "Pullback 21 EMA", Oops trigger vs "Oops reversal", slingshot,
+  capitulation); a candle mark with the same label as a pattern marker on the bar ("Inside day") yields to the pattern.
+- Cycle level 5 back to 14 (the v6.23 raise to 24 added ~9 marks a chart with no measured gain).
+- Audit (v6.25 -> v6.26): same-idea pairs on one bar 7 -> 0 at level 3; bars with 4+ markers at level 3 15 -> 11;
+  level 5 marks per chart 91.6 -> 82.7 (v6.21: 52.9). No hover-text defects; 0 invalid payloads; 0.33 s median a chart.
+- `concepts._one_per_episode` (`EPISODE` 5 sessions): the same Setups & signals kind again within 5 sessions is one
+  episode and only its newest mark is drawn (Higher low d1 then d2; a pullback two days running). Audit: 66 of 281
+  higher lows and 30-44 of the pullbacks / dry-ups / launch pads were such repeats. Half-A recall unchanged
+  (day1/2 42.5, launch pad 37.5, pullback 95, oops 67.5, slingshot 72.5, stage 1 37.5).
+- Lab note: the context strip's "RS line x% under" chip (master) matches the scorer's rs_leader regex on most charts
+  (rs_leader null 20 -> 60%); read rs_leader through that.

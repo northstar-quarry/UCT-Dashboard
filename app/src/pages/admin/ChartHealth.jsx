@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { formatETFull } from '../../utils/timeAgo'
 import styles from './ChartHealth.module.css'
+import { isAppVisible } from '../../lib/deskVisibility'
+import { useConfirm } from './AdminConfirm'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 
@@ -181,21 +183,25 @@ export default function ChartHealth() {
     }
   }
 
+  // Rule 6: every poll here skips while the app or tab is hidden (a left-open Chart Health tab was polling five
+  // endpoints every 5-30 s all night).
+  const every = (fn, ms) => setInterval(() => { if (isAppVisible()) fn() }, ms)
+
   useEffect(() => {
     loadStatus()
-    const id = setInterval(loadStatus, 10000)
+    const id = every(loadStatus, 10000)
     return () => clearInterval(id)
   }, [])
 
   useEffect(() => {
     loadLiveness()
-    const id = setInterval(loadLiveness, 5000)
+    const id = every(loadLiveness, 5000)
     return () => clearInterval(id)
   }, [])
 
   useEffect(() => {
     loadSourceHealth()
-    const id = setInterval(loadSourceHealth, 10000)
+    const id = every(loadSourceHealth, 10000)
     return () => clearInterval(id)
   }, [])
 
@@ -203,7 +209,7 @@ export default function ChartHealth() {
     loadQuality()
     loadAlerts()
     loadHotTier()
-    const id = setInterval(() => {
+    const id = every(() => {
       loadQuality()
       loadAlerts()
       loadHotTier()
@@ -211,7 +217,14 @@ export default function ChartHealth() {
     return () => clearInterval(id)
   }, [])
 
+  const [confirm, confirmDialog] = useConfirm()
+
   async function runAudit(scope = 'priority') {
+    if (scope === 'universe' && !(await confirm({
+      title: 'Run the full universe audit?',
+      body: <>Every ticker on all eight timeframes: thousands of bars requests. It runs on the server for a long time and competes with members&apos; chart loads, so prefer a quiet hour.</>,
+      confirmLabel: 'Run full audit',
+    }))) return
     setRunning(true)
     setError(null)
     try {
@@ -449,6 +462,7 @@ export default function ChartHealth() {
           <div>Utilization</div><div>{((hotTier.size / hotTier.capacity) * 100).toFixed(0)}%</div>
         </div>
       </div>
+      {confirmDialog}
     </div>
   )
 }

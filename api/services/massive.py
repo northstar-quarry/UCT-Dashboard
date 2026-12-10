@@ -1434,6 +1434,24 @@ def get_etf_open_snapshots(tickers: list[str], failures: list | None = None) -> 
         return {}
 
 
+def agg_bar_session_date(bar):
+    """The trading session (a `date`) of one vendor DAILY aggregate, or None.
+
+    The vendor stamps a daily bar at the start of its trading day. Until 2026-12-04 that
+    was midnight New York. Since the 2026-12-07 session (overnight trading, the 23-hour
+    day) it is 21:00 New York the EVENING BEFORE: the bar for Monday 12/07 is stamped
+    Sunday 12/06 21:00 ET (measured 2026-12-09). Read in New York time that is the wrong
+    day; read in UTC both stamps are the session's own date (00:00 ET = 04:00 or 05:00 UTC,
+    21:00 ET the evening before = 01:00 or 02:00 UTC), so UTC is the one reading that is
+    right for every bar. The chart's own daily path (`bars_fetch._massive_raw_to_iso`)
+    has always read it this way. Daily bars only: an intraday bar's time is its own."""
+    from datetime import datetime, timezone
+    try:
+        return datetime.fromtimestamp(int(bar["t"]) / 1000, timezone.utc).date()
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return None
+
+
 def get_agg_bars(ticker: str, from_date: str, to_date: str) -> list[dict]:
     """Return daily OHLCV bars for a ticker from the Massive agg endpoint.
 

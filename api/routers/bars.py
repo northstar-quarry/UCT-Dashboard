@@ -1518,17 +1518,13 @@ def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int)
         from api.services.bar_contract import source_series
         src = source_series(tf, session)
         src_ask = _eth_src_count(int(asked)) if src != tf else int(asked)
-        tk = str(ticker).upper()
-        if not _bars_fetch._history_complete(tk, src, src_ask):
-            return
-        from api.services import bars_sqlite as _bs
-        from api.services import histfull_marker as _hfm
-        first = _bs.get_first_ts(tk, src)
         # ⛔ (2026-12-09, third review) ...AND ONLY WHILE THE STORE STILL STARTS AT THE FIRST ROW THAT FETCH RECORDED, whether
         # the marker came from this process' memory or bars.db: an admin wipe clears the memory markers of its own process
         # only, so another one's (up to 6 h) vouched for a store refilled shallow, and its new first row read as the whole
-        # series. Any mismatch, or nothing recorded: no stamp.
-        if first is not None and _hfm.recorded_first(tk, src) == int(first):
+        # series. Any mismatch, or nothing recorded: no stamp. (2026-12-09) The rule is bars_fetch.series_from, the ONE
+        # authority the device packs state it through too (ffseed.build_tf).
+        first = _bars_fetch.series_from(ticker, src, src_ask)
+        if first is not None:
             payload["series_from"] = int(first)
     except Exception:
         return

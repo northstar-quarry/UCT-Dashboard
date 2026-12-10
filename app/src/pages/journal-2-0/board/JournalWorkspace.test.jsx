@@ -158,6 +158,40 @@ describe('the Journal workspace', () => {
     expect(lastCards().filter(c => c.settings.range?.token === 'ytd')).toHaveLength(1)
   })
 
+  it('a widget\'s settings window offers its fine settings, and each one is applied and undone by Reset', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
+    const panel = screen.getByTestId('widget-settings')
+    // Before its numbers arrive the widget is known by its plan's view; the frame's settings are always there.
+    expect(within(panel).getByRole('checkbox', { name: /Show the title/ }).getAttribute('aria-checked')).toBe('true')
+    const frame = () => screen.getAllByTestId('board-widget').find(w => w.getAttribute('aria-label') === 'Net P&L')
+    expect(frame().getAttribute('data-head')).toBeNull()
+    fireEvent.click(within(panel).getByRole('checkbox', { name: /Show the title/ }))
+    expect(frame().getAttribute('data-head')).toBe('off')
+    expect(frame().getAttribute('aria-label')).toBe('Net P&L')          // still named for a screen reader
+    fireEvent.click(within(panel).getByRole('button', { name: /^Card/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'No card' }))
+    expect(frame().getAttribute('data-card')).toBe('bare')
+    // While customizing, the title bar is back: it is the handle a widget is moved by.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Reset' }))
+    expect(frame().getAttribute('data-head')).toBeNull()
+    expect(frame().getAttribute('data-card')).toBeNull()
+    expect(within(panel).getByRole('checkbox', { name: /Show the title/ }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('a widget with no title keeps its title bar while customizing', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
+    fireEvent.click(within(screen.getByTestId('widget-settings')).getByRole('checkbox', { name: /Show the title/ }))
+    fireEvent.click(within(screen.getByTestId('widget-settings')).getByRole('button', { name: 'Done' }))
+    const frame = () => screen.getAllByTestId('board-widget').find(w => w.getAttribute('aria-label') === 'Net P&L')
+    expect(frame().getAttribute('data-head')).toBe('off')
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    expect(frame().getAttribute('data-head')).toBeNull()
+  })
+
   it('saves the boards after a change, and never before the stored ones were read', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.loading = true
