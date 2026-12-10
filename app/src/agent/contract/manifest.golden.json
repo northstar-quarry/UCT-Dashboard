@@ -109,7 +109,7 @@
    "name": "chart.setSession",
    "domain": "chart",
    "target": "chart",
-   "summary": "Show or hide pre/post-market (extended hours) on one chart.",
+   "summary": "Show or hide pre/post-market (extended hours) on one chart, or add the overnight session too (24H, 8 PM to 4 AM ET).",
    "hints": null,
    "args": {
     "type": "object",
@@ -118,7 +118,8 @@
       "type": "string",
       "enum": [
        "regular",
-       "extended"
+       "extended",
+       "overnight"
       ]
      }
     },

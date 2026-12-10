@@ -80,6 +80,7 @@ import { MA_TYPES } from './movingAverages'
 import { chordForTool } from './keyboardShortcuts'
 import { useIsPaid, AuthContext } from '../../context/AuthContext'
 import { toolbarFor } from '../../utils/dividerColor'
+import { sessionToggleWrite } from '../../utils/viewSession'
 import styles from './ChartToolbar.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -644,8 +645,15 @@ function ChartSettingsPanel({
           <label className={styles.sCheck} title="Show pre-market (4:00–9:30) and post-market (16:00–20:00) price data + shading on intraday charts. Off = regular session only (9:30–4:00), with overnight gaps.">
             <input type="checkbox"
               checked={cs.extendedHoursShading ?? false}
-              onChange={e => update('extendedHoursShading', e.target.checked)} />
+              onChange={e => onUpdateSettings(sessionToggleWrite(cs, e.target.checked, e.target.checked && cs.overnightSession === true))} />
             Extended hours
+          </label>
+          {/* The session toggle's 24H, by the toggle's own write: on turns extended hours on too, off keeps them. */}
+          <label className={styles.sCheck} title="Also show the overnight session (8:00 PM to 4:00 AM ET) on intraday stock charts. Same as the session toggle's 24H.">
+            <input type="checkbox"
+              checked={(cs.extendedHoursShading ?? false) && cs.overnightSession === true}
+              onChange={e => onUpdateSettings(sessionToggleWrite(cs, e.target.checked || (cs.extendedHoursShading ?? false), e.target.checked))} />
+            Overnight session (24H)
           </label>
         </div>
         <div className={styles.sRow} style={{ marginTop: 6 }}>

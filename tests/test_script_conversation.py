@@ -166,6 +166,17 @@ def test_a_nested_colour_choice_is_written_flat_before_the_member_gets_it(conv, 
             in r["script"]["pine"])
 
 
+def test_a_read_of_a_possibly_empty_array_is_guarded_before_the_member_gets_it(conv, clean_env, model, lane):
+    """(2026-12-10, house gallery vcp) Pine v5's `and` evaluates both sides, so `array.size(bs) > 0 and
+    array.first(bs) ...` still stops the script on bar 1: the door puts the read under a lazy `?:` arm
+    (`pine_authoring.guard_empty_array_reads`)."""
+    eager = (GOOD + "var bs = array.new_float()\nif close > open\n    array.push(bs, close)\n"
+             "while array.size(bs) > 0 and array.first(bs) < close - 5\n    array.shift(bs)\nplot(array.size(bs), \"N\")\n")
+    model([writes(eager)])
+    r = ask(conv)
+    assert "while array.size(bs) > 0 ? (array.first(bs) < close - 5) : false" in r["script"]["pine"]
+
+
 def test_any_other_request_takes_the_formula_turn_and_is_not_a_script(conv, clean_env, model, lane):
     client = model([emits(A_PATCH)])
     r = ask(conv, FORMULA_REQUEST)
