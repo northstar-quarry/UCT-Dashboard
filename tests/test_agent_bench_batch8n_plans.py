@@ -176,3 +176,48 @@ def test_a_plan_whose_gate_refuses_is_skipped_and_reported_never_silent(env, mon
     md = (env["tmp"] / "out" / "combined.md").read_text(encoding="utf-8")
     assert "**SKIPPED PLANS (reported, never silent): plan 2:" in md
     assert not any("p2.json" in a for argv in env["argv"] for a in argv)                  # nothing of plan 2 ran
+
+
+# ── batch 8n (12-10, option (1)): C restricted to the items v2 PLANNED, the SAME item set dropped from every config ──────
+def _arms_for_view(c_routes, sealed=False):
+    """A/B/C over items x0..x3; C's route per item: True = every turn a v2 plan, False = a fast path took a turn."""
+    def rows(arm, st):
+        out = []
+        for n, planned in enumerate(c_routes):
+            r = {"id": f"x{n}", "status": st[n]}
+            if arm == "C":
+                r["route"] = [{"path": "model" if planned else "fast", "model_calls": 1 if planned else 0}]
+                r["measured"] = {"call_planner": [{"planner_call": "v2"}] if planned else []}
+            out.append(r)
+        return out
+    vis = "sealed" if sealed else "public"
+    return {"A": ({"arm": {"planner": "v1"}, "visibility": vis}, rows("A", ["PASS", "FAIL", "PASS", "NOT_RUN"])),
+            "B": ({"arm": {"planner": "v1"}, "visibility": vis}, rows("B", ["PASS", "PASS", "FAIL", "PASS"])),
+            "C": ({"arm": {"planner": "v2"}, "visibility": vis}, rows("C", ["FAIL", "PASS", "PASS", "PASS"]))}
+
+
+def test_c_restricted_to_v2_planned_items_drops_the_same_items_from_every_config():
+    v = ab.v2_planned_view(_arms_for_view([True, False, True, True]), sealed=False)
+    # x3 is NOT_RUN in A (not completed by all three); x1: a fast path took C's turn -> dropped from A, B and C alike
+    assert v["items_completed"] == 3 and v["items"] == 2 and v["dropped"] == 1 and v["dropped_ids"] == ["x1"]
+    assert v["configs"] == {"A": {"items": 2, "pass": 2, "fail": 0}, "B": {"items": 2, "pass": 1, "fail": 1},
+                            "C": {"items": 2, "pass": 1, "fail": 1}}
+    assert len({c["items"] for c in v["configs"].values()}) == 1                         # one item set for all three
+
+
+def test_the_v2_planned_view_is_counts_only_for_a_sealed_set_and_absent_without_a_v2_arm():
+    v = ab.v2_planned_view(_arms_for_view([True, False, True, True], sealed=True), sealed=True)
+    assert "dropped_ids" not in v and v["dropped"] == 1
+    arms = _arms_for_view([True, True, True, True])
+    arms.pop("C")
+    assert ab.v2_planned_view(arms, sealed=False) is None
+
+
+def test_the_combined_report_gives_the_v2_planned_restriction_per_plan_and_pooled():
+    comb = ab.combine_plans([{"plan": 1, "status": "complete", "arms": _arms_for_view([True, False, True, True])},
+                             {"plan": 2, "status": "complete", "arms": _arms_for_view([False, False, True, True])}], sealed=False)
+    assert comb["plans"][0]["v2_planned"]["dropped"] == 1 and comb["plans"][1]["v2_planned"]["dropped"] == 2
+    assert comb["pooled"]["C"]["v2_planned"] == {"items": 3, "pass": 2, "fail": 1, "dropped": 3}
+    md = "\n".join(ab.combined_lines(comb))
+    assert "restricted to the items C (v2) PLANNED: 2 of 3 completed (dropped from EVERY config: 1" in md
+    assert "restricted to v2-planned items: items 3 (dropped 3)" in md

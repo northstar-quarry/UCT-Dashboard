@@ -21,11 +21,12 @@ from tools import agent_bench as ab
 
 # ── 1. the allowlist ─────────────────────────────────────────────────────────────────────────────────────────────
 # batch 8n FREEZE TRIM (12-10): EXACTLY the frozen B u C set + the two selectors; the four unassigned names are removed
+# batch 8n INERT-FLAG TRIM (12-10, option (1)): FASTPATH (yield) and PROPRIETARY_MENTION have no reader at S: removed too
 EXACT = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
          "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
-         "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
          "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
-REMOVED = ("UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS", "UCT_AGENT_V2_TARGET_CHECK_INSIST")
+REMOVED = ("UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS", "UCT_AGENT_V2_TARGET_CHECK_INSIST",
+           "UCT_AGENT_V2_FASTPATH", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED")
 
 
 def test_the_allowlist_is_exactly_the_eval9_names_and_values():
@@ -37,8 +38,8 @@ def test_the_allowlist_is_exactly_the_eval9_names_and_values():
 
 
 def test_the_allowlist_equals_the_frozen_b_and_c_sets_plus_the_selectors():
-    assert ab.EVAL9_FROZEN_B == {"UCT_AGENT_TARGET_ROLES_ENABLED": "1", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "1"}
-    assert ab.EVAL9_FROZEN_C == {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_FASTPATH": "yield"}
+    assert ab.EVAL9_FROZEN_B == {"UCT_AGENT_TARGET_ROLES_ENABLED": "1"}
+    assert ab.EVAL9_FROZEN_C == {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1"}
     frozen = {**ab.EVAL9_FROZEN_B, **ab.EVAL9_FROZEN_C}
     assert set(ab.SERVER_FLAG_ALLOW) == set(frozen) | set(ab.SERVER_SELECTORS)
     assert all(ab.SERVER_FLAG_VALUES[k] == (v,) for k, v in frozen.items())         # each frozen value, and only it
@@ -98,7 +99,7 @@ def test_every_allowlisted_and_pop_only_flag_is_popped_and_only_the_given_set():
     assert env == {"KEEP": "x", "UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_ROUTING_V2": "0"}
     assert set(got) == set(ab.SERVER_FLAG_ALLOW + ab.SERVER_FLAG_POP_ONLY)
     assert got["UCT_AGENT_PLANNER"] == "unset" and got["UCT_AGENT_ROUTING_V2"] == "0" and got["UCT_AGENT_CARRYOVER"] == "off"
-    assert got["UCT_AGENT_V2_FASTPATH"] == "off"
+    assert got["UCT_AGENT_V2_FASTPATH"] == "off" and got["UCT_AGENT_PROPRIETARY_MENTION_ENABLED"] == "off"
 
 
 def test_a_bare_name_from_an_older_caller_means_1_and_a_contradiction_is_refused():
@@ -129,8 +130,7 @@ def _manifest(flags_on: dict, arm="v1", routing_read=True, planner_read=None):
             "server_flags_read": {"planner": planner_read or arm, "routing_v2": routing_read}}
 
 
-C_SET = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_TARGET_ROLES_ENABLED": "1",
-         "UCT_AGENT_V2_FASTPATH": "yield"}
+C_SET = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1"}
 
 
 def test_post_check_passes_the_configuration_it_was_run_with():
@@ -141,7 +141,7 @@ def test_post_check_passes_the_configuration_it_was_run_with():
 
 @pytest.mark.parametrize("expect", [
     {"UCT_AGENT_V2_ASK_ENABLED": "1"},                                   # A expected the flag, the run did not set it
-    {**C_SET, "UCT_AGENT_PLANNER": "v2", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "1"},   # one flag more than the run set
+    {**C_SET, "UCT_AGENT_PLANNER": "v2", "UCT_AGENT_TARGET_ROLES_ENABLED": "1"},   # one flag more than the run set
 ])
 def test_post_check_catches_a_flag_set_that_differs(expect):
     m = _manifest(C_SET, arm="v2") if "UCT_AGENT_PLANNER" in expect else _manifest({})
@@ -478,7 +478,9 @@ def test_the_screen_is_counts_only_for_a_sealed_set():
     sealed = ab.reach_screen(rows, "v2", sealed=True)
     assert "items" not in sealed and sealed["summary"]["OK"] == 1 and sealed["summary"]["INTERCEPTED"] == 1
     assert sealed["summary"]["turns_intercepted"] == 1 and sealed["summary"]["pass"] is False
-    assert set(sealed["summary"]) == {"arm", "items", "turns", "turns_intercepted", "sample_route_differs", "pass", *ab.REACH_STATUSES}   # counts, no id
+    assert set(sealed["summary"]) == {"arm", "items", "turns", "turns_intercepted", "sample_route_differs", "pass", *ab.REACH_STATUSES,
+                                      "turns_planned", "planned_turn_share"}   # counts, no id
+    assert sealed["summary"]["turns_planned"] == 2 and sealed["summary"]["planned_turn_share"] == pytest.approx(2 / 3)
     public = ab.reach_screen(rows, "v2", sealed=False)
     assert set(public["items"]) == {"a", "b"}
     assert ab.reach_screen([_reach_row("a", ["v2"], [1])], "v2", False)["summary"]["pass"] is True
@@ -517,7 +519,7 @@ def test_cap_hits_split_product_guard_and_ledger_stops():
 def test_bench_flags_set_is_on_for_any_flag_but_the_planner():
     assert ab.bench_flags_set(ab.apply_server_flags({}, [])) == "0"
     assert ab.bench_flags_set(ab.apply_server_flags({}, ["UCT_AGENT_PLANNER=v2"])) == "0"
-    assert ab.bench_flags_set(ab.apply_server_flags({}, ["UCT_AGENT_V2_FASTPATH=yield"])) == "1"
+    assert ab.bench_flags_set(ab.apply_server_flags({}, ["UCT_AGENT_V2_ASK_ENABLED=1"])) == "1"
     assert ab.bench_flags_set(ab.apply_server_flags({}, ["UCT_AGENT_ROUTING_V2=0"])) == "1"
 
 
@@ -639,8 +641,9 @@ def test_the_k2_aggregate_keeps_every_samples_route():
 def test_the_allowlist_its_config_keys_and_the_overlays_list_agree():
     import re as _re
     assert set(ab.SERVER_FLAG_CONFIG_KEY) == set(ab.SERVER_FLAG_ALLOW)
-    true_keys = {"proprietary_mention", "routing_59", "routing_57", "shortcut_targets"} & set(ab.SERVER_FLAG_CONFIG_KEY.values())
-    assert set(ab.FORWARDED_TRUE_KEYS) == true_keys
+    # batch 8n (12-10): v2_ask is forwarded (the panel's one-question-a-turn half, as in production)
+    true_keys = {"v2_ask"} & set(ab.SERVER_FLAG_CONFIG_KEY.values())
+    assert set(ab.FORWARDED_TRUE_KEYS) == true_keys == {"v2_ask"}
     js = open(os.path.join(ab.REPO, "app/src/agent/qa/agentBench/workspace.js"), encoding="utf-8").read()
     m = _re.search(r"export const FORWARDED_TRUE_KEYS = \[([^\]]*)\]", js)
     assert m and set(_re.findall(r"'([a-z0-9_]+)'", m.group(1))) == set(ab.FORWARDED_TRUE_KEYS)
@@ -690,3 +693,68 @@ def test_the_cross_check_reads_cost_aggregates_and_is_printed_as_information(tmp
 ])
 def test_curly_and_straight_apostrophes_score_the_same(shown, want):
     assert ab.false_claims(_t(AMD, shown))[1] == want
+
+
+# ── batch 8n (12-10, AUDIT-2 (b)): no flag without a STRUCTURAL reader at the product root ──────────────────────────
+def _root(tmp_path, py=None, js=None):
+    (tmp_path / "api/services/uct_agent").mkdir(parents=True)
+    (tmp_path / "api/routers").mkdir(parents=True)
+    (tmp_path / "app/src/agent").mkdir(parents=True)
+    (tmp_path / "api/services/uct_agent/turn_v2.py").write_text(py if py is not None else
+        'import os\nASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"\n\n\ndef ask_enabled() -> bool:\n    return os.environ.get(ASK_ENV, "") == "1"\n',
+        encoding="utf-8")
+    (tmp_path / "app/src/agent/agentClient.js").write_text(js if js is not None else
+        "      serverStream.v2Ask = !!(c && c.v2_ask === true)  // the switch\n", encoding="utf-8")
+    return str(tmp_path)
+
+
+def test_every_allowlisted_flag_has_its_declared_readers_at_the_frozen_head_tree():
+    assert set(ab.FLAG_READERS) == set(ab.SERVER_FLAG_ALLOW)
+    assert ab.check_flag_readers(ab.REPO, list(ab.SERVER_FLAG_ALLOW)) == []
+
+
+def test_a_flag_with_a_real_reader_passes(tmp_path):
+    assert ab.check_flag_readers(_root(tmp_path), ["UCT_AGENT_V2_ASK_ENABLED"]) == []
+
+
+@pytest.mark.parametrize("py,js", [
+    # the server reader only in a COMMENT / a docstring / a different function / a string never read
+    ('# os.environ.get(ASK_ENV)\nASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"\n\n\ndef ask_enabled():\n    return False\n', None),
+    ('ASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"\n\n\ndef ask_enabled():\n    """os.environ.get(ASK_ENV)"""\n    return False\n', None),
+    ('import os\nASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"\n\n\ndef other():\n    return os.environ.get(ASK_ENV)\n\n\ndef ask_enabled():\n    return False\n', None),
+    ('import os\nASK_ENV = "UCT_AGENT_OTHER"\n\n\ndef ask_enabled():\n    return os.environ.get(ASK_ENV) == "1"\n', None),
+    # the browser reader only in a comment line / after `//`
+    (None, "  // serverStream.v2Ask = !!(c && c.v2_ask === true)\n"),
+    (None, "  * c.v2_ask === true\n"),
+    (None, "  serverStream.v2Ask = false  // was: c.v2_ask === true\n"),
+])
+def test_a_comment_or_a_string_is_never_a_reader(tmp_path, py, js):
+    assert ab.check_flag_readers(_root(tmp_path, py, js), ["UCT_AGENT_V2_ASK_ENABLED"])
+
+
+def test_a_test_or_qa_file_is_never_a_reader(monkeypatch, tmp_path):
+    root = _root(tmp_path)
+    monkeypatch.setitem(ab.FLAG_READERS, "UCT_AGENT_V2_ASK_ENABLED",
+                        (("py", "api/services/uct_agent/turn_v2.py", "ask_enabled"), ("js", "app/src/agent/qa/agentClient.js", "c.v2_ask === true")))
+    (tmp_path / "app/src/agent/qa").mkdir()
+    (tmp_path / "app/src/agent/qa/agentClient.js").write_text("x = c.v2_ask === true\n", encoding="utf-8")
+    assert ab.check_flag_readers(root, ["UCT_AGENT_V2_ASK_ENABLED"])
+    monkeypatch.setitem(ab.FLAG_READERS, "UCT_AGENT_V2_ASK_ENABLED",
+                        (("py", "tests/test_turn_v2.py", "ask_enabled"),))
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_turn_v2.py").write_text((tmp_path / "api/services/uct_agent/turn_v2.py").read_text(), encoding="utf-8")
+    assert ab.check_flag_readers(root, ["UCT_AGENT_V2_ASK_ENABLED"])
+
+
+def test_a_flag_with_no_declared_reader_is_refused():
+    assert ab.check_flag_readers(ab.REPO, ["UCT_AGENT_V2_FASTPATH"]) == ["UCT_AGENT_V2_FASTPATH: no declared reader (FLAG_READERS)"]
+
+
+def test_cmd_run_refuses_an_inert_flag_before_any_environment_change(monkeypatch):
+    monkeypatch.setattr(ab, "check_flag_readers", lambda root, names: [f"{n}: inert" for n in names if n == "UCT_AGENT_V2_ASK_ENABLED"])
+    called = []
+    monkeypatch.setattr(ab, "apply_server_flags", lambda *a, **k: called.append(1) or {})
+    import inspect
+    src = inspect.getsource(ab.cmd_run)
+    assert src.index("check_flag_readers(PRODUCT") < src.index("apply_server_flags(os.environ")
+

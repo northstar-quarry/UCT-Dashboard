@@ -2421,8 +2421,6 @@ def git_head(root: str | None = None) -> str:
 #   UCT_AGENT_V2_ASK_ENABLED            =1      planner v2's ask_member tool (#4251)
 #   UCT_AGENT_V2_TARGET_CHECK_ENABLED   =1      planner v2's target check
 #   UCT_AGENT_TARGET_ROLES_ENABLED      =1      declared target vs reference roles (both planners)
-#   UCT_AGENT_V2_FASTPATH               =yield  planner v2 fast-path yield (unset = "all", today)
-#   UCT_AGENT_PROPRIETARY_MENTION_ENABLED =1    a proprietary field mentioned only to exclude it is not vetoed
 #   UCT_AGENT_PLANNER                   =v2     the planner selector: set from --arm (v2), never by hand against --arm
 #   UCT_AGENT_ROUTING_V2                =0 | 1  the routing selector (unset = ON, the product default; 0 = the kill switch)
 # The 8e-8g flags (plan repair, asked-for, carry-over, choose-lines) are NOT in the B/C sets: they stay POPPED ALWAYS and
@@ -2431,23 +2429,26 @@ def git_head(root: str | None = None) -> str:
 # (EVAL9_FROZEN_B | EVAL9_FROZEN_C) plus the two selectors. The four names no design assigned to B or C
 # (UCT_AGENT_ROUTING_59_ENABLED, UCT_AGENT_ROUTING_57_ENABLED, UCT_AGENT_SHORTCUT_TARGETS, UCT_AGENT_V2_TARGET_CHECK_INSIST)
 # are REMOVED: not settable, and popped always like the 8e-8g flags (recorded "off"), so none leaks in from the terminal.
+# batch 8n INERT-FLAG TRIM (12-10, option (1), AUDIT-1 + AUDIT-2): UCT_AGENT_V2_FASTPATH (yield: only on the unmerged
+# 8cea0ffe) and UCT_AGENT_PROPRIETARY_MENTION_ENABLED (#4391, open) have NO reader at S (362306c1): removed from B / C and
+# the allowlist, popped always. And no flag is accepted unless its declared reader is at the product root (FLAG_READERS).
 #: the frozen EVAL9 B and C flag sets (EVAL9-FROZEN-SPEC.md); the allowlist below must equal their union + the selectors
-EVAL9_FROZEN_B = {"UCT_AGENT_TARGET_ROLES_ENABLED": "1", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "1"}
-EVAL9_FROZEN_C = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_FASTPATH": "yield"}
+EVAL9_FROZEN_B = {"UCT_AGENT_TARGET_ROLES_ENABLED": "1"}
+EVAL9_FROZEN_C = {"UCT_AGENT_V2_ASK_ENABLED": "1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1"}
 SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
                       "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
-                      "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
                       "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
 SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
 #: batch 8n (AUDIT H): the browser-side config key each allowlisted flag is served as (None = server-only). AT THE FREEZE the
 #: allowlist must EQUAL the frozen B/C set: delete a name here AND in SERVER_FLAG_VALUES, and from workspace.js's
 #: FORWARDED_TRUE_KEYS when its key is listed there; test_agent_bench_batch8n pins the three to agree, so a partial edit fails.
-SERVER_FLAG_CONFIG_KEY = {"UCT_AGENT_V2_ASK_ENABLED": None, "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "v2_target_check",
+SERVER_FLAG_CONFIG_KEY = {"UCT_AGENT_V2_ASK_ENABLED": "v2_ask", "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "v2_target_check",
                           "UCT_AGENT_TARGET_ROLES_ENABLED": "target_roles",
-                          "UCT_AGENT_V2_FASTPATH": "v2_fastpath", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "proprietary_mention",
                           "UCT_AGENT_PLANNER": "planner", "UCT_AGENT_ROUTING_V2": "routing_v2"}
-#: the keys the overlay forwards as `true` booleans (workspace.js FORWARDED_TRUE_KEYS must equal this)
-FORWARDED_TRUE_KEYS = ("proprietary_mention",)
+#: the keys the overlay forwards as `true` booleans (workspace.js FORWARDED_TRUE_KEYS must equal this). batch 8n (12-10,
+#: AUDIT-1 / AUDIT-2): `v2_ask`, so the panel's ONE-QUESTION-A-TURN half (steps.js serverV2Ask) is on as in production;
+#: before this the bench never forwarded it (the 8n3-C basis runs had that half off)
+FORWARDED_TRUE_KEYS = ("v2_ask",)
 #: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
 #: other allowlisted flag not given = "off"
 SERVER_SELECTORS = ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
@@ -2455,7 +2456,90 @@ SERVER_SELECTORS = ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
 SERVER_FLAG_POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
                         # batch 8n freeze trim: removed from the allowlist (no design assigned them), still popped always
                         "UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS",
-                        "UCT_AGENT_V2_TARGET_CHECK_INSIST")
+                        "UCT_AGENT_V2_TARGET_CHECK_INSIST",
+                        # batch 8n inert-flag trim: no reader at S
+                        "UCT_AGENT_V2_FASTPATH", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED")
+
+#: batch 8n (12-10, AUDIT-2 (b)): every allowlisted flag's DECLARED readers at the product root. A flag is accepted only
+#: when EVERY declared reader is there, checked STRUCTURALLY (check_flag_readers): ("py", file, function) = a module
+#: constant assigned the flag's exact name (or the literal name) read by `os.environ.get(...)` / `os.environ[...]`
+#: INSIDE that module-level function (Python AST: a comment or a docstring cannot satisfy it); ("js", file, fragment) =
+#: the exact fragment on a CODE line of that file (never a `//` / `*` comment line, never after `//`). A path under a
+#: tests/ or qa/ directory, or a *.test.* file, is never a reader.
+FLAG_READERS = {
+    "UCT_AGENT_TARGET_ROLES_ENABLED": (("py", "api/services/uct_agent/turn.py", "target_roles_enabled"),
+                                       ("js", "app/src/agent/agentClient.js", "c.target_roles === true")),
+    "UCT_AGENT_V2_ASK_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "ask_enabled"),
+                                 ("js", "app/src/agent/agentClient.js", "c.v2_ask === true")),
+    "UCT_AGENT_V2_TARGET_CHECK_ENABLED": (("py", "api/services/uct_agent/turn_v2.py", "target_check_mode"),
+                                          ("js", "app/src/agent/agentClient.js", "c.v2_target_check === 'apply'")),
+    "UCT_AGENT_PLANNER": (("py", "api/services/uct_agent/turn_v2.py", "planner"),
+                          ("js", "app/src/agent/agentClient.js", "c.planner === 'v2'")),
+    "UCT_AGENT_ROUTING_V2": (("py", "api/routers/uct_agent.py", "routing_v2_enabled"),
+                             ("js", "app/src/agent/agentClient.js", "c.routing_v2 === true")),
+}
+
+
+def _reader_path_ok(rel: str) -> bool:
+    parts = rel.replace("\\", "/").split("/")
+    return not ({"tests", "qa", "__tests__"} & set(parts)) and ".test." not in parts[-1]
+
+
+def _py_reads_env(path: str, flag: str, func: str) -> bool:
+    import ast
+    try:
+        tree = ast.parse(open(path, encoding="utf-8").read())
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return False
+    consts = {t.id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and n.value.value == flag
+              for t in n.targets if isinstance(t, ast.Name)}
+    names = lambda x: (isinstance(x, ast.Name) and x.id in consts) or (isinstance(x, ast.Constant) and x.value == flag)  # noqa: E731
+    is_environ = lambda x: isinstance(x, ast.Attribute) and x.attr == "environ" and isinstance(x.value, ast.Name) and x.value.id == "os"  # noqa: E731
+    for fn in tree.body:
+        if not (isinstance(fn, ast.FunctionDef) and fn.name == func):
+            continue
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get" and is_environ(n.func.value) \
+                    and n.args and names(n.args[0]):
+                return True
+            if isinstance(n, ast.Subscript) and is_environ(n.value) and names(n.slice):
+                return True
+    return False
+
+
+def _js_has_code_fragment(path: str, fragment: str) -> bool:
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    for ln in lines:
+        t = ln.strip()
+        if t.startswith(("//", "*", "/*")):
+            continue
+        i = t.find(fragment)
+        if i >= 0 and "//" not in t[:i]:
+            return True
+    return False
+
+
+def check_flag_readers(root: str, names) -> list:
+    """batch 8n (AUDIT-2 (b)): [] when every flag in `names` has ALL its declared readers at `root`, else the problems
+    (a flag with no declared reader is a problem too: nothing inert can be set)."""
+    out = []
+    for name in names:
+        decl = FLAG_READERS.get(name)
+        if not decl:
+            out.append(f"{name}: no declared reader (FLAG_READERS)")
+            continue
+        for kind, rel, sym in decl:
+            path = os.path.join(root, *rel.split("/"))
+            ok = _reader_path_ok(rel) and os.path.isfile(path) and (
+                _py_reads_env(path, name, sym) if kind == "py" else _js_has_code_fragment(path, sym))
+            if not ok:
+                out.append(f"{name}: no reader {kind} {rel}:{sym} at the product root")
+    return out
+
+
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 
@@ -2914,9 +2998,16 @@ def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict, c
             for name, arm in plan["arms"].items()}
     cap = plan_cap_of(plan)
     budget = plan.get("remaining_usd", 0) if cap is None else cap
+    inert = []
+    for name, nsa in ns.items():
+        root_ = os.path.abspath(nsa.product_root) if getattr(nsa, "product_root", None) else REPO
+        inert += [f"{name}: {p}" for p in check_flag_readers(root_, list(_flag_pairs(arm_server_flags(nsa))))]
     g = launch_gate(arms, len(items) * k, sum(len(it["turns"]) for it in items) * k, margin_rec["value"],
                     budget, first.max_usd, margin_override=margin_rec["override"])
     g["set_sha256"], g["order_seed"], g["margin_record"] = set_sha, plan["order_seed"], margin_rec
+    if inert:
+        g["problems"] += [f"flag with no reader at the product root: {p}" for p in inert]
+        g["ok"] = False
     if cap is not None:
         # batch 8n two-plan split (AUDIT-1 (a)(b), AUDIT-2): a FIXED per-plan cap, AND the global ledger room (the shared
         # --cap-usd minus what is committed NOW) must cover this plan's gate need: asserted here, at this plan's launch
@@ -3185,8 +3276,40 @@ def combine_plans(entries: list, sealed: bool) -> dict:
             p["from_plans"][e["plan"]] = len(done_)
         ran = {c["items_ran"] for c in row["configs"].values()}
         row["equal_item_sets"] = len(ran) <= 1
+        row["v2_planned"] = v2_planned_view(e.get("arms") or {}, sealed)
+        vp = row["v2_planned"]
+        if vp:
+            for arm, c in vp["configs"].items():
+                p = pooled.setdefault(arm, {})
+                q = p.setdefault("v2_planned", {"items": 0, "pass": 0, "fail": 0, "dropped": 0})
+                for k_ in ("items", "pass", "fail"):
+                    q[k_] += c[k_]
+                q["dropped"] += vp["dropped"]
         per.append(row)
     return {"plans": per, "pooled": pooled, "sealed": sealed}
+
+
+def v2_planned_view(arms: dict, sealed: bool):
+    """batch 8n (12-10; AUDIT-1 (c), AUDIT-2 (c)): C as master ships answers some turns on the LEGACY FAST PATHS (no v2 plan).
+    The comparison is ALSO given restricted to the items the v2 arm actually PLANNED (reach OK: every turn a v2 planner
+    call). An item dropped from C is dropped from EVERY config: one item set, the same for A, B and C, and the drops are
+    counted. Sealed: counts only. None when no arm is planner v2."""
+    v2 = [arm for arm, (man, _res) in arms.items() if (man.get("arm") or {}).get("planner") == "v2"]
+    if len(v2) != 1:
+        return None
+    _m, res_v2 = arms[v2[0]]
+    ran = {r["id"] for r in res_v2 if r.get("status") != "NOT_RUN"}
+    for arm, (_m2, res) in arms.items():
+        ran &= {r["id"] for r in res if r.get("status") != "NOT_RUN"}
+    keep = {r["id"] for r in res_v2 if r["id"] in ran and reach_of(r, "v2")["reach"] == "OK"}
+    out = {"v2_arm": v2[0], "items_completed": len(ran), "items": len(keep), "dropped": len(ran) - len(keep), "configs": {}}
+    for arm, (_m2, res) in arms.items():
+        sel = [r for r in res if r["id"] in keep]
+        out["configs"][arm] = {"items": len(sel), "pass": sum(1 for r in sel if r.get("status") == "PASS"),
+                               "fail": sum(1 for r in sel if r.get("status") == "FAIL")}
+    if not sealed:
+        out["dropped_ids"] = sorted(ran - keep)
+    return out
 
 
 def combined_lines(comb: dict) -> list:
@@ -3197,11 +3320,20 @@ def combined_lines(comb: dict) -> list:
         for arm, c in p["configs"].items():
             lines.append(f"- {arm}: items ran {c['items_ran']} (not run {c['not_run']}); PASS {c['pass']}, FAIL {c['fail']}"
                          + (f"; families {c['families_ran']}" if c.get("families_ran") else ""))
+        vp = p.get("v2_planned")
+        if vp:
+            lines.append(f"- restricted to the items {vp['v2_arm']} (v2) PLANNED: {vp['items']} of {vp['items_completed']} completed "
+                         f"(dropped from EVERY config: {vp['dropped']}, a legacy fast path took a turn)")
+            for arm, c in vp["configs"].items():
+                lines.append(f"  - {arm}: items {c['items']}; PASS {c['pass']}, FAIL {c['fail']}")
         lines.append("")
     lines.append("## pooled")
     for arm, c in comb["pooled"].items():
         lines.append(f"- {arm}: items {c['items_ran']} = " + " + ".join(f"plan {k_} {v}" for k_, v in c["from_plans"].items())
                      + f"; PASS {c['pass']}, FAIL {c['fail']}")
+        if c.get("v2_planned"):
+            q = c["v2_planned"]
+            lines.append(f"  - restricted to v2-planned items: items {q['items']} (dropped {q['dropped']}); PASS {q['pass']}, FAIL {q['fail']}")
     skipped = [p for p in comb["plans"] if p["status"] == "skipped"]
     if skipped:
         lines += ["", "**SKIPPED PLANS (reported, never silent): " + "; ".join(f"plan {p['plan']}: {p['why']}" for p in skipped) + "**"]
@@ -3305,8 +3437,13 @@ def reach_screen(results: list, arm: str, sealed: bool) -> dict:
     """batch 8n: the planner-reach screen of one run (one configuration). Every item: reach_of. A SEALED set: COUNTS only
     (no id, no path per item). The screen passes when every item is OK (the intended planner, no shortcut interception)."""
     rows = {r["id"]: reach_of(r, arm) for r in results}
+    # batch 8n (12-10, AUDIT-2 (d)): the share of turns the arm's PLANNER planned (a fast-path / reader turn, or any turn of an
+    # item no planner call served, is not planned)
+    planned = sum(v["turns"] - len(v["turns_intercepted"]) for v in rows.values() if v["reach"] in ("OK", "INTERCEPTED"))
+    total = sum(v["turns"] for v in rows.values())
     summary = {"arm": arm, "items": len(rows), **{s_: sum(1 for v in rows.values() if v["reach"] == s_) for s_ in REACH_STATUSES},
-               "turns": sum(v["turns"] for v in rows.values()), "turns_intercepted": sum(len(v["turns_intercepted"]) for v in rows.values()),
+               "turns_planned": planned, "planned_turn_share": round(planned / total, 4) if total else None,
+               "turns": total, "turns_intercepted": sum(len(v["turns_intercepted"]) for v in rows.values()),
                "sample_route_differs": sum(1 for v in rows.values() if v.get("route_differs")),
                "pass": all(v["reach"] == "OK" for v in rows.values()) and bool(rows)}
     return {"summary": summary, **({} if sealed else {"items": rows})}
@@ -3317,6 +3454,7 @@ def reach_lines(rs: dict) -> list:
     lines = ["## Planner-reach screen (free; which planner each turn reached, and shortcut interception)", "",
              f"arm {s_['arm']}: items {s_['items']} = " + " + ".join(f"{k} {s_[k]}" for k in REACH_STATUSES)
              + f"; turns {s_['turns']}, intercepted before any model call {s_['turns_intercepted']}; "
+             + f"turns the planner planned {s_.get('turns_planned', '-')} (share {s_.get('planned_turn_share', '-')}); "
              + f"items whose samples' routes differ {s_.get('sample_route_differs', 0)}; "
              + ("SCREEN PASS (every item reached the intended planner, 0 interception)" if s_["pass"] else "SCREEN NOT PASSED")]
     if rs.get("items"):
@@ -4104,7 +4242,11 @@ def cmd_run(a) -> int:
     # ── environment BEFORE any api.* import ──
     # batch 8e: every allowlisted server flag is popped first; only the given ones are set (a flag-off arm is never inherited)
     # batch 8n: + the planner selector (from --arm) and the routing selector, both allowlisted (arm_server_flags)
-    server_flags_set = apply_server_flags(os.environ, arm_server_flags(a))
+    _given = arm_server_flags(a)
+    _inert = check_flag_readers(PRODUCT, list(_flag_pairs(_given)))
+    if _inert:
+        raise Refused("--server-flag with no reader at the product root (an inert flag is never set): " + "; ".join(_inert))
+    server_flags_set = apply_server_flags(os.environ, _given)
     for k in ("UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
               "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS"):
         os.environ.pop(k, None)
@@ -4388,6 +4530,12 @@ def cmd_run(a) -> int:
         with open(os.path.join(out, "reach.json"), "w", encoding="utf-8") as fh:
             json.dump(rs_, fh, indent=1)
         report += "\n" + "\n".join(reach_lines(rs_)) + "\n"
+    # batch 8n (12-10, AUDIT-1 (c)): EVERY item says whether a legacy fast path / reader took a turn (no planner plan for it),
+    # in results.json (the AUDITs' custody for a sealed set; the report itself stays counts-only for a sealed set)
+    for r in results:
+        rr = reach_of(r, a.arm)
+        r["planner_reach"] = {"reach": rr["reach"], "fast_path_turns": rr["turns_intercepted"],
+                              "fast_path_took_a_turn": rr["reach"] in ("INTERCEPTED", "FAST_PATH_ONLY")}
     for name, data in (("manifest.json", manifest), ("results.json", results)):
         with open(os.path.join(out, name), "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, ensure_ascii=False)

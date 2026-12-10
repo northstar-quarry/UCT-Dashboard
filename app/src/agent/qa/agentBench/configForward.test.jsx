@@ -23,17 +23,26 @@ it.each(['v1', 'v2'])('TARGET_ROLES unset: target_roles is absent in the %s arm 
 
 it('a v1 arm with no flag and no data store gets the harness stand-in unchanged', () => {
   expect(configForwardWanted({ BENCH_PLANNER: 'v1' })).toBe(false)
-  expect(forwardedConfig({ BENCH_PLANNER: 'v1' }, { v2_fastpath: 'yield', routing_59: true, target_roles: true })).toEqual({})
+  expect(forwardedConfig({ BENCH_PLANNER: 'v1' }, { v2_ask: true, routing_59: true, target_roles: true })).toEqual({})
 })
 
-it('V2_FASTPATH=yield: the panel receives v2_fastpath=yield; unset or not served: absent', () => {
+// batch 8n (12-10): v2_fastpath has no reader at S: never forwarded, even when served
+it('v2_fastpath (inert at S) is never forwarded', () => {
   const on = { BENCH_PLANNER: 'v2', BENCH_FLAGS_SET: '1' }
-  expect(benchConfig(on, HARNESS, { planner: 'v2', v2_fastpath: 'yield' }).v2_fastpath).toBe('yield')
-  expect('v2_fastpath' in benchConfig(on, HARNESS, { planner: 'v2' })).toBe(false)
-  expect('v2_fastpath' in benchConfig({ BENCH_PLANNER: 'v2' }, HARNESS, { planner: 'v2', v2_fastpath: 'yield' })).toBe(false)
+  expect('v2_fastpath' in benchConfig(on, HARNESS, { planner: 'v2', v2_fastpath: 'yield' })).toBe(false)
 })
 
-it.each(['proprietary_mention'])('%s is forwarded only when served true', (k) => {
+// batch 8n (12-10, AUDIT-1 / AUDIT-2): v2_ask reaches the panel when served true; FLAG OFF the config is IDENTICAL to before
+it('v2_ask is forwarded when served true; flag off, the config the panel gets is unchanged', () => {
+  const on = { BENCH_PLANNER: 'v2', BENCH_FLAGS_SET: '1' }
+  expect(benchConfig(on, HARNESS, { planner: 'v2', v2_ask: true }).v2_ask).toBe(true)
+  const off = { BENCH_PLANNER: 'v2', BENCH_FLAGS_SET: '0' }
+  expect(benchConfig(off, HARNESS, { planner: 'v2' })).toEqual({ ...HARNESS, planner: 'v2' })
+  expect(benchConfig(on, HARNESS, { planner: 'v2' })).toEqual({ ...HARNESS, planner: 'v2' })
+  expect(benchConfig(on, HARNESS, { planner: 'v2', v2_ask: false })).toEqual({ ...HARNESS, planner: 'v2' })
+})
+
+it.each(['v2_ask'])('%s is forwarded only when served true', (k) => {
   const env = { BENCH_PLANNER: 'v1', BENCH_FLAGS_SET: '1' }
   expect(forwardedConfig(env, { [k]: true })[k]).toBe(true)
   expect(k in forwardedConfig(env, {})).toBe(false)
@@ -41,7 +50,7 @@ it.each(['proprietary_mention'])('%s is forwarded only when served true', (k) =>
 })
 
 // batch 8n freeze trim: the keys of the four removed flags are never forwarded, even when served true
-it.each(['routing_59', 'routing_57', 'shortcut_targets'])('%s (removed at the freeze) is never forwarded', (k) => {
+it.each(['routing_59', 'routing_57', 'shortcut_targets', 'proprietary_mention'])('%s (removed at the freeze) is never forwarded', (k) => {
   const env = { BENCH_PLANNER: 'v1', BENCH_FLAGS_SET: '1' }
   expect(k in forwardedConfig(env, { [k]: true })).toBe(false)
 })
