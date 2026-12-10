@@ -515,6 +515,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // RTH_WHOLE (codec.rthWholeOf): the copy is every regular-session bar the server can serve of the symbol. Said only
     // of a copy handed out complete (never a cut or behind one below); today's overlay only appends, so it survives.
     const rthWhole = L.index.rthWhole?.has(S) === true
+    // SERIES_FROM (codec.seriesFromOf): the server's stated oldest row of the series (source.js `seriesFrom`). Said only of a
+    // copy handed out complete, like `rthWhole`; today's overlay only appends, so it survives.
+    const seriesFrom = L.index.seriesFrom?.get(S)
     // the seed is complete through the end of its as-of day (built after that day's 20:00 ET close)
     seed.through = Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 86400
     // ...unless its rows stop before that session's last bucket (_shortOfClose). Then:
@@ -538,6 +541,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     if (whole) seed.whole = true
     if (rthWhole) seed.rthWhole = true
+    if (Number.isSafeInteger(seriesFrom)) seed.seriesFrom = seriesFrom
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
@@ -560,6 +564,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     out.through = Math.max(seed.through, add.through)
     if (whole) out.whole = true
     if (rthWhole) out.rthWhole = true
+    if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
     return { out, why: 'ok' }
@@ -1245,6 +1250,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
         ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
+        ...(dt.seriesFrom?.size ? { series_from: Object.fromEntries([...dt.seriesFrom].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -1266,6 +1272,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
       if (index.rthWhole.size !== dt.rthWhole.size || [...dt.rthWhole].some((x) => !index.rthWhole.has(x))) {
         throw new IngestError('delta: the new file reads back another rth_whole')
+      }
+      const sfWant = dt.seriesFrom ?? new Map()
+      if (index.seriesFrom.size !== sfWant.size || [...sfWant].some(([k, v]) => index.seriesFrom.get(k) !== v)) {
+        throw new IngestError('delta: the new file reads back another series_from')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {

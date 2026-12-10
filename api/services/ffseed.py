@@ -81,6 +81,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
+# the session calendar lives in its own small module, so bars-api can read it without importing this builder (its threads)
+from api.services.rth_calendar import ET, RTH_CLOSE_MIN, RTH_OPEN_MIN, is_trading_day, rth_close_min
 
 log = logging.getLogger(__name__)
 
@@ -141,9 +143,6 @@ FIRST_PAINT_READ = {"1": 960, "5": 1152, "15": 1152, "30": 1120, "60": 1138, "D"
 #: path's sanitizer and its daily overlay see. Kept apart from FIRST_PAINT_READ, which tests pin key for key.
 WM_TAIL_READ = 600
 READ_MAX = _int_env("FFSEED_READ_MAX", 20000)
-RTH_OPEN_MIN = 9 * 60 + 30
-RTH_CLOSE_MIN = 16 * 60
-RTH_EARLY_CLOSE_MIN = 13 * 60
 MIN_SYMBOLS = _int_env("FFSEED_MIN_SYMBOLS", 1500)
 #: ⭐ A FLOOR PER TIMEFRAME (2026-11-20). The worker's store holds 1-minute bars only for the symbols members
 #: and the stream have touched (1,270 of the cap universe for the 2026-11-19 session), so one floor for every
@@ -180,12 +179,6 @@ _MARKER_FILE = ".last_ffseed_session"
 CONTENT_TYPE = "application/vnd.uct.ffseed"
 EDGE_PATH = "/api/seed/v1"
 
-try:
-    from zoneinfo import ZoneInfo
-    ET = ZoneInfo("America/New_York")
-except Exception:  # pragma: no cover - a host without tz data cannot build
-    ET = None
-
 
 class SeedBuildError(Exception):
     """A build is unfit to publish."""
@@ -200,25 +193,11 @@ def depth_for(tf: str) -> int:
 
 
 # --------------------------------------------------------------------------------------------
-# session calendar (the server's own: api/services/nyse_calendar.py, stdlib only)
+# session calendar (the server's own: api/services/rth_calendar.py)
 # --------------------------------------------------------------------------------------------
-
-def _early_closes() -> frozenset:
-    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
-    return NYSE_EARLY_CLOSES_YYYYMMDD
-
-
-def _holidays() -> frozenset:
-    from api.services.nyse_calendar import NYSE_HOLIDAYS_YYYYMMDD
-    return NYSE_HOLIDAYS_YYYYMMDD
-
 
 def _et(ts: int) -> datetime:
     return datetime.fromtimestamp(int(ts), ET)
-
-
-def rth_close_min(ymd: int) -> int:
-    return RTH_EARLY_CLOSE_MIN if int(ymd) in _early_closes() else RTH_CLOSE_MIN
 
 
 def is_rth_bar(ts: int) -> bool:
@@ -226,10 +205,6 @@ def is_rth_bar(ts: int) -> bool:
     d = _et(ts)
     m = d.hour * 60 + d.minute
     return RTH_OPEN_MIN <= m < rth_close_min(int(d.strftime("%Y%m%d")))
-
-
-def is_trading_day(d: date) -> bool:
-    return d.weekday() < 5 and int(d.strftime("%Y%m%d")) not in _holidays()
 
 
 def last_rth_bucket_ts(tf: str, asof: date) -> int:
@@ -649,7 +624,8 @@ def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]
 #:   no-period     the daily derives no period at or after the stored tail's
 #:   tail-period   the newest derived period is not the as-of session's
 #:   ahead-range   the stored row of the period in progress has a higher high or a lower low than the daily derives
-#:   ahead-volume  that row has only more volume than the daily derives (its range is inside the daily's)
+#:   ahead-volume  that row has more volume than the daily derives, its range inside the daily's, and another open, high,
+#:                 low or close (the same four prices are packed: `keep_volume`)
 #:   basis         the first derived period opens a split-sized step away from its stored row
 #:   error         the overlay raised
 #:   unknown       it answered None and told no reason (a path this list does not know: a rail fails first)
@@ -704,7 +680,12 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
             _why(why, "stale-tail")
         else:
             said: List[str] = []
-            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append)
+            # ⛔ (2026-12-10) `keep_volume`: the M pack of 2026-12-10 was REFUSED (1,133 symbols, floor 1,500): 2,385 symbols
+            # left out as `overlay-ahead-volume`, a stored month with more volume than its stored days. The worker re-buys
+            # the month until 20:00 ET and the day once (~17:00), so one after-hours share was enough. The same prices
+            # with only more volume are the same sessions: packed, with the stored (later, larger) volume.
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append,
+                                        keep_volume=True)
             if ov is not None:
                 rows, derived = ov[0], True
             else:
@@ -830,7 +811,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              complete_1m: Optional[Callable[[str], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
-             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
+             thin: Optional[Callable[[str], bool]] = None,
+             series_from: Optional[Callable[[str, str, int], Optional[int]]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -886,6 +868,18 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_whole = ffseed_intraday.whole_series(asof)
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
+    # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
+    # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
+    # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
+    # computation; the pack is the regular-session grid, whose stored series is `tf` itself, bar_contract.source_series).
+    # A device then holds the whole series while its rows reach back to it (client reducer `wholeFrom`). D / W / M: none
+    # (the daily answer makes no such claim; the full-depth daily pack already says `whole`). The default goes with the
+    # default gate, as `series_whole` does.
+    if series_from is None and complete is None and tf not in fmt.DATE_TFS and _int_env("FFSEED_SERIES_FROM", 1):
+        from api.services import bars_fetch
+        series_from = bars_fetch.series_from
+    if tf not in fmt.DATE_TFS:
+        stats["series_from"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     # (2026-12-09) WHERE THE TIME GOES, per step (`stats["secs"]`, logged with the pack): the store reads with the serve
@@ -986,6 +980,14 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 if named:
                     pb.mark_rth_whole(sym)
                     stats["rth_whole"] += 1
+            if series_from is not None and tf not in fmt.DATE_TFS and every_row and not clipped:
+                try:
+                    first = series_from(sym, tf, n)
+                except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                    first = None
+                if first is not None:
+                    pb.mark_series_from(sym, int(first))
+                    stats["series_from"] += 1
         if is_quiet:
             stats["quiet"] += 1
         if last_bucket is not None and int(bars[-1]["t"]) == last_bucket:
