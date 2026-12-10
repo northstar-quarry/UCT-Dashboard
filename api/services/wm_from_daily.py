@@ -8,6 +8,8 @@ accuracy bug, and it keeps W / M off the device, which holds every daily already
 
 ⛔ IT CHANGES NUMBERS MEMBERS SEE. `BARS_WM_FROM_D=1` is the ONE switch (default off); nothing is written, scheduled or
 published without it. The dry run (`count`) writes nothing and needs no switch.
+`BARS_WM_FROM_D=dry` runs that count in the nightly slot and LOGS it, every line starting `[wm-dry]` (`railway logs`): the
+counts, then the 20 biggest price changes. It writes nothing to the bars store and publishes nothing.
 
 WHAT IS REWRITTEN. A HELD, COMPLETED week / month behind the one in progress whose days the daily holds (from the first
 daily on), to the app's own resample of the SERVED daily (`_fmt_sqlite_bars` -> `_resample_weekly_iso` / `_monthly_iso`:
@@ -62,6 +64,10 @@ BUCKETS = ("volume only", "under 0.1%", "0.1% to 1%", "over 1%")
 
 def enabled() -> bool:
     return os.environ.get("BARS_WM_FROM_D", "0") == "1"
+
+
+def dry() -> bool:
+    return os.environ.get("BARS_WM_FROM_D", "0").strip().lower() == "dry"
 
 
 def nightly_cap() -> int:
@@ -230,15 +236,21 @@ def agrees(sym: str) -> bool:
 # ── the dry run ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def count(symbols: Optional[Iterable[str]] = None, *, plan_one: Callable[..., dict] = plan_symbol,
-          splits=vendor_splits, top: int = 20) -> dict:
+          splits=vendor_splits, top: int = 20, stop: Callable[[], bool] = lambda: False, pause: float = 0.0) -> dict:
     """WRITES NOTHING. What a full run would change: tickers, bars by size, tickers skipped by reason, and the `top`
-    biggest price changes (one a ticker) with old and new values."""
+    biggest price changes (one a ticker) with old and new values. `stop` ends it early (`last`: the last ticker read)."""
     sp, trusted = splits(), proven()
     res = {"tickers": 0, "changed": 0, "same": 0, "skipped": {}, "failed": 0,
-           "bars": {tf: {b: 0 for b in BUCKETS} for tf in TFS}, "left": {tf: 0 for tf in TFS}, "top": []}
+           "bars": {tf: {b: 0 for b in BUCKETS} for tf in TFS}, "left": {tf: 0 for tf in TFS}, "top": [],
+           "done": True, "last": None}
     worst = []
-    for sym in (list(symbols) if symbols else universe()):
+    for sym in (list(symbols) if symbols is not None else universe()):
+        if stop():
+            res["done"] = False
+            break
         res["tickers"] += 1
+        res["last"] = sym
+        time.sleep(pause)
         try:
             p = plan_one(sym, sp, trusted)
         except Exception as e:  # noqa: BLE001 - one bad series never ends the count
@@ -261,6 +273,25 @@ def count(symbols: Optional[Iterable[str]] = None, *, plan_one: Callable[..., di
         if best:
             worst.append(best)
     res["top"] = sorted(worst, key=lambda x: -x["pct"])[:top]
+    return res
+
+
+#: the dry run's own place in the universe (its file, never the bars store): a night that ran out of time goes on
+_DRY_STATE = "wm_from_daily_dry.json"
+DRY_PREFIX = "[wm-dry]"
+
+
+def dry_run(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, pause: float = 0.02) -> dict:
+    """One night's count, LOGGED (`DRY_PREFIX`); from where the last unfinished one stopped."""
+    cursor = _load_state(_DRY_STATE).get("cursor") or ""
+    todo = [s for s in universe() if s > cursor]
+    res = count(todo, splits=splits, stop=stop, pause=pause)
+    _save_state({"cursor": "" if res["done"] else res["last"] or cursor, "at": time.time()}, _DRY_STATE)
+    head = {k: v for k, v in res.items() if k != "top"}
+    _log.warning("%s summary after=%s of=%d %s", DRY_PREFIX, cursor or "-", len(todo), json.dumps(head, sort_keys=True))
+    for i, x in enumerate(res["top"], 1):
+        _log.warning("%s top %d %s %s %s %.2f%% old %s new %s", DRY_PREFIX, i, x["sym"], x["tf"], x["t"], x["pct"],
+                     ",".join(f"{v:g}" for v in x["old"]), ",".join(f"{v:g}" for v in x["new"]))
     return res
 
 
@@ -309,17 +340,17 @@ def device_symbols() -> List[str]:
     return [s for s in names if _checked(s)]
 
 
-def _load_state() -> dict:
+def _load_state(name: str = "wm_from_daily.json") -> dict:
     try:
-        with open(_path("wm_from_daily.json"), encoding="utf-8") as f:
+        with open(_path(name), encoding="utf-8") as f:
             s = json.load(f)
         return s if isinstance(s, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def _save_state(s: dict) -> None:
-    p = _path("wm_from_daily.json")
+def _save_state(s: dict, name: str = "wm_from_daily.json") -> None:
+    p = _path(name)
     tmp = f"{p}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(s, f, sort_keys=True)
@@ -383,10 +414,46 @@ def undo(sym: str) -> dict:
     return {tf: bf.wm_undo(sym, tf) for tf in TFS}
 
 
+NIGHT_MAX_S = 2 * 3600            # one night's work, at most...
+NIGHT_START_MIN, NIGHT_LAST_START_MIN, NIGHT_END_MIN = 190, 300, 360     # ...started 03:10-05:00 ET, over by 06:00
+
+
+def _pack_building() -> bool:
+    """Is this process building the seed packs (the worker, some nights past 03:10 ET)?"""
+    try:
+        from api.services import ffseed
+        return bool(ffseed.building())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def night_due(now: datetime, last: Optional[date]) -> bool:
+    """May tonight's work start? Once a day, off-hours, and never beside a pack build: it waits for one to end, and gives
+    the night up when none of the window is left."""
+    m = now.hour * 60 + now.minute
+    return last != now.date() and NIGHT_START_MIN <= m < NIGHT_LAST_START_MIN and not _pack_building()
+
+
+def night_over(now: datetime, started: float) -> bool:
+    """Must the work under way stop? Its time is up, the morning is here, or a pack build has begun."""
+    return (time.monotonic() - started > NIGHT_MAX_S or now.hour * 60 + now.minute >= NIGHT_END_MIN
+            or _pack_building())
+
+
+def night() -> dict:
+    """Tonight's work, by the switch: the count, logged (`dry`), or the run (`1`)."""
+    started = time.monotonic()
+
+    def stop() -> bool:
+        return night_over(datetime.now(_ET), started)
+    return dry_run(stop=stop) if dry() else run(stop=stop)
+
+
 def start_nightly_loop() -> bool:
-    """03:10 ET every day, leader only. Not started at all unless BARS_WM_FROM_D=1."""
+    """03:10 ET every day, leader only, low priority (the background lane, off the serving CPU). Not started at all unless
+    BARS_WM_FROM_D is 1 or dry."""
     from api.services import bars_api_roles, bars_cpu_pin
-    if not enabled() or bars_api_roles.role() == "follower":
+    if not (enabled() or dry()) or bars_api_roles.role() == "follower":
         return False
 
     def _loop():
@@ -394,12 +461,12 @@ def start_nightly_loop() -> bool:
         while True:
             time.sleep(60)
             now = datetime.now(_ET)
-            if now.hour == 3 and now.minute >= 10 and last != now.date():
+            if night_due(now, last):
                 last = now.date()
                 try:
                     from api.services import bg_lane
                     with bg_lane.turn("wm-from-daily"):
-                        run(stop=lambda: datetime.now(_ET).hour >= 7)
+                        night()
                 except Exception as e:  # noqa: BLE001
                     _log.warning("[wm-from-daily] the night failed: %s", type(e).__name__)
     bars_cpu_pin.background_thread(_loop, "wm-from-daily-nightly").start()

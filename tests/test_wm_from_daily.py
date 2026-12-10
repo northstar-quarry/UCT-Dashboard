@@ -10,6 +10,7 @@
   W6 a night writes at most its cap and the next goes on from there
   W7 the dry run's counts: volume only / under 0.1% / 0.1% to 1% / over 1%, and the biggest changes
   W8 the device's list: only a ticker checked in agreement, and not once its history has moved
+  W10 `dry`: the nightly slot counts and logs on one prefix, writes nothing, stops on time and goes on the next night
   W9 the device's own resample equals the server's, on a fixture both read (wm_from_daily_fixture.json)
 All data synthetic.
 """
@@ -264,6 +265,82 @@ def test_W8_the_devices_list_follows_the_history(on):
     assert m["wm_from_d"] == {"symbols": ["AAA"]}
     _put("AAA", "D", [{**daily[20], "c": daily[20]["c"] + 0.2}])       # a correction of an old day
     assert wfd.device_symbols() == [], "its daily moved after the check"
+
+
+def _store_dump():
+    return list(bs._conn().iterdump())
+
+
+def test_W10_dry_logs_the_count_and_writes_nothing(on, caplog):
+    daily = _seed("AAA", spoil=_stale)
+    _seed("BBB", spoil=lambda tf, p: p.update(v=p["v"] + 1))
+    _seed("CCC", spoil=lambda tf, p: p.update({f: p[f] * 1.4 for f in ("o", "h", "l", "c")}))
+    on.setenv("BARS_WM_FROM_D", "dry")
+    on.setattr(wfd, "vendor_splits", lambda: {})
+    before = _store_dump()
+    with caplog.at_level("WARNING"):
+        res = wfd.dry_run(splits=lambda: {}, pause=0)
+    assert _store_dump() == before, "the bars store was written"
+    assert wfd.run(pause=0) == {"refused": "BARS_WM_FROM_D is off"}, "dry is never the run"
+    m = ffseed.build(tfs=("D",), symbols=["AAA"], asof=LAST, comp="raw", min_symbols=1, splits=lambda a, s: None,
+                     workers=1)["manifest"]
+    assert "wm_from_d" not in m
+    lines = [r.getMessage() for r in caplog.records if r.name == wfd._log.name]
+    assert lines and all(x.startswith(wfd.DRY_PREFIX + " ") for x in lines)
+    (head,) = [x for x in lines if " summary " in x]
+    got = json.loads(head[head.index("{"):])
+    assert (got["tickers"], got["changed"], got["skipped"], got["done"]) == (3, 2, {"basis": 1}, True)
+    assert got["bars"]["W"]["volume only"] > 20 and got["bars"]["W"]["0.1% to 1%"] > 5
+    (top,) = [x for x in lines if " top " in x]
+    assert top.startswith("[wm-dry] top 1 AAA ") and res["top"][0]["t"] in top and "%" in top and " old " in top
+    assert daily
+
+
+def test_W10_a_night_that_runs_out_of_time_goes_on(on, caplog):
+    for s in ("AAA", "BBB", "CCC"):
+        _seed(s)
+    left = [2]
+
+    def stop():
+        left[0] -= 1
+        return left[0] < 0
+    assert (wfd.dry_run(splits=lambda: {}, pause=0, stop=stop)["tickers"], wfd._load_state(wfd._DRY_STATE)["cursor"]) == (2, "BBB")
+    res = wfd.dry_run(splits=lambda: {}, pause=0)
+    assert res["tickers"] == 1 and res["done"] and wfd._load_state(wfd._DRY_STATE)["cursor"] == ""
+    assert wfd._load_state() == {}, "its place is its own, not the run's"
+
+
+def test_W10_the_slot_is_off_hours_bounded_and_never_beside_a_pack_build(on):
+    import time as _t
+    from datetime import datetime
+    at = lambda h, m: datetime(2026, 12, 10, h, m)       # noqa: E731
+    on.setattr(ffseed, "building", lambda: False)
+    assert [wfd.night_due(at(*x), None) for x in ((3, 9), (3, 10), (4, 59), (5, 0), (12, 0))] == [False, True, True, False, False]
+    assert wfd.night_due(at(3, 30), date(2026, 12, 10)) is False, "once a day"
+    now = _t.monotonic()
+    assert wfd.night_over(at(3, 30), now) is False
+    assert wfd.night_over(at(6, 0), now) is True and wfd.night_over(at(3, 30), now - wfd.NIGHT_MAX_S - 1) is True
+    on.setattr(ffseed, "building", lambda: True)
+    assert wfd.night_due(at(3, 30), None) is False and wfd.night_over(at(3, 30), now) is True
+
+
+def test_W10_the_switch_picks_the_nights_work(on):
+    ran, started = [], []
+    on.setattr(wfd, "dry_run", lambda **k: ran.append("dry") or {})
+    on.setattr(wfd, "run", lambda **k: ran.append("run") or {})
+    import api.services.bars_cpu_pin as pin
+    on.setattr(pin, "background_thread", lambda fn, name: type("T", (), {"start": lambda self: started.append(name)})())
+    for v, loop, work in (("dry", True, "dry"), ("DRY", True, "dry"), ("1", True, "run")):
+        on.setenv("BARS_WM_FROM_D", v)
+        ran.clear()
+        assert wfd.start_nightly_loop() is loop
+        wfd.night()
+        assert ran == [work], v
+    assert len(started) == 3
+    for v in ("0", "", "yes"):
+        on.setenv("BARS_WM_FROM_D", v)
+        assert wfd.start_nightly_loop() is False, v
+    assert len(started) == 3
 
 
 def _fixture():
