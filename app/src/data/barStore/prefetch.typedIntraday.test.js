@@ -71,14 +71,15 @@ describe('typed intraday warm', () => {
   })
 
   it('where the pack is not coming (lib/lightPacks.js), an old stamp never reads a ticker as a prefix', async () => {
-    localStorage.setItem('uct.lightPacks', '1')              // (jsdom reports no mouse: a light browser)
+    localStorage.setItem('uct.lightPacks', '1')
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })   // (a metered line)
     try {
       const w = await boot()
       const typed = w.pf.warmTypedSymbol('NEWX', '60')
       await w.server.drain()
       await expect(typed).resolves.toBe('network')
       expect(ofTf(w.server.calls, '60')).toEqual(['NEWX'])
-    } finally { localStorage.removeItem('uct.lightPacks') }
+    } finally { localStorage.removeItem('uct.lightPacks'); Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true }) }
   })
 
   it('a key already held and painting is not asked again', async () => {

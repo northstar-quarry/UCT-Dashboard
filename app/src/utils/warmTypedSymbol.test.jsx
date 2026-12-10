@@ -75,10 +75,11 @@ describe('warmTypedSymbol', () => {
     vi.stubGlobal('fetch', f)
     localStorage.setItem('barspack.version', '2026-11-10')
     localStorage.setItem(LIGHT_PACKS_KEY, '1')
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })   // (a metered line)
     __resetLightPacksForTests()
     try {
       await expect(warmTypedSymbol('GOO', 'D')).resolves.toBe('network')
-    } finally { localStorage.removeItem(LIGHT_PACKS_KEY); __resetLightPacksForTests() }
+    } finally { localStorage.removeItem(LIGHT_PACKS_KEY); Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true }); __resetLightPacksForTests() }
   })
 
   it('a pack-seeded name WITH a today seed: promoted to memory, NO request', async () => {
