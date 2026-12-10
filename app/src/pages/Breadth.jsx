@@ -72,6 +72,7 @@ export {
 import SurfaceHeader from './SurfaceHeader'
 import { useInTerminalPanel, PanelState } from '../components/terminal'
 import jsonFetcher from '../utils/jsonFetcher'
+import { prefetchLastGood } from '../lib/lastGood'
 import { formatNumber, formatNumberMax } from '../lib/presentation/presentationPrimitives'
 import { AgentDockButton } from '../agent/AgentProvider'
 import { useBreadthAgentHost } from '../agent/hosts/usePageAgentHosts'
@@ -988,6 +989,16 @@ export default function Breadth() {
     const cancel = window.cancelIdleCallback || clearTimeout
     const id = idle(preloadDrillModal)
     return () => cancel(id)
+  }, [])
+  // (owner 2026-12-10, "load instantly when clicking on them") the Positioning tab's overview is warmed into this
+  // device's kept answers while the member is on another tab, so even a first click paints at once (lib/lastGood)
+  useEffect(() => {
+    if (activeTab === 'positioning') return undefined
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 2500))
+    const cancel = window.cancelIdleCallback || clearTimeout
+    const id = idle(() => prefetchLastGood('/api/positioning/overview', jsonFetcher, d => Array.isArray(d?.gauges)))
+    return () => cancel(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page open, not per tab flip
   }, [])
   // While a list is open, the sessions either side of it load in the
   // background, so stepping a day ( ‹ › or [ ] ) is instant too.
