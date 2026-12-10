@@ -2801,7 +2801,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   //   HARD  no-reference: a board of 2+ and the words refer to no chart at all (master's cue logic); contradiction: P is
   //         non-empty and the group writes NONE of its charts (a group that writes one of them and others: a card).
   //   S     an anchor that is not a context ref; a stated count no single action's charts match; a deictic with no
-  //         referent (no click, no subject, no last_change_charts) — told to the MODEL, which re-aims or asks.
+  //         referent — the deictic rail asks, and the words name nothing else (no true relation cue, ticker, label, place or
+  //         position) with no click, no subject, no last_change_charts — told to the MODEL, which re-aims or asks (#4549 K14:
+  //         read apart from the relation cue, so it fires; a deictic that is also relational stays on the relation path).
   //   CARD  every write P does not confirm, and EVERY step that declares an anchor (A1: never run) — an approval card that names
   //         each target by ticker and position ("TSLA, bottom-right, under QQQ"); never a refusal round for a reader miss.
   //   otherwise (every written chart in P, no anchor): it runs.
@@ -2828,11 +2830,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const anc = (anchors || []).filter(Boolean)
     if (anc.some(a => a.invalid)) return { tier: 'S', why: 'anchor-unknown', rails: ['layout-anchor'], wrote, candidates: [] }
     const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
-    const relationCue = (() => {
+    // the WORDS state a relation ("under QQQ", "left of it"); a deictic ask / refuse is a relation cue too (for P), but it is read
+    // apart first: a deictic with NO referent goes back to the model as S (below) — #4549 review K14: folded into relationCue it
+    // could never fire, and those turns fell to a card, or ran when every written chart was in P
+    const wordsRelation = (() => {
       try { if (relationMatch(text)) return true } catch { /* not read */ }
-      if (d?.ask || d?.refuse) return true
       try { return anchorRelSpans(text, { clickToo: true }).length > 0 } catch { return false }
     })()
+    const deictic = !!(d?.ask || d?.refuse)
+    const relationCue = wordsRelation || deictic
     if (relationCue) for (const a of anc) P.delete(String(a.ref))
     // ── HARD: no reference at all (master's cue logic), then a contradiction ──
     const named = chartsNamedBy(words, live, sel)
@@ -2844,6 +2850,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // member referred to a chart, so a write there is unconfirmed (a card), never "did not refer to any chart"
     const toks = new Set(lower.split(/[^a-z]+/).filter(Boolean))
     const positionCue = placedBoard && live.some(c => { const pw = String(c.position).toLowerCase().split(/[^a-z]+/).filter(Boolean); return pw.length > 0 && pw.every(w => toks.has(w)) })
+    // S: a deictic with NO referent — the words point back ("this / that chart") and name nothing else: no TRUE relation cue
+    // (relationMatch / anchorRelSpans), no chart named by ticker or label, no place or position, no click, no subject, no fresh
+    // last change. (The deictic rail also asks on relations the readers do not parse — "to the right of NVDA", "diagonal from SPY";
+    // those name their landmark, so they stay on the relation path: a card.)
+    const deicticNoReferent = deictic && !wordsRelation && !named.size && !boardTickers.length && !placed && !positionCue && !groundsAny &&
+      !sel && !subj && !lcc?.length
     if (live.length > 1 && !named.size && !boardTickers.length && !placed && !positionCue && !groundsAny && !sel && !subj && !relationCue && !d?.ask && !d?.refuse) {
       return { tier: 'H', why: 'no-reference', rails: ['layout-none'], wrote, candidates: [] }
     }
@@ -2857,7 +2869,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       for (const o of ops) { const w = chartsWrittenOn(host, [o]); if (!w.size) continue; const s = by.get(o.action) || new Set(); for (const c of w) s.add(c); by.set(o.action, s) }
       if (![...by.values()].some(s => s.size === count)) return { tier: 'S', why: 'count', rails: ['layout-count'], wrote, candidates: [], count }
     }
-    if ((d?.ask || d?.refuse) && !relationCue && !sel && !subj && !lcc?.length) return { tier: 'S', why: 'deictic', rails: ['layout-deixis'], wrote, candidates: [] }
+    if (deicticNoReferent) return { tier: 'S', why: 'deictic', rails: ['layout-deixis'], wrote, candidates: [] }
     // ── CARD: anything P does not confirm, and every anchored step (never run) ──
     if (anc.length || wrote.some(c => !P.has(c))) {
       const pos = (r) => live.find(c => String(c.ref) === String(r)) || null

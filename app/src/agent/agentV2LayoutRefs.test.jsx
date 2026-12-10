@@ -107,7 +107,7 @@ const lg = op('chart.setScale', { scale: 'log' })
 const rsi = (sym) => (c) => ({ action: 'indicator.add', target: `ixe:${refOf(c, sym)}`, args: { defId: 'rsi', inputs: null } })
 const h = (o) => createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16)
 
-async function turns(words, plans, { layout = true, check = 'card' } = {}) {
+async function turns(words, plans, { layout = true, check = 'card', select = null } = {}) {
   agentClient._resetAgentConfig()
   if (check) vi.spyOn(agentClient, 'serverV2TargetCheck').mockImplementation(() => check)
   if (layout) vi.spyOn(agentClient, 'serverV2LayoutRefs').mockImplementation(() => true)
@@ -115,6 +115,7 @@ async function turns(words, plans, { layout = true, check = 'card' } = {}) {
   const script = plans.flatMap(g => [{ group: g }, { reply: 'Done.' }])
   const srv = installStepServer(p, script)
   const { say, board } = p.mount(...FOUR())
+  if (select) p.select(select)                                          // a click on that chart (its board id)
   for (const t of words) {
     await say(t)
     await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 })
@@ -219,6 +220,23 @@ describe('verifier: relations always CARD (A1/A2), never run, never refused for 
       expect(r.tfs).toBe(UNCHANGED); expect(r.cards).toBe(1)
     }, 40000)
   }
+  // (#4549 review K14) a deictic with NO referent goes back to the model (S), read apart from the true relation cues
+  it('K14 (i): a deictic with no referent (no click, no subject, no last change) → the S objection, nothing written, no card', async () => {
+    const r = await turns(['tune that chart for me'], [[tf('NVDA')]])
+    expect(r.status).toEqual(['refused'])
+    expect(r.refusal).toBe('Target check: the member said "this / that" with nothing selected and no earlier chart to point back to, not c3 (Chart (NVDA)). Ask them which chart (ask_member).')
+    expect(r.cards).toBe(0); expect(r.tfs).toBe(UNCHANGED)
+  }, 40000)
+  it('K14 (ii): the same words with a click → no deictic objection', async () => {
+    const r = await turns(['tune that chart for me'], [[tf('NVDA')]], { select: 'c2' })
+    expect(r.status).toEqual(['proposed']); expect(r.cards).toBe(1); expect(r.tfs).toBe(UNCHANGED)
+    expect(r.refusal).not.toMatch(/this \/ that/)                                          // the click is the referent: never the S objection
+  }, 40000)
+  it('K14 (iii): deictic AND relational ("the one under that chart"), no click → the relation path (a card), never the S objection', async () => {
+    const r = await turns(['make the one under that chart weekly'], [[tf('TSLA', ['QQQ', 'below'])]])
+    expect(r.refusal).not.toMatch(/this \/ that/)
+    expect(r.status).toEqual(['proposed']); expect(r.cards).toBe(1); expect(r.tfs).toBe(UNCHANGED)
+  }, 40000)
   it('A1 evasion: "make QQQ weekly" planned as TSLA anchored on QQQ → HARD (the anchor stays in P without a relation cue)', async () => {
     const r = await turns(['make QQQ weekly'], [[tf('TSLA', ['QQQ', 'below'])]])
     expect(r.refusal).toMatch(/words name c2 \(Chart \(QQQ\)\), not c4/); expect(r.cards).toBe(0); expect(r.tfs).toBe(UNCHANGED)
