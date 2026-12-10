@@ -2131,6 +2131,27 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().nothingOlder?.(key)
   }
+  /**
+   * ⭐⭐ (2026-12-10, the extended-hours sweep: 4 s freezes on quiet names, FTI, MOH, TAP, SF, TME, SPXC...) IS ONLY THE NEWEST
+   * CLOSED BAR OF THE HELD ANSWER UNPROVED? The server proves a name that printed nothing only LIVE_LATE_S (30 s) behind
+   * its clock (api/services/bars_live_store proven_through_s), so for 30 s after every bar closes a quiet name's answer
+   * reads `unverified` and the copy reads behind the clock (_behindClock). The prepare's contract is to paint it UPDATING
+   * once its own ask and the roll hold are spent (_untilClosed); but the switch asked peekDisplayable again, read
+   * "behind", and nothing could wake it: no request was due before its 4 s hang guard.
+   * True when the server ANSWERED on this page and its proof (`verified_through`) reaches the START of the newest closed
+   * bucket: every bar before that one is proved held or proved empty, and that one is all that may still come. ⛔ A proof
+   * that stops any earlier (a store that lags, a stream that broke, none) is false: more than one bar could land after
+   * the paint. Read by the switch only once its prepare has reported (useSymbolHandoff), never as "current".
+   */
+  function onlyNewestUnproven(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf)) return false
+    const s = S().peek(key)
+    if (!_answeredHere(s, key) || s.needsFull || s.pendingHistoryRev != null || s.error) return false
+    const newest = bucketStartUnix(Math.floor(_proofRollMs(key, p.tf, showExtended) / 1000) - 1, p.tf)
+    return Number.isFinite(s.verifiedThrough) && Number.isFinite(newest) && s.verifiedThrough >= newest
+  }
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().deepPending?.(key)
@@ -3356,7 +3377,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3392,6 +3413,7 @@ export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts)
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
 export function nothingOlder(sym, tf, opts = {}) { return _f().nothingOlder(sym, tf, opts) }
+export function onlyNewestUnproven(sym, tf, opts = {}) { return _f().onlyNewestUnproven(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailable(sym, tf, opts) }
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }

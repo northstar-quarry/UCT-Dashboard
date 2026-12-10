@@ -254,6 +254,14 @@ function viewDrawsNone(sym, tf, sess) {
 function nothingOlder(sym, tf, sess) {
   try { return storePrefetch.nothingOlder?.(sym, fetchTf(tf), sess) === true } catch { return false }
 }
+/** (the intraday prepare) the server's answer is held, it covers the view, and only its newest closed bar is unproved
+ *  (prefetch.onlyNewestUnproven); false for a source without the read, or a failure */
+function coversButNewest(sym, tf, sess, need) {
+  try {
+    return storePrefetch.onlyNewestUnproven?.(sym, fetchTf(tf), sess) === true
+      && (storePrefetch.heldRows?.(sym, fetchTf(tf), { ...sess, upTo: need, answered: true }) ?? 0) >= need
+  } catch { return false }
+}
 /** (paintsWholeNow) the store's proof that it holds the name's whole series for the key; false for a source without it */
 function holdsWholeSeries(sym, tf, sess) {
   try { return storePrefetch.holdsWholeSeries?.(sym, tf, sess) === true } catch { return false }
@@ -843,7 +851,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // prepare has reported, a thin name's rows are shown when neither the server nor the lake has an older one
       // (prefetch nothingOlder): nothing is coming that the hold could wait for. paintsWholeNow's proof rule is unchanged.
       let reported = false
-      const settled = () => paintsWholeNow(requestedSym, rv.tf, sess, rv.need) || (reported && nothingOlder(requestedSym, rv.tf, sess))
+      // ⭐⭐ (2026-12-10, the extended-hours sweep's 4 s freezes: FTI, MOH, TAP, SF...) ...and a quiet name's answer that covers
+      // the view is shown although the copy reads a bar behind the clock: the server proves "no trade" 30 s late, the
+      // prepare has spent its own ask and its roll hold on that bar, and nothing else was due before the hang guard.
+      const settled = () => paintsWholeNow(requestedSym, rv.tf, sess, rv.need) || (reported
+        && (nothingOlder(requestedSym, rv.tf, sess) || coversButNewest(requestedSym, rv.tf, sess, rv.need)))
       P.prefetchBarsToIDB([requestedSym], fetchTf(tf), { priority: true, immediate: true, ...sess })
       // (B9) `need`: the rows this view draws, in the prepared key's rows (routeView): a local copy short of it is asked for
       P.prepareForDisplay(requestedSym, fetchTf(tf), { signal: prepCtl?.signal ?? null, ...sess, need: rv.need }).then((outcome) => {
