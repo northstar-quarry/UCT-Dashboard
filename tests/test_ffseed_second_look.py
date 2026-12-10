@@ -318,3 +318,27 @@ def test_a_ticker_whose_tail_is_that_session_is_read_as_it_always_was(real):
     calls = []
     stats = run(calls=calls)
     assert {c[2] for c in calls} == {THU} and look(stats)["bars"] == 0 and len(proven()) == 4
+
+
+def test_only_the_hours_over_a_changed_bar_are_made_again_and_none_is_added(real):
+    cancelled()
+    late = et(THU, 14, 30)
+    for tf in ("5", "15"):
+        spoil("AMD", tf, late, v=9)
+    bs.delete_rows("AMD", "60", [bars_fetch._derived_bucket_start("60", late)])
+    spoil("AMD", "60", et(THU, 12, 30), v=7)                      # between the two, and not over either
+    stats = run()
+    assert bars_fetch._derived_bucket_start("60", late) not in rows("AMD", "60")
+    assert rows("AMD", "60")[et(THU, 12, 30)][4] == 7 and rows("AMD", "60")[et(THU, 11, 30)][4] == 4000
+    assert stats["second_look"]["derived"] == 3 and stats["second_look"]["skipped"] == {} and len(proven()) == 4
+
+
+def test_the_pass_gets_the_rows_it_would_have_had(real):
+    both = massive(THU, FRI)["15"]
+    look_ = sl.SecondLook(FRI)
+    assert look_.start(FRI) == THU and look_.start(WED) == WED
+    assert look_.part("AMD", "15", both, FRI) == massive(FRI, FRI)["15"]
+    none = look_.part("AMD", "15", massive(THU, THU)["15"], FRI)
+    assert none == [] and isinstance(none, intraday.CleanEmpty), "the vendor answered, and had nothing of that day"
+    empty = []
+    assert look_.part("AMD", "15", empty, FRI) is empty and look_.part("AMD", "15", both, THU) is both
