@@ -50,10 +50,12 @@ const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
  *                                           (its frameDone info). workerCore tells the pages (lib/minuteFrames/applied.js).
  *                                           It never reaches the overlay and can never cost it a frame.
  * @param {() => boolean} [o.eth]            roll up the extended clock hours too (extHours.js); read per consumer
+ * @param {(sym:string) => boolean} [o.ethKeeps]  ...of these tickers only, asked again each day (live.js ethKeeps); given, it
+ *                                           decides alone: turned on while a consumer runs, the next day has them
  */
 const _bundled = () => ({ createMinuteFrameConsumer })
 
-export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), clock = now, accept = null, consumerOpts = {}, onFrame = null, eth = () => false } = {}) {
+export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), clock = now, accept = null, consumerOpts = {}, onFrame = null, eth = () => false, ethKeeps = null } = {}) {
   let mod = null
   let consumer = null
   let generation = 0          // ⛔ a stopped consumer's catch-up still in flight writes NOTHING (see _sinkFor)
@@ -105,7 +107,7 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
   function _create() {
     const gen = ++generation
     return mod.createMinuteFrameConsumer({
-      sink: _sinkFor(gen), isVisible, now: clock, rollup: { tfs: eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(accept ? { accept } : {}) }, ...consumerOpts,
+      sink: _sinkFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) }, ...consumerOpts,
     })
   }
 
