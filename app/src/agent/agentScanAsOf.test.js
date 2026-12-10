@@ -155,7 +155,8 @@ describe('honest refusals from the server and F-16', () => {
   it('a criterion the day cannot answer is refused by its name, never answered with today\'s value', async () => {
     asof.body = (b) => ({ state: 'done', result: { ...RESULT({ requested: b.date, session: b.date }), refused: [{ key: 'price', label: 'Price', reason: "we hold no history of it yet, so it can't be measured on a past day" }], rows: [], total: 0 } })
     const a = await answer({ date: 'nov 20' })
-    expect(a.text).toBe("I didn't run “Momentum Scan” as of Fri, Nov 20: Price — we hold no history of it yet, so it can't be measured on a past day.")
+    // a limit of the past day alone: today's run is offered
+    expect(a.text).toBe("I didn't run “Momentum Scan” as of Fri, Nov 20: Price — we hold no history of it yet, so it can't be measured on a past day. I can run it for today.")
     await expect(cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })).rejects.toThrow('Price — we hold no history')
   })
   it.each([
@@ -338,7 +339,7 @@ describe('(d) date null — or absent, as in every plan before SC-8 and the fast
 
 describe('SC-7 × SC-8: compare AND a past day in one op — refused together, nothing read', () => {
   const BOTH = { screen: '7', show: null, as: null, compare: { screen: 's1', keep: 'both' }, date: 'nov 20' }
-  const SAID = "I can compare two screens on today's results, or run one screen as of a past day, but not both at once yet"
+  const SAID = "I can't compare “Momentum Scan” and “Starter Gap” as of Fri, Nov 20 yet: a comparison runs on today's results only. I can compare them for today, or run “Momentum Scan” as of Fri, Nov 20 on its own"
   it('answered: the sentence, and no read (never today\'s compare said as of a past day)', async () => {
     expect((await answer(BOTH)).text).toBe(`${SAID}.`)
     expect(calls()).toEqual([])
@@ -347,5 +348,41 @@ describe('SC-7 × SC-8: compare AND a past day in one op — refused together, n
     expect(cap().validateProduce(BOTH)).toBe(SAID)
     await expect(cap().produce({ ...BOTH, as: 's1' })).rejects.toThrow(SAID)
     expect(calls()).toEqual([])
+  })
+})
+
+// ⛔ RAIL (owner live test 12-05): "run my Momentum Leaders scan as of Nov 20, 2026" / "run my last scan for Nov 20" were
+// answered with a comparison error. The model filled the required-nullable `compare` beside `date` with the date's other
+// reference. A dated run is ONE screen: a `compare` that is the same screen, or names no screen at all, is not a comparison.
+// Generated over what the model put in `compare` × how the member said the day; every one runs the screen as of that day.
+describe('RAIL: a dated run of ONE screen never yields a comparison', () => {
+  const FILLERS = {
+    itself: { screen: '7', keep: 'both' },
+    itselfByName: { screen: 'Momentum Scan', keep: 'first_only' },
+    last: { screen: 'last', keep: 'both' },
+    lastScreen: { screen: 'lastScreen', keep: 'both' },
+    theDay: { screen: 'Nov 20, 2026', keep: 'both' },
+    empty: { screen: '', keep: 'both' },
+  }
+  const DAYS = ['nov 20', 'as of Nov 20, 2026', 'for Nov 20', 'on 2026-11-20', '11/20/26']
+  const cases = Object.entries(FILLERS).flatMap(([f, compare]) => DAYS.map(d => [f, d, compare]))
+  it.each(cases)('compare = %s, date “%s”: the screen runs as of that day — no compare sentence, no compare read', async (_f, date, compare) => {
+    const a = await answer({ compare, date })
+    expect(a.text).toMatch(/^“Momentum Scan” as of the close of Fri, Nov 20: /)
+    expect(a.text).not.toMatch(/compar/i)
+    expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
+    expect(cap().validateProduce({ screen: '7', show: null, as: 's1', compare, date })).toBeNull()
+    expect(cap().describeProduce({ screen: '7', show: null, as: 's1', compare, date })).toMatch(/^Run your screen “Momentum Scan” as of the close of Fri, Nov 20/)
+  })
+  it('control: two DIFFERENT screens with a date is still the honest can’t-yet sentence (never a past-day compare, never one dropped)', async () => {
+    expect((await answer({ compare: { screen: 's1', keep: 'both' }, date: 'nov 20' })).text).toMatch(/^I can't compare “Momentum Scan” and “Starter Gap” as of Fri, Nov 20 yet: .* I can compare them for today, or run “Momentum Scan” as of Fri, Nov 20 on its own\.$/)
+    expect(calls()).toEqual([])
+  })
+  it('control: with no date, a compare is untouched (SC-7 as before)', async () => {
+    expect(cap().validateProduce({ screen: '7', show: null, as: null, compare: { screen: 'last', keep: 'both' }, date: null })).toMatch(/couldn't find|no saved screen/i)   // said, never silently dropped
+  })
+  it('the hint tells the model a date is never a compare, inside the manifest cap', () => {
+    expect(cap().hints).toMatch(/A date is never a compare/)
+    expect(cap().hints.length).toBeLessThanOrEqual(1000)
   })
 })
