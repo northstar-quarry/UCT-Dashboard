@@ -403,3 +403,10 @@ every other detected shape away at every level.
 - Ladders: trend level 5 8 -> 20, cycle level 5 14 -> 24 (cycle filled 14 on the average chart).
 - Lab (train, 104 charts, level 5): trend recall 47.8% -> 61.3% (55/88 trader lines), 3.0 -> 9.5 lines per chart.
   A tangent-line generator (major high across the lower highs) was tried and dropped: 60.7%, more clutter.
+
+## r20 B9 (v6.24): Oops trigger (Setups & signals)
+
+- `concepts.oops_trigger`: opened under the prior session's low and traded back over it (the trader's intraday Oops;
+  the close need not hold). Only on the last `OOPS_LIVE` 2 bars (older ones fire on most charts). Label "Oops trigger",
+  kind `oops_trigger`, bull. The candle area's closing "Oops reversal" is unchanged.
+- Lab, half A: Oops calls 10.0% -> 67.5% recall, 20.0% on the same tickers' random dates (lift 3.4).
