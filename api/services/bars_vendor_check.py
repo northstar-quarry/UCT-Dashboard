@@ -9,16 +9,16 @@ WHAT. For each ticker, Massive's own 5m over the last SPAN_DAYS, PROVEN complete
 15m / 30m / 60m made from it, as the settle makes them. A stored bar is wrong when it differs MATERIALLY (the settle's
 measure: any price at 4 decimals, or the volume by 2% and 100 shares). It is then Massive's bar that is stored.
 ⛔ NEVER: no bar is added or removed (`bars_night_fill` fills); nothing of a ticker with a split or a published
-correction in the span; no bar the spike repair put right, recorded or not (a stored bar whose only difference is a
-SHORTER wick is left); nothing of a series that does not agree with the answer (9 in 10 closes within 0.5%: another
-price basis); no bar of a half day's 13:01 to 16:00 ET (rebuilt from trades Massive's bars do not hold); no impossible
-bar; and a 15m / 30m / 60m bar only when Massive's own 15m says it is wrong too (thin names: an odd-lot minute
-counts in a 5m bar and not in a 15m one, so the two can differ with neither wrong).
+correction in the span; no bar the spike repair put right; no wick made longer on the same open and close (`wrong`);
+nothing of a series that does not agree with the answer (9 in 10 closes within 0.5%: another price basis); no bar of a
+half day's 13:01 to 16:00 ET (rebuilt from trades Massive's bars do not hold); no impossible bar; and a 15m / 30m / 60m
+bar only when Massive's own 15m says it is wrong too (thin names: an odd-lot minute counts in a 5m bar and not in a 15m
+one, so the two can differ with neither wrong).
 
 WHEN. After the settle and the night fill, the leader only, from 20:00 to 04:00 ET, and the split check goes first: it
 stops at its next ticker for one that is due. MAX_CALLS vendor reads and MAX_ROWS bars a night, the settle's vendor pace,
-and after each ticker it rests REST times the processor time it took (that process serves members); BREAKER errors in a row stop it (asked again RETRY_S later,
-MAX_ATTEMPTS times). The tickers checked longest ago first, the charted universe before the rest.
+and after each ticker it rests REST times the processor time it took (that process serves members). BREAKER errors in a
+row stop it (asked again RETRY_S later, MAX_ATTEMPTS times). The tickers checked longest ago first, the charted universe before the rest.
 
 ONE SWITCH: BARS_VENDOR_CHECK = "dry" (default: logs each wrong bar, as it is and as it would be; writes nothing) | "1" |
 "0" (off).
@@ -42,6 +42,7 @@ MAX_CALLS = max(1, int(os.environ.get("BARS_VENDOR_CHECK_MAX_CALLS", "8000")))
 MAX_ROWS = max(1, int(os.environ.get("BARS_VENDOR_CHECK_MAX_ROWS", "50000")))
 BREAKER, RETRY_S, MAX_ATTEMPTS = 10, 1800.0, 4
 BATCH, PAUSE_S, REST = 2000, 0.05, 3.0
+ODD_SAMPLE, ODD_RECENT_DAYS = 40, 43             # tickers with odd-lot bars named in the log; 30 sessions
 LOG_BARS = 20                                 # bars named per series in the log
 TFS = ("5", "15", "30", "60")
 _FILE = "bars_vendor_check.json"
@@ -50,7 +51,7 @@ _DDL = ("CREATE TABLE IF NOT EXISTS vendor_check_log (night INTEGER NOT NULL, ti
         "undone REAL, PRIMARY KEY (night, ticker, tf, ts)) WITHOUT ROWID",
         "CREATE TABLE IF NOT EXISTS vendor_check_leave (ticker TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID")
 _state: dict = {"running": False, "night": None, "ended": None, "tickers": 0, "wrong_tickers": 0, "wrong_bars": 0,
-                "skipped": {}}
+                "skipped": {}, "odd": {"tickers": 0, "bars": 0, "recent": 0}}
 
 
 def mode() -> str:
@@ -114,18 +115,28 @@ def _shorter_wick(bar: dict, stored) -> bool:
 
 
 def wrong(bar: dict, stored) -> bool:
-    """Is `stored` (ts, o, h, l, c, v) another bar than Massive's `bar`? A shorter wick alone is the spike repair's."""
+    """Is `stored` (ts, o, h, l, c, v) another bar than Massive's `bar`? Not when Massive's only has a longer wick on the
+    same open and close, whatever the volume: that wick is as likely a bad print Massive keeps and we do not (NVDA, META,
+    CRWD on 2026-12-07 11:25 ET; ULS 12-03 15:25, with the print's 104,797 shares in Massive's volume)."""
     from api.services import bars_live_store as bls
     if not bls._material(bar, stored):
         return False
-    o, h, l, c, v = stored[1:6]
-    as_is = {"o": o, "h": max(h, bar["h"]), "l": min(l, bar["l"]), "c": c, "v": v}
-    return bls._material(bar, (stored[0], *(as_is[k] for k in "ohlcv")))
+    same = round(stored[1], 4) == round(bar["o"], 4) and round(stored[4], 4) == round(bar["c"], 4)
+    return not (same and _shorter_wick(bar, stored))
 
 
-def check(sym: str, end: int, spent: list) -> dict:
+def odd_lots(stored: dict, vendor: dict) -> dict:
+    """{tf: [start]} of the stored bars Massive has none of that are under 100 shares at under $100: an odd lot sets no
+    price, so no exchange bar is that small (another vendor's, stored before #4511). ⛔ COUNTED AND LOGGED ONLY."""
+    out = {tf: [t for t, r in rows.items() if t not in vendor[tf] and r[5] is not None and r[5] < 100 and r[4] < 100]
+           for tf, rows in stored.items()}
+    return {tf: sorted(ts) for tf, ts in out.items() if ts}
+
+
+def check(sym: str, end: int, spent: list, odd: Optional[dict] = None) -> dict:
     """{tf: [(start, the stored row, Massive's (o, h, l, c, v))]} of `sym`'s wrong bars that ended by `end`. READ-ONLY.
-    `spent[0]` counts the vendor reads. Raises Skip, or what the read raised."""
+    `spent[0]` counts the vendor reads; `odd` is given the ticker's `odd_lots`, as {tf: {start: row}}. Raises Skip, or
+    what the read raised."""
     from api.services import bars_corrections, bars_fetch, bars_live_store as bls, bars_night_fill as fill, spike_repair
     lo = end - SPAN_DAYS * 86400
     stored = {tf: bls._stored_rows(sym, tf, lo, end) for tf in TFS}
@@ -152,6 +163,9 @@ def check(sym: str, end: int, spent: list) -> dict:
     for tf, rows in stored.items():
         if not fill.agrees(rows, vendor[tf]):
             raise Skip("another price basis")
+    if odd is not None:
+        odd.update({tf: {t: stored[tf][t] for t in ts} for tf, ts in odd_lots(stored, vendor).items()})
+    for tf, rows in stored.items():
         bad = [t for t, r in rows.items() if t in vendor[tf] and wrong(vendor[tf][t], r) and not not_ours(tf, t, r)]
         if bad:
             out[tf] = bad
@@ -351,6 +365,22 @@ def _order(st: dict, night: int, since: int) -> list:
     return sorted(todo, key=lambda s: (s not in charted, last.get(s, 0), s))
 
 
+def _note_odd(sym: str, odd: dict, end: int) -> None:
+    """Count a ticker's odd-lot bars, and name one of them for the first ODD_SAMPLE tickers. Nothing is changed."""
+    if not odd:
+        return
+    n = _state["odd"]
+    n["tickers"] += 1
+    n["bars"] += sum(len(rows) for rows in odd.values())
+    n["recent"] += sum(1 for rows in odd.values() for t in rows if t >= end - ODD_RECENT_DAYS * 86400)
+    if n["tickers"] <= ODD_SAMPLE:
+        tf, rows = max(odd.items(), key=lambda kv: len(kv[1]))
+        t = max(rows)
+        _log.warning("[vendor-check] odd lots, left as they are: %s %s, such as %sm %s: %s", sym,
+                     {k: len(v) for k, v in odd.items()}, tf, datetime.fromtimestamp(t, _ET).strftime("%Y-%m-%d %H:%M ET"),
+                     _words(rows[t][1:6]))
+
+
 def _first(found: dict, n: int) -> dict:
     """The first `n` bars of `found`."""
     out = {}
@@ -372,7 +402,7 @@ def run(night: int, clock=None, splits=None) -> dict:
     st["last_at"] = time.time()
     _save(st)
     first, end = fill.windows(night)[0][0], fill.windows(night)[-1][1]
-    _state.update(running=True, night=night, ended=None, tickers=0, wrong_tickers=0, wrong_bars=0, skipped={})
+    _fresh(running=True, night=night)
     ended, errors = "done", 0
     named = (splits or fill.split_names)(datetime.fromtimestamp(end - SPAN_DAYS * 86400, _ET).date())
     work = _order(st, night, first) if named is not None else []
@@ -395,8 +425,10 @@ def run(night: int, clock=None, splits=None) -> dict:
                 raise Skip("left alone")
             if sym in named or bars_fetch.to_polygon_symbol(sym).upper() in named:
                 raise Skip("split")
-            found = check(sym, end, spent)
+            odd: dict = {}
+            found = check(sym, end, spent, odd)
             errors = 0
+            _note_odd(sym, odd, end)
             if found:
                 left = MAX_ROWS - st["rows"]
                 n = sum(len(rows) for rows in found.values())
@@ -430,6 +462,8 @@ def run(night: int, clock=None, splits=None) -> dict:
     _log.warning("[vendor-check]%s %s %s: %d tickers, %d wrong (%d bars), %d vendor reads, skipped %s",
                  " (dry)" if dry else "", night, ended, _state["tickers"], _state["wrong_tickers"], _state["wrong_bars"],
                  st["calls"], _state["skipped"])
+    _log.warning("[vendor-check] odd lots, left as they are: %(tickers)d tickers, %(bars)d bars, %(recent)d of them in the "
+                 "last 30 sessions", _state["odd"])
     return status()
 
 
@@ -437,8 +471,12 @@ def status() -> dict:
     return dict(_state, mode=mode(), left_alone=sorted(left_alone()))
 
 
-def _reset_for_tests() -> None:
-    _state.update(running=False, night=None, ended=None, tickers=0, wrong_tickers=0, wrong_bars=0, skipped={})
+def _fresh(running: bool = False, night: Optional[int] = None) -> None:
+    _state.update(running=running, night=night, ended=None, tickers=0, wrong_tickers=0, wrong_bars=0, skipped={},
+                  odd={"tickers": 0, "bars": 0, "recent": 0})
+
+
+_reset_for_tests = _fresh
 
 
 def _cli(argv: Sequence[str]) -> int:
