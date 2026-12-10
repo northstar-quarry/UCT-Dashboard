@@ -36,7 +36,7 @@ MASTER_V2_INDEX_HOW_SHA = "08cc24c397fd814400a19ee0a8bd73c982162d33c29af94b43e71
 MASTER_GOLDEN_ACTION_INDEX_SHA = "249139a1bc03bad617cc590f9df8a8c4f86438a68bf732d66c2a7a7c3eca2ca2"   # 10,630 B
 MASTER_WIRE = {
     "index_r1": "98e093ee9cbf7122738682da1e77f6ad1d50021e907687e30925e99b394bc1e3",     # round 1, index layout, golden manifest
-    "flat_r1": "bff5cc580606e05c83692393b5356a4651ca9c3ef364079daa0db106ecef4613",      # round 1, flat (search) layout, golden
+    "flat_r1": "0c4768774e596f6633a7a883870dd2ddc8904cfdd4f5b5ee8e87682ae30d8930",      # round 1, flat (search) layout, golden (master 6a227178)
     "long_query": "116c9ec453d618a3ec82334bf2592f8ad4dd36b0cbaf9a21fdde5a78b9484577",   # round 2 after a 2,500-char query result
     "off_schema": "b1da632285b41699feb0bb39b977b1aa3855cbb979aa94c3705dac4f65e97c8b",   # round 2 after an off-schema call
 }
