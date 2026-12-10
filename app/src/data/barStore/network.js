@@ -667,6 +667,11 @@ export function createNetwork({
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
+      // ⭐ (2026-12-10) THE SERVER SAID WHERE THIS D/W/M SERIES STARTS (`history_from`, api/routers/bars `_stamp_history_from`: its
+      // own sealed-history rule proved nothing older exists) and the rows held reach back to it: the deep history has
+      // nothing to join, so it is settled here, exactly as its own "nothing older" answer settles it. The switch's hold ends
+      // on this answer (a young listing never covers a view, and waited for the history: 0.4-4 s on an edge MISS).
+      if (!delta && isDateTf(p.tf) && !refused && !riseHeld && _statedWhole(after, json)) _settleDeep(r.key)
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
       else if (staged && staged.failed) _deepenAfterStage(r, staged)
@@ -1088,6 +1093,12 @@ export function createNetwork({
     try { return wholeHistory?.(key) === true } catch { return false }
   }
 
+  /** Do the held rows (`after`, the entry) reach back to the D/W/M series' first row as this full answer stated it
+   *  (`history_from`, "YYYY-MM-DD")? False for an answer that states nothing, or an unreadable date. */
+  function _statedWhole(after, json) {
+    const from = typeof json?.history_from === 'string' ? dateLabelToUnix(json.history_from) : NaN
+    return Number.isFinite(from) && !!after?.bars?.length && after.bars[0].t <= from
+  }
   /** Queue the key's one history job. ⛔ (2026-12-10) A JOB THAT NEVER RAN, OR WAS ABORTED, ASKED NOTHING: `histAsked` is
    *  given back, so the key's next tail answer (or a waiting display, `_joinWanted`) asks it again. It stayed true, and a
    *  record that outlived the abort (a one-shot ask riding the key when its last subscriber left: `stop`) never asked the
