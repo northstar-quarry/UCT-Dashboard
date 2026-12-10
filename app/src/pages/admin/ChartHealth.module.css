@@ -202,3 +202,13 @@
   font-size: 16px;
   font-weight: 700;
 }
+
+/* Phone: the three numbers stack, the button row wraps, and the wide tables (recent alerts, source health)
+   scroll sideways instead of crushing each column to one word per line. */
+@media (max-width: 640px) {
+  .page { padding: 12px 14px 96px; }
+  .summary { grid-template-columns: minmax(0, 1fr); }
+  .kv { grid-template-columns: minmax(0, 1fr) auto; }
+  .table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table th, .table td { white-space: nowrap; }
+}

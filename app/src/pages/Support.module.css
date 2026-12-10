@@ -1,572 +1,130 @@
-.page { --page-pad-top: 24px; --page-pad-x: 28px; padding: 24px 28px 40px; max-width: 800px; }
+/* Support — UCT Signature (docs/uct-signature-style.md), rebuilt 2026-12-09, in the same language as Settings:
+   quiet panels, soft cards with hairline rows, near-white text in two greys, sentence case, soft buttons, and gold
+   only on what is current or chosen. The --set-* colours come from styles/signature.css (the `uct-sig` class on the
+   page root), derived from the member's app theme, so the page matches every theme and Light. */
 
-/* ── Header ── */
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  min-height: 60px;
-  box-sizing: border-box;
-  padding: 12px 20px;
-  margin: calc(-1 * var(--page-pad-top, 24px)) calc(-1 * var(--page-pad-x, 28px)) 16px;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--header-line);
-  box-shadow: var(--header-shadow);
+/* The page pads itself, and --page-pad-* say by how much, so anything that ever bleeds to the edge can measure it
+   (a11y/phoneOverflow.test.js holds the two together at every size). */
+.page {
+  --page-pad-top: 30px; --page-pad-x: 36px;
+  padding: 30px 36px 72px; max-width: 1180px; margin: 0 auto; box-sizing: border-box;
+  color: var(--set-text); font-family: var(--font-sans);
 }
-.heading {
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--text-heading);
-  letter-spacing: 0.2px;
+.page :where(a) { color: var(--set-bright); text-decoration: underline; text-decoration-color: var(--set-square-ring); text-underline-offset: 2px; }
+.page :where(a):hover { text-decoration-color: var(--set-bright); }
+.page :where(kbd) {
+  font: 600 10.5px var(--font-mono); line-height: 1; padding: 3px 5px; border-radius: 4px; border: 0;
+  background: var(--set-soft); color: var(--set-dim);
 }
-.newBtn {
-  background: var(--ut-gold-dim);
-  color: var(--ut-gold);
-  border: 1px solid var(--ut-gold-glow);
-  border-radius: var(--radius-md);
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.newBtn:hover { background: var(--ut-gold-dim); }
+.page :where(code) { font: 500 12px var(--font-mono); padding: 1px 5px; border-radius: 4px; background: var(--set-soft); color: var(--set-bright); }
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-.headerRight {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+/* ── Header: the page's name, one line on what it is for, the service status and the one action ── */
+.header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 26px; }
+.headText { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.heading { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; color: var(--set-bright); }
+.headLede { margin: 0; font-size: 13.5px; color: var(--set-faint); }
+.headerRight { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ── Buttons: soft (secondary), one step brighter (primary), text (quiet) ── */
+.btn, .btnPrimary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
+  height: 34px; padding: 0 14px; border: 0; border-radius: 8px; cursor: pointer; white-space: nowrap;
+  font: 600 13px var(--font-sans); color: var(--set-text); background: var(--set-soft);
+  transition: background .14s, color .14s, opacity .14s, transform .1s;
+}
+.btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btnPrimary { background: var(--set-soft-top); color: var(--set-bright); }
+.btnPrimary:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.btn:active:not(:disabled), .btnPrimary:active:not(:disabled) { transform: translateY(.5px); }
+.btn:disabled, .btnPrimary:disabled { opacity: .45; cursor: default; }
+.btnWide { width: 100%; margin-top: 12px; }
+.btnQuiet {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; flex: none;
+  background: none; border: 0; border-radius: 7px; cursor: pointer; white-space: nowrap;
+  font: 600 12.5px var(--font-sans); color: var(--set-dim); transition: background .14s, color .14s;
+}
+.btnQuiet:hover { color: var(--set-bright); background: var(--set-soft); }
+.iconBtn {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; padding: 0;
+  border: 0; border-radius: 7px; background: none; color: var(--set-faint); cursor: pointer;
+  transition: background .14s, color .14s;
+}
+.iconBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.btn:focus-visible, .btnPrimary:focus-visible, .btnQuiet:focus-visible, .iconBtn:focus-visible,
+.backLink:focus-visible, .ticketRow:focus-visible, .faqQ:focus-visible, .voteBtn:focus-visible,
+.statusPill:focus-visible, .searchClear:focus-visible, .attachDrop:focus-visible, .attachRemove:focus-visible,
+.msgAttachThumb:focus-visible, .diagToggle:focus-visible, .lightboxClose:focus-visible, .walkthroughReplay:focus-visible {
+  outline: 2px solid var(--set-ring); outline-offset: 1px;
 }
 
-/* ── System status pill ─────────────────────────────────────────────────
-   Green when everything's operational; amber/red pops the components list
-   inline. Placed next to the New Ticket button so users see it before they
-   decide whether to file a "is X down?" ticket. */
+/* ── Service status: a quiet pill; opened, each part on its own line ── */
+.statusWrap { position: relative; }
 .statusPill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 5px 10px 5px 8px;
-  font-size: 11px;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 12px;
+  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+  font: 600 12.5px var(--font-sans); color: var(--set-rest); transition: background .14s, color .14s;
 }
-.statusPill:hover { background: var(--bg-elevated); border-color: var(--border-accent); }
-.statusPillBad { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
-.statusDot {
-  display: inline-block;
-  width: 8px; height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.statusDotGreen { background: var(--gain); box-shadow: 0 0 6px var(--gain-border); }
-.statusDotAmber { background: var(--warn); box-shadow: 0 0 6px var(--warn-border); }
-.statusDotRed   { background: var(--loss); box-shadow: 0 0 6px var(--loss-border); }
-.statusLabel { white-space: nowrap; }
+.statusPill:hover, .statusPill[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
+.statusPillBad { color: var(--set-warn); }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.dotGood { background: var(--set-good); }
+.dotWarn { background: var(--set-warn); }
+.dotBad { background: var(--set-bad); }
 .statusPop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  min-width: 260px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
-  padding: 8px;
-  z-index: 30;
-  cursor: default;
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 6px;
+  background: var(--set-panel); border: 1px solid var(--set-outline); border-radius: 10px; box-shadow: var(--set-shadow);
 }
-.statusRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 4px;
-  font-size: 11.5px;
-  color: var(--text-bright);
-}
+.statusRow { display: flex; align-items: center; gap: 9px; padding: 7px 8px; font-size: 12.5px; color: var(--set-text); }
 .statusRowName { flex: 1; }
-.statusRowDetail { font-size: 10.5px; color: var(--text-muted); }
+.statusRowDetail { color: var(--set-faint); font-size: 12px; }
 
-/* ── Ticket List ── */
-.ticketList {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ticketCard {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 14px 16px;
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-.ticketCard:hover {
-  border-color: var(--ut-gold-glow);
-}
-.ticketCardTop {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.ticketSubject {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-bright);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.categoryBadge {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.catBug { background: var(--loss-bg); color: var(--loss); }
-.catFeature { background: var(--info-bg); color: var(--info); }
-.catAccount { background: var(--ut-gold-dim); color: var(--ut-gold); }
-.catQuestion { background: var(--gain-bg); color: var(--gain); }
-.catOther { background: var(--bg-hover); color: var(--text-muted); }
+/* ── Layout: answers and tickets in the main column; how to reach us and what to learn beside it ── */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
+.main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.aside { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 18px; min-width: 0; }
+.narrow { max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 
-.statusBadge {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 600;
-  white-space: nowrap;
+/* ── Cards ── */
+.card, .sideCard {
+  background: var(--set-card); border: 1px solid var(--set-edge); border-radius: 12px;
 }
-.statusOpen { background: var(--gain-bg); color: var(--gain); }
-.statusInProgress { background: var(--warn-bg); color: var(--warn); }
-.statusResolved { background: var(--bg-elevated); color: var(--text-muted); }
+.card { padding: 18px 22px 16px; }
+.sideCard { padding: 16px 18px; }
+.sideCard[data-empty-hides]:empty { display: none; }
+.cardHead { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 10px; }
+.cardTitle { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.005em; color: var(--set-bright); }
+.cardTitle:focus { outline: none; }
+.cardTitle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 4px; }
+.cardAside { margin-left: auto; font-size: 12px; color: var(--set-faint); }
+.cardTools { margin-left: auto; }
+.cardLede { margin: -4px 0 14px; font-size: 12.5px; line-height: 1.55; color: var(--set-faint); max-width: 64ch; }
+.emptyLine { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; font-size: 13px; color: var(--set-faint); }
 
-.ticketPreview {
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-bottom: 4px;
-}
-.ticketMeta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-.adminDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ut-gold);
-  display: inline-block;
-  margin-right: 2px;
-}
-.emptyState {
-  text-align: center;
-  padding: 48px 20px;
-  color: var(--text); font-weight: 500;
-  font-size: 14px;
-}
-.emptyIcon { margin-bottom: 10px; opacity: 0.55; }
+/* the side column's blocks: a small title and a short run of rows */
+.sideBlock + .sideBlock { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--set-line); }
+.sideTitle { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--set-bright); }
+.sideTitle:focus { outline: none; }
+.sideTitle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 4px; }
+.sideLead { margin: -2px 0 8px; font-size: 12px; line-height: 1.5; color: var(--set-faint); }
+.contactRow { display: flex; align-items: flex-start; gap: 9px; padding: 5px 0; font-size: 12.5px; line-height: 1.5; color: var(--set-text); }
+.contactRow svg { color: var(--set-faint); flex: none; margin-top: 2px; }
+.featureWrap:empty { display: none; }
 
-/* ── Meta strip (response time + email) ── */
-.metaStrip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: -8px 0 16px;
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-.metaItem { display: inline-flex; align-items: center; gap: 6px; }
-.metaDivider { color: var(--text-muted); }
-.metaMail { color: var(--text-muted); text-decoration: none; }
-.metaMail:hover { color: var(--ut-gold); text-decoration: underline; }
-
-/* ── Status filter chips + ticket search ── */
-.filterRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.searchWrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.searchIcon {
-  position: absolute;
-  left: 9px;
-  color: var(--text-muted);
-  pointer-events: none;
-}
-.searchInput {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-bright);
-  font-size: 12px;
-  padding: 6px 26px 6px 26px;
-  width: 220px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-}
-.searchInput:focus { border-color: var(--ut-gold-glow); }
-.searchInput::placeholder { color: var(--text-muted); }
-.searchClear {
-  position: absolute;
-  right: 4px;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  display: inline-flex;
-  align-items: center;
-}
-.searchClear:hover { color: var(--text-bright); background: var(--bg-elevated); }
-.filterChips {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 11px;
-  font-size: 11.5px;
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.chip:hover { background: var(--bg-hover); color: var(--text-bright); }
-.chipActive {
-  background: var(--ut-gold-dim);
-  border-color: var(--ut-gold-glow);
-  color: var(--ut-gold);
-}
-.chipCount {
-  font-size: 10px;
-  padding: 0 6px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-hover);
-  color: inherit;
-}
-
-/* ── Urgent pill (owner-visible priority) ── */
-.urgentBadge {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.7px;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: var(--loss-bg);
-  color: var(--loss);
-  white-space: nowrap;
-  border: 1px solid var(--loss-border);
-}
-
-/* ── Was-this-helpful vote row (inline under a FAQ answer) ── */
-.voteRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.voteLabel { font-size: 11px; color: var(--text-muted); }
-.voteBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: var(--radius-pill);
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.voteBtn:hover {
-  background: var(--bg-hover);
-  color: var(--text-bright);
-  border-color: var(--border-accent);
-}
-.voteBtnActive {
-  background: var(--ut-gold-dim);
-  color: var(--ut-gold);
-  border-color: var(--ut-gold-glow);
-}
-.voteCount { font-variant-numeric: tabular-nums; }
-
-/* ── Article suggestions (Intercom-style, quiet card) ── */
-.suggestWrap {
-  margin-top: 10px;
-  padding: 10px 12px;
-  background: var(--ut-gold-dim);
-  border: 1px dashed var(--ut-gold-glow);
-  border-radius: var(--radius-md);
-}
-.suggestTitle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--text-bright);
-  margin-bottom: 6px;
-}
-.suggestDismiss {
-  margin-left: auto;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
-  display: inline-flex;
-  align-items: center;
-}
-.suggestDismiss:hover { color: var(--text-bright); background: var(--bg-elevated); }
-.suggestItem {
-  border-bottom: 1px solid var(--border);
-}
-.suggestItem:last-child { border-bottom: none; }
-.suggestQ {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 8px 2px;
-  font-size: 12.5px;
-  color: var(--text-bright);
-  cursor: pointer;
-  transition: color 0.15s;
-}
-.suggestQ:hover { color: var(--ut-gold); }
-.suggestA {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  line-height: 1.65;
-  padding: 0 2px 10px 21px;
-}
-.suggestA a { color: var(--ut-gold); text-decoration: none; }
-.suggestA a:hover { text-decoration: underline; }
-
-/* ── Diagnostic block inside a message bubble ── */
-.diagBlock {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.diagToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 11px;
-  padding: 3px 4px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.diagToggle:hover { color: var(--text-bright); background: var(--bg-hover); }
-.diagCode {
-  margin: 6px 0 4px;
-  padding: 8px 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 260px;
-  overflow-y: auto;
-}
-.diagCopy {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: var(--radius-sm);
-  padding: 3px 8px;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-.diagCopy:hover { background: var(--bg-hover); color: var(--text-bright); }
-
-/* ── New-ticket form options (checkboxes for urgent + include-diag) ── */
-.formOptions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  margin: 4px 0 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.formCheck {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  cursor: pointer;
-}
-.formCheck input[type="checkbox"] {
-  accent-color: var(--ut-gold);
-  width: 14px; height: 14px;
-  margin-top: 3px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.formCheckLabel {
-  display: block;
-  font-size: 13px;
-  color: var(--text-bright);
-}
-.formCheckHint {
-  display: block;
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 2px;
-  line-height: 1.5;
-}
-
-/* ── Quick answers (FAQ) ── */
-.faqWrap {
-  margin-top: 24px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 14px 16px;
-}
-.faqTitle {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: var(--text-bright);
-  margin-bottom: 6px;
-}
-.faqItem { border-bottom: 1px solid var(--border); }
-.faqItem:last-child { border-bottom: none; }
-.faqQ {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 10px 2px;
-  font-size: 13px;
-  color: var(--text-bright);
-  cursor: pointer;
-  transition: color 0.15s;
-}
-.faqQ:hover { color: var(--ut-gold); }
-.faqA {
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.65;
-  padding: 0 2px 12px 21px;
-}
-.faqA a { color: var(--ut-gold); text-decoration: none; }
-.faqA a:hover { text-decoration: underline; }
-
-/* ── Walkthroughs (wave 14, lane W14-0) ── */
-.walkthroughList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
+/* ── Walkthroughs, What's new, What your Notebook can do ── */
+.walkthroughList { list-style: none; margin: 0; padding: 0; }
 .walkthroughRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 2px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-  color: var(--text-bright);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 0; border-top: 1px solid var(--set-line); font-size: 12.5px; color: var(--set-text);
 }
-.walkthroughRow:last-child { border-bottom: none; }
-/* Go-live wave 1: "What your Notebook can do", one plain line per capability. */
-.capabilityList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.capabilityRow {
-  padding: var(--space-sm) var(--space-xs);
-  font-size: var(--text-md);
-  line-height: 1.45;
-  color: var(--text);
-  border-bottom: 1px solid var(--border);
-}
-.capabilityRow:last-child { border-bottom: none; }
-/* Help > What's new (wave 14, W14-C2): one line of lead under the heading. */
-.whatsNewTitle {
-  margin-top: 0;
-}
-.whatsNewLead {
-  margin: 0 0 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
+.walkthroughRow:first-child { border-top: 0; }
 .walkthroughReplay {
-  flex-shrink: 0;
-  color: var(--ut-gold);
-  font-size: 12px;
-  text-decoration: none;
+  flex-shrink: 0; padding: 4px 10px; border-radius: 7px; background: var(--set-soft);
+  font-size: 12px; font-weight: 600; color: var(--set-bright); text-decoration: none;
+  transition: background .14s;
 }
-.walkthroughReplay:hover { text-decoration: underline; }
+.page .walkthroughReplay { color: var(--set-bright); text-decoration: none; }
+.walkthroughReplay:hover { background: var(--set-soft-hi); }
 /* W14-Q1: the floor is BOTH dimensions. With min-height alone the real browser measured
    "Start" at 27 x 44 px and "Replay" at 37 x 44 px at 390 and 820 px
    (docs/notebook/wave14-w14-q1.md, walk S4). */
@@ -579,454 +137,214 @@
     min-width: var(--tap-min);
   }
 }
+.capabilityList { list-style: none; margin: 0; padding: 0; }
+.capabilityRow { padding: 6px 0; font-size: 12.5px; line-height: 1.5; color: var(--set-faint); border-top: 1px solid var(--set-line); }
+.capabilityRow:first-child { border-top: 0; }
+.capabilityRow strong { color: var(--set-text); font-weight: 600; }
 
-/* ── New Ticket Form ── */
-.formWrap {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 20px;
+/* ── Search ── */
+.searchWrap { position: relative; display: flex; align-items: center; }
+.searchIcon { position: absolute; left: 13px; color: var(--set-faint); pointer-events: none; }
+.searchInput {
+  width: 100%; height: 42px; padding: 0 40px 0 38px; box-sizing: border-box;
+  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 9px; outline: none;
+  font: 500 14px var(--font-sans); color: var(--set-bright); transition: border-color .14s, box-shadow .14s;
 }
+.searchInput::placeholder { color: var(--set-faint); }
+.searchInput:hover { border-color: var(--set-outline); }
+.searchInput:focus { border-color: var(--set-outline); box-shadow: 0 0 0 3px var(--set-soft); }
+.searchInput::-webkit-search-cancel-button { display: none; }
+.searchSmall { margin-bottom: 8px; }
+.searchSmall .searchInput { height: 36px; font-size: 13px; }
+.searchClear {
+  position: absolute; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;
+  border: 0; border-radius: 7px; background: none; color: var(--set-faint); cursor: pointer;
+}
+.searchClear:hover { background: var(--set-soft); color: var(--set-bright); }
+/* S14 (audit 2026-11-05): the Help search's one status line, mounted empty so the sentence it later holds is
+   announced. */
+.searchStatus { margin: 8px 2px 0; font-size: 12px; color: var(--set-faint); }
+.searchStatus:empty { margin: 0; }
+
+/* ── Quick answers ── */
+.faqGroup { margin-top: 12px; }
+.faqGroupLabel { margin: 0; padding: 8px 2px 4px; font-size: 12px; font-weight: 600; color: var(--set-rest); }
+.faqItem { border-top: 1px solid var(--set-line); }
+.faqGroupLabel + .faqItem { border-top-color: transparent; }
+.faqQ {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 11px 4px; margin: 0;
+  border: 0; background: none; cursor: pointer; text-align: left;
+  font: 500 13.5px/1.45 var(--font-sans); color: var(--set-text); border-radius: 7px;
+  transition: color .14s, background .14s;
+}
+.faqQ svg { flex: none; margin-top: 3px; color: var(--set-faint); }
+.faqQ:hover { color: var(--set-bright); }
+.faqItemOpen > .faqQ { color: var(--set-bright); font-weight: 600; }
+.faqA {
+  padding: 0 4px 14px 26px; font-size: 13px; line-height: 1.65; color: var(--set-dim); max-width: 72ch;
+}
+.faqA ul { margin: 8px 0; padding-left: 18px; }
+.faqA li { margin: 4px 0; }
+.faqA strong { color: var(--set-text); font-weight: 600; }
+.voteRow { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.voteLabel { font-size: 12px; color: var(--set-faint); margin-right: 4px; }
+.voteBtn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: var(--set-soft); cursor: pointer;
+  font: 600 12px var(--font-sans); color: var(--set-dim); transition: background .14s, color .14s;
+}
+.voteBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.voteBtnOn, .voteBtnOn:hover { background: var(--set-selected); color: var(--set-bright); box-shadow: inset 0 0 0 1px var(--set-square-on); }
+.voteBtnOn svg { color: var(--ut-gold); }
+.voteCount { font-variant-numeric: tabular-nums; }
+
+/* ── Your tickets ── */
+.ticketList { list-style: none; margin: 0 -10px; padding: 0; }
+.ticketList > li + li { border-top: 1px solid var(--set-line); }
+.ticketRow {
+  display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 12px 10px; margin: 0;
+  border: 0; border-radius: 9px; background: none; cursor: pointer; text-align: left; font: inherit; color: inherit;
+  transition: background .14s;
+}
+.ticketRow:hover { background: var(--set-soft); }
+.ticketTop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ticketSubject { font-size: 14px; font-weight: 600; color: var(--set-bright); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticketRowFresh .ticketSubject::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%;
+  background: var(--ut-gold); vertical-align: 1px;
+}
+.ticketPreview { font-size: 12.5px; line-height: 1.5; color: var(--set-faint); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ticketMeta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--set-faint); }
+.skeleton { height: 58px; margin: 6px 10px; border-radius: 8px; background: var(--set-soft); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 600; background: var(--set-soft); color: var(--set-text); white-space: nowrap;
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .9; }
+.badgeOpen { color: var(--set-bright); }
+.badgeWorking { color: var(--set-warn); }
+.badgeDone { color: var(--set-good); }
+.freshTag {
+  flex: none; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 650; color: var(--set-bright); background: var(--set-selected);
+  box-shadow: inset 0 0 0 1px var(--set-square-on);
+}
+.urgentTag {
+  flex: none; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 600; color: var(--set-bad); background: var(--set-bad-soft);
+}
+
+/* ── Notes: a sent ticket's confirmation, an error the member can act on ── */
+.note {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 9px;
+  font-size: 13px; line-height: 1.5; background: var(--set-soft); color: var(--set-text);
+}
+.noteText { flex: 1; padding-top: 3px; }
+.note .iconBtn { margin: -2px -4px -2px 0; }
+.note_good { background: var(--set-soft); box-shadow: inset 3px 0 0 var(--set-good); }
+.note_bad { background: var(--set-bad-soft); color: var(--set-bright); box-shadow: inset 3px 0 0 var(--set-bad); }
+.noteBad { margin-top: 6px; font-size: 12px; color: var(--set-bad); }
+
+/* ── Write to support ── */
 .backLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--text-muted);
-  cursor: pointer;
-  margin-bottom: 16px;
-  background: none;
-  border: none;
-  padding: 0;
-  transition: color 0.15s;
+  display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 30px; padding: 0 10px 0 6px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer;
+  font: 600 12.5px var(--font-sans); color: var(--set-dim); transition: background .14s, color .14s;
 }
-.backLink:hover { color: var(--text-bright); }
-.formTitle {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-heading);
-  margin-bottom: 16px;
+.backLink:hover { background: var(--set-soft); color: var(--set-bright); }
+.form { display: flex; flex-direction: column; gap: 16px; }
+.field { display: flex; flex-direction: column; gap: 7px; align-items: stretch; }
+.field > :global(button) { align-self: flex-start; }
+.fieldLabel { font-size: 12.5px; font-weight: 600; color: var(--set-rest); }
+.optional { font-weight: 500; color: var(--set-faint); margin-left: 4px; }
+.input, .textarea {
+  width: 100%; box-sizing: border-box; padding: 0 12px; outline: none;
+  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 9px;
+  font: 500 14px var(--font-sans); color: var(--set-bright); transition: border-color .14s, box-shadow .14s;
 }
-.formGroup {
-  margin-bottom: 14px;
-}
-.formLabel {
-  display: block;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  margin-bottom: 6px;
-}
-.formSelect,
-.formInput,
-.formTextarea {
-  width: 100%;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-bright);
-  font-size: 14px;
-  padding: 10px 12px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-  box-sizing: border-box;
-}
-.formSelect:focus,
-.formInput:focus,
-.formTextarea:focus {
-  border-color: var(--ut-gold-glow);
-}
-.formSelect { cursor: pointer; }
-.formSelect option { background: var(--bg-surface); color: var(--text-bright); }
-.formTextarea { min-height: 120px; resize: vertical; line-height: 1.6; }
-.submitBtn {
-  background: var(--ut-gold-dim);
-  color: var(--ut-gold);
-  border: 1px solid var(--ut-gold-glow);
-  border-radius: var(--radius-md);
-  padding: 10px 24px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.submitBtn:hover { background: var(--ut-gold-dim); }
-.submitBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.input { height: 40px; }
+.textarea { min-height: 140px; padding: 10px 12px; line-height: 1.55; resize: vertical; }
+.input::placeholder, .textarea::placeholder { color: var(--set-faint); }
+.input:hover, .textarea:hover { border-color: var(--set-outline); }
+.input:focus, .textarea:focus { border-color: var(--set-outline); box-shadow: 0 0 0 3px var(--set-soft); }
+.checks { display: flex; flex-direction: column; border-top: 1px solid var(--set-line); border-bottom: 1px solid var(--set-line); }
+.formActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.keysHint { margin-right: auto; font-size: 11.5px; color: var(--set-faint); }
 
-/* ── Thread View ── */
-.threadHeader {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-.threadSubject {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-heading);
-  flex: 1;
-  min-width: 0;
-}
-.resolvedBanner {
-  background: var(--gain-bg);
-  border: 1px solid var(--gain-border);
-  border-radius: var(--radius-md);
-  padding: 10px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-  font-size: 13px;
-  color: var(--gain);
-}
-.reopenBtn {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  color: var(--text-bright);
-  border-radius: 5px;
-  padding: 4px 12px;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.reopenBtn:hover { background: var(--bg-hover); }
+.suggest { padding: 8px 10px 4px; border-radius: 9px; background: var(--set-soft); }
+.suggestHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--set-rest); padding: 0 2px; }
+.suggestItem + .suggestItem { border-top: 1px solid var(--set-line); }
+.suggest .faqQ { padding: 8px 2px; font-size: 13px; }
+.suggest .faqA { padding-left: 24px; padding-bottom: 10px; }
 
-.messageList {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 16px;
-  max-height: 500px;
-  overflow-y: auto;
-}
-.msgBubble {
-  max-width: 80%;
-  padding: 10px 14px;
-  border-radius: var(--radius-lg);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-bright);
-}
-.msgUser {
-  align-self: flex-end;
-  background: var(--bg-elevated);
-  border-left: 3px solid var(--ut-gold);
-}
-.msgAdmin {
-  align-self: flex-start;
-  background: var(--bg-surface);
-  border-left: 3px solid var(--gain);
-}
-.msgMeta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-  gap: 8px;
-}
-.msgSender {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.msgTime {
-  font-size: 10px;
-  color: var(--text-muted);
-}
-.msgText {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-/* ── Attachments ─────────────────────────────────────────────────────────
-   Drop zone + thumbnail strip used by both the new-ticket form and the
-   reply composer. The drop zone reads as an inviting dashed card at rest
-   and gets a gold border while a file is being dragged over. */
+/* screenshots */
 .attachWrap { display: flex; flex-direction: column; gap: 8px; }
 .attachDrop {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--bg-surface);
-  border: 1.5px dashed var(--border-accent);
-  border-radius: var(--radius-md);
-  color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-  outline: none;
+  display: flex; align-items: center; gap: 11px; padding: 12px 14px; cursor: pointer;
+  border: 1px dashed var(--set-square-ring); border-radius: 9px; background: transparent; color: var(--set-dim);
+  transition: border-color .14s, background .14s;
 }
-.attachDrop:hover, .attachDrop:focus-visible {
-  background: var(--bg-hover);
-  border-color: var(--ut-gold-glow);
-  color: var(--text-bright);
-}
-.attachDropActive {
-  background: var(--ut-gold-dim);
-  border-color: var(--ut-gold-glow);
-  color: var(--ut-gold);
-}
-.attachDrop strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-bright);
-  margin-bottom: 2px;
-}
-.attachHint {
-  display: block;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.attachErr {
-  font-size: 11.5px;
-  color: var(--loss);
-  padding: 2px 4px;
-}
-.attachThumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+.attachDrop:hover, .attachDropActive { border-color: var(--set-square-hover); background: var(--set-soft); }
+.attachText { display: flex; flex-direction: column; gap: 2px; }
+.attachMain { font-size: 13px; font-weight: 600; color: var(--set-text); }
+.attachHint { font-size: 12px; color: var(--set-faint); }
+.attachThumbs { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .attachThumb {
-  position: relative;
-  width: 88px;
-  height: 88px;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: rgba(0,0,0,0.3);
-  border: 1px solid var(--border);
+  position: relative; display: flex; flex-direction: column; width: 92px; overflow: hidden;
+  border: 1px solid var(--set-edge); border-radius: 8px; background: var(--set-well);
 }
-.attachThumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
+.attachThumb img { width: 100%; height: 64px; object-fit: cover; display: block; }
+.attachName { padding: 4px 6px; font-size: 11px; color: var(--set-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attachRemove {
-  position: absolute;
-  top: 3px; right: 3px;
-  width: 20px; height: 20px;
-  background: rgba(0,0,0,0.7);
-  border: 1px solid rgba(255,255,255,0.14);
-  color: var(--text-bright);
-  border-radius: 50%;
-  cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  padding: 0;
-}
-.attachRemove:hover { background: rgba(239,68,68,0.85); border-color: rgba(239,68,68,0.9); }
-.attachName {
-  position: absolute;
-  bottom: 0; left: 0; right: 0;
-  background: linear-gradient(to top, rgba(0,0,0,0.85) 60%, transparent);
-  color: var(--text-bright);
-  font-size: 9.5px;
-  padding: 5px 5px 3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 6px; cursor: pointer; background: var(--set-panel); color: var(--set-bright);
 }
 
-/* Attachments inline under an existing message. Same shape as pre-submit
-   thumbs; clicking one enlarges via the lightbox overlay. */
-.msgAttachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+/* ── One conversation ── */
+.threadHead { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--set-line); }
+.threadSubject { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; color: var(--set-bright); }
+.threadMeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--set-faint); }
+.resolved {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 14px; padding: 10px 12px; border-radius: 9px; background: var(--set-soft);
+  font-size: 13px; color: var(--set-text);
 }
+.messages { list-style: none; margin: 0; padding: 16px 0 4px; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 86%; padding: 11px 14px; border-radius: 12px; }
+.msgYou { align-self: flex-end; background: var(--set-selected); border-bottom-right-radius: 4px; }
+.msgUs { align-self: flex-start; background: var(--set-raised); border: 1px solid var(--set-edge); border-bottom-left-radius: 4px; }
+.msgMeta { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+.msgSender { font-size: 12px; font-weight: 650; color: var(--set-bright); }
+.msgTime { font-size: 11.5px; color: var(--set-faint); }
+.msgText { font-size: 13.5px; line-height: 1.6; color: var(--set-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diagBlock { margin-top: 8px; }
+.diagToggle {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; margin-left: -6px;
+  border: 0; border-radius: 6px; background: none; cursor: pointer; font: 600 12px var(--font-sans); color: var(--set-faint);
+}
+.diagToggle:hover { color: var(--set-bright); background: var(--set-soft); }
+.diagCode {
+  margin: 6px 0; padding: 10px 12px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--set-well); font: 500 11.5px/1.6 var(--font-mono); color: var(--set-dim);
+}
+.msgAttachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .msgAttachThumb {
-  background: rgba(0,0,0,0.3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0;
-  cursor: zoom-in;
-  overflow: hidden;
-  max-width: 200px;
-  max-height: 160px;
-  transition: border-color 0.15s;
+  width: 120px; max-height: 120px; padding: 0; overflow: hidden; cursor: zoom-in;
+  border: 1px solid var(--set-edge); border-radius: 8px; background: var(--set-well);
 }
-.msgAttachThumb:hover { border-color: var(--ut-gold-glow); }
-.msgAttachThumb img {
-  display: block;
-  max-width: 200px;
-  max-height: 160px;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
+.msgAttachThumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.composer { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--set-line); }
+.composer .textarea { min-height: 96px; }
 
 .lightbox {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.85);
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4vh 4vw;
-  cursor: zoom-out;
-  animation: lightboxFade 0.14s ease;
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px;
+  background: rgba(0, 0, 0, .78); cursor: zoom-out;
 }
-@keyframes lightboxFade { from { opacity: 0; } to { opacity: 1; } }
-.lightbox img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  box-shadow: 0 24px 80px rgba(0,0,0,0.6);
-}
+.lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: var(--set-shadow-window); cursor: default; }
 .lightboxClose {
-  position: absolute;
-  top: 20px; right: 20px;
-  width: 36px; height: 36px;
-  background: rgba(0,0,0,0.6);
-  border: 1px solid rgba(255,255,255,0.2);
-  color: var(--text-bright);
-  border-radius: 50%;
-  cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.lightboxClose:hover { background: rgba(255,255,255,0.15); }
-
-/* ── Reply Input ── */
-.replyWrap {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-.replyComposer {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-.replyInput {
-  width: 100%;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-bright);
-  font-size: 13px;
-  padding: 10px 12px;
-  font-family: inherit;
-  resize: vertical;
-  min-height: 60px;
-  outline: none;
-  transition: border-color 0.15s;
-  box-sizing: border-box;
-}
-.replyInput:focus { border-color: var(--ut-gold-glow); }
-
-/* Keyboard hint under the reply composer. Small, muted, <kbd>-chipped so
-   it reads as a shortcut cue rather than instructional prose. */
-.replyKeys {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  padding: 2px 4px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.replyKeys kbd {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  padding: 1px 5px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  color: var(--text);
-}
-
-.replyBtn {
-  background: var(--ut-gold-dim);
-  color: var(--ut-gold);
-  border: 1px solid var(--ut-gold-glow);
-  border-radius: var(--radius-md);
-  padding: 10px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s;
-}
-.replyBtn:hover { background: var(--ut-gold-dim); }
-.replyBtn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.loading {
-  text-align: center;
-  color: var(--text); font-weight: 500;
-  padding: 32px;
-  font-size: 13px;
-}
-
-/* ── Responsive ── */
-@media (max-width: 640px) {
-  /* The header's negative margin is derived from these two variables. They have to move with
-     the padding, or the header is 16 px wider than the page on each side and the page
-     scrolls sideways (measured: 406 px in a 390 px page; FIN-A11Y round 3). */
-  .page { --page-pad-top: 16px; --page-pad-x: 12px; padding: 16px 12px 80px; }
-  .msgBubble { max-width: 92%; }
-  /* 16px form fonts prevent iOS focus-zoom; comfortable touch padding. */
-  .formSelect,
-  .formInput,
-  .formTextarea,
-  .replyInput { font-size: 16px; padding: 12px; }
-  /* Generous tap targets on action controls. */
-  .newBtn,
-  .submitBtn,
-  .replyBtn,
-  .chip,
-  .faqQ,
-  .suggestQ,
-  .voteBtn,
-  .statusPill,
-  .reopenBtn { min-height: var(--tap-min); }
-  /* Ticket search box mirrors the form-input font size to defeat iOS zoom */
-  .searchInput { font-size: 16px; width: 100%; padding: 12px 32px 12px 32px; }
-  .searchWrap { width: 100%; }
-  .filterRow { flex-direction: column; align-items: stretch; }
-  /* Full-width status popup so it doesn't tunnel off the edge */
-  .statusPop { left: 0; right: 0; min-width: unset; }
-  .backLink { min-height: var(--tap-min); font-size: 13px; }
-  /* Reply composer stacks so the Send button gets a full-width tap target. */
-  .replyWrap { flex-direction: column; align-items: stretch; }
-  .replyBtn { width: 100%; }
-}
-
-/* Touch (wave 15): the footer mailto audited 18px. */
-@media (max-width: 1024px) {
-  .metaMail { display: inline-flex; align-items: center; min-height: var(--tap-min); }
-}
-
-/* TOUCH TIER (<=1024px) -- generated ------------------------------------------
-   These selectors are declared finger targets by the PHONE block(s)
-   in this file and nowhere else, so the TABLET tier (641-1024) -- which
-   breakpoints.css calls TOUCH -- sat under the 44px `--tap-min` floor.
-   Only the finger-target declarations are repeated here; the phone
-   LAYOUT (padding, font-size, flex, overflow) deliberately does not
-   travel. Rail: app/src/styles/tapFloor.test.js. */
-@media (max-width: 1024px) {
-  .newBtn,
-  .submitBtn,
-  .replyBtn,
-  .chip,
-  .faqQ,
-  .suggestQ,
-  .voteBtn,
-  .statusPill,
-  .reopenBtn {
-    min-height: var(--tap-min);
-  }
-  .backLink {
-    min-height: var(--tap-min);
-  }
+  position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 10px; cursor: pointer; background: var(--set-panel); color: var(--set-bright);
 }
 
 /* W14-keys: "Skip to Walkthroughs" (Support.jsx). Same recipe as every other skip link
@@ -1053,11 +371,35 @@
   transform: none;
   opacity: 1;
   pointer-events: auto;
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring, rgba(248, 247, 243, .45));
   outline-offset: 2px;
 }
 
-/* S14 (audit 2026-11-05): the Help search over Quick answers, and its one status line (mounted empty, so the
-   sentence it later holds is announced). */
-.helpSearchStatus { margin: 6px 0 0; font-size: 12px; color: var(--text-muted); }
-.helpSearchStatus:empty { margin: 0; }
+/* ── Touch (tablet and phone): one column, answers first; every control at least 44 px ── */
+@media (max-width: 1024px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .aside { position: static; }
+  /* the app's own top bar already says "Support" on touch */
+  .heading { display: none; }
+  .header { align-items: center; margin-bottom: 16px; }
+  .btn, .btnPrimary, .statusPill, .backLink, .btnQuiet, .voteBtn { min-height: var(--tap-min, 44px); }
+  .iconBtn, .searchClear, .attachRemove { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
+  .faqQ, .diagToggle { min-height: var(--tap-min, 44px); }
+  .searchInput, .input { height: var(--tap-min, 44px); font-size: 16px; }
+  .textarea { font-size: 16px; }
+}
+
+@media (max-width: 640px) {
+  .page { --page-pad-top: 16px; --page-pad-x: 14px; padding: 16px 14px 96px; }
+  .header { flex-direction: column; align-items: stretch; gap: 10px; }
+  .headerRight { justify-content: space-between; }
+  .card { padding: 14px 14px 12px; border-radius: 11px; }
+  .msg { max-width: 94%; }
+  .faqA { padding-left: 4px; }
+  .formActions .btnPrimary { flex: 1; }
+  .statusPop { left: 0; right: auto; min-width: min(300px, calc(100vw - 28px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .btnPrimary, .ticketRow, .faqQ { transition: none; }
+}

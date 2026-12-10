@@ -142,6 +142,18 @@ DOORS: dict[str, Door] = {
     "api/services/journal_two/pre_trade_verdict.py": Door(
         "member", "POST .../coach/pre-trade-verdict; a chat tool",
         "nothing", gap="no counter exists to meter; not wired in this ticket"),
+    # 2026-12-10 (master red, the census found it; owner item K, registration only): 8de109bdf1 (2026-12-09,
+    # "Journal boards: ask in your own words") gave the boards' ask bar its own `messages.create`
+    # (AnthropicAskClient: anthropic.Anthropic at :85, messages.create at :92). Described as the code has it;
+    # whether it gets an ai_meters key or the population cap is the feature owner's call, not a census fix's.
+    "api/services/journal_two/widget_engine/ask.py": Door(
+        "member", "POST /api/j2/widget-definitions/ask (require_paid, Compass on): the question and the widget "
+        "vocabulary only, never a row of the member's",
+        "compass_daily_caps.ASK_WIDGET 60/member/ET day (JOURNAL_ASK_WIDGET_DAILY_CAP; daily_counters, durable, "
+        "fails open) + 10/minute route rate + compass_cost_guard (in-process, off unless COMPASS_COST_CAP_DAILY > 0); "
+        "llm_models.SONNET, max_tokens 700, <= 2 calls per question (ATTEMPTS: one re-ask after a refused plan), "
+        "0 HTTP retries, timeout JOURNAL_ASK_LLM_TIMEOUT_SECS (default REQUEST_PATH_LONG 120 s)",
+        gap="no ai_meters key and no population cap: the Compass daily door and the cost guard bound it"),
     "api/services/journal_two/trade_review.py": Door(
         "member", "trade-reviews generate / regenerate",
         "idempotent per trade except regenerate; no counter",
@@ -268,6 +280,20 @@ DOORS: dict[str, Door] = {
         "`concierge:<user>` daily $ allowance on catalyst_cost_log (durable) + catalyst member budget, "
         "both checked before EVERY call; <= 2 calls per turn (MAX_CALLS), <= 2 sandbox-refusal repair "
         "rounds per request (MAX_REPAIR_ROUNDS), 0 HTTP retries",
+        gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
+    # 2026-12-10 (master red, the census found it; owner item K, registration only): c24dd91777 (2026-12-07,
+    # "a built script with an empty reply gets one cheap reply call") gave the two script lanes above a shared
+    # reply-only `messages.create` (`model_reply`, :158). It runs only inside those lanes and charges the same
+    # `concierge:<user>` allowance, so it is classified WITH them; no budget moves.
+    "api/services/script_reply.py": Door(
+        "operator", "the reply-only call of the Pine and JavaScript script turns inside POST "
+        "/api/user-definitions/converse (script_conversation / script_js_conversation), made only when a script "
+        "BUILT with an empty reply",
+        "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
+        "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call; ONE call "
+        "per turn, only while the turn has room (definition_conversation.soft_repair_fits / schema_repair_fits); "
+        "model definition_concierge.MODEL, max_tokens 200, effort low, 0 HTTP retries, timeout 20 s cut to the "
+        "turn's time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
     "api/services/uct_agent/turn.py": Door(
         "operator", "POST /api/agent/turn (require_paid + require_admin: ADMIN-ONLY while UCT Agent "

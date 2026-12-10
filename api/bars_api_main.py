@@ -887,6 +887,7 @@ def _build_app() -> FastAPI:
         to: str = "",
         warm: int = 0,
         session: str = "",
+        rth_rows: int = Query(default=0, ge=0, le=60000),
         after: str = "",
         split: int = 0,
     ):
@@ -902,10 +903,13 @@ def _build_app() -> FastAPI:
         tf = _ctf
         # ⛔ No `Request` parameter: this route takes no identity input (tests/test_bars_tail_edge_cache.py); a
         # hand-off rebuilds the query from the route's own parameters.
+        # (2026-12-09) `rth_rows` (api/services/bars_rth_window.py) rides the hand-off only when asked (an old ask's query is
+        # unchanged); 0 is no ask, and serve_bars_http then serves exactly as before
         resp = _served_here_or_by_leader(
             "/api/bars/%s" % _q(ticker),
-            {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session},
-            lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session))
+            {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm, "session": session,
+             **({"rth_rows": rth_rows} if rth_rows else {})},
+            lambda: serve_bars_http(ticker, tf, bars, since=since, to=to, warm=warm, session=session, rth_rows=rth_rows))
         # ⭐ The edge's two halves (api/services/bars_tail_split.py, zero-network F): the SAME full answer, computed as
         # always, then `split=1` adds `complete_t` or `after=<t>` drops the rows at or before it. Neither param changes
         # how the answer is computed, and any doubt returns it unchanged.
@@ -1078,8 +1082,9 @@ def serve_for_follower(path_qs: str, spent_s: float = 0.0, accept_encoding: str 
                 # SINGLE-FLIGHT keyed like it (review F2: during a swap every follower history read lands here).
                 return _history_for_follower(ticker, tf, bars, q.get("v", ""), q.get("d", ""), accept_encoding)
             else:
+                _rr = int(q.get("rth_rows") or 0) if str(q.get("rth_rows") or "0").isdigit() else 0
                 out = serve_bars_http(ticker, tf, bars, since=q.get("since", ""), to=q.get("to", ""), warm=warm,
-                                      session=q.get("session", ""))
+                                      session=q.get("session", ""), **({"rth_rows": _rr} if _rr > 0 else {}))
         except HTTPException as e:
             return _json_answer(e.status_code, {"detail": e.detail}, tuple((e.headers or {}).items()))
         except Exception as e:  # noqa: BLE001 - what the public route would answer: a 500, never a hung hand-off
