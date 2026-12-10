@@ -118,7 +118,7 @@ describe('3 — the worker carries the limit NAME as a field (the beacon reads i
     await import('../runtimeWorker.js')
     // the worker runs with DEFAULT limits; a call-heavy body passes INSTRUCTIONS_PER_BAR
     const heavy = ['//@version=5', 'indicator("t")', 'f(x) => x + 1', 'float s = 0.0',
-      'for i = 0 to 100000', '    s := f(s)', 'plot(s)', ''].join(LF)
+      'for i = 0 to 2000000', '    s := f(s)', 'plot(s)', ''].join(LF)
     SELF.onmessage({ data: { id: 1, def: def(heavy), rows: bars(3), ctx: { tf: 'D' } } })
     const msg = structuredClone(posted[0])
     expect(msg.ok).toBe(false)
