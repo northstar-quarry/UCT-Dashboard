@@ -237,3 +237,13 @@
 :global([data-jboard-part]) .bar {
   background: rgba(248, 247, 243, 0.06);
 }
+
+/* The widget's frame already says "Goals": the section's own icon and heading are not drawn twice (the account
+   name stays, on the right). */
+:global([data-jboard-part]) .header .dot,
+:global([data-jboard-part]) .header .title {
+  display: none;
+}
+:global([data-jboard-part]) .header {
+  justify-content: flex-end;
+}
