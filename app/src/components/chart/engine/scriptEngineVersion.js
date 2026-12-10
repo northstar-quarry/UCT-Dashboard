@@ -407,6 +407,12 @@
  *  the counter's type word; `fill(plot1 = p, plot2 = q, …)` takes its sides by Pine's own parameter names. Census 9:
  *  29 servable scripts declined `runtime:statement` on these three shapes. Rail:
  *  runtime/__tests__/censusStatementWall.test.js (hand-unrolled, with controls). */
+/** NUMBER PENDING = (C45b; feat/c45-type-word-names) EIGHT MORE TYPE WORDS ARE ALSO VARIABLE NAMES: `float`, `int`, `bool`,
+ *  `string`, `line`, `label`, `box`, `table` standing alone before `=` bind a variable, as `color` already did (witness
+ *  `vw-type-word-names-spy-1d-2026-10-02`: all eight compiled and drew on TradingView); they were refused
+ *  `pine:statement`. A dotted name with a bindable type word's head (`color.r(color)`, `box.new`) stays Pine's namespace
+ *  when the word is also a variable (W01, W10); it was refused `pine:type`. `array`, `matrix`, `map`, `polyline`,
+ *  `linefill` as names still refuse. Rail: vendorHarness/vendorHarness.c45TypeWordNames.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
