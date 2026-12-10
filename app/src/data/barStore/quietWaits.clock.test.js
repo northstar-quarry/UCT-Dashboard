@@ -21,7 +21,9 @@ import { memClear } from '../../utils/barsMemCache'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
-const TRUE_NOW = Date.UTC(2026, 10, 9, 21, 0)
+// (520 ms into a second: the middle of the second a Date header names, half of hear's 40 ms round trip later, so what is
+// learned is exact and the accurate PC below really is)
+const TRUE_NOW = Date.UTC(2026, 10, 9, 21, 0) + 520
 const rows5 = (n) => Array.from({ length: n }, (_, i) => ({ t: Math.floor(TRUE_NOW / 1000) - 300 * (n - i), o: 100, h: 101, l: 99, c: 100, v: 10 }))
 
 /** The page hears the server say what time it really is (a bars answer's Date). */
@@ -30,7 +32,7 @@ const hear = (skewMs) => {
 }
 // name, the PC's error (ms), and what the page knows of the time
 const PCS = [
-  ['an accurate PC', 0, () => hear(0)],
+  ['an accurate PC', 0, () => { hear(0); expect(serverNow()).toBe(Date.now()) }],
   ['a PC 48 s fast', 48_000, () => { hear(48_000); expect(Math.abs(serverNow() - TRUE_NOW)).toBeLessThan(1000) }],
   ['a PC 48 s fast, just loaded', 48_000, () => { serverNow(); hear(48_000); expect(serverNow() - TRUE_NOW, 'NON-VACUITY: held still').toBeGreaterThan(47_000) }],
   ['a PC 48 s slow', -48_000, () => { hear(-48_000); expect(Math.abs(serverNow() - TRUE_NOW)).toBeLessThan(1000) }],
