@@ -529,7 +529,8 @@ def test_the_screen_is_counts_only_for_a_sealed_set():
     assert "items" not in sealed and sealed["summary"]["OK"] == 1 and sealed["summary"]["INTERCEPTED"] == 1
     assert sealed["summary"]["turns_intercepted"] == 1 and sealed["summary"]["pass"] is False
     assert set(sealed["summary"]) == {"arm", "items", "turns", "turns_intercepted", "sample_route_differs", "pass", *ab.REACH_STATUSES,
-                                      "turns_planned", "planned_turn_share", "turns_v2_yield", "turns_nl1_local_set"}   # counts, no id
+                                      "turns_planned", "planned_turn_share", "turns_v2_yield", "turns_nl1_local_set",
+                                      "rs_wire_kinds", "rs_wire_values", "rs_wire_names"}   # counts, no id
     assert sealed["summary"]["turns_planned"] == 2 and sealed["summary"]["planned_turn_share"] == 0.6667
     public = ab.reach_screen(rows, "v2", sealed=False)
     assert set(public["items"]) == {"a", "b"}
@@ -893,3 +894,42 @@ def test_the_check_passes_with_the_base_and_refuses_a_real_mismatch():
     src = open(ab.__file__, encoding="utf-8").read()
     assert "want = expected_server_config(a, server_flags_set, kinds, data_store is not None)" in src
     assert '"harness_vs_served": HARNESS_VS_SERVED,' in src
+
+
+
+# ── EVAL9 S' (owner O-2, 12-10): rs.* removed from BOTH arms' served kinds; what the MODEL sees is pinned on the wire ─────
+def test_o2_removes_every_rs_kind_and_nothing_else():
+    assert ab.o2_kinds(["quote", "rs.leadership", "rs.other", "ratings", "breadth.current"]) == ["quote", "ratings", "breadth.current"]
+    assert ab.O2_EXCLUDED_KIND_PREFIXES == ("rs.",)
+
+
+def test_both_arms_resolved_env_serve_no_rs_kind_and_still_differ_only_by_cs_keys():
+    cat = {"production_kinds": ab.o2_kinds(["k1", "rs.leadership", "k2"])}
+    for arm in ("A", "C"):
+        flags = [] if arm == "A" else ["UCT_AGENT_V2_ASK_ENABLED=1", "UCT_AGENT_V2_TARGET_CHECK_ENABLED=1", "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1"]
+        a = argparse.Namespace(model="claude-haiku-4-5", arm="v1" if arm == "A" else "v2", effort=None, product_turn_usd=0.25, server_flag=flags)
+        env = {}
+        ab.prepare_agent_env(env, a, cat, ab.arm_server_flags(a))
+        assert env["UCT_AGENT_DATA_KINDS"] == "k1,k2"
+    src = open(ab.__file__, encoding="utf-8").read()
+    # applied ONCE where the arm's kinds are read: the server env, the served-config check, the manifest and the panel follow
+    assert 'catalog = {**catalog, "production_kinds": o2_kinds(_repo_kinds)}' in src
+    assert 'BENCH_DATA_KINDS=",".join(catalog["production_kinds"])' in src
+    assert src.count("set(o2_kinds(abd.DATA_KINDS))") == 2           # the data store env AND the served-config check
+    ov = open(os.path.join(ab.REPO, "app/src/agent/qa/agentBench/bench.live.test.jsx"), encoding="utf-8").read()
+    assert "m = mountCase(s.board, { seed, ...(env.BENCH_DATA_KINDS ? { kinds: env.BENCH_DATA_KINDS.split(',').filter(Boolean) } : {}) })" in ov
+
+
+def test_the_wire_scanner_finds_rs_kind_names_and_values_and_counts_names_apart():
+    body = {"system": "x", "tools": [{"name": "rs__compare", "description": "RELATIVE STRENGTH + LEADERSHIP"}],
+            "messages": [{"role": "user", "content": "data: rs.leadership {\"rs_rating\": 88} UCT RS Rating 91"}]}
+    h = ab.rs_wire_hits(body)
+    assert h["kinds"] == 2 and h["values"] == 2 and h["names"] >= 1
+    # a JSON-escaped newline before the name ("\\nrs__compare") is still found
+    assert ab.rs_wire_hits({"system": "index:\nrs__compare: RELATIVE"})["kinds"] == 1
+    clean = ab.rs_wire_hits({"system": "the RSI (relative strength index) and a 50-day SMA", "messages": []})
+    assert clean == {"kinds": 0, "values": 0, "names": 0}
+    # a description NAMING the rating, with no figure, is a name, not a value
+    assert ab.rs_wire_hits({"system": "a ticker's UCT RS Rating vs its industry"})["values"] == 0
+    src = open(ab.__file__, encoding="utf-8").read()
+    assert '"rs_wire": rs_wire_hits(kw),' in src and '"rs_wire": {k: sum(' in src

@@ -105,7 +105,8 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
       try {
         // setup.screener_fields: catalog fields the fixture Screener lacks (the production key and label), for this mount only
         const seed = { ...(s.saved_screens ? { screens: s.saved_screens.map((x, i) => ({ id: 100 + i, name: x.name, spec: { filters: x.filters } })) } : {}), ...(s.screener_fields ? { fields: s.screener_fields } : {}) }
-        m = mountCase(s.board, { seed })
+        // EVAL9 S' (owner O-2): the panel's stand-in config serves the arm's OWN data kinds (the runner's BENCH_DATA_KINDS, rs.* removed)
+        m = mountCase(s.board, { seed, ...(env.BENCH_DATA_KINDS ? { kinds: env.BENCH_DATA_KINDS.split(',').filter(Boolean) } : {}) })
       } finally { BOARDS[s.board] = orig }
       _resetScreenerCache(); _resetRecentlyDeleted()
       if (s.selected_chart != null) m.p.select(chartRef(m, s.selected_chart))

@@ -1938,6 +1938,33 @@ def _resp_from(rec: dict):
                        cache_creation_input_tokens=u.get("cache_write", 0), output_tokens_details=None))
 
 
+#: EVAL9 S' (owner O-2: RS absent from the Agent until the owner rules): what an OUTGOING model request (the wire body:
+#: system, messages, tools, output schema) may carry about UCT RS. Counts only (sealed-safe). KINDS = the rs.* data kind /
+#: its capability; VALUES = an RS Rating figure or the rs.leadership answer text; NAMES = an RS field / study NAME
+#: (the RS line indicator, the legend's RS rank) -- names, no value.
+RS_WIRE_PATTERNS = {
+    "kinds": re.compile(r"rs(?:\.|__)(?:leadership|compare)\b", re.I),
+    "values": re.compile(r"UCT RS Rating(?:\\?[\"'])?\s*[:=]?\s*\d|RS components \(percentile\):|\brs_?(?:rating|rank)(?:\\?[\"'])?\s*[:=]\s*\d", re.I),
+    "names": re.compile(r"\brs[ _]?(?:line|rank|rating)\b|\brsLine\b|\brsrank\b|relative strength(?! index)", re.I),
+}
+
+#: EVAL9 S' (owner O-2, 12-10): the rs.* data kinds are REMOVED from the shared base DATA_KINDS of BOTH arms (the panel's
+#: served kinds too), so rs.compare never registers and no rs.* kind / capability name reaches a model request. A
+#: deliberate A != production difference ("O-2 owner decision overrides prod parity for RS"; parity doc).
+O2_EXCLUDED_KIND_PREFIXES = ("rs.",)
+
+
+def o2_kinds(kinds) -> list:
+    """`kinds` without the O-2-excluded rs.* kinds (order kept)."""
+    return [k for k in kinds if not any(str(k).startswith(p) for p in O2_EXCLUDED_KIND_PREFIXES)]
+
+
+def rs_wire_hits(kw: dict) -> dict:
+    """{kinds, values, names}: how many matches of each RS class the outgoing model request carries."""
+    body = json.dumps(kw, ensure_ascii=False, default=str)
+    return {k: len(rx.findall(body)) for k, rx in RS_WIRE_PATTERNS.items()}
+
+
 class Model:
     def __init__(self, a, ledger):
         self.a, self.ledger = a, ledger
@@ -2191,6 +2218,7 @@ class Model:
                              # batch 8n (turn bound): the call's output ceiling and the PRODUCT's own worst case (its
                              # budget counts the output schema twice; the per-turn cap is checked against THIS figure)
                              "max_tokens": int(kw.get("max_tokens") or 0), "product_worst_usd": product_worst_usd(kw),
+                             "rs_wire": rs_wire_hits(kw),       # EVAL9 S' O-2: counts only
                              "max_tool_bytes": max([len(json.dumps(t, ensure_ascii=False, default=str).encode("utf-8")) for t in kw.get("tools") or []] or [0]),
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
                              "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
@@ -3525,6 +3553,9 @@ def reach_screen(results: list, arm: str, sealed: bool) -> dict:
                "sample_route_differs": sum(1 for v in rows.values() if v.get("route_differs")),
                "turns_v2_yield": sum(v.get("turns_v2_yield", 0) for v in rows.values()),
                "turns_nl1_local_set": sum(v.get("turns_nl1_local_set", 0) for v in rows.values()),
+               # EVAL9 S' (owner O-2): RS on the OUTGOING model requests of this run (counts only)
+               **{f"rs_wire_{k}": sum(int((((r.get("measured") or {}).get("rs_wire")) or {}).get(k) or 0) for r in results)
+                  for k in RS_WIRE_PATTERNS},
                "pass": all(v["reach"] == "OK" for v in rows.values()) and bool(rows)}
     return {"summary": summary, **({} if sealed else {"items": rows})}
 
@@ -3538,6 +3569,8 @@ def reach_lines(rs: dict) -> list:
              + f"items whose samples' routes differ {s_.get('sample_route_differs', 0)}; "
              + f"turns #4562's yield owned (v2Owns true) {s_.get('turns_v2_yield', 0)}; turns with the browser NL-1 key set "
              + f"{s_.get('turns_nl1_local_set', 0)}; "
+             + f"model requests: rs.* kind names {s_.get('rs_wire_kinds', 0)}, RS values {s_.get('rs_wire_values', 0)}, "
+             + f"RS field/study names (product-level, O-2 PR) {s_.get('rs_wire_names', 0)}; "
              + ("SCREEN PASS (every item reached the intended planner, 0 interception)" if s_["pass"] else "SCREEN NOT PASSED")]
     if rs.get("items"):
         lines += ["", "| item | reach | planners | turns | intercepted turns | panel paths |", "|---|---|---|---|---|---|"]
@@ -4028,7 +4061,9 @@ def expected_server_config(a, server_flags_set: dict, kinds: list, data_store_on
 #: EVAL9 S': what the harness does with the served base values (recorded in every manifest)
 HARNESS_VS_SERVED = {"browser_nl1_key": "removed before every item in both arms (not opted in); the server serves nl1 true",
                      "panel_transport": "v1 turns: non-streamed POST /api/agent/turn (the config stand-in serves stream:false); "
-                                        "planner v2: /api/agent/turn/stream as in production; the server serves stream true"}
+                                        "planner v2: /api/agent/turn/stream as in production; the server serves stream true",
+                     "rs_kinds": "owner O-2: rs.* removed from the served data kinds in both arms (server env and panel); production "
+                                 "today may still serve them (the O-2 PR is unmerged)"}
 
 
 #: batch 8m (M4): the highest per-turn cap a bench arm may set (the product default is $0.25, budget.py)
@@ -4340,7 +4375,9 @@ def cmd_run(a) -> int:
         gate_rec = {"sha256": str(a.launch_gate_sha256).strip().lower(), "margin": g_.get("margin"),
                     "margin_override_auth_sha256": (g_.get("margin_override") or {}).get("auth_sha256"), "order_seed": g_.get("order_seed")}
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
-    catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
+    _repo_kinds = arm_kinds(catalog, PRODUCT)
+    o2_excluded_kinds = sorted(set(_repo_kinds) - set(o2_kinds(_repo_kinds)))      # EVAL9 S' owner O-2
+    catalog = {**catalog, "production_kinds": o2_kinds(_repo_kinds)}
     console_bound = None
     if a.mode == "live":
         # batch 8k (AUDIT-1): the Console bound, before any directory, reservation or send
@@ -4409,7 +4446,7 @@ def cmd_run(a) -> int:
         from tools import agent_bench_data as abd
         try:
             abd.apply_env(a.data_store)
-            os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
+            os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(o2_kinds(abd.DATA_KINDS))))
             os.environ["UCT_AGENT_STUDY_USERS"] = study_users(users, a.k)
             data_store = abd.build(a.data_store, **data_build_kwargs(getattr(a, "data_through", None)))
         except SystemExit as e:
@@ -4477,7 +4514,7 @@ def cmd_run(a) -> int:
     from fastapi.testclient import TestClient
     cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
     server_flags = cfg_r.json() if cfg_r.status_code == 200 else {"error": cfg_r.status_code}
-    kinds = sorted(set(catalog["production_kinds"]) | (set(abd.DATA_KINDS) if data_store is not None else set()))
+    kinds = sorted(set(catalog["production_kinds"]) | (set(o2_kinds(abd.DATA_KINDS)) if data_store is not None else set()))
     want = expected_server_config(a, server_flags_set, kinds, data_store is not None)
     bad = {k: server_flags.get(k) for k, v in want.items() if server_flags.get(k) != v}
     if bad:
@@ -4491,6 +4528,7 @@ def cmd_run(a) -> int:
     env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
                BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0",
                BENCH_DATA="1" if data_store is not None else "0",
+               BENCH_DATA_KINDS=",".join(catalog["production_kinds"]),     # EVAL9 S' O-2: the panel serves the SAME kinds
                # batch 8n: any allowlisted flag besides the planner selector → the overlay forwards the browser-side keys
                BENCH_FLAGS_SET=bench_flags_set(server_flags_set))
     if ids is not None:
@@ -4574,6 +4612,8 @@ def cmd_run(a) -> int:
                                  "product_worst_usd": max([c.get("product_worst_usd") or 0 for c in calls] or [0]),
                                  "planner_calls": sum(1 for c in calls if c.get("planner_call") in ("v1", "v2")),
                                  "max_tool_bytes": max([c.get("max_tool_bytes") or 0 for c in calls] or [0])},
+                    # EVAL9 S' (owner O-2): RS on the OUTGOING model requests, summed over this sample's calls (counts only)
+                    "rs_wire": {k: sum(int((c.get("rs_wire") or {}).get(k) or 0) for c in calls) for k in RS_WIRE_PATTERNS},
                     "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []),
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls],
@@ -4613,7 +4653,7 @@ def cmd_run(a) -> int:
                 "master_arm": master_arm_record(PRODUCT, git_head(PRODUCT), getattr(a, "master_arm_commit", None)),
                 "schema_may_differ": bool(getattr(a, "schema_may_differ", False)),
                 # batch 8k: the arm's own data kinds; the catalog's role; each item's start-state fingerprint (hash only)
-                "production_kinds": catalog["production_kinds"],
+                "production_kinds": catalog["production_kinds"], "o2_excluded_kinds": o2_excluded_kinds,
                 "catalog_role": "validation only (item action names, board labels); data kinds = the arm's own PROD_KINDS",
                 "start_fingerprints": {r["id"]: r.get("start_sha256") for r in results},
                 "console_bound": console_bound,
