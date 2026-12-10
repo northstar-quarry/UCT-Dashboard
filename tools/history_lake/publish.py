@@ -268,6 +268,49 @@ def s3_client_from_env():
     )
 
 
+#: Symbols whose live index is compared with the one about to replace it: long histories, and META, whose years before
+#: 2022 are stitched from FB's pieces (identity.py), so a publish without the ticker events is seen too.
+WITNESSES = ("SPY", "QQQ", "AAPL", "MSFT", "META")
+
+
+def refuse_lost_history(client, bucket: str, prefix: str, packs_read: Iterable[tuple], indexes: Dict[str, dict]) -> None:
+    """⛔ A PUBLISH NEVER FORGETS HISTORY (2026-12-10). It replaces EVERY symbol's index with one made from the packs it
+    read, so a pack in the bucket that it did not read is gone from every chart, though its bytes are still there. A
+    PC holding only the packs of 2025 on would have dropped all the years before, and its check, SPY's newest bar,
+    would have passed. Raises before anything is sent when the bucket holds a pack outside `packs_read`
+    ((series, period) pairs), or a witness's live index names a period the new one does not. FAILS CLOSED: a listing
+    or an index that cannot be read raises too."""
+    read = {f"{prefix}{pack.pack_relpath(s, p)}" for s, p in packs_read}
+    held, token = [], None
+    while True:
+        kw = {"Bucket": bucket, "Prefix": f"{prefix}packs/"}
+        if token:
+            kw["ContinuationToken"] = token
+        r = client.list_objects_v2(**kw)
+        held += [o["Key"] for o in r.get("Contents", [])]
+        token = r.get("NextContinuationToken")
+        if not token:
+            break
+    lost = sorted(k for k in held if k.endswith(".pack") and k not in read)
+    if lost:
+        raise BuildError(f"the bucket holds {len(lost)} packs this publish did not read ({', '.join(lost[:3])}...): every "
+                         f"index would forget them. Publish from a machine that holds the whole lake")
+    for sym in WITNESSES:
+        key = f"{prefix}{piece.index_relpath(sym)}"
+        try:
+            live = json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
+        except Exception as exc:          # noqa: BLE001 - absent is fine (a new lake), unreadable is not
+            code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+            if code in ("NoSuchKey", "404", "NotFound") or type(exc).__name__ == "NoSuchKey":
+                continue
+            raise BuildError(f"{key} could not be read ({type(exc).__name__})") from None
+        new = (indexes.get(sym) or {}).get("series") or {}
+        gone = sorted(f"{s}/{p}" for s, periods in (live.get("series") or {}).items() for p in periods
+                      if p not in (new.get(s) or {}))
+        if gone:
+            raise BuildError(f"{sym}'s live index names {len(gone)} pieces the new one does not ({', '.join(gone[:3])}...)")
+
+
 def forced_keys(packs: Dict[tuple, Path], since: float, *, prefix: str = "") -> set:
     """The bucket keys of the packs written at or after `since` (epoch seconds): the ones a daily
     refresh rebuilt, which must be sent whatever size the bucket's copy has."""
@@ -325,6 +368,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not args.bucket:
                 raise BuildError("--upload needs --bucket")
             client = s3_client_from_env()
+            refuse_lost_history(client, args.bucket, args.prefix, packs, indexes)
 
             def put_file(key, path, ctype):
                 client.upload_file(str(path), args.bucket, key, ExtraArgs={"ContentType": ctype})

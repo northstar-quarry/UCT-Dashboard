@@ -161,6 +161,19 @@ class LakeState:
         self.s3.put_object(Bucket=self.bucket, Key=self.key(name), Body=json.dumps(doc).encode(),
                            ContentType="application/json")
 
+    def pack_keys(self) -> list:
+        """Every pack the bucket holds, '<series>/<period>.pack'."""
+        out, token, head = [], None, f"{self.prefix}packs/"
+        while True:
+            kw = {"Bucket": self.bucket, "Prefix": head}
+            if token:
+                kw["ContinuationToken"] = token
+            r = self.s3.list_objects_v2(**kw)
+            out += [o["Key"][len(head):] for o in r.get("Contents", []) if o["Key"].endswith(".pack")]
+            token = r.get("NextContinuationToken")
+            if not token:
+                return out
+
     # ── references: one source, hash-checked ───────────────────────────────────────────────────
     def put_ref(self, name: str, data: bytes, by: str) -> str:
         """Upload a reference file and record its sha256 in the manifest (file first, manifest last)."""
