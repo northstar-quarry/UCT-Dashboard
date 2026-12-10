@@ -342,9 +342,31 @@ export function answerOfBody(body) {
     ...jsScriptOf(body),
     ...savedValueOf(body),
     ...secondIndicatorOf(body),
+    ...deferredOf(body),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
+}
+
+/** The bounds of a turn's deferred parts (`script_conversation.deferred_of`: at most four, one line of 140 each). */
+export const DEFERRED_LIMITS = Object.freeze({ maxParts: 4, maxChars: 140 })
+
+/** ⭐⭐ (2026-12-09, plan D2) BIG IDEAS BUILT IN PARTS. The parts a script build CAN do but left for the next turn for
+ *  size (`script_conversation.deferred_of`), as data: `{deferred: [part, ...]}` on a script answer (Pine or JS) only,
+ *  cleaned again here (strings, one line, at most four of 140 characters, none twice); `{}` when there are none. The
+ *  dock asks for them by itself (`useIndicatorConversation`'s auto-continue). NEVER throws. */
+export function deferredOf(body) {
+  try {
+    const raw = body && (body.turn === 'script' || body.turn === 'js') ? body.deferred : null
+    if (!Array.isArray(raw)) return {}
+    const out = []
+    for (const it of raw.slice(0, DEFERRED_LIMITS.maxParts)) {
+      if (typeof it !== 'string') continue
+      const t = it.replace(/\s+/g, ' ').trim().replace(/[.;]+$/, '').slice(0, DEFERRED_LIMITS.maxChars).trim()
+      if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t)
+    }
+    return out.length ? { deferred: out } : {}
+  } catch { return {} }
 }
 
 /** ⭐⭐ (2026-12-09, plan D1) THE TURN'S REAL PROGRESS. The same turn as `converseTurn`, sent to the streamed door:

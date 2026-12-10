@@ -27,6 +27,7 @@ from api.services import output_budget
 from api.services import script_reply
 from api.services import own_data_units
 from api.services import style_capabilities
+from api.services import script_conversation as _sc_schema   # (plan D2) the one `deferred` schema
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,8 @@ TOOL = {
                                           "delivery it cannot send, data it cannot read, a capability this engine "
                                           "lacks), each in a few plain words. An empty list only when the script does "
                                           "everything asked. UCT adds these to the reply itself.")},
+            # ⭐⭐ (2026-12-09, plan D2) parts left for the next turn for size, one schema with the Pine lane
+            "deferred": _sc_schema.DEFERRED_PROPERTY,
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -1415,12 +1418,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
-            return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                    **({"verified": facts} if facts else {}),
-                    "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
-                    "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
-                                 "disposition": "answer", "reply": said},
-                    "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+            return _sc.with_deferred({
+                "ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                **({"verified": facts} if facts else {}),
+                "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
+                "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
+                             "disposition": "answer", "reply": said},
+                "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}, answer)
 
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():

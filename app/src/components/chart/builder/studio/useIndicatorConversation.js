@@ -82,6 +82,32 @@ export function stageOf(prev, ev) {
   return next
 }
 
+/** ⭐⭐ (2026-12-09, plan D2) BIG IDEAS BUILT IN PARTS, AUTO-CONTINUED. A script build that left buildable parts for the
+ *  next turn for size (`converseClient.deferredOf`) is followed by ONE edit turn asking for them (`restMessageOf`),
+ *  through the same `send` path (the working script is carried, the engine checks it), at most `MAX_AUTO_CONTINUES`
+ *  times per member message; past that the dock offers "Add the rest" as one tap. */
+export const MAX_AUTO_CONTINUES = 2
+
+/** The follow-up a deferred list asks for: "Also add: a; b." */
+export function restMessageOf(parts) {
+  return `Also add: ${(parts || []).join('; ')}.`
+}
+
+const partsKey = (parts) => (Array.isArray(parts) ? parts.map((p) => String(p).trim().toLowerCase()).join('\u0001') : '')
+
+/** What follows a finished turn (pure): `{kind: 'auto', parts}` (ask for the rest now), `{kind: 'offer', parts}` (the
+ *  auto budget is spent: offer one tap) or null. Null when the member pressed Stop, when the turn was not a script that
+ *  built (a refusal, an error, a formula turn), when the door named no deferred part, and when it named the very parts
+ *  the last follow-up already asked for (no loop). */
+export function continuationOf({ out = null, res = null, autoCount = 0, lastAsked = null, max = MAX_AUTO_CONTINUES } = {}) {
+  if (!out || out.stopped || out.ok !== true || out.script !== true) return null
+  if (!res || res.ok !== true || (res.turn !== 'script' && res.turn !== 'js')) return null
+  const parts = Array.isArray(res.deferred) ? res.deferred.filter((p) => typeof p === 'string' && p.trim()) : []
+  if (!parts.length) return null
+  if (lastAsked && partsKey(lastAsked) === partsKey(parts)) return null
+  return autoCount >= max ? { kind: 'offer', parts } : { kind: 'auto', parts }
+}
+
 export default function useIndicatorConversation({ sym = null, tf = null, converse = converseTurn, sessionKey = null, open = null,
   readHistory = fetchDefinitionHistory, builtIns = null, chartOf = null } = {}) {
   // ⭐ Restored once, at mount — the same key reopened is the same conversation.
@@ -99,6 +125,15 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const [transcript, setTranscript] = useState(() => initialTranscript(initial, open))
   const transcriptRef = useRef(transcript)
   const [busy, setBusy] = useState(false)
+  /** (plan D2) busy as of NOW: the auto-continue runs inside one `send`, past the render its closure saw */
+  const busyRef = useRef(false)
+  const setBusyNow = useCallback((v) => { busyRef.current = v; setBusy(v) }, [])
+  /** (plan D2) the parts being added by an automatic follow-up (null otherwise), and the parts offered as one tap */
+  const [continuing, setContinuing] = useState(null)
+  const [rest, setRest] = useState(null)
+  /** (plan D2) per member message: automatic follow-ups sent, and the parts the last one asked for. (Stop needs no flag
+   *  here: a stopped turn comes back `stopped` from `modelTurn`, which reads the abort signal, and is never continued.) */
+  const autoRef = useRef({ count: 0, lastAsked: null })
   /** ⭐ F1 — the share of today's allowance left, from the last answer that carried one. */
   const [allowanceLeft, setAllowanceLeft] = useState(null)
   /** ⭐⭐ (2026-12-09, plan D1) what the door is REALLY doing in this turn (`stageOf`), null between turns or when the
@@ -160,12 +195,13 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return () => releaseDock(sessionKey)
   }, [sessionKey])
 
+  // ⭐ (plan D2) the ref is written AT ONCE, never inside a lazy updater: an automatic follow-up reads the working script
+  // off it in the same tick the build was said, before React has rendered
   const say = useCallback((entry) => {
-    setTranscript((t) => {
-      const next = [...t, { id: t.length, ...entry }]
-      transcriptRef.current = next
-      return next
-    })
+    const t = transcriptRef.current
+    const next = [...t, { id: t.length, ...entry }]
+    transcriptRef.current = next
+    setTranscript(next)
   }, [])
 
   /** ⭐⭐ (review of #3762, H1) START A NEW INDICATOR: the script this conversation was changing stops being what the
@@ -178,12 +214,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   /** ⭐ AN OFFER SETTLED — taken, or found to be no longer possible. The entry stops offering
    *  (one tap, one outcome) and what happened is said on a line of its own. */
   const settleOffer = useCallback((entryId, line) => {
-    setTranscript((t) => {
-      const kept = t.map((e) => (e && e.id === entryId ? withoutOffer(e) : e))
-      const next = line ? [...kept, { id: kept.length, role: 'uct', kind: 'offer', lines: [String(line)] }] : kept
-      transcriptRef.current = next
-      return next
-    })
+    const kept = transcriptRef.current.map((e) => (e && e.id === entryId ? withoutOffer(e) : e))
+    const next = line ? [...kept, { id: kept.length, role: 'uct', kind: 'offer', lines: [String(line)] }] : kept
+    transcriptRef.current = next
+    setTranscript(next)
   }, [])
 
   // ⭐ ROLLOUT FUNNEL — the dock was opened on this conversation (once; de-duplicated
@@ -200,9 +234,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out.ok
   }, [commit, say])
 
-  const send = useCallback(async (text) => {
-    const words = String(text || '').trim()
-    if (!words || busy) return false
+  /** ONE turn of `send` (the member's words, or a follow-up asking for the deferred parts): `{ok, out, res}`, where
+   *  `res` is the door's last answer this turn (a repair's included). */
+  const runTurn = useCallback(async (words, { auto = false } = {}) => {
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcriptRef.current)
@@ -211,25 +245,72 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const working = currentScriptOf(transcriptRef.current)
     const script = !before.working || (working && working.companion) ? working : null
     const prior = transcriptRef.current
-    say({ role: 'member', text: words })
+    say({ role: 'member', text: words, ...(auto ? { auto: true } : {}) })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser
-    const local = localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
-    if (local) return take(local)
+    const local = auto ? null : localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
+    if (local) return { ok: take(local), out: null, res: null }
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
-    setBusy(true)
+    let res = null
+    // (plan D2) the door's answer, read for its deferred parts (the last one: a repair answers for the turn)
+    const heard = async (args) => { const r = await converseTracked(args); res = r; return r }
     try {
-      return take(await modelTurn(before, () => stateRef.current, words,
+      const out = await modelTurn(before, () => stateRef.current, words,
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
-        { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
+        { snippets, gateCtx, converse: heard, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
           ...(script ? { script } : {}),
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
-          ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
+          ...(typeof chartOf === 'function' ? { chartOf } : {}) })
+      return { ok: take(out), out, res }
     } finally {
       if (abortRef.current === ctl) abortRef.current = null
-      setBusy(false)
     }
-  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf])
+  }, [converseTracked, gateCtx, sym, tf, say, take, chartOf])
+
+  /** The turn and, while `continuationOf` says so, its automatic follow-ups for the deferred parts. Busy throughout. */
+  const runWithRest = useCallback(async (words) => {
+    setBusyNow(true)
+    try {
+      const first = await runTurn(words)
+      let last = first
+      for (;;) {
+        const a = autoRef.current
+        const next = continuationOf({ out: last.out, res: last.res, autoCount: a.count, lastAsked: a.lastAsked })
+        if (!next) break
+        if (next.kind === 'offer') { setRest(next.parts); break }
+        a.count += 1
+        a.lastAsked = next.parts
+        setContinuing(next.parts)
+        try {
+          last = await runTurn(restMessageOf(next.parts), { auto: true })
+        } finally {
+          setContinuing(null)
+        }
+      }
+      return first.ok
+    } finally {
+      setBusyNow(false)
+    }
+  }, [runTurn, setBusyNow])
+
+  const send = useCallback(async (text) => {
+    const words = String(text || '').trim()
+    if (!words || busy || busyRef.current) return false
+    // (plan D2) the member's own message: the automatic follow-ups are counted afresh, and an offer still open goes
+    autoRef.current = { count: 0, lastAsked: null }
+    setRest(null)
+    return runWithRest(words)
+  }, [busy, runWithRest])
+
+  /** ⭐⭐ (plan D2) "Add the rest": the one tap offered once the automatic follow-ups are spent. The same follow-up
+   *  turn; it does not reset the count (whatever it defers again is offered again, never sent by itself). */
+  const addRest = useCallback(async () => {
+    const parts = rest
+    if (!parts || !parts.length || busy || busyRef.current || saving) return false
+    setRest(null)
+    autoRef.current = { ...autoRef.current, lastAsked: parts }
+    return runWithRest(restMessageOf(parts))
+  }, [rest, busy, saving, runWithRest])
 
   /**
    * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request
@@ -253,7 +334,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     say({ role: 'member', text: choice.label, flip: true })
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
-    setBusy(true)
+    setBusyNow(true)
     try {
       const out = await modelTurn(base, () => (stateRef.current === cur ? base : stateRef.current), choice.message,
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
@@ -262,9 +343,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       return take(out && out.changed && out.state && stateRef.current === cur ? { ...out, state: stackFlipOn(out.state, cur) } : out)
     } finally {
       if (abortRef.current === ctl) abortRef.current = null
-      setBusy(false)
+      setBusyNow(false)
     }
-  }, [busy, saving, gateCtx, say, take, converseTracked, chartOf])
+  }, [busy, saving, gateCtx, say, take, converseTracked, chartOf, setBusyNow])
 
   /** ⭐ STOP — give up waiting for the turn in flight. The answer, if one still comes, is
    *  not read (`modelTurn`); the working indicator and the preview are untouched. */
@@ -481,6 +562,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
+    continuing, rest, addRest,
     workingScript: state.working ? null : currentScriptOf(transcript),
     stage, allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,

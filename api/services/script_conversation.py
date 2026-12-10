@@ -101,6 +101,18 @@ _SCRIPT_ONLY_ASKS = re.compile(
     r"|\b(?:symbol|ticker)s?\b[^.;!?]{0,60}\b(?:settings?|inputs?|i\s+(?:can\s+)?(?:choose|pick|select|type|enter))\b"
     r"|\b(?:choose|pick|select|change|enter|type)\w*\b[^.;!?]{0,40}\b(?:symbol|ticker)\b", re.I)
 
+#: ⭐⭐ (2026-12-09, plan D2) BIG IDEAS BUILT IN PARTS. A part this engine CAN build but that was left out of this answer
+#: for size (the output budget's CORE ONLY) is `deferred`, never `not_built` (which means "cannot be built here"). The
+#: turn result carries the list as data (`deferred_of`) and the dock asks for the parts in an automatic follow-up edit.
+#: One schema for both script lanes (`script_js_conversation.TOOL` reads it from here).
+DEFERRED_PROPERTY = {
+    "type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
+    "description": ("ONLY the parts of the member's request that this engine CAN build but that were left out of THIS "
+                    "answer because the answer had to stay short (the core was built first), each in a few plain "
+                    "words a follow-up request can name (\"the stage table\", \"the exit markers\"). Never a part "
+                    "that cannot be built here (that goes in `not_built`). Leave it out, or empty, when everything "
+                    "buildable was built. UCT asks for these parts in the next turn.")}
+
 TOOL = {
     "name": TOOL_NAME,
     "description": ("Return the ONE Pine script that meets the member's request, or say that it cannot be built with "
@@ -143,6 +155,8 @@ TOOL = {
                                           "delivery it cannot send, data it cannot read, a capability this engine "
                                           "lacks), each in a few plain words. An empty list only when the script does "
                                           "everything asked. UCT adds these to the reply itself.")},
+            # ⭐⭐ (2026-12-09, plan D2) parts LEFT FOR THE NEXT TURN for size: the dock asks for them by itself
+            "deferred": DEFERRED_PROPERTY,
             # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
             "use_built_in": {"type": "boolean",
                              "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
@@ -420,6 +434,26 @@ def not_built_of(answer: Any, key: str = "not_built") -> List[str]:
 #: (2026-12-04, frontier F025) the sentence an answer cut at the output limit is sent back with, in every script lane
 CUT_LINE = ("the answer stopped at the output limit ({tokens} tokens written) before it was complete. Return the WHOLE "
             "{what} again, shorter: no repeated blocks spelled out by hand, no comments beyond a line")
+
+
+def deferred_of(answer: Any) -> List[str]:
+    """(plan D2) The tool answer's `deferred` parts (buildable, left for the next turn for size), cleaned exactly as
+    `not_built_of`: strings only, at most four, each one line of at most 140 characters, no trailing stop, and no part
+    said twice. [] when there are none. Never raises."""
+    try:
+        out: List[str] = []
+        for t in not_built_of(answer, "deferred"):
+            if t.lower() not in {o.lower() for o in out}:
+                out.append(t)
+        return out
+    except Exception:                              # noqa: BLE001 -- data for the dock, never a failure
+        return []
+
+
+def with_deferred(result: Dict[str, Any], answer: Any) -> Dict[str, Any]:
+    """The turn result with ``deferred`` (`deferred_of`) when the tool named any part; unchanged (no key) otherwise."""
+    parts = deferred_of(answer)
+    return {**result, "deferred": parts} if parts else result
 
 
 def cut_problem(msg: Any, what: str = "script") -> Optional[str]:
@@ -1027,12 +1061,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if checked and checked not in said:
             said = said_with_line(said, checked)
         facts = door_self_verify.public_facts(verdict)
-        return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
-                **({"verified": facts} if facts else {}),
-                "script": script_out,
-                "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
-                             "reply": said},
-                "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+        return with_deferred({"ok": True, "disposition": "answer", "turn": "script", "reply": said,
+                              **({"verified": facts} if facts else {}),
+                              "script": script_out,
+                              "envelope": {"contract": contract, "baseRevision": revision, "ops": [],
+                                           "disposition": "answer", "reply": said},
+                              "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}, answer)
 
     while attempts < MAX_SCRIPT_CALLS:
         if cancelled is not None and cancelled.is_set():

@@ -10,7 +10,8 @@ tokens, `TARGET_OUTPUT_TOKENS`), told in the per-turn message (never the cached 
   * a short reply that never repeats the code or restates the settings;
   * brief planning (thinking counts against the same clock);
   * CORE FIRST: when the whole ask cannot fit, build the core in this answer and say plainly in the reply what is left,
-    offering to add it next turn. Never an empty answer.
+    offering to add it next turn. Never an empty answer. ⭐⭐ (2026-12-09, plan D2) in the script lanes the parts left
+    for later are also `deferred` (data the turn result carries, and the dock asks for them by itself).
 
 Deterministic: `is_heavy` reads the request words and the size of the script being edited. Never raises.
 """
@@ -65,8 +66,10 @@ BUDGET_NOTE = (
     "helper reused rather than repeated, no unused inputs. Never restate the request, the inputs or the settings, and "
     "never repeat the code in the reply. The reply is REQUIRED and is one to three plain sentences: state the key rule "
     "the script follows (when it marks, fills, allocates or resets) and any ambiguity in the ask you resolved, and how. "
-    "Build the CORE only (the main logic and its main output, working and complete); in the reply name the parts not "
-    "built yet and offer to add them next turn. Never answer with nothing, and never with an empty reply.")
+    "Build the CORE only (the main logic and its main output, working and complete). Each part of the ask you CAN build "
+    "but leave for later goes in `deferred` when the answer has that field (a part that cannot be built here goes in "
+    "`not_built`, never in `deferred`); in the reply name the parts not built yet in ONE short sentence and offer to "
+    "add them next turn. Never answer with nothing, and never with an empty reply.")
 
 
 #: running state a formula cannot hold: stages, a state machine, a simulation, a counter of bars, trades
@@ -190,8 +193,8 @@ CORE_RETRY_MIN_S = 15.0
 CORE_ONLY_NOTE = (
     "CORE ONLY (the first attempt at this ask ran out of time, and this is the last call this turn): build ONLY the "
     "first one or two parts of the ask, the main logic and its main output, working and complete, in the fewest lines. "
-    "Do not attempt the remaining parts. The reply is REQUIRED: say plainly which parts are built, and name each part "
-    "not built yet, offering to add them next turn.")
+    "Do not attempt the remaining parts; list each of them in `deferred`. The reply is REQUIRED: say plainly which "
+    "parts are built, and name each part not built yet in one short sentence, offering to add them next turn.")
 
 
 def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
