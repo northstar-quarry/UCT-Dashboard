@@ -212,7 +212,9 @@ export const FAMILIES = Object.freeze([
   },
   {
     id: 'input',
-    exact: ['pine:input-kind', 'runtime:member-inputs'],
+    exact: ['pine:input-kind', 'runtime:member-inputs',
+      // a `confirm = true` time/price input the member has not picked on the chart yet (`runtimeInputs.js`)
+      'runtime:awaiting-pick'],
     label: 'Inputs',
     why: 'This kind of input cannot be offered here yet.',
   },
