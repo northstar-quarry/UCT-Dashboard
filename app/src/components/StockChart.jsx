@@ -311,7 +311,7 @@ import useQuietRealtimePrices from '../hooks/useQuietRealtimePrices'
 import { readLiveQuote, readLiveFeed } from '../lib/liveQuote'
 import { getSnapshot as getLivePriceStoreSnapshot } from '../hooks/livePriceStore'
 import { _packStillIngesting, setPrefetchShowExtended, barsBeforeUrl, registerSymbolWarmer } from '../utils/prefetchBars'
-import { resolveShowExtended, resolveShowOvernight } from '../utils/viewSession'
+import { resolveShowExtended, resolveShowOvernight, setViewShowOvernight } from '../utils/viewSession'
 import { useOvernightBars } from './chart/useOvernightBars'
 import { mergeOvernight, TRADING_DAY_SHIFT_SEC } from '../data/overnight/overnightSession'
 import { sessionClampApplies } from '../data/barStore/extendedSession'
@@ -6713,13 +6713,14 @@ function StockChartBody({
   // `_sessQ`), viewSession and every 60 vs 60e read would follow it. A chart on a hidden LAYER publishes nothing; it
   // publishes in the task its layer is shown (a flip: the new front's), and whenever its session changes while shown.
   // A chart with no layer handle (or an <Activity> board's) publishes as before.
+  const showOvernight = resolveShowOvernight(cs, forceExtendedHours)
   useEffect(() => {
     const vis = boardVisibility
-    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(showExtended) }
+    const publish = () => { if (!boardHiddenNow(vis)) { setPrefetchShowExtended(showExtended); setViewShowOvernight(showOvernight) } }
     publish()
     if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return undefined
     return vis.subscribe(publish)
-  }, [showExtended, boardVisibility])
+  }, [showExtended, showOvernight, boardVisibility])
   // Latest showExtended, read by the live-tick writers (which are callbacks and
   // would otherwise close over a stale value). When false (RTH), the live path
   // must not paint pre/post-market intraday bars — mirroring the sessionBars fetch

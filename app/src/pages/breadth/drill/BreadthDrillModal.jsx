@@ -16,6 +16,9 @@ import {
   parseBoard, serializeBoard, readDayPrefsLocal, writeDayPrefsLocal,
 } from './drillBoardPrefs'
 import { markColorFor, scanDayView } from './scanDay'
+import { keepHours, showAccountHours } from './drillHours'
+import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import { resolveShowExtended } from '../../../utils/viewSession'
 import DayTools from './DayTools'
 import useScanDeck from './scan/useScanDeck'
 import { dayContext } from './scan/scanDeckModel'
@@ -107,13 +110,17 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   // ⛔ DISPLAY ONLY: `board` (the saved state, persisted below) keeps the chart, so switching
   // back on restores it untouched. Never write `shownBoard` anywhere.
   const withdrawn = (useContext(AuthContext)?.cohortsWithdrawn || []).includes('terminal-next')
+  // The chart's extended hours are the member's own chart's until they set them here (drillHours.js).
+  const { canvasCs } = useChartSurfaceSettings()
+  const accountHours = resolveShowExtended(canvasCs)
+  const hoursBoard = useMemo(() => showAccountHours(board, accountHours), [board, accountHours])
   const shownBoard = useMemo(
-    () => (withdrawn ? { ...board, widgets: board.widgets.filter((w) => w.id === LIST_WIDGET_ID) } : board),
-    [board, withdrawn],
+    () => (withdrawn ? { ...hoursBoard, widgets: hoursBoard.widgets.filter((w) => w.id === LIST_WIDGET_ID) } : hoursBoard),
+    [hoursBoard, withdrawn],
   )
   const onBoardChange = useCallback((fn) => {
-    setBoard(prev => (typeof fn === 'function' ? fn(prev) : fn))
-  }, [])
+    setBoard(prev => keepHours(prev, typeof fn === 'function' ? fn(showAccountHours(prev, accountHours)) : fn, accountHours))
+  }, [accountHours])
 
   // ── Pop-out ─────────────────────────────────────────────────────────────────
   // ⛔ NOT persisted: a popped window dies with its opener, so restoring a
@@ -479,7 +486,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
                 dir={deck.dir}
                 // Clicking a card selects it (and points Focus at it) without leaving the grid.
                 onSelect={(sym) => setSym('A', sym)}
-                chartSettings={board.widgets.find(w => w.id === CHART_WIDGET_ID)?.opts?.settings || null}
+                chartSettings={hoursBoard.widgets.find(w => w.id === CHART_WIDGET_ID)?.opts?.settings || null}
                 // The enlarged chart's settings gear (and its legend edits) write the
                 // Focus chart's look, which every card draws with.
                 onChartSettingsChange={(next) => onBoardChange(b => ({ ...b, widgets: b.widgets.map(x => (x.id === CHART_WIDGET_ID ? { ...x, opts: { ...x.opts, settings: next } } : x)) }))}
