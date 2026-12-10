@@ -480,7 +480,7 @@ def test_no_other_week_is_touched_nor_the_one_in_progress(env):
     sq, v = env
     hole = [CAL[-2]]                                              # this week's
     seed(sq, skip=[*HOLE, *hole])
-    weeks = [dict(p, c=p["c"] + 1) for p in _periods(sq, "W", CAL)]                     # every stored week differs
+    weeks = [dict(p, c=p["c"] - 0.25) for p in _periods(sq, "W", CAL)]                     # every stored week differs
     sq.put_bars("XLP", "W", weeks, date_tf=True)
     go(v)
     after, was = stored(sq, tf="W"), {int(p["t"].replace("-", "")): p["c"] for p in weeks}
