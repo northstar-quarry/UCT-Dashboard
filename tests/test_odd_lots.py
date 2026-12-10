@@ -185,6 +185,11 @@ def test_a_longer_bar_of_odd_lots_alone_is_not_made(sq):
     assert [b["t"] for b in bars_fetch._derive_from_stored_base("AAOI", "30", 0)] == [T[0], T[4]]
 
 
+def test_nothing_is_made_of_odd_lots(sq):
+    put(sq, small=range(5))
+    assert bars_fetch._derive_from_stored_base("AAOI", "30", 0) == []
+
+
 @pytest.mark.parametrize("sym, env", [("AAOI", "0"), ("^VIX", "1"), ("LVMUY", "1")])
 def test_the_longer_bars_are_as_they_were(sq, monkeypatch, sym, env):
     monkeypatch.setenv("BARS_HIDE_ODD_LOTS", env)
