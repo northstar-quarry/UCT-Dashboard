@@ -13921,6 +13921,7 @@ MEND_STATE_PAINT = "state-as-paint"
 MEND_BAR_FIELDS = "bar-field-order"
 #: ⭐ 2026-11-24 -- AN OPERATOR NODE NAMED AFTER A FUNCTION (`mend_operator_named_function`).
 MEND_OPERATOR_FUNCTION = "operator-named-function"
+MEND_CONSTANT_TERM = "constant-term"   # (2026-12-10) `&& (1 > 0)` dropped from a condition
 #: ⭐ 2026-11-24 -- A CHOICE OVER ITS LIMIT ONLY BECAUSE OF THE DOOR'S OWN WORDS (`mend_choice_phrases`).
 MEND_CHOICE_PHRASE = "choice-bars-phrase"
 _MEND_MAX_PASSES = 8
@@ -14231,6 +14232,55 @@ def _respell_function_ops(node: Any, functions: Mapping[str, Any], operators: fr
         count[0] += 1
         return {"type": "call", "name": name, "args": args}
     return out
+
+
+_CONSTANT_COMPARE = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b,
+                     "<=": lambda a, b: a <= b, "==": lambda a, b: a == b, "!=": lambda a, b: a != b}
+
+
+def _constant_true(node: Any) -> bool:
+    """A comparison of two written numbers that holds (`1 > 0`)."""
+    if not (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") in _CONSTANT_COMPARE):
+        return False
+    args = node.get("args")
+    if not (isinstance(args, list) and len(args) == 2 and all(isinstance(a, Mapping) and a.get("type") == "num"
+                                                               and isinstance(a.get("value"), (int, float))
+                                                               for a in args)):
+        return False
+    return bool(_CONSTANT_COMPARE[node["name"]](args[0]["value"], args[1]["value"]))
+
+
+def _drop_constant_terms(node: Any, count: List[int]) -> Any:
+    if isinstance(node, list):
+        return [_drop_constant_terms(x, count) for x in node]
+    if not isinstance(node, Mapping):
+        return node
+    work = {k: _drop_constant_terms(v, count) for k, v in node.items()}
+    args = work.get("args")
+    if work.get("type") == "op" and work.get("name") == "&&" and isinstance(args, list) and len(args) == 2:
+        kept = [a for a in args if not _constant_true(a)]
+        if len(kept) == 1:
+            count[0] += 1
+            return kept[0]
+    return work
+
+
+def mend_constant_terms(candidate: Any) -> Tuple[Any, int]:
+    """``(answer, n)``: (2026-12-10, house gallery trend-template-check) every term of an `&&` that is a TRUE comparison
+    of two written numbers (`&& (1 > 0)`) dropped, and how many. It changes nothing the condition means and reads as a
+    rule the member never asked for. A constant-false term and an `||` are left: dropping them changes the meaning.
+    An answer with none is returned untouched. Never raises."""
+    if not isinstance(candidate, Mapping) or not isinstance(candidate.get("ops"), list):
+        return candidate, 0
+    try:
+        count = [0]
+        ops = _drop_constant_terms(candidate["ops"], count)
+        if not count[0]:
+            return candidate, 0
+        return {**candidate, "ops": ops}, count[0]
+    except Exception:                              # noqa: BLE001 -- a mend never costs the turn
+        logger.exception("[converse] constant-term mend failed; the answer is checked as it came")
+        return candidate, 0
 
 
 def mend_operator_named_function(candidate: Any) -> Tuple[Any, int]:
@@ -19047,6 +19097,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
+        candidate, constant_terms = mend_constant_terms(candidate)   # `&& (1 > 0)` says nothing (gallery d30b49-h)
         candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)   # (maint1 3) a daily-only read below a day
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
@@ -19076,6 +19127,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_CHOICE_PHRASE]
         if respelled:
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
+        if constant_terms:
+            mended = list(mended) + [MEND_CONSTANT_TERM]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
         if read_into_daily:
