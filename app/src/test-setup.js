@@ -30,6 +30,7 @@ import { configure } from '@testing-library/react'
 // The ceiling still dwarfs the 250ms debounce that motivated it.
 configure({ asyncUtilTimeout: 4000 })
 import { beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { PREFIX as LAST_GOOD_PREFIX, resetLastGoodForTests as __resetLastGoodForTests } from './lib/lastGood'
 import { cache as swrCache, SWRGlobalState } from 'swr/_internal'
 import { __ignoreHostKnownDivergenceForTests } from './components/chart/engine/hostKnownDivergence'
 import { __ignoreHeldWithholdsForTests } from './components/chart/engine/heldWithholds'
@@ -122,6 +123,12 @@ beforeEach(() => { __setBenchmarkTailFetcherForTests(null) })
 // ⭐ (2026-11-26) the member's kept definitions list (`lib/userDefsCache.js`) is localStorage: one case's served list must
 // never be the next case's first answer (`useUserDefinitions` starts from it)
 beforeEach(() => { try { window.localStorage.removeItem(DEFS_CACHE_KEY) } catch { /* no storage */ } __resetDefinitionsServedForTests() })
+// ⭐ (2026-12-10) the last good answers of breadth / positioning reads (lib/lastGood) are localStorage + a module map:
+// one case's answer must never be the next case's first frame
+beforeEach(() => {
+  try { Object.keys(window.localStorage).filter(k => k.startsWith(LAST_GOOD_PREFIX)).forEach(k => window.localStorage.removeItem(k)) } catch { /* no storage */ }
+  __resetLastGoodForTests()
+})
 
 // ── UCT RS (2026-11-07): the six RS counts are ON by default in a build since the server lists them. The chart
 // suites written while they were dark mount RS copies under fetch mocks that count calls, so the counts are off here
