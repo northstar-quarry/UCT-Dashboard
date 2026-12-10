@@ -381,7 +381,12 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
 _bars_proxy_client = None
 
 
-async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session=""):
+def _rth_rows_of(v) -> int:
+    """The `rth_rows` an ask carries (an int > 0), else 0 (absent, or the in-process Query() default object)."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session="", rth_rows=0):
     """Forward a /api/bars request to the dedicated bars-serving tier and return its
     response VERBATIM — body + status + the exact Cache-Control/Pragma/Server-Timing
     headers `serve_bars` sets — so the browser cannot tell proxy from local (the tier
@@ -400,6 +405,8 @@ async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session
     params = {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm}
     if session:
         params["session"] = session   # the tier must see the chart's session too
+    if _rth_rows_of(rth_rows):
+        params["rth_rows"] = rth_rows   # (2026-12-09) only when asked: an old ask's URL is unchanged
     r = await _bars_proxy_client.get(url, params=params, headers=bars_service_headers())
     # ⛔⛔ A TIER AUTH REFUSAL IS OURS, NEVER THE MEMBER’S. This caller already
     # decided the request is entitled; a 401/403 from the tier can only mean
@@ -1090,6 +1097,7 @@ async def get_bars(
     warm: int = Query(default=0, description="1 = best-effort background warm (skips the provider fetch when the pod is busy, so it can't starve a real chart request)"),
     session: str = Query(default="", description="Chart session: 'rth' | 'eth' (intraday only). eth on tf=60 serves TradingView's extended 60m grid (clock hours); tail_status is judged against this session. Absent = legacy behaviour."),
     pit: int = Query(default=0, description="1 = a UCT breadth series as UCT PUBLISHED it, each session's value from that session (a formula's read): never a reconstructed or rebuilt value"),
+    rth_rows: int = Query(default=0, ge=0, le=60000, description="A regular-hours intraday first read: the stored rows back to this many regular-session rows, when the store holds them (api/services/bars_rth_window.py); else `bars` as asked"),
     request: Request = None,
 ):
     """HTTP route → the dedicated bars-serving tier (Path B Phase 2) or the local
@@ -1163,7 +1171,8 @@ async def get_bars(
         try:
             # `session` only when asked: an absent param keeps the legacy call/URL exactly.
             _extra = (session,) if session else ()
-            return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra)
+            return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra,
+                                             **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
         except Exception:
             # tier unreachable/slow/error → fall through to local serve (today's path), EXCEPT an intraday
             # read whose local tail is cold-stale: see `_tier_down_cold_tail`.
@@ -1177,7 +1186,8 @@ async def get_bars(
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
     _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
                                     *((session,) if session else ()),
-                                    **({"edge_fallback": True} if _edge_fallback else {}))
+                                    **({"edge_fallback": True} if _edge_fallback else {}),
+                                    **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -1843,12 +1853,17 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
 SLOW_BARS_LOG_MS = 500
 
 
-def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False):
+def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False, rth_rows=0):
     """`serve_bars` for an HTTP request behind the edge: runs it under ONE wait budget
     (bars_fetch._bounded_wait) so the sum of every request-path wait stays under the
     edge's 8 s abort. ⚠️ HTTP routes only — in-process callers (seasonality,
     cot_prewarm, data_exports, discord...) call `serve_bars` and keep each wait's own
     ceiling (review F3). Resolves `serve_bars` at call time, so a patched core is used."""
+    # ⭐ (2026-12-09) `rth_rows`: a regular-hours first paint asked in DRAWN rows, served from the rows the store holds,
+    # or exactly `bars` (api/services/bars_rth_window.py). Absent: nothing here runs, an old client's answer is unchanged.
+    if rth_rows:
+        from api.services.bars_rth_window import first_paint_bars
+        bars = first_paint_bars(ticker, _canonical_tf(tf) or tf, bars, rth_rows, since=since, to=to, session=session)
     _bars_fetch.start_request_budget(edge_fallback=edge_fallback)
     try:
         return (serve_bars(ticker, tf, bars, since, to, warm, session) if session
