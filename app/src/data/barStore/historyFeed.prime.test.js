@@ -37,6 +37,14 @@ describe('historyFeed.prime', () => {
     expect(entries.map((e) => e.period)).toEqual(['2026Q2', '2026Q3', '2026Q4'])
   })
 
+  it('(review of #4672) a chart waiting on it: the newest pieces, a first frame\'s, are wanted', async () => {
+    const source = { loadIndex: vi.fn(async (sym) => index(sym)), warmPieces: vi.fn(async () => {}) }
+    const wanted = () => true
+    createHistoryFeed({ source }).prime(keyOf({ sym: 'AAA', tf: '5' }), { wanted })
+    await flush()
+    expect(source.warmPieces.mock.calls[0][3]).toEqual({ wanted, first: PRIME_PIECES })
+  })
+
   it('stops at the pieces that hold the depth asked, never fewer than PRIME_PIECES', async () => {
     const source = { loadIndex: vi.fn(async (sym) => index(sym)), warmPieces: vi.fn(async () => {}) }
     const feed = createHistoryFeed({ source })

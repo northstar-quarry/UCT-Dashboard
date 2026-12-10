@@ -858,6 +858,22 @@ describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unkn
     expect(h.network.windowSource(K)).toBe('origin')
   })
 
+  it('(review of #4672) a warm\'s pieces are nobody\'s; from the moment a chart joins it they are waited on, and the lane is told', async () => {
+    const src = fakeSource(M, { through: LAKE_THROUGH })
+    src.loadBars = vi.fn(() => new Promise(() => {}))
+    const raise = (src.raise = vi.fn())
+    const h = net({ request: originOf(M).request, history: createHistoryFeed({ source: src }) })
+    const K = winKey('ABC', '5', '2006-02-15')
+    h.network.fetchOnce(K, { priority: 'background', warm: true })
+    await h.flush()
+    const use = src.loadBars.mock.calls[0][2]
+    expect([use.wanted(), use.rank()]).toEqual([false, 2])
+    h.network.start(K)
+    await h.run()
+    expect([use.wanted(), use.rank()]).toEqual([true, 1])
+    expect(raise).toHaveBeenCalled()
+  })
+
   it('(F-F) the newest session not known in time (NEWEST_SESSION_MAX_MS), the present key held after an unapplied split: the origin', async () => {
     const { NEWEST_SESSION_MAX_MS } = await import('./historyFeed')
     expect(NEWEST_SESSION_MAX_MS).toBeLessThanOrEqual(1000)

@@ -1744,11 +1744,12 @@ export function createPrefetch(o = {}) {
    *  while the depth is due; the double buffer's shadow on a row just pressed): the pieces that view draws, the whole
    *  depth only if they leave it short (`_seedFrame`). It asked the whole depth, awaited and never cancelled, for every
    *  pressed row whose page landed before the switch's own lake rows. `need` 0 (a timeframe press, a custom timeframe
-   *  whose rows are a resample): the whole depth, as before. `awaited`: a paint waits on it (network.lakeSeed). */
-  function lakeForView(key, { showExtended, need = 0, awaited = true } = {}) {
+   *  whose rows are a resample): the whole depth, as before. `awaited`: a paint waits on it (network.lakeSeed);
+   *  `ahead`: one the member has not come to yet (a hidden layer's). */
+  function lakeForView(key, { showExtended, need = 0, awaited = true, ahead = false } = {}) {
     if (!key) return Promise.resolve(false)
     const frame = need > 0 ? { bars: _frameBars(key, showExtended, need), short: () => _viewRows(S().peek(key), key, extOf(showExtended), need) < need } : null
-    return _seedFrame(key, frame, awaited ? { awaited: true } : {})
+    return _seedFrame(key, frame, awaited ? { awaited: true, ...(ahead ? { ahead: true } : {}) } : {})
   }
 
   /** The store bars the newest lake pieces must hold for a first frame of `need` view rows of `key` (network.lakeSeed

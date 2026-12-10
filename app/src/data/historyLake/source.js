@@ -197,7 +197,7 @@ export function createHistorySource(o = {}) {
   const inflight = new Map()   // piece URL -> Promise<{ status, ok, headerJson, buf }>
   const asked = new WeakMap()  // that promise -> its ask in the lane
   const abortReason = (signal) => signal.reason ?? new DOMException('The load was aborted', 'AbortError')
-  // `use`: { wanted, rank }, the lane's (lane.js)
+  // `use`: { wanted, rank, warm, group }, the lane's (lane.js)
   function readPiece(url, signal, use) {
     const start = () => {
       const ask = lane.ask(async (priority) => {
@@ -214,7 +214,7 @@ export function createHistorySource(o = {}) {
     const shared = inflight.get(url)
     if (!shared) return start()
     if (signal?.aborted) return Promise.reject(abortReason(signal))
-    asked.get(shared)?.also(use.wanted)
+    asked.get(shared)?.also(use.wanted, use.rank)
     const joined = shared.catch((err) => {
       if (signal?.aborted) throw abortReason(signal)
       if (err?.name !== 'AbortError') throw err
@@ -287,9 +287,10 @@ export function createHistorySource(o = {}) {
    * first, split-adjusted unless `raw: true`. Bars outside [from, to] in the edge pieces are kept:
    * a caller wanting an exact cut slices by `t`.
    * A piece the index names that the edge no longer has is retried ONCE against a fresh index.
-   * `wanted`: is a chart waiting on this load now (asked again as it runs: `raise`)? A load that says nothing is.
+   * `wanted`: is a chart waiting on this load now (asked again as it runs: `raise`)? A load that says nothing is. `rank`:
+   * whose it is when none does (lane.js).
    */
-  async function loadBars(sym, tf, { from = null, to = null, extended = false, raw = false, signal, yieldTask: wait = yieldTask, wanted = ALWAYS } = {}) {
+  async function loadBars(sym, tf, { from = null, to = null, extended = false, raw = false, signal, yieldTask: wait = yieldTask, wanted = ALWAYS, rank = 1 } = {}) {
     const symbol = lakeSymbol(sym)
     const series = seriesFor(tf, { extended })
     if (!series) return null
@@ -301,7 +302,7 @@ export function createHistorySource(o = {}) {
       if (!want.length) return index.series[series] ? emptyResult(symbol, series) : null
       let parts
       try {
-        parts = await mapLimit(want, maxParallel, (e) => loadPiece(symbol, series, e, signal, wait, { wanted, group }))
+        parts = await mapLimit(want, maxParallel, (e) => loadPiece(symbol, series, e, signal, wait, { wanted, rank, group }))
       } catch (err) {
         if (err instanceof HistoryError && err.stale && attempt === 0) { refreshIndex(symbol); continue }
         throw err
@@ -320,13 +321,14 @@ export function createHistorySource(o = {}) {
    */
   // `signal`: a warm given up asks no piece it has not asked yet, and stops waiting on the ones in flight (readPiece: a
   // request it owns is aborted, one it shares goes on for its other reader)
-  async function warmPieces(sym, series, entries, { signal } = {}) {
+  // `wanted`: a chart may be waiting on the newest `first` of them (loadBars' rule); on the rest none is.
+  async function warmPieces(sym, series, entries, { signal, wanted = NEVER, first = 0 } = {}) {
     const symbol = lakeSymbol(sym)
     const group = lane.group()
     // (the newest pieces first: a first frame's)
-    await Promise.all((entries || []).filter(placed).reverse().map(async (e) => {
+    await Promise.all((entries || []).filter(placed).reverse().map(async (e, i) => {
       if (signal?.aborted) return
-      try { await readPiece(pieceUrl(ownerOf(symbol, e), series, e), signal, { wanted: NEVER, rank: 2, group }) } catch { /* a warm only */ }
+      try { await readPiece(pieceUrl(ownerOf(symbol, e), series, e), signal, { wanted: i < first ? wanted : NEVER, rank: 2, warm: true, group }) } catch { /* a warm only */ }
     }))
   }
 
