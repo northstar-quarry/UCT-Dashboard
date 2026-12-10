@@ -114,6 +114,10 @@ describe('WS-I Part 2 — every admitted capability\'s evidence was drawn by the
 // admission ON, the server's verdict (admitted) latched.
 const report = JSON.parse(fs.readFileSync(path.join(REPO,
   'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json'), 'utf8'))
+// ⭐ CENSUS WAVE 1 (feat/census-wave1-state) re-pinned one row, lane `null` -> `runtime`:
+// `vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16` (our v2 probe of bare self reads, the capture that pins the v1/v2
+// seed to `na`): `v2SelfReferenceStatements` rewrites its bare reads now, and the run equals that capture on every
+// plot and bar (`runtime/__tests__/censusW1V2SelfRef.test.js`).
 // ⭐ HIST (Engine 64 (#1450), feat/pine-coverage-runtime-history) re-pinned one row of that report, lane
 // `null` -> `runtime`: `kernel-channel-backquant-rddt-1d-2026-11-14` (a helper with history in a `?:` arm,
 // now drawn while the arm runs every bar; runtime-on MATCH). `momentum-based-zigzag-rddt-1d-2026-11-14`

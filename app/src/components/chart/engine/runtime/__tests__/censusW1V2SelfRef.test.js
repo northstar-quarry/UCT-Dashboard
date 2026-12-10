@@ -215,6 +215,15 @@ describe('census W1: controls (each keeps master answer)', () => {
     const { st, version } = stmtsOf(v2(['x = x[1] + 1 + x', 'plot(x)']))
     expect(v2SelfReferenceStatements(st, version)).toBe(st)
   })
+  it('engine 48: an na() test with an na arm keeps its pine:cycle refusal; a stated-seed arm is rewritten', () => {
+    for (const body of [['x = na(x[1]) ? na : x[1] + 1', 'plot(x)'], ['x = iff(na(x[1]), na, x[1] + 1)', 'plot(x)']]) {
+      const { st, version } = stmtsOf(v2(body))
+      expect(v2SelfReferenceStatements(st, version)).toBe(st)
+      expect((refusalOf(v2(body)) || {}).guard).toBe('pine:cycle')
+    }
+    const { st, version } = stmtsOf(v2(['y = na(y[1]) ? 7.0 : y[1] + 1', 'plot(y)']))
+    expect(v2SelfReferenceStatements(st, version)).not.toBe(st)
+  })
   it('a name declared twice or reassigned is not rewritten', () => {
     for (const body of [['x = 1', 'x = close > open ? 1 : x[1]', 'plot(x)'], ['x = close > open ? 1 : x[1]', 'x := 2', 'plot(x)']]) {
       const { st, version } = stmtsOf(v2(body))

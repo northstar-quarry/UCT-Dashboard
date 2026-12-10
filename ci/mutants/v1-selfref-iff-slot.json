@@ -4,12 +4,12 @@
  "mutants": [
   {
    "id": "T1",
-   "mutant": "the zero fill `nz(x[1], 0)` is no longer a guarded self read",
+   "mutant": "a self read is a history read only inside `nz(...)` again (bare reads and every fill waited on W34-I4-S1)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        && isPunct(rhs[i + 3], ']') && (isPunct(rhs[i + 4], ')') || zeroFill)",
-   "to": "        && isPunct(rhs[i + 3], ']') && isPunct(rhs[i + 4], ')')",
+   "from": "      if (!history) return false",
+   "to": "      if (!history || !(isPunct(rhs[i - 1], '(') && isIdent(rhs[i - 2], 'nz'))) return false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w34I4SelfReference.test.js",
-   "expectRed": "the zero fill `nz(x[1], 0)` is rewritten"
+   "expectRed": "a bare self read in arithmetic builds"
   },
   {
    "id": "T2",

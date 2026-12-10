@@ -1245,6 +1245,12 @@ export function v2SelfReferenceStatements(stmts, version) {
       const history = isPunct(rhs[i + 1], '[') && k && k.kind === 'number' && Number.isInteger(k.value) && k.value >= 1
         && isPunct(rhs[i + 3], ']')
       if (!history) return false
+      // ⛔ An `na()` TEST of the self read (`x = na(x[1]) ? na : U`, `iff(na(x[1]), …)`) keeps master's answer:
+      // engine 48 refuses that spelling `pine:cycle` by one sentence in every door (`naSeededSelfDeclaration`),
+      // and re-deciding it on the S1 capture is its own change, not this rewrite's.
+      // (only the `na` arm: `y = na(y[1]) ? 7.0 : U`, a stated seed, is rewritten as before)
+      if (isPunct(rhs[i - 1], '(') && isIdent(rhs[i - 2], 'na') && !isPunct(rhs[i - 3], '.') && isPunct(rhs[i + 4], ')')
+        && (isPunct(rhs[i + 5], '?') || isPunct(rhs[i + 5], ',')) && isIdent(rhs[i + 6], 'na')) return false
       reads += 1
     }
     return reads > 0
