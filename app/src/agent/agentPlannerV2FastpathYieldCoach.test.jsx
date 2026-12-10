@@ -25,7 +25,7 @@ beforeEach(() => {
 
 describe.each([
   ['flag absent', {}],
-  ['yield on', { v2_fastpath: 'yield' }],
+  ['yield on', { v2_fastpath: 'yield', v2_ask: true }],
 ])('planner v2, coach served, %s', (_, extra) => {
   it('a coach message is answered instantly by the coach: no model turn, no step request', async () => {
     const p = setupPanel()
