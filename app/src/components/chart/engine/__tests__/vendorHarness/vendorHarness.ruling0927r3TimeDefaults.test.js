@@ -128,9 +128,12 @@ describe('RULING-0927 r3 — what stays refused, by name', () => {
     expect(r.skip).toMatch(/is not a date this pane reads exactly|not written in the captured form[\s\S]*RULING-0927 r1/)
   })
 
-  it('⛔ confirm = true stays refused, in a witnessed form', () => {
-    const { specs, skipped } = runtimeInputSpecsOf('//@version=5\nindicator("t")\nt = input.time(timestamp("20 Feb 2020"), "t", confirm = true)\nplot(close)\n')
-    expect(specs).toEqual([])
-    expect(skipped.find((s) => s.key === 't').reason).toMatch(/confirm = true/)
+  // (engine 105, `1e794e58ca`) a `confirm = true` input now waits for the member's pick: its spec carries `pick`, and
+  // the author's default is never served (TradingView creates no study until a time is picked)
+  it('⛔ confirm = true: the author\'s default is not served, in a witnessed form either (it waits for the pick)', () => {
+    const { specs } = runtimeInputSpecsOf('//@version=5\nindicator("t")\nt = input.time(timestamp("20 Feb 2020"), "t", confirm = true)\nplot(close)\n')
+    const t = specs.find((s) => s.key === 't')
+    expect(t && t.pick).toBe('time')
+    expect(t.default).toBeUndefined()
   })
 })
