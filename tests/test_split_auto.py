@@ -40,6 +40,7 @@ def tk(store, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(store))
     monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
     monkeypatch.setattr(sa, "_take", lambda: None)
+    monkeypatch.setattr(sa, "PAUSE_S", 0.003)
     t = {"1": _truth(random.Random(5), _grid("1", DAYS[-25:]))}
     t["5"] = _truth(random.Random(5), _grid("5", DAYS))
     t["15"] = bars_fetch._resample_derived("15", t["5"])
@@ -152,7 +153,8 @@ def test_the_weekly_is_judged_by_the_daily_not_by_a_drop_of_the_splits_size(tk):
     bs.put_bars("SMU", "W", weeks)
     rows = _rows("SMU", "W")
     assert rows != before
-    assert sa._period_plan("SMU", "W", [(EX.isoformat(), 1.5)], fallen) == []
+    out, facts, short = sa._period_plan("SMU", "W", [(EX.isoformat(), 1.5)], fallen)
+    assert out == [] and facts.rows == 0 and short is None
 
 
 def test_two_splits_one_row_can_need_both(tk, monkeypatch):
@@ -186,6 +188,133 @@ def test_undo_puts_every_row_back(tk):
     assert _rows("SMU", "60") == h and _rows("SMU", "D") == d
 
 
+@pytest.fixture
+def small(monkeypatch):
+    monkeypatch.setattr(sa, "BATCH", 100)
+
+
+def test_one_undo_takes_back_the_whole_ticker_and_leaves_it_alone(tk, small):
+    t, _v = tk
+    for tf in ("D", "60", "15", "5"):
+        spoil(t, tf)
+    was = {tf: _rows("SMU", tf) for tf in ALL}
+    check()
+    log = bs._conn().execute("SELECT tf, rows FROM split_auto_log").fetchall()
+    assert {r[0] for r in log} == {"D", "60", "15", "5"} and len(log) > 30
+    assert len(set(bs._conn().execute("SELECT at_ms, tf FROM split_auto_log").fetchall())) == len(log)
+    out = sa.undo(["SMU"])
+    assert {tf: _rows("SMU", tf) for tf in ALL} == was
+    assert out["tickers"] == ["SMU"] and out["kept"] == 0 and out["failed"] == [] and out["restored"] == sum(r[1] for r in log)
+    assert sa.left_alone() == {"SMU"}
+    assert sa.undo(["SMU"])["restored"] == 0, "once"
+    sa.resume(["SMU"])
+    assert sa.left_alone() == set()
+
+
+def test_undo_all_and_a_row_written_since_is_kept(tk):
+    t, _v = tk
+    spoil(t, "60")
+    was = _rows("SMU", "60")
+    check()
+    later = {**t["60"][3], "c": 99.0, "h": 99.5}
+    bs.put_bars("SMU", "60", [later])
+    out = sa.undo()
+    got = {r[0]: r for r in _rows("SMU", "60")}
+    assert out["kept"] == 1 and got[later["t"]][4] == 99.0
+    assert all(got[r[0]] == r for r in was if r[0] != later["t"])
+    assert sa.left_alone() == {"SMU"}
+
+
+def test_undo_of_another_ticker_touches_nothing_and_still_marks_it(tk):
+    t, _v = tk
+    spoil(t, "60")
+    check()
+    now = _rows("SMU", "60")
+    assert sa.undo(["ZZZ"])["restored"] == 0
+    assert _rows("SMU", "60") == now and sa.left_alone() == {"ZZZ"}
+
+
+def test_by_hand(tk, capsys):
+    t, _v = tk
+    spoil(t, "60")
+    was = _rows("SMU", "60")
+    check()
+    assert sa._cli(["undo"]) == 2 and _rows("SMU", "60") != was, "undo alone does nothing"
+    assert sa._cli(["undo", "ALL"]) == 0 and _rows("SMU", "60") == was
+    assert sa._cli(["leave", "brk.b"]) == 0 and sa.left_alone() == {"SMU", "BRK-B"}
+    assert sa._cli(["resume", "SMU", "BRK.B"]) == 0 and sa.left_alone() == set()
+    assert sa._cli([]) == 2 and "undo ALL" in capsys.readouterr().out
+
+
+# ---- how it writes -----------------------------------------------------------------------------------------------
+
+def test_every_price_has_four_decimals_and_fits_a_device_pack(tk):
+    from api.services import ffseed_format as fmt
+    t, _v = tk
+    for tf in ("60", "5", "D"):
+        spoil(t, tf)
+    check()
+    for tf in ("60", "5", "D"):
+        rows = _rows("SMU", tf)
+        assert all(round(x, 4) == x for r in rows if r[0] < (key(EX) if tf == "D" else start_of(EX)) for x in r[1:5]), tf
+    old = [dict(zip("tohlcv", r)) for r in _rows("SMU", "60") if r[0] < start_of(EX)]
+    assert fmt.served_to_ints(old, "60")["pscale"] <= 10 ** 4
+
+
+def test_a_price_is_never_rounded_to_nothing(store):
+    bs.put_bars("PNY", "5", [{"t": start_of(DAYS[0]) + 36000, "o": 0.0002, "h": 0.0003, "l": 0.0001, "c": 0.0002, "v": 10}])
+    rev = bs.series_meta("PNY", "5")["rev"]
+    bs.apply_split_basis("PNY", {"5": {"rev": rev, "adj_events": None, "rescale": [(start_of(DAYS[1]), 100.0)]}})
+    assert all(x == 0.0001 for x in _rows("PNY", "5")[0][1:5])
+
+
+def test_it_writes_in_small_batches(tk, small, monkeypatch):
+    t, _v = tk
+    for tf in ("D", "5"):
+        spoil(t, tf)
+    sizes: list = []
+    real, dated = bs.apply_split_basis, bsr.repair_ticker
+
+    def spy(sym, plans):
+        got = real(sym, plans)
+        sizes.append(got["rows"])
+        return got
+    monkeypatch.setattr(bs, "apply_split_basis", spy)
+    monkeypatch.setattr(sa, "BATCH", 30)
+    monkeypatch.setattr(bsr, "repair_ticker", lambda *a, **k: (sizes.append(len(k["plan"]["rows"])), dated(*a, **k))[1])
+    check()
+    assert right(t, "5") == [] and right(t, "D") == []
+    assert len(sizes) > 100 and max(sizes) <= 30
+
+
+def test_rows_flipping_from_bar_to_bar_are_still_small_batches(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setattr(sa, "BATCH", 50)
+    odd = {b["t"] for i, b in enumerate(t["5"]) if i % 2}
+    spoil(t, "5", keep=lambda b: b["t"] in odd)
+    sizes: list = []
+    real = bs.apply_split_basis
+    monkeypatch.setattr(bs, "apply_split_basis", lambda s, p: (lambda g: (sizes.append(g["rows"]), g)[1])(real(s, p)))
+    check()
+    assert right(t, "5") == [] and max(sizes) <= 50
+
+
+def test_the_night_ending_between_two_batches_stops_it_and_the_next_night_finishes(tk, small):
+    t, _v = tk
+    spoil(t, "5")
+    left = [3]
+
+    def stop():
+        left[0] -= 1
+        return left[0] < 0
+    with pytest.raises(sa.OutOfTime):
+        sa.check("SMU", DAYS[-1], write=True, stop=stop)
+    some = right(t, "5")
+    assert 0 < len(some) < sum(1 for b in t["5"] if b["t"] < start_of(EX))
+    check()
+    assert right(t, "5") == []
+
+
 def test_the_browser_is_told_the_history_changed(tk):
     t, _v = tk
     spoil(t, "60")
@@ -201,13 +330,14 @@ def test_a_price_step_without_a_listed_split_is_nothing(tk, monkeypatch):
     spoil(t, "60")
     before = _rows("SMU", "60")
     monkeypatch.setattr(sa, "_events", lambda sym, today: [])
-    assert check() == {"rows": {}, "refused": {}}
+    assert check()["rows"] == {}
     assert _rows("SMU", "60") == before and v["calls"] == []
 
 
 def test_a_right_series_is_left_exactly_as_it_is(tk):
     before = {tf: _rows("SMU", tf) for tf in ALL}
-    assert check() == {"rows": {}, "refused": {}}
+    res = check()
+    assert res["rows"] == {} and res["refused"] == {}
     assert {tf: _rows("SMU", tf) for tf in ALL} == before
 
 
@@ -232,7 +362,7 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     res = check(today=EX)
     assert not res["refused"] and res["rows"]["60"] and res["rows"]["D"]
     want = {b["t"]: b["c"] for b in t["60"]}
-    assert all(abs(r[4] / want[r[0]] - 1) < 1e-9 for r in _rows("SMU", "60"))
+    assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
 
 
 def test_a_series_that_cannot_be_proven_is_refused_whole(tk):
@@ -247,12 +377,72 @@ def test_a_series_that_cannot_be_proven_is_refused_whole(tk):
     assert _rows("SMU", "60") == before
 
 
+def test_one_agreeing_row_does_not_prove_the_rest():
+    ev = [("2026-11-04", R)]
+    rows = [(f"2026-10-{d:02d}", d, 5.0) for d in range(1, 29)]
+    assert sa.judge(rows, {d: 30.0 for d in range(1, 29)}, ev)[1:] == (28, 0)
+    for agree in (1, 5, 14, 20):                                  # the vendor holds every row and agrees with these
+        with pytest.raises(ValueError, match="agree"):
+            sa.judge(rows, {d: 30.0 if d <= agree else 17.0 for d in range(1, 29)}, ev)
+    for holds in (1, 5, 13):                                      # it agrees with every row it holds: these
+        with pytest.raises(ValueError, match="agree"):
+            sa.judge(rows, {d: 30.0 for d in range(1, holds + 1)}, ev)
+    f, proven, inferred = sa.judge(rows, {d: 30.0 if d != 9 else 17.0 for d in range(1, 24)}, ev)
+    assert (proven, inferred) == (22, 6) and f == [pytest.approx(R)] * 28
+
+
+def test_every_stretch_must_be_proven_not_only_the_series(tk, monkeypatch):
+    """A 5m read spans 120 days. The vendor answers one read well and the one before it with a single bar."""
+    t, v = tk
+    monkeypatch.setitem(sa._SPAN, "5", 20)
+    spoil(t, "5")
+    before = _rows("SMU", "5")
+    b = DAYS[0].toordinal() // 20
+    first = date.fromordinal((b + 1) * 20)
+    t["5"] = [x for i, x in enumerate(t["5"]) if i == 0 or x["t"] >= start_of(first)]
+    res = check()
+    assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_a_weekly_older_than_the_daily_is_repaired_by_the_weeks_beside_it(tk):
+    t, _v = tk
+    bs.put_bars("SMU", "W", [old_scale(b) if b["t"] < key(EX) else b for b in t["W"]])
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D' AND ts<?", (key(DAYS[14]),))
+    bs._conn().commit()
+    res = check()
+    assert "W" not in res["refused"] and right(t, "W") == []
+    assert "inferred" in res["facts"]["W"] and " 0 inferred" not in res["facts"]["W"]
+
+
+def test_a_weekly_far_older_than_the_daily_is_refused_by_name(tk):
+    t, _v = tk
+    bs.put_bars("SMU", "W", [old_scale(b) if b["t"] < key(EX) else b for b in t["W"]])
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D' AND ts<?", (key(DAYS[40]),))
+    bs._conn().commit()
+    before = _rows("SMU", "W")
+    assert "W" in check()["refused"] and _rows("SMU", "W") == before
+
+
+def test_a_weekly_with_no_daily_at_all_is_refused_by_name(tk):
+    t, _v = tk
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D'")
+    bs._conn().commit()
+    assert set(check()["refused"]) == {"W", "M"}
+
+
+def test_the_week_of_the_split_it_cannot_rebuild_is_refused_by_name(tk):
+    t, _v = tk
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D' AND ts=?", (key(DAYS[44]),))
+    bs._conn().commit()
+    assert "period of the split" in check()["refused"]["W"]
+
+
 def test_not_one_proven_row_is_no_proof_however_short_the_series():
     rows = [("2026-11-02", 20261102, 5.0), ("2026-11-03", 20261103, 5.0)]
     for vendor in ({}, {20261102: 7.0, 20261103: 7.0}):
         with pytest.raises(ValueError):
             sa.judge(rows, vendor, [("2026-11-04", R)])
-    assert sa.judge(rows, {20261102: 30.0}, [("2026-11-04", R)]) == ([pytest.approx(R)] * 2, 0)
+    assert sa.judge(rows, {20261102: 30.0}, [("2026-11-04", R)]) == ([pytest.approx(R)] * 2, 1, 1)
 
 
 def test_a_failed_read_writes_nothing(tk):
@@ -271,18 +461,28 @@ def test_dry_reads_and_counts_and_writes_nothing(tk):
     spoil(t, "60")
     spoil(t, "D")
     before = {tf: _rows("SMU", tf) for tf in ALL}
-    assert set(check(write=False)["rows"]) >= {"60", "D"}
+    res = check(write=False)
+    assert set(res["rows"]) >= {"60", "D"}
+    n = sum(1 for b in t["60"] if b["t"] < start_of(EX))
+    last = [b for b in t["60"] if b["t"] < start_of(EX)][-1]
+    then = [b for b in t["60"] if b["t"] >= start_of(EX)][0]
+    assert res["split"] == [[EX.isoformat(), pytest.approx(R, abs=1e-6)]]
+    words = res["facts"]["60"]
+    assert words == (f"{n} rows 2026-09-01..{DAYS[44].isoformat()}, the last {last['c'] * R:.6g} -> {last['c']:.6g} "
+                     f"(then {then['c']:.6g}), {n} proven 0 inferred")
+    told = sa.line("SMU", {"ex": EX.isoformat(), "mode": "dry", "state": "repaired", **res})
+    assert told.startswith(f"SMU split {EX.isoformat()} x0.166667: repaired (dry: would be) | D ") and words in told
     assert {tf: _rows("SMU", tf) for tf in ALL} == before
 
 
-def test_a_bar_written_while_it_is_judged_is_judged_again(tk, monkeypatch):
+def test_a_bar_written_while_it_is_judged_is_judged_again(tk, small, monkeypatch):
     t, v = tk
     spoil(t, "60")
     real, hit = bs.apply_split_basis, []
 
     def raced(sym, plans):
-        if not hit:
-            hit.append(1)
+        hit.append(1)
+        if len(hit) == 2:                                          # the second batch
             bs.put_bars("SMU", "60", [{**t["60"][-1], "v": 5}])      # a live bar lands in between
         return real(sym, plans)
     monkeypatch.setattr(bs, "apply_split_basis", raced)
@@ -302,23 +502,28 @@ def test_the_days_row_cap(tk):
 
 # ---- the day -----------------------------------------------------------------------------------------------------
 
-AT = datetime(2026, 11, 24, 0, 30, tzinfo=ET)                # a Tuesday night
+AT = datetime(2026, 11, 24, 21, 30, tzinfo=ET)               # a Tuesday evening
+NEXT = datetime(2026, 11, 25, 0, 30, tzinfo=ET)              # and the morning after it
 
 
 @pytest.fixture
 def day(store, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(store))
     monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
+    monkeypatch.delenv("BARS_SPLIT_ONLY", raising=False)
     monkeypatch.setattr(sa, "RETRY_S", 0.0)
     monkeypatch.setattr(sa, "_held", lambda s: s)
     monkeypatch.setitem(bls._settle, "running", False)
+    monkeypatch.setattr(bls, "_settle_due", lambda now: False)
     sent: list = []
     from api.services import chart_health_alerts
     monkeypatch.setattr(chart_health_alerts, "emit", lambda k, sev, msg, meta=None, **_k: sent.append((k, sev, msg)))
     asked: list = []
     answer: dict = {}
+    clock = [AT]
+    monkeypatch.setattr(sa.time, "time", lambda: clock[0].timestamp())
 
-    def one(sym, today, *, write, room):
+    def one(sym, today, *, write, room, stop):
         asked.append((sym, write))
         a = answer.get(sym, {"rows": {}, "refused": {}})
         if isinstance(a, Exception):
@@ -327,6 +532,7 @@ def day(store, monkeypatch):
 
     def go(splits, now=AT):
         asked.clear()
+        clock[0] = now
         if isinstance(splits, Exception):
             def names(_today):
                 raise splits
@@ -337,36 +543,79 @@ def day(store, monkeypatch):
     return go, asked, answer, sent
 
 
-def test_off_by_default_and_never_in_the_session(store, monkeypatch):
+def at(h, m, d=24):
+    return datetime(2026, 11, d, h, m, tzinfo=ET)
+
+
+def test_off_by_default_and_only_from_eight_in_the_evening_to_four(store, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(store))
     monkeypatch.setitem(bls._settle, "running", False)
+    monkeypatch.setattr(bls, "_settle_due", lambda now: False)
     monkeypatch.delenv("BARS_SPLIT_AUTO", raising=False)
     assert sa.mode() == "off" and not sa.due(AT)
     monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
-    assert sa.due(AT)
-    assert not sa.due(AT.replace(hour=9, minute=30)) and not sa.due(AT.replace(hour=16, minute=10))
-    assert not sa.due(AT.replace(hour=0, minute=1))
-    assert sa.due(AT.replace(hour=16, minute=30)) and sa.due(AT.replace(hour=9, minute=10))
-    assert sa.due(datetime(2026, 11, 22, 12, 0, tzinfo=ET)), "a Sunday"
+    for h, m in ((20, 0), (23, 59), (0, 5), (3, 59)):
+        assert sa.due(at(h, m)), (h, m)
+    for h, m in ((0, 2), (4, 0), (4, 5), (8, 0), (9, 10), (12, 0), (16, 30), (19, 59)):
+        assert not sa.due(at(h, m)), (h, m)
+        assert not sa.due(at(h, m, 22)), "nor on a Sunday"
+
+
+def test_never_beside_the_settle_or_the_night_fill(store, monkeypatch):
+    from api.services import bars_night_fill
+    monkeypatch.setenv("DATA_DIR", str(store))
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
+    monkeypatch.setattr(bls, "_settle_due", lambda now: False)
     monkeypatch.setitem(bls._settle, "running", True)
     assert not sa.due(AT)
+    monkeypatch.setitem(bls._settle, "running", False)
+    monkeypatch.setitem(bars_night_fill._state, "running", True)
+    assert not sa.due(AT)
+    monkeypatch.setitem(bars_night_fill._state, "running", False)
+    assert sa.due(AT)
+    monkeypatch.setattr(bls, "_settle_due", lambda now: True)
+    assert not sa.due(AT), "about to run"
 
 
-def test_a_clean_day_is_done_and_asks_nothing_twice(day):
+def test_the_night_ending_stops_the_run_and_it_is_not_done(day, monkeypatch):
+    go, asked, answer, _s = day
+    answer["A"] = sa.OutOfTime("A")
+    assert go({"A": "2026-11-23", "B": "2026-11-20"}) == {"ended": "out of time", "done": False}
+    assert [s for s, _w in asked] == ["A"] and "A" not in sa._load()["tickers"]
+    answer.clear()
+    monkeypatch.setitem(bls._settle, "running", True)
+    assert go({"A": "2026-11-23"})["ended"] == "out of time" and asked == []
+
+
+def test_a_clean_night_is_done_and_asks_nothing_twice(day):
     go, asked, _a, sent = day
-    assert go({"OLD": "2026-11-02", "NEW": "2026-11-23"})["done"] is True
+    names = {"OLD": "2026-11-02", "NEW": "2026-11-23"}
+    assert go(names)["done"] is True
     assert [s for s, _w in asked] == ["NEW", "OLD"], "the newest split first"
     assert not sa.due(AT) and sent == []
-    go({"OLD": "2026-11-02", "NEW": "2026-11-23"}, AT + timedelta(days=1))
+    assert sa.due(NEXT)
+    go({**names, "TODAY": "2026-11-25"}, NEXT)
+    assert [s for s, _w in asked] == ["TODAY"], "the morning reads the new day's splits, not the evening's again"
+    go(names, AT + timedelta(days=1))
     assert [s for s, _w in asked] == ["NEW"], "a finished one is checked again only for its first days"
-    go({"OLD": "2026-11-02", "NEW": "2026-11-23"}, AT + timedelta(days=5))
-    go({"OLD": "2026-11-02", "NEW": "2026-11-23"}, AT + timedelta(days=6))
+    go(names, AT + timedelta(days=5))
+    go(names, AT + timedelta(days=6))
     assert asked == []
-    go({"OLD": "2026-11-02", "NEW": "2026-11-23"}, AT + timedelta(days=12))
+    go(names, AT + timedelta(days=12))
     assert [s for s, _w in asked] == ["OLD"], "and once after its month closed"
 
 
-def test_a_failed_call_is_asked_again_and_the_day_is_not_done(day):
+def test_the_last_retry_wait(day, monkeypatch):
+    go, _asked, answer, _s = day
+    monkeypatch.setattr(sa, "RETRY_S", 1800.0)
+    answer["BAD"] = RuntimeError("503")
+    go({"BAD": "2026-11-23"})
+    assert not sa.due(AT)
+    monkeypatch.setattr(sa.time, "time", lambda: AT.timestamp() + 1801)
+    assert sa.due(AT)
+
+
+def test_a_failed_call_is_asked_again_and_the_night_is_not_done(day):
     go, asked, answer, sent = day
     answer["BAD"] = RuntimeError("503")
     assert go({"BAD": "2026-11-23", "OK": "2026-11-23"})["done"] is False
@@ -376,14 +625,39 @@ def test_a_failed_call_is_asked_again_and_the_day_is_not_done(day):
     assert [s for s, _w in asked] == ["BAD"]
 
 
+def test_only_the_tickers_named(day, monkeypatch):
+    go, asked, _a, _s = day
+    names = {"SNDK": "2026-11-20", "SMU": "2026-11-23", "BRK.B": "2026-11-10", "XYZ": "2026-11-23"}
+    monkeypatch.setenv("BARS_SPLIT_ONLY", " sndk, SMU brk-b")
+    assert go(names)["done"] is True
+    assert [s for s, _w in asked] == ["SMU", "SNDK", "BRK.B"]
+    assert not sa.due(AT) and sa.status()["only"] == ["BRK-B", "SMU", "SNDK"]
+    monkeypatch.setenv("BARS_SPLIT_ONLY", "")
+    assert sa.due(AT), "a changed list starts over"
+    go(names)
+    assert [s for s, _w in asked] == ["XYZ"], "and reads only what it has not"
+
+
+def test_a_ticker_left_alone_is_not_read_nor_alerted(day):
+    go, asked, answer, sent = day
+    answer["SMU"] = {"rows": {"D": 9}, "refused": {"60": "x"}}
+    sa.leave(["SMU"])
+    go({"SMU": "2026-11-20", "OK": "2026-11-20"})
+    assert [s for s, _w in asked] == ["OK"] and sent == [] and sa.summary()["left_alone"] == ["SMU"]
+    sa.resume(["SMU"])
+    go({"SMU": "2026-11-20", "OK": "2026-11-20"}, NEXT)
+    assert [s for s, _w in asked] == ["SMU"] and len(sent) == 1
+
+
 def test_a_missed_split_repaired_late_raises_one_alert(day):
     go, _asked, answer, sent = day
     answer["SMU"] = {"rows": {"D": 1200, "60": 900}, "refused": {}}
     go({"SMU": "2026-11-20", "TODAY": "2026-11-24"})
     assert [(s[1], "SMU" in s[2], "late" in s[2]) for s in sent] == [("critical", True, True)]
     answer.clear()
-    go({"SMU": "2026-11-20", "TODAY": "2026-11-24"}, AT + timedelta(days=1))
-    assert len(sent) == 1, "the next day's clean check says nothing"
+    go({"SMU": "2026-11-20"}, NEXT)
+    go({"SMU": "2026-11-20"}, AT + timedelta(days=1))
+    assert len(sent) == 1, "the next check is clean and says nothing"
 
 
 def test_a_split_repaired_on_its_own_day_is_not_an_alert(day):
@@ -393,29 +667,33 @@ def test_a_split_repaired_on_its_own_day_is_not_an_alert(day):
     assert sent == []
 
 
-def test_a_split_it_cannot_apply_raises_the_alert(day):
+def test_a_split_it_cannot_apply_raises_one_alert_a_night(day):
     go, _asked, answer, sent = day
     answer["BAD"] = {"rows": {"60": 900}, "refused": {"60": "no row agrees"}}
     go({"BAD": "2026-11-24"})
     assert len(sent) == 1 and sent[0][1] == "critical" and "BAD" in sent[0][2] and "still on the old scale" in sent[0][2]
+    go({"BAD": "2026-11-24"}, NEXT)
+    assert len(sent) == 1, "not again in the morning"
     go({"BAD": "2026-11-24"}, AT + timedelta(days=1))
-    assert len(sent) == 2 and sent[0][0] != sent[1][0], "again the next day, while it stands"
+    assert len(sent) == 2 and sent[0][0] != sent[1][0], "again the next night, while it stands"
 
 
-def test_a_vendor_that_never_applies_it_is_alerted_by_nine(day):
+def test_a_vendor_that_has_not_applied_it_yet_is_alerted_by_the_evening_not_at_dawn(day):
     go, _asked, answer, sent = day
     answer["WAIT"] = sa.NotYet("not yet")
-    go({"WAIT": "2026-11-24"})
-    assert sent == []
-    go({"WAIT": "2026-11-24"}, AT.replace(hour=9, minute=5))
+    assert go({"WAIT": "2026-11-25"}, NEXT)["done"] is False
+    go({"WAIT": "2026-11-25"}, at(3, 30, 25))
+    assert sent == [] and sa.summary()["waiting"] == ["WAIT"]
+    go({"WAIT": "2026-11-25"}, at(20, 30, 25))
+    assert sent == [], "still asked again"
+    go({"WAIT": "2026-11-25"}, at(23, 5, 25))
     assert len(sent) == 1 and "WAIT" in sent[0][2]
 
 
 def test_an_unread_split_list_is_not_no_split(day):
     go, _asked, _a, sent = day
-    out = go(RuntimeError("503"))
-    assert out == {"ended": "no split list", "done": False} and sa.due(AT)
-    go(RuntimeError("503"), AT.replace(hour=9, minute=5))
+    assert go(RuntimeError("503")) == {"ended": "no split list", "done": False} and sa.due(AT) and sent == []
+    go(RuntimeError("503"), at(23, 5))
     assert len(sent) == 1 and "could not be read" in sent[0][2]
 
 
@@ -428,12 +706,14 @@ def test_errors_in_a_row_stop_the_run(day):
     assert go(names)["ended"] == "done" and len(asked) == 40, "a vendor that is merely late is not an error"
 
 
-def test_dry_pages_nobody_and_turning_it_on_checks_everything_again(day, monkeypatch):
+def test_dry_pages_nobody_and_turning_it_on_checks_everything_again(day, monkeypatch, caplog):
     go, asked, answer, sent = day
     monkeypatch.setenv("BARS_SPLIT_AUTO", "dry")
-    answer["SMU"] = {"rows": {"D": 1200}, "refused": {}}
-    go({"SMU": "2026-11-02", "OK": "2026-11-02"})
+    answer["SMU"] = {"rows": {"D": 1200}, "refused": {}, "facts": {"D": "1200 rows, said"}, "split": [["2026-11-02", 0.25]]}
+    with caplog.at_level("WARNING"):
+        go({"SMU": "2026-11-02", "OK": "2026-11-02"})
     assert asked == [("SMU", False), ("OK", False)]
+    assert "SMU split 2026-11-02 x0.25: repaired (dry: would be) | D 1200 rows, said" in caplog.text
     assert [s[1] for s in sent] == ["warning"]
     monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
     go({"SMU": "2026-11-02", "OK": "2026-11-02"})
@@ -464,6 +744,60 @@ def test_a_status_read_names_what_is_wrong(day):
     answer["BAD"] = {"rows": {}, "refused": {"60": "x"}}
     go({"BAD": "2026-11-23"})
     s = sa.status()
-    assert s["unrepaired"] == ["BAD"] and s["mode"] == "on" and s["day"] == "2026-11-24"
+    assert s["unrepaired"] == ["BAD"] and s["mode"] == "on" and s["pass"][0] == "2026-11-24 evening"
     json.dumps(s)
     assert bls.status()["split_auto"]["unrepaired"] == ["BAD"]
+
+
+# ---- the worker's packs --------------------------------------------------------------------------------------------
+
+def test_the_evenings_packs_wait_for_the_check_and_not_for_ever(store, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(store))
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
+    slept: list = []
+    tick = [0.0]
+
+    def sleep(s):
+        slept.append(s)
+        tick[0] += s
+        if len(slept) == 3:
+            state["due"] = False
+        if len(slept) == 6:
+            sa._status["running"] = False
+    state = {"due": True}
+    monkeypatch.setattr(sa, "due", lambda now: state["due"])
+    monkeypatch.setattr(sa.time, "sleep", sleep)
+    monkeypatch.setattr(sa.time, "monotonic", lambda: tick[0])
+    monkeypatch.setitem(sa._status, "loop", True)
+    monkeypatch.setitem(sa._status, "running", True)
+    sa.finish_first()
+    assert len(slept) == 6, "while it is due or running"
+    slept.extend([0] * 9)
+    sa._status["running"] = True
+    sa.finish_first(limit_s=20.0)
+    assert tick[0] <= 12 + 22
+    n = len(slept)
+    monkeypatch.setitem(sa._status, "loop", False)
+    sa.finish_first()
+    monkeypatch.setitem(sa._status, "loop", True)
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "dry")
+    sa.finish_first()
+    assert len(slept) == n, "nothing to wait for"
+
+
+def test_the_nightly_build_waits_before_its_first_pass(monkeypatch):
+    from api.services import ffseed, ffseed_intraday, ffseed_onemin
+    order: list = []
+
+    class Done(Exception):
+        pass
+
+    def stop(*_a, **_k):
+        order.append("pass")
+        raise Done
+    monkeypatch.setattr(sa, "finish_first", lambda: order.append("wait"))
+    monkeypatch.setattr(ffseed_onemin, "backfill_enabled", stop)
+    monkeypatch.setattr(ffseed_intraday, "enabled", stop)
+    with pytest.raises(Done):
+        ffseed.nightly(date(2026, 11, 24))
+    assert order == ["wait", "pass"]

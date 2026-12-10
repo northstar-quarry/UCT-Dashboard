@@ -3,26 +3,32 @@ cannot apply raises an alert.
 
 WHY. A split is applied by the vendor to its own answers, so rows we stored BEFORE it stay on the old scale until
 something rewrites them, and nothing did: the intraday heal only reports, the daily sweep is off by default, the nightly
-settle and the reseal skip a ticker with a split. On 2026-12-09, 158 of the 199 tickers that split since 11-01 drew a
-wrong-scale bar on some timeframe (SMU: 2.15, then 12.25). The daily chart was right or wrong by which process answered.
+settle and the reseal skip a ticker with a split. On 2026-12-09, 155 of the 199 tickers that split since 11-01 drew a
+wrong-scale bar on some timeframe (SMU: 2.15, then 12.25).
 
 THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, nothing happens.
-  * the vendor's own split list says the ticker split, and by how much;
+  * the vendor lists the split, and its own adjusted bars carry it (a listed split can still be called off);
   * each stored row before it is compared with the vendor's adjusted bar of the same key: stored / vendor is 1 (already
-    right) or a listed factor (on the old scale). Nothing else is proof;
-  * a row the vendor does not hold (a thin after-hours print) takes the one factor that continues the proven rows beside
-    it. If more than UNRESOLVED_SHARE of a series stays unplaced, nothing of that series is written and it is alerted.
+    right) or a listed factor (on the old scale). At least PROVEN_OF_HELD of the rows the vendor holds, and half of all
+    the rows, must be one or the other, in every stretch judged; otherwise nothing of that series is written;
+  * the few others (a thin after-hours print the vendor does not hold) take the one factor that continues the proven
+    rows beside them, and are counted as inferred. More than UNRESOLVED_SHARE left unplaced refuses the series.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
+W and M are judged by the repaired daily; what cannot be repaired is refused BY NAME, never skipped in silence.
 
-WHEN. From 00:05 ET on the split's own day, every RETRY_S until the vendor's own bars carry it (a listed split can still
-be called off, so the list alone writes nothing); a refused ticker again the next day; a finished one again for
-RECHECK_DAYS and once after its month closes, since a late re-read can put old rows back. Never 09:20 to 16:20 ET on a
-trading day, never beside the settle. Each tier checks its OWN store: bars-api (what /api/bars serves) and the worker
-(what the device packs are built from).
+WHEN. 20:00 to 04:00 ET only, in two passes: the EVENING (from 20:00; the worker's packs wait for it, `finish_first`) and
+the MORNING (from 00:05: the splits of the new day). Every RETRY_S until every ticker is read. A finished one is checked
+again for RECHECK_DAYS and once after its month closes, since a late re-read can put old rows back. Never beside the
+settle or the night fill. BATCH rows at a time, so the write lock is held briefly. Each tier checks its OWN store:
+bars-api (what /api/bars serves) and the worker (what the device packs are built from).
 
-ONE SWITCH: BARS_SPLIT_AUTO = "0" (default, off) | "dry" (reads, counts, logs; writes nothing) | "1".
-UNDO: every row is logged before it is written, by the two writers this uses: `python -m api.services.
-intraday_split_heal undo TICKER TF` (1..60) and `python -m api.services.split_repair_sweep undo TICKER TF` (D/W/M).
+SWITCHES: BARS_SPLIT_AUTO = "0" (default, off) | "dry" (reads, counts, logs; writes nothing) | "1".
+BARS_SPLIT_ONLY = "SNDK,SMU": only those tickers; empty or unset = all.
+
+BY HAND, on the pod (`python -m api.services.split_auto ...`):
+  report                    the last verdict on every ticker, one line each (dry mode's log says the same)
+  undo ALL | SYM ...        put back everything it wrote, newest first, and leave those tickers alone from now on
+  leave SYM ... | resume SYM ...    mark a ticker to be left alone, or let the check have it again
 """
 from __future__ import annotations
 
@@ -32,7 +38,7 @@ import math
 import os
 import time
 from datetime import date, datetime, timedelta
-from typing import Callable, Optional, Sequence
+from typing import Optional, Sequence
 from zoneinfo import ZoneInfo
 
 _log = logging.getLogger(__name__)
@@ -40,13 +46,15 @@ _ET = ZoneInfo("America/New_York")
 
 WINDOW_DAYS = max(1, int(os.environ.get("BARS_SPLIT_AUTO_DAYS", "120")))
 RECHECK_DAYS, RECHECK_AGAIN = 5, 33
-MAX_ROWS = max(1, int(os.environ.get("BARS_SPLIT_AUTO_MAX_ROWS", "3000000")))     # rows rescaled per day
-MAX_SERIES_ROWS = 300_000                                                         # one transaction's
+RECHECK_GAP_S = 12 * 3600.0                   # a ticker read this recently is not read again (the morning after an evening)
+MAX_ROWS = max(1, int(os.environ.get("BARS_SPLIT_AUTO_MAX_ROWS", "3000000")))     # rows rescaled per pass
+BATCH, PAUSE_S = 2000, 0.05                   # rows per write transaction, and the rest between two
 RETRY_S = 1800.0
 BREAKER = 10
-ALERT_FROM = 9 * 60                          # minute of the ET day from which an unfinished day is alerted
+PACK_WAIT_S = 1500.0
 #: a stored close over the vendor's is a factor, to this much
 TOL = 0.02
+PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
 UNRESOLVED_SHARE = 0.01
@@ -54,17 +62,33 @@ INTRADAY = ("1", "5", "15", "30", "60")
 #: calendar days of one vendor read, about one 50k-row page
 _SPAN = {"1": 25, "5": 120, "15": 360}
 _FILE = "split_auto.json"
-_status: dict = {"running": False, "day": None, "ended": None}
+_DDL = ("CREATE TABLE IF NOT EXISTS split_auto_log (at_ms INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
+        "rows INTEGER NOT NULL, undone REAL, PRIMARY KEY (at_ms, ticker, tf)) WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS split_auto_leave (ticker TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID")
+_status: dict = {"running": False, "loop": False, "ended": None}
 
 
 class NotYet(RuntimeError):
     """The vendor lists the split and its own bars do not carry it yet."""
 
 
+class OutOfTime(RuntimeError):
+    """The night ended, or the settle began, between two batches."""
+
+
 def mode() -> str:
     """"off" | "dry" | "on"."""
     v = os.environ.get("BARS_SPLIT_AUTO", "0").strip().lower()
     return "on" if v in ("1", "on", "true", "yes") else "dry" if v == "dry" else "off"
+
+
+def _norm(sym: str) -> str:
+    return sym.strip().upper().replace(".", "-")
+
+
+def only() -> set:
+    """The tickers BARS_SPLIT_ONLY names; empty = every ticker."""
+    return {_norm(s) for s in os.environ.get("BARS_SPLIT_ONLY", "").replace(",", " ").split()}
 
 
 # ---- the vendor's facts ------------------------------------------------------------------------------------------
@@ -101,7 +125,8 @@ def _price_split(r: dict) -> bool:
 
 def _events(sym: str, today: date) -> list:
     """[(date, ratio)] of every price split of `sym` the vendor lists up to `today`, oldest first."""
-    from api.services import bars_fetch, reference_corp_actions as rca
+    from api.services import bars_fetch
+    from api.services import reference_corp_actions as rca
     rows = rca.fetch_ticker_splits(bars_fetch.to_polygon_symbol(sym), lte=today.isoformat())
     return sorted({(r["execution_date"], _ratio(r)) for r in rows if _price_split(r)})
 
@@ -143,14 +168,14 @@ def _iso(ymd: int) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
 
 
-def require_applied(sym: str, events: Sequence, today: date, daily: Callable = _daily) -> None:
+def require_applied(sym: str, events: Sequence, today: date) -> None:
     """The vendor's ADJUSTED bars carry its newest split: just before it, unadjusted / adjusted is the split's ratio.
     Raises NotYet while they do not. Asked only of a split of the last few days."""
     ex, ratio = date.fromisoformat(events[-1][0]), events[-1][1]
     if (today - ex).days > 4:
         return
     frm, to = (ex - timedelta(days=12)).isoformat(), (ex - timedelta(days=1)).isoformat()
-    raw, adj = daily(sym, frm, to, False), daily(sym, frm, to, True)
+    raw, adj = _daily(sym, frm, to, False), _daily(sym, frm, to, True)
     both = sorted(set(raw) & set(adj))
     if not both or abs(raw[both[-1]] / adj[both[-1]] / ratio - 1.0) > TOL:
         raise NotYet(f"{sym}: the vendor's bars do not carry its split of {ex} yet")
@@ -159,8 +184,8 @@ def require_applied(sym: str, events: Sequence, today: date, daily: Callable = _
 # ---- the judgement -----------------------------------------------------------------------------------------------
 
 def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
-    """([factor of each row], how many rows were placed only by default). `rows` = [(session iso, key, close)], oldest
-    first; `vendor` = {key: adjusted close}. Raises ValueError when the proof is not good enough to write anything."""
+    """([factor of each row], rows the vendor proved, rows inferred). `rows` = [(session iso, key, close)], oldest first;
+    `vendor` = {key: adjusted close}. Raises ValueError when the proof is not good enough to write anything."""
     from api.services import split_heal_rows as shr
     n = len(rows)
     cands = []
@@ -170,19 +195,23 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
             memo[s] = sorted({float(f"{f:.10g}") for f in shr.candidates(s, events)})
         cands.append(memo[s])
     out: list = [None] * n
+    held = 0
     for i, (_s, k, c) in enumerate(rows):
         if cands[i] == [1.0]:
             out[i] = 1.0
             continue
         v = vendor.get(k)
+        held += 1 if v else 0
         hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= TOL] if v else []
         if len(hit) == 1:
             out[i] = hit[0]
     old = [i for i in range(n) if cands[i] != [1.0]]
     if not old:
-        return out, 0
-    if not any(out[i] is not None for i in old):
-        raise ValueError("no row agrees with the vendor at any listed factor")
+        return out, 0, 0
+    proven = sum(1 for i in old if out[i] is not None)
+    if not proven or proven < PROVEN_OF_HELD * held or proven < PROVEN_OF_ALL * len(old):
+        raise ValueError(f"{proven} of the {held} rows the vendor holds agree, of {len(old)} stored "
+                         f"({rows[old[0]][0]}..{rows[old[-1]][0]})")
 
     def settle(order, step):
         for i in order:
@@ -197,26 +226,63 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     settle(range(n - 1, -1, -1), 1)
     left = [i for i in old if out[i] is None]
     if len(left) > max(2, UNRESOLVED_SHARE * len(old)):
-        raise ValueError(f"{len(left)} of {len(old)} rows could not be placed")
+        raise ValueError(f"{len(left)} of {len(old)} rows could not be placed ({rows[left[0]][0]}..{rows[left[-1]][0]})")
     for i in left:                                        # a stray few: the factor of the row before, else as stored
         out[i] = out[i - 1] if i and out[i - 1] in cands[i] else 1.0
-    return out, len(left)
+    return out, proven, len(old) - proven
 
 
 def spans(rows: Sequence, factors: Sequence) -> list:
-    """[(first key, last key + 1, factor)] of the runs of rows on an old scale."""
+    """[(first key, last key + 1, factor, rows)] of the runs of rows on an old scale, at most BATCH rows each."""
     out: list = []
+    running = False
     for (_s, k, _c), f in zip(rows, factors):
         if abs(f - 1.0) < 1e-9:
-            if out:
-                out[-1][3] = False
-        elif out and out[-1][3] and out[-1][2] == f:
-            out[-1][1] = k + 1
+            running = False
+        elif running and out[-1][2] == f and out[-1][3] < BATCH:
+            out[-1][1], out[-1][3] = k + 1, out[-1][3] + 1
         else:
-            if out:
-                out[-1][3] = False
-            out.append([k, k + 1, f, True])
-    return [(a, b, f) for a, b, f, _open in out]
+            out.append([k, k + 1, f, 1])
+            running = True
+    return [tuple(x) for x in out]
+
+
+def batches(runs: Sequence) -> list:
+    """`spans` grouped into writes of at most BATCH rows."""
+    out: list = []
+    held = 0
+    for r in runs:
+        if not out or held + r[3] > BATCH:
+            out.append([])
+            held = 0
+        out[-1].append(r[:3])
+        held += r[3]
+    return out
+
+
+class _Facts:
+    """What the check found in one series, for the log: how many rows, from when to when, and the bar at the boundary."""
+
+    def __init__(self):
+        self.rows = self.proven = self.inferred = 0
+        self.first = self.last = self.old = self.new = self.next = None
+
+    def found(self, day: str, old: float, new: float) -> None:
+        self.rows += 1
+        self.first = self.first or day
+        self.last, self.old, self.new = day, old, new
+
+    def add(self, rows, factors, proven, inferred) -> None:
+        self.proven += proven
+        self.inferred += inferred
+        for (s, _k, c), f in zip(rows, factors):
+            if abs(f - 1.0) >= 1e-9:
+                self.found(s, c, c / f)
+
+    def text(self) -> str:
+        after = "nothing stored after it" if self.next is None else f"then {self.next:.6g}"
+        return (f"{self.rows} rows {self.first}..{self.last}, the last {self.old:.6g} -> {self.new:.6g} ({after}), "
+                f"{self.proven} proven {self.inferred} inferred")
 
 
 # ---- one ticker --------------------------------------------------------------------------------------------------
@@ -224,9 +290,8 @@ def spans(rows: Sequence, factors: Sequence) -> list:
 class _Vendor:
     """One ticker's vendor bars before its split, read once (a series raced by a write is judged again for free)."""
 
-    def __init__(self, sym: str, ex: str, daily=None, minutes=None):
+    def __init__(self, sym: str, ex: str):
         self.sym, self.ex = sym, ex
-        self.days, self.minutes = daily or _daily, minutes or _minutes
         self._base, self._m = None, {}
 
     def closes(self, tf: str, bucket: int) -> dict:
@@ -238,7 +303,7 @@ class _Vendor:
         if bucket not in self._m:
             span = _SPAN[base]
             to = min(date.fromordinal((bucket + 1) * span - 1), date.fromisoformat(self.ex) - timedelta(days=1))
-            got = self.minutes(self.sym, base, date.fromordinal(bucket * span).isoformat(), to.isoformat())
+            got = _minutes(self.sym, base, date.fromordinal(bucket * span).isoformat(), to.isoformat())
             self._m[bucket] = {t: {int(b["t"]): float(b["c"]) for b in (
                 got if t == base else bars_fetch._resample_derived(t, got)) if b.get("c")}
                 for t in ((base,) if base != "15" else ("15", "30", "60"))}
@@ -250,35 +315,36 @@ def _session(ts: int) -> str:
 
 
 def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tuple:
-    """(the series' rev when read, its spans, how many rows they hold)."""
+    """(the series' rev when read, its spans, its _Facts)."""
     from api.services import bars_sqlite
     rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
-    ex = events[-1][0]
-    cut = datetime.fromisoformat(ex).replace(tzinfo=_ET).timestamp()
+    cut = datetime.fromisoformat(events[-1][0]).replace(tzinfo=_ET).timestamp()
     span = _SPAN[tf if tf in ("1", "5") else "15"]
     out: list = []
     window: list = []
-    at, count, memo = None, 0, {}
+    facts = _Facts()
+    at, memo = None, {}
 
-    def flush() -> int:
-        f, _left = judge(window, vendor.closes(tf, at), events)
+    def flush() -> None:
+        f, proven, inferred = judge(window, vendor.closes(tf, at), events)
         out.extend(spans(window, f))
-        return sum(1 for x in f if abs(x - 1.0) >= 1e-9)
+        facts.add(window, f, proven, inferred)
     for ts, c in bars_sqlite.iter_ts_close(sym, tf):
-        if ts >= cut:
-            break
         if not c or c <= 0:
             continue
+        if ts >= cut:
+            facts.next = float(c)
+            break
         day = memo.get(int(ts) // 3600) or memo.setdefault(int(ts) // 3600, _session(ts))
         b = date.fromisoformat(day).toordinal() // span
         if at is not None and b != at:
-            count += flush()
+            flush()
             window = []
         at = b
         window.append((day, int(ts), float(c)))
     if window:
-        count += flush()
-    return rev, out, count
+        flush()
+    return rev, out, facts
 
 
 def _rows_of(sym: str, tf: str) -> list:
@@ -291,115 +357,225 @@ def _scaled(rows: list, factors: Sequence) -> list:
     return [bars_sanitize.scale_bar(dict(b), f) for b, f in zip(rows, factors) if abs(f - 1.0) >= 1e-9]
 
 
-def _daily_plan(sym: str, events: Sequence, vendor: _Vendor) -> tuple:
-    """(the D rows to rewrite, the whole D series once they are)."""
+def _daily_plan(sym: str, events: Sequence) -> tuple:
+    """(the D rows to rewrite, the _Facts, the whole D series once they are)."""
     ex = int(events[-1][0].replace("-", ""))
     stored = _rows_of(sym, "D")
     old = [b for b in stored if int(b["t"]) < ex]
+    facts = _Facts()
     if not old:
-        return [], stored
-    f, _left = judge([(_iso(b["t"]), int(b["t"]), float(b["c"])) for b in old],
-                     vendor.days(sym, _iso(old[0]["t"]), _iso(old[-1]["t"])), events)
+        return [], facts, stored
+    if len(old) < len(stored):
+        facts.next = float(stored[len(old)]["c"])
+    rows = [(_iso(b["t"]), int(b["t"]), float(b["c"])) for b in old]
+    f, proven, inferred = judge(rows, _daily(sym, rows[0][0], rows[-1][0]), events)
+    facts.add(rows, f, proven, inferred)
     fixed = _scaled(old, f)
     by = {int(b["t"]): b for b in fixed}
-    return fixed, [by.get(int(b["t"]), b) for b in stored]
+    return fixed, facts, [by.get(int(b["t"]), b) for b in stored]
 
 
-def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> list:
-    """The W or M rows to rewrite, judged against the repaired daily: a period that ended before the split by its own last
-    daily close; the one the split falls in (its high and low can be on two scales) is rebuilt from the daily."""
+def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
+    """(the W or M rows to rewrite, the _Facts, what could not be repaired or None), judged against the repaired daily:
+    a period that ended before the split by its own last daily close (one older than the daily by the periods beside it);
+    the one the split falls in, whose high and low can be on two scales, rebuilt from the daily once it has ended."""
     from api.services import bars_fetch
     from api.services import split_repair_sweep as srs
     ex = int(events[-1][0].replace("-", ""))
     stored = _rows_of(sym, tf)
-    if not days:
-        return []
-    close = {}
-    for b in days:
-        close[bars_fetch._wm_key_of(tf, int(b["t"]))] = (int(b["t"]), float(b["c"]))
-    old = [b for b in stored if int(b["t"]) in close and bars_fetch._wm_period_end_ymd(tf, int(b["t"])) < ex]
-    out = []
+    ended = {int(b["t"]): bars_fetch._wm_period_end_ymd(tf, int(b["t"])) for b in stored}
+    old = [b for b in stored if ended[int(b["t"])] < ex]
+    facts = _Facts()
+    if len(old) < len(stored):
+        facts.next = float(stored[len(old)]["c"])
+    out: list = []
     if old:
-        rows = [(_iso(close[int(b["t"])][0]), int(b["t"]), float(b["c"])) for b in old]
-        f, _left = judge(rows, {k: close[k][1] for _s, k, _c in rows}, events)
+        close = {bars_fetch._wm_key_of(tf, int(b["t"])): float(b["c"]) for b in days}
+        rows = [(_iso(ended[int(b["t"])]), int(b["t"]), float(b["c"])) for b in old]
+        f, proven, inferred = judge(rows, close, events)
+        facts.add(rows, f, proven, inferred)
         out = _scaled(old, f)
+    short = None
     for b in stored:
         k = int(b["t"])
-        if bars_fetch._wm_period_start(tf, k) < ex <= bars_fetch._wm_period_end_ymd(tf, k):
-            own = [x for x in days if int(x["t"]) >= bars_fetch._wm_period_start(tf, k)]
-            new = next((x for x in srs._rebuild_wm(sym, tf, own, own, None) if int(x["t"]) == k), None) if own else None
-            if new and any(abs(float(b[x]) / float(new[x]) - 1.0) > 0.1 for x in "ohlc"):
-                out.append(new)
-    return out
+        start = bars_fetch._wm_period_start(tf, k)
+        if not start < ex <= ended[k] <= int(days[-1]["t"]):
+            continue
+        own = [x for x in days if int(x["t"]) >= start]
+        blank = {tf: [{**b, "o": -1.0}]}                        # (the rebuilt bar comes back whatever is stored)
+        new = next((x for x in srs._rebuild_wm(sym, tf, own, own, None, blank) if int(x["t"]) == k), None)
+        if new is None:
+            short = f"{_iso(k)}, the period of the split: the daily does not hold all of it"
+        elif any(abs(float(b[x]) / float(new[x]) - 1.0) > 0.1 for x in "ohlc"):
+            out.append(new)
+            facts.found(_iso(k), float(b["o"]), float(new["o"]))
+    return out, facts, short
 
 
-def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, daily=None, minutes=None, events=None) -> dict:
-    """One ticker: {"rows": {tf: rows on the old scale}, "refused": {tf: why}}. With `write`, they are rescaled."""
-    from api.services import bars_split_repair as bsr, bars_sqlite, intraday_split_heal as ish
-    res: dict = {"rows": {}, "refused": {}}
-    events = _events(sym, today) if events is None else events
+def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
+    """One ticker: {"rows": {tf: rows on the old scale}, "refused": {tf: why}, "facts": {tf: in words}, "split": [[date,
+    ratio]]}. With `write` they are rescaled. `stop()` is asked before every batch; true raises OutOfTime."""
+    from api.services import bars_sqlite
+    from api.services import intraday_split_heal as ish
+    res: dict = {"rows": {}, "refused": {}, "facts": {}, "split": []}
+    events = _events(sym, today)
     if not events:
         return res
-    require_applied(sym, events, today, daily or _daily)
-    vendor = _Vendor(sym, events[-1][0], daily, minutes)
-    written = []
+    res["split"] = [[d, float(f"{r:.6g}")] for d, r in events if d >= (today - timedelta(days=WINDOW_DAYS)).isoformat()]
+    require_applied(sym, events, today)
+    vendor = _Vendor(sym, events[-1][0])
+    written: set = set()
     days: Optional[list] = None
-    for tf in ("D", "W", "M"):
-        try:
-            if tf == "D":
-                rows, days = _daily_plan(sym, events, vendor)
-            elif days is None:
-                raise ValueError("the daily could not be proven")
-            else:
-                rows = _period_plan(sym, tf, events, days)
-        except ValueError as e:
-            res["refused"][tf] = str(e)
-            continue
-        if not rows:
-            continue
-        res["rows"][tf] = len(rows)
-        if not write:
-            continue
-        s = bsr.repair_ticker(sym, tf, apply=True, plan={"boundaries": [events[-1]], "rows": rows, "scanned": len(rows)})
-        if s.get("written"):
-            written.append(tf)
-        else:
-            res["refused"][tf] = f"not written: {s.get('skipped') or 'the store refused'}"
-    for tf in INTRADAY:
-        if bars_sqlite.get_first_ts(sym, tf) is None:
-            continue
-        try:
-            for attempt in range(4):
-                rev, plan, n = _intraday_plan(sym, tf, events, vendor)
-                if not plan:
-                    break
-                res["rows"][tf] = n
-                if n > MAX_SERIES_ROWS or n > room:
-                    raise ValueError(f"{n} rows is past the cap")
-                if not write:
-                    break
-                got = bars_sqlite.apply_split_basis(sym, {tf: {"rev": rev, "adj_events": None, "rescale": plan}})
-                if got["by_tf"][tf]["status"] == "applied":
-                    written.append(tf)
-                    room -= n
-                    break
-            else:
-                raise ValueError("the series kept being written")
-        except ValueError as e:
-            res["refused"][tf] = str(e)
-    if written:
-        ish._invalidate_served_caches(sym, written)
+
+    def hold() -> None:
+        if stop is not None and stop():
+            raise OutOfTime(sym)
+    try:
+        for tf in ("D", "W", "M"):
+            short = None
+            try:
+                if tf == "D":
+                    rows, facts, days = _daily_plan(sym, events)
+                elif days:
+                    rows, facts, short = _period_plan(sym, tf, events, days)
+                elif _rows_of(sym, tf):
+                    raise ValueError("there is no proven daily to judge it by")
+                else:
+                    continue
+            except ValueError as e:
+                res["refused"][tf] = str(e)
+                continue
+            if short:
+                res["refused"][tf] = short
+            if rows:
+                res["rows"][tf], res["facts"][tf] = len(rows), facts.text()
+                if write:
+                    _write_dated(sym, tf, events, rows, hold, written, res)
+        for tf in INTRADAY:
+            if bars_sqlite.get_first_ts(sym, tf) is None:
+                continue
+            try:
+                room -= _intraday(sym, tf, events, vendor, res, write, room, hold, written)
+            except ValueError as e:
+                res["refused"][tf] = str(e)
+    finally:
+        if written:
+            ish._invalidate_served_caches(sym, sorted(written))
     return res
 
 
-# ---- the day -----------------------------------------------------------------------------------------------------
+def _write_dated(sym, tf, events, rows, hold, written, res) -> None:
+    """The D, W or M rows, BATCH at a time, each batch's old rows logged first (`bars_split_repair.repair_ticker`)."""
+    from api.services import bars_split_repair as bsr
+    for i in range(0, len(rows), BATCH):
+        hold()
+        some = rows[i:i + BATCH]
+        s = bsr.repair_ticker(sym, tf, apply=True, plan={"boundaries": [events[-1]], "rows": some, "scanned": len(some)})
+        if not s.get("written"):
+            res["refused"][tf] = f"not written: {s.get('skipped') or 'the store refused'}"
+            return
+        written.add(tf)
+        _logged(sym, tf, s["undo_at_ms"], len(some))
+
+
+def _intraday(sym, tf, events, vendor, res, write, room, hold, written) -> int:
+    """One intraday series judged and, with `write`, rescaled BATCH rows at a time; how many rows were."""
+    from api.services import bars_sqlite
+    done = 0
+    for _attempt in range(4):
+        rev, runs, facts = _intraday_plan(sym, tf, events, vendor)
+        if not runs:
+            return done
+        if tf not in res["rows"]:
+            res["rows"][tf], res["facts"][tf] = facts.rows, facts.text()
+        if not write:
+            return done
+        if done + facts.rows > room:
+            raise ValueError(f"{facts.rows} rows is past tonight's cap")
+        for some in batches(runs):
+            hold()
+            got = bars_sqlite.apply_split_basis(sym, {tf: {"rev": rev, "adj_events": None, "rescale": some}})["by_tf"][tf]
+            if got["status"] != "applied":
+                break                                      # a bar landed meanwhile: judged again, what is done stays done
+            rev = got["rev"]
+            done += got["rows"]
+            written.add(tf)
+            _logged(sym, tf, got["at_ms"], got["rows"])
+        else:
+            return done
+    raise ValueError("the series kept being written")
+
+
+# ---- what it wrote, taking it back, and leaving a ticker alone ----------------------------------------------------
+
+def _db(fn):
+    """`fn(connection)` under the store's write lock, committed."""
+    from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        for ddl in _DDL:
+            c.execute(ddl)
+        out = fn(c)
+        c.commit()
+        return out
+
+
+def _logged(sym: str, tf: str, at_ms: int, rows: int) -> None:
+    _db(lambda c: c.execute("INSERT OR REPLACE INTO split_auto_log VALUES (?, ?, ?, ?, NULL)", (at_ms, sym, tf, rows)))
+    time.sleep(PAUSE_S)                                    # (also what keeps two batches' undo stamps apart)
+
+
+def left_alone() -> set:
+    from api.services import bars_sqlite
+    try:
+        return {r[0] for r in bars_sqlite._conn().execute("SELECT ticker FROM split_auto_leave")}
+    except Exception:  # noqa: BLE001 - no table yet: nobody asked
+        return set()
+
+
+def leave(syms: Sequence[str]) -> None:
+    _db(lambda c: c.executemany("INSERT OR REPLACE INTO split_auto_leave VALUES (?, ?)",
+                                [(_norm(s), time.time()) for s in syms]))
+
+
+def resume(syms: Sequence[str]) -> None:
+    _db(lambda c: c.executemany("DELETE FROM split_auto_leave WHERE ticker=?", [(_norm(s),) for s in syms]))
+
+
+def undo(syms: Sequence[str] = ()) -> dict:
+    """Put back everything the check wrote (to `syms`, or to every ticker), newest first, each row only while it is still
+    exactly as written, and LEAVE THOSE TICKERS ALONE from now on (`resume` ends that)."""
+    from api.services import bars_split_repair as bsr
+    from api.services import bars_sqlite
+    from api.services import intraday_split_heal as ish
+    want = {_norm(s) for s in syms}
+    rows = [r for r in _db(lambda c: c.execute(
+        "SELECT at_ms, ticker, tf FROM split_auto_log WHERE undone IS NULL ORDER BY at_ms DESC").fetchall())
+        if not want or _norm(r[1]) in want]
+    out: dict = {"tickers": sorted({r[1] for r in rows}), "restored": 0, "kept": 0, "failed": []}
+    leave(sorted(want | {_norm(t) for t in out["tickers"]}))          # first: a check running now passes them by
+    for at_ms, sym, tf in rows:
+        got = bsr.undo_repair(sym, tf, at_ms) if tf in ("D", "W", "M") else bars_sqlite.undo_split_basis(sym, tf, at_ms)
+        if got["status"] not in ("reverted", "already-reverted"):
+            out["failed"].append(f"{sym}:{tf}:{got['status']}")
+            continue
+        out["restored"] += got["restored"]
+        out["kept"] += got["skipped"]
+        _db(lambda c, k=(time.time(), at_ms, sym, tf): c.execute(
+            "UPDATE split_auto_log SET undone=? WHERE at_ms=? AND ticker=? AND tf=?", k))
+    for sym in out["tickers"]:
+        ish._invalidate_served_caches(sym, sorted({r[2] for r in rows if r[1] == sym}))
+    return out
+
+
+# ---- the night ---------------------------------------------------------------------------------------------------
 
 def _path() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), _FILE)
 
 
 def _load() -> dict:
-    """{"day", "mode", "done", "attempts", "last_at", "rows", "tickers": {SYM: {...}}}; the tickers outlive the day."""
+    """{"pass", "done", "attempts", "last_at", "rows", "told", "tickers": {SYM: {...}}}; the tickers outlive the pass."""
     st = {}
     try:
         with open(_path(), encoding="utf-8") as f:
@@ -418,20 +594,29 @@ def _save(st: dict) -> None:
         _log.warning("[split-auto] the record could not be saved: %s", type(e).__name__)
 
 
-def _quiet(now: datetime) -> bool:
-    """Outside 09:20 to 16:20 ET of a trading day (and never the first five minutes of the day), the settle not running."""
-    from api.services import bars_fetch, bars_live_store as bls
+def which_pass(now: datetime) -> Optional[str]:
+    """"2026-12-10 evening" (20:00 to midnight ET), "2026-12-11 morning" (00:05 to 04:00), or None: not at night."""
     d = now.astimezone(_ET)
     m = d.hour * 60 + d.minute
-    if m < 5 or (bars_fetch._is_trading_day_ymd(d) and 9 * 60 + 20 <= m < 16 * 60 + 20):
-        return False
-    return not bls._settle.get("running")
+    if m >= 20 * 60:
+        return f"{d.date().isoformat()} evening"
+    return f"{d.date().isoformat()} morning" if 5 <= m < 4 * 60 else None
 
 
-def _today(st: dict, now: datetime) -> dict:
-    day = now.astimezone(_ET).date().isoformat()
-    if st.get("day") != day or st.get("mode") != mode():
-        st.update(day=day, mode=mode(), done=False, attempts=0, last_at=0.0, rows=0, alerted=False)
+def _quiet(now: datetime) -> bool:
+    """At night, and neither the settle (running or about to) nor the night fill is at work."""
+    from api.services import bars_live_store as bls
+    from api.services import bars_night_fill
+    return (which_pass(now) is not None and not bls._settle.get("running") and not bls._settle_due(now)
+            and not bars_night_fill._state.get("running"))
+
+
+def _open(st: dict, now: datetime) -> dict:
+    """`st` for the pass of `now`: a new pass, mode or list starts over (the tickers' own records stay)."""
+    key = [which_pass(now), mode(), sorted(only())]
+    if st.get("pass") != key:
+        told = (st.get("told") or []) if str(key[0]).endswith("morning") else []      # the evening's alert covers the night
+        st.update({"pass": key, "done": False, "attempts": 0, "last_at": 0.0, "rows": 0, "told": told})
     st.setdefault("tickers", {})
     return st
 
@@ -439,20 +624,23 @@ def _today(st: dict, now: datetime) -> dict:
 def due(now: datetime) -> bool:
     if mode() == "off" or not _quiet(now):
         return False
-    st = _today(_load(), now)
+    st = _open(_load(), now)
     return not st["done"] and time.time() - st["last_at"] >= RETRY_S
 
 
-def _wanted(st: dict, splits: dict, day: str, how: str) -> list:
-    """The tickers to check today, newest split first: not yet right, or right but inside its RECHECK_DAYS."""
+def _wanted(st: dict, splits: dict, today: date, how: str) -> list:
+    """The tickers to read now, newest split first: not yet right, or right but still inside its RECHECK_DAYS."""
     out = []
+    names = only()
     for sym, ex in splits.items():
+        if names and _norm(sym) not in names:
+            continue
         t = st["tickers"].get(sym)
-        if t and t["ex"] == ex and t["mode"] == how:
-            if t["at"] == day and t["state"] != "failed":
+        if t and t["ex"] == ex and t["mode"] == how and t["state"] not in ("failed", "waiting"):
+            if time.time() - t["checked"] < RECHECK_GAP_S:
                 continue
             soon, again = ((date.fromisoformat(ex) + timedelta(days=n)).isoformat() for n in (RECHECK_DAYS, RECHECK_AGAIN))
-            if t["state"] == "right" and t["at"] > soon and not t["at"] < again <= day:
+            if t["state"] == "right" and t["day"] > soon and not t["day"] < again <= today.isoformat():
                 continue
         out.append(sym)
     return sorted(out, key=lambda s: (splits[s], s), reverse=True)
@@ -461,59 +649,76 @@ def _wanted(st: dict, splits: dict, day: str, how: str) -> list:
 def _held(sym: str) -> Optional[str]:
     """The store's spelling of the vendor's ticker, or None."""
     from api.services import bars_sqlite
-    for s in (sym.replace(".", "-"), sym):
-        if any(bars_sqlite.get_first_ts(s, tf) is not None for tf in ("D",) + INTRADAY):
+    for s in (_norm(sym), sym):
+        if any(bars_sqlite.get_first_ts(s, tf) is not None for tf in ("D", "W", "M") + INTRADAY):
             return s
     return None
 
 
+def line(sym: str, t: dict) -> str:
+    """One ticker's verdict, in words."""
+    parts = [f"{tf} {x}" for tf, x in (t.get("facts") or {}).items()]
+    parts += [f"{tf} REFUSED ({why})" for tf, why in (t.get("refused") or {}).items()]
+    parts += [t["error"]] if t.get("error") else []
+    ratios = ", ".join(f"{d} x{r:g}" for d, r in t.get("split") or []) or t["ex"]
+    said = t["state"] + (" (dry: would be)" if t["mode"] == "dry" and t["state"] == "repaired" else "")
+    return f"{sym} split {ratios}: {said}{' | ' if parts else ''}{' | '.join(parts)}"
+
+
 def run(now: Optional[datetime] = None, *, splits=None, one=None, clock=None) -> dict:
-    """One attempt at today. `done` only when every listed ticker was read and no call failed."""
+    """One attempt at this pass. `done` only when every listed ticker was read and no call failed."""
     clock = clock or (lambda: datetime.now(_ET))
     now = now or clock()
     today = now.astimezone(_ET).date()
-    day, how = today.isoformat(), mode()
-    st = _today(_load(), now)
+    how = mode()
+    st = _open(_load(), now)
     st["attempts"] += 1
     st["last_at"] = time.time()
     _save(st)
-    _status.update(running=True, day=day, ended=None)
-    ended, errors = "done", 0
+    _status.update(running=True, ended=None)
+    ended, errors, open_ = "done", 0, False
     try:
         named = (splits or listed)(today)
     except Exception as e:  # noqa: BLE001 - an unread list is not "no split"
         _log.warning("[split-auto] the split list could not be read: %s", type(e).__name__)
         ended, named = "no split list", {}
-    for vsym in _wanted(st, named, day, how):
-        if not _quiet(clock()):
+
+    def stop() -> bool:
+        return not _quiet(clock())
+    for vsym in _wanted(st, named, today, how):
+        if stop():
             ended = "out of time"
             break
         if errors >= BREAKER:
             ended = "breaker"
             break
         sym = _held(vsym)
-        if sym is None:
+        if sym is None or _norm(sym) in left_alone():
             continue
-        ex = named[vsym]
+        r: dict = {"rows": {}, "refused": {}}
         try:
-            r = (one or check)(sym, today, write=how == "on", room=MAX_ROWS - st["rows"])
+            r = (one or check)(sym, today, write=how == "on", room=MAX_ROWS - st["rows"], stop=stop)
             errors = 0
-            if how == "on":
-                st["rows"] += sum(r["rows"].values())
             state = "refused" if r["refused"] else "repaired" if r["rows"] else "right"
+        except OutOfTime:
+            ended = "out of time"
+            break
+        except NotYet:
+            state, open_ = "waiting", True
         except Exception as e:  # noqa: BLE001 - nothing is concluded; the ticker is asked again
-            errors += 0 if isinstance(e, NotYet) else 1
-            r, state = {"rows": {}, "refused": {}, "error": type(e).__name__}, "failed"
-        st["tickers"][vsym] = {"ex": ex, "at": day, "mode": how, "state": state, **r}
+            errors += 1
+            state, open_ = "failed", True
+            r["error"] = type(e).__name__
+        if how == "on":
+            st["rows"] += sum(r["rows"].values())
+        t = st["tickers"][vsym] = {"ex": named[vsym], "day": today.isoformat(), "checked": time.time(), "mode": how,
+                                   "state": state, **r}
+        if r["rows"] and named[vsym] < today.isoformat():
+            t["late"] = True                             # found wrong after its first day
         if state != "right":
-            (_log.warning)("[split-auto] %s split %s: %s%s rows=%s%s", sym, ex, state, " (dry)" if how == "dry" else "",
-                           r["rows"], f" refused={r['refused']}" if r["refused"] else r.get("error", ""))
-        if state == "repaired" and ex < day:
-            st["tickers"][vsym]["late"] = True           # found wrong after its first day
+            _log.warning("[split-auto] %s", line(vsym, t))
         _save(st)
-    bad = [s for s, t in st["tickers"].items() if t["at"] == day and t["state"] == "failed"]
-    if ended == "done":
-        st["done"] = not bad
+    st["done"] = ended == "done" and not open_
     if named:                                            # (a split that aged out, or that the vendor took back)
         st["tickers"] = {s: t for s, t in st["tickers"].items() if named.get(s) == t["ex"]}
     _alert(st, now, ended)
@@ -523,42 +728,58 @@ def run(now: Optional[datetime] = None, *, splits=None, one=None, clock=None) ->
 
 
 def summary(st: Optional[dict] = None) -> dict:
-    """What needs a person, by name, and what was repaired late."""
+    """What needs a person, by name, and what was found wrong late in the last half day."""
     st = st or _load()
-    t = st.get("tickers") or {}
-    return {"day": st.get("day"), "mode": st.get("mode"), "attempts": st.get("attempts"), "done": st.get("done"),
+    alone = left_alone()
+    t = {s: x for s, x in (st.get("tickers") or {}).items() if _norm(s) not in alone}
+    return {"pass": st.get("pass"), "attempts": st.get("attempts"), "done": st.get("done"),
             "unrepaired": sorted(s for s, x in t.items() if x["state"] in ("refused", "failed")),
-            "repaired_late": sorted(s for s, x in t.items() if x.get("late") and x["at"] == st.get("day"))}
+            "waiting": sorted(s for s, x in t.items() if x["state"] == "waiting"),
+            "late": sorted(s for s, x in t.items() if x.get("late") and time.time() - x["checked"] < RECHECK_GAP_S),
+            "left_alone": sorted(alone)}
 
 
 def _alert(st: dict, now: datetime, ended: str) -> None:
-    """One alert a day, when the day is done or 09:00 ET has come: the tickers still wrong, those found wrong late, or an
-    unreadable list. In dry mode it is a warning, which pages nobody."""
-    d = now.astimezone(_ET)
-    day = d.date().isoformat()
-    over = st["done"] or d.hour * 60 + d.minute >= ALERT_FROM
+    """One alert a night, when the pass is done or in its last hour: the tickers still wrong (in the morning a vendor
+    still waited for is not), those found wrong late, or an unreadable list. Dry mode's is a warning, which pages nobody."""
+    hour = now.astimezone(_ET).hour
     s = summary(st)
-    if not over or st.get("alerted") or not (s["unrepaired"] or s["repaired_late"] or ended == "no split list"):
+    wrong = sorted(s["unrepaired"] + (s["waiting"] if hour >= 20 else []))
+    unread = ["(the split list)"] if ended == "no split list" else []
+    news = sorted({*wrong, *s["late"], *unread} - set(st["told"]))
+    if not news or not (st["done"] or hour in (23, 3)):
         return
+
     def names(xs):
         return f"{len(xs)} ({', '.join(xs[:12])}{', ...' if len(xs) > 12 else ''})"
-    parts = [f"still on the old scale: {names(s['unrepaired'])}"] if s["unrepaired"] else []
-    if s["repaired_late"]:
-        parts.append(f"{'repaired' if st['mode'] == 'on' else 'needs repair (dry run)'} late: {names(s['repaired_late'])}")
-    if ended == "no split list":
+    parts = [f"still on the old scale: {names(wrong)}"] if wrong else []
+    if s["late"]:
+        parts.append(f"{'repaired' if mode() == 'on' else 'needs repair (dry run)'} late: {names(s['late'])}")
+    if unread:
         parts.append("the vendor's split list could not be read")
     msg = f"Stock splits on {os.environ.get('RAILWAY_SERVICE_NAME') or 'this service'}: " + "; ".join(parts)
     _log.warning("[split-auto] ALERT %s", msg)
     try:
         from api.services import chart_health_alerts
-        chart_health_alerts.emit(f"split_auto:{day}", "critical" if st["mode"] == "on" else "warning", msg, s)
-        st["alerted"] = True
+        chart_health_alerts.emit(f"split_auto:{st['pass'][0]}", "critical" if mode() == "on" else "warning", msg, s)
+        st["told"] = sorted({*st["told"], *news})
     except Exception as e:  # noqa: BLE001
         _log.warning("[split-auto] the alert could not be raised: %s", type(e).__name__)
 
 
 def status() -> dict:
-    return {**_status, **summary(), "mode": mode()}
+    return {**_status, **summary(), "mode": mode(), "only": sorted(only())}
+
+
+def finish_first(limit_s: float = PACK_WAIT_S) -> None:
+    """The worker's evening packs wait here for the pass that is running or due, at most `limit_s`. Never raises."""
+    try:
+        end = time.monotonic() + limit_s
+        while (mode() == "on" and _status["loop"] and time.monotonic() < end
+               and (_status["running"] or due(datetime.now(_ET)))):
+            time.sleep(2.0)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[split-auto] the packs did not wait: %s", type(e).__name__)
 
 
 def start() -> None:
@@ -566,10 +787,11 @@ def start() -> None:
     from api.services import bars_api_roles, bars_cpu_pin
     if bars_api_roles.role() == "follower":
         return
+    _status["loop"] = True
 
     def _loop():
         while True:
-            time.sleep(60)
+            time.sleep(20)
             try:
                 now = datetime.now(_ET)
                 if due(now):
@@ -578,3 +800,23 @@ def start() -> None:
                 _status.update(running=False)
                 _log.warning("[split-auto] loop error: %s", type(e).__name__)
     bars_cpu_pin.background_thread(_loop, "bars-split-auto").start()
+
+
+def _cli(argv: Sequence[str]) -> int:
+    cmd, syms = (argv[0], list(argv[1:])) if argv else ("", [])
+    if cmd == "report":
+        print("\n".join(line(s, t) for s, t in sorted((_load().get("tickers") or {}).items())))
+    elif cmd == "undo" and syms:
+        print(json.dumps(undo(() if syms == ["ALL"] else syms), indent=1))
+    elif cmd in ("leave", "resume") and syms:
+        (leave if cmd == "leave" else resume)(syms)
+        print(json.dumps({"left_alone": sorted(left_alone())}))
+    else:
+        print((__doc__ or "").split("BY HAND", 1)[-1])
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    raise SystemExit(_cli(sys.argv[1:]))
