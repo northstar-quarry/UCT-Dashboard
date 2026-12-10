@@ -368,6 +368,8 @@ describe('G4. set-ticker family (AUDIT-1 / AUDIT-2): the BOARD\'s symbols, deriv
     ['the ticker ON', { board: SHORT, msg: 'make ON weekly' }],
     ['the ticker ANY', { board: SHORT, msg: 'make ANY weekly' }],
     ['lowercase "it" with the ticker IT on the board, no conversation chart', { board: SHORT, msg: 'put it on log scale' }],
+    // 12-10: a compare phrase's lowercase set word stays the set word (the typed-symbol reading is upper case only)
+    ['lowercase "stop comparing on all" with ALL on the board', { board: SHORT, msg: 'stop comparing on all' }],
   ]
   for (const [name, c] of SAME) {
     it(`${name}: no family rail fires; flag on == off`, async () => {
@@ -381,6 +383,13 @@ describe('G4. set-ticker family (AUDIT-1 / AUDIT-2): the BOARD\'s symbols, deriv
   }
   it('ALL ON IT ANY: "make ALL weekly" yields on the set-ticker rail', async () => {
     const on = await run({ board: SHORT, msg: 'make ALL weekly', on: true })
+    expect(on.yields.some(y => y.endsWith(':set-ticker'))).toBe(true)
+    expect(on.written).toEqual([])
+  }, 60000)
+  // 12-10 (master's derived table gained chart.compare): a compare phrase reads its symbols as compare subjects, so the target
+  // reader names no ticker there; the symbol typed exactly as the board shows it still counts
+  it('ALL ON IT ANY: "stop comparing on ALL" yields on the set-ticker rail (a compare phrase)', async () => {
+    const on = await run({ board: SHORT, msg: 'stop comparing on ALL', on: true })
     expect(on.yields.some(y => y.endsWith(':set-ticker'))).toBe(true)
     expect(on.written).toEqual([])
   }, 60000)

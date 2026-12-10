@@ -2870,7 +2870,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const onBoard = new Set(live.map(c => String(c.symbol || '').toUpperCase()).filter(Boolean))
       if (wordsNameASet(words)) {
         const tokens = words.split(/\s+/)
-        const setTickers = targetTickers(words, live, new Map(), lexiconFor(host).words).filter(t => onBoard.has(t))
+        // the board symbols the words name: the target reader's (targetTickers), plus a symbol typed EXACTLY as the board shows it
+        // (upper case) — a compare phrase ("stop comparing on ALL") reads its symbols as compare subjects, not targets, so
+        // targetTickers alone returns none there (12-10, master's derived table gained chart.compare)
+        const typedSyms = tokens.map(w => w.replace(/[^A-Za-z0-9.]/g, '')).filter(w => w && w === w.toUpperCase() && onBoard.has(w))
+        const setTickers = [...new Set([...targetTickers(words, live, new Map(), lexiconFor(host).words), ...typedSyms])].filter(t => onBoard.has(t))
           .filter(t => !wordsNameASet(tokens.filter(w => w.toUpperCase().replace(/[^A-Z0-9.]/g, '') !== t).join(' ')))
         if (setTickers.length && [...written].some(c => !setTickers.includes(symOf(c)))) return 'set-ticker'
       }
