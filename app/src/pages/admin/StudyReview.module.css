@@ -127,14 +127,12 @@
 .choiceText { min-width: 0; }
 .keyMark {
   display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
-  color: var(--ut-gold, #dcbb5e); text-transform: uppercase; letter-spacing: .04em;
-}
+  color: var(--ut-gold, #dcbb5e);}
 .keyBox { margin: 0; font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
 .keyBox code { font-family: var(--font-mono, monospace); color: var(--ut-gold, #dcbb5e); white-space: pre-wrap; }
 
 .label {
-  display: inline-block; min-width: 96px; font-size: 10px; font-weight: 700; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--text-muted, #cfcac0);
+  display: inline-block; min-width: 96px; font-size: 10px; font-weight: 700;color: var(--text-muted, #cfcac0);
 }
 .prov, .forward, .lesson, .provLine { margin: 0; font-size: 13px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .prov q { font-style: italic; color: var(--text-bright, #f8f7f3); }
@@ -157,7 +155,7 @@
 }
 .chipPass { color: var(--gain, #2faf68); background: var(--gain-bg, rgba(47, 175, 104, .16)); }
 .chipFail { color: var(--loss, #df4646); background: var(--loss-bg, rgba(223, 70, 70, .16)); }
-.chipWord { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.chipWord { font-weight: 700;}
 
 /* ── fix / reject panels ────────────────────────────────────────────────── */
 .fix, .reject {
@@ -220,8 +218,6 @@
   color: var(--text-bright);
   font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   cursor: pointer;
 }
 .galleryToggleOn { border-color: var(--ut-gold); color: var(--ut-gold); }
@@ -255,8 +251,6 @@
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   font-size: 10px;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .gGrade { margin-left: 0; color: var(--ut-gold); border-color: var(--ut-gold); }
@@ -294,7 +288,7 @@
 .fbRow[data-handled="1"] { opacity: 0.6; }
 .fbHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .fbSubject { color: var(--text-bright); font-weight: 600; }
-.fbKind { color: var(--ut-gold); font-size: var(--text-sm); letter-spacing: 0.03em; text-transform: uppercase; }
+.fbKind { color: var(--ut-gold); font-size: var(--text-sm);}
 .fbRef { margin-left: auto; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .fbQ { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
 .fbText { margin: 0; color: var(--text); font-size: var(--text-md); white-space: pre-wrap; }

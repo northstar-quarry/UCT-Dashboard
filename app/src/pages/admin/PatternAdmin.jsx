@@ -81,8 +81,8 @@ export default function PatternAdmin() {
       {/* Header bar */}
       <div className={styles.header}>
         <div>
-          <h1 className={styles.heading}>Pattern Verification</h1>
-          <div className={styles.subheading}>Gate 5 — Shadow Mode Operator Review</div>
+          <h1 className={styles.heading}>Pattern verification</h1>
+          <div className={styles.subheading}>Gate 5: detections waiting for an operator verdict before they go live</div>
         </div>
         <div className={styles.stats}>
           <div className={styles.stat}>
@@ -94,7 +94,7 @@ export default function PatternAdmin() {
             <strong>{data?.reviewed_count ?? '—'}</strong>
           </div>
           <div className={styles.stat}>
-            <label>Accept Rate</label>
+            <label>Accept rate</label>
             <strong style={{ color: acceptRateColor }}>
               {acceptRate != null ? `${acceptRate.toFixed(1)}%` : '—'}
             </strong>

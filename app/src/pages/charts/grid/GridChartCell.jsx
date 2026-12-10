@@ -49,7 +49,8 @@ import styles from './MultiChartGrid.module.css'
 import { TF_ORDER, shortcutClaimsKey } from '../../../components/chart/keyboardShortcuts'
 import { chordById, matchesChord } from '../../command/chords.js'
 import TF_LABELS from '../../../components/chart/engine/ast/timeframeLabels.json'
-import { resolveShowExtended } from '../../../utils/viewSession'
+import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '../../../utils/viewSession'
+import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
@@ -216,7 +217,11 @@ function GridChartCell({
   const extHoursOn = resolveShowExtended(effectiveCs)
   extRef.current = extHoursOn
   const setExtHours = useCallback((on) => {
-    persistMainChart({ ...effectiveCs, extendedHoursShading: on, preset: 'custom' })
+    persistMainChart(sessionToggleWrite(effectiveCs, on))
+  }, [effectiveCs, persistMainChart])
+  const overnightOn = resolveShowOvernight(effectiveCs)
+  const setOvernight = useCallback(() => {
+    persistMainChart(sessionToggleWrite(effectiveCs, true, true))
   }, [effectiveCs, persistMainChart])
 
   // ⭐ UCT AGENT ADAPTER (agent/host.js, gridAgentAdapter.js). The same read + commit a ChartWidget registers. A ticker
@@ -446,10 +451,18 @@ function GridChartCell({
                 >Regular Hours</button>
                 <button
                   type="button"
-                  className={`${wsStyles.sessionBtn} ${extHoursOn ? wsStyles.sessionBtnActive : ''}`}
+                  className={`${wsStyles.sessionBtn} ${extHoursOn && !overnightOn ? wsStyles.sessionBtnActive : ''}`}
                   onClick={() => setExtHours(true)}
                   title="Include pre-market + post-market bars"
                 >Extended Hours</button>
+                {sessionClampApplies(sym) && (
+                  <button
+                    type="button"
+                    className={`${wsStyles.sessionBtn} ${overnightOn ? wsStyles.sessionBtnActive : ''}`}
+                    onClick={() => setOvernight()}
+                    title="Include the overnight session too (8:00 PM to 4:00 AM ET; trades from 9:00 PM)"
+                  >24 Hours</button>
+                )}
               </div>
             )}
             <span className={styles.gridClock}><ChartMarketClock /></span>
