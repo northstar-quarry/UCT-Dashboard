@@ -140,7 +140,7 @@ export function selectGroupsV2(message, opts = {}) {
   // page's own controls (charts) stay in its selection, as v1's fallback puts them first
   const uncertain = !v1.matched && matched && top < k.STRONG
   const diag = { scores: Object.fromEntries(ranked.slice(0, 8).map(([g, s]) => [g, Math.round(s * 100) / 100])), ranked, vocabulary, strong,
-    v1: v1.matched ? v1Own : null, v1Matched: v1.matched, v1Soft: v1.soft || [], uncertain, undoSignal }
+    v1: v1.matched ? v1Own : null, v1Matched: v1.matched, v1Soft: v1.soft || [], v1Corrected: v1.corrected || [], uncertain, undoSignal }
   if (!matched) return { ...v1, ...diag }
   const priority = [...new Set([...always, ...followUps, ...(uncertain ? ['charts'] : []), ...v1Own, ...strong, ...(undoSignal ? ['undo'] : [])])]
   return { selected: GROUPS.map(g => g.id).filter(id => priority.includes(id)), priority, matched: true, soft: [], ...diag }
@@ -265,7 +265,11 @@ export function routeManifestV2(manifest, message, opts = {}, extra = []) {
   //     right after v2's own groups (23 of the 55-action budget); alerts / data ride with tickers and prices (LIKELY).
   //     D1.2: only while v2's evidence is NOT decisive (CRITICAL_WHEN)
   const critical = (k.CRITICAL_WHEN === 'uncertain' ? doubt : v1Fill) ? k.CRITICAL.filter(g => known.has(g)) : []
-  const needed = [...new Set([...pinned, ...own, ...critical, ...likely, ...after])]
+  // #4078 (backlog #3): a correction never narrows v1's selection — and its groups are never cut as fill either. When v1's
+  // words as typed recognised nothing, a corrected reading's groups are packed right after v2's own, as NEEDED (master
+  // packed them as v1's own hits), so the budget never drops the group the corrected words name
+  const corrected = sel.v1Matched === false ? (sel.v1Corrected || []).filter(id => known.has(id)) : []
+  const needed = [...new Set([...pinned, ...own, ...corrected, ...critical, ...likely, ...after])]
   // v1's fill goes BEFORE v2's weak / context tiers: on an unrecognised-by-v1 message v1's order is the safer one
   const order = fillOn ? [...new Set([...needed, ...(doubt ? evidenced : []), ...fill, ...weak, ...context])]
     : [...new Set([...needed, ...weak, ...context])]
