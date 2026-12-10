@@ -156,6 +156,11 @@ function sessOf(showExtended, member = null, tf = null) {
 }
 
 const DAILY_SYM = /^[A-Z0-9.^-]{1,12}$/i
+/** Is the daily copy held for `sym` one the chart would refuse to paint (prefetch.dailyCopyRefused)? Never throws. */
+function copyRefused(sym, tf) {
+  if (!BARSTORE) return false
+  try { return storePrefetch.dailyCopyRefused?.(sym, tf) === true } catch { return false }
+}
 /** ⛔ (review of #3391, a) Is the lake's depth DUE for an intraday key: pending, and not failed (prefetch lakeUnavailable)?
  *  A failed lake load is expected within no bound: the switch commits at once and the chart's first paint says it is short
  *  (useBarSnapshotBars `_historyUnavailable`). (a source without the read, a test's partial prefetch: unknown is not failed) */
@@ -180,7 +185,8 @@ function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
 /** (2026-12-09, members' field data: `daily-hold` 2/24 within 60 ms) WHICH RULE HELD IT, one of SWITCH_HOLD_WHY
  *  (lib/switchSpeed), or null when the D/W/M switch need not hold: the switch route record (noteSwitchRoute) and a
  *  tester's DIAG gate (`route:daily-hold:<why>`) both name it. The one rule; dailyHoldNeeded is this being non-null.
- *    'promote'        (a) the set is not held in memory yet: promoted or fetched first
+ *    'promote'        (a) the set is not held in memory yet, or what is held is a copy the chart refuses to paint
+ *                     (copyRefused): promoted or fetched first
  *    'deep-uncounted' (b) a source that cannot count rows, the deep history due and the device's copy not painting
  *    'deep-device'    (b) the deep history due, no answered rows covering the view, and the device's copy not painting
  *    'deep-short'     (b) the same, the device's copy painting but holding fewer rows than the view draws */
@@ -196,8 +202,10 @@ function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
   const deep = !!storePrefetch.deepPending(sym, tf)
   // (a count of zero: a source that cannot count rows, so the rule before this one decides, unchanged)
   if (!rows) return deep && !devicePaints(sym, tf) ? 'deep-uncounted' : null
-  // nothing more is coming (the deep history joined or settled): what is held is the set
-  if (!deep) return null
+  // nothing more is coming (the deep history joined or settled): what is held is the set...
+  // ⛔ (2026-12-09) ...UNLESS IT IS A SAVED COPY THE CHART ITSELF REFUSES (an earlier day's: prefetch.dailyCopyRefused). It
+  // was shown at once, drew nothing, and a linked group's daily chart came up alone after its answer.
+  if (!deep) return copyRefused(sym, tf) ? 'promote' : null
   // the deep history still due: shown now only on rows that cover the view and that the chart paints: this life's
   // answer (a saved copy alone may be behind, and the chart refuses it), or the device's current copy
   if (covers(sym, tf, { answered: true }, need)) return null
@@ -699,7 +707,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // (zero rows counted: a source that cannot count them, so the bound and the report commit as before)
         const uncounted = () => BARSTORE && !(storePrefetch.heldRows?.(requestedSym, tf, {}) ?? 0)
         const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || !storePrefetch.deepPending?.(requestedSym, tf)
-        const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || whole()) land(outcome) }
+        // (2026-12-09) ...nor on a copy the chart refuses: the watcher below lands the answer (HANDOFF_HANG_MS the guard)
+        const refused = () => copyRefused(requestedSym, tf)
+        const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || (whole() && !refused())) land(outcome) }
         P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
         const bound = setTimeout(() => landWhole('hold-timeout'), DAILY_HOLD_MAX_MS)
         // ⛔ (2026-11-28, #3034) NEVER A 30-ROW CUT AS THE CHART: at the guard, a cut tail still short of its cover asks it
@@ -726,7 +736,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           seePre()
           // (2026-12-06) the key says "no data" now (the server's answer, or the build's proof reaching the page): shown
           if (noDataFor(requestedSym, rv.tf, sess)) { land('nodata'); return true }
-          if (devicePaints(requestedSym, tf) && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
+          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)
