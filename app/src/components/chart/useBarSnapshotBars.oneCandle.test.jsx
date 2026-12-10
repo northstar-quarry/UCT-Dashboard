@@ -24,10 +24,11 @@ function params(tf) {
 const px = { o: 10, h: 11, l: 9, c: 10.5, v: 100 }
 const today = new Date().toISOString().slice(0, 10)
 const month = `${today.slice(0, 7)}-01`
-const hour = Math.floor(Date.now() / 3600000) * 3600
+// this week's Monday
+const week = new Date(Date.parse(`${today}T12:00:00Z`) - ((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10)
 
 describe('a key holding only the live forming candle', () => {
-  for (const [tf, t, older] of [['M', month, ['2025-01-01', '2025-02-01', '2025-03-01']], ['60', hour, [hour - 3 * 86400, hour - 2 * 86400, hour - 86400]]]) {
+  for (const [tf, t, older] of [['M', month, ['2025-01-01', '2025-02-01', '2025-03-01']], ['W', week, ['2026-01-05', '2026-01-12', '2026-01-19']]]) {
     it(`${tf}: no bars; then the answer`, () => {
       const K = keyOf({ sym: 'POWL', tf })
       const st = getBarStore()
