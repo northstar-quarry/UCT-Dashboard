@@ -480,7 +480,7 @@ def test_the_screen_is_counts_only_for_a_sealed_set():
     assert sealed["summary"]["turns_intercepted"] == 1 and sealed["summary"]["pass"] is False
     assert set(sealed["summary"]) == {"arm", "items", "turns", "turns_intercepted", "sample_route_differs", "pass", *ab.REACH_STATUSES,
                                       "turns_planned", "planned_turn_share"}   # counts, no id
-    assert sealed["summary"]["turns_planned"] == 2 and sealed["summary"]["planned_turn_share"] == pytest.approx(2 / 3)
+    assert sealed["summary"]["turns_planned"] == 2 and sealed["summary"]["planned_turn_share"] == 0.6667
     public = ab.reach_screen(rows, "v2", sealed=False)
     assert set(public["items"]) == {"a", "b"}
     assert ab.reach_screen([_reach_row("a", ["v2"], [1])], "v2", False)["summary"]["pass"] is True
