@@ -228,11 +228,18 @@ const _sv = (id) => {
 }
 const SETTING_SHAPE_VALUES = `grid.lines ${_sv('grid.lines')}; scaleTime.{rightMargin ${_sv('scaleTime.rightMargin')},`
   + `priceDecimals ${_sv('scaleTime.priceDecimals')},timeFormat ${_sv('scaleTime.timeFormat')},timeZone ${_sv('scaleTime.timeZone')}}`
+// O1b (setSetting ceiling, 12-07: C:/w/pl-notes/SETSETTING-CEILING-1207.md): an option list a member's own words already say
+// is not spelled out in the hints — the model writes the option it hears, and a wrong one is refused naming the setting's own
+// options (chartSettingsDescriptors coerceSettingValue: "<label> can be a, b, c"). Keyed on the OPTION LIST, never on a setting
+// id, so a future row with the same list costs no hint characters. The non-obvious lists (always|hold|off, onecolor|netchange|
+// openclose, the watermark scales, the text sizes) stay listed. Rail: agentSetSettingHints.test.js.
+export const SELF_DESCRIBING_OPTIONS = new Set(['ticker|company|both', 'low|medium|high', '1|2|3|4', 'solid|dashed|dotted', 'solid|gradient', 'left|center|right', 'dark|light'])
+export const settingOptionKey = (d) => (d.labels ? Object.keys(d.labels).join('|') : d.options.join('|'))
 const SETTING_HINTS = (() => {
   // Settings that share one option list are written once ("prevDayLevels.high|low|close.style: …").
   const groups = new Map()
-  for (const d of ELIGIBLE_SETTINGS.filter(x => x.type === 'enum' && hintedInHints(x))) {
-    const key = d.labels ? Object.keys(d.labels).join('|') : d.options.join('|')
+  for (const d of ELIGIBLE_SETTINGS.filter(x => x.type === 'enum' && hintedInHints(x) && !SELF_DESCRIBING_OPTIONS.has(settingOptionKey(x)))) {
+    const key = settingOptionKey(d)
     groups.set(key, [...(groups.get(key) || []), d.id])
   }
   // ids that differ in ONE segment are written once ("prevDayLevels.high|low|close.width"); the rest listed (W1-B: mixed prefixes)
@@ -262,6 +269,7 @@ const SETTING_HINTS = (() => {
   // (kept under the manifest's 1000-char hints cap — agentContracts.test.js; the exact arg SHAPE is the capability's `shape`)
   return 'value = true/false for on/off (crosshair.mode, header.legendMode, bgMode too); a hex color (#2962ff); a number in range. '
     + `Allowed — ${enums.join('; ')}; ${nums.join('; ')}. `
+    + 'Other enum settings take their own named option; a wrong one is refused with the list. '
     + 'header.fields|barInfo: +/-field ("+Market Cap"). '
     + 'Anything else: no op — say where it lives in Chart Settings.'
 })()
