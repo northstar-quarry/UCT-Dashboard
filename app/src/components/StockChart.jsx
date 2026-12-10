@@ -9908,7 +9908,7 @@ function StockChartBody({
     [anchorWidth, anchorDate, replayCutoff, resolvedTf])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, mutate, retry: retryBars = mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
@@ -22546,7 +22546,7 @@ function StockChartBody({
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
-          <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
         </div>
       )}
       {showNoData && (
@@ -22588,7 +22588,7 @@ function StockChartBody({
             Check the spelling. If it is a real ticker, it may be new or thinly traded;
             try again in a minute.
           </span>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); mutate() }}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); retryBars() }}>Retry</button>
         </div>
       )}
       {!loading && !showFatalError && selectedRangeEmpty && (

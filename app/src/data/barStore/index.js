@@ -98,7 +98,8 @@ export function createBarStore(o = {}) {
     answerPending: (key) => (network.inflight?.(key) ?? 0) > 0,
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
-    registry, now, onReconnect: (key) => network.kick(key), onReanchor: (key) => network.kick(key),
+    // (a stream that had delivered a bar is a reconnect: it asks at its own moment, network RECONNECT_SPREAD_MS)
+    registry, now, onReconnect: (key, lastBarT) => network.kick(key, { again: true, spread: lastBarT != null }), onReanchor: (key) => network.kick(key),
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),

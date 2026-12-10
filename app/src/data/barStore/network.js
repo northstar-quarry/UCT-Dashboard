@@ -96,6 +96,23 @@ export const TAIL_ENDS_MAX = 300
  *  none, so a cold key (no lake, no device copy) stayed on its skeleton while a slow pod held it. A 503 is the loop's
  *  backoff, as before. An answered key's polls are not hedged (its rows are on screen). */
 export const SHOWN_HEDGE_MS = 3000
+/**
+ * ⛔ (2026-12-10) A CHART'S REQUEST THAT NEVER ANSWERS IS ASKED AGAIN, BESIDE IT. On a line that drops without saying so (a
+ * phone between towers, a laptop that slept) a request can stay out until the browser gives it up: minutes. Everything
+ * joined it meanwhile: the next poll, the stream's reconnect, the member's Retry. Now, for a chart on screen:
+ *   the stream reconnected, or the member pressed Retry (`kick`, `again`), and its request has been out STALE_ASK_MS;
+ *   or its request has been out HUNG_ASK_MS, whatever else happened:
+ * a second one goes out beside it. The first to answer wins and the other is dropped.
+ * ⛔ NOTHING IS DROPPED BEFORE ONE OF THEM ANSWERS: a stream that drops every 10 s must never cost a 12 s answer. At most three are out
+ * (the request, its own hedge above, and this), and this one is replaced only once it is HUNG_ASK_MS old.
+ * A reconnect asks up to RECONNECT_SPREAD_MS late, at random: a region that comes back does not ask in one moment.
+ * ⛔ OFF unless this browser's localStorage['uct.lineGuard'] is '1' (read once, when the store is made).
+ */
+export const LINE_GUARD_KEY = 'uct.lineGuard'
+export const STALE_ASK_MS = 8000
+export const HUNG_ASK_MS = 60_000
+export const RECONNECT_SPREAD_MS = 2000
+const lineGuardOn = () => { try { return localStorage.getItem(LINE_GUARD_KEY) === '1' } catch { return false } }
 /** Error backoff: first retry, cap. */
 export const ERROR_RETRY_MS = 1500
 export const ERROR_RETRY_MAX_MS = 30_000
@@ -589,6 +606,7 @@ export function createNetwork({
     }
     return r
   }
+  const lineGuard = lineGuardOn()   // (STALE_ASK_MS, above)
   const _session = (r) => ([...r.sessions.keys()].includes('eth') ? 'eth' : 'rth')
   // ⭐ (review of #2935, E1) an entry the registry drops takes its request in flight with it (aborted: its answer is
   // that life's). Its queued jobs stay: one that runs later reads the key's NEW life (no `since=` on an empty entry).
@@ -1926,7 +1944,13 @@ export function createNetwork({
         _tailJob(r, priority, { warm: false, side: true })
       }, SHOWN_HEDGE_MS)
     }
+    // (STALE_ASK_MS, above) a chart's request still out HUNG_ASK_MS later, and again as long as it stays out
+    if (lineGuard && kind === 'tail' && !fetchFn && !side && r.refs > 0) {
+      const look = () => { rec.hungT = setTimer(() => { if (r.inflight === rec) { _askBeside(r); look() } }, HUNG_ASK_MS) }
+      look()
+    }
     promise.finally(() => {
+      if (rec.hungT != null) clearTimer(rec.hungT)
       if (rec.hedgeT != null) { clearTimer(rec.hedgeT); rec.hedgeT = null }
       if (r.inflight?.promise === promise) r.inflight = null
       if (r.side?.promise === promise) r.side = null
@@ -1949,6 +1973,31 @@ export function createNetwork({
     tailEnds.delete(key)
     tailEnds.set(key, why)
     if (tailEnds.size > TAIL_ENDS_MAX) tailEnds.delete(tailEnds.keys().next().value)
+  }
+
+  /** (STALE_ASK_MS, above) A chart's request is out and old: ask again beside it. Did it? */
+  function _askBeside(r) {
+    const old = r.inflight
+    if (old?.kind !== 'tail' || old.viaLake || !(r.refs > 0) || isHidden() || steady() - old.sentAt < STALE_ASK_MS) return false
+    const prev = r.side
+    if (prev) {
+      if (steady() - prev.sentAt < (prev.again ? HUNG_ASK_MS : STALE_ASK_MS)) return false
+      r.side = null                                    // the hedge goes on, and its answer lands if it comes
+      if (prev.again) prev.ac?.abort()
+    }
+    const asked = _tailJob(r, _rankNow(r), { side: true })
+    const rec = r.side
+    rec.again = true
+    asked.then((res) => {
+      if (!res || res.aborted || res.error || r.inflight !== old || keys.get(r.key) !== r) return
+      r.inflight = null
+      old.ac?.abort()                                  // (its loop ends with it: this answer's goes on)
+      const ms = _nextDelay(r, res)
+      if (r.refs > 0 && Number.isFinite(ms)) _schedule(r, ms)
+      _drain(r)
+    })
+    old.promise.then((res) => { if (res && !res.aborted && !res.error && r.side === rec) rec.ac?.abort() })
+    return true
   }
 
   /** Run the next queued job once the slot is free. */
@@ -2900,10 +2949,18 @@ export function createNetwork({
     lakeCarriesWindow(key) { return lakeCarriesWindow(key) },
     /** Where window `key`'s last read was answered on this page: 'lake' | 'origin' | null (diagnostics, the rig). */
     windowSource(key) { return windowSources.get(key) ?? null },
-    /** Poll `key` now. `abort`: drop the request in flight first (invalidate). */
-    kick(key, { abort = false } = {}) {
+    /** Poll `key` now. `abort`: drop the request in flight first (invalidate). `again`: a request that has been out too
+     *  long is not trusted (STALE_ASK_MS: the stream reconnected, or the member's Retry); `spread`: at a random moment. */
+    kick(key, { abort = false, again = false, spread = false } = {}) {
       const r = keys.get(key)
       if (!r || r.refs <= 0) return
+      if (again && lineGuard) {
+        if (spread) {
+          r.spreadT ??= setTimer(() => { r.spreadT = null; if (keys.get(key) === r) api.kick(key, { again }) }, Math.random() * RECONNECT_SPREAD_MS)
+          return
+        }
+        if (_askBeside(r)) return
+      }
       if (abort && r.inflight) { r.inflight.ac?.abort(); r.inflight = null }   // its answer is dropped
       if (abort && r.back) { r.back.ac?.abort(); r.back = null }
       // (#3034 a1) a retry of a cut short needs no mark of its own: the tail it asks is deeper than EDGE_TAIL_BARS, and
