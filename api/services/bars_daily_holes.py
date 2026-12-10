@@ -21,11 +21,19 @@ W and M: only the weeks and months a filled session is in, only of the tickers f
 one in progress. One the store lacks is added; one it holds is replaced by the overlay's own write (`bars_fetch._wm_write`:
 only while the row is as it was read, logged in `wm_rewrite_undo`).
 
-WHEN. Once a night, in the last SESSIONS sessions before today; never from 09:00 to 16:30 ET of a trading day, nor while a
-base snapshot or the device packs are being built, nor beside the settle, the split check or another night pass. Each
-tier repairs its OWN store: bars-api (what members are served) and the worker (what the packs are built from).
-COST: at most READS vendor reads a night (about one a session of the window the first night, then a few), on the settle's
-share of the budget.
+TWO STORES, ONE READ. Each server repairs its own: bars-api's (what members are served) and the worker's (what the packs
+and the history behind a chart are built from). The worker starts WORKER_LATER later and uses the sessions bars-api read
+that day (R2, `daily-holes/`), so both add the same bars; and a ticker the other server's last list refused is left.
+
+WHEN. Once a day, in the last SESSIONS sessions before today, inside WINDOWS: 05:00 to 08:45 ET, or 17:15 to 20:00 (clear
+of the snapshot, the settle, the evening's packs and the re-heal's 04:30 pass); never while a base snapshot or packs are
+being built, nor beside another repair. A first write belongs in the evening window: that night's packs then carry it.
+COST: at most READS vendor reads a day for the two (about one a session of the window the first day, then a few), on the
+settle's share of the budget.
+
+WHO SEES IT WHEN. /api/bars at once (the edge keeps an answer 5 s); an open chart at its next poll (history_rev rose); the
+history behind a daily chart after midnight ET (its URL names the last session); a device's pack with the next build;
+the browser's saved copies with their next daily update (`recent_fills`, barspack), or their first answer.
 
 ONE SWITCH: BARS_DAILY_HOLES = "dry" (default: reads, counts, logs and lists; writes nothing) | "1" | "0".
 BARS_DAILY_HOLES_ONLY = "XLP,EWY": only those; empty or unset = all.
@@ -36,6 +44,7 @@ BY HAND, on the pod (`python -m api.services.bars_daily_holes ...`):
 """
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import os
@@ -60,7 +69,11 @@ MARKET = 5000                    # a whole market's answer has at least this man
 BREAKER = 5
 RETRY_S = 1800.0
 ATTEMPTS = 6                     # a night's
+#: minutes of the ET day: where a pass may run, and how much later than bars-api the worker starts
+WINDOWS = ((5 * 60, 8 * 60 + 45), (17 * 60 + 15, 20 * 60))
+WORKER_LATER = 30
 _FILE = "bars_daily_holes.json"
+_R2 = "daily-holes/"
 _DDL = ("CREATE TABLE IF NOT EXISTS daily_holes_log (at_ms INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
         "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, undone REAL, "
         "PRIMARY KEY (at_ms, ticker, tf, ts)) WITHOUT ROWID")
@@ -135,6 +148,22 @@ def find(cal: Sequence[int], lacks: dict, skip: Callable[[str], bool], pause: fl
 
 
 # ---- the vendor, proven -----------------------------------------------------------------------------------------
+
+def shared_session(ymd: int, today: str) -> dict:
+    """`read_session`, read from the vendor once a day for both servers: the first keeps it in R2 for the other. (An
+    adjusted bar is the vendor's as of the day it was read: yesterday's copy is not used.)"""
+    from api.services import data_sync
+    key = f"{_R2}session-{ymd}.json.gz"
+    try:
+        kept = json.loads(gzip.decompress(data_sync.get_bytes(key) or b""))
+        if kept["read"] == today and len(kept["bars"]) >= MARKET:
+            return {s: tuple(b) for s, b in kept["bars"].items()}
+    except Exception:  # noqa: BLE001 - none, another day's, or unreadable: the vendor's
+        pass
+    got = read_session(ymd)
+    data_sync.put_bytes(key, gzip.compress(json.dumps({"read": today, "bars": got}).encode()), "application/gzip")
+    return got
+
 
 def read_session(ymd: int) -> dict:
     """{ticker: (o, h, l, c, v)} of the whole market's adjusted daily bars of one session, or RAISES: not proven."""
@@ -304,6 +333,17 @@ def _write(sym: str, at_ms: int, add: dict) -> dict:
     return out
 
 
+def recent_fills(days: int = 30) -> dict:
+    """{ticker: 'YYYY-MM-DD', the first session added to its daily in the last `days`}: what a saved copy of it may lack."""
+    from api.services import bars_sqlite
+    try:
+        return {s: _iso(d) for s, d in bars_sqlite._conn().execute(
+            "SELECT ticker, MIN(ts) FROM daily_holes_log WHERE tf='D' AND undone IS NULL AND at_ms>=? GROUP BY ticker",
+            (int((time.time() - days * 86400) * 1000),)).fetchall()}
+    except Exception:  # noqa: BLE001 - no table: it never wrote
+        return {}
+
+
 def undo(syms: Sequence[str] = ()) -> dict:
     """Take back what it wrote (of `syms`, or all), each row only while it is still as written, and leave those tickers
     alone from now on. {removed, kept, periods restored, tickers}."""
@@ -332,6 +372,26 @@ def undo(syms: Sequence[str] = ()) -> dict:
     st["left"] = sorted({*(st.get("left") or []), *out["tickers"], *want})
     _save(st)
     return out
+
+
+# ---- the two servers' lists ------------------------------------------------------------------------------------
+
+def _refused_there(today: str) -> set:
+    """The tickers the other server's last list refused (none when it is older than RETRY_DAYS, or unreadable)."""
+    from api.services import data_sync
+    try:
+        x = json.loads(data_sync.get_bytes(f"{_R2}list-{'bars-api' if _worker() else 'worker'}.json") or b"")
+        old = (datetime.fromisoformat(today) - timedelta(days=RETRY_DAYS)).date().isoformat()
+        return set(x["refused"]) if x["day"] >= old else set()
+    except Exception:  # noqa: BLE001 - none yet
+        return set()
+
+
+def _publish(today: str, how: str, tickers: dict) -> None:
+    from api.services import data_sync
+    data_sync.put_bytes(f"{_R2}list-{'worker' if _worker() else 'bars-api'}.json", json.dumps({
+        "day": today, "mode": how, "refused": sorted(s for s, t in tickers.items() if t.get("refused")),
+        "added": {s: len(t["add"]) for s, t in sorted(tickers.items()) if t.get("add")}}).encode(), "application/json")
 
 
 # ---- the night -------------------------------------------------------------------------------------------------
@@ -368,10 +428,14 @@ def _building() -> bool:
     return ff is not None and ff._building.is_set()
 
 
+def _worker() -> bool:
+    return "api.worker_main" in sys.modules
+
+
 def quiet(now: datetime) -> bool:
-    from api.services import bars_fetch, bars_live_store as bls, bars_night_fill, bars_vendor_check, split_auto
+    from api.services import bars_live_store as bls, bars_night_fill, bars_vendor_check, split_auto
     d = now.astimezone(_ET)
-    if bars_fetch._is_trading_day_ymd(d) and 9 * 60 <= d.hour * 60 + d.minute < 16 * 60 + 30:
+    if not any(a + (WORKER_LATER if _worker() else 0) <= d.hour * 60 + d.minute < b for a, b in WINDOWS):
         return False
     return not (_building() or bls._reheal_busy() or bls._reheal.get("running") or split_auto._status.get("running")
                 or bars_night_fill._state.get("running") or bars_vendor_check._state.get("running"))
@@ -386,12 +450,13 @@ def due(now: datetime) -> bool:
                                           or time.time() - float(st.get("last_at") or 0) < RETRY_S)
 
 
-def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause: float = 0.002) -> dict:
+def run(now: Optional[datetime] = None, *, read=None, clock=None, pause: float = 0.002) -> dict:
     """One night's pass (or the rest of it)."""
     clock = clock or (lambda: datetime.now(_ET))
     now = now or clock()
     today = now.astimezone(_ET).date()
     how = mode()
+    read = read or (lambda d: shared_session(d, today.isoformat()))
     st = _load()
     key = [today.isoformat(), how, sorted(only())]
     st.update(night=key, done=False, last_at=time.time(), attempts=st.get("attempts", 0) + 1 if st.get("night") == key else 1)
@@ -429,6 +494,7 @@ def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause:
             if errors >= BREAKER:
                 break
     old = int((today - timedelta(days=SETTLED_DAYS)).strftime("%Y%m%d"))
+    there = _refused_there(today.isoformat())
     at_ms, n = int(time.time() * 1000), {"tickers": 0, "sessions": 0, "refused": 0, "failed": 0, "untraded": 0}
     for sym in sorted(found):
         if not quiet(clock()):
@@ -440,6 +506,11 @@ def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause:
             for d in none:
                 if d <= old:
                     asked.setdefault(str(d), {"lacks": []})["lacks"].append(sym)
+            if add and sym in there:
+                known[sym] = {"day": today.isoformat(), "mode": how, "add": [], "refused": [], "waits": "the other server's"}
+                _log.info("[daily-holes] %s REFUSED by the other server's store: left", sym)
+                n["refused"] += 1
+                continue
             if not (add or refused):
                 continue
             t = {"day": today.isoformat(), "mode": how, "add": [], "refused": refused}
@@ -465,6 +536,7 @@ def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause:
     st["tickers"] = {s: t for s, t in known.items() if t["mode"] == how and (t["day"] > cut or t.get("wrote"))}
     st["done"] = ended in ("done", "read cap")
     _save(st)
+    _publish(today.isoformat(), how, st["tickers"])
     _status.update(running=False, ended=ended, reads=reads, found=len(found), **n)
     _log.warning("[daily-holes] %s %s: %d tickers with a hole in the last %d sessions; %d sessions %s in %d tickers, %d "
                  "tickers refused; %d the vendor has none of either; %d reads%s", today, how, len(found), len(cal), n["sessions"],
@@ -483,6 +555,8 @@ def line(sym: str, t: dict) -> str:
         parts.append(f"{tf}: {len(p['new'])} added, {len(p['over'])} remade")
     if t.get("unfinished"):
         parts.append("unfinished: " + ", ".join(f"{d} {a:g} (vendor {b:g})" for d, a, b in t["unfinished"]))
+    if t.get("waits"):
+        parts.append("REFUSED by the other server's store")
     return f"{sym} " + " | ".join([*parts, *(f"REFUSED {x}" for x in t.get("refused") or ())])
 
 

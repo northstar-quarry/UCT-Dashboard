@@ -415,6 +415,17 @@ def _build_hot_payload(depth: int) -> tuple[dict, int]:
     return payload, bars_total
 
 
+def _delta_bars(bars: list, tf: str, since: "str | None") -> list:
+    """What the daily update carries of one series: its last _DELTA_TAIL bars, or, where the daily was given sessions it
+    lacked (`bars_daily_holes.recent_fills`), every bar from the first of them on: a saved copy is only ever added to."""
+    n = 0
+    if since:
+        first = int(since.replace("-", ""))
+        first = first // 100 * 100 + 1 if tf == "M" else first          # (a month's key is its 1st)
+        n = sum(1 for b in bars if _ymd_int(b.get("t")) >= first)
+    return bars[-max(n, _DELTA_TAIL):]
+
+
 def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
           tickers: list[str] | None = None, date: str | None = None) -> dict:
     """Build the whole pack IN MEMORY (no network). Returns
@@ -437,6 +448,8 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     manifest_shards: list[dict] = []
     delta_tickers: dict[str, dict] = {}   # last _DELTA_TAIL bars/series, all tickers
     included: set = set()                 # exact ticker SET in the pack → seed
+    from api.services import bars_daily_holes
+    filled = bars_daily_holes.recent_fills()   # dailies given days they lacked: a browser's copy gets them too
     total_tickers = 0
     total_bars = 0
     newest_daily_ymd = 0                  # max daily bar date seen (freshness floor)
@@ -452,7 +465,7 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                 bars = _sanitized_bars(sym, tf, depth)
                 if bars:
                     entry[tf] = _columnar(bars)
-                    dentry[tf] = _columnar(bars[-_DELTA_TAIL:])
+                    dentry[tf] = _columnar(_delta_bars(bars, tf, filled.get(sym)))
                     shard_bars += len(bars)
                     if tf == "D":
                         newest_daily_ymd = max(newest_daily_ymd, _ymd_int(bars[-1].get("t")))

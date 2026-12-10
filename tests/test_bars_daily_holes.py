@@ -3,7 +3,11 @@ from the vendor's whole-market answer, on one price basis, and nothing stored is
 dir, a stubbed vendor. Prices synthetic."""
 from __future__ import annotations
 
+import gzip
 import inspect
+import json
+import sys
+import types
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -12,6 +16,7 @@ import pytest
 from api.services import bars_daily_holes as dh
 from api.services import bars_fetch as bf
 from api.services import bars_live_store as bls
+from api.services import barspack, data_sync
 
 ET = ZoneInfo("America/New_York")
 NOW = datetime(2026, 12, 10, 21, 0, tzinfo=ET)                  # a Thursday evening
@@ -45,10 +50,14 @@ def env(tmp_path, monkeypatch):
     sq.init_db()
     bls._reset_for_tests()
     monkeypatch.setattr(dh, "SESSIONS", 60)
+    monkeypatch.delitem(sys.modules, "api.worker_main", raising=False)            # this process is bars-api
+    r2 = {}
+    monkeypatch.setattr(data_sync, "get_bytes", lambda k: r2.get(k))
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: bool(r2.update({k: b})) or True)
     monkeypatch.setattr(dh, "quiet", lambda now: True)
     monkeypatch.setattr(bf, "_fmt_sqlite_bars", lambda rows, tf, ticker=None, _f=bf._fmt_sqlite_bars: _f(rows, tf, None))
     monkeypatch.setattr(bars_rebuild, "active", lambda s: False)
-    v = {"lacks": set(), "k": {}, "asked": [], "fail": set(), "names": ["XLP"]}
+    v = {"r2": r2, "lacks": set(), "k": {}, "asked": [], "fail": set(), "names": ["XLP"]}
 
     def read(d):
         v["asked"].append(d)
@@ -356,6 +365,96 @@ def test_a_whole_market_is_thousands():
     assert dh.MARKET >= 5000
 
 
+# ── two servers ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_session_is_read_once_a_day_for_both_servers(env, monkeypatch):
+    _sq, v = env
+    reads = []
+    monkeypatch.setattr(dh, "MARKET", 2)
+    monkeypatch.setattr(dh, "read_session", lambda d: reads.append(d) or {"XLP": bar(d), "BRK-B": bar(d)})
+    a = dh.shared_session(LAST, "2026-12-10")
+    b = dh.shared_session(LAST, "2026-12-10")
+    assert a == b == {"XLP": bar(LAST), "BRK-B": bar(LAST)} and reads == [LAST]
+    dh.shared_session(LAST, "2026-12-11")                          # another day: the vendor's adjustment may have moved
+    dh.shared_session(CAL[-2], "2026-12-11")
+    assert reads == [LAST, LAST, CAL[-2]]
+
+
+@pytest.mark.parametrize("kept", [b"not gzip", gzip.compress(b"{}"), gzip.compress(json.dumps(
+    {"read": "2026-12-10", "bars": {"XLP": [1, 1, 1, 1, 1]}}).encode())])
+def test_a_copy_that_cannot_be_read_or_is_not_the_market_is_read_again(env, monkeypatch, kept):
+    _sq, v = env
+    monkeypatch.setattr(dh, "MARKET", 2)
+    monkeypatch.setattr(dh, "read_session", lambda d: {"AAA": bar(d), "XLP": bar(d)})
+    v["r2"][f"daily-holes/session-{LAST}.json.gz"] = kept
+    assert set(dh.shared_session(LAST, "2026-12-10")) == {"AAA", "XLP"}
+
+
+def test_the_night_reads_the_shared_sessions(env, monkeypatch):
+    sq, v = env
+    seed(sq)
+    asked = []
+    monkeypatch.setattr(dh, "shared_session", lambda d, today: asked.append(today) or v["read"](d))
+    dh.run(NOW, clock=lambda: NOW, pause=0)
+    assert HOLE[0] in stored(sq) and set(asked) == {"2026-12-10"}
+
+
+@pytest.mark.parametrize("mine, theirs", [("bars-api", "worker"), ("worker", "bars-api")])
+@pytest.mark.parametrize("day, left", [("2026-12-09", True), ("2026-12-03", True), ("2026-12-02", False)])
+def test_what_the_other_server_refused_is_left_here_too(env, monkeypatch, mine, theirs, day, left):
+    sq, v = env
+    if mine == "worker":
+        monkeypatch.setitem(sys.modules, "api.worker_main", types.SimpleNamespace(_uploader_state={}))
+    seed(sq)
+    v["r2"][f"daily-holes/list-{theirs}.json"] = json.dumps({"day": day, "refused": ["XLP"]}).encode()
+    out = go(v)
+    assert (HOLE[0] not in stored(sq)) is left and out["refused"] == int(left)
+    mine_list = json.loads(v["r2"][f"daily-holes/list-{mine}.json"])
+    assert mine_list["refused"] == []                              # (never passed back: each names only its own)
+    assert mine_list["added"] == ({} if left else {"XLP": len(HOLE)})
+    if left:
+        assert "the other server" in dh.line("XLP", dh._load()["tickers"]["XLP"])
+
+
+def test_what_is_refused_here_is_told(env):
+    sq, v = env
+    seed(sq, k=2.0)
+    go(v)
+    assert json.loads(v["r2"]["daily-holes/list-bars-api.json"])["refused"] == ["XLP"]
+
+
+# ── the copies on a member's device ─────────────────────────────────────────────────────────────────────────────
+
+def test_the_filled_tickers_are_named_for_a_month(env, monkeypatch):
+    sq, v = env
+    assert dh.recent_fills() == {}
+    seed(sq)
+    go(v)
+    assert dh.recent_fills() == {"XLP": iso(HOLE[0])}
+    real = dh.time.time()
+    monkeypatch.setattr(dh.time, "time", lambda: real + 31 * 86400)
+    assert dh.recent_fills() == {}
+    monkeypatch.setattr(dh.time, "time", lambda: real)
+    dh.undo()
+    assert dh.recent_fills() == {}
+
+
+@pytest.mark.parametrize("tf, days, since, want", [
+    ("D", ["2026-11-0%d" % n for n in range(1, 10)], None, 2), ("D", ["2026-11-0%d" % n for n in range(1, 10)], "2026-11-04", 6),
+    ("D", ["2026-11-0%d" % n for n in range(1, 10)], "2026-11-09", 2),                    # never fewer than it carried
+    ("W", ["2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20"], "2026-11-04", 3),
+    ("M", ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"], "2026-09-15", 3),
+])
+def test_the_daily_update_carries_them_from_the_first_day_added(monkeypatch, tf, days, since, want):
+    monkeypatch.setattr(barspack, "_DELTA_TAIL", 2)
+    assert barspack._delta_bars([{"t": d} for d in days], tf, since) == [{"t": d} for d in days[-want:]]
+
+
+def test_the_update_is_built_with_them(monkeypatch):
+    src = inspect.getsource(barspack.build)
+    assert "bars_daily_holes.recent_fills()" in src and "_delta_bars(bars, tf, filled.get(sym))" in src
+
+
 # ── W and M ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _periods(sq, tf, days):
@@ -448,22 +547,28 @@ def test_undo_of_nothing(env):
 REAL_QUIET = dh.quiet
 
 
-@pytest.mark.parametrize("when, ok", [
-    (datetime(2026, 12, 10, 8, 59, tzinfo=ET), True), (datetime(2026, 12, 10, 9, 0, tzinfo=ET), False),
-    (datetime(2026, 12, 10, 16, 29, tzinfo=ET), False), (datetime(2026, 12, 10, 16, 30, tzinfo=ET), True),
-    (datetime(2026, 12, 12, 12, 0, tzinfo=ET), True),             # a Saturday
+def at(hh, mm):
+    return datetime(2026, 12, 10, hh, mm, tzinfo=ET)
+
+
+@pytest.mark.parametrize("when, bars_api, worker", [
+    (at(4, 59), False, False), (at(5, 0), True, False), (at(5, 29), True, False), (at(5, 30), True, True),
+    (at(8, 44), True, True), (at(8, 45), False, False), (at(12, 0), False, False), (at(17, 14), False, False),
+    (at(17, 15), True, False), (at(17, 45), True, True), (at(19, 59), True, True), (at(20, 0), False, False),
+    (at(22, 0), False, False), (at(0, 30), False, False),
 ])
-def test_never_in_the_session(env, when, ok):
-    assert REAL_QUIET(when) is ok
+def test_only_well_clear_of_the_snapshot_the_settle_and_the_packs(env, monkeypatch, when, bars_api, worker):
+    assert REAL_QUIET(when) is bars_api
+    monkeypatch.setitem(sys.modules, "api.worker_main", types.SimpleNamespace(_uploader_state={}))
+    assert REAL_QUIET(when) is worker
 
 
 @pytest.mark.parametrize("what", ["base", "packs", "settle", "reheal", "split check", "night fill", "vendor check"])
 def test_never_beside_another_job(env, monkeypatch, what):
-    import sys
-    import types
-
     from api.services import bars_night_fill, bars_vendor_check, ffseed, split_auto
-    assert REAL_QUIET(NOW)
+    now = at(18, 0)
+    monkeypatch.setitem(sys.modules, "api.worker_main", types.SimpleNamespace(_uploader_state={"base_started_at": None}))
+    assert REAL_QUIET(now)
     worker = types.SimpleNamespace(_uploader_state={"base_started_at": 1 if what == "base" else None})
     monkeypatch.setitem(sys.modules, "api.worker_main", worker)
     if what == "packs":
@@ -472,7 +577,7 @@ def test_never_beside_another_job(env, monkeypatch, what):
                     ("night fill", bars_night_fill._state), ("vendor check", bars_vendor_check._state)):
         if name == what:
             monkeypatch.setitem(d, "running", True)
-    assert not REAL_QUIET(NOW)
+    assert not REAL_QUIET(now)
 
 
 def test_the_workers_own_flag_for_a_base_is_the_one_asked():
