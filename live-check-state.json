@@ -1,5 +1,5 @@
 {
-  "fingerprint": "tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-12-10T19:49:40.639444+00:00",
+  "fingerprint": "service:breadth-v2-runner=running 504ccdc4af, which is NOT on master: a rollback or a hand deploy of other code|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-12-10T22:12:32.079262+00:00",
   "reason": "new stuck item"
 }
