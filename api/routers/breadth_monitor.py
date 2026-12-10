@@ -2466,7 +2466,13 @@ def _custom_now(rule: dict) -> dict:
     _custom_demo()
     if rule.get("measure") == "formula":          # (owner 2026-12-09) the latest session of the Monitor's columns
         try:
-            pts = bc.formula_points(rule, _formula_rows()[:5])
+            from api.services import breadth_custom_series as bcs
+            rows = _formula_rows()[:5]
+            series = bcs.for_rule(rule)
+            if series:                            # outside data: its newest days (today's close / the latest release)
+                pts = bc.formula_points(rule, _formula_rows()[:40], series)
+            else:
+                pts = bc.formula_points(rule, rows)
             return {"value": pts[-1][1], "count": 0, "of": 0} if pts else {}
         except Exception as e:  # noqa: BLE001
             print(f"[breadth_custom] formula now failed: {e}")
@@ -2721,9 +2727,12 @@ def get_breadth_custom_daily(user: dict = Depends(require_paid)):
             print(f"[breadth_custom] formula rows failed: {e}")
             rows = []
         custom = {k: dict((d, v) for d, v in c["points"]) for k, c in out.items()}
+        from api.services import breadth_custom_series as bcs
         for m in formulas:
             try:
-                out[m["key"]] = {"points": bc.formula_points(m["rule"], rows, custom), "history": {"state": "done"}}
+                # (owner 2026-12-10, step 5) outside data series (cached per ticker for a few minutes)
+                got = {**custom, **bcs.for_rule(m["rule"])}
+                out[m["key"]] = {"points": bc.formula_points(m["rule"], rows, got), "history": {"state": "done"}}
             except Exception as e:  # noqa: BLE001
                 print(f"[breadth_custom] formula {m['key']} failed: {e}")
                 out[m["key"]] = {"points": [], "history": {"state": None}}
