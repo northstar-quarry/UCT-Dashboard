@@ -25,7 +25,7 @@ import logging
 import os
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as clock, timedelta
 from typing import Callable, Dict, Optional, Tuple
 
 from api.services import rth_calendar as cal          # (bars-api runs this too, and never loads the packs' builder)
@@ -52,23 +52,35 @@ def _splits(first: date) -> Optional[set]:
 
 
 class SecondLook:
-    """One pass's look at the session before `asof`."""
+    """One pass's look at the session before `asof`. ⛔ Never raises: the pass goes on without it ("failed", off)."""
 
     def __init__(self, asof: date, *, splits: Callable[[date], Optional[set]] = None, settle: bool = False):
-        from api.services import session_calendar
-        self.mode = mode("BARS_SECOND_LOOK" if settle else "FFSEED_SECOND_LOOK")
-        if settle and self.mode == "on":
-            self.mode = "dry"
-        self.day = asof - timedelta(days=1)
-        while not cal.is_trading_day(self.day):
-            self.day -= timedelta(days=1)
-        self.lo, self.hi = _bounds(self.day)
-        self.stats: Dict[str, object] = {"mode": self.mode, "day": self.day.isoformat(), "tickers": 0, "bars": 0,
+        self.mode, self.day = "off", asof
+        # judged = tickers whose session before was compared; tickers = those of them with a wrong bar
+        self.stats: Dict[str, object] = {"mode": "off", "day": "", "judged": 0, "tickers": 0, "bars": 0,
                                          "lacks": 0, "derived": 0, "secs": 0.0, "skipped": {}}
         self._lock, self._logged = threading.Lock(), 0
+        self._judged, self._wrong = set(), set()
         self._before: Dict[Tuple[str, str], list] = {}
         self._changed: Dict[str, list] = {}
         self._names: Optional[set] = None
+        try:
+            self._open(asof, splits, settle)
+        except Exception as e:  # noqa: BLE001 - the pass is the packs; this look can wait a night
+            self._off("failed")
+            log.warning("[ffseed-second-look] off: %s", type(e).__name__)
+
+    def _open(self, asof: date, splits: Optional[Callable[[date], Optional[set]]], settle: bool) -> None:
+        from api.services import session_calendar
+        self.day = asof - timedelta(days=1)
+        while not cal.is_trading_day(self.day):
+            self.day -= timedelta(days=1)
+        self.stats["day"] = self.day.isoformat()
+        # ⛔ 04:00-20:00 ET, not the calendar day: since 2026-12-07 that also holds two overnight sessions, which we
+        # store in part and never pack, and which belong to other trading days.
+        self.lo, self.hi = (int(datetime.combine(self.day, at, tzinfo=cal.ET).timestamp()) for at in (clock(4), clock(20)))
+        m = mode("BARS_SECOND_LOOK" if settle else "FFSEED_SECOND_LOOK")
+        self.mode = self.stats["mode"] = "dry" if settle and m == "on" else m
         if self.mode == "off":
             return
         if session_calendar.is_half_day(self.day):
@@ -86,6 +98,13 @@ class SecondLook:
         with self._lock:
             n = self.stats["skipped"]
             n[why] = n.get(why, 0) + 1
+
+    def end(self) -> Dict[str, object]:
+        """The pass is over: its counts, said once."""
+        log.warning("[ffseed-second-look] %s %s: %d tickers judged, %d with a wrong bar (%d bars); not judged: %s",
+                    self.stats["mode"], self.stats["day"], self.stats["judged"], self.stats["tickers"], self.stats["bars"],
+                    self.stats["skipped"] or "none")
+        return self.stats
 
     # ---- the request ------------------------------------------------------------------------------------------
 
@@ -153,12 +172,15 @@ class SecondLook:
             return self._skip("another price basis") or {}
         with self._lock:
             self.stats["lacks"] += len(lacks)
+            self._judged.add(sym)
+            self.stats["judged"] = len(self._judged)
         repaired = vc._repaired(sym, self.lo, self.hi)[tf]
         return {t: r for t, r in ours.items() if t in got and t not in repaired and vc.wrong(got[t], r)}
 
     def _say(self, sym: str, tf: str, bad: dict, got: dict) -> None:
         with self._lock:
-            self.stats["tickers"] += 1
+            self._wrong.add(sym)
+            self.stats["tickers"] = len(self._wrong)
             self.stats["bars"] += len(bad)
             room = max(0, LOG_BARS - self._logged)
             named = sorted(bad)[:min(room, 3)]

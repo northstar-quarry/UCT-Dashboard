@@ -35,10 +35,11 @@ def test_it_names_the_bar_and_writes_nothing(two, caplog):
         counts = bls.settle_pass(_AFTER)
     assert everything(sq) == was and counts["rows_replaced"] == 0 and counts["failed"] == 0
     look = {k: v for k, v in counts["second_look"].items() if k != "secs"}
-    assert look == {"mode": "dry", "day": "2026-11-10", "tickers": 1, "bars": 1, "lacks": 0, "derived": 0, "skipped": {}}
+    assert look == {"mode": "dry", "day": "2026-11-10", "judged": 1, "tickers": 1, "bars": 1, "lacks": 0, "derived": 0, "skipped": {}}
     said = [r.getMessage() for r in caplog.records if "second-look" in r.getMessage()]
-    assert len(said) == 1 and said[0].startswith("[ffseed-second-look] (dry) SPY 5m 2026-11-10 11:30 ET: ")
-    assert vendor["calls"] == [("SPY", 5, _ts(0, 0, PREV) * 1000, _ts(20, 0) * 1000 - 1)], "one call for both sessions"
+    assert said[1:] == ["[ffseed-second-look] dry 2026-11-10: 1 tickers judged, 1 with a wrong bar (1 bars); not judged: none"]
+    assert said[0].startswith("[ffseed-second-look] (dry) SPY 5m 2026-11-10 11:30 ET: ")
+    assert vendor["calls"] == [("SPY", 5, _ts(4, 0, PREV) * 1000, _ts(20, 0) * 1000 - 1)], "one call for both sessions"
 
 
 @pytest.mark.parametrize("value", ["1", "on", "dry", "what"])
@@ -60,6 +61,21 @@ def test_without_it_the_settle_asks_for_its_own_session(two, monkeypatch, why):
     counts = bls.settle_pass(_AFTER)
     assert vendor["calls"] == [("SPY", 5, _ts(4, 0) * 1000, _ts(20, 0) * 1000 - 1)]
     assert "second_look" not in counts and counts["failed"] == 0
+
+
+@pytest.mark.parametrize("missing", ["theirs", "ours"])
+def test_the_overnight_bars_between_the_two_sessions_are_nobodys(two, missing):
+    """Since 2026-12-07 the vendor holds 21:00-04:00 ET, and the store some of it."""
+    sq, vendor = two
+    night = [{"t": t, "o": 9.0, "h": 9.9, "l": 8.0, "c": 9.0, "v": 77_000}
+             for t in (_ts(2, 0, PREV), _ts(21, 30, PREV), _ts(2, 0))]
+    if missing == "theirs":
+        sq.put_bars("SPY", "5", night)
+    else:
+        vendor["rows"][("SPY", "5")] = sorted(vendor["rows"][("SPY", "5")] + night, key=lambda b: b["t"])
+    was = everything(sq)
+    look = bls.settle_pass(_AFTER)["second_look"]
+    assert (look["judged"], look["bars"], look["lacks"], look["skipped"]) == (1, 1, 0, {}) and everything(sq) == was
 
 
 def test_the_settled_session_is_written_as_before(two):

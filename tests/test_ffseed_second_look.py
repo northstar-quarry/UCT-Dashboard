@@ -108,7 +108,7 @@ def test_a_cancelled_block(real):
         assert {t: r for t, r in now.items() if t != start} == {t: r for t, r in was[tf].items() if t != start}
     assert proven() == ["5", "15", "30", "60"], "and the session being packed is proven as before"
     assert sorted(calls) == [("AMD", "15", THU, FRI), ("AMD", "5", THU, FRI)] and stats["requests"] == 2
-    assert look(stats) == {"mode": "on", "day": "2026-11-19", "tickers": 2, "bars": 2, "lacks": 0, "derived": 2, "skipped": {}}
+    assert look(stats) == {"mode": "on", "day": "2026-11-19", "judged": 1, "tickers": 1, "bars": 2, "lacks": 0, "derived": 2, "skipped": {}}
 
 
 def test_off_is_as_it_was_and_costs_the_same_requests(real, monkeypatch):
@@ -134,7 +134,7 @@ def test_dry_is_the_default_it_names_the_bars_and_writes_what_off_writes(real, m
     with caplog.at_level(logging.WARNING):
         stats = run()
     assert everything() == off and len(proven()) == 4
-    assert look(stats) == {"mode": "dry", "day": "2026-11-19", "tickers": 2, "bars": 2, "lacks": 0, "derived": 0, "skipped": {}}
+    assert look(stats) == {"mode": "dry", "day": "2026-11-19", "judged": 1, "tickers": 1, "bars": 2, "lacks": 0, "derived": 0, "skipped": {}}
     said = [r.getMessage() for r in caplog.records if "second-look" in r.getMessage()]
     o, h, l, c, v = rows("AMD", "5")[T]
     assert said[0] == (f"[ffseed-second-look] (dry) AMD 5m 2026-11-19 11:30 ET: {(o, h, l, c, 201015)} -> {(o, h, l, c, 1000)}")
@@ -148,7 +148,7 @@ def test_the_log_is_bounded(real, monkeypatch, caplog):
             spoil("AMD", tf, T + i * 900, v=9)
     with caplog.at_level(logging.WARNING):
         stats = run()
-    assert len([r for r in caplog.records if "second-look" in r.getMessage()]) == 4 and stats["second_look"]["bars"] == 18
+    assert len([r for r in caplog.records if "] AMD " in r.getMessage()]) == 4 and stats["second_look"]["bars"] == 18
 
 
 # ---- what it never does ------------------------------------------------------------------------------------------
@@ -179,6 +179,37 @@ def test_an_immaterial_difference_is_left(real):
     for tf in v:
         v[tf] = [{**b, "v": b["v"] + 90} if b["t"] == T else b for b in v[tf]]
     untouched(v, {})
+
+
+@pytest.mark.parametrize("missing", ["theirs", "ours", "neither"])
+def test_the_overnight_session_is_not_that_days(real, missing):
+    """Since 2026-12-07 the calendar day holds 00:00-04:00 and 21:00-24:00 ET too: other trading days' overnight bars,
+    which we store in part. They are neither judged, nor counted, nor a reason to call the answer short."""
+    cancelled()
+    night = [et(THU, 1, 30), et(THU, 3, 45), et(THU, 21, 0), et(THU, 23, 45)]
+    v = massive()
+    for tf in ("5", "15"):
+        if missing != "ours":
+            bs.put_bars("AMD", tf, [bar(t, 500.0, 70_000) for t in night])
+        if missing != "theirs":
+            v[tf] = sorted(v[tf] + [bar(t, 100.0, 10) for t in night], key=lambda b: b["t"])
+    was = rows("AMD", "5", THU)
+    stats = run(v)
+    assert look(stats) == {"mode": "on", "day": "2026-11-19", "judged": 1, "tickers": 1, "bars": 2, "lacks": 0, "derived": 2,
+                           "skipped": {}}
+    now = rows("AMD", "5", THU)
+    assert now[T][4] == 1000 and {t: r for t, r in now.items() if t != T} == {t: r for t, r in was.items() if t != T}
+    assert len(proven()) == 4
+
+
+def test_the_first_and_the_last_bar_of_that_day_are_judged(real):
+    seed("AMD")
+    for tf, last in (("5", et(THU, 19, 55)), ("15", et(THU, 19, 45))):
+        for t in (et(THU, 4, 0), last):
+            spoil("AMD", tf, t, v=9)
+    again("AMD")
+    assert run()["second_look"]["bars"] == 4
+    assert all(r[4] == 1000 for tf in ("5", "15") for r in rows("AMD", tf, THU).values())
 
 
 @pytest.mark.parametrize("how", ["empty", "cut short", "a hole", "one bar"])
@@ -279,6 +310,36 @@ def test_a_failure_of_its_own_leaves_the_session_proven(real, monkeypatch):
     stats = run()
     assert len(proven()) == 4 and stats["second_look"]["skipped"] == {"failed": 2}
     assert [r for r in everything() if r[2] < et(FRI, 0, 0)] == [r for r in was if r[2] < et(FRI, 0, 0)]
+
+
+@pytest.mark.parametrize("what", ["_splits", "mode", "calendar"])
+def test_a_look_that_cannot_start_never_costs_the_pass(real, monkeypatch, caplog, what):
+    was = cancelled()
+    broken = lambda *a: 1 / 0                                                                       # noqa: E731
+    if what == "calendar":
+        monkeypatch.setattr("api.services.session_calendar.is_half_day", broken)
+    else:
+        monkeypatch.setattr(sl, what, broken)
+    calls = []
+    with caplog.at_level(logging.WARNING):
+        stats = run(calls=calls)
+    assert {c[2] for c in calls} == {FRI} and len(proven()) == 4
+    assert stats["second_look"]["mode"] == "off" and stats["second_look"]["skipped"] == {"failed": 1}
+    assert [r for r in everything() if r[2] < et(FRI, 0, 0)] == [r for r in was if r[2] < et(FRI, 0, 0)]
+    assert "[ffseed-second-look] off: ZeroDivisionError" in [r.getMessage() for r in caplog.records]
+
+
+def test_how_many_tickers_were_judged_is_said(real, monkeypatch, caplog):
+    monkeypatch.setenv("FFSEED_SECOND_LOOK", "dry")
+    cancelled("AMD")
+    seed("NVDA")
+    seed("HALT")
+    monkeypatch.setattr(sl, "_splits", lambda first: {"HALT"})
+    with caplog.at_level(logging.WARNING):
+        stats = run(syms=("AMD", "NVDA", "HALT"))
+    assert (stats["second_look"]["judged"], stats["second_look"]["tickers"]) == (2, 1)
+    assert ("[ffseed-second-look] dry 2026-11-19: 2 tickers judged, 1 with a wrong bar (2 bars); not judged: {'split': 2}"
+            in [r.getMessage() for r in caplog.records])
 
 
 def test_a_session_already_proven_is_not_asked_again(real):

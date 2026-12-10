@@ -2821,6 +2821,8 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
                 break
     ended = ("stopped" if stop.is_set() else
              "timeout" if any(t_.is_alive() for t_ in threads) or time.monotonic() > deadline else "done")
+    if look is not None:
+        look.end()                                    # (one line: how many tickers' session before was judged)
     if ended != "done":
         _log.warning("[bars-live] settle %s %s after %d of %d series", ymd, ended, pos[0], len(work))
         _settle.update(counts, running=False, finished_at=time.time(), ended=ended)
