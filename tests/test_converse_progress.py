@@ -117,9 +117,11 @@ def test_a_later_call_in_the_turn_says_improving(in_a_turn):
 
 
 def test_CONTROL_an_unstreamed_call_still_says_writing():
+    token = dconv._TURN_LAST_CALL_S.set(0.0)         # no earlier call on this thread (another test may have set one)
     seen = []
     with dconv.progress_to(seen.append):
         dconv.door_create(_Client(), model="m", messages=[])       # outside a bounded turn: unstreamed
+    dconv._TURN_LAST_CALL_S.reset(token)
     assert seen == [{"stage": "writing", "lane": "formula"}]
 
 
