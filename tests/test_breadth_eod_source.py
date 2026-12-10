@@ -866,3 +866,59 @@ def test_a_collapsed_push_never_becomes_the_membership(env, monkeypatch):
     monkeypatch.setattr(eod, "membership_collapse", lambda d, items: None)
     ok = eod.build_server_row(res, {"universe_list": _items(1200, "C"), "universe_count": 1200})
     assert ok["_pit_universe_from"] == "collector" and len(ok["pit_universe_list"]) == 1200
+
+
+# ── the membership rule at PUSH time (2026-12-09: 12-07's collapsed push was accepted by the V2
+#    producer, the 8 PM server write swapped it, the PIT gate stopped, the session was withheld) ──
+
+def test_a_collapsed_first_push_pins_the_prior_membership_at_push_time(env, monkeypatch):
+    sent = []
+    monkeypatch.setattr(eod, "_DEFECT_MIN_UNIVERSE", 100)
+    monkeypatch.setattr(eod, "_alert_collapse", lambda d, g, used: sent.append((d, g)))
+    pushed = {"universe_count": 90, "universe_list": [{"t": t} for t in env.tickers[:90]]}
+    out = eod.guard_push_membership(env.last, pushed, None)
+    assert out["_pit_universe_from"] == "prior_session_collapse_guard"
+    assert out["_pit_collapse_guard"] == {"collector": 90, "prior": len(env.tickers)}
+    assert {x["t"] for x in out["pit_universe_list"]} == set(env.tickers)
+    assert out["universe_list"] == pushed["universe_list"], "the push's own drill list is kept"
+    assert sent and sent[0][0] == env.last
+    # an ordinary first push is stored exactly as sent
+    ok = {"universe_list": [{"t": t} for t in env.tickers]}
+    assert eod.guard_push_membership(env.last, ok, None) is ok
+
+
+def test_a_collapsed_push_is_never_the_next_sessions_population(env, monkeypatch):
+    monkeypatch.setattr(eod, "_DEFECT_MIN_UNIVERSE", 100)
+    monkeypatch.setattr(eod, "_alert_collapse", lambda *a: None)
+    pushed = {"universe_count": 90, "universe_list": [{"t": t} for t in env.tickers[:90]]}
+    bm.store_snapshot(env.last, eod.guard_push_membership(env.last, pushed, None))
+    nxt = (date.fromisoformat(env.last) + timedelta(days=3)).isoformat()
+    tickers, frm = eod._collector_universe_before(nxt)
+    assert frm == env.prior and len(tickers) == len(env.tickers)
+
+
+def test_a_re_push_never_rewrites_the_membership_and_keeps_created_at(env, monkeypatch):
+    monkeypatch.setattr(eod, "_DEFECT_MIN_UNIVERSE", 100)
+    monkeypatch.setattr(eod, "_alert_collapse", lambda *a: None)
+    first = {"universe_count": 150, "universe_list": [{"t": t} for t in env.tickers]}
+    bm.store_snapshot(env.last, eod.guard_push_membership(env.last, first, None))
+    _backdate(env.last)
+    before = bm.pit_export(since=env.last)[env.last]
+    again = {"universe_count": 140, "universe_list": [{"t": t} for t in env.tickers[:140]]}
+    bm.store_snapshot(env.last, eod.guard_push_membership(env.last, again, bm.raw_row(env.last)))
+    after = bm.pit_export(since=env.last)[env.last]
+    assert after["sha256"] == before["sha256"] and after["created_at"] == before["created_at"]
+    assert bm.raw_row(env.last)["universe_count"] == 140, "the re-push's metrics still land"
+    # `force` is the deliberate override
+    forced = eod.guard_push_membership(env.last, again, bm.raw_row(env.last), force=True)
+    assert "pit_universe_list" not in forced
+
+
+def test_the_evening_server_write_keeps_a_membership_pinned_at_push(env, monkeypatch):
+    monkeypatch.setattr(eod, "_DEFECT_MIN_UNIVERSE", 100)
+    monkeypatch.setattr(eod, "_alert_collapse", lambda *a: None)
+    pushed = {"universe_count": 90, "universe_list": [{"t": t} for t in env.tickers[:90]]}
+    stored = eod.guard_push_membership(env.last, pushed, None)
+    row = eod.build_server_row(eod.compute(env.last), stored)
+    assert row["pit_universe_list"] == stored["pit_universe_list"]
+    assert row["_pit_universe_from"] == "prior_session_collapse_guard"

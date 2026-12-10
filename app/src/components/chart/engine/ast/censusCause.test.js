@@ -34,6 +34,19 @@ describe('census cause codes', () => {
     expect(r.cause).not.toBe('request:declined')
   })
 
+  it('a v4 bare security() the door declines names why, as request.security does', () => {
+    const v4 = (body) => `//@version=4\nstudy("t")\n${body}\n`
+    const tf = requestRefusal(v4('plot(security(tickerid, "2D", close))'))
+    expect(tf).toBeTruthy()
+    expect(tf.cause).toBe('request:tf-unservable')
+    expect(tf.subject).toBe('2D')
+    const foreign = requestRefusal(v4('plot(security("QUANDL:CFTC/X", "D", close))'))
+    expect(foreign.cause).toBe('request:symbol-unservable')
+    const computed = requestRefusal(v4('s = close > open ? "SPY" : "QQQ"\nplot(security(s, "D", close))'))
+    expect(computed.cause).toBe('request:symbol-computed')
+    expect(computed.subject).toBe('s')
+  })
+
   it('a request.* data call: request:data-unservable, the call the subject', () => {
     const r = requestRefusal(v6('plot(request.economic("US", "GDP"))'))
     expect(r).toBeTruthy()

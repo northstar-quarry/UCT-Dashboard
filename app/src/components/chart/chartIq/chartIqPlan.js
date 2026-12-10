@@ -17,7 +17,9 @@ import STYLE from './chartIqStyle.json'
 
 export { STYLE }
 
-/** The six switches, in the owner's words. All six on by default (owner 12/08: candles and cycle were off and read as missing). */
+/** The switches, in the owner's words. All on by default (owner 12/08: candles and cycle were off and read as missing).
+ * r19 B3 (v6.20): a seventh, the reference lines (anchored VWAP + weekly levels). A member's saved levels from before it
+ * (uct.chartIq.sens without a `ref` key) keep every saved level and get the new switch at the default (loadAreas). */
 export const AREAS = Object.freeze([
   { id: 'sr', label: 'Support & resistance', on: true },
   { id: 'trend', label: 'Trendlines & channels', on: true },
@@ -25,6 +27,9 @@ export const AREAS = Object.freeze([
   { id: 'candle', label: 'Candlesticks', on: true },
   { id: 'cycle', label: 'Cycle', on: true },
   { id: 'gap', label: 'Gaps', on: true },
+  { id: 'ref', label: 'AVWAP & weekly levels', on: true },
+  // r19 B7 (v6.22): the traders' named setups + IBD / Market School signals, each with its own on/off (layers.off)
+  { id: 'concepts', label: 'Setups & signals', on: true },
 ])
 const AREA_IDS = AREAS.map((a) => a.id)
 
@@ -33,12 +38,14 @@ export const CHART_IQ_TFS = Object.freeze(['D', 'W'])
 
 /** The payload carries its own budget (contract.py); this is only the fallback for a payload without one. */
 export const BUDGET = Object.freeze({
-  desktop: { sr: 4, trend: 2, pattern: 3, candle: 4, cycle: 6, gap: 3, global: 12 },
-  phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, global: 7 },
+  desktop: { sr: 4, trend: 2, pattern: 3, candle: 4, cycle: 6, gap: 3, ref: 3, concepts: 8, global: 12 },
+  phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, ref: 1, concepts: 2, global: 7 },
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
-    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
-    cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
+    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 20], pattern: [1, 2, 3, 4, 16], candle: [1, 3, 5, 8, 14],
+    cycle: [2, 4, 6, 9, 24], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
+    ref: [1, 2, 3, 4, 4],                                 // r19 B3: event AVWAP, anchored AVWAP, a weekly level, the other
+    concepts: [1, 3, 8, 20, 40],                          // r19 B7: the live concepts by 3, the window's history by 5
   },
 })
 
@@ -128,12 +135,33 @@ function validLevel(v) {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= SENS_LEVELS
 }
 
+/** r19 B7: the concept kinds a member switched off (layers.off, saved with the levels). */
+export function offKinds(areas) {
+  const v = areas && areas.off
+  return Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && k))].sort() : []
+}
+
+/** r19 B7: the concept kinds this chart has, plus any already off, as [{ kind, label, on }] (the panel's list). */
+export function conceptKinds(payload, areas) {
+  const off = new Set(offKinds(areas))
+  const seen = new Map()
+  const list = payload && payload.areas && Array.isArray(payload.areas.concepts) ? payload.areas.concepts : []
+  for (const m of list) {
+    const d = (m && m.detail) || {}
+    if (typeof d.kind === 'string' && !seen.has(d.kind)) seen.set(d.kind, d.kind_label || d.kind)
+  }
+  for (const k of off) if (!seen.has(k)) seen.set(k, k.replace(/_/g, ' '))
+  return [...seen].map(([kind, label]) => ({ kind, label, on: !off.has(kind) })).sort((a, b) => a.label.localeCompare(b.label))
+}
+
 export function loadAreas() {
   const out = defaultAreas()
   try {
     const raw = JSON.parse(window.localStorage.getItem(SENS_KEY) || 'null')
     if (raw && typeof raw === 'object') {
       for (const id of AREA_IDS) if (validLevel(raw[id])) out[id] = raw[id]
+      const off = offKinds(raw)
+      if (off.length) out.off = off
       return out
     }
   } catch { /* a bad value: try the old switches, else the defaults */ }
@@ -147,6 +175,8 @@ export function loadAreas() {
 export function saveAreas(areas) {
   try {
     const keep = Object.fromEntries(AREA_IDS.map((id) => [id, levelOf(areas, id)]))
+    const off = offKinds(areas)
+    if (off.length) keep.off = off
     window.localStorage.setItem(SENS_KEY, JSON.stringify(keep))
   } catch { /* storage unavailable: the level simply does not stick */ }
 }
@@ -164,7 +194,13 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend'])   // no candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend', 'ref'])   // no candle or cycle ink in Focus
+export const FOCUS_REF_ATR = 1.0        // compose.FOCUS_REF_ATR (r19 B4): the one reference line nearest the close, within 1 ATR
+/** compose._ref_price: an AVWAP's value on the last session (detail.now), a weekly level's price. */
+export function refPrice(m) {
+  if (m && m.detail && m.detail.kind === 'avwap') return fx(m.detail.now)
+  return m ? fx(m.price) : null
+}
 export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
 export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
 export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
@@ -201,6 +237,7 @@ const PT = STYLE.pattern
 const CM = STYLE.candle_mark
 const CY = STYLE.cycle
 const GP = STYLE.gap
+const RF = STYLE.ref
 
 /** The Deepvue state of a gap band (v7 VISUAL.md section 4): untagged gray, tagged green (up) / red (down) once a wick
  * touched it, today's gap dotted cyan (up) / purple (down). Read from the gap area's detail.state, else derived. */
@@ -278,6 +315,12 @@ export function styleOf(m) {
     return { color, width: 1, opacity: 1, dash: null, glyph: bear ? 'down' : 'up', size: CM.glyph_px,
       outline: now ? CM.pending_ring : null, outlineWidth: 1.2, hollow: now }
   }
+  if (a === 'concepts') {
+    // r19 B7: a named setup / signal, an amber (bull) or coral (bear) diamond at the bar
+    const CX = STYLE.concepts
+    const color = m.role === 'bear' ? CX.bear : m.role === 'neutral' ? CX.neutral : CX.bull
+    return { color, width: 1, opacity: 1, dash: null, glyph: 'diamond', size: CX.glyph_px }
+  }
   if (a === 'cycle' && isHealth(m)) {
     // r19 B2: a health mark (a dated holding fact: 50-day break, largest down day, ...) is its own glyph, a hollow
     // diamond in the bear colour over the bar, so it never reads as a cycle turn
@@ -287,6 +330,16 @@ export function styleOf(m) {
     const color = m.role === 'bear' ? CY.bear : m.role === 'bull' ? CY.bull : (m.at === 'high' ? CY.bear : CY.neutral)
     return { color, width: 1, opacity: broken ? 0.55 : 1, dash: null, glyph: 'dot', r: CY.dot_r,
       hollow: broken || m.status === 'pending' }
+  }
+  if (a === 'ref') {
+    // r19 B3: an anchored VWAP is a pink (catalyst) or teal (high / low) curve, never an MA colour; a weekly level is the
+    // S/R colour of its side, long-dashed (a broken daily level is short-dashed and faint), and its tag says W
+    if (t === 'line') {
+      const ev = (m.detail && m.detail.slot) === 'event'
+      return { color: ev ? RF.avwap_event : RF.avwap_anchor, width: RF.avwap_w, opacity: RF.avwap_alpha, dash: null }
+    }
+    return { color: m.role === 'resistance' ? SR.resistance : SR.support, width: RF.weekly_w, opacity: RF.weekly_alpha,
+      dash: RF.weekly_dash, dot: 0 }
   }
   // gap: Deepvue Drendel gaps
   const g = GP[gapState(m)] || GP.untagged
@@ -387,6 +440,18 @@ export function focusMarks(payload, areas = defaultAreas()) {
     const struct2 = cand.filter((m) => m.detail && m.detail.structural)
     const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
     if (pick) marks.push(pick)
+  }
+  if (on.has('ref') && !marks.some((m) => m.area === 'ref')) {
+    // r19 B4 (compose.focus_marks): the AVWAP behind an "AVWAP reclaim" trigger is already the trigger item; else the one
+    // reference line nearest the close, within FOCUS_REF_ATR
+    let best = null, bd = Infinity
+    for (const m of list('ref')) {
+      const p = refPrice(m)
+      if (p == null) continue
+      const d = Math.abs(p - close)
+      if (d < bd) { best = m; bd = d }
+    }
+    if (best && bd <= FOCUS_REF_ATR * atr) marks.push(best)
   }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
@@ -543,6 +608,10 @@ export function selectMarks(payload, areas = defaultAreas(), { weekly = false, p
     // v6.13: a mark shows when its area's level reaches its `sens` (no `sens`: the default level)
     const at = viewLevel(area, lv, areas)
     let ms = every.filter((m) => sensOf(m) <= at)
+    if (area === 'concepts') {
+      const off = new Set(offKinds(areas))
+      if (off.size) ms = ms.filter((m) => !(m.detail && off.has(m.detail.kind)))
+    }
     if (weekly) ms = ms.filter((m) => HORIZONTAL.includes(m.type))
     if (log) ms = ms.filter((m) => m.area !== 'trend' && !(m.detail && m.detail.scale === 'linear'))
     if (area === 'gap' && !every.some((m) => 'sens' in m)) ms = gapViewMarks(ms, areas)   // an older payload: the C13 rule
@@ -599,11 +668,18 @@ export function planLabels(sel, barIndex, n, { phone = false } = {}) {
       rank = LABEL_RANK.gap; d = m.d0
       side = (det.tag_at || (m.role === 'resistance' ? 'low' : 'high')) === 'low' ? 'below' : 'above'
       p = side === 'above' ? m.hi : m.lo
+    } else if (m.area === 'ref' && m.type === 'line' && Array.isArray(m.pts) && m.pts.length >= 2) {
+      // r19 B3: the AVWAP's name a few sessions after its anchor (the anchor bar itself carries the catalyst's word)
+      const q = m.pts[Math.min(m.pts.length - 1, 5)]
+      rank = LABEL_RANK.trend; d = q.d; p = q.p; align = 'start'
+      side = m.role === 'resistance' ? 'above' : 'below'
     } else if (m.area === 'trend' && Array.isArray(m.pts) && m.pts.length) {
       rank = LABEL_RANK.trend; d = m.pts[0].d; p = m.pts[0].p; align = 'start'
       side = m.role === 'resistance' ? 'above' : 'below'
     } else if (m.area === 'cycle') {
       rank = LABEL_RANK.cycle; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
+    } else if (m.area === 'concepts') {
+      rank = LABEL_RANK.setup; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
     } else if (m.area === 'candle') {
       rank = LABEL_RANK.candle; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
     }
@@ -723,6 +799,12 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       if (!g.paths.length && !g.arc) continue
       out.shapes.push({ ...base, kind: 'line', paths: g.paths, arc: g.arc, draw: g.draw, smooth: false, dots: false, past: true,
         shade: null })
+    } else if (m.type === 'line' && m.area === 'ref') {
+      // r19 B3: an anchored VWAP, one point a session from its anchor to the last bar; drawn as it is, never projected
+      const a = pts(m.pts)
+      if (a.length < 2) continue
+      out.lines.push({ ...base, kind: 'line', curve: true, pts: a, pts2: null, fill: 0, end: null, extend: false,
+        extendBars: 0, broken: false, touches: [] })
     } else if (m.type === 'line' || m.type === 'channel') {
       const a = pts(m.pts)
       if (a.length < 2) continue
@@ -752,7 +834,8 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
     if (m.tag && (m.type === 'level' || m.type === 'band' || m.type === 'pivot')) {
       const p = nearPrice(m)
       if (p != null) {
-        out.tags.push({ id: m.id, price: p, text: phone ? px(p) : label, full: label, color: st.color, role: m.role, hover,
+        const text = `${label}${tagSuffix(m)}`
+        out.tags.push({ id: m.id, price: p, text: phone ? px(p) : text, full: text, color: st.color, role: m.role, hover,
           filled: m.type === 'pivot' })
       }
     }
@@ -805,6 +888,18 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
     }
   }
   return out
+}
+
+/** r19 B3: what an S/R tag adds after its price: POC / VP when a volume shelf sits at the level (detail.shelf), W when a
+ * weekly swing level joined it (detail.weekly). The ref area's own weekly levels already say W in their label. */
+export function tagSuffix(m) {
+  if (!m || m.area !== 'sr') return ''
+  const d = m.detail || {}
+  let s = ''
+  if (d.shelf === 'poc') s += ' · POC'
+  else if (d.shelf) s += ' · VP'
+  if (d.weekly && typeof d.weekly === 'object') s += ' · W'
+  return s
 }
 
 /** A pattern mark's drawing (v9, the judge's defect 3: traders draw a box or 2 lines, never zigzags):
@@ -936,7 +1031,8 @@ export function positionPct(riskPct, stopPct, cap = POSITION_MAX) {
 
 const pct1 = (x) => `${(Math.round(Number(x) * 10) / 10).toFixed(1)}%`
 const atr1 = (x) => (fx(x) != null ? `${(Math.round(x * 10) / 10).toFixed(1)} ATR` : '')
-const SOURCE_WORDS = { pivot: 'pivot', 'day high': 'day high', setup: 'setup', 'trigger level': 'prior-day high', candle: 'candle' }
+const SOURCE_WORDS = { pivot: 'pivot', 'day high': 'day high', setup: 'setup', 'trigger level': 'prior-day high', candle: 'candle',
+  avwap: 'AVWAP reclaim' }
 
 /** The card's rows for one plan at one member risk %. Pure. { title, none, rows: [{ k, v, note, warn }], foot }.
  * "no trigger" when there is none: never an invented level. No odds, no win rates, no targets. */

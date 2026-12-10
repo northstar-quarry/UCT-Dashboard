@@ -26,8 +26,8 @@ afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
 
 describe('the six areas', () => {
   it('are the owner\'s six areas, all six at the default level 3 (owner 12/08: all on; v6.13: a level per area)', () => {
-    expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps'])
-    expect(defaultAreas()).toEqual({ sr: 3, trend: 3, pattern: 3, candle: 3, cycle: 3, gap: 3 })
+    expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps', 'AVWAP & weekly levels', 'Setups & signals'])
+    expect(defaultAreas()).toEqual({ sr: 3, trend: 3, pattern: 3, candle: 3, cycle: 3, gap: 3, ref: 3, concepts: 3 })
   })
   it('persist: a saved choice is the next load\'s start; a bad stored value falls back to the defaults', () => {
     saveAreas({ ...defaultAreas(), candle: 5, gap: 0 })
@@ -259,8 +259,8 @@ describe('ChartIqPanel', () => {
     const { seen } = open()
     const groups = screen.getAllByRole('radiogroup')
     for (const a of AREAS) expect(screen.getByRole('radiogroup', { name: a.label })).toBeTruthy()   // named by the area's row
-    expect(groups.map((g) => g.getAttribute('data-level'))).toEqual(['3', '3', '3', '3', '3', '3'])
-    expect(document.querySelectorAll('[data-glyph]').length).toBe(6)
+    expect(groups.map((g) => g.getAttribute('data-level'))).toEqual(['3', '3', '3', '3', '3', '3', '3', '3'])
+    expect(document.querySelectorAll('[data-glyph]').length).toBe(8)
     fireEvent.click(screen.getByRole('radio', { name: 'Candlesticks, off' }))
     expect(seen).toEqual([['candle', 0]])
     expect(loadAreas().candle).toBe(0)                       // the level persists
@@ -392,7 +392,7 @@ describe('found on the live site 2026-11-02', () => {
     const b = screen.getByTestId('chart-iq-toggle')
     expect(b.style.width).toBe('auto')
     expect(b.style.whiteSpace).toBe('nowrap')
-    expect(b.title).toBe('Chart IQ: support/resistance, trendlines, patterns, candles, cycle, gaps')
+    expect(b.title).toBe('Chart IQ: support/resistance, trendlines, patterns, candles, cycle, gaps, AVWAP and weekly levels')
   })
   it('the Patterns and Team toolbar buttons size to their labels too (they overlapped each other)', async () => {
     const { default: PatternToolbarButton } = await import('../PatternToolbarButton')

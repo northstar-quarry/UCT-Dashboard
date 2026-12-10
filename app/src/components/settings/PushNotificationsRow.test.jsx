@@ -46,7 +46,7 @@ describe('PushNotificationsRow', () => {
   it('shows the toggle and the plain iOS sentence when configured', async () => {
     m.config = { configured: true, public_key: 'BKEY' }
     render(<PushNotificationsRow />)
-    const sw = await screen.findByRole('switch', { name: 'Push notifications to this device' })
+    const sw = await screen.findByRole('checkbox', { name: 'Push notifications to this device' })
     expect(sw).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByTestId('push-notifications-row').textContent)
       .toMatch(/add UCT to your Home Screen.*iOS 16\.4 or later/)
@@ -55,7 +55,7 @@ describe('PushNotificationsRow', () => {
   it('asks permission only on click — never on mount', async () => {
     m.config = { configured: true, public_key: 'BKEY' }
     render(<PushNotificationsRow />)
-    const sw = await screen.findByRole('switch')
+    const sw = await screen.findByRole('checkbox')
     expect(m.enablePush).not.toHaveBeenCalled()
     fireEvent.click(sw)
     await waitFor(() => expect(sw).toHaveAttribute('aria-checked', 'true'))
@@ -66,7 +66,7 @@ describe('PushNotificationsRow', () => {
     m.config = { configured: true, public_key: 'BKEY' }
     m.sub = { endpoint: 'https://fcm.googleapis.com/x' }
     render(<PushNotificationsRow />)
-    const sw = await screen.findByRole('switch')
+    const sw = await screen.findByRole('checkbox')
     await waitFor(() => expect(sw).toHaveAttribute('aria-checked', 'true'))
     fireEvent.click(sw)
     await waitFor(() => expect(sw).toHaveAttribute('aria-checked', 'false'))
@@ -77,7 +77,7 @@ describe('PushNotificationsRow', () => {
     m.config = { configured: true, public_key: 'BKEY' }
     m.support = { ok: false, reason: 'insecure' }
     render(<PushNotificationsRow />)
-    expect(await screen.findByRole('switch')).toBeDisabled()
+    expect(await screen.findByRole('checkbox')).toBeDisabled()
     expect(screen.getByTestId('push-unsupported').textContent).toMatch(/secure \(https\)/)
   })
 
@@ -85,7 +85,7 @@ describe('PushNotificationsRow', () => {
     m.config = { configured: true, public_key: 'BKEY' }
     m.enablePush.mockResolvedValue({ ok: false, reason: 'denied' })
     render(<PushNotificationsRow />)
-    const sw = await screen.findByRole('switch')
+    const sw = await screen.findByRole('checkbox')
     fireEvent.click(sw)
     expect(await screen.findByRole('status')).toHaveTextContent(/blocked/)
     expect(sw).toHaveAttribute('aria-checked', 'false')

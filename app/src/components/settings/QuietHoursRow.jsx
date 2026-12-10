@@ -3,9 +3,8 @@
 // Server: PUT /api/alerts/routing/quiet {start,end} (minutes after midnight ET; both null = off). Renders nothing
 // while the routing surface is dark, like RoutingRow beside it.
 import { useEffect, useState } from 'react'
-import Switch from '../ui/Switch'
-import styles from '../../pages/Settings.module.css'
-import sw from '../../pages/settings/SoundPicker.module.css'
+import { CheckRow, Note } from '../../pages/settings/SettingsKit'
+import kit from '../../pages/settings/SettingsKit.module.css'
 
 export const DEFAULT_QUIET = { start: 20 * 60, end: 7 * 60 }
 export const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
@@ -37,28 +36,27 @@ export default function QuietHoursRow({ fetcher = fetch }) {
     try { setRule(await call(fetcher, 'PUT', '/api/alerts/routing/quiet', { start, end })) } catch (e) { setMsg(e.message) }
   }
   return (
-    <div className={styles.prefRow} data-testid="quiet-hours-row">
-      <div className={styles.prefLabelGroup}>
-        <span className={styles.prefLabel}>Quiet hours</span>
-        <span className={styles.prefDesc}>
-          {on
-            ? `${rule.quiet_now ? 'Quiet now. ' : ''}No push or email between these times (Eastern). Alerts still run, show in your bell and go to webhooks.`
-            : 'Hold back push and email overnight. Alerts still run and show in your bell.'}
-        </span>
+    <div data-testid="quiet-hours-row">
+      <CheckRow
+        checked={on}
+        onChange={(next) => (next ? save(DEFAULT_QUIET.start, DEFAULT_QUIET.end) : save(null, null))}
+        label="Quiet hours"
+        hint={on
+          ? `${rule.quiet_now ? 'Quiet now. ' : ''}No push or email between these times. Alerts still run, show in your bell and go to webhooks.`
+          : 'Hold back push and email overnight. Alerts still run and show in your bell.'}
+      >
         {on && (
-          <span className={styles.prefDesc} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
-            <input type="time" aria-label="Quiet from" className={styles.select} value={toHHMM(rule.quiet_start)}
+          <span className={kit.inline}>
+            <input type="time" aria-label="Quiet from" value={toHHMM(rule.quiet_start)}
               onChange={(e) => e.target.value && save(toMinutes(e.target.value), rule.quiet_end)} />
-            <span>to</span>
-            <input type="time" aria-label="Quiet until" className={styles.select} value={toHHMM(rule.quiet_end)}
+            <span className={kit.inlineWord}>to</span>
+            <input type="time" aria-label="Quiet until" value={toHHMM(rule.quiet_end)}
               onChange={(e) => e.target.value && save(rule.quiet_start, toMinutes(e.target.value))} />
-            <span>ET</span>
+            <span className={kit.inlineWord}>ET</span>
           </span>
         )}
-        {msg && <span className={styles.prefDesc} role="status">{msg}</span>}
-      </div>
-      <Switch checked={on} aria-label="Quiet hours" className={sw.sw} checkedClassName={sw.swOn} knobClassName={sw.knob}
-        onClick={() => (on ? save(null, null) : save(DEFAULT_QUIET.start, DEFAULT_QUIET.end))} />
+      </CheckRow>
+      <Note tone="bad">{msg}</Note>
     </div>
   )
 }

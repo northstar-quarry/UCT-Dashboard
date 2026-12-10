@@ -26,8 +26,11 @@ AREA_TYPES = {
     "candle": ("marker",),
     "cycle": ("marker",),
     "gap": ("band",),
+    "ref": ("line", "level"),      # r19 B3: an AVWAP curve (pts, one per session) and a weekly level
+    "concepts": ("marker",),       # r19 B7: the traders' named setups + IBD / Market School signals (v6/concepts.py)
 }
-TAG_TYPES = {("sr", "level"), ("sr", "band"), ("pattern", "pivot")}      # C7: the tag column is S/R + pivot only
+TAG_TYPES = {("sr", "level"), ("sr", "band"), ("pattern", "pivot"),      # C7: the tag column is S/R + pivot ...
+             ("ref", "level")}                                           # ... and (r19 B3) the weekly levels, tagged W
 
 READ_LINE_MAX = 90
 HOVER_TITLE_MAX = 48
@@ -341,7 +344,8 @@ def validate(payload) -> list:
 # appear: it is a separate card, never mark text. Odds, win rates, scores, targets, "EP" and persona names stay banned.
 PLAN_ALLOWED = ("stop", "size", "position", "ATR", "R multiple")
 PLAN_STATUSES = ("trigger", "no trigger")
-PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle", "pullback")   # pullback: r15 H3
+PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle", "pullback",   # pullback: r15 H3
+                "avwap")                                                               # r19 B3: AVWAP reclaim
 PLAN_STOP_KINDS = ("tight", "structure")
 PLAN_RISK_MAX = 2.0           # UCT: never more than 2% of the account on one trade
 

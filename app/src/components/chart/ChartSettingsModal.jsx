@@ -50,7 +50,7 @@ import { keepIndicatorState } from './indicatorPreservation'
 import { recordIndicatorChange } from './indicatorHistoryStore'
 import TypeGlyph from './ChartTypeGlyph'
 import ChoiceMenu from './ChoiceMenu'
-import WidgetSettingsSection, { useWidgetLook } from '../../pages/charts/density/WidgetSettingsSection'
+import WidgetSettingsSection, { useWidgetLook, ChartsOnBoardSection } from '../../pages/charts/density/WidgetSettingsSection'
 import { APPEARANCE_SECTION_KEYS } from './chartAppearance'
 import Switch from '../ui/Switch'
 import { PANE_LOOK } from './pane/paneLook'
@@ -1210,27 +1210,8 @@ function ChartSettingsModal({
               )}
             </div>
           )}
-          {/* "Widgets match this chart" (owner 11-27): a LIVE link — every widget on the board wears this
-              chart's background, gradient and up/down colours and keeps following it. Same door object as
-              "Apply to all charts"; absent off the workspace. */}
-          {applyToAllCharts?.matchWidgets && (() => {
-            const mw = applyToAllCharts.matchWidgets
-            const on = mw.isOn()
-            return (
-              <div className={styles.applyAll} data-match-widgets="">
-                <button
-                  type="button"
-                  className={styles.tplBtn}
-                  aria-pressed={on}
-                  data-guide="chartSettings.matchWidgets"
-                  title={on
-                    ? 'Widgets follow this chart’s background and colours. Click to stop.'
-                    : 'Make every widget on this board wear this chart’s background, gradient and colours, and follow it when you change it.'}
-                  onClick={() => mw.set(!on)}
-                ><UIcon name={on ? 'check' : 'link'} size={14} gold={false} aria-hidden="true" /><span>{on ? 'Widgets match this chart' : 'Match widgets to this chart'}</span></button>
-              </div>
-            )
-          })()}
+          {/* ⚰️ "Widgets match this chart" (12-09): widget colors are set in ONE place, Widget settings → Board →
+              Colors → Match the chart. Chart settings sets charts only. */}
           <div className={styles.tplMenuWrap}>
             <button
               data-guide="chartSettings.templates"
@@ -1858,6 +1839,9 @@ function ChartSettingsModal({
           </section>
           {/* Timeframes/Favorites are managed on the chart's own timeframe menu (the
               ⌄ button) — star to favorite there; no separate settings section. */}
+          {/* Chart header, drawing tools, legend and range buttons for every chart on the board (owner 12-09: moved
+              here from Widget settings). Only on the /charts board. */}
+          <ChartsOnBoardSection ms={styles} />
           </>)}
           {activeTab === 'markers' && (<>
           <section className={styles.section}>
@@ -2152,7 +2136,6 @@ function ChartSettingsModal({
         onClose={() => setThemesOpen(false)}
         onApply={applyTheme}
         canApplyAll={!!onApplyThemeAll}
-        canApplyAllWidgets={!!onApplyThemeAllWidgets}
         currentSettings={settings}
         themeVars={themeVars}
       />
