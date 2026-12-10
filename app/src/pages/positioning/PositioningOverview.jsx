@@ -9,6 +9,7 @@
 // The math is positioningComposite.js; the history reads are useOverviewHistory.js.
 import { useMemo, useState } from 'react'
 import useSWR from 'swr'
+import { lastGoodOptions } from '../../lib/lastGood'
 import { Card, UnderlineTabs, sig } from '../breadth/signature/sigKit'
 import { fmtDay, PRICE_LINE } from '../breadth/signature/sigFormat'
 import styles from './Positioning.module.css'
@@ -252,13 +253,17 @@ function WhatFollowed({ composite, bars, loading }) {
 
 // ── The page ──────────────────────────────────────────────────────────────────
 
+export const OVERVIEW_URL = '/api/positioning/overview'
+
 export default function PositioningOverview({ onOpenCot, onOpenView }) {
-  const { data, error } = useSWR('/api/positioning/overview', fetcher, { revalidateOnFocus: false })
+  // (owner 2026-12-10) the last overview paints at once; a restart's 503 is retried behind it (lib/lastGood)
+  const { data, error } = useSWR(OVERVIEW_URL, fetcher,
+    lastGoodOptions(OVERVIEW_URL, { revalidateOnFocus: false }, d => Array.isArray(d?.gauges)))
   const [range, setRange] = useState('3y')
   const gauges = useMemo(() => data?.gauges || [], [data])
   const hist = useOverviewHistory(gauges)
 
-  if (error) return <div className={styles.error}>Could not load positioning ({error.message}).</div>
+  if (error && !data) return <div className={styles.error}>Could not load positioning ({error.message}).</div>
   if (!data) return <div className={styles.loading}>Loading…</div>
 
   const hi = data.thresholds?.hi ?? 90

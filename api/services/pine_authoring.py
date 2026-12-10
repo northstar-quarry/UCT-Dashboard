@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services import indicator_support
 from api.services import pine_capabilities
+from api.services import reply_voice
 
 REFERENCE_PATH = indicator_support.ALLOWLIST_PATH.parent / "assistantPineReference.json"
 
@@ -54,6 +55,12 @@ DRAWING_X_RULE = (
     "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
+#: ⭐⭐ (2026-12-10, house gallery rsi-divergence) WHAT THE MEMBER READS: the assistant's words (at most `REPLY_MAX_CHARS`,
+#: the tool schema's limit) and UCT's own lines after them (the unchecked line, the pivot, step-cap, not-built and
+#: verified lines). Capped at the assistant's limit, each UCT line cut the assistant's sentence mid-way ("but the...")
+#: and pushed the line before it out. The JavaScript lane's reply limit is the same number
+#: (`script_js_conversation.REPLY_MAX_CHARS`). Derived from the door lines' own allowance (`reply_voice`), never restated.
+SAID_MAX_CHARS = REPLY_MAX_CHARS + reply_voice.DOOR_LINES_ALLOWANCE
 
 #: ⭐ WHAT EACH ADMITTED CAPABILITY IS, IN THE WORDS THE ASSISTANT READS. Keyed by the runtime lane's
 #: capability id. A capability with no entry here is NOT written into the document (a new id is
@@ -583,6 +590,132 @@ def guard_empty_array_loops(script: Any) -> Any:
     return "\n".join(lines)
 
 
+#: (rule 16) a read that stops the script on an empty array: function form `array.first(a` and method form `a.first(`
+#: (``get`` only at index 0: any other index can be out of range whatever the size, and a size test does not mend it)
+_ARRAY_READ = re.compile(r"\barray\.(?:first|last|pop|shift)\([ \t]*(?P<f>[A-Za-z_]\w*)\b"
+                         r"|\barray\.get\([ \t]*(?P<g>[A-Za-z_]\w*)[ \t]*,[ \t]*0[ \t]*\)"
+                         r"|(?<![\w.])(?P<m>[A-Za-z_]\w*)\.(?:first|last|pop|shift)\(")
+#: an array made with no values (`array.new_float()`, `array.new_box(0)`, `array.new<float>(0, na)`), as declared
+_EMPTY_NEW = re.compile(r"(?m)^[ \t]*(?:var[ \t]+|varip[ \t]+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>\n]*>)?[ \t]+)?"
+                        r"(?P<n>[A-Za-z_]\w*)[ \t]*:?=[ \t]*array\.new(?:_\w+|<[^>\n]*>)\([ \t]*(?:0[ \t]*(?:[,)])|\))")
+_HEADER = re.compile(r"^(?P<ind>[ \t]*)(?P<kw>if|else[ \t]+if|while)[ \t]+(?P<cond>.+?)[ \t]*(?P<cm>//.*)?$")
+_DECL = re.compile(r"^(?P<ind>[ \t]*)(?P<lhs>(?:var[ \t]+|varip[ \t]+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>\n]*>)?[ \t]+)?"
+                   r"[A-Za-z_]\w*[ \t]*=)(?!=)[ \t]*(?P<rhs>.+?)[ \t]*(?P<cm>//.*)?$")
+
+
+def _possibly_empty(script: str) -> set:
+    """The arrays of a script that can hold no value when read: made empty, or shrunk anywhere (pop, shift, remove,
+    clear). An array made with values and never shrunk is left alone."""
+    names = {m.group("n") for m in _EMPTY_NEW.finditer(script)}
+    for m in re.finditer(r"\barray\.(?:pop|shift|remove|clear)\([ \t]*([A-Za-z_]\w*)|(?<![\w.])([A-Za-z_]\w*)\."
+                         r"(?:pop|shift|remove|clear)\(", script):
+        names.add(m.group(1) or m.group(2))
+    return names
+
+
+def _size_guarded(lines: List[str], at: int) -> bool:
+    """Whether a block enclosing line ``at`` is an `if` / `while` / `for` that tests an array's size (its own, or a list
+    kept beside it and pushed together: the author has thought about the empty case there)."""
+    width = len(_indent(lines[at]))
+    for line in reversed(lines[:at]):
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        w = len(_indent(line))
+        if w < width:
+            width = w
+            if re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
+                return True
+            if w == 0:
+                return False
+    return False
+
+
+def _size_tested(line: str, name: str, upto: int, script: str = "") -> bool:
+    """Whether ``line`` already tests the array's size in a `?:` before position ``upto`` (a lazy arm): the size call
+    itself, or a name the script sets to it (``n = array.size(a)`` ... ``n > 0 ? array.last(a) : na``)."""
+    head = re.sub(r"\s+", "", line[:upto])
+    held = re.findall(rf"(?m)^[ \t]*(?:var[ \t]+)?(?:int[ \t]+)?([A-Za-z_]\w*)[ \t]*:?=[ \t]*(?:array\.size\([ \t]*{name}"
+                      rf"[ \t]*\)|{name}\.size\([ \t]*\))[ \t]*(?://.*)?$", script)
+    for size in [f"array.size({name})", f"{name}.size()"] + held:
+        for at in [k.start() for k in re.finditer(rf"(?<![\w.]){re.escape(size)}(?![\w(])" if size in held
+                                                   else re.escape(size), head)]:
+            if "?" in head[at:]:
+                return True
+    return False
+
+
+#: calls Pine allows only at the top level of a script (never inside an `if`): a read in one is guarded in place
+_GLOBAL_ONLY = re.compile(r"[ \t]*(?:plot\w*|bgcolor|barcolor|fill|hline|alertcondition)[ \t]*\(")
+
+
+def _call_end(code: str, start: int) -> Optional[int]:
+    """The index just past the bracket that closes the first `(` at or after ``start``; None when unbalanced."""
+    depth = 0
+    for k in range(code.index("(", start), len(code)):
+        depth += {"(": 1, ")": -1}.get(code[k], 0)
+        if depth == 0:
+            return k + 1
+    return None
+
+
+def guard_empty_array_reads(script: Any) -> Any:
+    """(rule 16) A read of a possibly-empty array (``array.first/last/get/pop/shift``, function or method form) that no
+    enclosing `if` / `while` on its size guards is put under one. Pine v5's `and` evaluates BOTH sides, so
+    ``array.size(a) > 0 and array.first(a) > x`` still stops the script on an empty array: an `if` / `while` test
+    becomes the lazy arm ``array.size(a) > 0 ? (<test>) : false`` (a leading size test joined by `and` is folded into
+    it), a declaration ``x = array.size(a) > 0 ? (<expr>) : na``, and any other statement goes under
+    ``if array.size(a) > 0``. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or not re.search(r"\.(?:first|last|get|pop|shift)\(", script):
+        return script
+    names = _possibly_empty(script)
+    if not names:
+        return script
+    lines = script.split("\n")
+    for _ in range(_GUARD_MAX):
+        hit = None
+        for i, line in enumerate(lines):
+            code = line.split("//", 1)[0]
+            if not code.strip() or re.match(r"[ \t]*for\b", code):
+                continue
+            for m in _ARRAY_READ.finditer(code):
+                name = m.group("f") or m.group("g") or m.group("m")
+                if name not in names or _size_tested(code, name, m.start(), script):
+                    continue
+                if _size_guarded(lines, i):
+                    continue
+                hit = (i, name, m.start())
+                break
+            if hit:
+                break
+        if hit is None:
+            break
+        i, name, at = hit
+        size = f"array.size({name})"
+        line = lines[i]
+        h = _HEADER.match(line)
+        end = _call_end(line, at) if _GLOBAL_ONLY.match(line) else None
+        d = None if h else _DECL.match(line)
+        nxt = next((x for x in lines[i + 1:] if x.strip()), "")
+        if end is not None:
+            lines[i] = f"{line[:at]}({size} > 0 ? {line[at:end]} : na){line[end:]}"
+        elif h:
+            cond = h.group("cond")
+            lead = re.match(rf"(?:array\.size\([ \t]*{name}[ \t]*\)|{name}\.size\([ \t]*\))[ \t]*(?:>[ \t]*0|>=[ \t]*1|!=[ \t]*0)"
+                            r"[ \t]+and[ \t]+(?P<rest>.+)$", cond)
+            rest = lead.group("rest") if lead and " or " not in lead.group("rest") else cond
+            lines[i] = f"{h.group('ind')}{h.group('kw')} {size} > 0 ? ({rest}) : false" + (
+                f" {h.group('cm')}" if h.group("cm") else "")
+        elif d and not d.group("lhs").lstrip().startswith("["):
+            lines[i] = f"{d.group('ind')}{d.group('lhs')} {size} > 0 ? ({d.group('rhs')}) : na" + (
+                f" {d.group('cm')}" if d.group("cm") else "")
+        elif len(_indent(nxt)) <= len(_indent(line)):
+            ind = _indent(line)
+            lines[i:i + 1] = [f"{ind}if {size} > 0", f"{ind}    {line[len(ind):]}"]
+        else:
+            names.discard(name)                  # a line that opens a block of its own: left as written
+    return "\n".join(lines)
+
+
 #: ⭐ ONE SENTENCE PER PITFALL, keyed by the generator's pitfall id (`PITFALL_PROBES`). Printed only
 #: while the reference says that pitfall still STANDS (its probe did not run fully).
 PITFALL_WORDS: Dict[str, str] = {
@@ -639,13 +772,13 @@ CONTRACT = """You write ONE complete Pine Script indicator for UCT's chart engin
 THE RULES
 1. Write Pine v5: the first line is `//@version=5`, then `indicator("<name>", overlay=<true|false>)`. Never `strategy(...)`, never `library(...)`, never `import`.
 2. Use ONLY the functions, constants, outputs and language features listed in this document. This engine is not TradingView: a built-in that is not listed here is refused, and a script that uses one does not run. If the request cannot be met with what is listed, say so (disposition `unsupported`) and name the closest thing that can be built. Never substitute a different indicator under the same name.
-3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute.
-4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title.
+3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
+4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
 6. Stay inside the limits listed below. A script is at most a few hundred lines.
 7. If you are sent an engine refusal for a script you wrote, fix exactly what it names and return the whole corrected script. Do not change what the member asked for to make the refusal go away; if the engine cannot do it, say so.
 8. When the request comes with RECIPES, start from the closest one: each is a whole script this engine runs as written and whose numbers were checked. Keep its structure, change what the request needs (the numbers, the condition, the colours, the title), and never import a habit from another platform that the recipe does not use.
-9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words.
+9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words. {latest_event} {from_high} {divergence}
 10. For a well-known indicator, when this document lists Pine's OWN function for it, CALL that function: do not re-derive its maths by hand. {own_functions}When this document lists none, write the published calculation yourself and say in `reply` which definition you used.
 11. Draw ONLY what the member asked for. A request for a count or a signal is that one plot or mark: do not add a label on every event, a summary table, a background colour, extra shapes or an `alertcondition` the request did not name. Each extra is clutter and one more claim to get right. If something more would help, OFFER it in `reply` as its ONE closing offer ("Want each day marked too?") and leave it out of the script. When the request is ONLY a drawing (a box, a line, labels, a table) and names no plotted line, still `plot` the value the drawing is made from, because a script here must plot at least one value; but make that plot INVISIBLE with a fully transparent colour (`plot(level, "Level", color=color.new(color.gray, 100))`) and, if `reply` mentions it, say only that a hidden plot is there because a script here must plot at least one value. Never give it another purpose (such as alerts) unless the script itself uses it. Never hide a plot the member asked to see.
 12. {number_on_bars}
@@ -716,7 +849,41 @@ FINANCIAL_PERIOD_RULE = (
 #: missed (`guard_empty_array_loops`).
 EMPTY_ARRAY_LOOP_RULE = (
     "A loop to `array.size(a) - 1` runs i = 0 and -1 on an EMPTY array (Pine counts down) and `array.get` stops the "
-    "script: put it under `if array.size(a) > 0`, or use `for x in a`.")
+    "script: put it under `if array.size(a) > 0`, or use `for x in a`. The same for `array.first`, `array.last`, "
+    "`array.get`, `array.pop` and `array.shift` on an array that can be empty, and Pine's `and` evaluates both sides: "
+    "`array.size(a) > 0 and array.first(a) > x` still stops the script. Write `array.size(a) > 0 ? array.first(a) > x : "
+    "false`, or read it inside `if array.size(a) > 0`.")
+
+#: ⭐⭐ RULES 3, 4 AND 9, THEIR LAST SENTENCES (2026-12-10, house gallery, 9 failures at master 39245b1cf5): readings the assistant got wrong, each
+#: a general rule, never one prompt's answer. anchored-vwap-earnings anchored on the FIRST earnings bar of the chart and
+#: said nothing when the symbol (an ETF) had none; high-52w-proximity read `ta.highest(high, 252)[1]`, so a bar AT its
+#: high read above 0; a fixed guide was drawn as `plot(0 * close)` (a legend value on every bar); rsi-divergence found
+#: its swings on the RSI, not on price; gap-up-volume-box applied `low > high[1]` and the reply never said so; and
+#: macd-histogram-regime's colour, a `?:` nested inside the arms of another, is one the chart does not read (its
+#: values were drawn in the text colour, four colours asked for, none drawn).
+LATEST_EVENT_RULE = (
+    "\"Anchor at the latest event\" (the last earnings report, the last pivot, the last gap) is the MOST RECENT bar where "
+    "the event fires, moved forward each time it fires again (`var int anchorBar = na`, `if event` then `anchorBar := "
+    "bar_index`), never the first one on the chart. When the symbol can have no such event (an ETF or an index has no "
+    "earnings) or none is on the chart, draw nothing and say so in `reply`; never fall back silently to another anchor.")
+FROM_HIGH_RULE = (
+    "Distance from the N-bar high (or low) INCLUDES the current bar unless the member says \"before today\" or "
+    "\"prior\": `ta.highest(high, 252)`, never `ta.highest(high, 252)[1]`, so a bar that makes the high reads 0.")
+GUIDE_LINE_RULE = (
+    "A fixed guide line (zero, 70 and 30, a threshold setting) is `hline(level, \"Title\")`. Never `plot(0 * close)` or "
+    "`plot(close - close + level)`: that is a plotted series with a value in the legend on every bar.")
+DIVERGENCE_RULE = (
+    "A divergence compares PRICE swings with the oscillator at the same bars: find the swings on price "
+    "(`ta.pivothigh(high, l, r)`, `ta.pivotlow(low, l, r)`) and read the oscillator on those pivot bars (`osc[r]`). "
+    "Swings found on the oscillator are another indicator; if you build that, say so in `reply`.")
+EVERY_CONDITION_RULE = (
+    "`reply` names EVERY condition the script applies, including any you added that the member did not ask for (a "
+    "gap that must also clear the prior high, `low > high[1]`; a minimum price; a trend filter). A condition in the "
+    "code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.")
+FLAT_COLOUR_RULE = (
+    "A colour chosen among several states is ONE flat chain, `a ? x : b ? y : z` (`h >= 0 and up ? strong : h >= 0 ? "
+    "pale : not up ? strongRed : paleRed`), never a `?:` inside the arm of another `?:`: the chart does not read a "
+    "nested choice and draws the plot in one plain colour.")
 
 #: ⭐ RULE 14: A FIGURE THE MEMBER MUST FILL IN (found by the first full live run of the value cases, 2026-11-22). On
 #: the formula door an "average cost" setting was drawn bare: a line at price 0 until filled, squeezing the chart. A
@@ -975,7 +1142,10 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{number_on_bars}", NUMBER_ON_BARS_RULE)
             .replace("{percent_format}", PERCENT_FORMAT_RULE).replace("{fill_in}", FILL_IN_RULE)
             .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{prior_period}", PRIOR_PERIOD_RULE)
-            .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE))
+            .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE)
+            .replace("{latest_event}", LATEST_EVENT_RULE).replace("{from_high}", FROM_HIGH_RULE)
+            .replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
+            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE))
 
 
 def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[str]] = None) -> str:

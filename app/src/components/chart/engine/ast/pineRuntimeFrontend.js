@@ -9969,6 +9969,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!node || typeof node !== 'object') {
       throw new RuntimeRefusal('runtime:statement', 'an expression this front end cannot read')
     }
+    // ⭐⭐ (census wave 3, 2026-12-10) A SYMBOL'S TEXT IS A STRING CONSTANT IN THIS LANE TOO, read BEFORE the pure-subtree
+    // column shortcut (a bare `syminfo.ticker` is a pure subtree, and the columnar lane cannot carry text), exactly as
+    // `timeframe.period` is (the `name` case below): `table.cell(t, 0, 0, syminfo.ticker)`, `"[" + syminfo.ticker + "]"`. The
+    // value is the binding's own (`bindConsts`, `bind.js::symbolConstantsWith`: the ticker always, the rest only
+    // where their witness table holds the exchange), the one authority the plot and object lanes read; this
+    // lane carries strings, so the text is carried, not asked of the columnar resolver (which can only ASK about
+    // text, and refused a bare read as `interpret:bind-time-text` with the field settled). A field the binding
+    // did not settle is absent and falls through to that refusal, by name, unchanged. ⛔ TEXT FIELDS ONLY: the
+    // binding also holds the NUMBER fields as decimal text (`syminfo.mintick`, `pointvalue`, `mincontract`), and those
+    // must stay numbers (a strategy's broker reads them).
+    if (node.type === 'name' && SYMINFO_TEXT_FIELDS.has(node.name) && typeof bindConsts[node.name] === 'string') {
+      return str(bindConsts[node.name])
+    }
     // ⭐⭐ W6-T10 — AN ENUM VALUE STANDS ONLY WHERE ITS PARENT ADMITTED IT (`enumOk`; see
     // the enum helpers above), and is refused by name anywhere else.
     if (enumDecls.size) {
@@ -13698,6 +13711,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `na` (Pine's rule). The first cut guessed bool from tokens and missed user
    *  functions, `timeframe.isdaily`, `array.get`, and a target declared `bool`. */
   const NON_BOOL_TYPES = new Set(['float', 'int', 'string', 'color'])
+  /** The `syminfo.*` fields whose value is TEXT in Pine (the binding's number fields, `mintick` / `pointvalue` /
+   *  `mincontract`, are decimal text there and stay numbers). */
+  const SYMINFO_TEXT_FIELDS = new Set(['syminfo.ticker', 'syminfo.tickerid', 'syminfo.prefix', 'syminfo.root',
+    'syminfo.currency', 'syminfo.basecurrency', 'syminfo.timezone', 'syminfo.session', 'syminfo.description',
+    'syminfo.type', 'syminfo.industry', 'syminfo.sector'])
   const TYPE_WORDS = new Set(['float', 'int', 'string', 'color', 'bool'])
   const NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4',
     'bar_index', 'time', 'time_close', 'last_bar_index', 'timenow',

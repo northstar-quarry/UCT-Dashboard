@@ -6,8 +6,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
 const snaps = new Map()
+const wakes = new Map()
 const fakeStore = {
-  registry: { has: (k) => snaps.has(k), subscribe: () => () => {} },
+  registry: { has: (k) => snaps.has(k), subscribe: (k, cb) => { wakes.set(k, cb); return () => wakes.delete(k) } },
   getBaseSnapshot: (k) => snaps.get(k) ?? null,
 }
 vi.mock('../../data/barStore/index', () => ({ getBarStore: () => fakeStore }))
@@ -18,7 +19,7 @@ vi.mock('./neighborFrames', async (orig) => {
   return { ...real, idleSupported: () => true, scheduleIdle: (owner, rank, gen) => { scheduled.push({ owner, rank, gen }) } }
 })
 
-const { prepareRow, useNeighborFrames, PREPARE_RANKS } = await import('./useNeighborFrames')
+const { prepareRow, useNeighborFrames, PREPARE_RANKS, REPREPARE_MS, TYPED_LANDED_MS } = await import('./useNeighborFrames')
 const { deriveCustomTf, customSpecOf } = await import('./customTfRows')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const { legacyBars } = await import('../../data/barStore/adapter')
@@ -66,6 +67,8 @@ beforeEach(() => {
   nf.__resetDerivedForTests()
   __resetTfHabitForTests()
   snaps.clear()
+  wakes.clear()
+  nf.__resetScanForTests()
   scheduled.length = 0
   prepared = []
   engineRef = { current: { binder: { prepare: function* (row) { prepared.push(row); yield } } } }
@@ -121,5 +124,57 @@ describe('useNeighborFrames schedules the habitual timeframes', () => {
       drain(scheduled[0].gen)
       expect(nf.neighborFramesStats().barsPrepared).toBe(1)   // W was the first neighbour, and its bars are held
     } finally { vi.useRealTimers() }
+  })
+})
+
+// (2026-12-10, linked charts) the typed ticker is named when the PANE IT IS TYPED IN has its rows; a linked chart's own
+// timeframe lands a moment later, and Enter follows within a few keystrokes: that chart prepares the row as it lands.
+describe('a typed next symbol whose rows land after it was named', () => {
+  const row = (sym, status) => Object.freeze({ key: keyFor(sym, '60'), tf: '60', bars: status === 'current' ? hourly() : null, developing: null, baseRev: 2, status, restSeen: true })
+  const start = () => {
+    snaps.set(keyFor('TTT', '60'), row('TTT', 'provisional'))
+    renderHook(() => useNeighborFrames({ on: true, sym: 'HHH', tf: '60', showExtended: false, engineRef, recipes: recipes() }))
+    vi.advanceTimersByTime(50)
+  }
+  const lands = () => { snaps.set(keyFor('TTT', '60'), row('TTT', 'current')); wakes.get(keyFor('TTT', '60'))() }
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('is prepared as they land', () => {
+    nf.publishTypedNext('HHH', 'TTT')
+    start()
+    scheduled.length = 0
+    lands()
+    expect(scheduled, 'never inside the store\u2019s own dispatch').toHaveLength(0)
+    vi.advanceTimersByTime(TYPED_LANDED_MS)
+    expect(TYPED_LANDED_MS).toBeLessThan(REPREPARE_MS / 4)
+    expect(scheduled.map((x) => x.rank)).toEqual([0])
+    drain(scheduled[0].gen)
+    expect(nf.neighborFramesStats().barsPrepared).toBe(1)
+    expect(prepared.map((p) => p.sym)).toEqual(['TTT'])
+  })
+
+  it('CONTROL: a list\u2019s next row still waits for its rows to settle', () => {
+    nf.publishScanNeighbors('HHH', ['TTT'])
+    start()
+    scheduled.length = 0
+    lands()
+    vi.advanceTimersByTime(REPREPARE_MS - 1)
+    expect(scheduled).toHaveLength(0)
+    vi.advanceTimersByTime(2)
+    expect(scheduled.map((x) => x.rank)).toContain(0)
+  })
+
+  it('a chart that has moved on prepares nothing for it', () => {
+    nf.publishTypedNext('HHH', 'TTT')
+    snaps.set(keyFor('TTT', '60'), row('TTT', 'provisional'))
+    const h = renderHook(() => useNeighborFrames({ on: true, sym: 'HHH', tf: '60', showExtended: false, engineRef, recipes: recipes() }))
+    vi.advanceTimersByTime(50)
+    const wake = wakes.get(keyFor('TTT', '60'))
+    scheduled.length = 0
+    wake()
+    h.unmount()
+    vi.advanceTimersByTime(REPREPARE_MS * 2)
+    expect(scheduled).toHaveLength(0)
   })
 })

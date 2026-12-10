@@ -29,6 +29,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import useSWR from 'swr'
+import { lastGoodOptions } from '../../../lib/lastGood'
 import jsonFetcher from '../../../utils/jsonFetcher'
 
 /** The server's own session cap (`_SERIES_MAX_SESSIONS_DEFAULT`), mirrored as the client
@@ -122,11 +123,12 @@ export default function useBreadthSeries(keys, from, to, { keepPrevious = false 
   }, [])
   useEffect(() => () => abortRef.current?.abort(), [])
 
-  const { data, error, isLoading, mutate } = useSWR(req.url, fetcher, {
+  // (owner 2026-12-10) the window's last answer paints at once (lib/lastGood); a 4xx (the dark endpoint) is never
+  // retried, a restart's 5xx is, quietly, behind what is on screen
+  const { data, error, isLoading, mutate } = useSWR(req.url, fetcher, lastGoodOptions(req.url, {
     revalidateOnFocus: false,
-    shouldRetryOnError: false,     // a dark endpoint 404s; retrying it is noise
     keepPreviousData: keepPrevious,
-  })
+  }, d => Array.isArray(d?.dates) && d.dates.length > 0))
 
   // An abort is this hook cancelling itself, not a failure to report.
   const realError = error && error.name !== 'AbortError' ? error : null
@@ -154,7 +156,8 @@ export default function useBreadthSeries(keys, from, to, { keepPrevious = false 
     span: req.span,
     tooWide: req.tooWide,
     maxSessions: MAX_SESSIONS,
-    error: realError,
+    // a kept or earlier answer on screen is never replaced by an error panel (it is retried behind it)
+    error: data ? null : realError,
     isLoading: !!req.url && isLoading && !realError,
     // The previous window's answer, shown while this one loads (only with `keepPrevious`).
     stale: keepPrevious && !!req.url && isLoading && !realError && !!data,

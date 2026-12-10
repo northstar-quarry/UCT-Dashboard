@@ -6,8 +6,8 @@
    "id": "P1",
    "mutant": "the arrow row is drawn again (as a line of its value)",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor') || plotarrowWithheld(o)",
-   "to": "  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor')",
+   "from": "  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !colouredConstant(o)) || plotarrowWithheld(o)",
+   "to": "  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !colouredConstant(o))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/plotarrowWithheld.test.js",
    "expectRed": "beside a plot"
   },

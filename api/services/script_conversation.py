@@ -1155,6 +1155,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if guarded != pine:
             trace["script"]["empty_array_loops"] = guarded.count("\n") - pine.count("\n")
             pine = guarded
+        # ⭐⭐ (2026-12-10, house gallery vcp) and a read of an array that can be empty (`array.first/last/get/pop/shift`),
+        # where Pine v5's eager `and` does not protect it: put under a lazy `?:` arm or an `if`, with no call
+        read_guarded = pine_authoring.guard_empty_array_reads(pine)
+        if read_guarded != pine:
+            trace["script"]["empty_array_reads"] = True
+            pine = read_guarded
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)

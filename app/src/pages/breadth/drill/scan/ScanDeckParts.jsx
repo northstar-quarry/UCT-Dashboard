@@ -132,10 +132,13 @@ function CountHistory({
   const show = (v) => (Number.isFinite(v) ? (fmt ? fmt(v) : v.toLocaleString()) : '—')
   const finite = vals.filter(Number.isFinite)
   const max = Math.max(...finite, 1)
-  // Counts start at zero; a signed or ratio column is drawn from its own low.
+  // Counts start at zero. ⛔ (owner 2026-12-10, "the yellow bar for today is not working") a SIGNED column (net
+  // advancers, 4% up vs down) was drawn up from its own low, so the lowest day — often today, −2,124 — drew a sliver and
+  // every other negative day a tall bar. A signed column is drawn from a zero line: up when above zero, down when below.
   const minV = Math.min(...finite, 0)
   const lo = minV < 0 ? minV : 0
   const span = Math.max(max - lo, 1e-9)
+  const zeroY = lo < 0 ? 28 * (Math.max(max, 0) / span) : 28            // where zero sits on the 28-high strip
   return (
     <div className={`${styles.tile} ${styles.tileCount}`}>
       <span className={styles.tileHead}>
@@ -159,12 +162,15 @@ function CountHistory({
           <svg className={styles.spark} viewBox={`0 0 ${vals.length * 3} 28`} preserveAspectRatio="none"
             role="img" aria-label={`${label || 'Stocks on this list'} each day, ${r.words}`} onMouseLeave={leave}>
             {vals.map((v, i) => {
-              const h = Number.isFinite(v) ? Math.max(1.5, (Math.max(0, v - lo) / span) * 28) : 0
+              const h = !Number.isFinite(v) ? 0
+                : lo < 0 ? Math.max(1.5, (Math.abs(v) / span) * 28)
+                  : Math.max(1.5, (Math.max(0, v - lo) / span) * 28)
+              const y = lo < 0 && Number.isFinite(v) && v < 0 ? zeroY : zeroY - h
               return (
                 <g key={i} onMouseEnter={() => enter(i)}>
                   <rect x={i * 3} y={0} width={3} height={28} fill="transparent" />
                   {/* The open day's bar is the one gold mark on the sparkline (owner 2026-11-19). */}
-                  <rect x={i * 3 + 0.4} y={28 - h} width={2.2} height={h} rx={0.6}
+                  <rect x={i * 3 + 0.4} y={Math.max(0, Math.min(28 - h, y))} width={2.2} height={h} rx={0.6}
                     data-now={i === last || undefined} data-hover={i === hover || undefined} />
                 </g>
               )

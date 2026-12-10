@@ -56,6 +56,31 @@ const pane = (props = {}) => render(<ChartPane sym="NVDA" tf="D" onTfChange={() 
 const SETTLE = 130     // past TYPED_LOCAL_SETTLE_MS
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+test('a typed ticker tells the host (the linked charts\u2019 device reads) once, whichever lane is first; the chart\u2019s own warm still runs', () => {
+  const host = vi.fn()
+  pane({ onTypedIntent: host })
+  chartSearch().onTypedExact('AMD')
+  expect(host.mock.calls).toEqual([['AMD']])
+  expect([storeWarm, poolWarm, legacyWarm].some((m) => m.mock.calls.length), 'no network warm for it').toBe(false)
+  chartSearch().onTypedIntent('AMD')
+  expect(host).toHaveBeenCalledTimes(1)
+  expect(storeWarm).toHaveBeenCalledWith('AMD', 'D', expect.anything())
+  chartSearch().onTypedIntent('AMZN')
+  expect(host.mock.calls).toEqual([['AMD'], ['AMZN']])
+})
+
+test('the exact lane is offered only with the device store on and a host to tell', () => {
+  pane({ onTypedIntent: vi.fn() })
+  expect(typeof chartSearch().onTypedExact, 'CONTROL').toBe('function')
+  cleanup(); search.props.length = 0
+  pane()
+  expect(chartSearch().onTypedExact).toBe(null)
+  cleanup(); search.props.length = 0
+  deviceOn.v = false
+  pane({ onTypedIntent: vi.fn() })
+  expect(chartSearch().onTypedExact).toBe(null)
+})
+
 test('one urgent device read at once (the top one); the others on the background lane after the text held; no network warm', async () => {
   const { TYPED_LOCAL_SETTLE_MS } = await import('../typedLocal')
   expect(TYPED_LOCAL_SETTLE_MS).toBeLessThan(SETTLE)

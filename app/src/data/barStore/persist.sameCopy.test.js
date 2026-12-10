@@ -23,6 +23,8 @@ const DAY = '2026-11-10'
 const T = (m) => etUnix(DAY, m)
 const bar = (m, c = 50) => ({ t: T(m), o: c, h: c + 0.05, l: c - 0.05, c, v: 100 })
 const closedTo = (lastM, fromM = 570) => { const o = []; for (let m = fromM; m <= lastM; m += 5) o.push(bar(m)); return o }
+/** the same candles on another price basis (a split since): a copy the reducer refuses, whatever its stamp */
+const split = (rows) => rows.map((b) => ({ ...b, o: b.o * 2, h: b.h * 2, l: b.l * 2, c: b.c * 2 }))
 const NOW = T(960 + 120) * 1000                              // 18:00 ET: every bucket of the day has ended
 const K = keyOf({ sym: 'AAA', tf: '5' })
 
@@ -53,19 +55,20 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW) })
 afterEach(() => { vi.useRealTimers() })
 
-/** an entry holding copy A (through 11:26), then a NEWER copy of the same rows: the reducer answers with the same entry */
+/** an entry holding copy A (through 11:26), then a NEWER copy the reducer refuses: it answers with the same entry. (2026-12-10:
+ *  it was a newer copy of the SAME rows, which now lands: its stamp says they are complete further on, prefetch.deviceQuietName) */
 async function held(opts) {
   const r = rig()
   r.cur.copy = copy(closedTo(685), T(686))
   expect(await r.look(), 'the first copy lands').toBe(true)
   expect(r.registry.peek(K).source).toBe('device')
-  const B = copy(closedTo(685), T(700), opts)
+  const B = copy(split(closedTo(685)), T(700), opts)
   r.cur.copy = B
   return { ...r, B, entry: r.registry.peek(K) }
 }
 
 describe('the same device copy on the same entry in the same minute is dispatched once', () => {
-  it('S1 a newer copy of the same rows: built once over six looks, the entry untouched', async () => {
+  it('S1 a newer copy the reducer refuses: built once over six looks, the entry untouched', async () => {
     const r = await held()
     for (let i = 0; i < 6; i++) expect(await r.look()).toBe(false)
     expect(r.registry.peek(K), 'the entry is the same object').toBe(r.entry)
@@ -79,11 +82,11 @@ describe('the same device copy on the same entry in the same minute is dispatche
     expect(r.registry.peek(K)).toBe(r.entry)
   })
 
-  it('S3 another copy (other columns) of the same rows is dispatched', async () => {
+  it('S3 another copy (other columns) is dispatched', async () => {
     const r = await held()
     await r.look(); await r.look()
     expect(r.B.built).toBe(1)
-    const C = copy(closedTo(685), T(700))
+    const C = copy(split(closedTo(685)), T(700))
     r.cur.copy = C
     await r.look()
     expect(C.built, 'a different copy is never skipped on what another did').toBeGreaterThanOrEqual(1)

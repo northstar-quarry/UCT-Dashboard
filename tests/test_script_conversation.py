@@ -155,6 +155,17 @@ def test_a_loop_over_an_arrays_indexes_is_guarded_before_the_member_gets_it(conv
     assert "if array.size(a) > 0\n    for i = 0 to array.size(a) - 1\n        s += array.get(a, i)" in r["script"]["pine"]
 
 
+def test_a_read_of_a_possibly_empty_array_is_guarded_before_the_member_gets_it(conv, clean_env, model, lane):
+    """(2026-12-10, house gallery vcp) Pine v5's `and` evaluates both sides, so `array.size(bs) > 0 and
+    array.first(bs) ...` still stops the script on bar 1: the door puts the read under a lazy `?:` arm
+    (`pine_authoring.guard_empty_array_reads`)."""
+    eager = (GOOD + "var bs = array.new_float()\nif close > open\n    array.push(bs, close)\n"
+             "while array.size(bs) > 0 and array.first(bs) < close - 5\n    array.shift(bs)\nplot(array.size(bs), \"N\")\n")
+    model([writes(eager)])
+    r = ask(conv)
+    assert "while array.size(bs) > 0 ? (array.first(bs) < close - 5) : false" in r["script"]["pine"]
+
+
 def test_any_other_request_takes_the_formula_turn_and_is_not_a_script(conv, clean_env, model, lane):
     client = model([emits(A_PATCH)])
     r = ask(conv, FORMULA_REQUEST)
@@ -493,7 +504,7 @@ def test_a_script_that_reads_where_the_chart_ends_is_said_to_wait_for_the_bar(co
     # and a lone table, box or label that reads the last bar is drawn all session)
     assert pine_authoring.FINISHED_BARS_LINE not in r["reply"]
     assert r["reply"] == "A label with the last close. " + pine_authoring.UNCHECKED_LINE
-    assert r["envelope"]["reply"] == r["reply"] and len(r["reply"]) <= pine_authoring.REPLY_MAX_CHARS
+    assert r["envelope"]["reply"] == r["reply"] and len(r["reply"]) <= pine_authoring.SAID_MAX_CHARS
     # CONTROL: the same picture updated on every bar reads nothing past its own bar, and is not said to wait
     model([writes(EVERY_BAR, name="Last close", reply="A label with the last close.")])
     r = ask(conv)
@@ -698,3 +709,21 @@ def test_a_sector_request_is_told_the_charts_sector_etf(monkeypatch):
     # CONTROL: a request that names no sector, or a chart with no symbol, is told nothing
     assert sc.sector_fact("add an RSI", {"sym": "NVDA"}) == "" and sc.sector_fact("vs sector", {}) == ""
     assert "SPDR sector ETF is XLK" in sc._request_text("plot relative strength vs its sector", {"sym": "NVDA"})
+
+
+def test_uct_lines_never_cut_the_assistants_words_or_each_other():
+    """(2026-12-10, house gallery rsi-divergence) a reply at the model's own limit, then UCT's unchecked line, then the
+    pivot line: the third line cut the assistant's sentence mid-way ("but the...") and pushed the unchecked line out.
+    What the member reads holds the assistant's words (at most `REPLY_MAX_CHARS`) WHOLE plus every UCT line, within
+    `SAID_MAX_CHARS`."""
+    words = ("Divergences are read at confirmed RSI pivots, comparing each pivot with the previous one only. " * 6).strip()
+    words = words[:pine_authoring.REPLY_MAX_CHARS]
+    said = pine_authoring.said_with_disclosure(words, None)
+    pivot = "A pivot is confirmed only 5 bars after it forms, so it is drawn back on the pivot bar itself once confirmed."
+    said = sc.said_with_line(said, pivot)
+    assert said == f"{words} {pine_authoring.UNCHECKED_LINE} {pivot}"
+    assert "..." not in said and len(said) <= pine_authoring.SAID_MAX_CHARS
+    # CONTROL: the member's text is still bounded, and a line is still never said twice
+    huge = sc.said_with_line("x" * 5000, pivot)
+    assert len(huge) <= pine_authoring.SAID_MAX_CHARS and huge.endswith(pivot)
+    assert sc.said_with_line(said, pivot) == said
