@@ -110,6 +110,8 @@ export const PREPARED = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UN
 // handoff waited on a lane-held warm request and the candles came 546-1,180 ms after the key,
 // while keys the store judged `context` painted in ~30 ms. `provisional` (a local-only copy
 // behind the frontier) stays out: that is the legacy handoff's rule too (`seriesDisplayable`).
+/** (2026-12-10) The backstop of a switch's pin (pinForSwitch): past the longest a switch is held (its 4 s guard, and the grace). */
+export const SWITCH_PIN_MS = 8000
 export const HANDOFF_PAINTS = Object.freeze([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
 /** The most linked charts' keys a typed warm fetches beside its own (_fetchLinked): a board's linked group is 2-4 charts. */
 export const LINKED_TYPED_MAX = 3
@@ -1468,6 +1470,9 @@ export function createPrefetch(o = {}) {
   function _localPaints(s, tf, showExtended) {
     if (!s || s.restSeen || !isIntradayTf(normTf(tf))) return false
     if (_deviceRefusal(s, showExtended)) return false
+    // ⛔ (2026-12-10: MRVL, NEM 1h from the lake, SNOW 1h from a saved copy, 8 - 60 bars short inside the view) the live feed's
+    // forming candle is not this copy's newest bar while bars are missing before it, or when it is all there is
+    if (s.deviceRows !== true && (s.liveGapFrom != null || !s.bars.length)) return false
     const rows = s.developing ? [...s.bars, s.developing] : s.bars
     const lastT = rows.length ? rows[rows.length - 1].t : null
     return isCacheCurrentForView(rows, lastT, normTf(tf), { session: extOf(showExtended) ? 'extended' : 'rth', nowMs: now() })
@@ -1968,6 +1973,12 @@ export function createPrefetch(o = {}) {
 
   /** ...and while it holds, THE bars request for that key, now (the chart's own when it is shown, which then joins it): the
    *  prepare's request, at `visible` rank, never a warm. Resolves with the snapshot; never rejects. */
+  /** The copy held of the chart a switch is about to show stays held until it does (registry `pinFor`): the release, or null. */
+  function pinForSwitch(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return key && S().peek(key) ? S().registry?.pinFor?.(key, SWITCH_PIN_MS) ?? null : null
+  }
+
   function askForDisplay(sym, tf, { showExtended, viewWindow = null, signal = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return Promise.resolve(null)
@@ -3620,7 +3631,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3677,6 +3688,7 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
+export function pinForSwitch(sym, tf, opts = {}) { return _f().pinForSwitch(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }
 /** Does the chart of (sym, tf) say "no data" now (the server's word, or the build's proof)? (createPrefetch `noDataNow`) */
 export function noDataNow(sym, tf, opts = {}) { return _f().noDataNow(sym, tf, opts) }

@@ -315,19 +315,21 @@ function _deltaFromHeld(st) {
 // a new bucket sets it.
 
 /** Is `sec` a minute of the key's session on an exchange trading day? */
-function _sessionMinute(state, sec) {
+function _sessionMinute(state, sec, session) {
   const iso = etDateOf(sec)
   const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
   if (dow === 0 || dow === 6 || isHolidayISO(iso)) return false
-  if (_sessionOf(state) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
+  if ((session ?? _sessionOf(state)) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
   return isRthBar(sec)
 }
 function _sessionOf(state) {
   const p = parseKey(state.key)
   return p?.session === 'eth' ? 'eth' : 'rth'
 }
+/** The session a chart of `state`'s key shows now: an extended view of a timeframe both sessions share says so in `ctx`. */
+const _viewSession = (state, ctx) => (_sessionOf(state) === 'eth' ? 'eth' : ctx?.session ?? 'rth')
 /** First EXPECTED bucket start strictly between closed row `lastT` and bucket `devT`, or null. */
-export function liveGapStart(state, lastT, devT) {
+export function liveGapStart(state, lastT, devT, session = undefined) {
   if (isDateTf(state.tf) || !finite(lastT) || !finite(devT) || devT <= lastT) return null
   // ⭐ SERVER PROOF FIRST (bar-contract.md §verified_through). A bucket the server VOUCHED for is
   // not missing when it holds no row — it is a proven-empty bucket (a thin name's quiet minute).
@@ -337,7 +339,7 @@ export function liveGapStart(state, lastT, devT) {
   let cur = floor
   // Bounded walk (a long weekend is ~6k minutes): out-of-session minutes step by one minute.
   for (let n = 0; cur < devT && n < 8000; n++) {
-    if (_sessionMinute(state, cur)) {
+    if (_sessionMinute(state, cur, session)) {
       const b = bucketOf(cur, state)
       if (b < floor) { cur = bucketEnd(b, state); continue }   // vouched for by the server
       return b >= devT ? null : b
@@ -660,7 +662,7 @@ function finalize(prev, next, ctx) {
   if (!('liveGapFrom' in next) && devChanged && n.developing && n.liveGapFrom == null
       && n.developing.src !== DEV_SRC.SERVER && n.developing.src !== DEV_SRC.LOCAL
       && (!prev.developing || prev.developing.t !== n.developing.t) && n.bars.length) {
-    const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t)
+    const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t, n.restSeen ? undefined : _viewSession(n, ctx))
     if (g != null) n.liveGapFrom = g
   }
   n.deltaFrom = computeDeltaFrom(n)
@@ -1657,6 +1659,11 @@ function _applyLocal(state, action, ctx, source) {
     adjBasis: ab ?? state.adjBasis,
     sealedSpans: spans,
     localHoleFrom,
+    // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
+    // feed first, the copy after it): the other order is finalize's
+    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+      ? { liveGapFrom: liveGapStart({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) },
+        bars[bars.length - 1].t, dev.t, _viewSession(state, ctx)) } : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
     source,
