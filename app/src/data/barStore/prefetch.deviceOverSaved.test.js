@@ -293,3 +293,46 @@ describe('a saved answer holding its own forming bar (saved at 10:02 ET inside t
     store.dispose()
   })
 })
+
+// ⛔⛔ (2026-12-10, the market-hours sweep: a hidden chart drawn from a saved copy was flipped to with 3 to 18 bars missing)
+// THE DOUBLE BUFFER'S FLIP ASKS OF A SAVED COPY WHAT THE SWITCH ASKS (prefetch.savedHold)
+describe('a saved copy the flip may not show (savedHold)', () => {
+  const NOW = Date.UTC(2026, 10, 20, 16, 1, 30)                // Fri 11:01:30 ET: the newest closed bucket is 10:55
+  const boots = (bars, savedAt = NOW - 60_000) => {
+    vi.setSystemTime(NOW)
+    const w = boot(null)
+    if (bars) saved(w.store, w.key, bars, savedAt)
+    return w
+  }
+  it('FS1 ends at the close of the day before (RAPP, HNRG), an hour behind, or days behind: held back', () => {
+    for (const [name, bars] of [['yesterday', rth(THU)], ['an hour behind', [...rth(THU), ...rth(FRI, 6)]], ['the morning before', rth(THU, 12)]]) {
+      const w = boots(bars)
+      expect(w.store.peek(w.key)?.source, 'NON-VACUITY: a saved copy').toBe('idb')
+      expect(w.pf.savedHold('NEWB', '5'), name).toMatch(/^(stale|behind)$/)
+      w.store.dispose()
+    }
+  })
+  it('FS2 one closed bar short: held back', () => {
+    const w = boots([...rth(THU), ...rth(FRI, 17)])
+    expect(w.pf.savedHold('NEWB', '5')).toBe('behind')
+    w.store.dispose()
+  })
+  it('FS3 CONTROL current, through the newest closed bucket: not held back', () => {
+    const w = boots([...rth(THU), ...rth(FRI, 18)])
+    expect(w.pf.savedHold('NEWB', '5')).toBe(null)
+    w.store.dispose()
+  })
+  it('FS4 CONTROL nothing held, D, a dated window, and the same short copy once the server has answered: not held back', () => {
+    const none = boots(null)
+    expect(none.pf.savedHold('NEWB', '5')).toBe(null)
+    none.store.dispose()
+    const w = boots(rth(THU))
+    expect(w.pf.savedHold('NEWB', 'D')).toBe(null)
+    expect(w.pf.savedHold('NEWB', '5', { viewWindow: { to: et(THU, 15, 0) } })).toBe(null)
+    expect(w.pf.savedHold('NEWB', '5'), 'NON-VACUITY').not.toBe(null)
+    w.store.registry.dispatch(w.key, { type: 'rest-full', key: w.key, gen: w.store.registry.getSnapshot(w.key).gen, payload: { ticker: 'NEWB', tf: '5', bars: rth(THU) } })
+    expect(w.store.peek(w.key).restSeen).toBe(true)
+    expect(w.pf.savedHold('NEWB', '5')).toBe(null)
+    w.store.dispose()
+  })
+})
