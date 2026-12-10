@@ -60,7 +60,7 @@
       "id": "AS-7",
       "mutant": "(L4) the action line is a SECOND 'This does not:' sentence beside the stand-in's",
       "file": "api/services/data_catalogue.py",
-      "from": "    at = text.lower().rfind(\"this does not:\")\n",
+      "from": "    at = max(low.rfind(\"this does not:\"), low.rfind(\"not included:\"))\n",
       "to": "    at = -1\n",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_REVIEW_H2\"",
       "expectRed": "test_REVIEW_H2_a_stand_in_line_naming_trades"

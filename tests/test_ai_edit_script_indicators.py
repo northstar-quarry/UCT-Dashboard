@@ -108,8 +108,11 @@ def test_a_follow_up_keeps_the_unchanged_parts_and_changes_the_asked_part(conv, 
     assert "<recent_turns>" in sent and "draw a 5% zigzag" in sent and "change it to 8%" in sent
     assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == ZIGZAG_8
     # UCT's own count of what was kept: 7 of the 8 working lines (the deviation changed; the version line and the
-    # `indicator(...)` declaration are not counted, review of #3762 L5)
-    assert sc.KEPT_LINE.format(kept=7, total=8) in r["reply"] and r["reply"].startswith("Changed the deviation to 8%.")
+    # `indicator(...)` declaration are not counted, review of #3762 L5). ⭐⭐ (2026-12-09, communication audit D4) the
+    # count is the TRACE's (`with_kept_line`), never the member's: an edit that kept most of the script says only what
+    # changed, and nothing it already drew is named again
+    assert sc.kept_lines(ZIGZAG, ZIGZAG_8) == (7, 8)
+    assert r["reply"] == "Changed the deviation to 8%."
     assert r["envelope"]["ops"] == []
 
 
@@ -127,7 +130,8 @@ def test_a_rewrite_the_writer_insists_on_is_kept_and_says_how_little_was_kept(co
     r = ask(conv, "make it mark swing pivots instead", script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["pine"] == REWRITTEN
     kept, total = sc.kept_lines(ZIGZAG, REWRITTEN)
-    assert sc.KEPT_LINE.format(kept=kept, total=total) in r["reply"] and kept < total / 3
+    # (2026-12-09, audit D4) a rewrite of most of the script is said in plain words, never as a count
+    assert sc.REWROTE_LINE in r["reply"] and "Kept " not in r["reply"] and kept < total / 3
 
 
 def test_an_edit_that_changed_nothing_is_an_answer_never_a_new_script(conv, clean_env, model, lane):
@@ -229,7 +233,8 @@ def test_a_javascript_follow_up_edits_the_working_program(conv, clean_env, model
     assert "<current_script>" in sent and "default: 14" in sent and "<recent_turns>" in sent
     assert r["ok"] is True and r["turn"] == "js" and r["script"]["source"] == RANGE_JS_20
     # (the `indicator({` opening and the bracket-only closing lines are not counted, review of #3762 L5)
-    assert sc.KEPT_LINE.format(kept=5, total=6) in r["reply"]
+    assert sc.kept_lines(RANGE_JS, RANGE_JS_20) == (5, 6)
+    assert "Kept " not in r["reply"] and sc.REWROTE_LINE not in r["reply"]      # (2026-12-09, audit D4) trace only
 
 
 def test_an_unchanged_javascript_edit_is_an_answer(conv, clean_env, model, lane):
@@ -318,7 +323,7 @@ def test_after_a_javascript_answer_a_band_follow_up_edits_that_program_not_a_new
     sent = first_request(client)
     assert "<current_script>" in sent and "bar.state.pv" in sent
     assert r["ok"] is True and r["turn"] == "js" and r["script"]["source"] == ANCHORED_JS_BAND
-    assert "Kept " in r["reply"]
+    assert "Kept " not in r["reply"] and r["reply"].startswith("Added an upper band 1% over the VWAP.")  # (audit D4)
 
 
 # ═══ 7. honest words: a pasted strategy, and a program in its own pane ═══
@@ -535,7 +540,7 @@ def test_a_pine_repair_that_fails_ships_the_first_valid_edit_with_its_kept_line(
     assert len(client.calls) == 2
     assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == REWRITTEN
     kept, total = sc.kept_lines(ZIGZAG, REWRITTEN)
-    assert r["reply"].startswith("Pivots.") and sc.KEPT_LINE.format(kept=kept, total=total) in r["reply"]
+    assert r["reply"].startswith("Pivots.") and sc.REWROTE_LINE in r["reply"] and kept < total / 2   # (audit D4)
     assert sc.UNCHANGED_LINE not in r["reply"]
 
 
@@ -549,7 +554,7 @@ def test_a_javascript_repair_that_fails_ships_the_first_valid_edit_with_its_kept
     assert len(client.calls) == 2
     assert r["ok"] is True and r["turn"] == "js" and r["script"]["source"] == REWRITTEN_JS
     kept, total = sc.kept_lines(RANGE_JS, REWRITTEN_JS)
-    assert r["reply"].startswith("Close minus open.") and sc.KEPT_LINE.format(kept=kept, total=total) in r["reply"]
+    assert r["reply"].startswith("Close minus open.") and sc.REWROTE_LINE in r["reply"] and kept < total / 2  # (D4)
 
 
 # ═══ 10. review of #3762: the count, the data rule, the bench, the picture (L5-L8) ═══
@@ -625,3 +630,18 @@ def test_the_script_lane_read_answers_the_doors_own_check(monkeypatch, mode, rol
     r = TestClient(app).get("/api/user-definitions/script-lane")
     assert r.status_code == 200 and r.json() == {"open": expected}
     assert sc.server_open(role == "admin") is sc.lane_open(["script"], role == "admin")
+
+
+# ═══ (2026-12-09, communication audit D4) the kept count is the trace's; a rewrite is said in plain words ═══
+
+def test_the_kept_count_goes_to_the_trace_and_the_member_reads_only_a_rewrite():
+    trace = {}
+    kept_most = sc.with_kept_line("Changed the deviation to 8%.", CARRIED, ZIGZAG_8, trace)
+    assert kept_most == "Changed the deviation to 8%." and trace["kept"] == sc.KEPT_LINE.format(kept=7, total=8)
+    trace = {}
+    rewrote = sc.with_kept_line("Pivots.", CARRIED, REWRITTEN, trace)
+    kept, total = sc.kept_lines(ZIGZAG, REWRITTEN)
+    assert rewrote == "Pivots. " + sc.REWROTE_LINE and trace["kept"] == sc.KEPT_LINE.format(kept=kept, total=total)
+    # CONTROL: a new indicator (no working script) is left exactly as written, and nothing is traced
+    trace = {}
+    assert sc.with_kept_line("Pivots.", None, REWRITTEN, trace) == "Pivots." and trace == {}
