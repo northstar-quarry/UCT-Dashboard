@@ -234,6 +234,63 @@ def test_the_once_a_session_shape_passes_every_gate_and_fires_once_a_session():
     assert sessions == [1, 1, 1, 1]
 
 
+def _extended_sessions(n_days, spike_day):
+    """5-minute bars from 04:00 to 15:55 New York (66 premarket bars, then 78 regular ones), October (UTC-4). On
+    ``spike_day`` a premarket close (12) sits above that session's opening range, and the 10:00 bar breaks it (11)."""
+    bars, day, done = [], dt.datetime(2026, 10, 1, 8, 0, tzinfo=dt.timezone.utc), 0
+    while done < n_days:
+        if day.weekday() < 5:
+            for i in range(144):
+                c = 10.0
+                if done == spike_day and i == 30:
+                    c = 12.0                                         # 06:30 premarket
+                if done == spike_day and i == 72:
+                    c = 11.0                                         # 10:00, after the 15-minute range
+                t = int((day + dt.timedelta(minutes=5 * i)).timestamp())
+                bars.append({"t": t, "o": c, "h": c + 0.05, "l": c - 0.05, "c": c, "v": 100})
+            done += 1
+        day += dt.timedelta(days=1)
+    return bars
+
+
+def _first_break(first):
+    run = call("accum", S("close"), op("?:", S(first), S("close"), call("max", S("self"), S("close"))), N(300))
+    brk = op("&&", op(">", S("close"), ORH), op("||", S(first), op("<=", offset(1, run), ORH)))
+    return op("&&", S("regularhours"), brk) if first == "regularfirst" else brk
+
+
+@pytest.mark.parametrize("lane,spelled,never", [
+    ("formula", "`regularfirst`", "`sessionfirst`"),
+    ("script", "`session.isfirstbar_regular`", "`ta.change(time(\"D\"))`"),
+    ("js", "`bar.session.regular`", "`bar.session.isNew`"),
+])
+def test_THE_RULE_ORB_every_lane_starts_the_session_at_0930_unless_premarket_is_asked(lane, spelled, never):
+    """(2026-12-10, local rig) opening-range and first-hour builds counted from 04:00 on bars with premarket."""
+    from api.services import door_build_rules as rules
+    said = rules.regular_session_rule(lane)
+    assert "09:30" in said and "premarket" in said and spelled in said and never in said
+    assert said in rules.text(lane)
+    prompt = {"formula": lambda: dc.system_prompt(), "script": lambda: sc.system_blocks()[0]["text"],
+              "js": lambda: sjs.system_blocks()[0]["text"]}[lane]()
+    assert said in prompt
+
+
+def test_THE_FINDING_ORB_the_once_a_session_shape_counts_from_the_0930_bar_on_extended_hours():
+    """(2026-12-10, local rig) On bars with premarket, `sessionfirst` is the 04:00 bar: a premarket close above the
+    opening range hid the session's first break. The shape the door hands over starts at `regularfirst` (09:30)."""
+    rule = dc.OPENING_RANGE_ONCE_RULE
+    assert "regularhours && close > openingRangeHigh(N) && (regularfirst ||" in rule and "sessionfirst" not in rule
+    bars = _extended_sessions(6, spike_day=5)
+    last = range(5 * 144, 6 * 144)
+    dc._check_tree("first", _first_break("regularfirst"))
+    good = ast_interpret.interpret(_first_break("regularfirst"), bars, {}, None, None, {"tf": "5"})
+    assert [i - 5 * 144 for i in last if good[i]] == [72]                # the 10:00 break, and only it
+    # CONTROL: counted from the calendar day's first bar (04:00), the arrow lands on the premarket spike and the
+    # session's own 10:00 break is hidden
+    old = ast_interpret.interpret(_first_break("sessionfirst"), bars, {}, None, None, {"tf": "5"})
+    assert [i - 5 * 144 for i in last if old[i]] == [30]
+
+
 # ═══ T072 / T237 / T062: the benchmark the door fills ══════════════════════════════════════════════════════════════
 
 T072 = "table bottom right: RS rating, last q eps growth, days to earnings, days to cover"

@@ -75,7 +75,7 @@ import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
-import { deviceTfOf } from '../deviceStore/extHours'
+import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -396,7 +396,8 @@ const SHORT_FULL_MAX = 4000
  *   'ext-hours' an EXTENDED view of a key both sessions share (1/5/15/30): the device copy is the regular-session view
  *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint. Not a copy
  *               of both sessions (2026-12-10, the extended-hours packs: reducer `deviceExt`), which is held to the
- *               extended clock instead; the 24-hour view is refused still (its night bars are in no pack)
+ *               extended clock instead; the 24-hour view is refused still (its night bars are in no pack): the chart that
+ *               shows it by its own word (`overnight`), and at a switch every chart while one on the page does
  *   'stale'     not complete through the last 2 minutes / the last closed session (deviceStore/fresh.js), and, while
  *               the regular session is open, not complete through the START of the key's current bucket (P3-M1): the
  *               device then lacks (part of) the bucket that just ended. A 1m copy never carries a forming row, so in
@@ -406,7 +407,7 @@ const SHORT_FULL_MAX = 4000
  *               bucket's start, after the stamp), so 'rolling' is gone.
  * `nowMs`: the SERVER'S time (lib/serverClock.serverNow), named by every caller; none named reads 'stale' (fresh.js).
  */
-export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false } = {}) {
+export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, overnight = viewShowOvernight() } = {}) {
   if (!s || s.deviceRows !== true || s.restSeen) return null
   // ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2): the device's rows stop painting with its worker. The rollback for
   // wrong device data must reach the rows an open page already holds, not only its next reload. `killed`: the caller's
@@ -416,7 +417,7 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
   if (!p) return null
   const intraday = isIntradayTf(p.tf)
   const ext = intraday && (p.session === 'eth' || (p.session == null && extended === true))
-  if (ext && (s.deviceExt !== true || viewShowOvernight())) return 'ext-hours'
+  if (ext && (s.deviceExt !== true || overnight || viewShowOvernight())) return 'ext-hours'
   if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext })) return 'stale'
   if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs)) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
   return null
@@ -525,7 +526,10 @@ export function createPrefetch(o = {}) {
   const session = (showExtended) => (extOf(showExtended) ? 'eth' : 'rth')
   /** The store key the chart in this view reads for (sym, tf); null when it has none. */
   function keyFor(sym, tf, { showExtended, window = null } = {}) {
-    return viewKeyFor(sym, tf, { showExtended: extOf(showExtended), window })
+    const key = viewKeyFor(sym, tf, { showExtended: extOf(showExtended), window })
+    // (a chart that names its own session: what the device is asked for this key, below in the same call, is that session's)
+    if (key && !window && typeof showExtended === 'boolean') noteChartSession(key, showExtended)
+    return key
   }
 
   const peek = (key) => S().peek(key)
