@@ -130,6 +130,7 @@ export function sessionClause(row, market) {
   if (market?.isOpen) return null
   const ext = String(row?.ext_session || '').toLowerCase()
   if (ext.startsWith('pre') || (!ext && market?.isPremarket)) return 'pre-market'
+  if (row?.overnight) return 'overnight'          // an overnight-session print (20:00 to 04:00 ET; live_prices `overnight`)
   if (ext || market?.isExtended) return 'after hours'
   return 'at last close'
 }
