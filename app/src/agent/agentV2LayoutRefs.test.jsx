@@ -137,14 +137,15 @@ async function turns(words, plans, { layout = true, check = 'card', select = nul
 }
 const UNCHANGED = 'SPY:D QQQ:D NVDA:D TSLA:D'
 
-// ── WIRE: flag off = the merge-base bytes (8bf69b02); flag on = the layout fields only ──────────────────────────────────────
+// ── WIRE: flag off = origin/master 9b2c540b's bytes (refreshed 12-10 from 8bf69b02: #4580 changed chart.setSession's capability
+// entry, +overnight; built by master's own code: context, memory and every other body key unchanged); flag on = the layout fields only
 describe('wire', () => {
   const WORDS = ['make the right bottom chart weekly', 'put that chart on log too']
   // (check on: turn 1 names its chart, so it runs and turn 2 has a last change to follow)
   const WORDS_CHECK = ['make the right bottom chart weekly, it is TSLA', 'put that chart on log too']
   const PLANS = [[tf('TSLA')], [lg('TSLA')]]
   const wire = (bodies) => bodies.map(b => ({ context: h(b.context), body: h({ ...b, conversationId: null }), mem: b.context.conversation_memory ? h(b.context.conversation_memory) : null, n: JSON.stringify(b.context).length }))
-  const MERGE_BASE = [{ context: '6e892e2440632e91', body: '298a3d543586d4a4', mem: null, n: 4257 }, { context: '5d28fbdb3350d6c3', body: '12531571767f113c', mem: 'be725802c3a0a5ca', n: 10251 }]
+  const MERGE_BASE = [{ context: '6e892e2440632e91', body: '8eff8b2c8f8452f5', mem: null, n: 4257 }, { context: '5d28fbdb3350d6c3', body: '1ed284bc68bb12ad', mem: 'be725802c3a0a5ca', n: 10251 }]
   it('flag off: both turns (context, body, memory) are the merge-base bytes', async () => {
     const r = await turns(WORDS, PLANS, { layout: false, check: null })
     expect(wire(r.bodies)).toEqual(MERGE_BASE)

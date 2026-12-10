@@ -1,6 +1,6 @@
 """V2 LAYOUT REFS (C:/w/pl-notes/V2-CHART-REFS-1210.md; DARK): UCT_AGENT_V2_LAYOUT_REFS_ENABLED exactly "1" serves `v2_layout_refs: true`
 to ADMINS; the v2 request changes ONLY when the context carries the layout (one prompt line + an `anchor` field on chart-kind
-tools). Flag off, or a context without layout: every v2 request is byte for byte the merge-base's (8bf69b02) on the GOLDEN
+tools). Flag off, or a context without layout: every v2 request is byte for byte origin/master's (9b2c540b) on the GOLDEN
 manifest, tool schemas included (AUDIT-1/AUDIT-2 12-10)."""
 from __future__ import annotations
 
@@ -27,24 +27,28 @@ CTX_GRID = {"surface": "charts", "charts": [
      "neighbors": {"above": None, "below": None, "left": ["c1"], "right": None}}]}
 H = lambda o: hashlib.sha256(json.dumps(o, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]  # noqa: E731
 
-#: merge-base 8bf69b02 (origin/master at build time), flag off: system / tools / messages per roles × ask × tools mode × context
+#: origin/master 9b2c540b (#4572), flag off: system / tools / messages per roles × ask × tools mode × context, built by that master's
+#: own turn_v2 on its own GOLDEN. Refreshed 12-10 from 8bf69b02: #4580 changed chart.setSession in the GOLDEN manifest (+overnight),
+#: which moves the four search-layout tools hashes only; the index layout, system and messages are unchanged.
+#: The pin is only meaningful against the GOLDEN it was built on: GOLDEN_SHA256 below fails first, by name, when master moves it.
+GOLDEN_SHA256 = "ad5ffe891e7ffa242906f7f1ba2c1416d59e5925b9d836ec4edea597394ba395"
 MERGE_BASE = {
     "roles0/ask0/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
     "roles0/ask0/index/plain": {"messages": "1a60df35bf9a1d07", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
-    "roles0/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "7d851c6db71ab7ad"},
-    "roles0/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "7d851c6db71ab7ad"},
+    "roles0/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "9b89d36a058699cc"},
+    "roles0/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "9b89d36a058699cc"},
     "roles0/ask1/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
     "roles0/ask1/index/plain": {"messages": "1a60df35bf9a1d07", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
-    "roles0/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "bcdcaf351341ba4a"},
-    "roles0/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "bcdcaf351341ba4a"},
+    "roles0/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "4063080dd67fea6d"},
+    "roles0/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "4063080dd67fea6d"},
     "roles1/ask0/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
     "roles1/ask0/index/plain": {"messages": "1a60df35bf9a1d07", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
-    "roles1/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "6abf6f2266c2deb5"},
-    "roles1/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "6abf6f2266c2deb5"},
+    "roles1/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "c5cf4381845cfca8"},
+    "roles1/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "c5cf4381845cfca8"},
     "roles1/ask1/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
     "roles1/ask1/index/plain": {"messages": "1a60df35bf9a1d07", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
-    "roles1/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "356b7e6e6ee387f2"},
-    "roles1/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "356b7e6e6ee387f2"},
+    "roles1/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "302bb47dec4a1b8d"},
+    "roles1/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "302bb47dec4a1b8d"},
 }
 
 
@@ -71,6 +75,13 @@ def _wire(monkeypatch, admin=True):
                     out[f"roles{roles}/ask{ask}/{mode}/{cn}"] = {"system": H(s["system"]), "tools": H(s["tools"]), "messages": H(s["messages"]),
                                                                  "_s": s}
     return out
+
+
+def test_the_merge_base_pin_was_built_on_this_golden_manifest():
+    """MERGE_BASE is master's flag-off bytes ON THIS GOLDEN; a GOLDEN change on master (e.g. #4580) moves the tool bytes for
+    every PR. Refresh MERGE_BASE by building the same shapes with origin/master's own code, never by copying this branch's output."""
+    got = hashlib.sha256(Path(__file__).resolve().parents[1].joinpath("app/src/agent/contract/manifest.golden.json").read_bytes()).hexdigest()
+    assert got == GOLDEN_SHA256, "manifest.golden.json moved: rebuild MERGE_BASE from origin/master's turn_v2 + GOLDEN"
 
 
 # ── the reader and the config key ──────────────────────────────────────────────────────────────────────────────────────────
