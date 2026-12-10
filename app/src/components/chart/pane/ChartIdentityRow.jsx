@@ -38,10 +38,18 @@ export function SessionToggle({ session, styles }) {
         >{session.abbrev ? 'RTH' : 'Regular Hours'}</button>
         <button
           type="button"
-          className={`${styles.sessionBtn} ${session.extHoursOn ? styles.sessionBtnActive : ''}`}
+          className={`${styles.sessionBtn} ${session.extHoursOn && !session.overnightOn ? styles.sessionBtnActive : ''}`}
           onClick={() => session.onExtHours(true)}
           title="Include pre-market + post-market bars"
         >{session.abbrev ? 'EXT' : 'Extended Hours'}</button>
+        {session.onOvernight && (
+          <button
+            type="button"
+            className={`${styles.sessionBtn} ${session.overnightOn ? styles.sessionBtnActive : ''}`}
+            onClick={() => session.onOvernight()}
+            title="Include the overnight session too (8:00 PM to 4:00 AM ET; trades from 9:00 PM)"
+          >{session.abbrev ? '24H' : '24 Hours'}</button>
+        )}
       </div>
     )}
     </>
