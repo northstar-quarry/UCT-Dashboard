@@ -1436,8 +1436,8 @@ def get_user_tickets(user_id: str) -> list[dict]:
         rows = conn.execute(
             "SELECT t.*, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id) as message_count, "
-            "(SELECT message FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1) as last_message, "
-            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1) as last_sender "
+            "(SELECT message FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message, "
+            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender "
             "FROM support_tickets t WHERE t.user_id = ? ORDER BY t.updated_at DESC",
             (user_id,),
         ).fetchall()
@@ -1462,7 +1462,7 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
         messages = conn.execute(
             "SELECT tm.*, u.email, u.display_name FROM ticket_messages tm "
             "LEFT JOIN users u ON tm.sender_id = u.id "
-            "WHERE tm.ticket_id = ? ORDER BY tm.created_at ASC",
+            "WHERE tm.ticket_id = ? ORDER BY tm.created_at ASC, tm.rowid ASC",
             (ticket_id,),
         ).fetchall()
         return {"ticket": dict(ticket), "messages": [dict(m) for m in messages]}
@@ -1516,7 +1516,7 @@ def get_all_tickets(status_filter: str = None, limit: int = 50) -> list[dict]:
         query = (
             "SELECT t.*, u.email, u.display_name, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id) as message_count, "
-            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1) as last_sender "
+            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.
@@ -1542,7 +1542,22 @@ def get_ticket_stats() -> dict:
         open_count = conn.execute("SELECT COUNT(*) FROM support_tickets WHERE status = 'open'").fetchone()[0]
         in_progress = conn.execute("SELECT COUNT(*) FROM support_tickets WHERE status = 'in_progress'").fetchone()[0]
         resolved = conn.execute("SELECT COUNT(*) FROM support_tickets WHERE status = 'resolved'").fetchone()[0]
-        return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved}
+        # Waiting = an unresolved ticket where the member has written since our last reply (or we never replied).
+        # It has waited since the member's FIRST message after that reply, not their latest: a member who writes
+        # twice has not waited less. This is the number that says how members are being treated; a count of
+        # "open" tickets cannot (an open ticket we answered an hour ago is not waiting on us).
+        waiting, oldest = conn.execute(
+            "SELECT COUNT(ws), MIN(ws) FROM ("
+            "  SELECT (SELECT MIN(m.created_at) FROM ticket_messages m"
+            "          WHERE m.ticket_id = t.id AND m.sender_role != 'admin'"
+            "            AND m.created_at > COALESCE((SELECT MAX(a.created_at) FROM ticket_messages a"
+            "                                         WHERE a.ticket_id = t.id AND a.sender_role = 'admin'), '')"
+            "         ) AS ws"
+            "  FROM support_tickets t WHERE t.status != 'resolved'"
+            ")"
+        ).fetchone()
+        return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved,
+                "waiting": waiting or 0, "oldest_waiting_at": oldest}
     finally:
         conn.close()
 

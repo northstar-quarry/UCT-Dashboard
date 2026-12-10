@@ -117,6 +117,10 @@ const _hit = (cols) => {
     // `rthWholeFrom` (2026-12-07): the copy is every regular-session bar the server can serve of the symbol (engine.js
     // `rthWhole`), and this is its first bar's time: a regular-hours view paints it at once however short. null: not known.
     rthWholeFrom: cols.rthWhole === true ? cols.t[0] : null,
+    // `seriesFrom` (2026-12-09): the server's stated oldest row of the series (the pack trailer's `series_from`, the same
+    // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
+    // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
+    seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
     // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
@@ -226,7 +230,9 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
     liveTiming() {
       const c = current()
-      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) }
+      // ⛔ (TERM-033) a failed ask answers `{error}`, never the `null` of "no feed yet": a reader takes only a `through`
+      const failed = (e) => ({ error: String(e?.message || e || 'error') })
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(failed) : Promise.resolve(null) } catch (e) { return Promise.resolve(failed(e)) }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */

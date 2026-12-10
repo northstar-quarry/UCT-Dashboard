@@ -1180,14 +1180,26 @@ def _request_text(message: str, chart: Any) -> str:
             f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
 
+#: ⭐⭐ (2026-12-09 frontier run, lane_specific-018) A JAVASCRIPT ANSWER AFTER THE PINE LANE DECLINED never says UCT has
+#: no Pine: "Pine: use varip to count intrabar ticks" was declined by the Pine lane and handed here, and the reply told
+#: the member "UCT's script lane has no Pine", which is false (UCT writes Pine every day).
+AFTER_PINE_NOTE = (
+    "\n\nThe member asked for Pine. UCT does write Pine, and its Pine writer declined THIS request. In `reply`, name "
+    "the exact Pine feature or data the request needs that UCT does not support (for example `varip` or a realtime "
+    "tick stream), in one sentence, and never say or imply that UCT has no Pine. Then build the nearest real "
+    "alternative here as a JavaScript indicator and say what it measures instead.")
+
+
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              handoff: bool = False, core_only: bool = False) -> List[dict]:
+              handoff: bool = False, core_only: bool = False, after_pine: bool = False) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    if after_pine:
+        out[0]["content"] += AFTER_PINE_NOTE
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1205,10 +1217,11 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
-    client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
-    msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
-                                 **dc.door_effort_kwargs())
+    from api.services.definition_conversation import door_create
+    # (2026-12-09) streamed, bounded by the turn, as the formula lane
+    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
+                      tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
+                      **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 
@@ -1336,7 +1349,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         market_date = dc._market_date()
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
-                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
+                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
+                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")))
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little

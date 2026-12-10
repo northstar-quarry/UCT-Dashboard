@@ -782,8 +782,10 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
 
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
-    client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
-    msg = client.messages.create(
+    from api.services.definition_conversation import door_create
+    # (2026-12-09) streamed, bounded by the turn, as the formula lane
+    msg = door_create(
+        _get_anthropic_client(),
         model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
         tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)

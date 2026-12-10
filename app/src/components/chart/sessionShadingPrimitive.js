@@ -23,12 +23,16 @@ const POST_END = 20 * 60          // 20:00
 // already ET-offset unix seconds, so UTC-midnight modulo IS the Eastern clock;
 // `%` handles negative (pre-1970) values via the double-mod, which never occurs in
 // practice but keeps the function total.
-export function classifySession(tSec) {
+//
+// `overnight` (the 24-hour view only, never a default): a bar from 20:00 to 04:00 ET is 'overnight'. Without it such
+// a bar is unshaded, as it always was (a symbol with no session, a futures or index chart, keeps its look).
+export function classifySession(tSec, overnight = false) {
   if (!Number.isFinite(tSec)) return null
   const secOfDay = ((Math.floor(tSec) % 86400) + 86400) % 86400
   const m = Math.floor(secOfDay / 60)
   if (m >= PRE_START && m < RTH_START) return 'pre'
   if (m >= RTH_START && m < POST_END && m >= rthCloseMinuteOfChartTime(tSec)) return 'post'
+  if (overnight && (m >= POST_END || m < PRE_START)) return 'overnight'
   return null
 }
 
@@ -37,7 +41,7 @@ export function classifySession(tSec) {
 // time value (adjustTime = barTime.toChartTime). It MUST be applied so that (a) the
 // session is classified on Eastern clock time and (b) from/to match the series'
 // time scale — otherwise timeToCoordinate() misplaces the band and nothing draws.
-export function computeSessionBands(bars, shift) {
+export function computeSessionBands(bars, shift, { overnight = false } = {}) {
   const bands = []
   if (!Array.isArray(bars) || bars.length === 0) return bands
   const toChartTime = (typeof shift === 'function') ? shift : (t => t)
@@ -45,7 +49,7 @@ export function computeSessionBands(bars, shift) {
   for (const b of bars) {
     const raw = b?.t
     const t = (typeof raw === 'number') ? toChartTime(raw) : raw   // ET-shifted chart time
-    const type = classifySession(typeof t === 'number' ? t : NaN)
+    const type = classifySession(typeof t === 'number' ? t : NaN, overnight)
     if (type && cur && cur.type === type) {
       cur.to = t
     } else {
@@ -87,7 +91,7 @@ export function createSessionShadingPrimitive(initial) {
   // gets a faint warm SUNRISE amber; post-market (16:00-20:00 ET) a faint EVENING
   // blue. Deliberately low opacity so extended hours read as a subtle colored wash
   // over the near-black canvas without drowning the candles ("very faint").
-  let opts = { enabled: false, bands: [], preColor: '#e0a94f', postColor: '#4a72c8', opacity: 0.08, ...initial }
+  let opts = { enabled: false, bands: [], preColor: '#e0a94f', postColor: '#4a72c8', overnightColor: '#7d6bc9', opacity: 0.08, ...initial }
   let chart = null
   // ⚡ (2026-12-02) a setter handed what it already holds asks for no frame (chart/optionsCovered.js handedMemo)
   const memo = handedMemo()
@@ -111,7 +115,7 @@ export function createSessionShadingPrimitive(initial) {
         try { vr = ts.getVisibleRange?.() ?? null } catch { vr = null }
         const vTo = vr && typeof vr.to === 'number' ? vr.to : null
         const start = vr ? firstBandReaching(bands, vr.from) : 0
-        if (!fills) fills = { pre: withAlpha(opts.preColor, opts.opacity), post: withAlpha(opts.postColor, opts.opacity) }
+        if (!fills) fills = { pre: withAlpha(opts.preColor, opts.opacity), post: withAlpha(opts.postColor, opts.opacity), overnight: withAlpha(opts.overnightColor, opts.opacity) }
         target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
           ctx.save()
           for (let i = start; i < bands.length; i++) {
@@ -123,7 +127,7 @@ export function createSessionShadingPrimitive(initial) {
             // Pad half-ish a slot on each side so adjacent bars are fully covered.
             const left = Math.min(x0, x1) - 1
             const right = Math.max(x0, x1) + 1
-            ctx.fillStyle = band.type === 'pre' ? fills.pre : fills.post
+            ctx.fillStyle = band.type === 'pre' ? fills.pre : band.type === 'overnight' ? fills.overnight : fills.post
             ctx.fillRect(left, 0, Math.max(1, right - left), mediaSize.height)
           }
           ctx.restore()

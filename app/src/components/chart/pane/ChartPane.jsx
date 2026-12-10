@@ -24,6 +24,10 @@ const TRIGGER_TYPED = 2
 function hintSwitchTrigger(code) {
   try { if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL]?.hint?.(code) } catch { /* a measurement only */ }
 }
+/** (2026-12-09) A timeframe press on this pane's chart, timed to its first paint of that timeframe (switchSpeed chartPress). */
+function noteTfPress(member, code) {
+  try { if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL]?.chart?.('tf', member, code) } catch { /* a measurement only */ }
+}
 import SymbolActionsMenu from './SymbolActionsMenu'
 // /charts integrated header: at or above this pane width the timeframe row joins the
 // title row (one header row); below it, two rows. Measured pane width, px.
@@ -66,7 +70,7 @@ import { chordById, matchesChord } from '../../../pages/command/chords.js'
 import { isEconomicId } from '../engine/econMark'
 import useEconomicCatalog from '../engine/useEconomicCatalog'
 import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetchBars'
-import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending } from '../../../data/barStore/prefetch'
+import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending, prepareTypedDaily as storePrepareTypedDaily } from '../../../data/barStore/prefetch'
 import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
@@ -85,7 +89,8 @@ const TYPED_INTENT_SAME_MS = 10_000
 import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
-import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
+import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '../../../utils/viewSession'
+import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
 
@@ -577,6 +582,12 @@ function ChartPane({
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
     writeActiveSettings(sessionToggleWrite(canvasCs, on))
+  }, [canvasCs, writeActiveSettings])
+  // The toggle's third state, 24H: extended hours plus the overnight session (a US stock only; the chart decides
+  // whether it can draw it). RTH and EXT both clear it (`sessionToggleWrite`).
+  const overnightOn = resolveShowOvernight(canvasCs)
+  const setOvernight = useCallback(() => {
+    writeActiveSettings(sessionToggleWrite(canvasCs, true, true))
   }, [canvasCs, writeActiveSettings])
 
   // ── UCT breadth line-chart quick-toggle ──
@@ -1250,7 +1261,17 @@ function ChartPane({
   // Null-safe for the TF BAR only. StockChart keeps the raw prop: several of its
   // behaviors key off whether an onTfChange exists at all, and a surface that
   // omits it is saying "this chart's timeframe is not the user's to change".
-  const handleTf = useCallback((code) => { onTfChange?.(code) }, [onTfChange])
+  // (2026-12-09) the press is timed to the chart's first paint of `code` (the switch-speed report's `tf` trigger); a press of
+  // the timeframe already shown changes nothing and is not timed
+  // (review of #4441) timed only where the chart draws the code pressed, verbatim: StockChart records its paints under
+  // `effectiveTf`, which is `tf` itself, custom codes ('120', '240', '45') included. A breadth, indicator-series, economic
+  // or theme-index pane draws another series' timeframe (synthDailyOnly): not timed.
+  const tfTimedRef = useRef(null)
+  tfTimedRef.current = synthDailyOnly ? null : tf
+  const handleTf = useCallback((code) => {
+    if (onTfChange && tfTimedRef.current != null && String(code) !== String(tfTimedRef.current)) noteTfPress(paintMemberRef.current, code)
+    onTfChange?.(code)
+  }, [onTfChange])
   // (follow-up of #3033) the chart holds the previous frame after a press: the pressed button shows it is pending
   const [tfPending, setTfPending] = useState(false)
 
@@ -1378,6 +1399,13 @@ function ChartPane({
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
     try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
     if (!BARSTORE) return
+    // ⭐ (2026-12-09, members' field data: `daily-hold` 2 of 24 within 60 ms) A D/W/M CHART RUNS ENTER'S OWN PREPARE NOW, for
+    // the same text, at the view's cover and on Enter's key (the handoff names no session for D/W/M): Enter then finds answered rows covering the view and the deep join settled, and
+    // shows it at once instead of holding on that prepare (prefetch prepareTypedDaily: one per symbol, the newest name
+    // aborts the older one's; a text no authority calls a ticker asks nothing)
+    if (effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M') {
+      try { Promise.resolve(storePrepareTypedDaily(s, effectiveTf, { cover })).catch(() => {}) } catch { /* a warm never breaks search */ }
+    }
     const center = symRef.current
     const mine = { s: typedU, tf: effectiveTf, center, at: Date.now() }
     typedNextRef.current = mine
@@ -1596,7 +1624,8 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev,
+        ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
   // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
   // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing

@@ -9,6 +9,7 @@
 // Pure: no React, no DOM. The only inputs are the widget registry's min sizes and the grid's size.
 import { WIDGET_REGISTRY } from '../../widgets/registry'
 import { FIXED_ROWS } from './rowHeight'
+import { fillGaps } from './placement/arrange'
 
 /** The board's column count at every breakpoint (see the note on COLS in ChartsWorkspace.jsx). */
 export const GRID_COLS = 24
@@ -39,9 +40,25 @@ export function clampOne(w, cols, rows) {
 // STRICTLY inside the grid (a full 2-D fit test, not a vertical push), so a displaced
 // widget can never overlap the newcomer or shoot off the visible canvas. `rect` is the
 // dropped {x,y,w,h}; `movedId` the dragged widget's id.
+// ⛔ A drop never stacks widgets (owner QA 12-09). On a full board a big drop can leave no free spot for some widget;
+// that widget used to land on a fixed bottom-left fallback, on top of whatever was there (two widgets came back at
+// the same corner). Now the drop is tried as dropped, then with the dropped widget at its minimum size, and when
+// neither leaves room for everyone it does not happen: the board comes back unchanged and the widget snaps back.
 export function repackAroundMoved(widgets, movedId, rect, cols = GRID_COLS, rows = FIXED_ROWS) {
   const moved0 = widgets.find(w => w.id === movedId)
   if (!moved0) return widgets
+  const def = WIDGET_DEFAULTS[moved0.type] || {}
+  const tries = [rect, { ...rect, w: Math.min(rect.w, def.minW || 2), h: Math.min(rect.h, def.minH || 3) }]
+  for (const r of tries) {
+    const packed = packAround(widgets, moved0, r, cols, rows)
+    if (packed) return packed
+  }
+  return widgets
+}
+
+// One attempt: the moved widget at `rect`, every other widget re-tiled around it. Null when one can't fit.
+function packAround(widgets, moved0, rect, cols, rows) {
+  const movedId = moved0.id
   const moved = clampOne({ ...moved0, x: rect.x, y: rect.y, w: rect.w, h: rect.h }, cols, rows)
   // AUTO-SHRINK the dropped widget so it fits BELOW whatever it was dropped under,
   // instead of getting stuck: the board is height-locked, so a tall widget dragged
@@ -88,10 +105,37 @@ export function repackAroundMoved(widgets, movedId, rect, cols = GRID_COLS, rows
         if (spot) best = { x: spot.x, y: spot.y, w: tw, h: th }
       }
     }
-    if (!best) best = { x: 0, y: Math.max(0, rows - minH), w: minW, h: minH } // grid full — unreachable with a handful of widgets
+    if (!best) return null   // no free spot at even its minimum: this attempt fails (never stacked)
     fill(best)
     placed.push({ ...w, x: best.x, y: best.y, w: best.w, h: best.h })
   }
   const byId = Object.fromEntries(placed.map(p => [p.id, p]))
   return widgets.map(w => byId[w.id] || w)
+}
+
+// A saved board whose widgets overlap (the 12-09 placement bug wrote some) is repaired when it loads: the biggest
+// widget stays where it is and the rest re-tile around it, each as near its old spot as it fits (the drop rule). A
+// valid board comes back untouched (the same array); one that cannot be repaired is left as it was.
+export function healOverlaps(widgets, cols = GRID_COLS, rows = FIXED_ROWS) {
+  const list = Array.isArray(widgets) ? widgets : []
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  let overlapping = false
+  for (let i = 0; i < list.length && !overlapping; i++)
+    for (let j = i + 1; j < list.length && !overlapping; j++) overlapping = hit(list[i], list[j])
+  if (!overlapping) return widgets
+  const anchor = list.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a))
+  const rect = { x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h }
+  const packed = packAround(list, anchor, rect, cols, rows)
+  if (packed) return packed
+  // Full sizes don't fit (their total area is more than the board): place every other widget at its MINIMUM, then
+  // grow each back into the free space around it, so the space is shared instead of the repair giving up.
+  const atMin = list.map(w => {
+    if (w.id === anchor.id) return w
+    const d = WIDGET_DEFAULTS[w.type] || {}
+    return { ...w, w: Math.min(w.w, d.minW || 2), h: Math.min(w.h, d.minH || 3) }
+  })
+  const small = packAround(atMin, anchor, rect, cols, rows)
+  if (!small) return widgets
+  const grown = fillGaps(small, small.filter(w => w.id !== anchor.id).map(w => w.id), cols, rows)
+  return small.map(w => (grown[w.id] ? { ...w, ...grown[w.id] } : w))
 }

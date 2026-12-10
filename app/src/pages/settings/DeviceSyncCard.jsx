@@ -56,7 +56,7 @@ export default function DeviceSyncCard({ manifest, ceilings, autoSaves }) {
   const saving = autoSaves ? layoutAutosaveMatrix(autoSaves) : layoutAutosaveMatrix()
   const limits = ceilings ? densityCeilings(ceilings) : densityCeilings()
   return (
-    <TileCard icon="refresh" title="What Syncs Across Your Devices">
+    <TileCard icon="refresh" title="What syncs across your devices">
       <div className={styles.card}>
         <p className={styles.intro}>
           Your watchlists, journal, notes and alerts are stored in your account. The settings and

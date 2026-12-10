@@ -1,7 +1,19 @@
+// Support (UCT Signature, docs/uct-signature-style.md; rebuilt 2026-12-09).
+//
+// What the page is for, in the order a member needs it: find the answer yourself (search + quick answers), see where
+// your own tickets stand (and whether we replied), and only then write to us. Every write says how it went: a sent
+// ticket opens its own thread with a confirmation, and a failed send, reply, reopen, upload or vote says so in words.
+//
+// Three views live in the URL so back/forward and refresh keep your place: the list (default), `?view=new` (the form,
+// `?prefill=` seeds its subject) and `?t=<ticket id>` (one conversation).
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import UIcon from '../components/ui/UIcon'
+import ChoiceMenu from '../components/chart/ChoiceMenu'
 import { useAuth } from '../context/AuthContext'
+import { CheckRow } from './settings/SettingsKit'
+import { isAppVisible } from '../lib/deskVisibility'
+import { timeAgo } from '../lib/serverTime'
 import { notebookFlag } from './journal-2-0/lib/offline/notebookFlags'
 import { TOUR_START_STATE } from './journal-2-0/components/notebook/onboarding/tourControl'
 import { replayableTours, startPath, startState, tourLive } from './journal-2-0/components/notebook/onboarding/tourRegistry'
@@ -19,63 +31,48 @@ import {
 } from '../components/helpAnchors'
 import styles from './Support.module.css'
 
+const CONTACT_EMAIL = 'contact@uctintelligence.com'
+const RESPONSE_TIME = 'We reply within one business day'
+
 const CATEGORIES = [
-  { value: 'bug', label: 'Bug Report' },
-  { value: 'feature', label: 'Feature Request' },
-  { value: 'account', label: 'Account Issue' },
   { value: 'question', label: 'Question' },
-  { value: 'other', label: 'Other' },
+  { value: 'bug', label: 'Something is broken' },
+  { value: 'account', label: 'Account or billing' },
+  { value: 'feature', label: 'Feature idea' },
+  { value: 'other', label: 'Something else' },
 ]
 
-const CAT_CLASS = {
-  bug: 'catBug',
-  feature: 'catFeature',
-  account: 'catAccount',
-  question: 'catQuestion',
-  other: 'catOther',
-  general: 'catOther',
-}
-
-function timeAgo(dateString) {
-  if (!dateString) return '\u2014'
-  const now = Date.now()
-  const then = new Date(dateString).getTime()
-  if (isNaN(then)) return '\u2014'
-  const diff = Math.max(0, now - then)
-  const seconds = Math.floor(diff / 1000)
-  if (seconds < 60) return 'just now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days}d ago`
-  const months = Math.floor(days / 30)
-  return `${months}mo ago`
-}
-
 function categoryLabel(cat) {
-  const found = CATEGORIES.find(c => c.value === cat)
-  return found ? found.label : cat
+  if (cat === 'general') return 'General'
+  return CATEGORIES.find(c => c.value === cat)?.label || cat || 'General'
 }
+
+const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', resolved: 'Resolved' }
 
 function StatusBadge({ status }) {
-  const cls = status === 'open' ? styles.statusOpen
-    : status === 'in_progress' ? styles.statusInProgress
-    : styles.statusResolved
-  const label = status === 'in_progress' ? 'In Progress' : status
-  return <span className={`${styles.statusBadge} ${cls}`}>{label}</span>
+  const tone = status === 'resolved' ? styles.badgeDone : status === 'in_progress' ? styles.badgeWorking : styles.badgeOpen
+  return <span className={`${styles.badge} ${tone}`}>{STATUS_LABEL[status] || status}</span>
 }
 
-function CategoryBadge({ category }) {
-  const cls = CAT_CLASS[category] || 'catOther'
-  return <span className={`${styles.categoryBadge} ${styles[cls]}`}>{categoryLabel(category)}</span>
+const URGENT_PREFIX = /^\[URGENT\]\s*/i
+function splitUrgent(subject) {
+  const raw = subject || ''
+  return URGENT_PREFIX.test(raw) ? { urgent: true, subject: raw.replace(URGENT_PREFIX, '') } : { urgent: false, subject: raw }
 }
 
-// Split a message into its human body and any trailing ```diagnostics``` fence
-// captured on ticket creation. Users read the words; the diagnostic block is
-// tucked into a collapsed "Diagnostic info" details block so it doesn't
-// clutter the conversation.
+// ── "We replied": a per-ticket seen marker ────────────────────────────────
+//
+// A ticket whose last word is ours, newer than the last time this browser opened it, reads "New reply" in the list.
+// The marker is the ticket's `updated_at` when it was last opened, kept per ticket in localStorage.
+const SEEN_KEY = (id) => `uct.support.seen.${id}`
+function readSeen(id) { try { return localStorage.getItem(SEEN_KEY(id)) || '' } catch { return '' } }
+function markSeen(id, stamp) { try { if (stamp) localStorage.setItem(SEEN_KEY(id), String(stamp)) } catch { /* private mode */ } }
+export function hasNewReply(t) {
+  return t?.last_sender === 'admin' && !!t.updated_at && String(t.updated_at) > readSeen(t.id)
+}
+
+// Split a message into its human body and any trailing ```diagnostics``` fence captured on ticket creation. Members
+// read the words; the diagnostic block folds into "Diagnostic info" so it doesn't clutter the conversation.
 function extractDiagnostics(text) {
   if (!text) return { body: '', diag: null }
   const m = text.match(/^([\s\S]*?)\n*```diagnostics\n([\s\S]*?)\n```\s*$/)
@@ -83,14 +80,20 @@ function extractDiagnostics(text) {
   return { body: m[1].trim(), diag: m[2].trim() }
 }
 
-// Picker + preview strip for images attached to a NEW-ticket form or a REPLY
-// that hasn't been submitted yet. Files live in local state until the parent
-// message is created, then get uploaded and removed from state.
+// Enter sends a reply only where there is a real keyboard; on a phone or tablet Enter is a new line.
+function hasFinePointer() {
+  try { return window.matchMedia?.('(pointer: fine)')?.matches !== false } catch { return true }
+}
+
+// ── Screenshots for a new ticket or a reply ───────────────────────────────
+//
+// Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
+// type, size and count (api/services/support_attachments.py).
 const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
 const MAX_ATTACHMENTS = 5
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
-function AttachmentPicker({ files, setFiles, id }) {
+function AttachmentPicker({ files, setFiles, label }) {
   const inputRef = useRef(null)
   const [dragActive, setDragActive] = useState(false)
   const [error, setError] = useState('')
@@ -99,28 +102,17 @@ function AttachmentPicker({ files, setFiles, id }) {
     setError('')
     const additions = []
     for (const file of list) {
-      if (!file.type.startsWith('image/')) {
-        setError('Only image files can be attached')
-        continue
-      }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        setError(`"${file.name}" is over 5 MB`)
-        continue
-      }
-      additions.push({
-        id: Math.random().toString(36).slice(2),
-        file,
-        previewUrl: URL.createObjectURL(file),
-      })
+      if (!file.type.startsWith('image/')) { setError('Only images can be attached.'); continue }
+      if (file.size > MAX_ATTACHMENT_BYTES) { setError(`"${file.name}" is over 5 MB.`); continue }
+      additions.push({ id: Math.random().toString(36).slice(2), file, previewUrl: URL.createObjectURL(file) })
     }
     setFiles(prev => {
       const remaining = Math.max(0, MAX_ATTACHMENTS - prev.length)
-      if (remaining < additions.length) setError(`Maximum ${MAX_ATTACHMENTS} attachments`)
+      if (remaining < additions.length) setError(`Up to ${MAX_ATTACHMENTS} screenshots.`)
       return [...prev, ...additions.slice(0, remaining)]
     })
   }
-
-  const onPick = (e) => addFiles(Array.from(e.target.files || []))
+  const onPick = (e) => { addFiles(Array.from(e.target.files || [])); e.target.value = '' }
   const onDrop = (e) => {
     e.preventDefault(); setDragActive(false)
     if (files.length >= MAX_ATTACHMENTS) return
@@ -128,18 +120,16 @@ function AttachmentPicker({ files, setFiles, id }) {
     if (items.length) addFiles(items)
   }
   const onPaste = (e) => {
-    // Ctrl+V of a screenshot straight into the picker area lands here.
     const items = Array.from(e.clipboardData?.items || [])
       .filter(i => i.kind === 'file' && i.type.startsWith('image/'))
       .map(i => i.getAsFile())
       .filter(Boolean)
     if (items.length) { e.preventDefault(); addFiles(items) }
   }
-
   const remove = (id) => {
     setFiles(prev => {
       const removed = prev.find(p => p.id === id)
-      if (removed) { try { URL.revokeObjectURL(removed.previewUrl) } catch {} }
+      if (removed) { try { URL.revokeObjectURL(removed.previewUrl) } catch { /* already released */ } }
       return prev.filter(p => p.id !== id)
     })
   }
@@ -154,46 +144,80 @@ function AttachmentPicker({ files, setFiles, id }) {
         onPaste={onPaste}
         tabIndex={0}
         role="button"
-        aria-label="Add screenshots or drop image files here"
+        aria-label="Add screenshots: choose, drop or paste images"
         onClick={() => inputRef.current?.click()}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click() } }}
       >
-        <UIcon name="paperclip" size={13} />
-        <span>
-          <strong>Add screenshots</strong>
-          <span className={styles.attachHint}>
-            Drop images, paste from clipboard, or click. Up to {MAX_ATTACHMENTS} · 5 MB each
-          </span>
+        <UIcon name="paperclip" size={14} gold={false} />
+        <span className={styles.attachText}>
+          <span className={styles.attachMain}>Add screenshots</span>
+          <span className={styles.attachHint}>Drop, paste or choose images. Up to {MAX_ATTACHMENTS}, 5 MB each.</span>
         </span>
         <input
           ref={inputRef}
           type="file"
           multiple
           accept={ACCEPTED_IMAGE_TYPES}
-          style={{ display: 'none' }}
+          hidden
           onChange={onPick}
-          aria-label={`Add attachments to ${id}`}
+          aria-label={label}
         />
       </div>
-      {error && <div className={styles.attachErr}>{error}</div>}
+      {error && <div className={styles.noteBad} role="alert">{error}</div>}
       {files.length > 0 && (
-        <div className={styles.attachThumbs}>
+        <ul className={styles.attachThumbs}>
           {files.map(p => (
-            <div key={p.id} className={styles.attachThumb}>
-              <img src={p.previewUrl} alt={p.file.name} />
-              <button
-                type="button"
-                className={styles.attachRemove}
-                onClick={() => remove(p.id)}
-                aria-label={`Remove ${p.file.name}`}
-              >
-                <UIcon name="x" size={10} />
-              </button>
+            <li key={p.id} className={styles.attachThumb}>
+              <img src={p.previewUrl} alt="" />
               <span className={styles.attachName}>{p.file.name}</span>
-            </div>
+              <button type="button" className={styles.attachRemove} onClick={() => remove(p.id)} aria-label={`Remove ${p.file.name}`}>
+                <UIcon name="x" size={12} gold={false} />
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
+    </div>
+  )
+}
+
+/** Upload picked files against one message, one by one. Resolves to how many failed. */
+async function uploadAll(ticketId, messageId, files) {
+  let failed = 0
+  for (const p of files) {
+    const fd = new FormData()
+    fd.append('file', p.file)
+    try {
+      const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
+      if (!r.ok) failed += 1
+    } catch { failed += 1 }
+  }
+  return failed
+}
+
+function releaseAll(files) {
+  files.forEach(p => { try { URL.revokeObjectURL(p.previewUrl) } catch { /* already released */ } })
+}
+
+// ── A screenshot, full size ───────────────────────────────────────────────
+function Lightbox({ item, onClose }) {
+  const closeRef = useRef(null)
+  useEffect(() => {
+    const back = document.activeElement
+    closeRef.current?.focus()
+    return () => { back?.focus?.() }
+  }, [])
+  // Escape is handled on the dialog itself (focus is inside it), never on document (keyListenerCensus).
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+    else if (e.key === 'Tab') { e.preventDefault(); closeRef.current?.focus() }
+  }
+  return (
+    <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label="Screenshot" onClick={onClose} onKeyDown={onKeyDown}>
+      <img src={item.url} alt={item.filename || 'Screenshot'} onClick={e => e.stopPropagation()} />
+      <button ref={closeRef} type="button" className={styles.lightboxClose} onClick={onClose} aria-label="Close screenshot">
+        <UIcon name="x" size={16} gold={false} />
+      </button>
     </div>
   )
 }
@@ -203,48 +227,41 @@ function MessageBubble({ m, attachments }) {
   const [copied, setCopied] = useState(false)
   const [lightbox, setLightbox] = useState(null)
   const { body, diag } = extractDiagnostics(m.message)
-  const copyDiag = () => {
+  const fromUs = m.sender_role === 'admin'
+  const copyDiag = async () => {
     if (!diag) return
     try {
-      navigator.clipboard.writeText(diag)
+      await navigator.clipboard.writeText(diag)
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
-    } catch { /* ignore */ }
+    } catch { /* clipboard refused: the text is on screen to select */ }
   }
+  const closeLightbox = useCallback(() => setLightbox(null), [])
   return (
-    <div className={`${styles.msgBubble} ${m.sender_role === 'admin' ? styles.msgAdmin : styles.msgUser}`}>
+    <li className={`${styles.msg} ${fromUs ? styles.msgUs : styles.msgYou}`}>
       <div className={styles.msgMeta}>
-        <span className={styles.msgSender}>
-          {m.sender_role === 'admin' ? (m.display_name || 'Support') : (m.display_name || 'You')}
-        </span>
+        <span className={styles.msgSender}>{fromUs ? (m.display_name ? `${m.display_name} · UCT support` : 'UCT support') : 'You'}</span>
         <span className={styles.msgTime}>{timeAgo(m.created_at)}</span>
       </div>
-      <div className={styles.msgText}>{body}</div>
+      {body && <div className={styles.msgText}>{body}</div>}
       {diag && (
         <div className={styles.diagBlock}>
-          <button
-            className={styles.diagToggle}
-            onClick={() => setShowDiag(s => !s)}
-            aria-expanded={showDiag}
-          >
-            <UIcon name={showDiag ? 'chevronDown' : 'chevronRight'} size={11} />
+          <button type="button" className={styles.diagToggle} onClick={() => setShowDiag(s => !s)} aria-expanded={showDiag}>
+            <UIcon name={showDiag ? 'chevronDown' : 'chevronRight'} size={12} gold={false} />
             Diagnostic info
           </button>
           {showDiag && (
             <>
               <pre className={styles.diagCode}>{diag}</pre>
-              <button className={styles.diagCopy} onClick={copyDiag}>
-                {copied ? (
-                  <><UIcon name="check" size={11} /> Copied</>
-                ) : (
-                  <><UIcon name="copy" size={11} /> Copy diagnostics</>
-                )}
+              <button type="button" className={styles.btnQuiet} onClick={copyDiag}>
+                <UIcon name={copied ? 'check' : 'copy'} size={12} gold={false} />
+                {copied ? 'Copied' : 'Copy diagnostics'}
               </button>
             </>
           )}
         </div>
       )}
-      {attachments && attachments.length > 0 && (
+      {attachments?.length > 0 && (
         <div className={styles.msgAttachments}>
           {attachments.map(a => (
             <button
@@ -252,31 +269,24 @@ function MessageBubble({ m, attachments }) {
               type="button"
               className={styles.msgAttachThumb}
               onClick={() => setLightbox(a)}
-              aria-label={`Enlarge ${a.filename}`}
+              aria-label={`Open screenshot ${a.filename || ''}`.trim()}
               style={{ aspectRatio: a.width && a.height ? `${a.width} / ${a.height}` : undefined }}
             >
-              <img src={a.url} alt="attachment" loading="lazy" />
+              <img src={a.url} alt="" loading="lazy" />
             </button>
           ))}
         </div>
       )}
-      {lightbox && (
-        <div className={styles.lightbox} onClick={() => setLightbox(null)} role="dialog" aria-label="Attachment preview">
-          <img src={lightbox.url} alt="attachment" />
-          <button className={styles.lightboxClose} onClick={() => setLightbox(null)} aria-label="Close">
-            <UIcon name="x" size={16} />
-          </button>
-        </div>
-      )}
-    </div>
+      {lightbox && <Lightbox item={lightbox} onClose={closeLightbox} />}
+    </li>
   )
 }
 
 const STATUS_FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'open', label: 'Open' },
-  { key: 'in_progress', label: 'In Progress' },
-  { key: 'resolved', label: 'Resolved' },
+  { value: 'all', label: 'All tickets' },
+  { value: 'open', label: 'Open' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'resolved', label: 'Resolved' },
 ]
 
 // ── Self-serve knowledge base ─────────────────────────────────────────────
@@ -285,6 +295,7 @@ const STATUS_FILTERS = [
 //   id       — stable identifier used for helpfulness votes + URL fragments
 //   topic    — coarse routing key that matches page paths for contextual boost
 //              (e.g. "journal" articles rise when the user came from /journal)
+//   group    — the Quick answers heading it sits under (Notebook and joystick articles group by topic)
 //   q        — the question, phrased as the user would type it
 //   keywords — extra tokens the article-suggestion search matches on (never
 //              shown; keep them lowercase and specific)
@@ -330,14 +341,13 @@ function PublishSentence() {
 }
 
 /** Help > Walkthroughs (wave 14, lane W14-0; plan section 4.3): every registered
- *  tour whose own capability is armed, by name, with a Replay button -- regardless
- *  of whether the member has seen it, dismissed it, or was never offered it. A
- *  tour whose flag is off is not listed, the same rule every gated article on this
+ *  tour whose own capability is armed, by name, with a Start or Replay link --
+ *  regardless of whether the member has seen it, dismissed it, or was never offered it.
+ *  A tour whose flag is off is not listed, the same rule every gated article on this
  *  page already follows: a door that is not there gets no sentence about it.
  *
  *  Replaying the base tour reuses `startState('notebook-basics')`, which resolves
- *  to the SAME `TOUR_START_STATE` the existing "Take the tour" link already uses
- *  (tourRegistry.js) -- zero behaviour change for the one tour that ships today. */
+ *  to the SAME `TOUR_START_STATE` the "Take the tour" link above uses (tourRegistry.js). */
 // The anchor is components/helpAnchors.js's (one authority: the Help menu links to it too).
 export { WALKTHROUGHS_ID }
 
@@ -348,12 +358,12 @@ function WalkthroughsSection() {
   const live = on ? replayableTours().filter((t) => tourLive(t, notebookFlag)) : []
   // W14-keys: the Walkthroughs heading is a keyboard landing -- "Skip to Walkthroughs" moves
   // focus here, and so does arriving at /support#walkthroughs (the command palette's
-  // "Help: Walkthroughs"). The next Tab stop is the first Replay. Focused by script only, so a
+  // "Help: Walkthroughs"). The next Tab stop is the first Start/Replay. Focused by script only, so a
   // mouse member sees nothing new (docs/notebook/wave14-keys.md).
   const location = useLocation()
   const headingRef = useRef(null)
-  // S14 (audit 2026-11-05, detail #68): "Replay" was on every tour, never-taken ones included. A tour the member
-  // has not taken says Start; one they have says Replay (tourProgress.js, the existing tour-seen state).
+  // S14 (audit 2026-11-05, detail #68): a tour the member has not taken says Start; one they have says Replay
+  // (tourProgress.js, the existing tour-seen state).
   const { prefs } = usePreferences()
   const shown = live.length > 0
   useEffect(() => {
@@ -365,15 +375,13 @@ function WalkthroughsSection() {
     headingRef.current?.focus()
   }
   return (
-    <div className={styles.faqWrap}>
+    <div className={styles.sideBlock}>
       <SkipLinkPortal>
         <a href={`#${WALKTHROUGHS_ID}`} className={styles.skipLink} onClick={skipToWalkthroughs}>
           Skip to Walkthroughs
         </a>
       </SkipLinkPortal>
-      <div ref={headingRef} id={WALKTHROUGHS_ID} tabIndex={-1} role="heading" aria-level={2}
-        className={styles.faqTitle}>
-        <UIcon name="sparkle" size={13} />
+      <div ref={headingRef} id={WALKTHROUGHS_ID} tabIndex={-1} role="heading" aria-level={2} className={styles.sideTitle}>
         Walkthroughs
       </div>
       <ul className={styles.walkthroughList}>
@@ -394,19 +402,15 @@ function WalkthroughsSection() {
   )
 }
 
-/** Help > "What your Notebook can do" (go-live wave 1, A6). It was the first-run welcome's folded preview
- *  (CapabilityPreview, retired with Research home); here it is a plain section beside the walkthroughs: one line per
- *  capability ARMED for this member (capabilityList.js, each line on its own flag), no sample promotion, nothing to
- *  press. It rides the same wave-14 switch as the walkthroughs above it, as the preview did. */
+/** Help > "What your Notebook can do" (go-live wave 1, A6): one line per capability ARMED for this member
+ *  (capabilityList.js, each line on its own flag), nothing to press. It rides the same wave-14 switch as the
+ *  walkthroughs beside it. */
 export function NotebookCapabilitiesSection() {
   const lines = checklistEnabled(notebookFlag) ? armedCapabilities() : []
   if (!lines.length) return null
   return (
-    <section className={styles.faqWrap} aria-labelledby="support-notebook-can-do">
-      <h2 id="support-notebook-can-do" className={`${styles.faqTitle} ${styles.whatsNewTitle}`}>
-        <UIcon name="book" size={13} />
-        {PREVIEW_COPY.heading}
-      </h2>
+    <section className={styles.sideBlock} aria-labelledby="support-notebook-can-do">
+      <h2 id="support-notebook-can-do" className={styles.sideTitle}>{PREVIEW_COPY.heading}</h2>
       <ul className={styles.capabilityList}>
         {lines.map((c) => (
           <li key={c.id} className={styles.capabilityRow}>
@@ -418,31 +422,20 @@ export function NotebookCapabilitiesSection() {
   )
 }
 
-/** Help > What's new (wave 14, lane W14-C2; default D4). Every registered tour whose
- *  capability is ON for this member and which the member has not TAKEN -- never seen, or
- *  declined from the Notebook's one-time offer before walking a step -- each with Start.
- *
- *  "Became available" has no timestamp on the client: flags arrive as booleans on the
- *  auth payload, and the arming time lives only in docs/feature_flags.json. So it is
- *  DEFINED as "flag on and never taken" (tourEligibility.js, the same rules the offer
- *  uses). A tour leaves this list the moment the member starts it; Walkthroughs above
- *  keeps listing it forever.
- *
- *  D4: this is where a newly armed capability goes INSTEAD of reopening the "get
- *  started" checklist -- nothing here reads or writes that list's key. Start goes
- *  through the same `startPath`/`startState` door as Replay. */
+/** Help > What's new (wave 14, lane W14-C2; default D4). Every registered tour whose capability is ON for this
+ *  member and which the member has not TAKEN, each with Start. "Became available" is DEFINED as "flag on and never
+ *  taken" (tourEligibility.js, the same rules the offer uses): flags arrive as booleans with no arming time. A tour
+ *  leaves this list the moment the member starts it; Walkthroughs keeps listing it forever. Nothing here reads or
+ *  writes the "get started" checklist's key. */
 function WhatsNewSection() {
   const { prefs, loading } = usePreferences()
   if (loading) return null
   const items = whatsNewTours({ tours: replayableTours(), flagOn: notebookOn, toursPrefRaw: prefs?.[TOURS_PREF] })
   if (!items.length) return null
   return (
-    <section className={styles.faqWrap} aria-labelledby="support-whats-new">
-      <h2 id="support-whats-new" className={`${styles.faqTitle} ${styles.whatsNewTitle}`}>
-        <UIcon name="sparkle" size={13} />
-        {WHATS_NEW_COPY.heading}
-      </h2>
-      <p className={styles.whatsNewLead}>{WHATS_NEW_COPY.lead}</p>
+    <section className={styles.sideBlock} aria-labelledby="support-whats-new">
+      <h2 id="support-whats-new" className={styles.sideTitle}>{WHATS_NEW_COPY.heading}</h2>
+      <p className={styles.sideLead}>{WHATS_NEW_COPY.lead}</p>
       <ul className={styles.walkthroughList}>
         {items.map((t) => (
           <li key={t.id} className={styles.walkthroughRow}>
@@ -460,69 +453,31 @@ function WhatsNewSection() {
 
 export const FAQS = [
   {
-    id: 'connect-broker',
-    topic: 'journal',
-    q: 'How do I connect my brokerage to the Journal?',
-    keywords: 'broker brokerage snaptrade robinhood schwab connect import trade sync journal',
-    a: <>Go to <Link to="/settings?section=connections">Settings → Connections</Link> and
-      click Connect. Your trades, open positions, and balances auto-import
-      (read-only) — 30+ US brokers supported.</>,
-  },
-  {
-    id: 'billing-manage',
-    topic: 'billing',
-    q: 'How do I upgrade, manage billing, or cancel?',
-    keywords: 'upgrade pro subscription plan cancel invoice payment card stripe billing renew',
-    a: <>Everything lives in <Link to="/settings?section=billing">Settings → Plan &amp; Billing</Link>.
-      "Manage Billing" opens the secure billing portal to update your card, view
-      invoices, or cancel anytime.</>,
-  },
-  {
-    id: 'account-profile',
-    topic: 'account',
-    q: 'How do I change my password or profile details?',
-    keywords: 'password change reset profile name avatar photo email account',
-    a: <>Head to <Link to="/settings?section=account">Settings → Account</Link> to edit
-      your name, upload an avatar, or change your password.</>,
-  },
-  {
-    id: 'chart-customize',
-    topic: 'charts',
-    q: 'How do I customize how charts look?',
-    keywords: 'chart candle color indicator sma ema volume theme preset gear',
-    a: <>Use <Link to="/settings?section=charts">Settings → Charts</Link> for presets,
-      candle colors, indicators, and volume — or click the gear icon on any
-      chart's toolbar for the same controls in place.</>,
-  },
-  {
-    id: 'alerts-setup',
-    topic: 'alerts',
-    q: 'How do price alerts and notification sounds work?',
-    keywords: 'alert notification sound tone browser email discord price target ticker',
-    a: <>Right-click any ticker anywhere in the app to set a price alert. Delivery
-      and alert tones are in <Link to="/settings?section=notifications">Settings → Notifications</Link>.</>,
-  },
-  {
-    id: 'data-export',
-    topic: 'account',
-    q: 'Can I export my data?',
-    keywords: 'export download data json watchlist trade journal settings',
-    a: <>Yes — <Link to="/settings?section=privacy">Settings → Privacy &amp; data</Link> lets
-      you download your watchlists, journal, trades, and settings as JSON anytime.</>,
-  },
-  {
     id: 'chart-blank',
     topic: 'charts',
+    group: 'trouble',
     q: 'A chart is blank, stuck, or showing wrong prices — what should I do?',
     keywords: 'chart blank stuck frozen wrong price bar candle stale broken empty',
     a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R). Ninety-plus
       percent of chart oddities are resolved the moment a fresh bundle loads.
-      Still broken? Open a ticket with the ticker and screenshot — we
-      auto-attach your browser info so we can reproduce it.</>,
+      Still broken? Open a ticket with the ticker and a screenshot; we
+      attach your browser info so we can reproduce it.</>,
+  },
+  {
+    id: 'not-loading',
+    topic: 'account',
+    group: 'trouble',
+    q: 'A whole page (Journal / Charts / Options Flow) won\'t load',
+    keywords: 'page load loading blank white screen broken crash error 404 500',
+    a: <>First try a hard refresh (Ctrl+Shift+R). If a single tab is broken but
+      others work, the SPA state is stuck — refresh from the URL bar. If
+      everything is down, check the service status at the top of this page: if
+      we're investigating, you'll see it there.</>,
   },
   {
     id: 'wire-missing',
     topic: 'wire',
+    group: 'trouble',
     q: 'The Morning Wire is late or missing this morning',
     keywords: 'morning wire brief late missing empty rundown premarket',
     a: <>The wire runs at 7:35 AM ET and takes ~7 minutes to publish. If it
@@ -532,22 +487,97 @@ export const FAQS = [
   {
     id: 'compass-voice',
     topic: 'compass',
+    group: 'trouble',
     q: 'Compass voice or read-aloud stopped working',
     keywords: 'compass voice speak talk read aloud audio mic microphone jarvis wake word',
     a: <>Check <Link to="/settings?section=compass">Settings → Compass</Link> —
-      voice needs a paid plan and the "Compass voice + read-aloud enabled"
-      toggle. On Chrome, mic permission has to be granted for the site (padlock
+      "Compass voice and read-aloud" has to be on. On Chrome, mic permission has to be granted for the site (padlock
       icon → Site settings → Microphone → Allow).</>,
   },
   {
-    id: 'not-loading',
+    id: 'billing-manage',
+    topic: 'billing',
+    group: 'account',
+    q: 'How do I manage my plan, billing, or cancel?',
+    keywords: 'upgrade pro subscription plan cancel invoice payment card stripe billing renew',
+    a: <>Everything lives in <Link to="/settings?section=billing">Settings → Plan &amp; billing</Link>.
+      "Manage billing" opens the secure billing portal to update your card, view
+      invoices, or cancel anytime.</>,
+  },
+  {
+    id: 'account-profile',
     topic: 'account',
-    q: 'A whole page (Journal / Charts / Options Flow) won\'t load',
-    keywords: 'page load loading blank white screen broken crash error 404 500',
-    a: <>First try a hard refresh (Ctrl+Shift+R). If a single tab is broken but
-      others work, the SPA state is stuck — refresh from the URL bar. If
-      everything is down, check the status pill at the top of this page — if
-      we're investigating, you'll see it there.</>,
+    group: 'account',
+    q: 'How do I change my password or profile details?',
+    keywords: 'password change reset profile name avatar photo email account',
+    a: <>Head to <Link to="/settings?section=account">Settings → Account &amp; security</Link> to edit
+      your name, upload an avatar, or change your password.</>,
+  },
+  {
+    id: 'verify-email',
+    topic: 'account',
+    group: 'account',
+    q: "I didn't get my verification email",
+    keywords: 'verify verification email confirm not received spam resend link',
+    a: <>Check your spam or promotions folder for a message from UCT Intelligence. Still nothing? Open
+      the <Link to="/verify-pending">verification page</Link> and choose Resend; each new link replaces the last one.</>,
+  },
+  {
+    id: 'ticket-replies',
+    topic: 'account',
+    group: 'account',
+    q: 'How will I know when you reply to my ticket?',
+    keywords: 'reply response answer ticket hear back email notification support wait',
+    a: <>We email you when we reply, with a link straight to the conversation. Your open tickets are also
+      listed on this page, and one with a reply you haven&apos;t read says New reply.</>,
+  },
+  {
+    id: 'delete-account',
+    topic: 'account',
+    group: 'account',
+    q: 'How do I delete my account?',
+    keywords: 'delete close remove account cancel erase data leave goodbye',
+    a: <>Go to <Link to="/settings?section=account">Settings → Account &amp; security</Link> and open
+      Delete account. It asks for your password, then sends us the request as a support ticket, so you can follow it
+      on this page. Deleting also cancels any subscription.</>,
+  },
+  {
+    id: 'data-export',
+    topic: 'account',
+    group: 'account',
+    q: 'Can I export my data?',
+    keywords: 'export download data json watchlist trade journal settings',
+    a: <>Yes — <Link to="/settings?section=privacy">Settings → Privacy &amp; data</Link> lets
+      you download your watchlists, journal, trades, and settings as JSON anytime.</>,
+  },
+  {
+    id: 'connect-broker',
+    topic: 'journal',
+    group: 'account',
+    q: 'How do I connect my brokerage to the Journal?',
+    keywords: 'broker brokerage snaptrade robinhood schwab connect import trade sync journal',
+    a: <>Go to <Link to="/settings?section=connections">Settings → Connections</Link> and
+      click Connect. Your trades, open positions, and balances auto-import
+      (read-only) — 30+ US brokers supported.</>,
+  },
+  {
+    id: 'chart-customize',
+    topic: 'charts',
+    group: 'tools',
+    q: 'How do I customize how charts look?',
+    keywords: 'chart candle color indicator sma ema volume theme preset gear',
+    a: <>Use <Link to="/settings?section=charts">Settings → Charts</Link> for presets,
+      candle colors, indicators, and volume — or click the gear icon on any
+      chart's toolbar for the same controls in place.</>,
+  },
+  {
+    id: 'alerts-setup',
+    topic: 'alerts',
+    group: 'tools',
+    q: 'How do price alerts and notification sounds work?',
+    keywords: 'alert notification sound tone browser email discord price target ticker',
+    a: <>Right-click any ticker anywhere in the app to set a price alert. Delivery
+      and alert tones are in <Link to="/settings?section=notifications">Settings → Notifications</Link>.</>,
   },
   // ── The Notebook (wave 8, lane 8C, C1) ────────────────────────────────────
   //
@@ -806,11 +836,31 @@ export const FAQS = [
   },
 ]
 
-const FAQ_BY_ID = Object.fromEntries(FAQS.map(f => [f.id, f]))
-
 /** The articles this reader may see now: a gated one (`when`) only while its gate is on. */
 export function visibleFaqs(faqs = FAQS) {
   return faqs.filter(f => typeof f.when !== 'function' || f.when() === true)
+}
+
+// Quick answers sit under short headings. A general article names its heading (`group`); the Notebook's and the
+// joystick's group by topic. Headings appear in the order their first article does, so the contextual sort below
+// (which moves the matching articles up) also moves their heading up.
+const GROUP_LABEL = {
+  trouble: 'When something isn’t working',
+  account: 'Your account',
+  tools: 'Charts and alerts',
+  notebook: 'Notebook',
+  joystick: 'Joystick',
+}
+const groupOf = (f) => f.group || f.topic
+export function groupFaqs(list) {
+  const order = []
+  const byGroup = new Map()
+  for (const f of list) {
+    const g = groupOf(f)
+    if (!byGroup.has(g)) { byGroup.set(g, []); order.push(g) }
+    byGroup.get(g).push(f)
+  }
+  return order.map(g => ({ id: g, label: GROUP_LABEL[g] || g, items: byGroup.get(g) }))
 }
 
 // ── Contextual ordering ───────────────────────────────────────────────────
@@ -847,38 +897,35 @@ function orderFaqsByContext(faqs, sourceTopic) {
   })
 }
 
-// ── Article-suggestion search (Intercom's killer feature) ─────────────────
+// ── Article search ────────────────────────────────────────────────────────
 //
-// As the user types a ticket subject, surface the top 3 matching articles so
-// they can self-serve before submitting. Case-insensitive token AND: every
-// term the user typed must appear in the question OR the keywords string.
+// One matcher for the help search and for the suggestions under a new ticket's subject. Case-insensitive token AND:
+// every term the reader typed must appear in the question OR the keywords string.
 function searchFaqs(query, faqs, limit = 3) {
   const q = query.trim().toLowerCase()
   if (q.length < 3) return []
   const terms = q.split(/\s+/).filter(t => t.length >= 2)
   if (terms.length === 0) return []
-  const scored = faqs.map(f => {
-    const hay = (f.q + ' ' + f.keywords).toLowerCase()
-    const hits = terms.filter(t => hay.includes(t)).length
-    return { faq: f, score: hits }
-  }).filter(r => r.score === terms.length)
-  scored.sort((a, b) => b.score - a.score)
-  return scored.slice(0, limit).map(r => r.faq)
+  return faqs
+    .filter(f => {
+      const hay = (f.q + ' ' + f.keywords).toLowerCase()
+      return terms.every(t => hay.includes(t))
+    })
+    .slice(0, limit)
 }
 
 // ── Diagnostic capture ────────────────────────────────────────────────────
 //
-// Captured at ticket-create time and prepended to the first message inside a
-// fenced code block so the owner can copy-paste it into a bug tracker. Nothing
-// here is sensitive — no session token, no keys, only what the browser already
-// exposes to any page the user visits.
+// Captured at ticket-create time and appended to the first message inside a fenced block so the team can reproduce
+// without a round trip. Nothing here is sensitive: no session token, no keys, only what the browser already exposes
+// to any page.
 function captureDiagnostics(user, plan, location) {
   const s = (typeof screen !== 'undefined') ? screen : {}
   const from = location?.state?.from || document.referrer || ''
   const path = typeof from === 'string' ? from : (from.pathname || '')
   const lines = [
     `User: ${user?.email || 'anonymous'} (${user?.id ? String(user.id).slice(0, 8) : '—'})`,
-    `Plan: ${plan || 'free'}${user?.role === 'admin' ? ' · admin' : ''}`,
+    `Plan: ${plan || 'none'}${user?.role === 'admin' ? ' · admin' : ''}`,
     `From: ${path || '(direct)'}`,
     `URL:  ${window.location.href}`,
     `UA:   ${navigator.userAgent}`,
@@ -894,92 +941,99 @@ function withDiagnostics(userMessage, diagnostics) {
   return userMessage.trim() + '\n\n```diagnostics\n' + diagnostics + '\n```'
 }
 
-// ── System status widget ──────────────────────────────────────────────────
+// ── Service status ────────────────────────────────────────────────────────
 //
-// Polls /api/support/status (30s cache on the server, another 30s here) and
-// shows a small traffic light. If everything is operational we keep it green
-// and out of the way; if something is degraded, the pill turns amber and the
-// components list is expandable so users can see what's affected before
-// filing a ticket about "is X down?"
+// GET /api/support/status (30 s cache on the server). A quiet pill: what is working, and, opened, each part of the
+// service on its own line, so a member can see "is X down?" before writing to ask. The poll runs only while the app
+// is visible (CLAUDE.md rule 6) and once more when it comes back.
+const DOT = { operational: 'dotGood', degraded: 'dotWarn' }
 function StatusPill() {
   const [status, setStatus] = useState(null)
   const [open, setOpen] = useState(false)
+  const wrapRef = useRef(null)
   useEffect(() => {
     let cancelled = false
     const load = () => {
+      if (!isAppVisible()) return
       fetch('/api/support/status')
-        .then(r => r.ok ? r.json() : null)
+        .then(r => (r.ok ? r.json() : null))
         .then(d => { if (!cancelled && d) setStatus(d) })
-        .catch(() => {})
+        .catch(() => { /* keep the last answer; no answer at all renders nothing */ })
     }
     load()
-    const t = setInterval(load, 30000)
-    return () => { cancelled = true; clearInterval(t) }
+    const t = setInterval(load, 60000)
+    document.addEventListener('visibilitychange', load)
+    return () => { cancelled = true; clearInterval(t); document.removeEventListener('visibilitychange', load) }
   }, [])
+  useEffect(() => {
+    if (!open) return undefined
+    const onDown = (e) => { if (!wrapRef.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', onDown, true)
+    return () => { document.removeEventListener('mousedown', onDown, true) }
+  }, [open])
   if (!status) return null
-  const dotClass = status.status === 'operational' ? styles.statusDotGreen
-    : status.status === 'degraded' ? styles.statusDotAmber
-    : styles.statusDotRed
   const bad = status.status !== 'operational'
+  // Escape closes it from the pill (where focus is), handled here rather than on document (keyListenerCensus).
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); wrapRef.current?.querySelector('button')?.focus() }
+  }
   return (
-    <button
-      type="button"
-      className={`${styles.statusPill} ${bad ? styles.statusPillBad : ''}`}
-      onClick={() => setOpen(o => !o)}
-      aria-expanded={open}
-      aria-label={`System status: ${status.label}`}
-    >
-      <span className={`${styles.statusDot} ${dotClass}`} />
-      <span className={styles.statusLabel}>{status.label}</span>
-      {(bad || open) && (
-        <UIcon name={open ? 'chevronDown' : 'chevronRight'} size={10} />
-      )}
+    <div className={styles.statusWrap} ref={wrapRef} onKeyDown={onKeyDown}>
+      <button
+        type="button"
+        className={`${styles.statusPill} ${bad ? styles.statusPillBad : ''}`}
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        aria-controls="support-status-detail"
+        aria-label={`Service status: ${status.label}`}
+      >
+        <span className={`${styles.dot} ${styles[DOT[status.status] || 'dotBad']}`} />
+        <span>{status.label}</span>
+        <UIcon name={open ? 'chevronUp' : 'chevronDown'} size={12} gold={false} />
+      </button>
       {open && (
-        <div className={styles.statusPop} onClick={e => e.stopPropagation()}>
-          {status.components.map(c => (
+        <div id="support-status-detail" className={styles.statusPop} role="region" aria-label="Service status by part">
+          {(status.components || []).map(c => (
             <div key={c.name} className={styles.statusRow}>
-              <span className={`${styles.statusDot} ${
-                c.status === 'operational' ? styles.statusDotGreen
-                : c.status === 'degraded' ? styles.statusDotAmber
-                : styles.statusDotRed}`} />
+              <span className={`${styles.dot} ${styles[DOT[c.status] || 'dotBad']}`} />
               <span className={styles.statusRowName}>{c.name}</span>
               {c.detail && <span className={styles.statusRowDetail}>{c.detail}</span>}
             </div>
           ))}
         </div>
       )}
-    </button>
+    </div>
   )
 }
 
-// ── Was-this-helpful vote row ─────────────────────────────────────────────
+// ── Was this helpful? ─────────────────────────────────────────────────────
 //
-// One click submits; a second click on the same button withdraws. The vote
-// summary is loaded once for the whole page (batch endpoint) and lives in
-// `votes` state up in the parent so a single vote won't refetch everything.
+// One click votes; a second click on the same button withdraws. The tallies load once for the page (batch endpoint)
+// and live in the parent, so one vote never refetches everything.
 function VoteRow({ faqId, votes, onVote }) {
   const v = votes[faqId] || { up: 0, down: 0, own: null }
-  const onClick = (kind) => {
-    if (v.own === kind) onVote(faqId, null)
-    else onVote(faqId, kind)
-  }
+  const onClick = (kind) => onVote(faqId, v.own === kind ? null : kind)
   return (
     <div className={styles.voteRow}>
       <span className={styles.voteLabel}>Was this helpful?</span>
       <button
-        className={`${styles.voteBtn} ${v.own === 'up' ? styles.voteBtnActive : ''}`}
+        type="button"
+        className={`${styles.voteBtn} ${v.own === 'up' ? styles.voteBtnOn : ''}`}
         onClick={() => onClick('up')}
         aria-label="Yes, this was helpful"
+        aria-pressed={v.own === 'up'}
       >
-        <UIcon name="thumbsUp" size={12} />
+        <UIcon name="thumbsUp" size={13} gold={false} />
         <span className={styles.voteCount}>{v.up}</span>
       </button>
       <button
-        className={`${styles.voteBtn} ${v.own === 'down' ? styles.voteBtnActive : ''}`}
+        type="button"
+        className={`${styles.voteBtn} ${v.own === 'down' ? styles.voteBtnOn : ''}`}
         onClick={() => onClick('down')}
         aria-label="No, this wasn't helpful"
+        aria-pressed={v.own === 'down'}
       >
-        <UIcon name="thumbsDown" size={12} />
+        <UIcon name="thumbsDown" size={13} gold={false} />
         <span className={styles.voteCount}>{v.down}</span>
       </button>
     </div>
@@ -1019,15 +1073,39 @@ function QuickAnswers({ faqs, votes, onVote }) {
     } else if (location.hash === `#${HELP_SEARCH_ID}`) searchRef.current?.focus()
     else if (location.hash === `#${QUICK_ANSWERS_ID}`) headingRef.current?.focus()
   }, [location.hash, location.key]) // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = query.trim().length >= 3 ? searchFaqs(query, faqs, Infinity) : faqs
+  const searching = query.trim().length >= 3
+  const shown = searching ? searchFaqs(query, faqs, Infinity) : faqs
+  const groups = searching ? [{ id: 'results', label: null, items: shown }] : groupFaqs(shown)
+  const item = (f) => (
+    <div key={f.id} id={`${ANSWER_PREFIX}${f.id}`} className={`${styles.faqItem} ${openId === f.id ? styles.faqItemOpen : ''}`}>
+      <button
+        type="button"
+        ref={(el) => { if (el) questionRefs.current.set(f.id, el); else questionRefs.current.delete(f.id) }}
+        className={styles.faqQ}
+        onClick={() => setOpenId(openId === f.id ? null : f.id)}
+        aria-expanded={openId === f.id}
+      >
+        <UIcon name={openId === f.id ? 'chevronDown' : 'chevronRight'} size={12} gold={false} />
+        {f.q}
+      </button>
+      {openId === f.id && (
+        <div className={styles.faqA}>
+          {f.a}
+          <VoteRow faqId={f.id} votes={votes} onVote={onVote} />
+        </div>
+      )}
+    </div>
+  )
   return (
-    <div className={styles.faqWrap}>
-      <div ref={headingRef} id={QUICK_ANSWERS_ID} tabIndex={-1} role="heading" aria-level={2} className={styles.faqTitle}>
-        <UIcon name="sparkle" size={13} />
-        Quick answers
+    <section className={styles.card} aria-labelledby={QUICK_ANSWERS_ID}>
+      <div className={styles.cardHead}>
+        <div ref={headingRef} id={QUICK_ANSWERS_ID} tabIndex={-1} role="heading" aria-level={2} className={styles.cardTitle}>
+          Quick answers
+        </div>
+        <span className={styles.cardAside}>{faqs.length} answers</span>
       </div>
       <div className={styles.searchWrap}>
-        <UIcon name="search" size={12} className={styles.searchIcon} />
+        <UIcon name="search" size={15} gold={false} className={styles.searchIcon} />
         <input
           ref={searchRef}
           id={HELP_SEARCH_ID}
@@ -1035,76 +1113,197 @@ function QuickAnswers({ faqs, votes, onVote }) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search help..."
+          placeholder="Search help, e.g. export notes or cancel"
           aria-label="Search help"
+          autoComplete="off"
         />
-      </div>
-      <p role="status" className={styles.helpSearchStatus}>
-        {/* Review Important 3: the sentence that says "open a ticket" is the door to one. */}
-        {query.trim().length >= 3 && shown.length === 0
-          ? <>No answer matches that. Try other words, or <Link to={NEW_TICKET_HREF}>open a ticket</Link>.</>
-          : ''}
-      </p>
-      {shown.map((f) => (
-        <div key={f.id} id={`${ANSWER_PREFIX}${f.id}`} className={styles.faqItem}>
-          <button
-            ref={(el) => { if (el) questionRefs.current.set(f.id, el); else questionRefs.current.delete(f.id) }}
-            className={styles.faqQ}
-            onClick={() => setOpenId(openId === f.id ? null : f.id)}
-            aria-expanded={openId === f.id}
-          >
-            <UIcon name={openId === f.id ? 'chevronDown' : 'chevronRight'} size={11} />
-            {f.q}
+        {query && (
+          <button type="button" className={styles.searchClear} onClick={() => { setQuery(''); searchRef.current?.focus() }} aria-label="Clear search">
+            <UIcon name="x" size={13} gold={false} />
           </button>
-          {openId === f.id && (
-            <div className={styles.faqA}>
-              {f.a}
-              <VoteRow faqId={f.id} votes={votes} onVote={onVote} />
-            </div>
-          )}
+        )}
+      </div>
+      <p role="status" className={styles.searchStatus}>
+        {/* Review Important 3: the sentence that says "open a ticket" is the door to one. */}
+        {searching && shown.length === 0
+          ? <>No answer matches that. Try other words, or <Link to={NEW_TICKET_HREF}>open a ticket</Link>.</>
+          : searching ? `${shown.length} ${shown.length === 1 ? 'answer' : 'answers'}` : ''}
+      </p>
+      {groups.map(g => (
+        <div key={g.id} className={styles.faqGroup}>
+          {g.label && <h3 className={styles.faqGroupLabel}>{g.label}</h3>}
+          {g.items.map(item)}
         </div>
       ))}
-    </div>
+    </section>
   )
 }
 
-// Article suggestion box shown BELOW the subject field on the new-ticket form.
-// Kept quiet (no border, subtle background) so it doesn't compete with the
-// form — the goal is to catch the user in the moment of typing, not to
-// interrupt them.
+// Suggestions under a new ticket's subject: the top three answers for what is being typed, so a member can
+// self-serve before sending. Quiet on purpose: it catches the moment of typing without interrupting it.
 function ArticleSuggestions({ query, faqs, onDismiss }) {
   const matches = searchFaqs(query, faqs)
   const [openId, setOpenId] = useState(null)
   if (matches.length === 0) return null
   return (
-    <div className={styles.suggestWrap}>
-      <div className={styles.suggestTitle}>
-        <UIcon name="sparkle" size={12} />
-        Before you submit — this might help
-        <button className={styles.suggestDismiss} onClick={onDismiss} aria-label="Hide suggestions">
-          <UIcon name="x" size={11} />
+    <div className={styles.suggest}>
+      <div className={styles.suggestHead}>
+        <span>This might already answer it</span>
+        <button type="button" className={styles.iconBtn} onClick={onDismiss} aria-label="Hide suggestions">
+          <UIcon name="x" size={13} gold={false} />
         </button>
       </div>
       {matches.map(f => (
         <div key={f.id} className={styles.suggestItem}>
-          <button
-            className={styles.suggestQ}
-            onClick={() => setOpenId(openId === f.id ? null : f.id)}
-            aria-expanded={openId === f.id}
-          >
-            <UIcon name={openId === f.id ? 'chevronDown' : 'chevronRight'} size={11} />
+          <button type="button" className={styles.faqQ} onClick={() => setOpenId(openId === f.id ? null : f.id)} aria-expanded={openId === f.id}>
+            <UIcon name={openId === f.id ? 'chevronDown' : 'chevronRight'} size={12} gold={false} />
             {f.q}
           </button>
-          {openId === f.id && <div className={styles.suggestA}>{f.a}</div>}
+          {openId === f.id && <div className={styles.faqA}>{f.a}</div>}
         </div>
       ))}
     </div>
   )
 }
 
+function Note({ tone = 'neutral', children, onDismiss }) {
+  if (!children) return null
+  return (
+    <div className={`${styles.note} ${styles[`note_${tone}`] || ''}`} role={tone === 'bad' ? 'alert' : 'status'}>
+      <span className={styles.noteText}>{children}</span>
+      {onDismiss && (
+        <button type="button" className={styles.iconBtn} onClick={onDismiss} aria-label="Dismiss">
+          <UIcon name="x" size={13} gold={false} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Where to reach a person: the reply time, the email address, and the form. */
+function ContactCard({ onNew }) {
+  return (
+    <section className={styles.sideCard} aria-labelledby="support-contact">
+      <h2 id="support-contact" className={styles.sideTitle}>Talk to us</h2>
+      <div className={styles.contactRow}>
+        <UIcon name="clock" size={14} gold={false} />
+        <span>{RESPONSE_TIME}, and email you when we do.</span>
+      </div>
+      <div className={styles.contactRow}>
+        <UIcon name="chat" size={14} gold={false} />
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+      </div>
+      <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>Write to support</button>
+    </section>
+  )
+}
+
+function TicketRow({ t, onOpen }) {
+  const { urgent, subject } = splitUrgent(t.subject)
+  // The diagnostic block rides in the raw last message; the preview shows the human words.
+  const preview = (t.last_message || '').replace(/```diagnostics[\s\S]*?```/g, '').trim()
+  const fresh = hasNewReply(t)
+  return (
+    <li>
+      <button type="button" className={`${styles.ticketRow} ${fresh ? styles.ticketRowFresh : ''}`} onClick={() => onOpen(t)}>
+        <span className={styles.ticketTop}>
+          <span className={styles.ticketSubject}>{subject || 'Untitled'}</span>
+          {fresh && <span className={styles.freshTag}>New reply</span>}
+          {urgent && <span className={styles.urgentTag}>Urgent</span>}
+        </span>
+        {preview && <span className={styles.ticketPreview}>{t.last_sender === 'admin' ? 'Support: ' : 'You: '}{preview}</span>}
+        <span className={styles.ticketMeta}>
+          <StatusBadge status={t.status} />
+          <span>{categoryLabel(t.category)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{t.message_count} {t.message_count === 1 ? 'message' : 'messages'}</span>
+          <span aria-hidden="true">·</span>
+          <span>Updated {timeAgo(t.updated_at)}</span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+function TicketsCard({ tickets, loading, error, onRetry, onOpen }) {
+  const [filter, setFilter] = useState('all')
+  const [q, setQ] = useState('')
+  const counts = useMemo(() => {
+    const c = { all: tickets.length, open: 0, in_progress: 0, resolved: 0 }
+    for (const t of tickets) if (c[t.status] != null) c[t.status] += 1
+    return c
+  }, [tickets])
+  const filtered = tickets
+    .filter(t => filter === 'all' || t.status === filter)
+    .filter(t => {
+      const s = q.trim().toLowerCase()
+      if (!s) return true
+      return (t.subject + ' ' + (t.last_message || '') + ' ' + categoryLabel(t.category)).toLowerCase().includes(s)
+    })
+  const many = tickets.length > 3
+  const freshCount = tickets.filter(hasNewReply).length
+  return (
+    <section className={styles.card} aria-labelledby="support-tickets">
+      <div className={styles.cardHead}>
+        <h2 id="support-tickets" className={styles.cardTitle}>Your tickets</h2>
+        {freshCount > 0 && <span className={styles.freshTag}>{freshCount} new {freshCount === 1 ? 'reply' : 'replies'}</span>}
+        {many && (
+          <span className={styles.cardTools}>
+            <ChoiceMenu
+              value={filter}
+              onChange={setFilter}
+              ariaLabel="Show tickets"
+              options={STATUS_FILTERS.map(f => ({ value: f.value, label: `${f.label} (${counts[f.value]})` }))}
+            />
+          </span>
+        )}
+      </div>
+      {many && (
+        <div className={`${styles.searchWrap} ${styles.searchSmall}`}>
+          <UIcon name="search" size={14} gold={false} className={styles.searchIcon} />
+          <input className={styles.searchInput} type="search" value={q} onChange={e => setQ(e.target.value)}
+            placeholder="Search your tickets" aria-label="Search your tickets" autoComplete="off" />
+        </div>
+      )}
+      {loading ? (
+        <ul className={styles.ticketList} aria-busy="true" aria-label="Loading your tickets">
+          {[0, 1].map(i => <li key={i} className={styles.skeleton} />)}
+        </ul>
+      ) : error ? (
+        <div className={styles.emptyLine}>
+          We couldn’t load your tickets.
+          <button type="button" className={styles.btnQuiet} onClick={onRetry}>Try again</button>
+        </div>
+      ) : tickets.length === 0 ? (
+        <p className={styles.emptyLine}>No tickets yet. When you write to us, the conversation shows here.</p>
+      ) : filtered.length === 0 ? (
+        <p className={styles.emptyLine}>No tickets match.</p>
+      ) : (
+        <ul className={styles.ticketList}>
+          {filtered.map(t => <TicketRow key={t.id} t={t} onOpen={onOpen} />)}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function PageHeader({ children }) {
+  return (
+    <div className={styles.header}>
+      <div className={styles.headText}>
+        <h1 className={styles.heading}>Support</h1>
+        <p className={styles.headLede}>Answers, walkthroughs and a direct line to the team.</p>
+      </div>
+      <div className={styles.headerRight}>
+        <StatusPill />
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export default function Support() {
-  // View + open ticket live in the URL (?view=new, ?t=<id>) so browser
-  // back/forward and refresh keep your place.
+  // View + open ticket live in the URL (?view=new, ?t=<id>) so browser back/forward and refresh keep your place.
   const [searchParams, setSearchParams] = useSearchParams()
   const tParam = searchParams.get('t')
   // Ticket IDs are UUIDs — accept any non-empty alphanumeric-ish string.
@@ -1113,43 +1312,45 @@ export default function Support() {
 
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
+  const [listError, setListError] = useState(false)
   const [thread, setThread] = useState(null)
-  const [threadLoading, setThreadLoading] = useState(false)
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [ticketSearch, setTicketSearch] = useState('')
+  const [threadState, setThreadState] = useState('idle') // idle | loading | missing | error
+  const [notice, setNotice] = useState(null) // { tone, text } shown above a thread after a send
 
   // New ticket form
-  const [category, setCategory] = useState('bug')
+  const [category, setCategory] = useState('question')
   // ⭐ `?prefill=` seeds a NEW ticket's subject, and exists for one reason: the joystick-hub
   // preview's Actions sheet sends feedback here, and those tickets need the `[joystick preview]`
   // tag to be triageable without asking the reporter to type it. Read-only, additive, and
   // ignored by every other entry point — a link without the param behaves exactly as before.
   const prefill = searchParams.get('prefill') || ''
   const [subject, setSubject] = useState(prefill)
+  useEffect(() => { if (prefill) setSubject(s => s || prefill) }, [prefill])
   const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState('')
   const [urgent, setUrgent] = useState(false)
   const [includeDiag, setIncludeDiag] = useState(true)
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false)
-  // Pending attachments the user picked before the ticket exists. Each entry
-  // is { id, file, previewUrl } — id is a temp local uuid, previewUrl comes
-  // from URL.createObjectURL. Cleared after the ticket is submitted (or
-  // released if the user removes an entry).
   const [pendingFiles, setPendingFiles] = useState([])
 
   // Reply
   const [reply, setReply] = useState('')
   const [replying, setReplying] = useState(false)
+  const [replyError, setReplyError] = useState('')
   const [replyFiles, setReplyFiles] = useState([])
   const [attachmentsByMsg, setAttachmentsByMsg] = useState({})
   const messagesEndRef = useRef(null)
+  const threadRef = useRef(null)
+  useEffect(() => { threadRef.current = thread }, [thread])
+  const finePointer = useMemo(hasFinePointer, [])
 
   // ── Contextual FAQ + votes ──
   const location = useLocation()
   const { user, plan } = useAuth()
   const sourceTopic = useMemo(() => inferSourceTopic(location), [location])
-  // Gated articles are filtered at render: the flags latch from the auth payload, which can
-  // arrive after this page first renders.
+  // Gated articles are filtered at render: the flags latch from the auth payload, which can arrive after this page
+  // first renders.
   const faqs = visibleFaqs(FAQS)
   const faqKey = faqs.map(f => f.id).join('|')
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1158,530 +1359,376 @@ export default function Support() {
   const [votes, setVotes] = useState({})
   useEffect(() => {
     fetch('/api/auth/faq-votes')
-      .then(r => r.ok ? r.json() : null)
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
         if (!d?.votes) return
         const map = {}
         for (const v of d.votes) map[v.faq_id] = { up: v.up, down: v.down, own: v.own }
         setVotes(map)
       })
-      .catch(() => {})
+      .catch(() => { /* tallies are a nicety: the answers still read */ })
   }, [])
 
   const handleVote = useCallback((faqId, kind) => {
-    // Optimistic — the UI reflects the click before the network settles so
-    // votes feel weightless. Roll back on error.
+    // Optimistic: the click shows before the network settles. A refused vote puts the row back as it was.
+    let before
     setVotes(prev => {
+      before = prev[faqId]
       const cur = prev[faqId] || { up: 0, down: 0, own: null }
       const next = { ...cur }
-      // Undo the previous vote's count.
       if (cur.own === 'up') next.up = Math.max(0, cur.up - 1)
       if (cur.own === 'down') next.down = Math.max(0, cur.down - 1)
-      // Apply the new vote (or clear).
-      if (kind === 'up') { next.up += 1; next.own = 'up' }
-      else if (kind === 'down') { next.down += 1; next.own = 'down' }
-      else { next.own = null }
+      if (kind === 'up') { next.up += 1; next.own = 'up' } else if (kind === 'down') { next.down += 1; next.own = 'down' } else { next.own = null }
       return { ...prev, [faqId]: next }
     })
-    if (kind === null) {
-      fetch(`/api/auth/faq-vote/${faqId}`, { method: 'DELETE' }).catch(() => {})
-    } else {
-      fetch(`/api/auth/faq-vote/${faqId}`, {
+    const req = kind === null
+      ? fetch(`/api/auth/faq-vote/${faqId}`, { method: 'DELETE' })
+      : fetch(`/api/auth/faq-vote/${faqId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ helpful: kind === 'up' }),
-      }).catch(() => {})
-    }
+      })
+    Promise.resolve(req)
+      .then(r => { if (r && r.ok === false) throw new Error('refused') })
+      .catch(() => setVotes(prev => ({ ...prev, [faqId]: before || { up: 0, down: 0, own: null } })))
   }, [])
 
-  // ── Fetch tickets ──
+  // ── Tickets ──
   const fetchTickets = useCallback(() => {
     setLoading(true)
+    setListError(false)
     fetch('/api/auth/tickets')
-      .then(r => r.ok ? r.json() : [])
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
       .then(d => setTickets(Array.isArray(d) ? d : []))
-      .catch(() => setTickets([]))
+      .catch(() => setListError(true))
       .finally(() => setLoading(false))
   }, [])
-
   useEffect(() => { fetchTickets() }, [fetchTickets])
 
-  // ── Fetch thread ──
-  const fetchThread = useCallback((ticketId) => {
-    setThreadLoading(true)
-    // Pair the thread fetch with the attachments list so a message and its
-    // screenshots always render in the same paint.
-    Promise.all([
-      fetch(`/api/auth/tickets/${ticketId}`).then(r => r.ok ? r.json() : null),
-      fetch(`/api/auth/tickets/${ticketId}/attachments`).then(r => r.ok ? r.json() : { attachments: [] }),
+  // ── One conversation ──
+  // The thread and its screenshots load together so a message and its images arrive in the same paint. `quiet`
+  // refreshes in place (after a reply, or when the poll sees something new) without the loading state.
+  const fetchThread = useCallback((ticketId, { quiet = false } = {}) => {
+    if (!quiet) setThreadState('loading')
+    return Promise.all([
+      fetch(`/api/auth/tickets/${ticketId}`).then(r => {
+        if (r.status === 404) return 'missing'
+        if (!r.ok) throw new Error(String(r.status))
+        return r.json()
+      }),
+      fetch(`/api/auth/tickets/${ticketId}/attachments`).then(r => (r.ok ? r.json() : { attachments: [] })).catch(() => ({ attachments: [] })),
     ])
-      .then(([thread, atts]) => {
-        setThread(thread)
+      .then(([t, atts]) => {
+        if (t === 'missing') { setThread(null); setThreadState('missing'); return }
+        setThread(t)
+        setThreadState('idle')
+        if (t?.ticket) markSeen(t.ticket.id, t.ticket.updated_at)
         const map = {}
-        for (const a of atts?.attachments || []) {
-          if (!map[a.message_id]) map[a.message_id] = []
-          map[a.message_id].push(a)
-        }
+        for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
         setAttachmentsByMsg(map)
       })
-      .catch(() => setThread(null))
-      .finally(() => setThreadLoading(false))
+      .catch(() => { if (!quiet) setThreadState('error') })
   }, [])
 
-  // Load (or clear) the thread whenever the ?t= param changes — covers clicks,
-  // browser back/forward, and opening a ticket link directly.
+  // Load (or clear) the thread whenever ?t= changes — clicks, back/forward, and opening a ticket link directly.
   useEffect(() => {
-    if (activeTicketId) {
-      fetchThread(activeTicketId)
-    } else {
-      setThread(null)
-      setReply('')
-    }
+    if (activeTicketId) fetchThread(activeTicketId)
+    else { setThread(null); setReply(''); setReplyError(''); setThreadState('idle') }
   }, [activeTicketId, fetchThread])
 
-  // Auto-scroll messages
   useEffect(() => {
-    if (thread && messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
-    }
+    if (thread && messagesEndRef.current) messagesEndRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
   }, [thread?.messages?.length])
 
-  // Live polling: refresh thread every 3s when viewing a conversation
+  // While a conversation is open, look for a new message or a status change every 5 s, only while the app is
+  // visible (CLAUDE.md rule 6). Anything new reloads the thread with its screenshots.
   useEffect(() => {
-    if (view !== 'thread' || !activeTicketId) return
-    const interval = setInterval(() => {
+    if (view !== 'thread' || !activeTicketId) return undefined
+    let stopped = false
+    const tick = () => {
+      if (!isAppVisible()) return
       fetch(`/api/auth/tickets/${activeTicketId}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(d => { if (d) setThread(prev => {
-          // Only update if message count changed (avoids unnecessary re-renders)
-          if (!prev || d.messages?.length !== prev.messages?.length) return d
-          return prev
-        })})
-        .catch(() => {})
-    }, 3000)
-    return () => clearInterval(interval)
-  }, [view, activeTicketId])
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (stopped || !d) return
+          const prev = threadRef.current
+          const changed = !prev || d.messages?.length !== prev.messages?.length || d.ticket?.status !== prev.ticket?.status
+          if (changed) fetchThread(activeTicketId, { quiet: true })
+        })
+        .catch(() => { /* the next tick tries again */ })
+    }
+    const iv = setInterval(tick, 5000)
+    return () => { stopped = true; clearInterval(iv) }
+  }, [view, activeTicketId, fetchThread])
 
-  function openThread(ticketId) {
-    setSearchParams({ t: String(ticketId) })
-  }
-
+  const openThread = useCallback((t) => { setNotice(null); setSearchParams({ t: String(t.id) }) }, [setSearchParams])
+  const startNew = useCallback(() => { setNotice(null); setSearchParams({ view: 'new' }) }, [setSearchParams])
   function goBack() {
+    setNotice(null)
     setSearchParams({})
     fetchTickets()
   }
 
-  // ── Submit new ticket ──
-  //
-  // Compose the outgoing message so the engineering side has what it needs
-  // without asking the user for it:
-  //   [URGENT] prefix on the subject so admin filters catch priority tickets
-  //   diagnostic block appended (unless the user opted out) so we know
-  //     browser/OS/URL/plan without a follow-up round trip
+  // ── Send a new ticket ──
+  // The subject carries an [URGENT] prefix when marked, so the team's filters catch it; the diagnostic block rides
+  // in the first message unless the member switched it off. A sent ticket opens its own thread with a confirmation.
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!subject.trim() || !message.trim()) return
+    if (!subject.trim() || !message.trim() || submitting) return
     setSubmitting(true)
+    setFormError('')
     try {
       const finalSubject = (urgent ? '[URGENT] ' : '') + subject.trim()
       const diag = includeDiag ? captureDiagnostics(user, plan, location) : null
-      const finalMessage = diag ? withDiagnostics(message, diag) : message.trim()
       const res = await fetch('/api/auth/tickets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subject: finalSubject,
-          message: finalMessage,
-          category,
-        }),
+        body: JSON.stringify({ subject: finalSubject, message: diag ? withDiagnostics(message, diag) : message.trim(), category }),
       })
-      if (res.ok) {
-        // Upload any pending screenshots against the ticket's first message.
-        // Failed uploads are silent (owner will see the ticket regardless).
-        try {
-          const body = await res.json()
-          const ticketId = body.id
-          const msgId = body.message_id
-          if (ticketId && msgId && pendingFiles.length > 0) {
-            for (const p of pendingFiles) {
-              const fd = new FormData()
-              fd.append('file', p.file)
-              await fetch(`/api/auth/tickets/${ticketId}/messages/${msgId}/attachments`, {
-                method: 'POST', body: fd,
-              }).catch(() => {})
-            }
-          }
-        } catch { /* ignore body-parse errors */ }
-        // Release object URLs to prevent leaking blobs.
-        pendingFiles.forEach(p => { try { URL.revokeObjectURL(p.previewUrl) } catch {} })
-        setPendingFiles([])
-        setSubject('')
-        setMessage('')
-        setCategory('bug')
-        setUrgent(false)
-        setSuggestionsDismissed(false)
-        setSearchParams({})
-        fetchTickets()
-      }
-    } catch { /* silent */ }
-    finally { setSubmitting(false) }
+      if (!res.ok) throw new Error(String(res.status))
+      const body = await res.json().catch(() => ({}))
+      const failed = body.id && body.message_id && pendingFiles.length ? await uploadAll(body.id, body.message_id, pendingFiles) : 0
+      releaseAll(pendingFiles)
+      setPendingFiles([])
+      setSubject('')
+      setMessage('')
+      setCategory('question')
+      setUrgent(false)
+      setSuggestionsDismissed(false)
+      const sent = `Sent. ${RESPONSE_TIME}, and we’ll email you when we do.`
+      setNotice(failed
+        ? { tone: 'bad', text: `${sent} ${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload: add ${failed === 1 ? 'it' : 'them'} in a reply.` }
+        : { tone: 'good', text: sent })
+      fetchTickets()
+      if (body.id) setSearchParams({ t: String(body.id) })
+      else setSearchParams({})
+    } catch {
+      setFormError('We couldn’t send that. Check your connection and try again; what you wrote is still here.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  // ── Send reply ──
+  // ── Reply (and reopen) ──
+  // Posting any member message to a resolved ticket reopens it on the server.
+  async function sendMessage(text, files) {
+    const res = await fetch(`/api/auth/tickets/${activeTicketId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text }),
+    })
+    if (!res.ok) throw new Error(String(res.status))
+    const body = await res.json().catch(() => ({}))
+    return body.id && files.length ? uploadAll(activeTicketId, body.id, files) : 0
+  }
+
   async function handleReply() {
-    // Text is required unless the user is only sending images.
-    if (!activeTicketId) return
+    if (!activeTicketId || replying) return
     if (!reply.trim() && replyFiles.length === 0) return
     setReplying(true)
+    setReplyError('')
+    setNotice(null)
     try {
-      const textBody = reply.trim() || '(screenshot attached)'
-      const res = await fetch(`/api/auth/tickets/${activeTicketId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: textBody }),
-      })
-      if (res.ok) {
-        try {
-          const body = await res.json()
-          const msgId = body.id
-          if (msgId && replyFiles.length > 0) {
-            for (const p of replyFiles) {
-              const fd = new FormData()
-              fd.append('file', p.file)
-              await fetch(`/api/auth/tickets/${activeTicketId}/messages/${msgId}/attachments`, {
-                method: 'POST', body: fd,
-              }).catch(() => {})
-            }
-          }
-        } catch { /* ignore */ }
-        replyFiles.forEach(p => { try { URL.revokeObjectURL(p.previewUrl) } catch {} })
-        setReplyFiles([])
-        setReply('')
-        fetchThread(activeTicketId)
-      }
-    } catch { /* silent */ }
-    finally { setReplying(false) }
+      const failed = await sendMessage(reply.trim() || '(screenshot attached)', replyFiles)
+      releaseAll(replyFiles)
+      setReplyFiles([])
+      setReply('')
+      if (failed) setReplyError(`${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload. Try adding ${failed === 1 ? 'it' : 'them'} again.`)
+      await fetchThread(activeTicketId, { quiet: true })
+    } catch {
+      setReplyError('Your reply didn’t send. Try again; it is still in the box.')
+    } finally {
+      setReplying(false)
+    }
   }
 
-  // ── Reopen ticket ──
-  // Posting any user message to a resolved ticket reopens it server-side, so
-  // we just send one immediately (using whatever's typed, or a default line).
   async function handleReopen() {
     if (!activeTicketId || replying) return
-    const msg = reply.trim() || 'I would like to reopen this ticket.'
     setReplying(true)
+    setReplyError('')
     try {
-      const res = await fetch(`/api/auth/tickets/${activeTicketId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: msg }),
-      })
-      if (res.ok) {
-        setReply('')
-        fetchThread(activeTicketId)
-      }
-    } catch { /* silent */ }
-    finally { setReplying(false) }
+      await sendMessage(reply.trim() || 'I would like to reopen this ticket.', [])
+      setReply('')
+      await fetchThread(activeTicketId, { quiet: true })
+    } catch {
+      setReplyError('We couldn’t reopen it. Try again.')
+    } finally {
+      setReplying(false)
+    }
   }
 
-  // ── Ticket List View ──
+  // ── The list: answers, your tickets, and how to reach us ──
   if (view === 'list') {
-    const statusFiltered = statusFilter === 'all'
-      ? tickets
-      : tickets.filter(t => t.status === statusFilter)
-    const q = ticketSearch.trim().toLowerCase()
-    const visibleTickets = q.length === 0 ? statusFiltered : statusFiltered.filter(t => {
-      const hay = (t.subject + ' ' + (t.last_message || '') + ' ' + (t.category || '')).toLowerCase()
-      return hay.includes(q)
-    })
-
+    const ticketsCard = (
+      <TicketsCard tickets={tickets} loading={loading} error={listError} onRetry={fetchTickets} onOpen={openThread} />
+    )
+    const haveTickets = !loading && !listError && tickets.length > 0
     return (
-      <div className={styles.page}>
-        <div className={styles.header}>
-          <h1 className={styles.heading}><UIcon name="chat" size={18} style={{ verticalAlign: "-3px", marginRight: 8 }} />Support</h1>
-          <div className={styles.headerRight}>
-            <StatusPill />
-            <button className="btn btn-primary btn-sm" onClick={() => setSearchParams({ view: 'new' })}>
-              New Ticket
-            </button>
+      <div className={`uct-sig ${styles.page}`}>
+        <PageHeader>
+          <button type="button" className={styles.btnPrimary} onClick={startNew}>New ticket</button>
+        </PageHeader>
+        <div className={styles.layout}>
+          <div className={styles.main}>
+            {haveTickets && ticketsCard}
+            <QuickAnswers faqs={orderedFaqs} votes={votes} onVote={handleVote} />
+            {!haveTickets && ticketsCard}
           </div>
-        </div>
-
-        <div className={styles.metaStrip}>
-          <span className={styles.metaItem}>
-            <UIcon name="clock" size={11} />
-            Typical response: within 1 business day
-          </span>
-          <span className={styles.metaDivider}>·</span>
-          <a className={styles.metaMail} href="mailto:contact@uctintelligence.com">
-            contact@uctintelligence.com
-          </a>
-        </div>
-
-        {loading ? (
-          <div className={styles.loading}>Loading tickets...</div>
-        ) : tickets.length === 0 ? (
-          <div className={styles.emptyState}>
-            <div className={styles.emptyIcon}><UIcon name="chat" size={30} /></div>
-            <div>No support tickets yet</div>
-            <div style={{ fontSize: 12, marginTop: 4 }}>Click "New Ticket" to get help — or check the quick answers below</div>
-          </div>
-        ) : (
-          <>
-            <div className={styles.filterRow}>
-              <div className={styles.filterChips}>
-                {STATUS_FILTERS.map(f => {
-                  const count = f.key === 'all'
-                    ? tickets.length
-                    : tickets.filter(t => t.status === f.key).length
-                  if (f.key !== 'all' && count === 0) return null
-                  return (
-                    <button
-                      key={f.key}
-                      className={`${styles.chip} ${statusFilter === f.key ? styles.chipActive : ''}`}
-                      onClick={() => setStatusFilter(f.key)}
-                    >
-                      {f.label}
-                      <span className={styles.chipCount}>{count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              {tickets.length > 3 && (
-                <div className={styles.searchWrap}>
-                  <UIcon name="search" size={12} className={styles.searchIcon} />
-                  <input
-                    className={styles.searchInput}
-                    type="text"
-                    value={ticketSearch}
-                    onChange={e => setTicketSearch(e.target.value)}
-                    placeholder="Search your tickets..."
-                    aria-label="Search tickets"
-                  />
-                  {ticketSearch && (
-                    <button
-                      className={styles.searchClear}
-                      onClick={() => setTicketSearch('')}
-                      aria-label="Clear search"
-                    >
-                      <UIcon name="x" size={11} />
-                    </button>
-                  )}
-                </div>
-              )}
+          <aside className={styles.aside} aria-label="More ways to get help">
+            <ContactCard onNew={startNew} />
+            <div className={styles.sideCard} data-empty-hides="">
+              <WhatsNewSection />
+              <WalkthroughsSection />
+              <NotebookCapabilitiesSection />
             </div>
-            <div className={styles.ticketList}>
-              {visibleTickets.length === 0 ? (
-                <div className={styles.loading}>No {statusFilter.replace('_', ' ')} tickets</div>
-              ) : visibleTickets.map(t => {
-                // Owner-side [URGENT] prefix bubbles up as a pill on the row
-                // so admins scanning the list see priority at a glance.
-                const isUrgent = /^\[URGENT\]/i.test(t.subject || '')
-                const displaySubject = isUrgent ? t.subject.replace(/^\[URGENT\]\s*/i, '') : t.subject
-                // Diagnostic block appears in the raw last_message; strip it
-                // from the preview so the human words show, not the metadata.
-                const preview = (t.last_message || '').replace(/```diagnostics[\s\S]*?```/g, '').trim()
-                return (
-                  <div key={t.id} className={styles.ticketCard} onClick={() => openThread(t.id)}>
-                    <div className={styles.ticketCardTop}>
-                      <span className={styles.ticketSubject}>{displaySubject}</span>
-                      {isUrgent && <span className={styles.urgentBadge}>Urgent</span>}
-                      <CategoryBadge category={t.category} />
-                      <StatusBadge status={t.status} />
-                    </div>
-                    <div className={styles.ticketPreview}>
-                      {preview ? preview.slice(0, 100) : ''}
-                    </div>
-                    <div className={styles.ticketMeta}>
-                      {t.last_sender === 'admin' && (
-                        <span><span className={styles.adminDot} /> Admin replied</span>
-                      )}
-                      <span>{t.message_count} message{t.message_count !== 1 ? 's' : ''}</span>
-                      <span>{timeAgo(t.updated_at)}</span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </>
-        )}
-
-        {!loading && <WhatsNewSection />}
-        {!loading && <WalkthroughsSection />}
-        {!loading && <NotebookCapabilitiesSection />}
-        {!loading && <QuickAnswers faqs={orderedFaqs} votes={votes} onVote={handleVote} />}
-        {/* TERM-039: what is here today and what is on early for this account. */}
-        {!loading && <FeatureStatusStrip />}
+            {/* TERM-039: what is here today and what is on early for this account. */}
+            <div className={styles.featureWrap}><FeatureStatusStrip /></div>
+          </aside>
+        </div>
       </div>
     )
   }
 
-  // ── New Ticket Form ──
+  // ── Write to us ──
   if (view === 'new') {
     return (
-      <div className={styles.page}>
-        <div className={styles.header}>
-          <h1 className={styles.heading}><UIcon name="chat" size={18} style={{ verticalAlign: "-3px", marginRight: 8 }} />Support</h1>
-        </div>
-        <div className={styles.formWrap}>
-          <button className={styles.backLink} onClick={goBack}>
-            &#8592; Back to tickets
+      <div className={`uct-sig ${styles.page}`}>
+        <PageHeader />
+        <div className={styles.narrow}>
+          <button type="button" className={styles.backLink} onClick={goBack}>
+            <UIcon name="chevronLeft" size={14} gold={false} /> All tickets
           </button>
-          <div className={styles.formTitle}>New Support Ticket</div>
-          <form onSubmit={handleSubmit}>
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Category</label>
-              <select aria-label="Category"
-                className={styles.formSelect}
-                value={category}
-                onChange={e => setCategory(e.target.value)}
-              >
-                {CATEGORIES.map(c => (
-                  <option key={c.value} value={c.value}>{c.label}</option>
-                ))}
-              </select>
+          <section className={styles.card} aria-labelledby="support-new">
+            <div className={styles.cardHead}>
+              <h2 id="support-new" className={styles.cardTitle}>Write to support</h2>
             </div>
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Subject</label>
-              <input aria-label="Subject"
-                className={styles.formInput}
-                type="text"
-                value={subject}
-                onChange={e => setSubject(e.target.value)}
-                placeholder="Brief description of your issue"
-                maxLength={200}
-              />
-              {!suggestionsDismissed && (
-                <ArticleSuggestions
-                  query={subject}
-                  faqs={faqs}
-                  onDismiss={() => setSuggestionsDismissed(true)}
-                />
-              )}
-            </div>
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Message</label>
-              <textarea aria-label="Message"
-                className={styles.formTextarea}
-                value={message}
-                onChange={e => setMessage(e.target.value)}
-                placeholder="Describe your issue in detail..."
-              />
-            </div>
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Screenshots (optional)</label>
-              <AttachmentPicker files={pendingFiles} setFiles={setPendingFiles} id="new-ticket" />
-            </div>
-            <div className={styles.formOptions}>
-              <label className={styles.formCheck}>
+            <p className={styles.cardLede}>{RESPONSE_TIME}. Screenshots and a line on what you expected help us fix things faster.</p>
+            <form onSubmit={handleSubmit} className={styles.form}>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="support-topic-label">Topic</span>
+                <ChoiceMenu value={category} onChange={setCategory} ariaLabel="Topic" options={CATEGORIES} />
+              </div>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="support-subject">Subject</label>
                 <input
-                  type="checkbox"
-                  checked={urgent}
-                  onChange={e => setUrgent(e.target.checked)}
+                  id="support-subject"
+                  className={styles.input}
+                  type="text"
+                  value={subject}
+                  onChange={e => setSubject(e.target.value)}
+                  placeholder="In a few words, what’s happening?"
+                  maxLength={200}
+                  autoComplete="off"
                 />
-                <span>
-                  <span className={styles.formCheckLabel}>Mark as urgent</span>
-                  <span className={styles.formCheckHint}>Use for account access, billing, or trading-day outages.</span>
-                </span>
-              </label>
-              <label className={styles.formCheck}>
-                <input
-                  type="checkbox"
-                  checked={includeDiag}
-                  onChange={e => setIncludeDiag(e.target.checked)}
+                {!suggestionsDismissed && (
+                  <ArticleSuggestions query={subject} faqs={faqs} onDismiss={() => setSuggestionsDismissed(true)} />
+                )}
+              </div>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="support-message">Message</label>
+                <textarea
+                  id="support-message"
+                  className={styles.textarea}
+                  value={message}
+                  onChange={e => setMessage(e.target.value)}
+                  placeholder="What did you do, what did you expect, and what happened instead?"
                 />
-                <span>
-                  <span className={styles.formCheckLabel}>Include diagnostic info</span>
-                  <span className={styles.formCheckHint}>Attaches your browser, plan, and current page so we can reproduce faster.</span>
-                </span>
-              </label>
-            </div>
-            <button
-              className="btn btn-primary"
-              type="submit"
-              disabled={submitting || !subject.trim() || !message.trim()}
-            >
-              {submitting ? 'Submitting...' : 'Submit Ticket'}
-            </button>
-          </form>
+              </div>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>Screenshots <span className={styles.optional}>optional</span></span>
+                <AttachmentPicker files={pendingFiles} setFiles={setPendingFiles} label="Choose screenshots for this ticket" />
+              </div>
+              <div className={styles.checks}>
+                <CheckRow checked={urgent} onChange={setUrgent} label="Mark as urgent"
+                  hint="For account access, billing, or something broken during the trading day." />
+                <CheckRow checked={includeDiag} onChange={setIncludeDiag} label="Include diagnostic info"
+                  hint="Adds your browser, plan and the page you came from, so we can reproduce it." />
+              </div>
+              <Note tone="bad">{formError}</Note>
+              <div className={styles.formActions}>
+                <button type="button" className={styles.btnQuiet} onClick={goBack}>Cancel</button>
+                <button className={styles.btnPrimary} type="submit" disabled={submitting || !subject.trim() || !message.trim()}>
+                  {submitting ? 'Sending…' : 'Send to support'}
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
       </div>
     )
   }
 
-  // ── Thread View ──
+  // ── One conversation ──
+  const head = thread ? splitUrgent(thread.ticket.subject) : null
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h1 className={styles.heading}><UIcon name="chat" size={18} style={{ verticalAlign: "-3px", marginRight: 8 }} />Support</h1>
-      </div>
-      <button className={styles.backLink} onClick={goBack}>
-        &#8592; Back to tickets
-      </button>
-
-      {threadLoading ? (
-        <div className={styles.loading}>Loading conversation...</div>
-      ) : !thread ? (
-        <div className={styles.loading}>Ticket not found</div>
-      ) : (
-        <>
-          {(() => {
-            const raw = thread.ticket.subject || ''
-            const isUrgent = /^\[URGENT\]/i.test(raw)
-            const cleanSubject = isUrgent ? raw.replace(/^\[URGENT\]\s*/i, '') : raw
-            return (
-              <div className={styles.threadHeader}>
-                <span className={styles.threadSubject}>{cleanSubject}</span>
-                {isUrgent && <span className={styles.urgentBadge}>Urgent</span>}
-                <CategoryBadge category={thread.ticket.category} />
-                <StatusBadge status={thread.ticket.status} />
-              </div>
-            )
-          })()}
-
-          {thread.ticket.status === 'resolved' && (
-            <div className={styles.resolvedBanner}>
-              <span>This ticket has been resolved</span>
-              <button className={styles.reopenBtn} onClick={handleReopen}>Reopen</button>
+    <div className={`uct-sig ${styles.page}`}>
+      <PageHeader />
+      <div className={styles.narrow}>
+        <button type="button" className={styles.backLink} onClick={goBack}>
+          <UIcon name="chevronLeft" size={14} gold={false} /> All tickets
+        </button>
+        <Note tone={notice?.tone} onDismiss={() => setNotice(null)}>{notice?.text}</Note>
+        {threadState === 'loading' ? (
+          <div className={styles.card} aria-busy="true"><p className={styles.emptyLine}>Loading the conversation…</p></div>
+        ) : threadState === 'missing' ? (
+          <div className={styles.card}><p className={styles.emptyLine}>We couldn’t find that ticket. It may belong to another account.</p></div>
+        ) : threadState === 'error' || !thread ? (
+          <div className={styles.card}>
+            <div className={styles.emptyLine}>
+              We couldn’t load this conversation.
+              <button type="button" className={styles.btnQuiet} onClick={() => fetchThread(activeTicketId)}>Try again</button>
             </div>
-          )}
-
-          <div className={styles.messageList}>
-            {thread.messages.map(m => (
-              <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]} />
-            ))}
-            <div ref={messagesEndRef} />
           </div>
-
-          <div className={styles.replyWrap}>
-            <div className={styles.replyComposer}>
-              <textarea aria-label="Your reply"
-                className={styles.replyInput}
+        ) : (
+          <section className={styles.card} aria-labelledby="support-thread">
+            <div className={styles.threadHead}>
+              <h2 id="support-thread" className={styles.threadSubject}>{head.subject || 'Untitled'}</h2>
+              <div className={styles.threadMeta}>
+                <StatusBadge status={thread.ticket.status} />
+                {head.urgent && <span className={styles.urgentTag}>Urgent</span>}
+                <span>{categoryLabel(thread.ticket.category)}</span>
+                <span aria-hidden="true">·</span>
+                <span>Opened {timeAgo(thread.ticket.created_at)}</span>
+              </div>
+            </div>
+            {thread.ticket.status === 'resolved' && (
+              <div className={styles.resolved}>
+                <span>We marked this resolved. Still stuck? Reopen it, or just reply.</span>
+                <button type="button" className={styles.btn} onClick={handleReopen} disabled={replying}>Reopen</button>
+              </div>
+            )}
+            <ol className={styles.messages} aria-label="Messages">
+              {thread.messages.map(m => <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]} />)}
+            </ol>
+            <div ref={messagesEndRef} />
+            <div className={styles.composer}>
+              <label className={styles.srOnly} htmlFor="support-reply">Your reply</label>
+              <textarea
+                id="support-reply"
+                className={styles.textarea}
                 value={reply}
                 onChange={e => setReply(e.target.value)}
-                placeholder="Type your reply..."
+                placeholder="Write a reply"
                 onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
                     e.preventDefault()
                     handleReply()
                   }
                 }}
               />
-              <div className={styles.replyKeys}>
-                <kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> for newline
+              <AttachmentPicker files={replyFiles} setFiles={setReplyFiles} label="Choose screenshots for this reply" />
+              <Note tone="bad">{replyError}</Note>
+              <div className={styles.formActions}>
+                {finePointer && <span className={styles.keysHint}><kbd>Enter</kbd> sends · <kbd>Shift</kbd> <kbd>Enter</kbd> new line</span>}
+                <button type="button" className={styles.btnPrimary} onClick={handleReply}
+                  disabled={replying || (!reply.trim() && replyFiles.length === 0)}>
+                  {replying ? 'Sending…' : 'Send reply'}
+                </button>
               </div>
-              <AttachmentPicker files={replyFiles} setFiles={setReplyFiles} id="reply" />
             </div>
-            <button
-              className={styles.replyBtn}
-              onClick={handleReply}
-              disabled={replying || (!reply.trim() && replyFiles.length === 0)}
-            >
-              {replying ? 'Sending...' : 'Send Reply'}
-            </button>
-          </div>
-        </>
-      )}
+          </section>
+        )}
+      </div>
     </div>
   )
 }

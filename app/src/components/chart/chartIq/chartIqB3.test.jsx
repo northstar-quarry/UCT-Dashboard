@@ -36,7 +36,7 @@ describe('the switch', () => {
   })
   it('migrates a member\'s saved levels from before it: every saved level kept, the new switch at the default', () => {
     window.localStorage.setItem(SENS_KEY, JSON.stringify({ sr: 5, trend: 0, pattern: 2, candle: 1, cycle: 0, gap: 4 }))
-    expect(loadAreas()).toEqual({ sr: 5, trend: 0, pattern: 2, candle: 1, cycle: 0, gap: 4, ref: 3 })
+    expect(loadAreas()).toEqual({ sr: 5, trend: 0, pattern: 2, candle: 1, cycle: 0, gap: 4, ref: 3, concepts: 3 })
     saveAreas({ ...loadAreas(), ref: 0 })
     expect(loadAreas().ref).toBe(0)
   })

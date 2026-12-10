@@ -28,7 +28,20 @@ RUN (the rig must already be up; this tool never starts one):
     python <repo>/tools/door_nightly.py --port 8099          # full fixed set
     python <repo>/tools/door_nightly.py --port 8099 --limit 3   # smoke
 
-⛔ NOT REGISTERED IN TASK SCHEDULER (phase 1). Exit: 0 ran (whatever the pass rate), 2 the door was not reachable.
+LEARNING ITEMS (phase 3). ``--learning PATH`` also runs a saved export of the production learning items (the asks that
+failed members, deduplicated, PII-scrubbed) AFTER the frozen set. Save the export from an admin session first:
+
+    GET /api/admin/indicator-demand/learning-set?status=new&limit=200   -> save the JSON as e.g. learning_set.json
+    python <repo>/tools/door_nightly.py --port 8099 --learning C:/path/to/learning_set.json
+
+The frozen set's pass rate, p50/p95 and new failures are computed on the frozen set ONLY (the learning items never move
+the regression baseline). The learning items are reported apart: ``now passing`` = an item whose failure the coarse
+grader can judge (a refusal, a question, a failed or empty build, expected to build) that now builds -- a CANDIDATE to
+mark fixed (``POST /api/admin/indicator-demand/learning-set/<id>/status``), never marked by this tool; ``built, needs a
+look`` = an item that failed by building the WRONG thing (not what I meant, undone, re-edited) and builds again: a build
+proves nothing there. ⛔ The export holds member words: keep it on this PC (never commit it).
+
+⛔ NOT REGISTERED IN TASK SCHEDULER. Exit: 0 ran (whatever the pass rate), 2 the door was not reachable.
 """
 from __future__ import annotations
 
@@ -175,6 +188,54 @@ def frozen_set(out_dir: Path, teardown: Path = TEARDOWN) -> List[Dict[str, Any]]
     return items
 
 
+def load_learning(path: Path) -> List[Dict[str, Any]]:
+    """The items of a saved learning-set export (``{"items": [...]}`` or a bare list), as rig items. An item without
+    words is skipped; an unknown expectation reads as ``build``."""
+    assert not is_forbidden(path), f"refusing a sealed file: {path}"
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    raw = doc.get("items") if isinstance(doc, dict) else doc
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for i, it in enumerate(raw or []):
+        if not isinstance(it, dict) or not isinstance(it.get("message"), str) or not it["message"].strip():
+            continue
+        lid = it.get("learning_id", i)
+        iid = str(it.get("id") or f"learn:{lid}")
+        if not iid.startswith("learn:"):
+            iid = f"learn:{iid}"
+        if iid in seen:
+            continue
+        seen.add(iid)
+        chart = it.get("chart") if isinstance(it.get("chart"), dict) else {}
+        expected = it.get("expected") if isinstance(it.get("expected"), str) else "build"
+        out.append({"id": iid, "source": "learning", "learning_id": lid, "message": it["message"],
+                    "expected": expected, "chart": {"sym": chart.get("sym") or "AAPL", "tf": str(chart.get("tf") or "D")},
+                    "kind": it.get("kind"), "followup": bool(it.get("followup")),
+                    "judgeable": bool(it.get("judgeable")) and expected in BUILD_EXPECTED})
+    return out
+
+
+def summarize_learning(items: List[Dict[str, Any]], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The learning items' own report: which now pass (fix candidates), which built again where a build proves
+    nothing, which still fail."""
+    by_id = {r["id"]: r for r in rows}
+    now_passing, needs_look, failing = [], [], []
+    for it in items:
+        r = by_id.get(it["id"])
+        if r is None:
+            continue
+        entry = {"id": it["id"], "learning_id": it.get("learning_id"), "message": it["message"][:160],
+                 "kind": it.get("kind"), "followup": it.get("followup"), "why": r["why"]}
+        if not r["passed"]:
+            failing.append(entry)
+        elif it.get("judgeable"):
+            now_passing.append(entry)
+        else:
+            needs_look.append(entry)
+    return {"items": len(items), "now_passing": now_passing, "built_needs_a_look": needs_look,
+            "still_failing": len(failing), "failing": failing}
+
+
 # ── running and grading ──────────────────────────────────────────────────────
 
 def body_of(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -254,7 +315,7 @@ def summarize(rows: List[Dict[str, Any]], prev: Optional[Dict[str, Any]] = None)
             "previous": (prev or {}).get("stamp")}
 
 
-def screen(summary: Dict[str, Any], stamp: str, door: str) -> str:
+def screen(summary: Dict[str, Any], stamp: str, door: str, learning: Optional[Dict[str, Any]] = None) -> str:
     rate = summary["pass_rate"]
     lines = [f"DOOR NIGHTLY {stamp}  door {door}",
              f"pass {summary['passed']}/{summary['items']} ({rate * 100:.1f}%)" if rate is not None else "pass n/a",
@@ -264,6 +325,12 @@ def screen(summary: Dict[str, Any], stamp: str, door: str) -> str:
     still = [i for i in summary["failed"] if i not in summary["new_failures"]]
     lines.append(f"other failures: {len(still)}")
     lines += [f"       {i}" for i in still[:8]]
+    if learning is not None:
+        lines.append(f"LEARNING ITEMS {learning['items']}: now passing {len(learning['now_passing'])} (candidates to mark"
+                     f" fixed), built but needs a look {len(learning['built_needs_a_look'])},"
+                     f" still failing {learning['still_failing']}")
+        lines += [f"  FIX? {e['id']}  {e['message'][:80]}" for e in learning["now_passing"][:12]]
+        lines += [f"  LOOK {e['id']}  {e['message'][:80]}" for e in learning["built_needs_a_look"][:6]]
     return "\n".join(lines) + "\n"
 
 
@@ -287,6 +354,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--out", type=Path, default=RIG_RUNS)
     ap.add_argument("--teardown", type=Path, default=TEARDOWN)
     ap.add_argument("--limit", type=int, default=0, help="run only the first N items (a smoke)")
+    ap.add_argument("--learning", type=Path, default=None,
+                    help="a saved learning-set export (GET /api/admin/indicator-demand/learning-set) to run as well")
     a = ap.parse_args(argv)
     base = f"http://127.0.0.1:{a.port}"
     try:
@@ -297,15 +366,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     items = frozen_set(a.out, a.teardown)
     if a.limit:
         items = items[:a.limit]
+    learn_items = load_learning(a.learning) if a.learning else []
     rows = run(items, lambda it: post_turn(base, it))
+    learn_rows = run(learn_items, lambda it: post_turn(base, it)) if learn_items else []
     day = datetime.now().strftime("%Y-%m-%d")
     path = _out_path(a.out, day)
     prev = previous_run(a.out, exclude=path)
-    summary = summarize(rows, prev)
+    summary = summarize(rows, prev)                # the frozen set only: learning items never move the baseline
+    learning = summarize_learning(learn_items, learn_rows) if a.learning else None
     stamp = path.stem.replace("door_nightly_", "")
     doc = {"stamp": stamp, "door": base, "health": health, "limit": a.limit or None, "summary": summary, "rows": rows}
+    if learning is not None:
+        doc.update({"learning": learning, "learning_rows": learn_rows, "learning_source": str(a.learning)})
     _write(path, json.dumps(doc, indent=1))
-    text = screen(summary, stamp, f"{base} {health.get('commit') or health.get('build_id') or ''}".strip())
+    text = screen(summary, stamp, f"{base} {health.get('commit') or health.get('build_id') or ''}".strip(), learning)
     _write(path.with_suffix(".txt"), text)
     print(text)
     return 0

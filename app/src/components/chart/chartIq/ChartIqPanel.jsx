@@ -8,7 +8,7 @@
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
-import { AREAS, STYLE, SENS_LEVELS, levelOf, saveAreas, readLine, visibleIds } from './chartIqPlan'
+import { AREAS, STYLE, SENS_LEVELS, conceptKinds, levelOf, offKinds, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
 import ChartIqContextStrip, { contextItems } from './ChartIqContextStrip'
 import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
@@ -137,6 +137,8 @@ export function AreaGlyph({ id }) {
     cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
     gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
     // r19 B3: a pink anchored VWAP curve over a long-dashed weekly level
+    // r19 B7: an amber diamond (a named setup / signal at its bar)
+    concepts: <><path d="M 11 2 L 16 7 L 11 12 L 6 7 Z" fill={STYLE.concepts.bull} /></>,
     ref: <><path d="M 1 10 C 6 9 9 4 13 4 S 19 3 21 2" fill="none" stroke={STYLE.ref.avwap_event} strokeWidth="1.3" /><line x1="1" y1="11" x2="21" y2="11" stroke={STYLE.sr.support} strokeWidth="1.1" strokeDasharray="4 2" /></>,
   }[id]
   return <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" data-glyph={id}>{g}</svg>
@@ -168,6 +170,14 @@ export const KEY = [
   'Pink curve: the anchored VWAP from the latest PEG / ER Gapper / HVE day (the volume-weighted average price of every session since). Teal curve: the anchored VWAP from the 52-week high while price is 8%+ under it, else from the base low (or the undercut low when that low took out an earlier one and price came back). The card says the anchor and its date.',
   'AVWAP reclaim: when price lost an AVWAP in the last 10 sessions and sits just under it, a close back over it is the call (the chart’s levels card names it). Long-dashed red / green line tagged "W R" / "W S": a weekly swing high / low no weekly close has gone through, anchored on the day that made it.',
   'An S/R tag ending in "· W" is also a weekly swing level; "· POC" is the most traded price of the last year and "· VP" another high-volume shelf (volume by price, as the chart volume profile reads it). Level 1-2 show the AVWAPs, 3 adds one weekly level, 4 the other.',
+  // r19 B6 + B7 (v6.22): level 5 sees everything; the named setups and signals switch
+  'Patterns at level 5: every shape the engine found, not only the current one and the runner-up (older and weaker shapes included).',
+  'Amber diamond (Setups & signals): a setup the traders name, on its bar. MA pullback (a tag of the 8 / 21 EMA or 50-day in an uptrend that closes back over it), Launch pad (price sitting on the 8, 21 and 50, bunched and turning up), MA reclaim (the first close over the 50- or 200-day after 10+ closes under, on volume), Higher low d1 / d2, Go signal, Volume dry-up, Stage 1 base.',
+  'IBD / Market School signals in the same switch: Power trend (the low over the 21 EMA 10 sessions and the 21 EMA over a rising 50-day; it ends when the 21 crosses under the 50), Shakeout +3, DR buyback (a downside reversal bought back over its high), Stalling (coral, near the high: up under 0.5% on higher volume, closing low). Each has its own tick box: untick to hide it.',
+  // r19 B4 (v6.21): context chips from the platform's own sources
+  "Blue dot in the context line: the RS line (the close over SPY's close) made a 52-week high, dated when it was not today; 'before price' when price had not reached its own high. 'Price high, RS line 4.1% under': price closed at a 52-week high while the RS line stayed under its own.",
+  "Group chip: the industry's rank among all industries (GRPS) and its change over 4 weeks; its hover gives the members over their 50- and 200-day. 'Leaders setting up': members with an RS rating of 80+ just under a Chart IQ trigger tonight.",
+  "Market chip: the latest follow-through day and the Nasdaq 100 distribution-day count from the Breadth Monitor (hover: both indexes). A chip whose source is older than the chart says '(as of' its date.",
 ]
 
 const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
@@ -233,6 +243,31 @@ function useSwitchesRoom(ref, on) {
   return room
 }
 
+/** r19 B7: one on/off per concept this chart has (the owner strikes the ones they do not want; saved with the levels). */
+export function ConceptToggles({ data, layers, onLayer, sheet = false }) {
+  const kinds = conceptKinds(data, layers)
+  if (!kinds.length) return null
+  const flip = (kind) => {
+    const off = new Set(offKinds(layers))
+    if (off.has(kind)) off.delete(kind)
+    else off.add(kind)
+    const next = [...off].sort()
+    onLayer?.('off', next)
+    saveAreas({ ...(layers || {}), off: next })
+  }
+  return (
+    <div data-testid="chart-iq-concepts" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', padding: '2px 0 0 4px' }}>
+      {kinds.map((k) => (
+        <label key={k.kind} style={{ ...sub, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer',
+          minHeight: sheet ? 44 : 22 }}>
+          <input type="checkbox" checked={k.on} onChange={() => flip(k.kind)} data-kind={k.kind} />
+          {k.label}
+        </label>
+      ))}
+    </div>
+  )
+}
+
 export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
   const [key, setKey] = useState(false)
   const uid = useId()
@@ -258,6 +293,7 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
             </div>
             <SensControl id={a.id} label={a.label} level={level} sheet={sheet} labelId={`${uid}-${a.id}`}
               onPick={(v) => pick(a.id, v)} />
+            {a.id === 'concepts' && level ? <ConceptToggles data={data} layers={layers} onLayer={onLayer} sheet={sheet} /> : null}
           </div>
         )
       })}

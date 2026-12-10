@@ -45,9 +45,9 @@ import COLOUR_WORDS from './colourWords.json'
 export const SEMANTICS_LINE = 'Until there is enough history to compute it, a comparison is left blank (unknown) rather than counted as false.'
 export const SEMANTICS_LINE_LEGACY = 'Until there is enough history to compute it, a comparison counts as false (this indicator keeps its original rule).'
 
-const POSITION_WORDS = Object.freeze({ aboveBar: 'above the bar', belowBar: 'below the bar', inBar: 'on the bar' })
-const SHAPE_WORDS = Object.freeze({ circle: 'circle', square: 'square', arrowUp: 'up-arrow', arrowDown: 'down-arrow', triangleUp: 'up-triangle', triangleDown: 'down-triangle', diamond: 'diamond', cross: 'cross', xcross: 'x', flag: 'flag', labelUp: 'up-label', labelDown: 'down-label' })
-const STYLE_WORDS = Object.freeze({ line: 'line', stepline: 'step line', histogram: 'histogram', area: 'area', baseline: 'baseline', columns: 'columns' })
+export const POSITION_WORDS = Object.freeze({ aboveBar: 'above the bar', belowBar: 'below the bar', inBar: 'on the bar' })
+export const SHAPE_WORDS = Object.freeze({ circle: 'circle', square: 'square', arrowUp: 'up-arrow', arrowDown: 'down-arrow', triangleUp: 'up-triangle', triangleDown: 'down-triangle', diamond: 'diamond', cross: 'cross', xcross: 'x', flag: 'flag', labelUp: 'up-label', labelDown: 'down-label' })
+export const STYLE_WORDS = Object.freeze({ line: 'line', stepline: 'step line', histogram: 'histogram', area: 'area', baseline: 'baseline', columns: 'columns' })
 
 /** EXACT hex → the palette name a member would use. A hex not listed is shown as
  *  the hex: a guessed name ("goldish") is a claim nobody can check. */

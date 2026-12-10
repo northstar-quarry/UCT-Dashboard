@@ -411,8 +411,19 @@ def _warm_meta(ticker: str) -> None:
             _warm_inflight.discard(ticker)
 
 
+#: ⭐ THE STATE A NIGHTLY SEED BUILD READS WITH (2026-12-10, ffseed_parallel): {"meta": {cache key: metadata}, "proofs":
+#: {cache key: proof}, "at": the instant it was taken}, or None (every other caller: the live caches). Set, the
+#: corporate-action metadata and the provider proofs (bars_fetch `proven_spans`, `_wm_listing_start`,
+#: `_history_complete`) are read from it alone, so a pack built at 21:00 and one built at 23:00, in two processes, are
+#: built from ONE state: an entry that arrives or expires in between changes neither.
+frozen: contextvars.ContextVar = contextvars.ContextVar("bars_frozen_state", default=None)
+
+
 def _meta_cached(ticker: str) -> dict | None:
     """Return cached metadata dict, or None (and schedule a warm) on a cold miss."""
+    held = frozen.get()
+    if held is not None:
+        return held["meta"].get(_META_KEY.format(ticker))
     m = _META_CACHE.get(_META_KEY.format(ticker))
     if m is not None:
         return m

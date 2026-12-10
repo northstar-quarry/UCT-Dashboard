@@ -109,18 +109,20 @@ function _weekdaysBetween(fromMs, toMs) {
 }
 
 let _onPaint = null
-/** The one listener of member charts' passes: `fn(member, sym, bars, mode)`, or null for none. */
+/** The one listener of member charts' passes: `fn(member, sym, bars, mode, tf)`, or null for none. */
 export function onChartPaint(fn) { _onPaint = typeof fn === 'function' ? fn : null }
 
 const _PAINT_LOG_MAX = 120
-export function recordPaint(sym, tf, bars, mode, member = null) {
+// (2026-12-09) `hidden`: a pass on a layer nobody sees (the double buffer's shadow, a kept board). Logged with `hidden: true`,
+// so a measurement of what the member SAW (the speed rig's "shown") can leave it out; never read by the app.
+export function recordPaint(sym, tf, bars, mode, member = null, hidden = false) {
   if (member && _onPaint) {
-    try { _onPaint(member, sym, bars, mode) } catch { /* a measurement never costs a paint */ }
+    try { _onPaint(member, sym, bars, mode, tf) } catch { /* a measurement never costs a paint */ }
   }
   if (typeof window === 'undefined') return
   try {
     const log = window.__uctPaints || (window.__uctPaints = [])
-    log.push({ at: Math.round(performance.now()), sym, tf, bars, mode })
+    log.push(hidden ? { at: Math.round(performance.now()), sym, tf, bars, mode, hidden: true } : { at: Math.round(performance.now()), sym, tf, bars, mode })
     if (log.length > _PAINT_LOG_MAX) log.splice(0, log.length - _PAINT_LOG_MAX)
   } catch { /* diagnostics only */ }
 }

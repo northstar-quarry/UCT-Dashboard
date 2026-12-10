@@ -36,7 +36,9 @@ describe('UCT Signature on the boards', () => {
 
   it('gold is only on what is current, chosen or focused', () => {
     const gold = rules.filter(r => GOLD.test(r.body))
-    expect(gold.length).toBeGreaterThan(3)                    // the sheet does use gold: the check sees it
+    // The sheet does use gold (the open board's underline), so the check sees it. Focus rings and ticks are
+    // light grey since the 2026-12-09 polish (the spec keeps both out of gold), so the count is small.
+    expect(gold.length).toBeGreaterThan(0)
     expect(gold.filter(isDecoration).map(r => r.selector)).toEqual([])
   })
 
@@ -46,5 +48,73 @@ describe('UCT Signature on the boards', () => {
     expect(isDecoration(resting)).toBe(true)
     expect(isDecoration(chosen)).toBe(false)
     expect(isDecoration({ selector: ".tab[aria-selected='true'], .title", body: 'border-color: #C9A84C;' })).toBe(true)
+  })
+})
+
+// A piece of the old Journal drawn inside a board widget (PartWidget) wears a board-only skin: each piece's own
+// stylesheet ends with rules under `[data-jboard-part]`. Read off those rules: gold is never a fill there, and the
+// only gold left is the short line under today (spec 2b.1).
+const PIECE_SHEETS = [
+  'tabs/TradeJournalTab.module.css', 'tabs/OpenPositionsTab.module.css', 'components/calendar/CalendarHeader.module.css',
+  'components/calendar/DayRulesChecklist.module.css', 'components/calendar/DayCell.module.css',
+  'surfaces/today/TodayWeekStrip.module.css', 'components/StatsGrid.module.css', '../../components/TileCard.module.css',
+  'components/TradesTable.module.css', 'components/PortfolioAttentionBanner.module.css', 'components/metrics/MetricsDashboard.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
+]
+const rulesOf = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .map(m => ({ selector: m[1].trim(), body: m[2] }))
+const pieceRules = PIECE_SHEETS.flatMap(f => rulesOf(readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0', f), 'utf8'))
+  .filter(r => r.selector.includes('[data-jboard-part]')).map(r => ({ ...r, file: f })))
+const goldFill = r => /background[^;]*(--ut-gold|--accent|#dcbb5e)/i.test(r.body)
+const goldAnywhere = r => /--ut-gold|--accent|#dcbb5e/i.test(r.body)
+const isTodayLine = r => /today/i.test(r.selector) && /box-shadow:\s*inset 0 -2px 0 var\(--ut-gold\)/.test(r.body)
+
+describe('UCT Signature on the Journal pieces inside a board', () => {
+  it('every piece sheet carries board-only rules, and none of them fills with gold', () => {
+    for (const f of PIECE_SHEETS) expect(pieceRules.some(r => r.file === f), f).toBe(true)
+    expect(pieceRules.filter(goldFill).map(r => `${r.file} ${r.selector}`)).toEqual([])
+  })
+
+  it('the only gold on a piece is the short line under today', () => {
+    const gold = pieceRules.filter(goldAnywhere)
+    expect(gold.length).toBe(2)                               // the week strip's today and the month's today
+    expect(gold.filter(r => !isTodayLine(r)).map(r => r.selector)).toEqual([])
+  })
+
+  it('the chosen segment and the primary action are restyled wherever the page fills them with gold', () => {
+    // every rule of a piece sheet that fills with gold OUTSIDE the board has a board rule for the same class
+    for (const f of PIECE_SHEETS) {
+      const all = rulesOf(readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0', f), 'utf8'))
+      const filled = all.filter(r => !r.selector.includes('[data-jboard-part]') && goldFill(r))
+        .flatMap(r => r.selector.split(',').map(x => x.trim().match(/\.([A-Za-z0-9_-]+)/)?.[1])).filter(Boolean)
+      const skinned = pieceRules.filter(r => r.file === f).map(r => r.selector).join(' ')
+      for (const cls of new Set(filled)) expect(skinned.includes(`.${cls}`), `${f} .${cls}`).toBe(true)
+    }
+  })
+
+  it('a piece reads plain words: the board switches capitals-only labels off', () => {
+    const part = rules.find(r => r.selector === '.part *')
+    expect(part?.body).toMatch(/text-transform:\s*none\s*!important/)
+    expect(rules.find(r => r.selector === '.part :global(.btn-primary)')?.body).not.toMatch(GOLD)
+  })
+
+  it('CONTROL: a gold fill under the board mark is seen', () => {
+    const bad = rulesOf(':global([data-jboard-part]) .x { background: var(--ut-gold); }')[0]
+    expect(goldFill(bad)).toBe(true)
+    expect(isTodayLine(bad)).toBe(false)
+  })
+})
+
+describe('a board window on a phone, and a widget\'s menu without a pointer', () => {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = (open) => { const i = code.indexOf(open); let d = 0, j = code.indexOf('{', i); const from = j; do { d += code[j] === '{' ? 1 : code[j] === '}' ? -1 : 0; j += 1 } while (d > 0); return i < 0 ? '' : code.slice(from, j) }
+  it('the window is a sheet on the modal rung at phone width (over the floating Log button and the orb)', () => {
+    const phone = block('@media (max-width: 640px)')
+    expect(phone).toMatch(/\.panel\s*\{[^}]*z-index:\s*var\(--z-modal/)
+  })
+  it('with no hover, the menu button is always shown', () => {
+    expect(block('@media (hover: none)')).toMatch(/\.wBtn\s*\{[^}]*opacity:\s*1/)
+  })
+  it('CONTROL: a block that is not in the sheet reads as empty', () => {
+    expect(block('@media (max-width: 12345px)')).toBe('')
   })
 })

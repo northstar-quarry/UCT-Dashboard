@@ -14,6 +14,9 @@
 //      clears it. A winter extended-hours bar (19:00 ET) is dated in ET
 //   V8 (review of #2947, M2) a date before the HELD rows while the history is still loading: a loading cue, never the
 //      false "No D bars at 1/3/2006"; the note once the whole history is here
+//   V10 (2026-12-09, GO TO A DATE: 62 ms of script inside the date box's Enter) the date box's anchor (`hideAnchorMarker`)
+//      projects NOTHING for the marker line it never draws (one Date and one ISO string per bar of the series, every
+//      anchored render); a surface that draws the line (CONTROL) still gets the projection, bar for bar
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react'
 
@@ -362,5 +365,28 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     b.rerender(<Chart sym="AAA" bars={AAA} date="2006-02-15" width={220} />)   // a jump of the date box: framed there
     await framedAt(AAA, '2006-02-15', 220)
     b.unmount()
+  })
+  it('V10 the date box (marker hidden) projects nothing per bar for the marker; a surface that draws the line still does', async () => {
+    const rows = quarterHoursOf('2005-06-01', '2006-01-10')
+    expect(rows.length, 'NON-VACUITY: a series far longer than any per-render ISO use').toBeGreaterThan(3000)
+    const spy = vi.spyOn(Date.prototype, 'toISOString')
+    try {
+      const hidden = render(<Chart sym="AAA" tf="15" bars={rows} date={null} width={78} />)
+      await waitFor(() => { expect(lw.last).toBeTruthy() })
+      spy.mockClear()
+      hidden.rerender(<Chart sym="AAA" tf="15" bars={rows} date="2006-01-03" width={78} />)
+      await framedAt(rows, '2006-01-03', 78)
+      const hiddenCalls = spy.mock.calls.length
+      hidden.unmount()
+      expect(hiddenCalls, `the hidden marker was projected (${hiddenCalls} ISO strings for ${rows.length} bars)`).toBeLessThan(rows.length / 4)
+      // CONTROL: the same anchor with the marker DRAWN (no hideAnchorMarker): the overlay is handed one ISO time per bar
+      const shown = render(<StockChart sym="AAA" tf="15" chartId="view-date" barsOverride={rows} keepPresentOnSymbolChange />)
+      await waitFor(() => { expect(lw.last).toBeTruthy() })
+      spy.mockClear()
+      shown.rerender(<StockChart sym="AAA" tf="15" chartId="view-date" barsOverride={rows} keepPresentOnSymbolChange anchorDate="2006-01-03" anchorWidth={78} />)
+      await framedAt(rows, '2006-01-03', 78)
+      expect(spy.mock.calls.length, 'CONTROL: a drawn marker line is projected bar for bar').toBeGreaterThanOrEqual(rows.length)
+      shown.unmount()
+    } finally { spy.mockRestore() }
   })
 })

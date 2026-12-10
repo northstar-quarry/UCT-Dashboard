@@ -95,7 +95,9 @@ export async function isDeliberateTierShed(r) {
   }
 }
 
-const ALLOWED_PARAMS = new Set(["tf", "bars", "since", "to", "session"]);
+// `rth_rows` (2026-12-09): a regular-hours first read in DRAWN rows (api/services/bars_rth_window.py). Part of the copy's
+// key like every allowed param (the sorted query below), so it is never shared with an ask without it.
+const ALLOWED_PARAMS = new Set(["tf", "bars", "since", "to", "session", "rth_rows"]);
 /** Asked by the gateway itself, never by a client (tail_split.js): `split=1` (the full answer + `complete_t`) and
  *  `after=<t>` (its tail half). Accepted only by the entrypoint, which no client can reach. */
 const INTERNAL_PARAMS = new Set(["split", "after"]);
