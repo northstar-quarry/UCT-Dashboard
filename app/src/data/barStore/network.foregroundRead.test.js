@@ -115,8 +115,11 @@ describe("a chart's own read never waits behind a scroll-back of its key", () =>
   })
   it('FG6 a second scroll-back never runs beside the one that moved aside, and runs once it lands', async () => {
     const w = await stuck()
-    await w.net.fetchOnce(K, { priority: 'visible' })
-    w.net.scrollBack(K, { priority: 'urgent' })
+    const asked = w.net.fetchOnce(K, { priority: 'visible' })
+    w.net.scrollBack(K, { priority: 'urgent' })   // asked while the tail is out...
+    await asked
+    await tick(5)
+    w.net.scrollBack(K, { priority: 'urgent' })   // ...and after it
     await tick(50)
     expect(w.scrolls().length, 'two scroll-backs of one key at once').toBe(1)
     w.wins[0].resolve({ ...answer(), bars: older(OPEN) })
