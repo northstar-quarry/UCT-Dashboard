@@ -114,9 +114,72 @@ def test_the_shipped_list_names_bars_it_can_write():
     got = ow.listed(ts(0, 0, (2026, 12, 7)), ts(0, 0, (2026, 12, 8)))
     rows = {(sym, tf): (old, new) for sym, x in got.items() for tf, t, old, new in x}
     assert rows[("SPY", "15")] == ((721.47, 724.02, 720.31, 720.3299), (721.47, 721.99, 720.31, 720.3299))
-    assert len(rows) == 20 and len(got) == 15
+    assert rows[("SMTC", "5")] == ((100.2299, 101.385, 99.82, 99.9), (100.2299, 100.23, 99.82, 99.9))
+    assert rows[("SMTC", "15")] == ((100.9, 101.385, 99.82, 99.9), (100.9, 101.02, 99.82, 99.9))
+    assert len(rows) == 22 and len(got) == 16
     for old, new in rows.values():
         assert (old[0], old[3]) == (new[0], new[3]) and new[1] <= old[1] and new[2] >= old[2] and old != new
+
+
+# ---- a 5m bar that has the print itself ---------------------------------------------------------------------------
+
+F = T + 600                                    # 11:25, the last 5m of the 11:15 15m
+
+
+@pytest.fixture
+def smtc(sq, monkeypatch, tmp_path):
+    """The print is on our 5m and on the 15m over it; both are listed."""
+    was = {tf: stored(sq, "SPY", tf)[t] for tf, t in (("5", F), ("15", T))}
+    for tf, t in (("5", F), ("15", T)):
+        spoil(sq, tf, t, h=was["15"][1] + 2.5, v=was[tf][4] + 7)
+    bad = {tf: stored(sq, "SPY", tf)[t] for tf, t in (("5", F), ("15", T))}
+    fix = {tf: {"SPY": [[t, list(bad[tf][:4]), list(was[tf][:4])]]} for tf, t in (("5", F), ("15", T))}
+    a_list(monkeypatch, tmp_path, fix)
+    return fix, was
+
+
+def test_a_listed_5m_bar_is_written_and_the_15m_over_it_the_same_night(sq, smtc):
+    others = [r for r in everything(sq) if not (r[0] == "SPY" and (r[1], r[2]) in (("5", F), ("15", T)))]
+    rev = sq.series_meta("SPY", "5")["history_rev"]
+    out = run()
+    for tf, t in (("5", F), ("15", T)):
+        assert stored(sq, "SPY", tf)[t] == (*smtc[1][tf][:4], smtc[1][tf][4] + 7), "its volume stays"
+    assert (out["tickers"], out["bars"], out["listed"], out["written"]) == (1, 2, 2, 2)
+    assert [r for r in everything(sq) if not (r[0] == "SPY" and (r[1], r[2]) in (("5", F), ("15", T)))] == others
+    assert sq.series_meta("SPY", "5")["history_rev"] > rev
+    assert run(NIGHT + 1)["bars"] == 0
+
+
+def test_the_5m_is_put_back_too(sq, smtc, monkeypatch):
+    was = everything(sq)
+    run()
+    assert everything(sq) != was
+    monkeypatch.setenv("BARS_OWN_WICKS", "undo")
+    assert run()["written"] == 2 and everything(sq) == was
+
+
+def test_dry_names_the_5m_and_writes_nothing(sq, smtc, monkeypatch, caplog):
+    monkeypatch.setenv("BARS_OWN_WICKS", "dry")
+    was = everything(sq)
+    with caplog.at_level("WARNING"):
+        assert run()["written"] == 0 and everything(sq) == was
+    assert [r for r in caplog.records if r.getMessage().startswith("[own-wicks] (dry) LISTED SPY 5m 2026-12-09 11:25 ET")]
+
+
+@pytest.mark.parametrize("what", ["another wrong bar", "another start", "another ticker", "no longer wrong"])
+def test_a_5m_bar_that_is_not_the_listed_one_is_not_written(sq, smtc, monkeypatch, tmp_path, what):
+    fix, was = smtc
+    t, old, new = fix["5"]["SPY"][0]
+    if what == "no longer wrong":
+        spoil(sq, "5", F, h=was["5"][1])
+        fix = {"5": fix["5"]}
+    else:
+        a_list(monkeypatch, tmp_path, {"5": {
+            "another wrong bar": {"SPY": [[t, [old[0], old[1] + 0.01, *old[2:]], new]]},
+            "another start": {"SPY": [[t - 300, old, new]]}, "another ticker": {"SPYX": [[t, old, new]]}}[what]})
+    now = everything(sq)
+    assert run()["written"] == (1 if what == "no longer wrong" else 0)
+    assert stored(sq, "SPY", "5") == {r[2]: tuple(r[3:8]) for r in now if r[0] == "SPY" and r[1] == "5"}
 
 
 def test_our_5m_may_lack_trades_unless_the_bar_is_listed(sq, listed, monkeypatch, tmp_path):
