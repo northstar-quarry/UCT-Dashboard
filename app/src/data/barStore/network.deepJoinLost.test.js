@@ -16,11 +16,12 @@
 //   C4 CONTROL a key with no rows: the history that lands waits for the tail (there is nothing to join into)
 //   K1 (red first, the 2026-12-10 market-hours sweep) the layer that asked leaves while a display waits: its answer still counts,
 //      DEEP_WANT_MS at most
+//   K3 (red first) the backup page leaves at the rank of whoever waits
 //   K2 CONTROL nobody waits, or the entry is evicted: forgotten with the record, as ever
 // The lane fake is network.historyRankRaise.test.js's: a held rank waits for good. All prices are synthetic.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, DEEP_WANT_MS } from './network'
+import { createNetwork, DEEP_WANT_MS, EDGE_FALLBACK_MS } from './network'
 import { keyOf } from './types'
 import { fullBarsFor } from '../../utils/barsBackfill'
 
@@ -38,7 +39,7 @@ function months(n, last) {
 const bar = (t, c = 100) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 10 })
 
 /** A young monthly listing: 80 months, every row the server has. `held`: the ranks the lane never lets go. */
-function world({ listing = 80, held = new Set(['background', 'grid', 'urgent']), failHistory = false } = {}) {
+function world({ listing = 80, slowHistory = 0, held = new Set(['background', 'grid', 'urgent']), failHistory = false } = {}) {
   const calls = []
   const request = vi.fn(async (url, { priority, signal } = {}) => {
     calls.push({ url, priority })
@@ -49,6 +50,7 @@ function world({ listing = 80, held = new Set(['background', 'grid', 'urgent']),
       })
     }
     if (url.startsWith('/api/bars-history/')) {
+      if (slowHistory) await new Promise((r) => setTimeout(r, slowHistory))
       if (failHistory) throw Object.assign(new Error('500'), { status: 500 })
       return { ticker: 'YNG', tf: 'M', sealed: true, last_sealed: '2026-10-01', bars: months(listing - 1, '2026-10-01').map((t) => bar(t)) }
     }
@@ -125,6 +127,17 @@ describe('a display waiting on the deep history is never left waiting for a join
     expect(w.net.answered(w.key)).toBe(true)
     await tick(1000)
     expect(w.net.answered(w.key), 'never past its bound').toBe(false)
+  })
+
+  it('K3 the backup page leaves at the rank of whoever waits: a ticker still being typed never at a shown chart rank', async () => {
+    for (const rank of ['urgent', 'visible']) {
+      const w = world({ held: new Set(['background']), slowHistory: 3000 })
+      w.registry.acquire(w.key, { display: true })
+      w.net.deepPrime(w.key, { priority: rank, want: true })
+      w.net.fetchOnce(w.key, { priority: 'visible', cover: 600, depth: FULL })
+      await tick(EDGE_FALLBACK_MS + 50)
+      expect(w.calls.filter((c) => /bars=1200/.test(c.url) && !/history/.test(c.url)).map((c) => c.priority), rank).toEqual([rank])
+    }
   })
 
   it('K2 CONTROL: nobody waits, or the entry goes: forgotten', async () => {
