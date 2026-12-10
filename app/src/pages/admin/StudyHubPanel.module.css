@@ -153,8 +153,6 @@
   border-radius: 999px;
   color: var(--text-muted);
   font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .v_approve { border-color: var(--ut-gold); color: var(--ut-gold); }
 .v_fix { border-color: var(--text-muted); color: var(--text-bright); }
@@ -175,8 +173,6 @@
   color: var(--ut-gold);
   font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .partText {
   margin: 0;

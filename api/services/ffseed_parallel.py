@@ -17,11 +17,27 @@ HOW: SAFE BY CONSTRUCTION. One task per pack (main and ext, per timeframe), each
     module it imports) in every child; a `-m` child imports only what the pack needs.
   * What the serve formatter reads from memory is HANDED OVER, not inherited: the corporate-action metadata cache
     (`bars_sanitize._META_CACHE`, without which a daily is sanitized on the metadata-free path) is written ONCE per
-    build to a read-only snapshot file, and each child loads it before its first read. The store path goes with it.
-  * The parent AUDITS every child's pack before using it: it builds a sample of the pack's symbols itself (every
-    symbol the build's split lists name, and `FFSEED_PARALLEL_AUDIT` (12) more drawn with a per-build seed) and compares each one's trailer entry and served bars with the child's. One
-    difference and the child's pack is discarded and the pack is built in the parent. So in-process state the
-    snapshot does not carry can cost time, never bytes.
+    build to a read-only snapshot file, and each child loads it before its first read. The store path goes with it, and
+    (2026-12-10) the published ledgers this process holds (`ledgers`: bars_corrections, bars_rebuild) and its cached
+    provider proofs. ⚰️ The first parallel build (as-of 2026-12-09) lost D, ext/D and W to this: the worker
+    loads the corrections ledger in a thread started by `worker_main`, a child never did, so it read every corrected
+    daily row (AXG, SKYE, AAPL ...) uncorrected.
+  * ONE STATE PER BUILD (2026-12-10). The metadata and the proofs are taken once, when the pool starts, and every child
+    AND every pack or symbol this process builds for the pool reads with them (`bars_sanitize.frozen`): a metadata
+    entry that arrives or expires during the two-hour build changes no pack, rather than the ones read after it.
+  * The parent AUDITS every child's pack before using it, in two ways.
+    EVERY SYMBOL: the child says what it read each symbol with (`inputs_of`: its metadata, its corrections and rebuilt
+    history versions, the proofs) and the parent compares all of them with its own.
+    A SAMPLE: it builds some of the symbols itself (every symbol the build's split lists name, and
+    `FFSEED_PARALLEL_AUDIT` (12) more drawn with a per-build seed) and compares each one's blob, trailer entry and
+    marks with the child's.
+    A difference is then settled (`PackPool._settle`). INPUTS differ (a ledger was published during the build, the
+    handover missed something): which symbols is known exactly. ROWS differ: a fresh child, from the same state, builds
+    those symbols again and so does the parent; the same this time means the stored rows changed between the two
+    first reads (a backfill, a late correction). Either way the parent's own series of those symbols is spliced into
+    the pack (`ffseed_format.splice`), which costs seconds. STILL DIFFERENT, or more symbols than `too_many` allows:
+    the child's pack is discarded and the pack is built in the parent. So in-process state the handover does not carry
+    can cost time, never bytes.
   * A child runs at a lower priority (`nice`) and is the kernel's first choice under memory pressure
     (`oom_score_adj`), so the worker's own jobs keep their headroom and an out-of-memory kill takes a child.
 
@@ -233,14 +249,63 @@ def timeout_for(key: str) -> float:
 LAST: Dict[str, Any] = {}
 
 
-def _write_meta_snapshot(path: str) -> int:
+def _write_meta_snapshot(path: str, items: list) -> int:
     """The metadata cache, ONCE, to a read-only file: [(key, value, expires_at)]. Returns the entries written."""
-    from api.services import bars_sanitize
-    items = list(bars_sanitize._META_CACHE.items_with_expiry())
     with open(path, "wb") as fh:
         pickle.dump(items, fh, protocol=pickle.HIGHEST_PROTOCOL)
     os.chmod(path, 0o444)
     return len(items)
+
+
+def ledgers() -> Dict[str, dict]:
+    """The published ledgers the serve formatter applies to D / W / M bars, as THIS process holds them."""
+    from api.services import bars_corrections, bars_rebuild
+    return {"bars_corrections": dict(bars_corrections._state), "bars_rebuild": dict(bars_rebuild._state)}
+
+
+def take_state(meta_items: list) -> dict:
+    """The state a build reads with (`bars_sanitize.frozen`), as it is now: the metadata (`meta_items`, the cache's
+    items_with_expiry), and what the provider has proved to this process: the spans with nothing missing, without which
+    an intraday series is cut at a long gap (bars_fetch `_contiguous_tail`), and the listing proofs, without which a
+    young symbol's W / M is left out (`_wm_listing_start`)."""
+    from api.services import bars_fetch
+    got = {k: v for k, v, _e in bars_fetch._proven_cache.items_with_expiry()}
+    got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
+    return {"meta": {k: v for k, v, _e in meta_items}, "proofs": got, "at": time.time()}
+
+
+def _hand_over(workdir: str) -> dict:
+    """Write this process's state, for every child's `load_state`, into `workdir`. Returns the state
+    (`bars_sanitize.frozen`) this process must read the pool's packs with too."""
+    from api.services import bars_sanitize, bars_sqlite
+    items = list(bars_sanitize._META_CACHE.items_with_expiry())
+    state = take_state(items)
+    meta = os.path.join(workdir, "meta.pkl")
+    _write_meta_snapshot(meta, items)
+    with open(os.path.join(workdir, "state.pkl"), "wb") as fh:
+        pickle.dump({"db_path": bars_sqlite._DB_PATH, "meta": meta, "sys_path": list(sys.path), "ledgers": ledgers(),
+                     "proofs": state["proofs"], "at": state["at"]}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    return state
+
+
+def inputs_of(tf: str, syms: List[str]) -> Dict[str, str]:
+    """{symbol: a digest of what THIS process's memory adds to its stored rows}: for D / W / M its metadata and its
+    version in each published ledger; for every timeframe the provider proofs. {"": ...} is what every symbol shares."""
+    from api.services import bars_corrections, bars_rebuild, bars_sanitize
+    from api.services import ffseed_format as fmt
+    held = bars_sanitize.frozen.get()
+
+    def digest(x) -> str:
+        return hashlib.sha256(repr(x).encode()).hexdigest()[:16]
+    out = {"": digest(sorted(held["proofs"].items()) if held else None)}
+    if tf not in fmt.DATE_TFS:
+        return out
+    with bars_sanitize.suppress_meta_warm():
+        for sym in syms:
+            S = str(sym).upper()
+            out[str(sym)] = digest([bars_sanitize._meta_cached(S)]
+                                   + [m._rev(S) if m.active(S) else None for m in (bars_corrections, bars_rebuild)])
+    return out
 
 
 def _repo_root() -> str:
@@ -248,12 +313,18 @@ def _repo_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(api.__file__)))
 
 
-def _run_spec(spec: Tuple[tuple, dict, bool]) -> Tuple[bytes, dict, Optional[set]]:
+def _run_spec(spec: Tuple[tuple, dict, bool], counts: Optional[dict] = None) -> Tuple[bytes, dict, Optional[set]]:
     from api.services import ffseed
     args, kw, claim = spec
     packed = set() if claim else None
-    data, stats = ffseed.build_tf(*args, packed=packed, **kw)
+    data, stats = ffseed.build_tf(*args, packed=packed, per_symbol=counts, **kw)
     return data, stats, packed
+
+
+def _only(spec: Tuple[tuple, dict, bool], syms: List[str]) -> Tuple[tuple, dict, bool]:
+    """`spec` for `syms` alone."""
+    args, kw, _claim = spec
+    return (args[0], list(syms)) + tuple(args[2:]), kw, False
 
 
 def audit_sample(syms: List[str], n: int, seed: str, must: frozenset = frozenset()) -> List[str]:
@@ -266,37 +337,63 @@ def audit_sample(syms: List[str], n: int, seed: str, must: frozenset = frozenset
     return named + (rng.sample(rest, min(max(0, n), len(rest))) if rest else [])
 
 
-def _audit(spec: Tuple[tuple, dict, bool], data: bytes, n: int, key: str = "",
-           must: frozenset = frozenset()) -> Optional[str]:
-    """Rebuild the pack's `audit_sample` here and compare each symbol with the child's pack: None when every one is
-    the same (in the pack or not, its trailer entry but the offset, its partial / rth_whole mark, its served bars)."""
-    from api.services import ffseed
+def differing(theirs: bytes, mine: bytes, syms: List[str]) -> Dict[str, str]:
+    """{symbol: how} of `syms` whose series are not the same in two packs: in the pack or not, the trailer entry but
+    the offset, the blob, the `partial` / `rth_whole` / `series_from` marks."""
     from api.services import ffseed_format as fmt
-    args, kw, _claim = spec
-    sample = audit_sample(list(args[1]), n, f"{args[3]}/{key}", must)     # args[3]: the build id
-    if not sample:
-        return None
-    mine, _st = ffseed.build_tf(args[0], sample, *args[2:], packed=None, **kw)
-    a, b = fmt.read_trailer(data), fmt.read_trailer(mine)
-    for sym in sample:
+    a, b = fmt.read_trailer(theirs), fmt.read_trailer(mine)
+    marks = {m: (dict.fromkeys(a.get(m) or (), True), dict.fromkeys(b.get(m) or (), True))
+             for m in ("partial", "rth_whole")}
+    marks["series_from"] = (a.get("series_from") or {}, b.get("series_from") or {})
+    out: Dict[str, str] = {}
+    for sym in syms:
         s = str(sym)
         ea, eb = a["symbols"].get(s), b["symbols"].get(s)
         if (ea is None) != (eb is None):
-            return f"{s}: in the child's pack {ea is not None}, in the parent's {eb is not None}"
-        if ea is None:
+            out[s] = f"in the child's pack {ea is not None}, in the parent's {eb is not None}"
+        elif ea is None:
             continue
-        da = {k: v for k, v in zip(fmt.ENTRY_FIELDS, ea) if k != "off"}
-        db = {k: v for k, v in zip(fmt.ENTRY_FIELDS, eb) if k != "off"}
-        if da != db:
-            return f"{s}: trailer entry {da} != {db}"
-        for mark in ("partial", "rth_whole"):
-            if (s in (a.get(mark) or [])) != (s in (b.get(mark) or [])):
-                return f"{s}: {mark} differs"
-        if (a.get("series_from") or {}).get(s) != (b.get("series_from") or {}).get(s):
-            return f"{s}: series_from differs"
-        if fmt.read_served(data, s, a) != fmt.read_served(mine, s, b):
-            return f"{s}: served bars differ"
-    return None
+        elif ea[1:] != eb[1:]:
+            da, db = dict(zip(fmt.ENTRY_FIELDS[1:], ea[1:])), dict(zip(fmt.ENTRY_FIELDS[1:], eb[1:]))
+            out[s] = f"trailer entry {da} != {db}"
+        elif theirs[ea[0]:ea[0] + ea[1]] != mine[eb[0]:eb[0] + eb[1]]:
+            out[s] = "served bars differ"
+        else:
+            for m, (x, y) in marks.items():
+                if x.get(s) != y.get(s):
+                    out[s] = f"{m} differs"
+    return out
+
+
+def too_many(bad, sample: List[str], must: frozenset = frozenset()) -> bool:
+    """Do too many of `sample` differ (`bad`) to splice? More than `FFSEED_PARALLEL_SPLICE_MAX` (8; 0 = any difference)
+    in all, or more than a sixth (at least one is allowed) of the split-named symbols or of the others, which in an
+    audit's sample stand for the whole pack."""
+    if len(bad) > _env_int("FFSEED_PARALLEL_SPLICE_MAX", 8):
+        return True
+    for named in (True, False):
+        group = [s for s in sample if (str(s).upper() in must) is named]
+        if sum(1 for s in group if str(s) in bad) > max(1, len(group) // 6):
+            return True
+    return False
+
+
+#: How often a symbol that differs is asked again (its rows can move between those two reads too).
+_SETTLE_ROUNDS = 2
+
+
+def _take_symbols(res: dict, mine: bytes, counts: dict, syms: List[str]) -> None:
+    """Put `syms` as this process built them (`mine`, `counts`) into the child's result: pack, stats, claim."""
+    from api.services import ffseed
+    from api.services import ffseed_format as fmt
+    res["data"] = fmt.splice(res["data"], mine, syms)
+    held = fmt.read_trailer(res["data"])["symbols"]
+    for s in syms:
+        ffseed.move_counts(res["stats"], res["counts"].get(s), -1)
+        ffseed.move_counts(res["stats"], counts.get(s), 1)
+        if res["packed"] is not None:
+            (res["packed"].add if s in held else res["packed"].discard)(s.upper())
+    ffseed.set_totals(res["stats"], len(held))
 
 
 class _ProcView:
@@ -326,9 +423,10 @@ class PackPool:
         self._dir: Optional[str] = None
         self._thread: Optional[threading.Thread] = None
         self._running = _ProcView({})
+        self._state: Optional[dict] = None            # what every pack of this build is read with
         LAST.clear()
         LAST.update({"workers": workers, "pids": set(), "in_child": [], "in_parent": [], "failed": {},
-                     "rss_mb": {}, "audit": {}, "stopped": None})
+                     "rss_mb": {}, "audit": {}, "spliced": {}, "stopped": None})
         if workers > 1 and len(specs) > 1:
             try:
                 self._start()
@@ -348,28 +446,28 @@ class PackPool:
                 log.info("[ffseed] parallel packs: %s cannot be sent to a child (%s): building serially", k, e)
                 LAST["stopped"] = f"unpicklable: {k}"
                 return
-        from api.services import bars_sqlite
         self._dir = tempfile.mkdtemp(prefix="ffseed-packs-")
-        meta = os.path.join(self._dir, "meta.pkl")
-        n_meta = _write_meta_snapshot(meta)
-        with open(os.path.join(self._dir, "state.pkl"), "wb") as fh:
-            pickle.dump({"db_path": bars_sqlite._DB_PATH, "meta": meta, "sys_path": list(sys.path)}, fh)
+        self._state = _hand_over(self._dir)
         for i, (k, blob) in enumerate(blobs.items()):
             with open(os.path.join(self._dir, f"task-{i}.pkl"), "wb") as fh:
                 fh.write(blob)
             self._file[k] = i
         log.info("[ffseed] parallel packs: %d children, %d packs, metadata snapshot of %d entries", self.workers,
-                 len(blobs), n_meta)
+                 len(blobs), len(self._state["meta"]))
         self._thread = threading.Thread(target=self._schedule, name="ffseed-packs", daemon=True)
         self._thread.start()
 
     def _launch(self, key: str) -> subprocess.Popen:
         i = self._file[key]
+        return self._spawn(self._dir, f"task-{i}.pkl", f"out-{i}.pkl")
+
+    @staticmethod
+    def _spawn(workdir: str, task: str, out: str) -> subprocess.Popen:
         root = _repo_root()
         env = dict(os.environ)
         env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         return subprocess.Popen(
-            [sys.executable, "-m", "api.services.ffseed_pack_child", self._dir, f"task-{i}.pkl", f"out-{i}.pkl"],
+            [sys.executable, "-m", "api.services.ffseed_pack_child", workdir, task, out],
             cwd=root, env=env, stdin=subprocess.DEVNULL, close_fds=True)
 
     @staticmethod
@@ -467,7 +565,18 @@ class PackPool:
                 if got is not None:
                     return got
         LAST["in_parent"].append(key)
-        return _run_spec(self._specs[key])
+        with self._read_with():
+            return _run_spec(self._specs[key])
+
+    @contextlib.contextmanager
+    def _read_with(self):
+        """This process reads with the state its children were handed (none were: with its own, as ever)."""
+        from api.services import bars_sanitize
+        token = bars_sanitize.frozen.set(self._state)
+        try:
+            yield
+        finally:
+            bars_sanitize.frozen.reset(token)
 
     def _take(self, key: str) -> Optional[Tuple[bytes, dict, Optional[set]]]:
         out = os.path.join(self._dir, f"out-{self._file[key]}.pkl")
@@ -485,8 +594,10 @@ class PackPool:
         log.info("[ffseed] pack %s built by child %s in %.1fs %s, peak RSS %.0f MB", key, res["pid"], res["secs"],
                  (res.get("stats") or {}).get("secs"), res["rss_mb"])
         try:
-            why = _audit(self._specs[key], res["data"], _env_int("FFSEED_PARALLEL_AUDIT", 12), key, self._must)
+            with self._read_with():
+                why = self._settle(key, res)
         except Exception as e:  # noqa: BLE001 - an audit that cannot run is a failed audit
+            log.exception("[ffseed] parallel packs: the audit of %s failed", key)
             why = f"the audit failed: {type(e).__name__}: {e}"
         if why is not None:
             log.error("[ffseed] parallel packs: %s from the child is NOT the parent's (%s): discarded, built here",
@@ -495,6 +606,65 @@ class PackPool:
             return None
         LAST["in_child"].append(key)
         return res["data"], res["stats"], res["packed"]
+
+    def _settle(self, key: str, res: dict) -> Optional[str]:
+        """Audit the child's pack against this process (see the module's AUDITS). None: `res` holds a pack this process
+        stands behind, its changed symbols spliced in. Else why it does not."""
+        spec = self._specs[key]
+        args = spec[0]
+        syms = list(args[1])
+        mine = inputs_of(args[0], syms)
+        if res["inputs"].get("") != mine[""]:
+            return "it was not read with the parent's provider proofs"
+        moved = [str(s) for s in syms if res["inputs"].get(str(s)) != mine.get(str(s))]
+        if moved and too_many(moved, syms):
+            return f"{len(moved)} of {len(syms)} symbols were read with other metadata or ledgers: {', '.join(moved[:5])}"
+        sample = audit_sample(syms, _env_int("FFSEED_PARALLEL_AUDIT", 12), f"{args[3]}/{key}", self._must)
+        todo = differing(res["data"], _run_spec(_only(spec, sample))[0], sample) if sample else {}
+        todo = {s: how for s, how in todo.items() if s not in moved}
+        said = "; ".join(f"{s}: {how}" for s, how in list(todo.items())[:3])
+        if too_many(todo, sample, self._must):
+            return f"{said} ({len(todo)} of the {len(sample)} audited symbols differ)"
+        spliced: List[str] = []
+        if moved:
+            counts: dict = {}
+            _take_symbols(res, _run_spec(_only(spec, moved), counts)[0], counts, moved)
+            spliced += moved
+        for n in range(_SETTLE_ROUNDS):
+            if not todo:
+                break
+            again = self._again(key, list(todo), n)
+            counts = {}
+            built = _run_spec(_only(spec, list(todo)), counts)[0]
+            still = differing(again, built, list(todo))
+            same = [s for s in todo if s not in still]
+            if same:
+                _take_symbols(res, built, counts, same)
+                spliced += same
+            todo = still
+        if todo:
+            return "; ".join(f"{s}: {how}" for s, how in todo.items()) + " (a child asked again still differs)"
+        if spliced:
+            log.warning("[ffseed] parallel packs: %s: %s changed while it was built: rebuilt here and spliced in (%s)",
+                        key, ", ".join(spliced), said or "metadata or ledgers")
+            LAST["spliced"][key] = spliced
+        return None
+
+    def _again(self, key: str, syms: List[str], n: int) -> bytes:
+        """`syms` of `key`'s pack from a FRESH child, handed the state this build's children were handed."""
+        task, out = (f"again-{self._file[key]}-{n}{x}.pkl" for x in ("", "-out"))
+        with open(os.path.join(self._dir, task), "wb") as fh:
+            pickle.dump((key, _only(self._specs[key], syms)), fh, protocol=pickle.HIGHEST_PROTOCOL)
+        p = self._spawn(self._dir, task, out)
+        try:
+            rc = p.wait(_env_float("FFSEED_PARALLEL_AGAIN_TIMEOUT", 300.0))
+        finally:
+            if p.poll() is None:
+                self._stop(p)
+        if rc != 0:
+            raise RuntimeError(f"the second child exited {rc}")
+        with open(os.path.join(self._dir, out), "rb") as fh:
+            return pickle.load(fh)["data"]
 
     def finish(self) -> None:
         """The build is over (published, refused or raised): stop every child still running, remove the files."""

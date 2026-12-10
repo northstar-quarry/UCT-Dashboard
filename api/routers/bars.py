@@ -1491,6 +1491,7 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
             headers = {}
     if tail_status and asked:
         _stamp_series_from(payload, ticker, tf, session, asked)
+        _stamp_history_from(payload, ticker, tf)
     payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
     out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
     for h in ("retry-after", "x-bars-shed"):
@@ -1526,6 +1527,31 @@ def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int)
         first = _bars_fetch.series_from(ticker, src, src_ask)
         if first is not None:
             payload["series_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_history_from(payload: dict, ticker: str, tf: str) -> None:
+    """⭐ (2026-12-10) `history_from` ("YYYY-MM-DD"): THE D / W / M SERIES STARTS AT THIS ROW, AND NOTHING OLDER EXISTS. Stated on a
+    FULL D / W / M answer only where `/api/bars-history`'s own rule proves it (`_history_known_complete`: the deep graft landed,
+    the listing date, or a persisted proof); the sealed history then holds no older row either. A chart whose rows
+    already reach back to it need not wait for that history to say so: a weekly chart of a 2021 listing (TSPA: 288 rows,
+    every week it has traded) held the previous ticker up to 4 s for an edge MISS that added nothing. Absent = no claim, as
+    before. READ ONLY: no metadata warm (no vendor call), no backfill. Never raises. (Its own key, never `series_from`: an
+    intraday statement with another proof; `_stamp_series_from`.)"""
+    try:
+        rows = payload.get("bars")
+        if tf not in ("D", "W", "M") or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        tk = str(ticker).upper()
+        from api.services import bars_sanitize as _bsan
+        with _bsan.suppress_meta_warm():
+            if not _history_known_complete(tk, tf):
+                return
+        first = _bars_fetch._sqlite.get_first_ts(tk, tf)
+        s = "" if first is None else str(int(first))
+        if len(s) == 8:
+            payload["history_from"] = f"{s[:4]}-{s[4:6]}-{s[6:]}"
     except Exception:
         return
 

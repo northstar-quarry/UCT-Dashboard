@@ -215,27 +215,25 @@ export default function DataPipelineHealthPanel() {
   return (
     <div className={styles.healthSection}>
       <div className={styles.sectionTitle}>
-        <UIcon name="compass" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-        Data Pipeline Health
+        Data pipelines
       </div>
       <div className={styles.analyticsBarLabel} style={{ margin: '4px 0 12px', opacity: 0.7 }}>
-        12 no-auth, read-only monitors — every route below already exists and computes this on
-        every request; this panel is read-only visibility, nothing more.
+        Each pipeline's last run and what it found. Read-only: nothing here changes anything.
       </div>
 
       <div className={styles.activityList} style={{ maxHeight: 'none' }}>
-        <MonitorRow name="Fundamentals Accuracy" read={fundamentals} view={viewFundamentals} />
-        <MonitorRow name="Bars Reconciliation" read={reconciliation} view={viewReconciliation} />
-        <MonitorRow name="Bars Push Feed" read={barsStream} view={viewBarsStream} />
-        <MonitorRow name="Warm Universe" read={warmUniverse} view={viewWarmUniverse} />
-        <MonitorRow name="Provider Coverage" read={providerCoverage} view={viewProviderCoverage} />
-        <MonitorRow name="Calendar Date Integrity" read={calendarDateIntegrity} view={viewCalendarDateIntegrity} />
-        <MonitorRow name="Calendar Coverage" read={calendarCoverage} view={viewCalendarCoverage} />
-        <MonitorRow name="Calendar Enrichment" read={calendarEnrichment} view={viewCalendarEnrichment} />
-        <MonitorRow name="Implied Sweep" read={impliedSweep} view={viewImpliedSweep} />
-        <MonitorRow name="Call Recap" read={callRecap} view={viewCallRecap} />
-        <MonitorRow name="Transcript Index" read={transcriptIndex} view={viewTranscriptIndex} />
-        <MonitorRow name="yfinance Guard" read={yfinanceGuard} view={viewYfinanceGuard} />
+        <MonitorRow name="Fundamentals accuracy" read={fundamentals} view={viewFundamentals} />
+        <MonitorRow name="Bars reconciliation" read={reconciliation} view={viewReconciliation} />
+        <MonitorRow name="Bars push feed" read={barsStream} view={viewBarsStream} />
+        <MonitorRow name="Warm universe" read={warmUniverse} view={viewWarmUniverse} />
+        <MonitorRow name="Provider coverage" read={providerCoverage} view={viewProviderCoverage} />
+        <MonitorRow name="Calendar date integrity" read={calendarDateIntegrity} view={viewCalendarDateIntegrity} />
+        <MonitorRow name="Calendar coverage" read={calendarCoverage} view={viewCalendarCoverage} />
+        <MonitorRow name="Calendar enrichment" read={calendarEnrichment} view={viewCalendarEnrichment} />
+        <MonitorRow name="Implied sweep" read={impliedSweep} view={viewImpliedSweep} />
+        <MonitorRow name="Call recap" read={callRecap} view={viewCallRecap} />
+        <MonitorRow name="Transcript index" read={transcriptIndex} view={viewTranscriptIndex} />
+        <MonitorRow name="yfinance guard" read={yfinanceGuard} view={viewYfinanceGuard} />
       </div>
     </div>
   )
