@@ -55,6 +55,7 @@ import { PRESET_SCANS } from '../../pages/charts/widgets/ScannerPicker'
 import { CHART_THEMES, CHART_THEME_BY_ID } from '../../components/chart/chartThemes'
 import { positionWord } from '../host'
 import { whichWidget, listSwitchable } from '../whichWidget'
+import { requestedList } from '../watchlistTarget'
 import { loadCatalog, matchListName } from '../watchlistCatalog'
 import { withoutDerivedOpts } from '../derivedOpts'
 import { mergeChartSettings } from '../../components/chart/chartDefaults'
@@ -1536,7 +1537,8 @@ export function registerBoardCapabilities() {
     ...common,
     name: 'watchlist.showList',
     // which Watchlist widget: the words decide (whichWidget.js); a widget bound to a source cannot switch lists, so it is no candidate
-    resolveArgs: (args, host, member, how) => whichWidget(args, host, member, { ...how, type: 'watchlist', can: listSwitchable }),
+    // (the list asked for is no name for the widget already showing it: requestedList)
+    resolveArgs: (args, host, member, how) => whichWidget(args, host, member, { ...how, type: 'watchlist', can: listSwitchable, requested: requestedList(args) }),
     // C3-090 (Lead 2026-11-09): a COLOUR TAG on a ticker is not available from the Charts watchlist widget — said in fixed words,
     // naming where it exists (the Journal's ticker tags), never navigating and never changing anything
     fastWhole: true,
