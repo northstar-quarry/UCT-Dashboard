@@ -1,7 +1,7 @@
 // Settings → Faster charts on this device: the member's own switch for the on-device bar store (review of #2537 head
 // f16a87dd98, Q-4, "The member-facing off setting: where it writes and what it must not do").
 //
-// The store (data/deviceStore) keeps about 80 MB of recent chart data in this browser, so a chart paints its first frame
+// The store (data/deviceStore) keeps about 600 MB of recent chart data in this browser, so a chart paints its first frame
 // from it. Since #2537 it is ON by default for a desktop browser (a window wider than a tablet, a mouse or trackpad, a
 // connection that is not metered) and for the desktop app (the same key, in the app's own web storage).
 //
@@ -46,7 +46,7 @@ const TESTING = 'testing'
 
 const CHOICES = [
   { value: AUTO, label: 'Automatic', hint: 'On for a computer with a mouse or trackpad on a connection that is not metered. Off on phones and tablets.' },
-  { value: OFF, label: 'Off', hint: 'Turns it off and removes the stored chart data (about 80 MB) from this device.' },
+  { value: OFF, label: 'Off', hint: 'Turns it off and removes the stored chart data (about 600 MB) from this device.' },
 ]
 const TESTING_CHOICE = { value: TESTING, label: 'On (testing mode)', disabled: true, hint: 'Switched on by hand for testing. Choose Automatic or Off to change it.' }
 
@@ -119,7 +119,7 @@ export default function FasterChartsCard() {
 
   return (
     <TileCard icon="bolt" title={TITLE}>
-      <p className={styles.lede}>Keeps recent chart data on this device (about 80 MB) so charts open instantly.</p>
+      <p className={styles.lede}>Keeps recent chart data on this device (about 600 MB) so charts open instantly.</p>
       <div className={styles.card}>
         <div className={styles.row}>
           <div className={styles.text}>
