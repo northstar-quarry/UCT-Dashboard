@@ -20,7 +20,7 @@
  * "EPS and sales both tripled" without a badge repeating it.
  */
 
-import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
+import { formatCompact, isForeignCurrency, relabelDollarText } from '../../../lib/presentation/presentationPrimitives'
 
 // ── formatting ──────────────────────────────────────────────────────────────
 export function fmtEps(v) {
@@ -48,6 +48,18 @@ export function fmtSales(v) {
   if (a < 1e3) return `${s}$${a.toFixed(0)}`
   return `${s}${formatCompact(a, { tiers: SALES_TIERS, prefix: '$' })}`
 }
+
+/**
+ * The currency a payload's QUARTERLY figures are in. The annual ones are in
+ * `currency` (what the company reports in); a foreign filer's quarters can be
+ * quoted in US dollars, and the server says when they are.
+ */
+export const quartersCurrency = intel => intel?.quarters_currency ?? intel?.currency ?? null
+
+// A filer that does not report in dollars gets its own code on revenue, and NO
+// symbol on EPS: EPS sources do not all state a currency, so a "$" would be a guess.
+export const epsIn = (v, ccy) => isForeignCurrency(ccy) ? fmtEps(v).replace('$', '') : fmtEps(v)
+export const salesIn = (v, ccy) => relabelDollarText(fmtSales(v), ccy)
 
 /** A growth percentage. Four figures and up compress to "+1.4K%" so the column
  *  never has to widen for a hypergrowth quarter. */
@@ -116,19 +128,19 @@ export function growthCell(pct, note) {
  * the estimate sits near zero (a $0.01 estimate beaten by two cents is not
  * "+200%"). Both of those decisions survive here untouched.
  */
-export function surpriseCell(pct, abs, isEps) {
+export function surpriseCell(pct, abs, isEps, ccy = null) {
   if (pct == null && abs == null) return null
   const basis = pct != null ? pct : abs
   const positive = basis > 0
   if (pct != null && Math.abs(pct) < 0.5) return { text: 'In line', tone: 'none' }
   const magnitude = pct != null
     ? fmtPct(Math.abs(pct), 1).replace('+', '')
-    : (isEps ? fmtEps(Math.abs(abs)) : fmtSales(Math.abs(abs)))
+    : (isEps ? epsIn(Math.abs(abs), ccy) : salesIn(Math.abs(abs), ccy))
   return { text: `${positive ? 'Beat' : 'Missed'} by ${magnitude}`, tone: positive ? 'up' : 'down' }
 }
 
 // ── row + section model ─────────────────────────────────────────────────────
-function quarterRow(q, { estimate }) {
+function quarterRow(q, { estimate, ccy }) {
   const eps = estimate ? q.eps_estimate : q.eps_actual
   const sales = estimate ? q.revenue_estimate : q.revenue_actual
   return {
@@ -136,27 +148,28 @@ function quarterRow(q, { estimate }) {
     key: `${estimate ? 'e' : 'q'}-${q.fiscal_year}-${q.fiscal_quarter}`,
     label: q.label || '—',
     estimate,
-    eps: fmtEps(eps),
+    eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth: growthCell(q.eps_yoy_pct, q.eps_yoy_note),
-    sales: fmtSales(sales),
+    sales: salesIn(sales, ccy),
     salesGrowth: growthCell(q.rev_yoy_pct, q.rev_yoy_note),
     // Only a reported quarter has an actual-vs-estimate story to expand into.
     expandable: !estimate,
     source: q,
+    ccy,
   }
 }
 
-function annualRow(a) {
+function annualRow(a, ccy) {
   return {
     kind: 'row',
     key: `a-${a.fiscal_year}-${a.estimate ? 'e' : 'r'}`,
     label: a.label || `FY${a.fiscal_year}`,
     estimate: !!a.estimate,
-    eps: fmtEps(a.eps),
+    eps: epsIn(a.eps, ccy),
     epsNegative: typeof a.eps === 'number' && a.eps < 0,
     epsGrowth: growthCell(a.eps_yoy_pct, a.eps_yoy_note),
-    sales: fmtSales(a.revenue),
+    sales: salesIn(a.revenue, ccy),
     salesGrowth: growthCell(a.rev_yoy_pct, a.rev_yoy_note),
     // An estimate whose growth is measured against another estimate is a
     // projection of a projection. The EST badge says the ROW is a forecast; this
@@ -216,26 +229,27 @@ export function buildRows(intel, mode = 'quarterly', limit = 8) {
       rows.push(section('Estimates', { note: projected.length
         ? `Growth for ${projected.map(a => a.label).join(' and ')} compares one consensus estimate with another, not with a reported result.`
         : null }))
-      est.forEach(a => rows.push(annualRow(a)))
+      est.forEach(a => rows.push(annualRow(a, intel.currency)))
     }
     if (rep.length) {
       rows.push(section('Reported'))
       // NOT capped. The Annual tab is the long-term view; truncating the fiscal
       // history here would leave the product with nowhere that shows it whole.
-      rep.forEach(a => rows.push(annualRow(a)))
+      rep.forEach(a => rows.push(annualRow(a, intel.currency)))
     }
     return rows
   }
 
   const est = intel.estimates || []
   const rep = intel.quarters || []
+  const ccy = quartersCurrency(intel)
   if (est.length) {
     rows.push(section('Estimates', { meta: nextReportNote(intel) }))
-    est.forEach(q => rows.push(quarterRow(q, { estimate: true })))
+    est.forEach(q => rows.push(quarterRow(q, { estimate: true, ccy })))
   }
   if (rep.length) {
     rows.push(section('Reported'))
-    rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { estimate: false })))
+    rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { estimate: false, ccy })))
   }
   return rows
 }
@@ -335,10 +349,10 @@ export function qualityFacts(intel) {
  * Every entry is omitted when its data is absent, so the block never pads
  * itself with em dashes to look complete.
  */
-export function expansionModel(q) {
+export function expansionModel(q, ccy = null) {
   if (!q) return null
-  const epsSurprise = surpriseCell(q.eps_surprise_pct, q.eps_surprise_abs, true)
-  const revSurprise = surpriseCell(q.rev_surprise_pct, q.rev_surprise_abs, false)
+  const epsSurprise = surpriseCell(q.eps_surprise_pct, q.eps_surprise_abs, true, ccy)
+  const revSurprise = surpriseCell(q.rev_surprise_pct, q.rev_surprise_abs, false, ccy)
   const noConsensus = q.eps_surprise_note === 'no_comparable_estimate'
 
   const groups = []
@@ -346,8 +360,8 @@ export function expansionModel(q) {
     groups.push({
       key: 'eps',
       title: 'EPS',
-      actual: q.eps_actual != null ? fmtEps(q.eps_actual) : null,
-      estimate: q.eps_estimate != null ? fmtEps(q.eps_estimate) : null,
+      actual: q.eps_actual != null ? epsIn(q.eps_actual, ccy) : null,
+      estimate: q.eps_estimate != null ? epsIn(q.eps_estimate, ccy) : null,
       surprise: epsSurprise,
     })
   }
@@ -355,8 +369,8 @@ export function expansionModel(q) {
     groups.push({
       key: 'rev',
       title: 'Revenue',
-      actual: q.revenue_actual != null ? fmtSales(q.revenue_actual) : null,
-      estimate: q.revenue_estimate != null ? fmtSales(q.revenue_estimate) : null,
+      actual: q.revenue_actual != null ? salesIn(q.revenue_actual, ccy) : null,
+      estimate: q.revenue_estimate != null ? salesIn(q.revenue_estimate, ccy) : null,
       surprise: revSurprise,
     })
   }
@@ -371,9 +385,12 @@ export function expansionModel(q) {
   if (reported) facts.push({ k: 'Reported', v: reported })
 
   const notes = []
+  if (q.eps_yoy_note === 'basis_differs') {
+    notes.push('The year-ago EPS is on a different basis (GAAP against adjusted), so no growth rate is shown.')
+  }
   if (noConsensus) {
     notes.push(
-      q.eps_basis === 'gaap_diluted'
+      String(q.eps_basis || '').startsWith('gaap')
         ? 'No consensus on a comparable basis for this quarter, so no surprise is shown. The figures above are GAAP diluted EPS as reported.'
         : 'No consensus on a comparable basis for this quarter, so no surprise is shown.')
   }

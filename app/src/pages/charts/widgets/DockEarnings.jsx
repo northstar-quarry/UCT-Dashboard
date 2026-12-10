@@ -99,14 +99,14 @@ function Row({ row, open, onToggle, sym }) {
         <span className={styles.etVal}>{row.sales}</span>
         <Growth cell={row.salesGrowth} projected={row.projectedGrowth} />
       </div>
-      {open && <Detail q={row.source} sym={sym} />}
+      {open && <Detail q={row.source} ccy={row.ccy} sym={sym} />}
     </>
   )
 }
 
 // ── row expansion ───────────────────────────────────────────────────────────
-function Detail({ q, sym }) {
-  const model = useMemo(() => expansionModel(q), [q])
+function Detail({ q, ccy, sym }) {
+  const model = useMemo(() => expansionModel(q, ccy), [q, ccy])
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
   const { data: docs } = useSWR(sym ? `/api/filings/${encodeURIComponent(sym)}/primary` : null,

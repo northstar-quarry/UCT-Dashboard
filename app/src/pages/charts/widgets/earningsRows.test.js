@@ -454,3 +454,27 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(expansionModel(null)).toBeNull()
   })
 })
+
+describe('currency: the symbol is the one the figures are in', () => {
+  const tsm = { eps_actual: 4.6, revenue_actual: 46.06e9 }
+  const cell = (over) => buildRows(intel({ quarters: [quarter(2026, 3, tsm)], estimates: [], ...over }))
+    .find(r => r.kind === 'row')
+
+  it('a foreign filer quoted in dollars keeps the dollar sign', () => {
+    const r = cell({ currency: 'TWD', quarters_currency: 'USD' })
+    expect([r.eps, r.sales]).toEqual(['$4.60', '$46.06B'])
+  })
+  it('a foreign filer quoted in its own currency never gets one', () => {
+    const r = cell({ currency: 'TWD', quarters_currency: 'TWD' })
+    expect(r.eps).toBe('4.60')
+    expect(r.sales).toBe('TWD 46.06B')
+  })
+  it('an ordinary company is unchanged', () => {
+    expect(cell({ currency: 'USD' }).sales).toBe('$46.06B')
+    expect(cell({}).sales).toBe('$46.06B')
+  })
+  it('the row detail uses the same currency as the row', () => {
+    const m = expansionModel({ eps_actual: 4.6, revenue_actual: 1e9 }, 'TWD')
+    expect(m.groups.map(g => g.actual)).toEqual(['4.60', 'TWD 1.00B'])
+  })
+})
