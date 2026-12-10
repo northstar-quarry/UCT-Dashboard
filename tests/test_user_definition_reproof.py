@@ -761,7 +761,10 @@ def test_the_PUT_route_is_the_ONE_the_builder_calls():
     #   3. it is declared BEFORE `/{def_id}`: FastAPI answers on first match, so declared after it,
     #      a PUT to it would be read as an edit of a definition whose id is "assistant-memory".
     DEFINITION, MEMORY = "/api/user-definitions/{def_id}", "/api/user-definitions/assistant-memory"
-    assert puts == {DEFINITION, MEMORY}, puts
+    # ⭐ 2026-12-09 (E4, named versions): a THIRD intended PUT names one saved VERSION (an append-only label row); it
+    # never writes a definition, and its path cannot be read as `/{def_id}` (it has three more segments)
+    LABEL = "/api/user-definitions/{def_id}/versions/{version}/label"
+    assert puts == {DEFINITION, MEMORY, LABEL}, puts
     assert put_paths.index(MEMORY) < put_paths.index(DEFINITION), put_paths
     # CONTROL: the order check can say no (the same routes, declared the other way round)
     backwards = list(reversed(put_paths))

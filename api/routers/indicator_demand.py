@@ -7,7 +7,11 @@
   * GET  /api/admin/indicator-demand/rows             (admin) -- the newest raw rows
   * GET  /api/admin/indicator-demand/trouble          (admin) -- the learning loop's trouble events (``?clustered=1``)
   * GET  /api/admin/indicator-demand/edits            (admin) -- phase 2's edit diffs (``?aggregated=1``)
-  * POST /api/admin/indicator-demand/run              (admin) -- run the digest and the replay now
+  * GET  /api/admin/indicator-demand/learning-set     (admin) -- phase 3's learning items, in the shape
+                                                       ``tools/door_nightly.py --learning`` drives
+  * POST /api/admin/indicator-demand/learning-set/{id}/status (admin) -- mark one item new / fixed / wontfix
+  * POST /api/indicator-demand/not-what-i-meant       (signed-in member) -- the one-tap "Not what I meant" on a build
+  * POST /api/admin/indicator-demand/run              (admin) -- run the digest, the replay and the learning refresh now
   * POST /api/internal/indicator-demand/run           (PUSH_SECRET) -- the worker's scheduled trigger
 
 The log is read ONLY through the admin doors. Fails closed: an unset PUSH_SECRET refuses the internal door.
@@ -38,6 +42,28 @@ class ReportIn(BaseModel):
 @router.post("/api/indicator-demand/report")
 def report_issue(body: ReportIn, user: dict = Depends(get_current_user)) -> dict[str, Any]:
     logged = demand.record_report(user, body.request, gate=body.gate, outcome=body.outcome, lane=body.lane)
+    return {"ok": True, "logged": logged}
+
+
+class ChartIn(BaseModel):
+    sym: Optional[str] = Field(default=None, max_length=24)
+    tf: Optional[str] = Field(default=None, max_length=8)
+
+
+class NotWhatIMeantIn(BaseModel):
+    request: str = Field(..., min_length=1, max_length=4000)
+    built: Optional[str] = Field(default=None, max_length=2000)
+    lane: Optional[str] = Field(default=None, max_length=12)
+    chart: Optional[ChartIn] = None
+    followup: bool = False
+
+
+@router.post("/api/indicator-demand/not-what-i-meant")
+def not_what_i_meant(body: NotWhatIMeantIn, user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """⭐ LEARNING LOOP P3 -- the one-tap "Not what I meant" on a reply that built something (never raises)."""
+    logged = demand.record_not_what_i_meant(user, body.request, body.built, lane=body.lane,
+                                            chart=body.chart.model_dump() if body.chart else None,
+                                            followup=body.followup)
     return {"ok": True, "logged": logged}
 
 
@@ -119,14 +145,39 @@ def get_edits(days: int = Query(1, ge=1, le=90), limit: int = Query(500, ge=1, l
         out["rows"] = rs[:limit]
     return out
 
+@router.get("/api/admin/indicator-demand/learning-set")
+def get_learning_set(status: str = Query("new", max_length=8), limit: int = Query(100, ge=1, le=demand.LEARNING_EXPORT_MAX),
+                     _admin=Depends(require_admin)) -> dict[str, Any]:
+    """⭐ LEARNING LOOP P3 -- the learning items (admin only), saved as JSON and run by
+    ``tools/door_nightly.py --learning <file>``."""
+    if status not in demand.LEARNING_STATUSES + ("all",):
+        raise HTTPException(status_code=400, detail="status must be new, fixed, wontfix or all")
+    return demand.learning_set(status, limit)
+
+
+class LearningStatusIn(BaseModel):
+    status: str = Field(..., max_length=8)
+
+
+@router.post("/api/admin/indicator-demand/learning-set/{item_id}/status")
+def set_learning_status(item_id: int, body: LearningStatusIn, _admin=Depends(require_admin)) -> dict[str, Any]:
+    if body.status not in demand.LEARNING_STATUSES:
+        raise HTTPException(status_code=400, detail="status must be new, fixed or wontfix")
+    if not demand.set_learning_status(item_id, body.status):
+        raise HTTPException(status_code=404, detail="no such learning item")
+    return {"ok": True, "id": item_id, "status": body.status}
+
+
 def _run(job: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if job in ("replay", "all"):
         out["replay"] = demand.run_replay()
     if job in ("digest", "all"):
         out["digest"] = demand.run_digest()
+    if job in ("replay", "all", "learning"):       # ⭐ P3: the nightly rebuild of the learning items rides the replay
+        out["learning"] = demand.refresh_learning_items()
     if not out:
-        raise HTTPException(status_code=400, detail="job must be digest, replay or all")
+        raise HTTPException(status_code=400, detail="job must be digest, replay, learning or all")
     return out
 
 

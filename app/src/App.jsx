@@ -57,7 +57,6 @@ import { isAppVisible } from './lib/deskVisibility'
 // board is popped out; the route itself renders nothing. Eager and tiny; the page chunk stays lazy.
 import { ChartsRouteSlot } from './pages/charts/ChartsDeskHost'
 import { importChartsWorkspace } from './pages/charts/chartsWorkspaceImporter'
-import AdminSubpage from './components/admin/AdminSubpage'
 
 // ─── Route chunk prefetch ────────────────────────────────────────────────────
 // React.lazy only begins downloading a page's chunk when that component first
@@ -220,6 +219,8 @@ const CatalystsHistory = lazy(() => import('./pages/CatalystsHistory'))
 const Support = lazyPage('/support', () => import('./pages/Support'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Admin = lazy(() => import('./pages/Admin'))
+// The admin pages' frame loads with them, never in the first-open bundle every member downloads.
+const AdminSubpage = lazy(() => import('./components/admin/AdminSubpage'))
 const ChartHealth = lazy(() => import('./pages/admin/ChartHealth'))
 const PatternAdmin = lazy(() => import('./pages/admin/PatternAdmin'))
 const LandingAnalytics = lazy(() => import('./pages/admin/LandingAnalytics'))

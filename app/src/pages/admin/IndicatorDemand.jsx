@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import styles from './IndicatorDemand.module.css'
+import LearningSet from './LearningSet'
 
 // Admin: what members asked Create Indicator for and did not get, as a ranked fix list.
 // Reads the demand loop (api/services/indicator_demand.py): the weekly digest stored on the web volume, with the
@@ -95,6 +96,8 @@ export default function IndicatorDemand() {
           )}
         </>
       )}
+
+      <LearningSet />
     </div>
   )
 }
