@@ -719,6 +719,11 @@ def c14_hygiene(areas: dict, S, ctx, log: list) -> None:
             ry = [f for f in (_line_at(y, "pts", idx, k), _line_at(y, "pts2", idx, k)) if f is not None]
             ey = _right_edge(y, idx, k)
             if _side_of(y) == _side_of(m) and any(abs(f(e) - g(ey)) <= DUP_LINE_ATR * a for f in rails for g in ry):
+                # r20 B6b: a level-5 line ending at a drawn line's price but starting elsewhere is another line (the
+                # long line off the major high beside the flag line): it is that line only when its start agrees too
+                if (m.get("detail") or {}).get("l5") and not any(abs(f(i0) - g(i0)) <= DUP_LINE_ATR * a
+                                                                 for f in rails for g in ry):
+                    continue
                 dup = y
                 break
         if dup is not None:
