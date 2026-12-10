@@ -349,9 +349,10 @@ export function EventStudies({ data, error, isLoading, onPick = null, title = 'E
   }
   return (
     <Card title={title} aria-label="Event studies">
-      <p className={`${sig.hint} ${styles.cardHint}`}>
+      <p className={`${sig.hint} ${styles.cardHint}`} data-testid="events-hint">
         Every time a ledger signal fired{data?.history_start ? ` since ${fmtDay(data.history_start)}` : ''}, and what SPY did next.{onPick ? ' Click a signal to study every firing.' : ''}
         {data?.cooldown ? ` Firings within ${data.cooldown} sessions of the last one count once.` : ''}
+        {data?.forward_rule ? ` ${data.forward_rule}` : ''}
       </p>
       {body}
     </Card>
@@ -368,7 +369,7 @@ function HowItWorks({ data }) {
       <p className={sig.hint}>
         Sessions before 2026 are rebuilt from price history, so only measures that cover the whole span are
         compared; counts are used as shares. Forward returns are {data.forward_basis ?? 'SPY daily closes'}.
-        Past results do not predict future ones.
+        {data.forward_rule ? ` ${data.forward_rule}` : ''} Past results do not predict future ones.
       </p>
     </div>
   )

@@ -4,8 +4,9 @@ used READ-ONLY):
   * `screener.backtest._forward_return` (also what `setup_history_calc.forward_returns` calls): NEXT session's open to
     the open `h` sessions later. The S2b SPY fixture has open == close on every bar, so on it this definition equals
     the study's `entry: next_close`, `h` sessions; any difference is a real disagreement about which bars are used.
-  * `breadth_analogues._compute_forward_returns`: the row's close to the close 5/10/20/60 rows later, rounded to 2
-    decimals; on a gapless daily series that is the study's `entry: event_close`, `h` sessions.
+  * `breadth_analogues._compute_forward_returns`: the NEXT row's close to the close 5/10/20/60 rows after it, rounded
+    to 2 decimals (2026-12-05, L2: breadth is known after the close); on a gapless daily series that is the study's
+    `entry: next_close`, `h` sessions.
 
 Same synthetic world as S2b/S3 (an INVENTED SPY path; no real market value). Every number is asserted, never printed.
 """
@@ -70,12 +71,12 @@ def test_next_close_forward_equals_the_screener_backtest(world, name, cond, extr
 
 
 @pytest.mark.parametrize("name,cond,extra", CONDS, ids=[c[0] for c in CONDS])
-def test_event_close_forward_equals_breadth_analogues(world, name, cond, extra):
+def test_next_close_forward_equals_breadth_analogues(world, name, cond, extra):
     world.price_first = "2004-01-02"
     bars, at = _bars(world)
     rows_asc = [{"sp500_close": b["c"]} for b in bars]
     keys = {5: "fwd_5d", 10: "fwd_10d", 20: "fwd_20d", 60: "fwd_60d"}
-    rows = _forward(cond, extra, "event_close", f"t-fa-{name}")
+    rows = _forward(cond, extra, "next_close", f"t-fa-{name}")
     compared = 0
     for r in rows:
         want = BA._compute_forward_returns(rows_asc, at[r["date"]])

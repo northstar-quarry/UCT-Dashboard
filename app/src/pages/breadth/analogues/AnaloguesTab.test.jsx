@@ -147,6 +147,16 @@ describe('AnaloguesTab', () => {
     expect(await screen.findByTestId('events-error')).toHaveTextContent('could not be read right now')
   })
 
+  it('states the next-close entry rule on both cards, in the words the server sends', async () => {
+    const RULE = 'Breadth is published after the close; returns start at the next session\'s close.'
+    stub({ [analoguesTabKey(false)]: { ...analogues, forward_entry: 'next_close', forward_rule: RULE },
+      [EVENT_STUDIES_KEY]: { ...events, forward_entry: 'next_close', forward_rule: RULE } })
+    wrap(<AnaloguesTab />)
+    expect(await screen.findByTestId('events-hint')).toHaveTextContent(RULE)
+    fireEvent.click(await screen.findByTestId('analogues-how'))
+    expect(screen.getByTestId('analogues-footnote')).toHaveTextContent(RULE)
+  })
+
   it('shows loading first', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
     wrap(<AnaloguesTab />)

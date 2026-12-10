@@ -303,6 +303,16 @@ describe('stock.daysLikeToday — the answer', () => {
     expect(few.text).toContain('Only 3 sessions came back of the 8 asked for. That is too few to read as a pattern.')
     expect(few.text).toContain('Stale: the held answer is older than the six hours')
   })
+  it('L2: says where the forward returns start, from the answer itself; an answer that states no rule is said so', () => {
+    const RULE = 'An invented rule sentence: returns start at the next close.'
+    const a = honest(answerFromAnalogs(envelope(KINDS.analogs, analogsData({ forward_entry: 'next_close', forward_rule: RULE })), 3))
+    expect(a.text).toContain('from the close of the session after each')
+    expect(a.text).not.toContain('trading days later:')
+    expect(a.text).toContain(RULE)
+    const none = honest(answerFromAnalogs(envelope(KINDS.analogs, analogsData({ forward_entry: null, forward_rule: null })), 3))
+    expect(none.text).toContain('This answer does not state where its forward returns start.')
+    expect(none.text).not.toContain(RULE)
+  })
   it('no match, not held, refused and an unclean answer are never "no similar days"', () => {
     expect(honest(answerFromAnalogs(envelope(KINDS.analogs, analogsData({ matches: [] })))).text).toContain('No past session in what UCT holds came back for Mon Jun 2, 2031. No record matched')
     expect(answerFromAnalogs(UNAVAILABLE).text).toMatch(/That is not the same as no similar days\.$/)
