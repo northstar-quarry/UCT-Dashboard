@@ -1106,6 +1106,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if guarded != pine:
             trace["script"]["empty_array_loops"] = guarded.count("\n") - pine.count("\n")
             pine = guarded
+        # ⭐⭐ (2026-12-10, house gallery macd) a colour chosen by a `?:` nested in an arm is not read by the chart (drawn in
+        # the text colour): written as the one flat chain it means, which is, with no call (rule 4 tells the model)
+        flat = pine_authoring.flatten_colour_choices(pine)
+        if flat != pine:
+            trace["script"]["flat_colour"] = True
+            pine = flat
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)

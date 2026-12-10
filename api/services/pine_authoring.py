@@ -583,6 +583,122 @@ def guard_empty_array_loops(script: Any) -> Any:
     return "\n".join(lines)
 
 
+#: ⭐⭐ (2026-12-10, house gallery macd-histogram-regime) A COLOUR CHOSEN BY A `?:` NESTED IN AN ARM: the chart does not read
+#: it ("colour not reproduced", the plot drawn in the text colour) and reads the same choice written as one flat chain.
+_COLOUR_LEAF = re.compile(r"(?:color\.\w+(?:\(.*\))?|#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?|na)")
+_COLOUR_ASSIGN = re.compile(r"^(?P<head>[ \t]*(?:var[ \t]+)?(?:color[ \t]+)?[A-Za-z_]\w*[ \t]*:?=[ \t]*)(?P<expr>.+?)"
+                            r"(?P<tail>[ \t]*//.*)?$")
+_COLOUR_ARG = re.compile(r"\b(?:color|bgcolor|textcolor|text_color|border_color|bordercolor|wickcolor)[ \t]*=[ \t]*")
+
+
+def _top_level(expr: str):
+    """(index, char) of each character of ``expr`` outside brackets and strings."""
+    depth, quote = 0, ""
+    for k, ch in enumerate(expr):
+        if quote:
+            quote = "" if ch == quote else quote
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif depth == 0:
+            yield k, ch
+
+
+def _unwrap(expr: str) -> str:
+    """``expr`` without brackets that wrap all of it."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth = 0
+        for k, ch in enumerate(expr):
+            depth += {"(": 1, ")": -1}.get(ch, 0)
+            if depth == 0 and k < len(expr) - 1:
+                return expr
+        expr = expr[1:-1].strip()
+    return expr
+
+
+def _ternary(expr: str) -> Optional[tuple]:
+    """``(test, yes, no)`` of a top-level ``test ? yes : no``, or None."""
+    q, nest = None, 0
+    for k, ch in _top_level(expr):
+        if ch == "?":
+            if q is None:
+                q = k
+            else:
+                nest += 1
+        elif ch == ":" and q is not None and expr[k + 1:k + 2] != "=":
+            if nest == 0:
+                return expr[:q].strip(), expr[q + 1:k].strip(), expr[k + 1:].strip()
+            nest -= 1
+    return None
+
+
+def _chain(expr: str) -> Optional[tuple]:
+    """A choice as ``([(test, colour), ...], last colour)``, or None when a leaf is not a colour or a test calls a
+    function (a call site written twice would be another series)."""
+    expr = _unwrap(expr)
+    t = _ternary(expr)
+    if t is None:
+        return ([], expr) if _COLOUR_LEAF.fullmatch(expr) else None
+    test, yes, no = t
+    if re.search(r"[A-Za-z_][\w.]*[ \t]*\(", test) or "?" in test:
+        return None
+    a, b = _chain(yes), _chain(no)
+    if a is None or b is None:
+        return None
+    grouped = f"({test})" if " or " in f" {test} " else test
+    pairs = [(f"{grouped} and {(f'({c})' if ' or ' in f' {c} ' else c)}", leaf) for c, leaf in a[0]]
+    return pairs + [(test, a[1])] + b[0], b[1]
+
+
+def _flat(expr: str) -> Optional[str]:
+    """``expr`` as one flat chain when it is a colour choice with a `?:` in an arm; else None."""
+    t = _ternary(_unwrap(expr))
+    if t is None or not (_ternary(_unwrap(t[1])) or (_unwrap(t[2]) != t[2].strip() and _ternary(_unwrap(t[2])))):
+        return None
+    got = _chain(expr)
+    if got is None:
+        return None
+    return " : ".join(f"{c} ? {leaf}" for c, leaf in got[0]) + f" : {got[1]}"
+
+
+def flatten_colour_choices(script: Any) -> Any:
+    """(rule 4) Every colour chosen by a `?:` nested inside an arm of another (``a ? (b ? x : y) : z``), in an assignment
+    or a colour argument, written as the one flat chain it means (``a and b ? x : a ? y : z``), which the chart reads.
+    Only when every test is plain and every leaf a colour. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or "?" not in script:
+        return script
+    lines = script.split("\n")
+    for i, line in enumerate(lines):
+        if line.count("?") < 2:
+            continue
+        m = _COLOUR_ASSIGN.match(line)
+        if m and not _COLOUR_ARG.search(m.group("head")):
+            flat = _flat(m.group("expr"))
+            if flat:
+                lines[i] = m.group("head") + flat + (m.group("tail") or "")
+                continue
+        for arg in list(_COLOUR_ARG.finditer(line))[::-1]:
+            rest = line[arg.end():]
+            end = next((k for k, ch in _top_level(rest) if ch == ","), None)
+            if end is None:                       # up to the bracket that closes the call
+                depth, end = 0, len(rest)
+                for k, ch in enumerate(rest):
+                    depth += {"(": 1, ")": -1}.get(ch, 0)
+                    if depth < 0:
+                        end = k
+                        break
+            flat = _flat(rest[:end])
+            if flat:
+                line = line[:arg.end()] + flat + rest[end:]
+        lines[i] = line
+    return "\n".join(lines)
+
+
 #: ⭐ ONE SENTENCE PER PITFALL, keyed by the generator's pitfall id (`PITFALL_PROBES`). Printed only
 #: while the reference says that pitfall still STANDS (its probe did not run fully).
 PITFALL_WORDS: Dict[str, str] = {
