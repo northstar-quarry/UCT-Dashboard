@@ -113,8 +113,7 @@ function* sourceFiles(dir) {
  * That is deliberately narrow: `useSWR(key, fetcher)` is not a poll, and an
  * options object passed by variable cannot be read here without guessing.
  */
-export function bareSwrPollSites(source) {
-  const tree = parse(source)
+export function bareSwrPollSites(source, tree = parse(source)) {
   const bare = new Set()
   walk(tree, (n) => {
     if (n.type !== 'ImportDeclaration' || n.source.value !== 'swr') return
@@ -168,7 +167,7 @@ export function bareSwrPollSites(source) {
  * tree is resolved and the resolved files are exempt. A move renames the
  * exemption for free, and TWO of them would fail the assertion below.
  */
-function resolveWrapperModules(files) {
+function resolveWrapperModules(trees) {
   const found = new Set()
   const tryResolve = (base) => {
     for (const cand of [base, `${base}.js`, `${base}.jsx`,
@@ -177,9 +176,7 @@ function resolveWrapperModules(files) {
     }
     return null
   }
-  for (const abs of files) {
-    let tree
-    try { tree = parse(read(abs)) } catch { continue }
+  for (const { abs, tree } of trees) {
     walk(tree, (n) => {
       if (n.type !== 'ImportDeclaration') return
       const spec = n.source.value
@@ -515,9 +512,13 @@ const BARE_POLL_SITES = {
   'app/src/pages/terminal/panels/WatchlistPanel.jsx': 3,
 }
 
+// ⚡ (2026-12-10) ONE WALK, AND ONLY OF FILES THAT COULD POLL. Each test walked the whole tree and parsed every file twice
+// (four parses of some 4,400 files), which met its 30 s limit on a busy runner. A polling site, and the wrapper's
+// import, both need the letters "swr" in the file: one file in ten has them, parsed once for both questions.
+const MAY_POLL = /swr/i
+let _census = null
 function census() {
-  const files = [...sourceFiles(SRC)]
-  const wrappers = resolveWrapperModules(files)
+  if (_census) return _census
   const found = {}
   // ⛔ A FILE THIS RAIL CANNOT PARSE IS A HOLE IN ITS OWN CENSUS, NOT A CLEAN
   // FILE. Swallowing the error would count an unreadable source as "no polling
@@ -526,26 +527,27 @@ function census() {
   // saving a file mid-scan made this rail red once with a *stale entry*
   // message, which described the wrong problem entirely.)
   const unparseable = []
-  for (const abs of files) {
-    if (wrappers.has(path.resolve(abs))) continue
-    let sites
+  const trees = []
+  for (const abs of sourceFiles(SRC)) {
+    const src = read(abs)
+    if (!MAY_POLL.test(src)) continue
     try {
-      sites = bareSwrPollSites(read(abs))
+      trees.push({ abs, src, tree: parse(src) })
     } catch (e) {
       unparseable.push(`${key(abs)}: ${e.message}`)
-      continue
     }
+  }
+  const wrappers = resolveWrapperModules(trees)
+  for (const { abs, src, tree } of trees) {
+    if (wrappers.has(path.resolve(abs))) continue
+    const sites = bareSwrPollSites(src, tree)
     if (sites.length) found[key(abs)] = sites.length
   }
-  return { found, wrappers, unparseable }
+  _census = { found, wrappers, unparseable }
+  return _census
 }
 
-// Both census tests walk the entire source tree with an AST parse and land at
-// 4.5-5.2s — straddling vitest's 5000ms default, so they flip red at random
-// under a loaded pool. That is a SLOW test, not a starved one (maxWorkers is
-// already throttled in vite.config.js for the starved kind), so the timeout is
-// raised to match what the work actually costs rather than the rail being
-// weakened. A rail that fails at random is one you learn to ignore.
+// Whichever of these runs first walks the source tree; the timeout is for that walk on a loaded pool.
 describe('polling sites — the opt-in helper gets a rail', () => {
   it('the wrapper exempts itself by RESOLUTION, and there is exactly one of it', () => {
     const { wrappers } = census()
@@ -677,5 +679,8 @@ describe('polling sites — the opt-in helper gets a rail', () => {
     const woken = "import useSWR from 'swr'\n"
       + "export default () => useSWR('/api/x', f, { refreshInterval: 1 })\n"
     expect(bareSwrPollSites(woken)).toHaveLength(1)
+
+    // the census reads only files MAY_POLL lets through: every shape of a site must be one
+    for (const s of [planted, renamed, conditional, woken, viaHelper]) expect(MAY_POLL.test(s), s).toBe(true)
   })
 })
