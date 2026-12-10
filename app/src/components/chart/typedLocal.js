@@ -81,6 +81,33 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
   useEffect(() => end, [])                        // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** How long a typed text that IS a ticker must hold before the linked charts' device reads start for it. */
+export const TYPED_EXACT_HOLD_MS = 40
+
+/**
+ * ⭐ (2026-12-10, linked charts) WHAT ENTER WOULD OPEN NOW, told once it has held TYPED_EXACT_HOLD_MS: `onTypedExact(sym)`.
+ * Enter opens the typed text, so only a text that IS a ticker is told: a completion of a half-typed one is a guess, and
+ * every chart of the linked group reads its own timeframe for the name told. A text typed through in under the hold is
+ * never told, nor the chart's own symbol, nor anything while the universe is not held (isKnownTicker null: the fetch
+ * lane tells the host after its own pause, as before).
+ */
+export function useTypedExactReport({ open, query, chip, sym, breadthAll, onTypedExact, openRef }) {
+  const toldRef = useRef('')
+  useEffect(() => { if (!open) toldRef.current = '' }, [open])
+  useEffect(() => {
+    if (!open || !onTypedExact || chip === 'economic' || chip === 'breadth') return undefined
+    const q = query.trim()
+    const s = q ? String(canonicalTicker(q, breadthAll) || '').toUpperCase() : ''
+    if (!s || s === toldRef.current || s === String(sym || '').toUpperCase() || isKnownTicker(s) !== true) return undefined
+    const t = setTimeout(() => {
+      if (openRef && !openRef.current) return
+      toldRef.current = s
+      try { onTypedExact(s) } catch { /* a warm never breaks search */ }
+    }, TYPED_EXACT_HOLD_MS)
+    return () => clearTimeout(t)
+  }, [query, open, chip, onTypedExact, breadthAll, sym, openRef])
+}
+
 const _up = (s) => String(s || '').toUpperCase()
 
 /**
