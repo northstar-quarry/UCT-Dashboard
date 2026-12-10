@@ -63,6 +63,9 @@ def build(prod_rows, rt_rows, measured_on=None, master_sha=None):
         scripts[key] = {
             "production": [step_detail(s) for s in p.get("steps") or []],
             "runtimeOn": [step_detail(s, runtime=True) for s in r.get("steps") or []],
+            # the counterfactual's wall, re-attributed from a host `pine:no-output` to the runtime decline
+            # (`coverage_map.runtime_on_wall`); the raw host guard rides beside it
+            "runtimeOnWall": CM.runtime_on_wall(r),
         }
     return {"schema": "uct.pine-wall-detail/v1", "generatedBy": "tools/pine_coverage/wall_detail.py",
             "measuredOn": measured_on, "masterSha": master_sha,
