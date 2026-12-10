@@ -11428,6 +11428,11 @@ export class Resolver {
     if (dot <= 0) return null
     const head = name.slice(0, dot)
     if (!this.types.has(head) && !this.env.has(head)) return null
+    // ⭐⭐ C45b — A TYPE WORD BOUND AS A VARIABLE KEEPS ITS NAMESPACE. TradingView compiled `color = …` and then
+    // `color.r(color)` (W01) and `color := color.new(color, 50)` / `color.t(color)` (W10) on
+    // `vw-type-word-names-spy-1d-2026-10-02`: the dotted name is Pine's namespace, the bare name the variable. Every
+    // bindable type word is read the same way (`box.new` beside `box = hl2`); a type the script DECLARED is still one.
+    if (!this.types.has(head) && TYPE_WORDS_BINDABLE.has(head)) return null
     return new PineRefusal('pine:type',
       `${REFUSALS['pine:type']} — \`${name}\``,
       this.types.get(head) || locate(tok))
@@ -19309,10 +19314,14 @@ function reassignedNames(tokens) {
  *  drew the gauge cell in that variable's colour). `color.red` and `color(na)`
  *  are other tokens (`color.red` lexes as one identifier, `color(` is a call), so
  *  the namespace is untouched.
- *  ⛔ ONLY what a capture shows. `line`, `label`, `box`, `table` as a variable
- *  name are written in the corpus too (support-and-resistance's `box = box.new`)
- *  and no capture runs one: they keep refusing, by `pine:statement`. */
-const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color']))
+ *  ⭐⭐ C45b (2026-12-10) — EIGHT MORE, each witnessed by
+ *  `vw-type-word-names-spy-1d-2026-10-02` (UCTPROBE_VW_TYPE_WORD_NAMES, AMEX:SPY 1D): `float = close * 2`,
+ *  `int = 3`, `bool = close > open`, `string = "x"`, `line = high - low`, `label = close - open`, `box = hl2`,
+ *  `table = ohlc4` all compiled on TradingView and drew the plot that reads them. A namespace with the same head
+ *  word (`box.new`, `line.new`, `color.new` beside `color`, W10) is one dotted identifier, so it stays the
+ *  namespace. Rail: `vendorHarness.c45TypeWordNames.test.js`.
+ *  ⛔ ONLY what a capture shows: `array`, `matrix`, `map`, `polyline`, `linefill` as a name keep refusing. */
+const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table']))
 
 /** The name a declaration binds — the identifier immediately before the `=`,
  *  unless that identifier is one of Pine's type words (`float x = 0.0`, where the

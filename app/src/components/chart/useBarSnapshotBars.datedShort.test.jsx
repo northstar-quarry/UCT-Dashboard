@@ -129,10 +129,12 @@ describe('an intraday chart at a date asks for the rows its view draws', () => {
     return { key, depth: opts.depth }
   }
   const at = { anchorDate: '2024-05-28', anchorWidth: 7019, viewWindow: { to: Date.UTC(2024, 4, 28, 12) / 1000 } }
-  it('a 7,019-bar view: its 7,419 rows, in whole thousands, whatever the chart wanted before', () => {
-    expect(asked({ ...at, barCount: 600 })).toEqual({ key: 'CUTX_5@to=1716897600', depth: 8000 })
+  it('a 7,019-bar view: its 7,419 regular-hours rows, as rows of the whole day, whatever the chart wanted before', () => {
+    expect(asked({ ...at, barCount: 600 })).toEqual({ key: 'CUTX_5@to=1716897600', depth: 19000 })
   })
-  it('after Origin (32,000 wanted): the same', () => { expect(asked({ ...at, barCount: 32000 }).depth).toBe(8000) })
+  it('after Origin (32,000 wanted): the same', () => { expect(asked({ ...at, barCount: 32000 }).depth).toBe(19000) })
+  it('CONTROL an ordinary view, which the first page draws whole: no deeper than before', () => { expect(asked({ ...at, anchorWidth: 200, barCount: 600 }).depth).toBe(1000) })
+  it('extended hours: every row is drawn', () => { expect(asked({ ...at, barCount: 600, showExtended: true }).depth).toBe(8000) })
   it('a window already answered with fewer rows: never more than it holds (they are painted; a deeper read would fill in after)', () => {
     const key = 'CUTX_5@to=1716897600'
     const st = getBarStore()
