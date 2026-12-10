@@ -137,6 +137,12 @@ describe('K4 the server wins on proof', () => {
     }
   })
   it('CONTROL the same answer again is no new proof', () => {
+    // (on the branch that deletes them each time it is applied: the plain one is a no-op before the rule is read)
+    const u = saved('5', NPFD)
+    const ua = full('5', uneven(u.yest), { adj_basis: 'a2', tail_status: 'verified', verified_through: at(WED, hm(10, 46)) })
+    const u1 = reduce(u.s, ua, ctx)
+    expect(todays(u1)).toEqual(u.today.map((b) => b.t))
+    expect(todays(reduce(u1, ua, ctx))).toEqual(u.today.map((b) => b.t))
     const w = saved('5', NPFD)
     const a = full('5', w.yest, { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) })
     const s1 = reduce(w.s, a, ctx)
