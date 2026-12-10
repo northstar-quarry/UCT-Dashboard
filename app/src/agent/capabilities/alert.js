@@ -18,7 +18,7 @@
 // Indicator project), bulk/composed creation (no bulk route; deferred), pause/resume/edit
 // (the product has none — never emulated by delete + re-create).
 
-import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup, lastRefreshStartedAt } from '../capabilities'
 import { unknownSymbols } from '../agentClient'
 import { mutate as globalMutate } from 'swr'
 import { kindServed, readQuoteMap } from './marketDataFacts'
@@ -70,6 +70,13 @@ export function loadAlerts({ force = false } = {}) {
   return cache.p
 }
 const rows = () => cache.rows || []
+// the book was read for THIS request (at or after the latest context re-read began): see capabilities.js FRESH OR ABSENT
+const freshForRequest = () => !!cache.rows && cache.at >= lastRefreshStartedAt()
+// ⛔ the omission note: a FIXED string, value-free, in the library entry only (never a count, symbol or id). Its KEY says the
+// book was not read for this request, its value names the action that reads it: `"unread":"alert.list"` (21 bytes) is never
+// larger than the counts it replaces (`"active":0,"wentOff":0`, 22) — the fullest screen contexts sit ~10 bytes under
+// CONTEXT_BUDGET_BYTES, and a longer note compacted the screener's field notes away (SAT-1 capture, #4069)
+export const NOT_REREAD = 'alert.list'
 // Every Alerts surface (widget, bell, chart menus) re-reads after an Agent write.
 const revalidateAlertViews = () => { try { globalMutate(k => typeof k === 'string' && k.startsWith(ROUTE)) } catch { /* never breaks a write */ } }
 
@@ -211,7 +218,8 @@ function libraryEntry(refFor) {
   return {
     ref: refFor('alertLibrary', 'alerts'),
     label: 'Price alerts (create new alerts here)',
-    ...(cache.rows ? { active: all.filter(a => a.active).length, wentOff: all.filter(a => !a.active && a.triggeredAt).length } : { status: 'loading' }),
+    ...(!cache.rows ? { status: 'loading' } : !freshForRequest() ? { unread: NOT_REREAD }
+      : { active: all.filter(a => a.active).length, wentOff: all.filter(a => !a.active && a.triggeredAt).length }),
   }
 }
 
@@ -240,6 +248,7 @@ export function registerAlertCapabilities() {
     key: 'alerts',
     compact: (list) => (list || []).slice(0, 8),
     build: (host, refFor, { message = '', nl1 = false } = {}) => {
+      if (!freshForRequest()) return undefined          // an old book is never shown as current (FRESH OR ABSENT)
       const all = rows()
       if (!all.length) return undefined
       if (all.length > ALWAYS_SHOW_UP_TO && !nl1 && !ALERT_WORDS.test(message)) return undefined   // NL-1: never gated on words

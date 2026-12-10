@@ -7,6 +7,9 @@
 // legacy interpreter — NL-1 stays off). The harness answers the model with its sentinel: NO model call is made here.
 // Recorded per question: the /api/agent/turn body (message, context, capabilities, manifestVersion, routing, …).
 // The file is a measurement: it changes only with UPDATE_SAT1_REQUESTS=1, otherwise this test asserts it is current.
+// Re-pinned for #4069 (alert books fresh or absent): every captured request's alertLibrary entry reads
+// `"unread": "alert.list"` instead of `"active": 0, "wentOff": 0` (the book is not re-read for these questions). Nothing
+// else moved: the note is 1 byte smaller than the counts, so no screener field notes are compacted away (max context 19,989).
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
