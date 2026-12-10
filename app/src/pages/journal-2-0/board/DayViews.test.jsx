@@ -65,6 +65,28 @@ describe('the day views, drawn', () => {
     expect(onDrill.mock.calls[0][1]).toBe('2026-11-13')
     expect(screen.getByTestId('month-heat-view').textContent).toContain('Nov')
   })
+  it('the heat map shows the key to its shades at rest, and writes out the day under the pointer or the keyboard', () => {
+    const rows = ROWS.map(r => ({ ...r, drill: { split: r.label } }))
+    render(<MonthHeatView params={payload(rows)} onDrill={() => {}} />)
+    expect(screen.getByTestId('heat-key').textContent).toBe('Smallerlargera losing day')
+    expect(screen.getByTestId('heat-key').querySelectorAll('i')).toHaveLength(5)
+    expect(screen.queryByTestId('heat-readout')).toBeNull()
+    const marks = screen.getAllByRole('button')                    // Mon 2, Tue 10, Wed 4, Fri 13
+    fireEvent.pointerEnter(marks[2])
+    expect(screen.getByTestId('heat-readout').textContent).toBe('Wed, Nov 4 -$200.00')
+    expect(screen.getByTestId('heat-readout').querySelector('b').dataset.dir).toBe('down')
+    expect(marks[2].hasAttribute('data-at')).toBe(true)
+    expect(screen.queryByTestId('heat-key')).toBeNull()
+    fireEvent.pointerLeave(marks[2])
+    expect(screen.getByTestId('heat-key')).toBeTruthy()
+    fireEvent.focus(marks[3])
+    expect(screen.getByTestId('heat-readout').textContent).toBe('Fri, Nov 13 +$300.00')
+    fireEvent.blur(marks[3])
+    expect(screen.queryByTestId('heat-readout')).toBeNull()
+    // leaving a day the pointer is no longer on does not clear the one it moved to
+    fireEvent.pointerEnter(marks[0]); fireEvent.pointerEnter(marks[1]); fireEvent.pointerLeave(marks[0])
+    expect(screen.getByTestId('heat-readout').textContent).toBe('Tue, Nov 10 -$50.00')
+  })
   it('without a drill the marks are plain labelled images', () => {
     render(<ColumnsView params={payload(ROWS)} />)
     expect(screen.queryAllByRole('button')).toHaveLength(0)

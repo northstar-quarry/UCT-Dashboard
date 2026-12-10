@@ -7,7 +7,16 @@ missing) and the throttle/guard wrapper (`_maybe_kick_deepfill`).
 import time
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 from api.services import bars_fetch
+
+
+@pytest.fixture(autouse=True)
+def _no_source_left_over():
+    """Which vendor answered is a thread-local `_fetch_intraday` resets; these tests stub that, so nothing an earlier
+    file's fetch left on this thread may decide them."""
+    bars_fetch._set_intraday_source(None)
 
 
 def test_depth_tier_buckets():

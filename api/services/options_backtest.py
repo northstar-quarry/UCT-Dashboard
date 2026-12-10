@@ -327,8 +327,10 @@ def _bars(v: Vendor, sym: str, start: date, end: date) -> list[tuple[date, float
         c, t = row.get("c"), row.get("t")
         if not isinstance(c, (int, float)) or isinstance(c, bool) or c <= 0 or not isinstance(t, (int, float)):
             continue
-        # aggs `t` is the session's start in ms UTC; the New York date is the session.
-        day = datetime.fromtimestamp(t / 1000, ZoneInfo("UTC")).astimezone(NY).date()
+        # aggs `t` is the start of the vendor's trading day in ms UTC: midnight New York until
+        # 2026-12-04, 21:00 New York the evening BEFORE since. The UTC date is the session
+        # under both (api/services/massive.py::agg_bar_session_date, the one owner).
+        day = datetime.fromtimestamp(t / 1000, ZoneInfo("UTC")).date()
         out.append((day, float(c)))
     return out
 

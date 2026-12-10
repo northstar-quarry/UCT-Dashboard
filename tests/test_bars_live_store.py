@@ -61,6 +61,34 @@ def test_the_stream_never_writes_a_bucket_it_did_not_see_from_its_first_minute(l
     assert out["accepted"] == 1
 
 
+def test_every_live_row_is_stored_at_the_stores_price_grain(monkeypatch, tmp_path):
+    """The sweep of 2026-12-10: the feed's 28.836561 was stored as received where every provider row (and the device's
+    copy) holds 28.8366, so the chart redrew the candle after its first paint."""
+    monkeypatch.setenv("BARS_LIVE_COVERAGE_ENABLED", "1")
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite._drop_local_conn()
+    bars_sqlite.init_db()
+    bls._reset_for_tests()
+    raw = (28.840049, 28.870001, 28.819999, 28.836561)
+    want = tuple(bars_fetch._px(x) for x in raw)
+    assert want == (28.84, 28.87, 28.82, 28.8366) != raw
+    t5 = 1_000_000_200
+    for tf, ts in (("5", t5), ("1", t5), ("D", 20261209)):
+        assert bls._write_rows(tf, [("AAA", ts, *raw, 100)]) == 1
+        assert tuple(bars_sqlite.get_bars("AAA", tf, 5)[-1][1:5]) == want, tf
+    out = bls.ingest({"epoch_ms": 1, "first_full_bucket_ms": t5 * 1000, "watermark_ms": t5 * 1000,
+                      "rows": [["BBB", t5, *raw, 100]]})
+    assert out["accepted"] == 1 and tuple(bars_sqlite.get_bars("BBB", "5", 5)[-1][1:5]) == want
+    bls._reset_for_tests()
+    bars_sqlite._drop_local_conn()
+
+
+def test_the_snapshots_day_rows_are_at_the_stores_price_grain():
+    day = {"o": 28.840049, "h": 28.870001, "l": 28.819999, "c": 28.836561, "v": 5}
+    assert bls.daily_rows_from_snapshot([{"ticker": "AAA", "day": day}], 20261209) == [
+        ("AAA", 20261209, 28.84, 28.87, 28.82, 28.8366, 5)]
+
+
 def test_daily_rows_come_from_the_snapshot_day_bar_and_skip_unprinted_tickers():
     rows = bls.daily_rows_from_snapshot([
         {"ticker": "BRK.B", "day": {"o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 100}},

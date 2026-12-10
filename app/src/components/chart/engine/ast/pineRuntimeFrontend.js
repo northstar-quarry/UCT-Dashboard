@@ -1204,19 +1204,14 @@ export function naSeededSelfDeclaration(value, name) {
  *  named on `coral-trend-indicator-lazybear`: a fixed-coefficient recurrence whose
  *  input is ANOTHER recurrence, `pine:state` on `i2`/`i4`/`i6`).
  *
- *  ⛔⛔ ONLY WHEN EVERY SELF READ IS THE ONE-ARGUMENT `nz(name[k])` (or, since ATR-POS,
- *  `nz(name[k], 0)` with a literal zero fill), `k` a whole
- *  literal >= 1. Its bar-0 value is 0 under EITHER v1/v2 seed rule (`nz(na)` and
- *  `nz(0)` are both 0), so no unstated rule reaches an output. ⛔ NOT
- *  `nz(name[k], fill)` for any other fill: that reads `fill` if the series starts at `na` and 0 if it
- *  starts at 0, the question row W34-I4-S1 leaves open, so it is not rewritten and
- *  keeps master's answer (the host `accum`, which withholds the seed's window, or
- *  its `pine:state` refusal by name when the update never forgets). A bare self read
- *  (`col[1] == 1`, `a*close + b*x[1]`) leaves bar 0 to a rule the reference does
- *  not state for v1/v2 (does `na` propagate, or does the series start at 0?), so
- *  it is NOT rewritten: it keeps the host lane's `pine:state` refusal by name, and
- *  the capture-queue row W34-I4-S1 asks TradingView (named on
- *  `thelark-lma-v2-laguerre`, `col`, line 43). Never a guessed seed.
+ *  ⛔⛔ ONLY WHEN EVERY SELF READ IS A HISTORY READ `name[k]`, `k` a whole literal >= 1.
+ *  ⚰️ Until census wave 1 (2026-12-10) only `nz(name[k])` and `nz(name[k], 0)` were
+ *  rewritten (bar 0 is 0 under either seed rule); a bare read (`col[1] == 1`,
+ *  `a*close + b*x[1]`) and any other fill waited on capture row W34-I4-S1 (does a
+ *  v1/v2 self-reference start at `na`, or at 0?), keeping the host lane's
+ *  `pine:state`. That capture is committed and answers `na`, propagated, on every
+ *  probe row (see `guardedSelfRef`), which is the pair's own seed: so every history
+ *  read is rewritten now, and bar 0 is the witnessed one, never a guessed seed.
  *  ⛔ Top-level, single-line definitions of a name nothing else declares or
  *  reassigns; v1 (no pragma) and v2 only (v3 removed self-reference). The C18
  *  object door never calls this (master's answer stands there). */
@@ -1231,22 +1226,31 @@ export function v2SelfReferenceStatements(stmts, version) {
     if (nameTok) declared.set(nameTok.value, (declared.get(nameTok.value) || 0) + 1)
   }
   const isIdent = (t, v) => !!t && t.kind === 'ident' && (v === undefined || t.value === v)
-  /** Every read of `name` in `rhs` is a guarded history read; at least one exists.
-   *  ⭐⭐ ATR-POS (2026-11-19) — `nz(name[k], 0)`, the fill a LITERAL zero, is guarded too: its bar-0 value is 0
-   *  whether the series starts at `na` (the fill, 0) or at 0 (0), exactly the one-argument form's argument. Any other
-   *  fill still is not (it reads the fill or 0 by the seed rule). */
+  /** Every read of `name` in `rhs` is a HISTORY read `name[k]`, `k` a whole literal >= 1; at least one exists.
+   *  ⭐⭐ CENSUS WAVE 1 (2026-12-10, `pine:state`) — BARE, `nz(name[k])` AND `nz(name[k], fill)` ALIKE. The seed rule
+   *  this waited for is WITNESSED: capture W34-I4-S1 (`vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16`, our own v2 probe,
+   *  8,508 AMEX:SPY 1D bars from the listing) reads a v2 self-reference as a series that starts at `na` on bar 0 and
+   *  propagates it: `a = a[1] + 1` is `na` on every bar, `b = close > open ? 1 : b[1]` is `na` until the first up bar,
+   *  `c = c[1] == 0 ? 5 : 7` is 7 on bar 0, `d = na(d[1]) ? 1 : 2` is 1 then 2, and `nz(g[1], close)` takes its fill
+   *  on bar 0. That is exactly the `x = na` + `x := …` pair below, so the rewrite no longer needs `nz` to hide bar 0
+   *  (rail `runtime/__tests__/censusW1V2SelfRef.test.js` grades every plot of that capture, every bar).
+   *  ⛔ Still NOT: a read at offset 0 or a non-literal offset (`x[0]`, `x[n]`), or the name read without `[]`
+   *  (`x + 1`, `f(x)`), a member access (`x.y`): each keeps master's answer. */
   const guardedSelfRef = (rhs, name) => {
     let reads = 0
     for (let i = 0; i < rhs.length; i += 1) {
       if (!isIdent(rhs[i], name)) continue
       if (isPunct(rhs[i - 1], '.') || isPunct(rhs[i + 1], '.')) continue
       const k = rhs[i + 2]
-      const zeroFill = isPunct(rhs[i + 4], ',') && rhs[i + 5] && rhs[i + 5].kind === 'number' && rhs[i + 5].value === 0
-        && isPunct(rhs[i + 6], ')')
-      const guarded = isPunct(rhs[i - 1], '(') && isIdent(rhs[i - 2], 'nz') && !isPunct(rhs[i - 3], '.')
-        && isPunct(rhs[i + 1], '[') && k && k.kind === 'number' && Number.isInteger(k.value) && k.value >= 1
-        && isPunct(rhs[i + 3], ']') && (isPunct(rhs[i + 4], ')') || zeroFill)
-      if (!guarded) return false
+      const history = isPunct(rhs[i + 1], '[') && k && k.kind === 'number' && Number.isInteger(k.value) && k.value >= 1
+        && isPunct(rhs[i + 3], ']')
+      if (!history) return false
+      // ⛔ An `na()` TEST of the self read (`x = na(x[1]) ? na : U`, `iff(na(x[1]), …)`) keeps master's answer:
+      // engine 48 refuses that spelling `pine:cycle` by one sentence in every door (`naSeededSelfDeclaration`),
+      // and re-deciding it on the S1 capture is its own change, not this rewrite's.
+      // (only the `na` arm: `y = na(y[1]) ? 7.0 : U`, a stated seed, is rewritten as before)
+      if (isPunct(rhs[i - 1], '(') && isIdent(rhs[i - 2], 'na') && !isPunct(rhs[i - 3], '.') && isPunct(rhs[i + 4], ')')
+        && (isPunct(rhs[i + 5], '?') || isPunct(rhs[i + 5], ',')) && isIdent(rhs[i + 6], 'na')) return false
       reads += 1
     }
     return reads > 0

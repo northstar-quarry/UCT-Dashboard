@@ -74,5 +74,5 @@ test('Dismiss calls the PATCH endpoint with the correct body', async () => {
 test('an empty queue renders "Queue is clear" rather than a blank panel', () => {
   mockReports = []
   renderWithProviders(<ChatModerationPanel />)
-  expect(screen.getByText('Queue is clear.')).toBeTruthy()
+  expect(screen.getByText('Nothing reported. The queue is clear.')).toBeTruthy()
 })

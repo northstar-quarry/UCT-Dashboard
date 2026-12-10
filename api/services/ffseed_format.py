@@ -293,7 +293,8 @@ class PackBuilder:
     function of (timeframe, as-of, build id, compression, depth, the bar sets)."""
 
     def __init__(self, tf: str, *, asof: str, build: str, depth: int, comp: str = "gzip",
-                 whole: bool = False, partial: Iterable[str] = (), rth_whole: Iterable[str] = ()):
+                 whole: bool = False, partial: Iterable[str] = (), rth_whole: Iterable[str] = (),
+                 series_from: Optional[Dict[str, int]] = None):
         if tf not in T_UNIT:
             raise SeedError(f"unknown timeframe {tf!r}")
         if comp not in COMPRESSIONS:
@@ -312,6 +313,17 @@ class PackBuilder:
         # `whole`: that key says the copy is the symbol's whole stored series (a device skips its history join on it),
         # and an intraday copy holds the regular session only, so its extended-session rows still join.
         self.rth_whole = set(rth_whole or ())
+        # SERIES_FROM (2026-12-09): symbol -> the server's `series_from` (unix s; bars_fetch.series_from, the ONE authority
+        # the /api/bars full answer states it through): the oldest row the server holds or would fetch of the stored series.
+        # A device holds the whole series while its rows reach back to it (client reducer `wholeFrom`). One optional
+        # trailer key (section 8: readers ignore keys they do not know), written only when a symbol is named.
+        self.series_from: Dict[str, int] = dict(series_from or {})
+
+    def mark_series_from(self, symbol: str, t: int) -> None:
+        """The server's stated oldest row of `symbol`'s stored series (unix s)."""
+        if not _is_count(t):
+            raise SeedError(f"series_from of {symbol!r} is not a time")
+        self.series_from[symbol] = int(t)
 
     def mark_partial(self, symbol: str) -> None:
         """`symbol`'s window may not be its whole series (only meaningful on a `whole` pack)."""
@@ -359,11 +371,45 @@ class PackBuilder:
         named = sorted(s for s in self.rth_whole if s in entries)
         if named:
             tr["rth_whole"] = named
+        sf = {s: self.series_from[s] for s in sorted(self.series_from) if s in entries}
+        if sf:
+            tr["series_from"] = sf
         trailer = _json(tr)
         parts.append(trailer)
         parts.append(_TAIL.pack(len(trailer)))
         parts.append(MAGIC)
         return b"".join(parts)
+
+
+def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
+    """`pack` with each of `symbols` exactly as `donor` holds it (its blob, entry and marks; absent there = absent
+    here), every other symbol untouched: byte for byte what one `PackBuilder` given those series writes."""
+    a, b = read_trailer(pack), read_trailer(donor)
+    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "blob_bytes")
+    head = {k: v for k, v in a.items() if k not in per_symbol}
+    if head != {k: v for k, v in b.items() if k not in per_symbol}:
+        raise SeedError("the packs are not of one build and timeframe")
+    take = set(symbols)
+    src = {s: (pack, a) for s in a["symbols"] if s not in take}
+    src.update({s: (donor, b) for s in b["symbols"] if s in take})
+    parts, entries, off = [], {}, 0
+    for sym in sorted(src):
+        data, tr = src[sym]
+        e = tr["symbols"][sym]
+        parts.append(bytes(data[e[0]:e[0] + e[1]]))
+        entries[sym] = [off] + e[1:]
+        off += e[1]
+    head["symbols"] = entries
+    for mark in ("partial", "rth_whole"):
+        named = {id(tr): frozenset(tr.get(mark) or ()) for tr in (a, b)}
+        got = sorted(s for s, (_d, tr) in src.items() if s in named[id(tr)])
+        if got or (mark == "partial" and "partial" in a):      # a whole pack always names its partial list
+            head[mark] = got
+    sf = {s: tr["series_from"][s] for s, (_d, tr) in src.items() if s in (tr.get("series_from") or {})}
+    if sf:
+        head["series_from"] = sf
+    trailer = _json(head)
+    return b"".join(parts + [trailer, _TAIL.pack(len(trailer)), MAGIC])
 
 
 # --------------------------------------------------------------------------------------------
@@ -418,6 +464,10 @@ def read_trailer(data: bytes) -> dict:
     if "rth_whole" in tr and (tr["tf"] in DATE_TFS or not isinstance(tr["rth_whole"], list) or not tr["rth_whole"]
                               or not all(isinstance(x, str) and x in tr["symbols"] for x in tr["rth_whole"])):
         raise SeedError("trailer rth_whole is malformed")
+    if "series_from" in tr and (not isinstance(tr["series_from"], dict) or not tr["series_from"]
+                                or not all(isinstance(k, str) and k in tr["symbols"] and _is_count(v)
+                                           for k, v in tr["series_from"].items())):
+        raise SeedError("trailer series_from is malformed")
     tr["blob_bytes"] = blob_end
     return tr
 
