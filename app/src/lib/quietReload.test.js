@@ -298,7 +298,7 @@ function armed(o = {}) {
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
     deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a),
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
-    setTimer: () => 0, clearTimer: () => {}, ...o,
+    setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
   })
   return { ctl, w, win }
 }
@@ -372,11 +372,25 @@ describe('A armed', () => {
     const listeners = {}
     const win = { location: { pathname: '/', search: '', hash: '' }, addEventListener: (e, f) => { listeners[e] = f }, removeEventListener: vi.fn() }
     const { ctl, w } = armed({ win })
-    listeners.keydown()
+    listeners.pointermove()
     expect((await ctl.check()).why).toBe('input just now')
     w.t += INPUT_SETTLE_MS
     expect((await ctl.check()).go).toBe(true)
-    expect(Object.keys(listeners).sort()).toEqual(['input', 'keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'])
+    expect(Object.keys(listeners).sort()).toEqual(['pointermove', 'touchstart'])
+  })
+
+  it('A3c a key, a press, the wheel and a typed character arrive through the page press clock (no key listener of its own)', async () => {
+    const win = { location: { pathname: '/', search: '', hash: '' }, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    const { ctl, w } = armed({ win, presses: undefined })   // the default: the page's real press clock
+    w.health = vi.fn(async () => ({ quiet_reload: false }))   // never goes: the input rule is read before the switch
+    for (const type of ['keydown', 'pointerdown', 'wheel', 'input']) {
+      w.t += INPUT_SETTLE_MS
+      expect((await ctl.check()).why, type).toBe('off on the server')
+      window.dispatchEvent(new Event(type))
+      expect((await ctl.check()).why, type).toBe('input just now')
+    }
+    ctl.disarm()
+    expect(win.addEventListener.mock.calls.map((c) => c[0]).sort()).toEqual(['pointermove', 'touchstart'])
   })
 
   it('A4 a page that reloaded toward this build within LOOP_GUARD_MS does not again (a stale CDN never loops it)', async () => {
