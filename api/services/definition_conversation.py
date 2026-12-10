@@ -6410,7 +6410,6 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line.
     A new build and (2026-12-08) an edit that carried the browser's whole working formula (``working``) alike."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
-    verdict = door_check.with_spec(verdict, "formula", envelope, working)   # (2026-12-10) DOOR_SPEC=check only
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
@@ -15329,18 +15328,24 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              repair_gate: Optional[str] = None,
              browser_codes: Optional[str] = None,
              input_wrapper: Optional[str] = None,
-             examples: Optional[int] = None, mended: Optional[str] = None) -> Dict[str, Any]:
+             examples: Optional[int] = None, mended: Optional[str] = None,
+             house: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
+
+    ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
+    UCT checking its own work, never charged to the member. They are LISTED (``calls`` counts them, ``per_call`` holds
+    them marked ``house``) and priced apart (``house_usd``); ``usd`` and the token totals stay the member's own.
 
     ⛔ SHAPE ONLY. Model id, token counts, call count, dollars, the outcome code
     (turn kind or gate) -- never the prompt, the member's words, the view, the
     envelope or any definition content.
     """
+    house = [dict(h) for h in house or [] if isinstance(h, Mapping)]
     usage: Dict[str, Any] = {
         "model": dc.MODEL,
-        "calls": len(calls),
+        "calls": len(calls) + len(house),
         "max_calls": MAX_MODEL_CALLS,
-        "per_call": [dict(c) for c in calls],
+        "per_call": [dict(c) for c in calls] + house,
         "input_tokens": sum(c["input_tokens"] for c in calls),
         "output_tokens": sum(c["output_tokens"] for c in calls),
         "usd": round(sum(c["usd"] for c in calls), 6),
@@ -15357,6 +15362,9 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         "mended": mended,
         "conversation": None,
     }
+    if house:
+        usage["house_calls"] = len(house)
+        usage["house_usd"] = round(sum(float(h.get("usd") or 0.0) for h in house), 6)
     key = conversation_key(conversation_id)
     if key is not None:
         with _CONVERSATIONS_LOCK:
@@ -15543,7 +15551,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             def formula_turn():
                 # (F010; review of #3851) the timeframes the member's words name, for `asked_timeframes`
                 with timeframes_in_words(message):
-                    return _converse_turn(message, user_id=user_id, view=view, authoring=authoring,
+                    return _converse_kept(message, user_id=user_id, view=view, authoring=authoring,
                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls,
                                           trace=trace, admin=admin, examples=examples is True,
                                           refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
@@ -15563,7 +15571,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 spec_handle = door_spec.start_for_turn(message, view=view, chart=chart, script=script,
                                                        user_id=user_id, cap_usd=cap_usd,
                                                        conversation_id=conversation_id, image=image,
-                                                       snippets=snippets)
+                                                       snippets=snippets, working=working, authoring=authoring)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
                 (formula_turn if image is not None else
@@ -15613,7 +15621,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    repair_gate=trace.get("repair_gate"),
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
-                                   examples=trace.get("examples"), mended=trace.get("mended"))
+                                   examples=trace.get("examples"), mended=trace.get("mended"),
+                                   house=door_spec.house_calls(spec_handle))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
@@ -15822,10 +15831,11 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             examples=usage.get("examples"),
             mended=usage.get("mended"),
             usd=usage.get("usd"),
+            house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
-            cache_read_tokens=sum(int(c.get("cache_read_tokens") or 0) for c in per_call),
-            cache_write_tokens=sum(int(c.get("cache_creation_tokens") or 0) for c in per_call),
+            cache_read_tokens=sum(int(c.get("cache_read_tokens") or 0) for c in per_call if not c.get("house")),
+            cache_write_tokens=sum(int(c.get("cache_creation_tokens") or 0) for c in per_call if not c.get("house")),
             latency_ms=latency_ms,
             op_kinds=",".join(o for o in ops if isinstance(o, str)) or None,
             preflight=bool(result.get("preflight")),
@@ -18374,6 +18384,32 @@ def with_strategy_sentence(result: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: ⭐⭐ (2026-12-10, paired grading of DOOR_SPEC=check) the build a SPEC REPAIR started from, kept for the turn: it ships
+#: whenever the repair does not end in a build that passes the check AND runs (`door_check.keeps_repair`), whatever
+#: ended the repair attempt (a gate, the clock, a cap; `_converse_kept`). Never set outside ``DOOR_SPEC=check``.
+_SPEC_KEPT: "contextvars.ContextVar[Optional[List[Dict[str, Any]]]]" = contextvars.ContextVar("door_spec_kept",
+                                                                                              default=None)
+
+
+def _converse_kept(message: Any, **kwargs: Any) -> Dict[str, Any]:
+    """`_converse_turn`, with the original build of a spec repair shipped when the repair attempt ends in no
+    build (`_SPEC_KEPT`)."""
+    kept: List[Dict[str, Any]] = []
+    token = _SPEC_KEPT.set(kept)
+    try:
+        result = _converse_turn(message, **kwargs)
+    finally:
+        _SPEC_KEPT.reset(token)
+    if kept and not (isinstance(result, Mapping) and result.get("ok")):
+        trace = kwargs.get("trace")
+        if isinstance(trace, dict):
+            trace["spec_repair"] = "original"
+        spent = {k: result[k] for k in ("tokens", "cost_usd", "attempts")
+                 if isinstance(result, Mapping) and k in result}
+        return {**kept[0], **spent}
+    return result
+
+
 def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    snippets: Any, chart: Any, cap_usd: float,
                    calls: List[Dict[str, Any]],
@@ -18955,6 +18991,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["repair_unfit"] = True
                 logger.info("[converse] no repair after attempt=%d gate=%s: %.0f s of the turn left", attempts,
                             refused.gate, turn_seconds_left() or 0.0)
+            if _SPEC_KEPT.get():
+                break                              # a spec repair refused: the kept build ships (`_converse_kept`)
             if not final:
                 # ⭐ P3 COST DIAGNOSIS: WHY a turn paid for a repair -- the gate CODE
                 # and the attempt number only (no prompt, member text or model output).
@@ -19029,7 +19067,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   registry=clarify_registry(), readings=readings,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
-        return {
+        own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+        result = {
             **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
             **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
@@ -19045,9 +19084,30 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "attempts": attempts,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
-            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
-                door_self_verify.verify_formula(envelope, message, chart, view, working=working))) else {}),
+            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(own_run)) else {}),
         }
+        # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
+        # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
+        # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
+        spec_kept = _SPEC_KEPT.get()
+        if spec_kept:
+            if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
+                                       spec_kept[1], working):
+                trace["spec_repair"] = "kept"
+                return result
+            trace["spec_repair"] = "original"
+            return {**spec_kept[0], "tokens": tokens, "cost_usd": round(cost_usd, 6), "attempts": attempts}
+        if (spec_kept is not None and turn == "patch" and not own_run.findings and not final
+                and attempts < MAX_MODEL_CALLS and another_call_fits()):
+            found = door_check.spec_findings("formula", envelope, working, door_check.record_of(own_run))
+            if found:
+                spec_kept.extend([result, own_run])
+                trace["spec_repair"] = "tried"
+                logger.info("[converse] repair after attempt=%d gate=%s", attempts, door_check.GATE)
+                messages = _repair_turns(messages, msg, tool_input,
+                                         _Refused(door_check.GATE, door_check.repair_note(found)))
+                continue
+        return result
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")
     # what each attempt was refused for: the outer door decides who may read it

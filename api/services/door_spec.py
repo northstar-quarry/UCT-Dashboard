@@ -1,7 +1,7 @@
 """PIPELINE STEP 1, UNDERSTAND: the member's ask as an INTENT SPEC (plan `PLAN-capable-of-anything-2026-12-10`).
 
-One model call (the door's own client, model and spend ledger) turns one Create Indicator turn into a JSON spec,
-validated by `SPEC_SCHEMA`:
+One model call (the door's own client and model; HOUSE cost, never the member's allowance: `HOUSE_TICKER`) turns one
+Create Indicator turn into a JSON spec, validated by `SPEC_SCHEMA`:
 
   * ``parts[]``      each part of the build: its conditions (left operand, comparator, right operand) and its
                      parameters, each a value with its PROVENANCE: ``member`` (the member said it) or ``default`` (chosen);
@@ -17,8 +17,14 @@ the assumption.
   * unset / ``off``  nothing runs (production default);
   * ``shadow``       the spec is computed on its own thread beside the turn (never awaited: no latency is added), and
                      recorded with where it disagrees with the regex router (lane chosen, clarify vs build);
-  * ``check``        also feeds `door_check` findings into the build's existing repair loop (`door_check.with_spec`);
+  * ``check``        also sends CONFIDENT `door_check` findings to the model as one repair, kept only when the
+                     repaired build passes the check and runs (`door_check.spec_findings` / `keeps_repair`); a finding
+                     is never shown to the member;
   * ``describe``     also writes the reply from the spec and the run (`door_describe`).
+
+LATENCY: the spec runs on its own thread BESIDE the turn's first build call; a check waits for it only once that build
+is done (`door_check.spec_findings`), and a FOLLOW-UP never waits (only a spec already written is used). The FAST path (`fast_path`) makes no call at all for a restyle, one changed number,
+a one-study ask, an undo or a paste.
 
 ⛔ NEVER RAISES into a turn. ⛔ The member's words are never stored by this module (the record holds the spec and the
 router's choice; ``DOOR_SPEC_LOG`` names a JSONL file only where an operator sets it, e.g. the local rig).
@@ -30,6 +36,7 @@ import contextvars
 import json
 import logging
 import os
+import re
 import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional
@@ -201,6 +208,13 @@ SYSTEM_PROMPT = (
     "- ambiguities: a reading the words leave open. `material: true` when the two readings build different "
     "indicators. `standard_default`: the reading a trader would assume, or null when there is none. Do not list "
     "an ambiguity a standard default settles silently (an unnamed RSI length is 14) unless it is material.\n"
+    "- <working_formula>, when shown, is the indicator on the chart as written (each output's formula and its "
+    "settings): an edit names the part it changes by that output, and a number the turn does not change keeps the "
+    "value shown there.\n"
+    "- <asked_last_turn>, when shown, is the question UCT asked on the turn before, with its lettered choices. A turn "
+    "that answers it (a letter, \"the second one\", or words from a choice) is the ORIGINAL ask built with that choice: "
+    "write the spec of that build (kind `new` when nothing is on the chart yet), the chosen choice's rule as parts, "
+    "and its numbers with `provenance: member`.\n"
     f"- {OPERAND_GRAMMAR}\n")
 
 #: worked examples, written from the PUBLIC frontier idea themes (no member's words)
@@ -325,14 +339,92 @@ def recent_of(snippets: Any) -> str:
     return "\n".join(rows)
 
 
+WORKING_MAX_CHARS = 2500
+ASKED_MAX_CHARS = 1500
+
+
+def _tree_text(node: Any, depth: int = 0) -> str:
+    """A formula tree as the operand notation (`ema(close, 21)[1]`, `sym(SPY).close`). Never raises."""
+    if depth > 40 or not isinstance(node, Mapping):
+        return "?"
+    kind, name = node.get("type"), node.get("name")
+    args = [_tree_text(a, depth + 1) for a in node.get("args") or []]
+    if kind == "num":
+        v = node.get("value")
+        return f"{v:g}" if isinstance(v, float) else str(v)
+    if kind == "series":
+        return str(name)
+    if kind == "input":
+        return f"${name or node.get('key') or node.get('value')}"
+    if kind == "offset":
+        return f"({args[0] if args else '?'})[{node.get('value')}]"
+    if kind == "sym":
+        return f"sym({node.get('value')}).{args[0] if args else 'close'}"
+    if kind == "op":
+        if name == "?:" and len(args) == 3:
+            return f"({args[0]} ? {args[1]} : {args[2]})"
+        if len(args) == 1:
+            return f"{name}{args[0]}"
+        if len(args) == 2:
+            return f"({args[0]} {name} {args[1]})"
+    return f"{name}({', '.join(args)})"
+
+
+def working_text(working: Any) -> str:
+    """The browser's whole working formula (`door_self_verify.working_of`), as the spec call reads it: each output's
+    formula and each setting's default, bounded. '' when there is none. Never raises."""
+    try:
+        if not isinstance(working, Mapping) or not isinstance(working.get("plots"), list):
+            return ""
+        compute = working.get("compute") if isinstance(working.get("compute"), Mapping) else {}
+        sources = compute.get("sources") if isinstance(compute.get("sources"), Mapping) else {}
+        trees = compute.get("trees") if isinstance(compute.get("trees"), Mapping) else {}
+        rows = []
+        for p in working["plots"]:
+            if not isinstance(p, Mapping):
+                continue
+            key = str(p.get("key") or "")
+            formula = sources.get(key) if isinstance(sources.get(key), str) else (
+                _tree_text(trees[key]) if key in trees else "")
+            label = _text(p.get("label"), 60) or key
+            rows.append(f"- {label} [{key}, {p.get('style') or 'line'}] = {str(formula)[:600]}")
+        inputs = [f"{i.get('key')}={i.get('default')}" for i in working.get("inputs") or []
+                  if isinstance(i, Mapping) and i.get("type") not in ("color",)]
+        if inputs:
+            rows.append("settings: " + ", ".join(str(x)[:40] for x in inputs[:24]))
+        return "\n".join(rows)[:WORKING_MAX_CHARS]
+    except Exception:                               # noqa: BLE001
+        return ""
+
+
+def asked_text(asked: Any) -> str:
+    """The question(s) the door asked on the turn before, WITH their choices: an answer ("the second one", "B", words
+    of a choice) is read against them. '' when none. Never raises."""
+    try:
+        rows = []
+        for q in (asked if isinstance(asked, list) else [])[:3]:
+            if not isinstance(q, Mapping) or not str(q.get("text") or "").strip():
+                continue
+            rows.append(f"Q: {_text(q.get('text'), 300)}")
+            for i, c in enumerate((q.get("choices") or [])[:6] if isinstance(q.get("choices"), list) else []):
+                rows.append(f"  {chr(65 + i)}. {_text(c, 200)}")
+        return "\n".join(rows)[:ASKED_MAX_CHARS]
+    except Exception:                               # noqa: BLE001
+        return ""
+
+
 def request_messages(message: Any, *, view: Any = None, chart: Any = None, script: Any = None,
-                     snippets: Any = None) -> List[Dict[str, Any]]:
+                     snippets: Any = None, working: Any = None, asked: Any = None) -> List[Dict[str, Any]]:
     chart_said = ""
     if isinstance(chart, Mapping):
         chart_said = f"{_text(chart.get('sym'), 24)} {_text(chart.get('tf'), 12)}".strip()
+    formula = working_text(working)
+    questions = asked_text(asked)
     content = (f"<turn>\n{_text(message, MESSAGE_MAX_CHARS)}\n</turn>\n<chart>{chart_said or 'unknown'}</chart>\n"
                f"<context>\n{context_of(view, script)}\n</context>\n"
+               + (f"<working_formula>\n{formula}\n</working_formula>\n" if formula else "")
                + (f"<recent_turns>\n{recent}\n</recent_turns>\n" if (recent := recent_of(snippets)) else "")
+               + (f"<asked_last_turn>\n{questions}\n</asked_last_turn>\n" if questions else "")
                + "\nWrite the intent spec of this turn.")
     return [{"role": "user", "content": content}]
 
@@ -357,36 +449,68 @@ def _effort() -> Dict[str, Any]:
     return {"output_config": {"effort": level if level in dc.DOOR_EFFORTS else "low"}}
 
 
-def compute(message: Any, *, user_id: Any, cap_usd: float, view: Any = None, chart: Any = None,
-            script: Any = None, snippets: Any = None) -> Dict[str, Any]:
-    """ONE spec call. ``{"spec": dict|None, "errors": [...], "usd", "ms", "status"}``; ``status`` is ``ok``,
-    ``invalid`` (the schema refused it), ``no-tool``, ``cap`` (an allowance is spent: no call), or ``failed``.
-    Charged to the member's ``concierge:<user>`` allowance like every door call. Never raises."""
-    out: Dict[str, Any] = {"spec": None, "errors": [], "usd": 0.0, "ms": 0, "status": "failed"}
+#: ⭐⭐ (2026-12-10) THE SPEC CALL IS HOUSE COST. It is UCT checking its own work, never something the member asked
+#: for, so it is NEVER charged to the member's `concierge:<user>` allowance: it is written to the ledger under this
+#: ticker (a BACKGROUND lane, `cost_guard.lane_kind`: held by the background limit, never the members' reservation),
+#: gated by `cost_guard.may_synthesize`, and listed in the turn's ``usage`` as a house call (`house_calls`).
+HOUSE_TICKER = "_DOOR_SPEC"
+_TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens")
+
+
+def _charge_house(market_date: str, ins: int, outs: int, cache_read: int, cache_write: int,
+                  messages: List[Dict[str, Any]]) -> float:
+    """One spec call into the ledger as HOUSE cost (never the member's allowance). A reply with no usage is charged at
+    its worst case (the request's size and the output cap), as the door charges one. Never raises (0.0)."""
+    try:
+        from api.services.catalyst import cost_guard
+        from api.services import definition_concierge as dc
+        if not (ins or outs or cache_read or cache_write):
+            ins = len(json.dumps(messages, default=str)) // 3 + len(SYSTEM_PROMPT) // 3
+            outs = SPEC_MAX_TOKENS
+        return cost_guard.record(market_date, HOUSE_TICKER, dc.MODEL, ins, outs,
+                                 cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+    except Exception:                               # noqa: BLE001
+        logger.exception("[door-spec] could not record the house call")
+        return 0.0
+
+
+def compute(message: Any, *, user_id: Any = None, cap_usd: float = 0.0, view: Any = None, chart: Any = None,
+            script: Any = None, snippets: Any = None, working: Any = None, asked: Any = None) -> Dict[str, Any]:
+    """ONE spec call. ``{"spec": dict|None, "errors": [...], "usd", "ms", "status", <token counts>}``; ``status`` is
+    ``ok``, ``invalid`` (the schema refused it), ``no-tool``, ``cap`` (the house budget is spent: no call), or
+    ``failed``. HOUSE COST (`HOUSE_TICKER`): never the member's allowance (``user_id`` / ``cap_usd`` are kept for the
+    callers' signature and charge nothing). Never raises."""
+    out: Dict[str, Any] = {"spec": None, "errors": [], "usd": 0.0, "ms": 0, "status": "failed",
+                           **{k: 0 for k in _TOKEN_KEYS}}
     started = time.monotonic()
     try:
         from api.services import definition_concierge as dc
         from api.services.catalyst import cost_guard
         market_date = dc._market_date()
-        if not cost_guard.may_member_spend(market_date) or dc.spend_for(user_id, market_date) >= cap_usd:
+        if not cost_guard.may_synthesize(market_date):
             out["status"] = "cap"
             return out
+        messages = request_messages(message, view=view, chart=chart, script=script, snippets=snippets,
+                                    working=working, asked=asked)
         from api.services.engine import _get_anthropic_client
         client = _get_anthropic_client().with_options(max_retries=0, timeout=CALL_TIMEOUT_S)
-        msg = client.messages.create(model=dc.MODEL, max_tokens=SPEC_MAX_TOKENS, system=system_blocks(),
-                                     tools=[tool()], tool_choice={"type": "tool", "name": TOOL_NAME},
-                                     messages=request_messages(message, view=view, chart=chart, script=script,
-                                                              snippets=snippets),
-                                     **_effort())
+        try:
+            msg = client.messages.create(model=dc.MODEL, max_tokens=SPEC_MAX_TOKENS, system=system_blocks(),
+                                         tools=[tool()], tool_choice={"type": "tool", "name": TOOL_NAME},
+                                         messages=messages, **_effort())
+        except Exception as exc:                    # noqa: BLE001 -- a call that raised may still be a billed call
+            out["usd"] = round(cost_guard.charge_unreported_call(
+                market_date, HOUSE_TICKER, dc.MODEL, {"system": system_blocks(), "messages": messages, "tools": [tool()],
+                                                 "max_tokens": SPEC_MAX_TOKENS}, exc), 6)
+            raise
         usage = getattr(msg, "usage", None)
-        ins = int(getattr(usage, "input_tokens", 0) or 0)
-        outs = int(getattr(usage, "output_tokens", 0) or 0)
-        cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
-        cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
-        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs,
-                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
-        dc._record_spend(user_id, market_date, spent)
-        out["usd"] = round(spent, 6)
+        tokens = {"input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+                  "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+                  "cache_read_tokens": int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+                  "cache_creation_tokens": int(getattr(usage, "cache_creation_input_tokens", 0) or 0)}
+        out.update(tokens)
+        out["usd"] = round(_charge_house(market_date, tokens["input_tokens"], tokens["output_tokens"],
+                                         tokens["cache_read_tokens"], tokens["cache_creation_tokens"], messages), 6)
         spec = _tool_input(msg)
         if spec is None:
             out["status"] = "no-tool"
@@ -423,9 +547,44 @@ def act_of(spec: Optional[Mapping[str, Any]]) -> Optional[str]:
     return "build" if buildable else "answer"
 
 
+#: (2026-12-10) a spec visual kind -> the capability registry's drawing feature (`capability_registry`, generated
+#: from the engines): what the formula lane can draw is READ from it, never restated here
+REGISTRY_FEATURE = {"bar_colour": "candle_colours", "background": "background_colours", "gradient": "gradient",
+                    "label": "text_labels", "box": "boxes", "line_drawing": "drawn_lines", "table": "tables",
+                    "polyline": "polylines", "fill": "fills"}
+#: a feature the formula lane draws only "within a limit": the spec visuals that sit inside that limit (a gradient on
+#: a line or columns by their own value; candles or background shaded by state). Any other limited one is a script's.
+_WITHIN_FORMULA_LIMIT = {"gradient": lambda v: v.get("where") == "pane",
+                         "candle_colours": lambda v: True, "background_colours": lambda v: True}
+
+
+def formula_draws(visual: Mapping[str, Any]) -> Optional[bool]:
+    """Does the FORMULA lane draw this spec visual, by the capability registry? None when the registry cannot say
+    (it is unreadable, or the kind is not one of its features: a line, a marker, a level are every lane's)."""
+    try:
+        from api.services import capability_registry
+        feature = REGISTRY_FEATURE.get(str(visual.get("kind")))
+        if feature is None:
+            return None
+        row = next((t for t in capability_registry.registry().get("drawing") or [] if t.get("id") == feature), None)
+        if row is None:
+            return None
+        status = (row.get("formula") or {}).get("status")
+        if status == capability_registry.YES:
+            return True
+        if status == capability_registry.NO:
+            return False
+        within = _WITHIN_FORMULA_LIMIT.get(feature)
+        return bool(within and within(visual))
+    except Exception:                               # noqa: BLE001
+        return None
+
+
 def lane_of(spec: Optional[Mapping[str, Any]], current: Optional[str] = None) -> Optional[str]:
     """The lane the spec's shape points to: the one the member named; else the working script's lane on an edit;
-    else ``js`` for state, drawings or per-bar colour blends; else ``formula``. None when the spec builds nothing."""
+    else ``js`` when a visual is one the formula lane does not draw (the capability registry, `formula_draws`);
+    else ``formula``. With the registry unreadable, state or a drawing points to ``js`` as before. None when the spec
+    builds nothing."""
     if act_of(spec) != "build":
         return None
     asked = spec.get("lane_requested")
@@ -433,9 +592,14 @@ def lane_of(spec: Optional[Mapping[str, Any]], current: Optional[str] = None) ->
         return asked
     if spec.get("kind") == "edit" and current in ("pine", "js", "formula"):
         return current
-    kinds = {v.get("kind") for v in spec.get("visuals") or [] if isinstance(v, Mapping)}
-    if spec.get("needs_state") is True or kinds & _DRAWING_VISUALS:
+    visuals = [v for v in spec.get("visuals") or [] if isinstance(v, Mapping)]
+    said = [formula_draws(v) for v in visuals]
+    if any(x is False for x in said):
         return "js"
+    if all(x is None for x in said):
+        kinds = {v.get("kind") for v in visuals}
+        if spec.get("needs_state") is True and kinds & _DRAWING_VISUALS:
+            return "js"
     return "formula"
 
 
@@ -503,26 +667,53 @@ class Handle:
 
     def __init__(self, message: Any, *, view: Any, chart: Any, script: Any, user_id: Any, cap_usd: float,
                  conversation_id: Any = None, compute_fn: Optional[Callable[..., Dict[str, Any]]] = None,
-                 snippets: Any = None):
+                 snippets: Any = None, working: Any = None, asked: Any = None, fast: Optional[str] = None):
         self._done = threading.Event()
+        #: the FAST path's reason (`fast_path`): no spec call is made for this turn
+        self.fast = fast
         self._lock = threading.Lock()
         self.outcome: Optional[Dict[str, Any]] = None
         self._turn: Optional[Dict[str, Any]] = None
         self.recorded = False
-        #: each `door_check.with_spec` made during the turn (`check` mode): ``{lane, findings}``
+        #: each `door_check.spec_findings` / `keeps_repair` made during the turn (`check` mode)
         self.checks: List[Dict[str, Any]] = []
         self.current = current_lane(view, script)
         self.conversation_id = str(conversation_id)[:64] if conversation_id is not None else None
+        self.user_key = str(user_id)
+        #: the member's message, for each finding's confidence (`door_check.confidence`)
+        self.message = message if isinstance(message, str) else ""
         self._args = (message,)
         self._kw = {"view": view, "chart": chart, "script": script, "user_id": user_id, "cap_usd": cap_usd}
         if snippets is not None:
             self._kw["snippets"] = snippets
+        if working is not None:
+            self._kw["working"] = working
+        if asked:
+            self._kw["asked"] = asked
         self._fn = compute_fn or compute
         self.started = time.monotonic()
 
     def start(self) -> "Handle":
+        if self.fast:
+            self.outcome = {"spec": None, "status": "fast", "fast": self.fast, "errors": [], "usd": 0.0, "ms": 0}
+            self._done.set()
+            return self
         threading.Thread(target=self._run, name="door-spec", daemon=True).start()
         return self
+
+    def house_row(self) -> Optional[Dict[str, Any]]:
+        """This turn's spec call as a ``usage.per_call`` row marked HOUSE cost, or None when no call was made (the
+        fast path, or the house budget spent). A call still being written is listed as ``pending`` (its cost is in
+        the ledger when it lands)."""
+        if self.fast:
+            return None
+        if not self.done:
+            return {"door": "spec", "house": True, "pending": True, **{k: 0 for k in _TOKEN_KEYS}, "usd": 0.0}
+        o = self.outcome or {}
+        if o.get("status") == "cap":
+            return None
+        return {"door": "spec", "house": True, **{k: int(o.get(k) or 0) for k in _TOKEN_KEYS},
+                "usd": round(float(o.get("usd") or 0.0), 6)}
 
     def _run(self) -> None:
         try:
@@ -554,8 +745,11 @@ class Handle:
 
     def summary(self) -> Dict[str, Any]:
         o = self.outcome or {}
-        return {"status": o.get("status") if self.done else "pending", "ms": o.get("ms"), "usd": o.get("usd"),
-                "errors": o.get("errors") or []}
+        out = {"status": o.get("status") if self.done else "pending", "ms": o.get("ms"), "usd": o.get("usd"),
+               "errors": o.get("errors") or []}
+        if self.fast:
+            out["fast"] = self.fast
+        return out
 
     def _maybe_record(self) -> None:
         with self._lock:
@@ -580,18 +774,145 @@ class Handle:
 _CURRENT: "contextvars.ContextVar[Optional[Handle]]" = contextvars.ContextVar("door_spec_handle", default=None)
 
 
+# ── the FAST path: turns that need no spec call ──────────────────────────────────────────────────────────────────────
+
+#: a word that adds a part, a rule or a drawing: a turn holding one is never fast
+_NEW_PART = re.compile(r"\b(?:add|also|plus|alerts?|notify|markers?|labels?|tables?|when|whenever|if|unless|except|"
+                       r"cross\w*|signals?|background|shade|shading|fill|box(?:es)?|levels?|bands?|divergence|"
+                       r"highlight|count\w*|only|vs|versus|compare\w*|rules?|above|below|between|over|under|then|"
+                       r"instead\s+of|remove|delete|drop|weekly|monthly|hourly|minutes?|week|month|hour|"
+                       r"timeframe|symbol|sym)\b|[;?]", re.I)
+_JOIN = re.compile(r"\b(?:and|or|with)\b|,", re.I)
+_STYLE = re.compile(r"\b(?:colou?rs?|red|green|blue|orange|yellow|purple|pink|white|black|gr[ae]y|teal|aqua|cyan|lime|"
+                    r"navy|maroon|gold|thick(?:er)?|thin(?:ner)?|width|wider|bold(?:er)?|opacity|opaque|transparen\w*|"
+                    r"dashed|dotted|solid|line\s*style|bigger|smaller|larger|darker|lighter|brighter)\b", re.I)
+_PARAM_CHANGE = re.compile(r"\b(?:change|set|make|use|switch|update|length|period|lookback|instead|to)\b|"
+                           r"^\s*\d+(?:\.\d+)?\s*(?:%|percent|days?|bars?|periods?)?\s*$", re.I)
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+#: the classic one-line studies the router builds from their name alone (the formula lane's vocabulary covers more)
+_ONE_STUDY = re.compile(r"\b(?:sma|ema|wma|hma|vwma|rma|vwap|rsi|macd|atr|adx|obv|cci|mfi|stoch(?:astic)?|"
+                        r"bollinger(?:\s+bands?)?|keltner(?:\s+channels?)?|donchian(?:\s+channels?)?|supertrend|"
+                        r"ichimoku|moving\s+average|williams\s*%?r|roc)\b", re.I)
+FAST_SMALL_EDIT_WORDS = 12
+FAST_SINGLE_PART_WORDS = 8
+
+
+def fast_path(message: Any, *, view: Any = None, script: Any = None) -> Optional[str]:
+    """Why this turn needs NO spec call, or None. ``small-edit``: a restyle (colour, width, line style) or ONE number
+    changed on the indicator already on the chart; ``single-part``: a new ask that is one classic study and nothing
+    else ("RSI 14", "plot the 50 day SMA"), which the router builds from its name; ``undo`` / ``paste``: the door
+    answers them by rule. Never raises (None)."""
+    try:
+        if not isinstance(message, str) or not message.strip():
+            return None
+        words = message.split()
+        numbers = _NUMBER.findall(message)
+        has_artifact = current_lane(view, script) is not None
+        try:
+            from api.services import code_paste
+            if code_paste.kind_of(message):
+                return "paste"
+        except Exception:                           # noqa: BLE001
+            pass
+        if has_artifact and len(words) <= 4 and re.fullmatch(r"\s*(?:undo|undo\s+that|go\s+back|revert(?:\s+that)?)"
+                                                             r"[.!]?\s*", message, re.I):
+            return "undo"
+        if _NEW_PART.search(message):
+            return None
+        if has_artifact and len(words) <= FAST_SMALL_EDIT_WORDS:
+            if _STYLE.search(message) and len(numbers) <= 1:
+                return "small-edit"
+            if len(numbers) == 1 and not _JOIN.search(message) and _PARAM_CHANGE.search(message):
+                return "small-edit"
+            return None
+        if (not has_artifact and len(words) <= FAST_SINGLE_PART_WORDS and len(numbers) <= 2
+                and not _JOIN.search(message) and len(_ONE_STUDY.findall(message)) == 1):
+            return "single-part"
+        return None
+    except Exception:                               # noqa: BLE001
+        return None
+
+
+# ── the question the door asked on the turn before, kept for the answer ─────────────────────────────────────────────
+
+ASKED_MAX = 512
+_ASKED: "collections.OrderedDict[Any, List[Dict[str, Any]]]" = collections.OrderedDict()
+_ASKED_LOCK = threading.Lock()
+
+
+def _questions_of(items: Any) -> List[Dict[str, Any]]:
+    out = []
+    for q in (items if isinstance(items, list) else [])[:3]:
+        if isinstance(q, Mapping) and str(_text(q.get("text"), 300)).strip():
+            choices = q.get("choices") if isinstance(q.get("choices"), list) else []
+            out.append({"text": _text(q.get("text"), 300), "choices": [_text(c, 200) for c in choices[:6]]})
+    return out
+
+
+def remember_asked(user_id: Any, conversation_id: Any, result: Any) -> None:
+    """A question turn's questions WITH their choices, kept (in this process, bounded, never stored) for the spec of
+    the next turn of the same conversation: the dock sends back only the question's text. Never raises."""
+    try:
+        if conversation_id is None or not isinstance(result, Mapping) or result.get("turn") != "question":
+            return
+        env = result.get("envelope") if isinstance(result.get("envelope"), Mapping) else {}
+        qs = _questions_of(env.get("questions"))
+        if not qs:
+            return
+        with _ASKED_LOCK:
+            _ASKED[(str(user_id), str(conversation_id)[:64])] = qs
+            _ASKED.move_to_end((str(user_id), str(conversation_id)[:64]))
+            while len(_ASKED) > ASKED_MAX:
+                _ASKED.popitem(last=False)
+    except Exception:                               # noqa: BLE001
+        logger.exception("[door-spec] remember_asked failed")
+
+
+def asked_for(user_id: Any, conversation_id: Any, authoring: Any = None) -> List[Dict[str, Any]]:
+    """The question this turn may answer, with its choices: the dock's own open questions when they carry choices,
+    else the ones this process kept from the turn before (taken once). [] when none. Never raises."""
+    try:
+        open_qs = authoring.get("openQuestions") if isinstance(authoring, Mapping) else None
+        sent = _questions_of(open_qs)
+        kept: List[Dict[str, Any]] = []
+        if conversation_id is not None:
+            with _ASKED_LOCK:
+                kept = _ASKED.pop((str(user_id), str(conversation_id)[:64]), [])
+        if any(q["choices"] for q in sent):
+            return sent
+        if kept and (not sent or {q["text"] for q in sent} & {q["text"] for q in kept}):
+            return kept
+        return sent
+    except Exception:                               # noqa: BLE001
+        return []
+
+
 def start_for_turn(message: Any, *, view: Any, chart: Any, script: Any, user_id: Any, cap_usd: float,
-                   conversation_id: Any = None, image: Any = None, snippets: Any = None) -> Optional[Handle]:
-    """The turn's spec, started on its own thread, or None when the switch is off (or the turn is a picture: the spec
-    call reads words only). Never raises."""
+                   conversation_id: Any = None, image: Any = None, snippets: Any = None, working: Any = None,
+                   authoring: Any = None) -> Optional[Handle]:
+    """The turn's spec, started on its own thread BESIDE the turn's first build call (never before it), or None when
+    the switch is off (or the turn is a picture: the spec call reads words only). A FAST-path turn (`fast_path`) gets a
+    handle that makes no call. Never raises."""
     try:
         if not enabled() or image is not None:
             return None
-        return Handle(message, view=view, chart=chart, script=script, user_id=user_id, cap_usd=cap_usd,
-                      conversation_id=conversation_id, snippets=snippets).start()
+        asked = asked_for(user_id, conversation_id, authoring)
+        fast = None if asked else fast_path(message, view=view, script=script)
+        handle = Handle(message, view=view, chart=chart, script=script, user_id=user_id, cap_usd=cap_usd,
+                        conversation_id=conversation_id, snippets=snippets, working=working, asked=asked, fast=fast)
+        return handle.start()
     except Exception:                               # noqa: BLE001
         logger.exception("[door-spec] start failed")
         return None
+
+
+def house_calls(handle: Optional[Handle]) -> List[Dict[str, Any]]:
+    """The turn's house calls (the spec call) as ``usage.per_call`` rows: [] when there was none. Never raises."""
+    try:
+        row = handle.house_row() if handle is not None else None
+        return [row] if row else []
+    except Exception:                               # noqa: BLE001
+        return []
 
 
 def bound(handle: Optional[Handle], run: Callable[[], Any]) -> Callable[[], Any]:
@@ -644,6 +965,7 @@ def finish_turn(handle: Optional[Handle], result: Any, *, message: Any = None, c
     alone nothing waits: a spec still being written records itself when done. Returns the answer. Never raises."""
     if handle is None or not isinstance(result, dict):
         return result
+    remember_asked(getattr(handle, "user_key", None), getattr(handle, "conversation_id", None), result)
     try:
         from api.services import door_check, door_describe
         built = door_check.built_of(result, working)

@@ -27,12 +27,15 @@ const _up = (s) => String(s || '').toUpperCase()
 /** A warm never costs the caller anything: a throw or a rejection is dropped. */
 const _quiet = (fn) => { try { Promise.resolve(fn()).catch(() => {}) } catch { /* a warm only */ } }
 
+const _extOf = (ref) => (typeof ref?.current === 'boolean' ? ref.current : undefined)
+
 /**
  * @param {string|null} requested   the symbol the host was asked for (its own state: the one authority)
  * @param {string} tf               the chart's timeframe
  * @param {{current: boolean}} extRef  the chart's extended-hours setting, read when a switch or a warm starts (the 1h
  *                                  key depends on it); a ref, as ChartWidget passes it: hosts resolve it after this hook
- * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void }}
+ *                                  (no boolean in it: the store's view-wide setting, as a handoff with none reads)
+ * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void, primeSym: (sym: string) => void }}
  */
 export default function useSoloSwitch(requested, tf, extRef) {
   const [member] = useState(() => ({}))
@@ -45,7 +48,7 @@ export default function useSoloSwitch(requested, tf, extRef) {
   const topRef = useRef(null)
   const search = useMemo(() => {
     if (!BARSTORE) return NO_SEARCH
-    const ext = () => extRef?.current === true
+    const ext = () => _extOf(extRef)
     const onTypedIntent = (text) => {
       const s = _up(text)
       const { tf: t } = live.current
@@ -75,7 +78,7 @@ export default function useSoloSwitch(requested, tf, extRef) {
   // A pointer crossing the timeframe bar names each button in turn: one read at a time, the newest wins, the ones passed
   // are dropped (latestOnly), on the device client's background lane, so a real pick's urgent read is never behind them.
   const primeTf = useMemo(() => {
-    const read = latestOnly(({ cur, code }) => deviceWarm(cur, code, { showExtended: extRef?.current === true, background: true }))
+    const read = latestOnly(({ cur, code }) => deviceWarm(cur, code, { showExtended: _extOf(extRef), background: true }))
     return (code) => {
       const { sym: cur, tf: t } = live.current
       if (!BARSTORE || !cur || String(code) === String(t) || !deviceStoreEnabled()) return
@@ -83,5 +86,18 @@ export default function useSoloSwitch(requested, tf, extRef) {
     }
   }, [extRef])
 
-  return { sym, member, search, primeTf }
+  // the device read (no network) of a symbol a member is about to pick, on this chart's own timeframe
+  // ⛔ (review of #4515) A pointer swept down a list names every row it crosses: one read at a time, the newest row kept, the
+  // ones passed dropped (latestOnly), on the background lane. The pick itself reads urgently (the handoff's prepare), so
+  // it is never behind rows the member only passed.
+  const primeSym = useMemo(() => {
+    const read = latestOnly((s) => deviceWarm(s, live.current.tf, { showExtended: _extOf(extRef), background: true }))
+    return (s) => {
+      const { sym: cur } = live.current
+      if (!BARSTORE || !s || _up(s) === _up(cur) || !deviceStoreEnabled()) return
+      read(_up(s))
+    }
+  }, [extRef])
+
+  return { sym, member, search, primeTf, primeSym }
 }

@@ -2533,6 +2533,8 @@ def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
         _loop_once()
+        from api.services import ffseed_eth
+        ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         time.sleep(_SLEEP_SECONDS)
 
 

@@ -365,6 +365,25 @@ def test_E9_the_nightly_path(r2, monkeypatch):
         assert ffseed.wm_step() is False and order == []
 
 
+def test_E9_the_builders_loop_the_builds_then_w_and_m_then_the_extended_hours(monkeypatch):
+    from api.services import ffseed_eth
+    order = []
+
+    class Stop(Exception):
+        pass
+
+    def sleep(s):
+        if order:
+            raise Stop
+    monkeypatch.setattr(ffseed.time, "sleep", sleep)
+    monkeypatch.setattr(ffseed, "tick", lambda: order.append("tick"))
+    monkeypatch.setattr(ffseed, "wm_step", lambda: order.append("wm"))
+    monkeypatch.setattr(ffseed_eth, "run_due", lambda: order.append("eth"))
+    with pytest.raises(Stop):
+        ffseed._loop()
+    assert order == ["tick", "wm", "eth"]
+
+
 def test_E10_a_recent_split_needs_both_stores(r2, monkeypatch):
     names = lambda packs: list(packs["W"][1]["symbols"]) if packs else None    # noqa: E731
     _seed("NEAR", spoil=_old)                                                  # (within 2% of its daily: they agree)

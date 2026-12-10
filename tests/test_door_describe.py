@@ -7,7 +7,7 @@ Mutants this file must kill:
   DD-3 a missing part not said                                 -> test_a_missing_part_is_said
   DD-4 describe mode leaves the model's reply                  -> test_describe_mode_writes_the_reply
   DD-5 shadow mode changes the member's answer                 -> test_shadow_never_changes_the_answer
-  DD-6 check mode never reaches the formula repair loop        -> test_check_mode_reaches_the_repair_loop
+  DD-6 a spec finding reaches the member-visible verify gate  -> test_check_mode_stays_off_the_member_visible_gate
 """
 import pytest
 
@@ -104,19 +104,16 @@ def no_run(monkeypatch):
     monkeypatch.setattr(dsv, "verify_formula", lambda *a, **k: dsv.Verdict())
 
 
-def test_check_mode_reaches_the_repair_loop(monkeypatch, no_run):
+def test_check_mode_stays_off_the_member_visible_gate(monkeypatch, no_run):
+    """(2026-12-10, paired grading) a spec finding never reaches `check_self_verify`, whose note the member reads: the
+    check repairs only through `door_check.spec_findings`, told to the model."""
     from api.services import definition_conversation as dconv
-    token = door_spec._CURRENT.set(_Done(SPEC))
+    handle = _Done(SPEC)
+    handle.message, handle.current = "4% breakout on volume above the previous day's", None
+    token = door_spec._CURRENT.set(handle)
     try:
-        monkeypatch.setenv(door_spec.MODE_ENV, "shadow")
-        dconv.check_self_verify(WITHOUT_RISING, "4% breakout on rising volume", {"sym": "AAPL", "tf": "D"},
-                                {"empty": True})                      # shadow: only recorded, never refused
         monkeypatch.setenv(door_spec.MODE_ENV, "check")
-        with pytest.raises(dconv._Refused) as refused:
-            dconv.check_self_verify(WITHOUT_RISING, "4% breakout on rising volume", {"sym": "AAPL", "tf": "D"},
-                                    {"empty": True})
-        assert refused.value.gate == "envelope:self-verify" and "volume > volume[1]" in refused.value.detail
-        dconv.check_self_verify(WITH_RISING, "4% breakout on rising volume", {"sym": "AAPL", "tf": "D"},
-                                {"empty": True})                      # control: the part is there
+        dconv.check_self_verify(WITHOUT_RISING, handle.message, {"sym": "AAPL", "tf": "D"}, {"empty": True})
+        assert door_check.spec_findings("formula", WITHOUT_RISING)          # control: the check does find it
     finally:
         door_spec._CURRENT.reset(token)
