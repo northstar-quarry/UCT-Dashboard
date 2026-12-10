@@ -126,10 +126,13 @@ describe('today kept across a reload', () => {
       expect(ends.length, 'NON-VACUITY: every frame was kept').toBe(day.seqs.filter((s) => s <= through).length)
       const cuts = [0, 1, 2, 10, ...[0.2, 0.4, 0.55, 0.7, 0.8, 0.9].map((x) => Math.floor(ends.length * x)), ends.length - 22, ends.length - 5, ends.length - 2, ends.length - 1]
       for (const i of cuts) {
-        for (const how of ['at', 'torn', 'changed']) {
+        for (const how of ['at', 'torn', 'changed', 'missing', 'other day']) {
+          const from = i ? ends[i - 1] : KEEP_HEAD
           const d = memoryIO()
           const bytes = how === 'at' ? whole.slice(0, ends[i]) : how === 'torn' ? whole.slice(0, ends[i] - 7) : whole.slice()
           if (how === 'changed') bytes[ends[i] - 40] ^= 4
+          if (how === 'missing') { bytes.copyWithin(from, ends[i]); bytes.fill(0, bytes.length - (ends[i] - from)) }
+          if (how === 'other day') { putU32(bytes, from + 4 + 8, 20261117); putU32(bytes, ends[i] - 4, crc32(bytes, from + 4, ends[i] - 4)) }
           const h = await d.open(KEEP_FILE, { create: true }); h.write(bytes, 0); h.close()
           const r = await load(day, through, { disk: d })
           expect(r.state, `${how} frame ${i}`).toEqual(fresh.state)
@@ -139,6 +142,15 @@ describe('today kept across a reload', () => {
       }
     })
   }
+
+  it('K2b what follows the last proven frame goes: the file holds that day and nothing else', async () => {
+    const { disk } = await keptThrough(REGULAR, 591)
+    const want = fileOf((await keptThrough(REGULAR, 593)).disk).slice()
+    const h = await disk.open(KEEP_FILE); h.write(new Uint8Array(50_000).fill(7), h.size()); h.close()
+    const r = await load(REGULAR, 593, { disk })
+    r.close()
+    expect([...fileOf(disk)]).toEqual([...want])
+  })
 
   it('K3 another day: never read, and emptied', async () => {
     const { disk } = await keptThrough(REGULAR, 599)
@@ -230,6 +242,9 @@ describe('today kept across a reload', () => {
     expect(none.state).toEqual(fresh)
     expect(none.keep.status().off).toBe('no-room')
     expect(full.files.get(KEEP_FILE)).toMatchObject({ size: 0, open: false })
+    const { disk: old } = await keptThrough(DAILY, 300)
+    await load(REGULAR, 599, { disk: old, keepOpts: { room: async () => false } })
+    expect(old.files.get(KEEP_FILE), 'another day is not left there either').toMatchObject({ size: 0, open: false })
     // control: room is asked only where nothing is kept yet
     const { disk } = await keptThrough(REGULAR, 591)
     const has = await load(REGULAR, 599, { disk, keepOpts: { room: async () => { throw new Error('asked') } } })

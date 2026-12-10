@@ -80,7 +80,7 @@ export function* keptFrames(body, day) {
 /**
  * @param {object} o
  * @param {object} o.io                    deviceStore/io.js (list / open / remove)
- * @param {() => Promise<boolean>} [o.room]  may a day's file be begun here? (asked once, when there is none yet)
+ * @param {() => Promise<boolean>} [o.room]  may a day's file be begun here? (asked when there is none of the day yet)
  * @param {() => Promise<void>} [o.yieldTo]  gives the thread back between two slices of a read
  */
 export function createDayKeep({ io, room = async () => true, yieldTo = () => new Promise((r) => setTimeout(r, 0)) }) {
@@ -122,7 +122,8 @@ export function createDayKeep({ io, room = async () => true, yieldTo = () => new
         && headOf(d, rep).every((b, i) => b === head[i])
       dropNext = false
       if (!mine) {
-        if (size === 0 && !(await room())) { off = 'no-room'; _close(); return null }
+        if (size) h.truncate(0)
+        if (!(await room())) { off = 'no-room'; _close(); return null }
         if (!h) return null
         _begin(d, rep)
         return null
