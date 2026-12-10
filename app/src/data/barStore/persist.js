@@ -466,6 +466,10 @@ export function createPersist({
     // copy's is joined like any other local copy: only by a fresh device copy, only with no forming bar of its own, and
     // the reducer joins them only where the rows they share prove one price basis. One that is as new stays its own.
     const stamped = _stamped(before)
+    // ⭐ (2026-12-10) ...AND ONE ALREADY HOLDING THE DEVICE'S ROWS (`deviceRows`: the lake or a saved copy joined them and gave
+    // the entry its name) is the device moving its own rows forward, on a read the switch vouched: the saved copy's stamp and
+    // depth were judged at that join. Its forming bar goes only to a copy complete at least to when that bar was read.
+    const own = vouched === true && before.deviceRows === true
     if (!deviceCopyFresh(got.through, p.tf, now(), { extended: got.eth === true })) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
     // ⭐ (2026-12-09) A SAVED COPY'S OWN FORMING BAR IS AS OLD AS ITS SAVE: on a copy the switch vouched is behind
@@ -481,6 +485,7 @@ export function createPersist({
         // (2026-12-10) ...and a saved W / M copy's week or month in progress, as old as its save, by the FRESH device copy's own
         // (`last`: built from today's minutes, the same bucket or a newer one)
         || (_savedWm(before) && dv.src === 'local' && !dv.ticked && last >= dv.t)
+        || (own && dv.src === 'local' && !dv.ticked && last >= dv.t && Number.isFinite(dv.seenAt) && got.through >= dv.seenAt)
       if (!replaced) return stamped ? 'stamped' : 'forming'
     }
     // ⭐ (2026-12-05) THE TAIL THE DEVICE COPY IS HELD TO IS THE HELD COPY'S NEWEST REGULAR-SESSION ROW. The device packs
@@ -502,7 +507,7 @@ export function createPersist({
     // waited for the server with the whole view on the device (5 of 10 late first visits, 105-280 ms). A saved answer that
     // ends where the device copy ends and starts no earlier holds nothing the device copy lacks: joined like one behind it.
     // One that is deeper stays its own (its own paint rule).
-    if (stamped) {
+    if (stamped && !own) {
       if (last > tail) return null
       const first = before.bars.length ? before.bars[0].t : Infinity
       return last === tail && normT(got.rows[0].t, p.tf) <= first ? null : 'stamped'

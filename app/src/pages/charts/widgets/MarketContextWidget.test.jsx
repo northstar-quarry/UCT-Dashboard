@@ -12,7 +12,7 @@
  * here because the null IS the ruling, and the rail exists so nobody "fixes" it
  * by deriving a value or hiding the row.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -179,11 +179,17 @@ test('Send to Journal freezes the readings on screen AND tells the member it sav
 })
 
 test('CONTROL — the toast rail fails when the door says nothing', async () => {
-  sendMock.mockImplementationOnce(async () => '')
+  // The chip says "sending…" until the door answers, so the answer is given here: read in between, whichever of the two
+  // the test met was chance (it failed the gate on a busy runner).
+  let answer
+  sendMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
   mockData.mockReturnValue(BREADTH)
   render(<Wrap />)
   fireEvent.click(screen.getByRole('button', { name: /send this market context to journal/i }))
-  expect(await screen.findByRole('status')).toHaveTextContent('')
+  const chip = screen.getByRole('status')
+  expect(chip, 'NON-VACUITY: the chip talks while the door is open').toHaveTextContent('sending…')
+  await act(async () => { answer('') })
+  expect(chip).toHaveTextContent(/^$/)
   expect(screen.queryByText('Saved to Today’s note')).not.toBeInTheDocument()
 })
 
