@@ -5,8 +5,9 @@ it prints the vendor added days later: on 2026-12-07 the 11:15 ET 15m of SPY (72
 more, while our own 5m, read that evening, never had them. The vendor check cannot see it: the vendor's 5m has them too.
 
 WHAT. In the last SESSIONS settled sessions, regular hours, a stored 15m / 30m / 60m bar whose OPEN and CLOSE are those
-of our 5m bars inside it and whose high or low is beyond theirs becomes the bar those 5m make. Only where every 5m bar of
-it is stored: with one missing, the longer wick may be the missing bar's. Local reads only, no vendor call.
+of our 5m bars inside it and whose high or low is beyond theirs by over MIN_WICK becomes the bar those 5m make. Only where every 5m bar of
+it is stored: with one missing, the longer wick may be the missing bar's. Local reads only, no vendor call. (MIN_WICK:
+below it the eye sees nothing, and the device packs, which hold the same bars, would redraw for it.)
 
 WHEN. Once a night after the night fill, the leader only, 20:00 to 04:00 ET, after the split check. At most MAX_BARS.
 ONE SWITCH: BARS_OWN_WICKS = "dry" (default: logs each bar, as it is and as it would be) | "1" | "undo" (puts back, once,
@@ -22,6 +23,7 @@ from datetime import datetime
 from typing import Optional
 
 _log = logging.getLogger(__name__)
+MIN_WICK = 0.001
 MAX_BARS = 1000                                # a night
 LOG_BARS = 80
 STEPS = {"15": 900, "30": 1800, "60": 3600}
@@ -56,7 +58,7 @@ def found(sym: str, lo: int, hi: int) -> dict:
             made = (parts[0][1], max(p[2] for p in parts), min(p[3] for p in parts), parts[-1][4],
                     sum(int(p[5]) for p in parts))
             (o, h, l, c), (o2, h2, l2, c2) = ([round(float(x), 4) for x in b[:4]] for b in (r[1:6], made))
-            if (o, c) == (o2, c2) and (h > h2 or l < l2):
+            if (o, c) == (o2, c2) and (h > h2 * (1 + MIN_WICK) or l < l2 * (1 - MIN_WICK)):
                 out.setdefault(tf, []).append((t, tuple(r[1:6]), made))
     return out
 

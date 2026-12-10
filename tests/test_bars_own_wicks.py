@@ -64,6 +64,14 @@ def test_any_other_difference_is_not_its_business(sq, px):
     assert run()["bars"] == 0 and everything(sq) == was
 
 
+def test_a_wick_nobody_sees_is_left(sq):
+    r = stored(sq, "SPY", "15")[T]
+    spoil(sq, "15", T, h=r[1] * 1.0009, l=r[2] * 0.9991)
+    assert run()["bars"] == 0
+    spoil(sq, "15", T, h=r[1] * 1.0011)
+    assert run(NIGHT + 1)["bars"] == 1
+
+
 def test_a_5m_bar_that_is_missing_may_have_made_the_wick(sq):
     longer(sq, "15", "30", "60")
     sq.delete_rows("SPY", "5", [T + 300])
