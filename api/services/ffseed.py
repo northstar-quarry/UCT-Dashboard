@@ -1498,6 +1498,17 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
             manifest["absent"].update(by_reason)
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
+    # (2026-12-10) the tickers a device may build W / M for from the daily it holds (wm_from_daily `device_symbols`): DARK, no
+    # field at all unless BARS_WM_FROM_D=1
+    try:
+        from api.services import wm_from_daily
+        if wm_from_daily.enabled():
+            names = wm_from_daily.device_symbols()
+            if names:
+                manifest["wm_from_d"] = {"symbols": names}
+    except Exception:  # noqa: BLE001 - no list: devices ask the server, as now
+        log.exception("[ffseed] the W / M from daily list could not be read (published without it)")
+        manifest.pop("wm_from_d", None)
     if refused:
         manifest["refused"] = refused
     if not manifest["tfs"]:
