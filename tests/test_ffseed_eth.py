@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from api.routers import bars as route          # imported before any test patches what it imports
 from api.services import ffseed, ffseed_eth as eth
 from api.services import ffseed_format as fmt
 
@@ -92,7 +93,6 @@ def test_every_row_is_the_api_bars_answers_own_pre_and_post_market_included(serv
 
 
 def test_the_extended_60m_is_the_routes_own_answer(served, monkeypatch):
-    from api.routers import bars as route
     from api.services import bars_fetch
     _m, packs = _build(ffseed.store_read)
 
