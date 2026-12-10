@@ -43,7 +43,7 @@ export const OFFSET_MAX_MS = 10 * 60 * 1000
  * are timed on `steadyNow()`.
  */
 export const STEP_BACK_SAMPLES = 3
-export const STEP_BACK_AGREE_MS = 2000
+export const STEP_BACK_AGREE_MS = 20000
 export const STEP_BACK_MIN_MS = 10_000
 /** The monotonic and wall clocks parting by more than this since the newest sample is a jump (see `_clocksApart`). */
 export const CLOCK_JUMP_MS = 2000
@@ -113,7 +113,7 @@ export function steadyNow() {
   const drift = (w - _elapsed.wall) - (m - _elapsed.mono)
   if (drift > CLOCK_JUMP_MS) _elapsed.extra += drift
   if (Math.abs(drift) > CLOCK_JUMP_MS) { _elapsed.mono = m; _elapsed.wall = w }
-  return m + _elapsed.extra
+  return m + _elapsed.extra + (w - m)
 }
 
 /** The page's monotonic clock (ms, on the epoch scale): what a sample's `sentAt` / `receivedAt` must be read from. */
@@ -159,7 +159,7 @@ export function noteServerDate(dateHeader, { sentAt, receivedAt, age = null, cac
   if (!_settled) {                                   // (above: one step back, when the server's time is first known)
     const newest = _samples.slice(-STEP_BACK_SAMPLES)
     if (newest.length === STEP_BACK_SAMPLES && Math.max(...newest) - Math.min(...newest) <= STEP_BACK_AGREE_MS) {
-      _settled = true
+      // m
       const t = _mono() + _offset
       if (_last - t > STEP_BACK_MIN_MS) _last = t
     }
