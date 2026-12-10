@@ -434,6 +434,7 @@ export function createNetwork({
   const deepSettled = new Map()    // key -> bars its entry held when its history join settled on this page
   const deepSubs = new Map()       // key -> Set<cb>: waiters on the key's history join settling
   const deepWanted = new Map()     // key -> ms until which a display waits on its join (its job: visible)
+  const wantRank = new Map()       // key -> the best rank of those waiting (`_rankNow`)
   // ⭐⭐ (2026-11-28, the cold-coverage run) key -> Set<cb>: listeners of the key's depth SETTLING (its history join or its lake
   // load), whatever it added. A settle that adds nothing moves no entry, so a waiter woken only by the entry (the switch's
   // hold: prefetch.watch) never learned that nothing more was coming, and held the previous chart to the hang guard.
@@ -627,7 +628,14 @@ export function createNetwork({
     // ⭐ (2026-11-28, cold-arch 3.3 item 1) W AND M TOO: their history URL is known from the calendar now (barsHistorySplit
     // calendarSealedDate), so it leaves beside the tail like D's. A cold W cover from the origin was 160-189 ms of server
     // work on production (sqlite get_bars of 2,000 weeks 32-71 ms cold, the W-from-D overlay, the JSON build).
-    if (split && isDateTf(p.tf) && r.cover > 0 && wanted > bars && !r.histAsked && !r.edgeFallback && api.deepPending(r.key)) {
+    // ⭐⭐ (2026-12-10, a market-hours sweep: W / M clicks p50 142 ms, p90 591, nearly all of them this wait) ...BUT A W / M PAGE OF
+    // THE ORDINARY SIZE IS ASKED WHOLE, BESIDE THE HISTORY. The cut was made for a zoomed-out page of 2,000 rows; FIRST_PAINT_BARS
+    // weeks cost about 10 ms more than 30 (measured on production, 160 reads: p50 97 ms against 86, p90 no worse), and for
+    // seven tickers in ten that one answer is all the switch needs: it covers the view, or the server says the series starts
+    // there (`_statedWhole`). The history's answer (an edge miss: 0.3 - 3 s) is then nobody's wait. D, and a page deeper than
+    // that, are cut as before.
+    const viewPage = (p?.tf === 'W' || p?.tf === 'M') && bars <= FIRST_PAINT_BARS
+    if (split && !viewPage && isDateTf(p.tf) && r.cover > 0 && wanted > bars && !r.histAsked && !r.edgeFallback && api.deepPending(r.key)) {
       bars = Math.min(bars, EDGE_TAIL_BARS)
       r.edgeCutAt = now()
       _armEdgeFallback(r)
@@ -1176,7 +1184,8 @@ export function createNetwork({
   // A key a switch waits on has no subscriber yet, so its record's own rank is still 'background': the cover queued behind a
   // slow tail, took the key's one slot when that landed, and sat in the lane behind every background hold, while the history
   // the switch was waiting for stood behind it, already fetched. (`_queueHistory`: and one already here goes first.)
-  const _rankNow = (r) => (_wantedNow(r.key) ? _best(r.priority, 'visible') : r.priority)
+  // (a ticker still being typed waits at `urgent`, never beside the charts on screen: the waiter's own rank)
+  const _rankNow = (r) => (_wantedNow(r.key) ? _best(r.priority, wantRank.get(r.key) ?? 'urgent') : r.priority)
   function _fireEdgeFallback(r) {
     if (r.edgeTimer != null) { clearTimer(r.edgeTimer); r.edgeTimer = null }
     r.edgeFallback = true
@@ -2718,6 +2727,8 @@ export function createNetwork({
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
       // is no longer wanted (its cover fallback then sends nothing)
       if (want && !wantSignal?.aborted) {
+        wantRank.set(key, _wantedNow(key) ? _best(wantRank.get(key) ?? priority, priority) : priority)
+        if (wantRank.size > 500) wantRank.delete(wantRank.keys().next().value)
         deepWanted.set(key, now() + DEEP_WANT_MS)
         if (wantSignal) {
           let set = wantHolders.get(key)
