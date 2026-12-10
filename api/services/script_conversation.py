@@ -737,7 +737,8 @@ def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
     if not picture:
         return content
     from api.services import definition_conversation as _dconv
-    return _dconv.picture_content(picture, content + script_picture_note())
+    return _dconv.picture_content(picture, content + script_picture_note()
+                                  + picture_parts.plan_text(picture.get("plan")))   # (round 3) the parts read first
 
 
 def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
