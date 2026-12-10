@@ -66,3 +66,17 @@ def test_every_other_input_type_is_untouched():
         {"key": "b", "type": "whatever", "default": None},
         "not a dict"]}
     ud.validate_input_specs(doc)
+
+
+def test_a_pick_time_input_may_omit_its_default():
+    """PICK ON THE CHART (2026-12-10): a `confirm = true` time input carries no default."""
+    ud.validate_input_specs(_runtime_doc([{"key": "t", "type": "time", "pick": "time", "label": "Pick"}]))
+
+
+def test_only_a_pick_time_input_may_omit_its_default():
+    with pytest.raises(ValueError) as e:
+        ud.validate_input_specs(_runtime_doc([{"key": "t", "type": "time", "label": "Pick"}]))
+    assert str(e.value).startswith("inputs[0].default: type 'time'")
+    # a pick that DOES carry a default still has it checked
+    with pytest.raises(ValueError):
+        ud.validate_input_specs(_runtime_doc([{"key": "t", "type": "time", "pick": "time", "default": 1.5}]))

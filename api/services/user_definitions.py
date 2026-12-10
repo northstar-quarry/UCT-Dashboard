@@ -1802,6 +1802,10 @@ def validate_input_specs(definition: dict) -> None:
             raise ValueError(
                 f"inputs[{i}].type: {kind!r} is declared only by a pasted Pine script run bar by bar "
                 "(a runtime document) — nothing else reads it")
+        # ⭐ PICK ON THE CHART (2026-12-10, `defSchema.js`): a runtime document's `confirm = true`
+        # time input (`pick: "time"`) carries NO default; the member's pick is its value.
+        if kind == "time" and spec.get("pick") == "time" and "default" not in spec:
+            continue
         d = spec.get("default")
         if kind == "time" and (isinstance(d, bool) or not isinstance(d, int)
                                or abs(d) > TIME_INPUT_MAX_ABS_MS):
