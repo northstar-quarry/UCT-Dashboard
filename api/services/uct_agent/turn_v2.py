@@ -76,6 +76,18 @@ FASTPATH_ENV = "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED"
 #: exactly "apply" (it runs as planned) — apply is an owner decision, never the default
 TARGET_CHECK_INSIST_ENV = "UCT_AGENT_V2_TARGET_CHECK_INSIST"
 ASK_TOOL = "ask_member"
+#: (c2) FINISH WITH THE CALLS (2026-12-10, C:/w/pl-notes/V2-FINISH-TURN-DESIGN-1210.md): exactly "1" offers the model a
+#: `finish_turn` tool it may call IN THE SAME RESPONSE as the action calls that complete the request, with its short reply,
+#: so a request whose every step is done AND read back from the member's board ends without a further model round. ANY other
+#: outcome (a query, a refusal, a failure, a server refusal, a guarded step / approval card, a web lookup, a step the board
+#: does not show or could not check) refuses the finish with an is_error result and the loop goes on exactly as today.
+#: The decision is structural (the steps' outcomes); nothing reads the member's words. Unset / anything else: master's turn.
+FINISH_ENV = "UCT_AGENT_V2_FINISH_TURN_ENABLED"
+FINISH_TOOL = "finish_turn"
+FINISHED_EARLY = "finished_with_calls"
+FINISH_ALONE = "finish_turn ends a turn only beside the action calls that complete the request; reply to the member in text"
+FINISH_TWICE = "finish_turn may be called once per response"
+FINISH_WITH_ASK = "finish_turn cannot be combined with ask_member"
 MAX_ASK_CHARS = 600
 MAX_ASK_CHOICES = 12                         # the browser's MAX_CHOICES (useAgent.js)
 MAX_CHOICE_CHARS = 80
@@ -197,6 +209,10 @@ def ask_enabled() -> bool:
     return os.environ.get(ASK_ENV, "") == "1"
 
 
+def finish_enabled() -> bool:
+    return os.environ.get(FINISH_ENV, "") == "1"
+
+
 def tools_mode() -> str:
     return "search" if os.environ.get(TOOLS_ENV, "").strip().lower() == "search" else "index"
 
@@ -251,7 +267,18 @@ def ask_tool() -> dict:
             "strict": True}
 
 
-def build_tools(caps: list[dict], research: bool, ask: bool = False) -> list[dict]:
+def finish_tool() -> dict:
+    """(c2): the model's declaration that THIS response's action calls complete the request (strict; in the cached prefix)."""
+    return {"name": FINISH_TOOL,
+            "description": "Call this IN THE SAME RESPONSE as the action calls that complete the member's whole request, with "
+                           "your short reply. UCT ends the turn only if every one of those steps is done and confirmed on the "
+                           "member's board; otherwise you get every result and continue as usual.",
+            "input_schema": {"type": "object", "properties": {"reply": {"type": "string"}},
+                             "required": ["reply"], "additionalProperties": False},
+            "strict": True}
+
+
+def build_tools(caps: list[dict], research: bool, ask: bool = False, finish: bool = False) -> list[dict]:
     """tool search (non-deferred) + 12 domain tools (non-deferred, strict, no args) + one deferred strict tool per
     capability (+ the research tool when a meter can pay for it). The last tool carries the cache breakpoint."""
     tools: list[dict] = [dict(TOOL_SEARCH)]
@@ -262,6 +289,8 @@ def build_tools(caps: list[dict], research: bool, ask: bool = False) -> list[dic
                       "strict": True})
     if ask:
         tools.append(ask_tool())                       # V2 STRUCTURED ASK (flag on only): before the deferred tools
+    if finish:
+        tools.append(finish_tool())                    # (c2) (flag on only): before the deferred tools
     for a in caps:
         tools.append({**cap_tool(a), "defer_loading": True})
     if research:
@@ -341,7 +370,7 @@ def research_tool() -> dict:
             "strict": True}
 
 
-def build_index_tools(research: bool, ask: bool = False) -> list[dict]:
+def build_index_tools(research: bool, ask: bool = False, finish: bool = False) -> list[dict]:
     """Index layout: load_actions (+ research). Loaded capability tools are APPENDED after these, so this fixed prefix
     (with the system prompt's index) stays the cacheable part; the breakpoint sits on the last fixed tool."""
     tools = [{"name": LOAD_TOOL,
@@ -352,6 +381,8 @@ def build_index_tools(research: bool, ask: bool = False) -> list[dict]:
               "strict": True}]
     if ask:
         tools.append(ask_tool())                       # V2 STRUCTURED ASK (flag on only): part of the fixed prefix
+    if finish:
+        tools.append(finish_tool())                    # (c2) (flag on only): part of the fixed prefix
     if research:
         tools.append(research_tool())
     tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
@@ -395,6 +426,12 @@ V2_SYSTEM_INDEX_HOW = """HOW TO WORK
 V2_ASK_RULE = ("ASKING: to ask the member something you need before you can act (which chart, which list, a missing value), call "
                "ask_member with the question and short choices, ALONE in its response; it ends your turn. Never put such a "
                "question in your final reply.")
+
+
+# (c2) FINISH WITH THE CALLS (flag on only): when finish_turn may be called
+V2_FINISH_RULE = ("FINISHING EARLY: when the action calls of one response complete the member's WHOLE request, you may add "
+                  "finish_turn with your short reply in that same response. Do not call it when a later step needs an earlier "
+                  "step's result, a query's answer or a new chart's ref, or when anything else is still to do.")
 
 
 V2_SYSTEM = """You are UCT Agent, the assistant built into UCT (Uncharted Territory), a charting and research platform for active stock traders. You can TALK (answer questions helpfully, with depth on trading, markets, technical analysis and UCT) and DO (operate UCT for the member through the tools you are given).
@@ -554,7 +591,10 @@ def not_done_lines(state: dict) -> list[str]:
     valid = set(state.get("valid_refs") or ()) | set(state.get("aliases") or ())
     attempts = []                                   # (order, action, target, why | None, round)
     for i, s in enumerate(steps):
-        missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined") and not s.get("excluded")
+        # (c2) a step the browser's read-back found missing (`readback_miss`): the browser's own read-back line says it, as on
+        # a turn without finish_turn, so the member reads the SAME Not-done line either way
+        missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined") and not s.get("excluded") \
+            and not s.get("readback_miss")
         attempts.append(((i, 1), s["action"], s.get("target"), (s.get("why") or NOT_DONE_TIMEOUT) if missed else None, s.get("round", 0)))
     for r in state.get("server_refused") or []:    # refused before the step it would have been (`at` steps existed then)
         attempts.append(((r["at"], 0), r["action"], r["target"], r["why"], r.get("round", 0)))
@@ -594,6 +634,8 @@ def _final(state: dict, reply: str, usage_note: str | None = None) -> dict:
     envelope = {"disposition": "answer", "reply": text, "question": None, "ops": [],
                 "unsupported_category": None, "planner": "v2",
                 "steps": [{k: s[k] for k in ("id", "action", "target", "mode", "status")} for s in state["steps"]]}
+    if usage_note == FINISHED_EARLY:
+        envelope["finished"] = True                     # (c2): the browser hides this pre-written reply if a read-back misses
     nd = not_done_lines(state)
     if nd:
         envelope["not_done"] = nd                       # HONEST COMPLETION: shown and recorded by the browser (steps.js finish)
@@ -670,6 +712,9 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
         outcome = _run_pending_steps(state, on_event, wait_step)
         if outcome is not None:
             return outcome
+        outcome = _settle_finish(state)                  # (c2): a finish beside a card never counts (void); told so
+        if outcome is not None:
+            return outcome
         state["messages"].append({"role": "user", "content": state["results"]})
         state["results"] = []
     return _rounds(state, caller, meter, on_event, wait_step)
@@ -695,12 +740,13 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     research = meter is not None
     mode = tools_mode()
     ask = ask_enabled()
+    finish = finish_enabled()
     if mode == "index":
-        tools = build_index_tools(research, ask)
+        tools = build_index_tools(research, ask, finish)
         parts = [V2_SYSTEM.split("HOW TO WORK", 1)[0].rstrip() + "\n\n" + V2_SYSTEM_INDEX_HOW,
                  t1._block("action_index", action_index(caps))]
     else:
-        tools = build_tools(caps, research, ask)
+        tools = build_tools(caps, research, ask, finish)
         parts = [V2_SYSTEM]
     if any(a["name"] == "breadth.show" for a in caps):
         parts.append(t1.BREADTH_RULE)
@@ -708,6 +754,8 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
         parts.append(V2_UNDO_RULE)                    # v2-readiness-2: only when the browser offers its Undo
     if ask:
         parts.append(V2_ASK_RULE)                     # V2 STRUCTURED ASK (flag on only): last, so the rest reads as before
+    if finish:
+        parts.append(V2_FINISH_RULE)                  # (c2) (flag on only): last
     system = [{"type": "text", "text": "\n\n".join(parts), "cache_control": {"type": "ephemeral"}}]
     blocks = [t1._block("workspace_context", context)]
     if pending:
@@ -719,6 +767,7 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     return {
         "token": turn_token or new_turn_token(), "model": t1.model(), "system": system, "tools": tools, "tools_mode": mode,
         "ask": ask,
+        **({"finish": True} if finish else {}),
         "turn_request_id": getattr(meter, "turn_request_id", None),      # a resume's dollars count against the same turn
         "messages": messages, "caps": {a["name"]: a for a in caps}, "guarded": guarded,
         # the member's words, for the study.run date-bound check (study/bounds.py); never sent anywhere from here
@@ -794,20 +843,75 @@ def _rounds(state: dict, caller, meter, on_event, wait_step) -> dict:
             return _final(state, text or TRUNCATED, "max_tokens")
         if not uses:
             return _final(state, text or (_round_limit_reply(state) if last_round else ""))
+        told = []
+        if state.get("finish") and any(u.get("name") == FINISH_TOOL for u in uses):
+            uses, told, alone = _take_finish(state, uses, text)
+            if alone is not None:
+                return _final(state, alone)               # finish_turn with no other call: today's text-only end
         if state.get("ask") and len(uses) == 1 and uses[0].get("name") == ASK_TOOL:
             asked = _ask_of(uses[0].get("input"))
             if asked is not None:
                 return _final_ask(state, *asked)
             # an empty question: told, and the loop goes on (the model may ask properly or act)
-            state["messages"].append({"role": "user", "content": [_tool_result(str(uses[0].get("id") or ""), ASK_EMPTY, True)]})
+            state["messages"].append({"role": "user", "content": [_tool_result(str(uses[0].get("id") or ""), ASK_EMPTY, True), *told]})
             continue
         state["pending_uses"] = uses
-        state["results"] = []
+        state["results"] = told                           # (c2) finish calls that cannot count (flag on; else empty)
         outcome = _run_pending_steps(state, on_event, wait_step, meter=meter)
+        if outcome is not None:
+            return outcome
+        outcome = _settle_finish(state)
         if outcome is not None:
             return outcome
         state["messages"].append({"role": "user", "content": state["results"]})
         state["results"] = []
+
+
+def _take_finish(state: dict, uses: list[dict], text: str) -> tuple[list[dict], list[dict], str | None]:
+    """(c2) (flag on): split this response's finish_turn calls from its other tool calls → (other uses, is_error results for
+    finish calls that cannot count, the reply of a finish ALONE or None). The first finish beside action calls is kept PENDING
+    (state["finish_pending"]): it counts only if _settle_finish finds every step of this response done and read back."""
+    fins = [u for u in uses if u.get("name") == FINISH_TOOL]
+    others = [u for u in uses if u.get("name") != FINISH_TOOL]
+    inp = fins[0].get("input") if isinstance(fins[0].get("input"), dict) else {}
+    reply = _clean(str(inp.get("reply") or ""), MAX_ASK_CHARS).strip()
+    if not others:
+        return [], [], reply or text                      # nothing ran: the reply is a plain final reply (same backstops)
+    told = []
+    if any(u.get("name") == ASK_TOOL for u in others):
+        told = [_tool_result(str(u.get("id") or ""), FINISH_WITH_ASK, True) for u in fins]
+    else:
+        told = [_tool_result(str(u.get("id") or ""), FINISH_TWICE, True) for u in fins[1:]]
+        state["finish_pending"] = {"id": str(fins[0].get("id") or ""), "reply": reply, "from": len(state["steps"]),
+                                   "refused": len(state.get("server_refused") or []), "researched": bool(state["researched"])}
+    return others, told, None
+
+
+def _settle_finish(state: dict) -> dict | None:
+    """(c2): the pending finish_turn of the response whose calls just ran. The turn ends here ONLY when that response made at
+    least one step, EVERY one of them is an ordinary change (never a query, never a guarded step / approval card) whose
+    outcome is `done` AND which the browser's read-back confirmed on the board (`verified`), no call of it was refused or
+    errored (server refusals included), and it made no web lookup. Anything else: the finish is told it did not count (an
+    is_error result) and the loop goes on exactly as without it. The outcomes alone decide; never the member's words."""
+    fp = state.pop("finish_pending", None)
+    if fp is None:
+        return None
+    steps = state["steps"][fp["from"]:]
+    bad = [s for s in steps if not (s["status"] == "done" and s.get("verified") is True and s["mode"] == "apply"
+                                    and s["action"] != UNDO_ACTION)]
+    ok = (not fp.get("void") and bool(steps) and not bad
+          and not any(r.get("is_error") for r in state["results"])
+          and len(state.get("server_refused") or []) == fp["refused"] and bool(state["researched"]) == fp["researched"])
+    if ok:
+        _rails(state)["finished_early"] = _rails(state).get("finished_early", 0) + 1
+        return _final(state, fp["reply"], FINISHED_EARLY)
+    _rails(state)["finish_refused"] = _rails(state).get("finish_refused", 0) + 1
+    why = ("an approval card was involved" if fp.get("void")
+           else f"{len(bad)} of {len(steps)} steps were not done and confirmed on the board" if bad
+           else "this response made no change" if not steps
+           else "a call in this response was refused or failed")
+    state["results"].append(_tool_result(fp["id"], f"not finished: {why}; read the results and reply (or continue)", True))
+    return None
 
 
 def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset()) -> tuple:
@@ -938,6 +1042,9 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
                   **({"reference": step["reference"]} if step.get("reference") else {})}
             if gid:
                 ev["group"] = {"id": gid, "index": i, "size": len(group)}
+            fp = state.get("finish_pending")
+            if fp is not None and not fp.get("void"):
+                ev["finish"] = True                     # (c2): the browser reads this group back BEFORE it posts the results
             on_event(ev)
     results = []
     for uid, cap, step in group:
@@ -975,6 +1082,8 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
                 _settle_step(state, step, cap, r)
                 text, err = step_result_text(cap, r)
                 state["results"].append(_tool_result(uid, text, err))
+        if state.get("finish_pending") is not None:
+            state["finish_pending"]["void"] = True      # (c2): a guarded step / approval card never ends the turn early
         uid, cap, step = waiting[-1]
         state["awaiting"] = {"tool_use_id": uid, "step": step, "cap": cap,
                              "others": [{"tool_use_id": u, "step": st} for u, c, st in waiting[:-1]]}
@@ -1004,6 +1113,12 @@ def _settle_step(state: dict, step: dict, cap: dict, res: dict) -> None:
     # words. The gate's own line already told the member it was left out, so not_done_lines says nothing more about it.
     if step["status"] == "refused" and res.get("excluded") is True:
         step["excluded"] = True
+    if state.get("finish"):
+        # (c2) (flag on only): the browser's read-back of a finish group — confirmed on the board, or (failed) not shown there
+        if res.get("verified") is True and step["status"] == "done":
+            step["verified"] = True
+        if res.get("readback_miss") is True and step["status"] == "failed":
+            step["readback_miss"] = True
     alias = (step.get("args") or {}).get("as")
     if step["status"] == "done" and isinstance(alias, str) and alias:
         state["aliases"].add(alias)

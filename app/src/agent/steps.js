@@ -391,6 +391,7 @@ export function createStepRunner() {
     const out = new Map()
     const run = []
     let bodiesSeen = null                                // ONE QUESTION A TURN: what this group's records said (below)
+    const finishing = evs.some(ev => ev.finish === true)
     for (const ev of evs) {
       if (!getCapability(ev.action)?.query) active.changeSteps += 1
       let op = withSources({ action: ev.action, target: ev.target, args: ev.args || {} }, active.sources)
@@ -452,6 +453,9 @@ export function createStepRunner() {
       }
       if (!bodies && !bound.length) bodies = [{ outcome: 'UCT dropped that step before it ran (see above)', outcomeData: { kind: 'refused', actions: ops.map(o => o.action) } }]
       const pre = active.stepRefs && !bodies ? snapshotInstances(host) : null
+      // (c2) FINISH WITH THE CALLS: the server marks the steps of a response that carried finish_turn (`finish`, only while its
+      // gate is on); this group is read back from the board against the board as it was just before it ran
+      const finishPre = finishing && !bodies ? snapshotInstances(host) : null
       // AUDIT-2 P2 (12-09: "I meant A, not B" = set A AND put B back, one group → a ONE-op card, B's step told `proposed`, then
       // `done` on Apply): the ops the excluded-chart gate left out, by identity — those steps are told they did not run
       let excluded = []
@@ -507,6 +511,7 @@ export function createStepRunner() {
           const real = bound.length === run.length ? bound[i] : (translateRefs([r.op], active.refMap)[0] || r.op)
           const ran = each[i]?.status === 'done'
           if (each[i]?.status === 'proposed' && paused?.cardLog) { paused.cardLog.push({ action: real.action, target: real.target, args: real.args || {} }); return }
+          if (ran) r.logAt = active.stepLog.length
           active.stepLog.push({ action: real.action, target: real.target, args: real.args || {}, ...(ran ? {} : { refused: true }), ...(ran && run.length === 1 && lastKind === 'noop' ? { noop: true } : {}) })
         })
       }
@@ -515,12 +520,34 @@ export function createStepRunner() {
         const o = each[i]
         if (o.status === 'done' && res.added && !addedSent) { out.set(r.ev.id, o); addedSent = true } else out.set(r.ev.id, o === res && res.added ? { ...res, added: undefined } : o)
       })
+      if (finishing) await finishReadBack(run, out, finishPre, host)
     }
     // ONE QUESTION A TURN: a screen of this group put a QUESTION to the member (a `clarify-*` record): the result says so, and
     // the server (with ask_member offered) ends the turn there — never a second question from the model in the same turn.
     // ⛔ AUDIT B1 (#4368): ONLY while the served config says the ask is on (`v2_ask`) — off, the body is master's, no `asked` key
     const asked = serverV2Ask() && (bodiesSeen || []).some(b => /^clarify/.test(String(b?.outcomeData?.kind || '')))
     for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id), ...(asked ? { asked: true } : {}) })
+  }
+
+  // (c2) FINISH WITH THE CALLS (V1): the done steps of a finish group are read back from the board BEFORE their results are
+  // posted, so the server's early finish rests on the board, never on the executor's word alone. Every done step is
+  // `verified` only when the read-back checked ALL of them and found each in place; a step the board does not show is posted
+  // `failed` (`readback_miss`: its Not-done line is the browser's own read-back line, as on a turn without finish). A step
+  // with no read-back for its kind, or a read-back that throws, is never verified: the server then does not finish early.
+  async function finishReadBack(run, out, before, host) {
+    const done = run.filter(r => out.get(r.ev.id)?.status === 'done')
+    if (!done.length) return
+    let rb = null
+    try {
+      const logged = done.every(r => Number.isInteger(r.logAt))
+      rb = logged && before ? await readBackStepPlan({ steps: done.map((r, i) => ({ ...active.stepLog[r.logAt], index: i, id: null, alias: null, chart: null })), before }, host, { reached: true }) : null
+    } catch { rb = null }
+    const missed = new Set((rb?.missed || []).map(m => m.index))
+    const verified = !!rb && rb.total === done.length && missed.size === 0
+    done.forEach((r, i) => {
+      const o = out.get(r.ev.id)
+      out.set(r.ev.id, missed.has(i) ? { status: 'failed', refusal: "the board doesn't show it", readback_miss: true } : { ...o, verified })
+    })
   }
 
   function onEvent(deps) {
@@ -565,7 +592,10 @@ export function createStepRunner() {
       } catch { early = null }                           // a read-back never breaks the panel; nothing is claimed either way
     }
     const reply = String(env.reply || '').trim()
-    if (reply && !BARE_ACK.test(reply)) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
+    // (c2) FINISH WITH THE CALLS (V2): a reply the model wrote BEFORE its steps' results (`finished`) is shown only when the
+    // turn's read-back confirms every step; on a miss (or no read-back at all) the receipts and Not-done lines speak alone
+    const unconfirmed = env.finished === true && (!early || early.missed.length > 0)
+    if (reply && !BARE_ACK.test(reply) && !unconfirmed) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
     // V2 STRUCTURED ASK (UCT_AGENT_V2_ASK_ENABLED; the server's `ask_member`): a `clarify` is the model's question — shown as
     // a QUESTION with its choices (a click sends the choice as the answer), and the member's words stay with it for the
     // answer, exactly as v1's model clarify (useAgent): askedFor, askedAt, the turn context's `ask`
