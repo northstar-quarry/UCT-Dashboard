@@ -33,7 +33,7 @@ def env(tmp_path, monkeypatch):
     """Stand-in sets, a fake ledger (committed grows with each faked sub-run's spend) and faked sub-runs."""
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
     monkeypatch.setattr(ab, "load_set", lambda path, *_a: ({"visibility": "public", "items": SETS[os.path.basename(path)]}, "0" * 64))
-    st = {"committed": 5.0, "argv": [], "stop_at": None, "spend": 0.01, "jump_after_plan1": 0.0}
+    st = {"committed": 5.0, "argv": [], "stop_at": None, "refuse_at": None, "spend": 0.01, "jump_after_plan1": 0.0}
     monkeypatch.setattr(ab, "ledger_committed_now", lambda ns0: st["committed"])
     import subprocess
 
@@ -56,7 +56,9 @@ def env(tmp_path, monkeypatch):
                "product_cap_hits": []}
         with open(os.path.join(d, "results.json"), "w", encoding="utf-8") as fh:
             json.dump([row], fh)
-        return type("R", (), {"returncode": 1 if partial else 0})()
+        # the PRODUCTION shapes (AUDIT-2 M37): a ledger / total stop is rc 0 with manifest.partial (cmd_run returns 0 on a
+        # partial run); a REFUSED sub-run is rc != 0
+        return type("R", (), {"returncode": 2 if st["refuse_at"] == (s, iid, arm) else 0})()
     monkeypatch.setattr(subprocess, "run", fake_run)
     auth = tmp_path / "AUTH.md"
     auth.write_text("- gate-margin: 1.0\n", encoding="utf-8")
@@ -121,6 +123,24 @@ def test_the_plans_must_share_everything_but_the_set():
         ab.plan_family_check([_plan("p1.json"), _plan("p2.json", cap=None)])
 
 
+def test_plan_2_with_an_extra_a_missing_or_reordered_arm_is_refused_never_a_key_error():
+    """AUDIT-2 M22: the arms comparison is what refuses these; without it a missing arm is a KeyError and the others pass."""
+    def arms(p, names):
+        p["arms"] = {n: p["arms"][n] if n in p["arms"] else dict(p["arms"]["A"]) for n in names}
+        return p
+    for names in (["A", "B", "C", "D"], ["A", "B"], ["C", "B", "A"], ["A", "C", "B"]):
+        with pytest.raises(ab.Refused, match="arms differ"):
+            ab.plan_family_check([_plan("p1.json"), arms(_plan("p2.json"), names)])
+
+
+def test_plans_with_different_k_are_refused():
+    """AUDIT-2 M25: k 1 vs k 2."""
+    p2 = _plan("p2.json")
+    p2["k"] = 1
+    with pytest.raises(ab.Refused, match="differs from plan 1 beyond the set"):
+        ab.plan_family_check([_plan("p1.json"), p2])
+
+
 def test_the_fixed_caps_must_fit_the_global_room_at_launch(env):
     env["committed"] = 5.5                                                                # room 14 - 5.5 = 8.5 < 9
     assert _run_plans(env, _plan("p1.json"), _plan("p2.json")) == 2                      # REFUSED before anything ran
@@ -139,6 +159,45 @@ def test_each_sub_run_gets_its_plans_own_fixed_cap_never_plan_1s_spend(env, spen
     assert caps1 == {9.5}                                                                 # 5.0 at plan 1's launch + 4.50
     assert caps2 == {round(after1 + 4.50, 6)}                                             # plan 2's OWN allowance: 4.50, whatever plan 1 spent
     assert len(env["argv"]) == 36
+
+
+def test_foreign_spend_between_the_plans_caps_plan_2_at_the_global_cap_not_its_launch_plus_4_50(env, monkeypatch):
+    """AUDIT-2 M19: spend lands between plan 1 and plan 2 (committed rises; the global room still covers plan 2's need but is
+    below $4.50): plan 2's sub-run --cap-usd is the GLOBAL cap, never committed-at-launch + 4.50."""
+    real = ab.cmd_interleave
+    calls = []
+
+    def spy(a):
+        calls.append(a.plan)
+        if len(calls) == 2:
+            env["committed"] = 14.0 - 3.0                                                 # foreign spend: room $3.00 (>= need, < 4.50)
+        return real(a)
+    monkeypatch.setattr(ab, "cmd_interleave", spy)
+    assert _run_plans(env, _plan("p1.json"), _plan("p2.json")) == 0
+    cap_of = lambda a: float(a[a.index("--cap-usd", a.index("--cap-usd") + 1) + 1])  # noqa: E731
+    assert {round(cap_of(a), 6) for a in env["argv"][:18]} == {9.5}
+    assert {round(cap_of(a), 6) for a in env["argv"][18:]} == {14.0}                      # the global cap (not 11.0 + 4.50 = 15.5)
+    assert len(env["argv"]) == 36
+    g2 = json.loads((env["tmp"] / "out" / "plan2" / "interleave.json").read_text(encoding="utf-8"))
+    assert g2["sub_run_cap_usd"] == 14.0
+
+
+def test_a_ledger_stop_in_the_production_shape_ends_the_plan_and_a_refused_sub_run_too(env):
+    """AUDIT-2 M37: a ledger / total stop arrives as rc 0 + manifest.partial (classified ledger_stop) and ENDS the schedule;
+    a refused sub-run (rc != 0) ends it too, as its own kind."""
+    order1 = ab.item_order(SETS["p1.json"], 306336097)
+    for key, kind in (("stop_at", "ledger_stop"), ("refuse_at", "refused")):
+        env["argv"].clear()
+        env["stop_at"] = env["refuse_at"] = None
+        env[key] = (1, order1[1], "B")
+        t = env["tmp"] / kind
+        t.mkdir()
+        rc = ab.main(["interleave", _write(t, "P.json", _plan("p1.json")), "--out", str(t / "out"), *env["margin"]])
+        assert rc == 1
+        il = json.loads((t / "out" / "interleave.json").read_text(encoding="utf-8"))
+        assert il["stop"] == {"sample": 1, "item_index": int(order1[1][1:]), "arm": "B", "kind": kind}
+        assert len(env["argv"]) == 5 and il["partial"] is True                            # A,B,C of item 1, then A,B of item 2
+        assert il["schedule"][-1]["kind"] == kind
 
 
 def test_plan_2_runs_after_a_partial_plan_1_and_the_report_shows_each_set_and_the_pool(env):
