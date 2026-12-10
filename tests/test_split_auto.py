@@ -206,7 +206,8 @@ def test_one_undo_takes_back_the_whole_ticker_and_leaves_it_alone(tk, small):
     assert {tf: _rows("SMU", tf) for tf in ALL} == was
     assert out["tickers"] == ["SMU"] and out["kept"] == 0 and out["failed"] == [] and out["restored"] == sum(r[1] for r in log)
     assert sa.left_alone() == {"SMU"}
-    assert sa.undo(["SMU"])["restored"] == 0, "once"
+    assert bs._conn().execute("SELECT COUNT(*) FROM split_auto_log WHERE undone IS NULL").fetchone()[0] == 0
+    assert sa.undo(["SMU"])["tickers"] == [], "once"
     sa.resume(["SMU"])
     assert sa.left_alone() == set()
 
@@ -389,6 +390,30 @@ def test_one_agreeing_row_does_not_prove_the_rest():
             sa.judge(rows, {d: 30.0 for d in range(1, holds + 1)}, ev)
     f, proven, inferred = sa.judge(rows, {d: 30.0 if d != 9 else 17.0 for d in range(1, 24)}, ev)
     assert (proven, inferred) == (22, 6) and f == [pytest.approx(R)] * 28
+
+
+def test_rows_that_cannot_be_placed_refuse_the_series():
+    ev = [("2026-11-04", R)]
+    rows = [("2026-10-01", k, 5.0 if k % 5 else 11.0) for k in range(1, 101)]          # 11.0 continues neither scale
+    vendor = {k: 30.0 for _s, k, _c in rows if k % 5}
+    with pytest.raises(ValueError, match="could not be placed"):
+        sa.judge(rows, vendor, ev)
+    few = [r for r in rows if r[1] % 5 or r[1] == 50]
+    assert sa.judge(few, vendor, ev)[1:] == (80, 1), "a stray one is taken with the row before it"
+
+
+def test_the_week_of_the_split_is_rebuilt_whole(tk):
+    t, _v = tk
+    spoil(t, "D")
+    iso = [{**b, "t": sa._iso(b["t"]), **({k: b[k] * R for k in "ohlc"} if b["t"] < key(EX) else {})} for b in t["D"]]
+    bs.put_bars("SMU", "W", [{**b, "t": int(b["t"].replace("-", ""))} for b in bars_fetch._resample_weekly_iso(iso, "SMU")])
+    want = {b["t"]: b for b in t["W"]}
+    week = [k for k in want if k >= key(EX)][0]
+    was = {r[0]: r for r in _rows("SMU", "W")}[week]
+    assert was[1] < want[week]["o"] / 5 and abs(was[4] / want[week]["c"] - 1) < 1e-6, "its open is on the old scale, its close is not"
+    check()
+    got = {r[0]: r for r in _rows("SMU", "W")}[week]
+    assert all(abs(got[i] / want[week][k] - 1) < 1e-3 for i, k in enumerate("ohlc", 1))
 
 
 def test_every_stretch_must_be_proven_not_only_the_series(tk, monkeypatch):
@@ -647,6 +672,9 @@ def test_a_ticker_left_alone_is_not_read_nor_alerted(day):
     sa.resume(["SMU"])
     go({"SMU": "2026-11-20", "OK": "2026-11-20"}, NEXT)
     assert [s for s, _w in asked] == ["SMU"] and len(sent) == 1
+    assert sa.summary()["unrepaired"] == ["SMU"]
+    sa.leave(["SMU"])
+    assert sa.summary()["unrepaired"] == [] and sa.summary()["late"] == []
 
 
 def test_a_missed_split_repaired_late_raises_one_alert(day):
@@ -747,6 +775,7 @@ def test_a_status_read_names_what_is_wrong(day):
     assert s["unrepaired"] == ["BAD"] and s["mode"] == "on" and s["pass"][0] == "2026-11-24 evening"
     json.dumps(s)
     assert bls.status()["split_auto"]["unrepaired"] == ["BAD"]
+    assert sa.line("BAD", sa._load()["tickers"]["BAD"]) == "BAD split 2026-11-23: refused | 60 REFUSED (x)"
 
 
 # ---- the worker's packs --------------------------------------------------------------------------------------------
