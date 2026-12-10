@@ -324,7 +324,7 @@ export default defineConfig({
     // (localStorage `uct.boardKeepAlive` wins over this build value, which is what the keep-alive rails set).
     // UCT_TEST_KEEPALIVE=2 runs the suites the way production runs them (the layer mode): the keep-alive lane
     // (review of #2911, M2).
-    env: { VITE_BOARD_KEEPALIVE: process.env.UCT_TEST_KEEPALIVE || '0' },
+    env: { VITE_BOARD_KEEPALIVE: '2' },
     // + the read capture, ONLY when asked (pine heavy's legs set UCT_READ_CAPTURE_DIR): which files each
     // test file reads, for tools/ci_whole_app_rails.py. Header: src/test-read-capture.cjs.
     setupFiles: process.env.UCT_READ_CAPTURE_DIR
