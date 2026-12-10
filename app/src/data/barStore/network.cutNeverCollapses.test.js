@@ -46,7 +46,8 @@ const SEALED = {
   'is not sealed': () => Promise.resolve({ ticker: 'SIM', tf: 'W', sealed: false, bars: [] }),
   'hangs': () => new Promise(() => {}),
 }
-const go = (w) => { w.net.start(w.key, { depth: fullBarsFor('W'), cover: 900 }); return w }
+/** the switch's own ask (it knows the view's cover), then the chart */
+const go = (w) => { w.net.fetchOnce(w.key, { priority: 'urgent', depth: fullBarsFor('W'), cover: 900 }).catch(() => {}); w.net.start(w.key, { depth: fullBarsFor('W') }); return w }
 const tails = (w) => w.calls.filter((u) => !u.startsWith('/api/bars-history/')).map((u) => Number(/[?&]bars=(\d+)/.exec(u)[1]))
 
 describe('a cut tail of another history', () => {
