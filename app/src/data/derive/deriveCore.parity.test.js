@@ -15,7 +15,7 @@
  *   P4 random append / prepend / patch / rescale / re-cut (the tail's times move) sequences: every phase equals the oracle, and the delta form
  *      (columnsDelta + deriveFrame {from, prev}) equals the full frame
  *   P5 a window [from, to) is exactly the oracle's slice (volume average: the points whose row is in the window)
- *   P6 materializing 1,500 rows of all four series stays under 0.5 ms (best of 40)
+ *   P6 materializing 1,500 rows of all four series costs little more than making the points at all, timed side by side
  */
 import { describe, it, expect } from 'vitest'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from '../../components/chart/chartDerived'
@@ -235,17 +235,47 @@ describe('the recipe', () => {
   })
 })
 
+// ⛔ A RATIO, NOT MILLISECONDS (2026-12-10). It was "under 0.5 ms", and the same code took 0.21 to 0.70 ms from one CI
+// machine to the next. So `materialize` is timed against `bare`, the least any code can do for the same answer (the
+// same number of frozen points, read from typed columns), turn by turn in the same loop: a slow machine slows both.
+// The best turn of each, after a warm-up: a pause or a collection costs a turn, never the answer.
 describe('P6 materialize bench', () => {
-  it('1,500 rows of all four series < 0.5 ms (best of 40)', () => {
-    const rows = Object.freeze(Array.from({ length: 16000 }, (_, i) => rowAt(i)))
-    const frame = deriveFrame(barsToColumns(rows), recipe({ sunrise: true }))
-    let best = Infinity
-    for (let k = 0; k < 40; k++) {
-      const a = 14500 - (k % 4)
+  const FROM = 14500, N = 1500, WARM = 150, TURNS = 150
+  const LIMIT = 2.5                                            // (measured on CI: 1 to 1.4; four times the work: 4 and up)
+  const rows = Object.freeze(Array.from({ length: 16000 }, (_, i) => rowAt(i)))
+  const frame = deriveFrame(barsToColumns(rows), recipe({ sunrise: true }))
+  const col = (k) => Float64Array.from(rows, (r) => Number(r[k]))
+  const T = col('t'), O = col('o'), H = col('h'), L = col('l'), C = col('c'), V = col('v')
+  const bare = (a, b) => {
+    const ohlc = new Array(b - a), close = new Array(b - a), vol = new Array(b - a), volMa = []
+    for (let i = a; i < b; i++) ohlc[i - a] = Object.freeze({ time: T[i], open: O[i], high: H[i], low: L[i], close: C[i] })
+    for (let i = a; i < b; i++) close[i - a] = Object.freeze({ time: T[i], value: C[i], color: 'a', lineColor: 'a' })
+    for (let i = a; i < b; i++) vol[i - a] = Object.freeze({ time: T[i], value: V[i], color: 'a' })
+    for (let i = a; i < b; i++) volMa.push(Object.freeze({ time: T[i], value: V[i] }))
+    return { ohlc, close, vol, volMa }
+  }
+  /** `fn`'s best turn over `bare`'s, the two taking turns. */
+  const cost = (fn) => {
+    let mine = Infinity, least = Infinity
+    for (let k = 0; k < WARM + TURNS; k++) {
+      const a = FROM - (k % 4)
       const t0 = performance.now()
-      materialize(frame, { from: a, to: a + 1500 })
-      best = Math.min(best, performance.now() - t0)
+      const x = bare(a, a + N)
+      const t1 = performance.now()
+      const y = fn(a, a + N)
+      const t2 = performance.now()
+      if (x.ohlc.length !== y.ohlc.length) throw new Error('not the same work')   // (and neither is optimised away)
+      if (k >= WARM) { least = Math.min(least, t1 - t0); mine = Math.min(mine, t2 - t1) }
     }
-    expect(best).toBeLessThan(0.5)
+    return mine / least
+  }
+  const once = (a, b) => materialize(frame, { from: a, to: b })
+
+  it('1,500 rows of all four series: near the cost of making the points', () => {
+    expect(cost(once)).toBeLessThan(LIMIT)
+  })
+
+  it('CONTROL: four times the work is over the limit', () => {
+    expect(cost((a, b) => { once(a, b); once(a, b); once(a, b); return once(a, b) })).toBeGreaterThan(LIMIT)
   })
 })
