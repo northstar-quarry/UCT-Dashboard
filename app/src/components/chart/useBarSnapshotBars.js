@@ -756,7 +756,10 @@ export function useBarSnapshotBars({
     const need = baseBarsFor(resolvedTf, _viewNeedRows)
     return _rowsNow >= _viewNeedRows || (!!base && heldRows(sym, String(base), { showExtended, viewWindow, upTo: need }) >= need)
   }
-  const _firstUncovered = _firstShort && !_pressShort && !_isTfSwitch && !_firstCovers()
+  // (a D/W/M key: only where a symbol switch brought it, another symbol's candles being what the chart last showed. A MOUNT
+  // of a D/W/M chart paints what it holds at once, the cut short excepted: cutShort CONTROL, tfSwitchFromDaily)
+  const _firstHeldHere = _firstIntra || (_firstDated && !!_shown && _shown.sym !== sym)
+  const _firstUncovered = _firstHeldHere && !_pressShort && !_isTfSwitch && !_firstCovers()
   const _deepWatch = _firstUncovered || ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || (_shortArmed && _rowsNow < _shortPressRef.current.need)
   // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
   // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
@@ -840,7 +843,8 @@ export function useBarSnapshotBars({
   // ⛔⛔ (2026-12-09, the owner's rule: never a staged paint; the hang-clock review) A FIRST PAINT ON SCREEN NEVER DRAWS ROWS
   // SHORT OF ITS VIEW WHILE ITS DEPTH IS STILL COMING (the lake's, or the D/W/M deep history). The symbol hand-off commits a
   // short key only when it is forced (its hang guard, a run's chain bound: useSymbolHandoff) or on a failure; a mount does
-  // not wait at all. Those painted the short page (the 'first' note came only FIRST_NOTE_DELAY_MS later) and the join then
+  // not wait at all (an intraday one waits here too; a D/W/M one does not, `_firstHeldHere`). Those painted the short page
+  // (the 'first' note came only FIRST_NOTE_DELAY_MS later) and the join then
   // grew it: short candles, then the rest. The symbol is shown (header, the chart's loading state) and its candles wait for
   // the rows that cover the view (`_firstCovers`), or the join's end ('done': nothing more exists; 'unavailable': the
   // unavailable note), bounded by TF_SWITCH_EMPTY_HOLD_MS (past it the held rows paint under the 'first' note, as before).
