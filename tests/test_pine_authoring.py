@@ -845,6 +845,37 @@ def test_a_loop_already_guarded_or_not_over_a_size_is_left_alone():
     assert pa.guard_empty_array_loops(None) is None
 
 
+# ⭐⭐ (2026-12-10, house gallery macd-histogram-regime) A COLOUR CHOSEN BY A `?:` NESTED IN AN ARM IS NOT READ by the
+# chart ("colour not reproduced": four colours asked for, the plot drawn in the text colour). The same choice written as
+# one flat chain is read. The door rewrites the nested form to the chain, with no call, when every test is plain
+# (no function call, so no `ta.*` call site is duplicated) and every leaf is a colour.
+
+MACD4 = ("up = h > nz(h[1], h)\n"
+         "c = h >= 0 ? (up ? color.new(color.green, 0) : color.new(color.green, 65)) : "
+         "(not up ? color.new(color.red, 0) : color.new(color.red, 65))\n"
+         "plot(h, \"Hist\", color=c, style=plot.style_columns)\n")
+
+
+def test_a_nested_colour_choice_becomes_one_flat_chain():
+    out = pa.flatten_colour_choices(MACD4)
+    assert ("c = h >= 0 and up ? color.new(color.green, 0) : h >= 0 ? color.new(color.green, 65) : "
+            "not up ? color.new(color.red, 0) : color.new(color.red, 65)\n") in out
+    assert pa.flatten_colour_choices(out) == out
+    inline = "plot(h, \"Hist\", color = h > 0 ? (h > h[1] ? color.lime : color.green) : color.red)\n"
+    assert pa.flatten_colour_choices(inline) == (
+        "plot(h, \"Hist\", color = h > 0 and h > h[1] ? color.lime : h > 0 ? color.green : color.red)\n")
+
+
+def test_a_flat_chain_a_test_with_a_call_or_a_non_colour_leaf_is_left_alone():
+    flat = "c = a ? color.red : b ? color.green : color.gray\n"
+    assert pa.flatten_colour_choices(flat) == flat
+    called = "c = ta.rising(h, 1) ? (h > 0 ? color.lime : color.green) : color.red\n"
+    assert pa.flatten_colour_choices(called) == called            # a call site is never duplicated
+    numbers = "x = a ? (b ? 1 : 2) : 3\n"
+    assert pa.flatten_colour_choices(numbers) == numbers
+    assert pa.flatten_colour_choices(None) is None
+
+
 # ⭐⭐ (2026-12-10, house gallery) READINGS THE GALLERY GOT WRONG, one rule each: the latest event (anchored-vwap-earnings
 # anchored on the FIRST report), distance from a high that includes this bar (high-52w-proximity read `[1]`), a fixed
 # guide line (`0 * close`), divergence on PRICE swings (rsi-divergence found pivots on the RSI), every condition the
