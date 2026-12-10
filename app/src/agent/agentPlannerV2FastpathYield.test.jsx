@@ -9,6 +9,8 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, TWO } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import { _resetAgentConfig, serverV2Fastpath, loadAgentConfig } from './agentClient'
+import { NL1_KEY, nl1Enabled } from './nl1/interpreter'
+import { lastTurns, _resetTurns } from './trace'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -210,5 +212,25 @@ describe('planner v1 ignores the flag', () => {
     expect(tfOf(board, 'cl')).toBe('W')
     await loadAgentConfig()
     expect(serverV2Fastpath()).toBe('all')
+  }, 30000)
+})
+
+describe('NL-1 opted in (server nl1 + the browser key): the yield never arms', () => {
+  // v2Owns requires !nl1Enabled(): with NL-1 on, the message takes today's NL-1 route (a v1 turn), never the v2 loop,
+  // and nothing is marked v2-yield
+  afterEach(() => { try { globalThis.localStorage?.removeItem(NL1_KEY) } catch { /* */ } })
+  it.each(['make the left chart weekly', 'show me a 2x2 grid of SPY QQQ IWM DIA'])("%s: today's NL-1 turn, no v2 request, no v2-yield mark", async (m) => {
+    srv = installStepServer(p, [{ reply: 'never reached' }], { config: { v2_fastpath: 'yield', v2_ask: true, nl1: true } })
+    globalThis.localStorage.setItem(NL1_KEY, '1')
+    const { say } = p.mount(...TWO())
+    _resetTurns()
+    await say(m)
+    await settled()
+    expect(nl1Enabled()).toBe(true)
+    expect(serverV2Fastpath()).toBe('yield')
+    expect(srv.bodies).toHaveLength(0)
+    const marks = lastTurns().flatMap(t => t.marks)
+    expect(marks.some(x => x[0] === 'turn:sent')).toBe(true)                 // today's (non-v2) turn
+    expect(JSON.stringify(marks)).not.toContain('v2-yield')
   }, 30000)
 })
