@@ -12,10 +12,11 @@
 //   * `search`   the typed ticker's warms for SymbolSearch, as ChartPane passes its own: the device read of the top
 //                completion on each key (no network), and the store's typed warms (data/barStore/prefetch: one text live,
 //                two names at most, each aborted by the next text), so Enter finds the copy in
-//   * `primeTf`  the device read (no network) of the symbol shown on a timeframe about to be pressed
+//   * `primeTf`  the device's background read (no network) of the symbol shown on a timeframe about to be pressed
 // No group: nothing here takes part in a linked group's decision or round (hooks/handoffGroups).
 import { useMemo, useRef, useState } from 'react'
 import useSymbolHandoff from '../../hooks/useSymbolHandoff'
+import { latestOnly } from '../../hooks/handoffGroups'
 import { BARSTORE } from './barStoreSwitch'
 import { viewNeed } from './paintLog'
 import { deviceStoreEnabled } from '../../data/deviceStore/switch'
@@ -71,10 +72,15 @@ export default function useSoloSwitch(requested, tf, extRef) {
     return { onTypedIntent, onTypedCandidates, onTypedLocal }
   }, [member, extRef])
 
-  const primeTf = useMemo(() => (code) => {
-    const { sym: cur, tf: t } = live.current
-    if (!BARSTORE || !cur || String(code) === String(t) || !deviceStoreEnabled()) return
-    _quiet(() => deviceWarm(cur, String(code), { showExtended: extRef?.current === true }))
+  // A pointer crossing the timeframe bar names each button in turn: one read at a time, the newest wins, the ones passed
+  // are dropped (latestOnly), on the device client's background lane, so a real pick's urgent read is never behind them.
+  const primeTf = useMemo(() => {
+    const read = latestOnly(({ cur, code }) => deviceWarm(cur, code, { showExtended: extRef?.current === true, background: true }))
+    return (code) => {
+      const { sym: cur, tf: t } = live.current
+      if (!BARSTORE || !cur || String(code) === String(t) || !deviceStoreEnabled()) return
+      read({ cur, code: String(code) })
+    }
   }, [extRef])
 
   return { sym, member, search, primeTf }

@@ -91,7 +91,7 @@ function GridChartCell({
   dailyDefaultBars,   // container passes 90 on dense grids (>9 cells), else 126
   canvasTheme,        // 'sunrise' | null — threaded from WorkspaceContext
   onOpenSettings,     // opens the grid's Chart settings dialog (the main chart's); null = no gear
-  onBarsReady,        // () => void — releases this cell's mount-queue slot
+  onBarsReady,        // (shownSym | null) => void — the symbol this cell shows with its bars in, told when it changes: the grid frees its mount-queue slot
   isMaximized,        // this cell is expanded to fill the whole grid body
   onToggleMaximize,   // () => void — expand/restore this cell
   chartApiById,       // the workspace's chart registry (ref) — this cell's UCT Agent adapter lives in it (gridAgentAdapter.js)
@@ -120,6 +120,17 @@ function GridChartCell({
   const _extSess = getExtSessionCached()
   const extEnabled = _extSess.session === 'pre' || _extSess.session === 'post'
   const extLabel = _extSess.session === 'pre' ? 'Include pre-market' : 'Include post-market'
+
+  // ⭐ (2026-12-10) WHAT THIS CELL SHOWS, told to the grid's mount queue (MultiChartGrid): the chart's own ready signal for
+  // its first symbol (it fires once per mount), and from then on each symbol the switch shows, which it does only once
+  // that symbol's bars can paint or cannot be had (hooks/useSymbolHandoff). Nothing shown: null.
+  const chartReadyRef = useRef(false)
+  const shownRef = useRef(sym)
+  shownRef.current = sym
+  const handleBarsReady = useCallback(() => { chartReadyRef.current = true; onBarsReady?.(shownRef.current) }, [onBarsReady])
+  useEffect(() => {
+    if (!sym) { chartReadyRef.current = false; onBarsReady?.(null) } else if (chartReadyRef.current) onBarsReady?.(sym)
+  }, [sym, onBarsReady])
 
   const { isFlagged, toggle: toggleFlag } = useFlagged()
   const [flagToast, setFlagToast] = useState(null)
@@ -519,7 +530,7 @@ function GridChartCell({
             disablePatterns
             backgroundWarm={false}
             deepWarm={deepWarm}
-            onBarsReady={onBarsReady}
+            onBarsReady={handleBarsReady}
             hotkeysActive={isActive}
             {...paneLookProps({ cs: effectiveCs, theme: canvasTheme, prefs })}
             volumePaneHeightPct={dense ? Math.min(paneVolumePct(prefs), DENSE_VOLUME_PCT_MAX) : paneVolumePct(prefs)}

@@ -122,7 +122,17 @@ describe('ahead of the switch', () => {
     fireEvent.pointerEnter(screen.getByRole('button', { name: '1D' }))
     expect(pf.deviceWarm).not.toHaveBeenCalled()
     fireEvent.pointerEnter(screen.getByRole('button', { name: '1h' }))
-    expect(pf.deviceWarm.mock.calls.map((c) => [c[0], c[1]])).toEqual([['SPY', '60']])
+    expect(pf.deviceWarm.mock.calls.map((c) => [c[0], c[1], c[2].background])).toEqual([['SPY', '60', true]])
+  })
+
+  it('S7 a pointer crossing the timeframe bar: one read at a time, the newest kept, the ones passed dropped', async () => {
+    let done = null
+    pf.deviceWarm.mockImplementationOnce(() => new Promise((r) => { done = r }))
+    render(el(cell('SPY')))
+    for (const name of ['1m', '5m', '15m', '30m', '1h']) fireEvent.pointerEnter(screen.getByRole('button', { name }))
+    expect(pf.deviceWarm.mock.calls.map((c) => c[1])).toEqual(['1'])
+    await act(async () => { done(false); await Promise.resolve(); await Promise.resolve() })
+    expect(pf.deviceWarm.mock.calls.map((c) => c[1])).toEqual(['1', '60'])
   })
 })
 
