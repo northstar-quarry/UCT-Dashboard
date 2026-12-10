@@ -48,7 +48,7 @@ import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
-import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS } from './handoffBudget'
+import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
@@ -864,6 +864,32 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // prepare has reported, a thin name's rows are shown when neither the server nor the lake has an older one
       // (prefetch nothingOlder): nothing is coming that the hold could wait for. paintsWholeNow's proof rule is unchanged.
       let reported = false
+      // ⭐ (2026-12-10, the follow-up of #4554) A SWITCH HELD ONLY ON ITS NEWEST CLOSED BAR LOOKS AGAIN when that bar, or its proof,
+      // is due (prefetch.recheckBehind: at most RECHECK_MAX small asks, in the first seconds after the close), instead of
+      // waiting for its hang guard. ⛔ It only looks sooner: `settled` is the one rule that shows the chart.
+      let recheckT = null
+      let rechecks = 0
+      const recheckSoon = () => {
+        if (recheckT != null || !reported || !alive || genRef.current !== gen || committed) return
+        let next = null
+        try {
+          if ((storePrefetch.heldRows?.(requestedSym, fetchTf(tf), { ...sess, upTo: rv.need, answered: true }) ?? 0) < rv.need) return
+          next = storePrefetch.recheckBehind?.(requestedSym, fetchTf(tf), sess) ?? null
+        } catch { next = null }
+        if (!next || next.inMs >= hangIn() || (next.ask && rechecks >= RECHECK_MAX)) return
+        recheckT = setTimeout(() => {
+          // (left, or committed meanwhile and waiting for its linked group: nothing to look for, nothing asked)
+          if (!alive || genRef.current !== gen || committed) return
+          if (next.ask) rechecks++
+          const asked = next.ask ? Promise.resolve(storePrefetch.recheckTail?.(requestedSym, fetchTf(tf), { ...sess, signal: prepCtl?.signal ?? null })).catch(() => null) : null
+          const look = () => {
+            recheckT = null
+            if (!alive || genRef.current !== gen || committed) return
+            if (settled()) { stopWatchI(); commitHere() } else recheckSoon()
+          }
+          if (asked) asked.then(look); else look()
+        }, next.inMs)
+      }
       holdNow = () => holdReason(requestedSym, rv.tf, sess, rv.need, reported)
       // ⭐⭐ (2026-12-10, the extended-hours sweep's 4 s freezes: FTI, MOH, TAP, SF...) ...and a quiet name's answer that covers
       // the view is shown although the copy reads a bar behind the clock: the server proves "no trade" 30 s late, the
@@ -884,6 +910,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
         if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || settled()) commitHere()
+        else recheckSoon()
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })
 
       // A poll alongside it, because the ±6 neighbour warmer may repair this
@@ -908,7 +935,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       unwatchI = watchEntry(requestedSym, fetchTf(tf), sess, () => {
         if (!unwatchI || !alive || genRef.current !== gen || committed) return
         seePre()
-        if (noData() || settled()) { stopWatchI(); commitHere() }
+        if (noData() || settled()) { stopWatchI(); commitHere() } else recheckSoon()
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
 
@@ -927,7 +954,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         commitHere()
       }, hangIn())
 
-      return () => { alive = false; if (timer) clearTimeout(timer); stopWatchI(); clearTimeout(deadline); if (!committed) { try { prepCtl?.abort() } catch { /* ignore */ } } leaveHold() }
+      return () => { alive = false; if (timer) clearTimeout(timer); clearTimeout(recheckT); stopWatchI(); clearTimeout(deadline); if (!committed) { try { prepCtl?.abort() } catch { /* ignore */ } } leaveHold() }
       // ⚠️ `displayedSym` IS A DEPENDENCY, NOT A REF READ DURING RENDER. Reading a
       // ref while rendering is unsafe under concurrent rendering (and the lint rule
       // says so). Depending on it re-runs this effect exactly once after a commit,

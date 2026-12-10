@@ -201,12 +201,12 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
         <MineChip on={mine} onToggle={toggleMine} explainer={myNames.explainer} testId="terminal-movers-mine" />
         <label className={styles.filter}>
           Min price
-          <Select value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} data-testid="terminal-movers-min-price"
+          <Select value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} data-testid="terminal-movers-min-price" data-reload-safe=""
             options={PRICE_FLOORS.map((v) => ({ value: v, label: v ? `$${v}` : 'Any' }))} />
         </label>
         <label className={styles.filter}>
           Min volume
-          <Select value={minVolume} onChange={(e) => setMinVolume(Number(e.target.value))} data-testid="terminal-movers-min-volume"
+          <Select value={minVolume} onChange={(e) => setMinVolume(Number(e.target.value))} data-testid="terminal-movers-min-volume" data-reload-safe=""
             options={VOLUME_FLOORS.map((v) => ({ value: v, label: v ? formatCompactTerminal(v) : 'Any' }))} />
         </label>
         {/* Scan-to-board: these rows, as filtered and sorted, as a board of panels (the shell pages

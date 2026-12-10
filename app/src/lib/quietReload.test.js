@@ -298,6 +298,7 @@ function armed(o = {}) {
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
     deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a),
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
+    views: () => ({ c1: { date: '2026-03-02', width: 120 } }),
     setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
   })
   return { ctl, w, win }
@@ -312,6 +313,7 @@ describe('A armed', () => {
     expect(JSON.parse(w.store.get(LAST_KEY))).toEqual({ target: 'assets/index-new.js', at: w.t })
     expect(JSON.parse(w.store.get(RESTORE_KEY))).toEqual({
       at: w.t, url: '/charts?x=1', target: 'assets/index-new.js', scroll: { x: 0, y: 120, els: [] }, warm: [['NVDA', '5']],
+      views: { c1: { date: '2026-03-02', width: 120 } },
     })
     await ctl.check()
     expect(w.reloads).toBe(1)

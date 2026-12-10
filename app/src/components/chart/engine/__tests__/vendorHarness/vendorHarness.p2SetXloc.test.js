@@ -22,8 +22,9 @@
 //     a dense rank) — the lines' right ends share a rank with the forty labels made at
 //     `time_close`, i.e. TradingView puts that instant on the last bar too.
 //
-// ⛔ The forty labels are not P2's (their text's run is over its per-bar budget) and
-// are pinned as withheld, at the render state too.
+// ⭐ The forty labels are not P2's. Their text's run was over the per-bar budget (200,000) and they were pinned
+// as withheld; since census wave 3 (2026-12-10, `INSTRUCTIONS_PER_BAR` 25,000,000, measured) they are drawn and
+// pinned to TradingView's: every label's id, price, text and style.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import path from 'node:path'
 import process from 'node:process'
@@ -110,15 +111,21 @@ describe('⭐ P2 — poor-man\'s volume profile: the two lines line.set_xloc mov
     expect(verdict.objects.counts.find((c) => c.family === 'lines')).toMatchObject({ vendor: 2, ours: 2, agree: true })
   })
 
-  it('⛔ the forty labels stay withheld (their text\'s run stops on the per-bar budget) — not drawn at the render state either', () => {
-    const { cap, bars, d, out, state } = run()
-    expect(cap.objects.records.labels.length).toBe(40)
-    expect(out.live.filter((o) => o.family === 'label').length).toBe(0)
-    expect(state.labels).toHaveLength(0)
+  it('⭐⭐ the forty labels are DRAWN now, TradingView\'s texts at TradingView\'s prices (census wave 3: their last-bar run is inside the per-bar ceiling)', () => {
+    const { cap, bars, d, state } = run()
+    const vendor = cap.objects.records.labels
+    expect(vendor.length).toBe(40)
+    expect(state.labels).toHaveLength(40)
+    // every label, by id: TradingView's text (the bar of `#`s), its price and its style
+    const ours = [...state.labels].sort((a, b) => a.id - b.id).map((l) => [l.id, l.y, l.text, l.style])
+    const theirs = [...vendor].sort((a, b) => a.id - b.id).map((l) => [l.id, l.y, l.t, l.st === 'llf' ? 'label_left' : l.st])
+    expect(ours).toEqual(theirs)
+    // and the harness's own grade agrees on the family
+    const { verdict } = gradeCapture(cap)
+    expect(verdict.objects.counts.find((c) => c.family === 'labels')).toMatchObject({ vendor: 40, ours: 40, agree: true })
     const r = runtimeObjectValues(d.definition.objects.runtime, bars, {
       tf: 'D', fromListing: true, atDefaults: true, newestBarIsForming: false, symbol: { ticker: 'RDDT', exchange: 'NYSE' },
     })
-    expect(r.served).toBe(false)
-    expect(r.reason).toBe('runtime:INSTRUCTIONS_PER_BAR')
+    expect(r.served).toBe(true)
   })
 })

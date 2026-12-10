@@ -355,7 +355,7 @@ export default function BoardTabsChrome({
           )}
           {!isPhone && arrangementsFor(count).length > 1 && (
             <Select className={styles.select} value={arrangementOf(layout).id} aria-label="Arrangement"
-              title="How the panels are arranged" data-testid="terminal-arrangement"
+              title="How the panels are arranged" data-testid="terminal-arrangement" data-reload-safe=""
               options={arrangementsFor(count).map((a) => ({ value: a.id, label: a.label }))}
               onChange={(e) => onArrangement?.(e.target.value)} />
           )}

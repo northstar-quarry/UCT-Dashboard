@@ -593,6 +593,7 @@ function BreadthChartsV1() {
                   <input
                     type="checkbox"
                     checked={selected.includes(m.key)}
+                    data-reload-safe=""
                     onChange={() => toggleMetric(m.key)}
                   />
                   <span>{m.label}</span>
@@ -631,6 +632,7 @@ function BreadthChartsV1() {
             <input
               type="checkbox"
               checked={showFtd}
+              data-reload-safe=""
               onChange={e => setFtdOverride(e.target.checked)}
             />
             Follow-through days

@@ -1201,16 +1201,6 @@
               "lines",
               9,
               null
-            ],
-            [
-              "tables",
-              1,
-              null
-            ],
-            [
-              "tableCells",
-              8,
-              null
             ]
           ]
         ],
@@ -2110,18 +2100,12 @@
       "script": "corpus/committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine",
       "state": "on",
       "signature": {
-        "verdict": "INCONCLUSIVE",
-        "reason": "1 of 1 items could not be compared",
+        "verdict": "MATCH",
+        "reason": null,
         "plots": [],
         "objects": [
-          "INCONCLUSIVE",
-          [
-            [
-              "labels",
-              40,
-              null
-            ]
-          ]
+          "MATCH",
+          []
         ],
         "paints": null
       }
