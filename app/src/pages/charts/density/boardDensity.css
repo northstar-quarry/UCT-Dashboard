@@ -1,3 +1,22 @@
+/* Show on hover, every widget part the same (owner 12-09: the space must come back at rest, and it must be smooth).
+   At rest the part folds to NOTHING (height, padding, margins, borders all 0); on hover it opens to its own height.
+   Smooth because every box property AND the fade move on ONE curve and ONE clock: the contents appear as the part
+   opens and go as it folds, no empty strip either way (measured 12-09: the fade had lagged the fold by ~70ms). Opens
+   at once (owner 12-09: no wait). Stays open while a menu opened from the widget is open (a button inside with
+   aria-haspopup + aria-expanded=true): menus are drawn outside the widget, so pointing at one counted as leaving it. `interpolate-size`
+   lets an auto-height part (search, footer) animate to its true height. ⚰️ The first version ran padding, borders
+   and fade on different timings toward a guessed 48px max-height: it paused, then snapped.
+   Content stays clipped while it opens and is unclipped once open (uct-unclip), so nothing spills mid-way and a
+   menu inside can still drop out after. Opens with a decelerating ease; closes a beat after the pointer leaves.
+   Shown also while a control inside has KEYBOARD focus — a mouse click inside does not pin it open.
+   ⚰️ 12-09 fade-in-place: smooth, but left an empty band where the part sat (owner). */
+:root {
+  --uct-reveal-in: height 0.18s cubic-bezier(0.2, 0, 0, 1), min-height 0.18s cubic-bezier(0.2, 0, 0, 1), flex-basis 0.18s cubic-bezier(0.2, 0, 0, 1), padding 0.18s cubic-bezier(0.2, 0, 0, 1), margin 0.18s cubic-bezier(0.2, 0, 0, 1), border-width 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.18s cubic-bezier(0.2, 0, 0, 1);
+  --uct-reveal-out: height 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, min-height 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, flex-basis 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, padding 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, margin 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, border-width 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, opacity 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s;
+}
+.uct-frame { interpolate-size: allow-keywords; }
+@keyframes uct-unclip { 0%, 99% { overflow: hidden; } 100% { overflow: visible; } }
+
 /* Per-widget overrides (Widget settings → a widget → Layout): a widget frame that carries its own
    data-dn-<key> wears that value instead of the board's — every rule below matches the board root's
    value only on a frame WITHOUT its own, or the frame's own value. */
@@ -15,15 +34,9 @@
 :is([data-dn-header='compact'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='compact']) [data-uct-header] { height: 30px; min-height: 30px; flex-basis: 30px; }
 :is([data-dn-header='tight'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='tight']) [data-uct-header] { height: 25px; min-height: 25px; flex-basis: 25px; font-size: 11px; }
 :is([data-dn-header='tight'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='tight']) [data-uct-header] > :first-child { transform: scale(0.85); }
-/* Show on hover: the header floats over the widget's top edge while the pointer (or focus) is on it. */
-:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) { position: relative; }
-:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) [data-uct-header] {
-  position: absolute; top: 0; left: 0; right: 0; z-index: 30;
-  opacity: 0; pointer-events: none;
-  transition: opacity 0.12s ease 0.08s;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
-}
-:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']):is(:hover, :focus-within) [data-uct-header] { opacity: 1; pointer-events: auto; }
+:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) [data-uct-header] { transition: var(--uct-reveal-in); }
+:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']):is(:hover, [data-uct-hold]) [data-uct-header] { animation: uct-unclip 0.26s both; }
+:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']):not(:hover):not([data-uct-hold]) [data-uct-header] { height: 0 !important; min-height: 0 !important; flex-basis: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important; overflow: hidden !important; opacity: 0; pointer-events: none; transition: var(--uct-reveal-out); }
 
 /* ── Second row (periods, Close / Open, a widget's tabs or picker row) ───────────────────── */
 /* The frame's own tab strip is one line: a fixed height. A widget's own second row can be two lines
@@ -33,39 +46,41 @@
 :is([data-dn-subrow='compact'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='compact']) [data-chrome='subrow'] { padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important; }
 :is([data-dn-subrow='tight'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='tight']) [data-chrome='subrow'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; gap: 4px; }
 :is([data-dn-subrow='tight'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='tight']) [data-chrome='subrow'] :is(button, [role='tab']) { min-height: 0; padding-top: 1px; padding-bottom: 1px; }
-/* Show on hover: collapsed only while the widget is NOT pointed at, so its own padding comes back as is. */
-:is([data-dn-subrow='hover'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='hover']):not(:hover):not(:focus-within) :is([data-uct-subrow], [data-chrome='subrow']) {
-  max-height: 0 !important; min-height: 0 !important; height: 0 !important; overflow: hidden !important;
-  padding-top: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important;
-}
+/* Show on hover: folds away and opens like the header (top of this file). */
+:is([data-dn-subrow='hover'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='hover']) :is([data-uct-subrow], [data-chrome='subrow']) { transition: var(--uct-reveal-in); }
+:is([data-dn-subrow='hover'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='hover']):is(:hover, [data-uct-hold]) :is([data-uct-subrow], [data-chrome='subrow']) { animation: uct-unclip 0.26s both; }
+:is([data-dn-subrow='hover'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='hover']):not(:hover):not([data-uct-hold]) :is([data-uct-subrow], [data-chrome='subrow']) { height: 0 !important; min-height: 0 !important; flex-basis: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important; overflow: hidden !important; opacity: 0; pointer-events: none; transition: var(--uct-reveal-out); }
 
 /* ── Search and pickers ────────────────────────────────────────────────────────────────── */
 :is([data-dn-search='slim'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='slim']) [data-chrome='search'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; }
 :is([data-dn-search='slim'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='slim']) [data-chrome='search'] :is(input, button) { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0; }
 :is([data-dn-search='slim'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='slim']) label[data-chrome='search'] { height: 24px !important; }
-:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']):not(:hover):not(:focus-within) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) {
-  max-height: 0 !important; min-height: 0 !important; height: 0 !important; overflow: hidden !important;
-  padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important;
-  border-width: 0 !important;
-}
+:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) { transition: var(--uct-reveal-in); }
+:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']):is(:hover, [data-uct-hold]) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) { animation: uct-unclip 0.26s both; }
+:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']):not(:hover):not([data-uct-hold]) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) { height: 0 !important; min-height: 0 !important; flex-basis: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important; overflow: hidden !important; opacity: 0; pointer-events: none; transition: var(--uct-reveal-out); }
+/* The column headers' top line separates them from the search row: with the search tucked away it would sit right under
+   the widget's own top edge as a stray second line (owner 12-09, Theme Tracker). */
+:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']) [data-chrome='colhead'] { transition: border-top-color 0.18s ease; }
+:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']):not(:hover):not([data-uct-hold]) [data-chrome='colhead'] { border-top-color: transparent !important; transition: border-top-color 0.15s ease 0.1s; }
 /* A search row INSIDE another search row (Themes' box in its set row) keeps its own size. */
 :is([data-dn-search] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search]) [data-chrome='search'] [data-chrome='search'] { max-height: none; height: auto !important; min-height: 0 !important; }
 :is([data-dn-search='hidden'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hidden']) [data-chrome='search']:not(:focus-within) { display: none !important; }
 
 /* ── Column headers ────────────────────────────────────────────────────────────────────── */
-:is([data-dn-colhead='slim'] .uct-frame:not([data-dn-colhead]), .uct-frame[data-dn-colhead='slim']) [data-chrome='colhead'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; height: auto !important; font-size: 10px; }
+/* One height per size, content centred, so the column headers of widgets side by side line up (owner 12-09: Watchlist's
+   row was taller than Theme Tracker's for its % Chg and + buttons). Their buttons shrink to fit, never the row. */
+.uct-frame [data-chrome='colhead'] { box-sizing: border-box; height: 28px !important; min-height: 28px !important; align-items: center; }
+.uct-frame [data-chrome='colhead'] :is(button, [role='button']) { max-height: 100%; }
+:is([data-dn-colhead='slim'] .uct-frame:not([data-dn-colhead]), .uct-frame[data-dn-colhead='slim']) [data-chrome='colhead'] { padding-top: 0 !important; padding-bottom: 0 !important; height: 24px !important; min-height: 24px !important; font-size: 10px; }
 :is([data-dn-colhead='hidden'] .uct-frame:not([data-dn-colhead]), .uct-frame[data-dn-colhead='hidden']) [data-chrome='colhead'] { display: none !important; }
 
 /* ── Footers ───────────────────────────────────────────────────────────────────────────── */
 :is([data-dn-footer='slim'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='slim']) [data-chrome='footer'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; font-size: 9.5px; }
-:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) { position: relative; }
-:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) [data-chrome='footer'] {
-  position: absolute !important; left: 0; right: 0; bottom: 0; z-index: 25;
-  opacity: 0; pointer-events: none; transition: opacity 0.12s ease 0.08s;
-  background: var(--uct-head-bg, var(--bg-elevated, #111214));
-  box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.4);
-}
-:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']):is(:hover, :focus-within) [data-chrome='footer'] { opacity: 1; pointer-events: auto; }
+/* Show on hover: the footer folds away at the bottom and opens in place (see the top of this file). ⚰️ It used to
+   float over the widget's last row, hiding that row and its buttons (owner 12-09). */
+:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) [data-chrome='footer'] { transition: var(--uct-reveal-in); }
+:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']):is(:hover, [data-uct-hold]) [data-chrome='footer'] { animation: uct-unclip 0.26s both; }
+:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']):not(:hover):not([data-uct-hold]) [data-chrome='footer'] { height: 0 !important; min-height: 0 !important; flex-basis: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important; overflow: hidden !important; opacity: 0; pointer-events: none; transition: var(--uct-reveal-out); }
 :is([data-dn-footer='hidden'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hidden']) [data-chrome='footer'] { display: none !important; }
 
 /* ── Row height ────────────────────────────────────────────────────────────────────────── */
@@ -78,8 +93,13 @@
 :is([data-dn-text='large'] .uct-frame:not([data-dn-text]), .uct-frame[data-dn-text='large']) [data-chrome='body']:not([data-widget-type='chart']) { zoom: 1.1; }
 
 /* ── Logos ─────────────────────────────────────────────────────────────────────────────── */
-:is([data-dn-logos='small'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='small']) [data-chrome-row] img { width: 13px !important; height: 13px !important; }
-:is([data-dn-logos='hidden'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='hidden']) [data-chrome-row] img { display: none !important; }
+/* Small / hidden act on the WHOLE logo — its slot and its round frame, not just the picture (owner 12-09: Dense cut the
+   logo off inside a full-size frame, Terminal left an empty circle). CompanyLogo marks its frame data-company-logo, and
+   row slots that hold one are data-logo-slot; any other row image keeps the plain img rule. */
+:is([data-dn-logos='small'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='small']) [data-chrome-row] :is([data-logo-slot], [data-company-logo]) { width: 13px !important; height: 13px !important; }
+:is([data-dn-logos='small'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='small']) [data-chrome-row] [data-company-logo] > span { font-size: 6px !important; }
+:is([data-dn-logos='small'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='small']) [data-chrome-row] img:not([data-company-logo] img) { width: 13px !important; height: 13px !important; }
+:is([data-dn-logos='hidden'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='hidden']) [data-chrome-row] :is([data-logo-slot], [data-company-logo], img) { display: none !important; }
 
 /* ── Row lines ─────────────────────────────────────────────────────────────────────────── */
 :is([data-dn-dividers='none'] .uct-frame:not([data-dn-dividers]), .uct-frame[data-dn-dividers='none']) [data-chrome-row] { border-bottom-color: transparent !important; border-top-color: transparent !important; }
@@ -96,7 +116,7 @@
 [data-dn-corners='square'] .react-grid-item[data-uct-frame]::after { border-radius: inherit; }
 
 /* ── Widget icon ───────────────────────────────────────────────────────────────────────── */
-:is([data-dn-headerIcon='hidden'] .uct-frame:not([data-dn-headerIcon]), .uct-frame[data-dn-headerIcon='hidden']) [data-uct-icon] { display: none !important; }
+:is([data-dn-headericon='hidden'] .uct-frame:not([data-dn-headericon]), .uct-frame[data-dn-headericon='hidden']) [data-uct-icon] { display: none !important; }
 
 /* ── Numbers: even-width digits so prices line up in columns ───────────────────────────── */
 :is([data-dn-numbers='mono'] .uct-frame:not([data-dn-numbers]), .uct-frame[data-dn-numbers='mono']) [data-chrome='body'] { font-variant-numeric: tabular-nums; }
@@ -112,28 +132,40 @@
 /* ── Charts (the chart widget's own header and the tools drawn over the candles) ────────── */
 /* "Show on hover" follows the POINTER only: a chart keeps keyboard focus after a click (type-to-search),
    so :focus-within would hold every hover control open for good. */
-[data-dn-chartHead='compact'] .uct-chart-frame [data-chrome='chart-head'] { height: 26px !important; min-height: 26px !important; flex-basis: 26px !important; }
-[data-dn-chartHead='compact'] .uct-chart-frame [data-chrome='chart-head'] > * { transform: scale(0.94); transform-origin: left center; }
-[data-dn-chartHead='hover'] .uct-chart-frame { position: relative; }
-[data-dn-chartHead='hover'] .uct-chart-frame [data-chrome='chart-head'] {
+[data-dn-charthead='compact'] .uct-chart-frame [data-chrome='chart-head'] { height: 26px !important; min-height: 26px !important; flex-basis: 26px !important; }
+[data-dn-charthead='compact'] .uct-chart-frame [data-chrome='chart-head'] > * { transform: scale(0.94); transform-origin: left center; }
+[data-dn-charthead='hover'] .uct-chart-frame { position: relative; }
+[data-dn-charthead='hover'] .uct-chart-frame [data-chrome='chart-head'] {
   position: absolute !important; top: 0; left: 0; right: 0; z-index: 30;
-  opacity: 0; pointer-events: none; transition: opacity 0.12s ease 0.08s;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
 }
-[data-dn-chartHead='hover'] .uct-chart-frame:hover [data-chrome='chart-head'] { opacity: 1; pointer-events: auto; }
-[data-dn-chartTools='hover'] .uct-chart-frame [data-chrome='chart-tools'] { opacity: 0 !important; transition: opacity 0.12s ease 0.08s; }
-[data-dn-chartTools='hover'] .uct-chart-frame:hover [data-chrome='chart-tools'] { opacity: 1 !important; }
-[data-dn-chartTools='hidden'] .uct-chart-frame [data-chrome='chart-tools'] { display: none !important; }
+[data-dn-charthead='hover'] .uct-chart-frame:hover [data-chrome='chart-head'] { opacity: 1; pointer-events: auto; transition: opacity 0.18s cubic-bezier(0.2, 0, 0, 1); }
+/* The header shows OVER the chart's top strip, where the drawing tools and the legend sit: while it is out they slide
+   down by its height so it covers neither (owner QA 12-09: the tools were unreachable exactly while hovering). The
+   candles stay put; only the overlays move. Same clock as the header. */
+[data-dn-charthead='hover'] .uct-chart-frame :is([data-chrome='chart-tools'], [data-chrome='chart-legend']) { transition: transform 0.15s cubic-bezier(0.4, 0, 1, 1) 0.1s, opacity 0.12s ease 0.08s; }
+[data-dn-charthead='hover'] .uct-chart-frame:hover :is([data-chrome='chart-tools'], [data-chrome='chart-legend']) { transform: translateY(32px); transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.12s ease; }
+[data-dn-charttools='hover'] .uct-chart-frame [data-chrome='chart-tools'] { opacity: 0 !important; transition: opacity 0.12s ease 0.08s; }
+[data-dn-charttools='hover'] .uct-chart-frame:hover [data-chrome='chart-tools'] { opacity: 1 !important; }
+[data-dn-charttools='hidden'] .uct-chart-frame [data-chrome='chart-tools'] { display: none !important; }
 [data-dn-legend='price'] .uct-chart-frame [data-chrome='chart-studies'] { display: none !important; }
 [data-dn-legend='hidden'] .uct-chart-frame [data-chrome='chart-legend'] { display: none !important; }
-[data-dn-rangeBar='hover'] .uct-chart-frame [data-chrome='chart-range'] { opacity: 0; transition: opacity 0.12s ease 0.08s; }
-[data-dn-rangeBar='hover'] .uct-chart-frame:hover [data-chrome='chart-range'] { opacity: 1; }
-[data-dn-rangeBar='hidden'] .uct-chart-frame [data-chrome='chart-range'] { display: none !important; }
+[data-dn-rangebar='hover'] .uct-chart-frame [data-chrome='chart-range'] { opacity: 0; transition: opacity 0.12s ease 0.08s; }
+[data-dn-rangebar='hover'] .uct-chart-frame:hover [data-chrome='chart-range'] { opacity: 1; }
+[data-dn-rangebar='hidden'] .uct-chart-frame [data-chrome='chart-range'] { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   :is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) [data-uct-header],
   :is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) [data-chrome='footer'],
-  [data-dn-chartHead='hover'] .uct-chart-frame [data-chrome='chart-head'],
-  [data-dn-chartTools='hover'] .uct-chart-frame [data-chrome='chart-tools'],
-  [data-dn-rangeBar='hover'] .uct-chart-frame [data-chrome='chart-range'] { transition: none; }
+  :is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']) [data-chrome='search'],
+  [data-dn-charthead='hover'] .uct-chart-frame [data-chrome='chart-head'],
+  [data-dn-charttools='hover'] .uct-chart-frame [data-chrome='chart-tools'],
+  [data-dn-rangebar='hover'] .uct-chart-frame [data-chrome='chart-range'] { transition: none !important; }
 }
+
+/* Header and footer buttons sit ABOVE the widget's resize strips (8px edges, 14px corners, z-index 6): a footer's
+   ··· / refresh at the bottom-right corner was under the corner grip, so a click there started a resize (owner QA
+   12-09). Only the buttons are lifted — the edges and corners still resize everywhere else. :where() keeps this at
+   the lowest weight, so a button a widget positions itself (absolute) keeps its own position. */
+:where(.uct-frame [data-uct-header], .uct-frame [data-chrome='footer'], .uct-frame [data-uct-subrow]) :where(button, [role='button']) { position: relative; z-index: 7; }
