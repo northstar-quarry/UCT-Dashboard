@@ -89,7 +89,7 @@ export function initialState(key, ctx = {}) {
     wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
-    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
+    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null, extGapFrom: null, extSeen: null,
     lakeOnly: false,
     // ⭐ (review of #2721) the closed bucket (unix s) the switch painted this copy without: UPDATING until held (ACTION.AWAIT_CLOSED)
     awaitingClosed: null,
@@ -276,7 +276,8 @@ export const inSealedSpan = (state, t) => _inSpans(state, t)
 function computeDeltaFrom(st) {
   const d = _deltaFromHeld(st)
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
-  return (finite(st.liveGapFrom) && (d == null || st.liveGapFrom < d)) ? st.liveGapFrom : d
+  const g = finite(st.extGapFrom) ? Math.min(st.extGapFrom, st.liveGapFrom ?? Infinity) : st.liveGapFrom
+  return (finite(g) && (d == null || g < d)) ? g : d
 }
 // ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
 // to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
@@ -326,26 +327,55 @@ function _sessionOf(state) {
   const p = parseKey(state.key)
   return p?.session === 'eth' ? 'eth' : 'rth'
 }
-/** The session a chart of `state`'s key shows now: an extended view of a timeframe both sessions share says so in `ctx`. */
-const _viewSession = (state, ctx) => (_sessionOf(state) === 'eth' ? 'eth' : ctx?.session ?? 'rth')
+/** The next time to look at after the out-of-session minute at `sec`: a closed day, and the hours before and after a
+ *  session, are stepped over whole (a clock change lands an hour off and is looked at again). */
+function _nextLook(sec, eth) {
+  const iso = etDateOf(sec)
+  const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
+  const m = etMinuteOfDay(sec)
+  const open = eth ? 240 : 570
+  const closed = dow === 0 || dow === 6 || isHolidayISO(iso)
+  return sec - (sec % 60) + (!closed && m < open ? open - m : 1440 - m) * 60
+}
 /** First EXPECTED bucket start strictly between closed row `lastT` and bucket `devT`, or null. */
-export function liveGapStart(state, lastT, devT, session = undefined) {
+export function liveGapStart(state, lastT, devT, { session = _sessionOf(state), proof = numOrNull(state.verifiedThrough) } = {}) {
   if (isDateTf(state.tf) || !finite(lastT) || !finite(devT) || devT <= lastT) return null
   // ⭐ SERVER PROOF FIRST (bar-contract.md §verified_through). A bucket the server VOUCHED for is
   // not missing when it holds no row — it is a proven-empty bucket (a thin name's quiet minute).
   // So a bucket is missing only if it starts at or after max(verifiedThrough, end of the newest row).
-  const vt = numOrNull(state.verifiedThrough)
-  const floor = Math.max(bucketEnd(lastT, state), vt != null ? vt : -Infinity)
+  const floor = Math.max(bucketEnd(lastT, state), proof != null ? proof : -Infinity)
   let cur = floor
-  // Bounded walk (a long weekend is ~6k minutes): out-of-session minutes step by one minute.
+  // Bounded walk: closed days and the hours outside a session are stepped over (`_nextLook`).
   for (let n = 0; cur < devT && n < 8000; n++) {
     if (_sessionMinute(state, cur, session)) {
       const b = bucketOf(cur, state)
       if (b < floor) { cur = bucketEnd(b, state); continue }   // vouched for by the server
       return b >= devT ? null : b
     }
-    cur += 60
+    cur = _nextLook(cur, session === 'eth')
   }
+  return null
+}
+
+/**
+ * ⛔ (2026-12-10) THE SAME GAP, BEFORE AND AFTER THE REGULAR SESSION, of a key both sessions share (1m - 30m): a copy not yet
+ * answered that ends at the close, under a live candle at 17:05. Only an extended view draws those hours (prefetch and the
+ * chart ask it there). ⛔ A QUIET NAME IS NOT A GAP: 48 of 50 list names have an empty 5m bucket in the ten minutes before any
+ * moment of the pre-market, so a copy is complete up to when it was READ (`extSeen`), whatever trades it lacks; what
+ * was read long enough ago for a whole bucket to have passed since waits, as it would with no live candle.
+ */
+function _extGapStart(state, bars, devT) {
+  if (state.restSeen || _sessionOf(state) === 'eth' || !EXT_GAP_TFS.has(state.tf) || !bars.length || !sessionClampApplies(state.sym)) return null
+  return liveGapStart(state, bars[bars.length - 1].t, devT, { session: 'eth', proof: state.extSeen })
+}
+const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
+/** When a copy of both sessions was read (unix s): a copy of the regular session alone (no bar outside it in its last day)
+ *  says nothing of the hours it never asked for. Null: not known. */
+function _extReadAt(rows, savedAtMs) {
+  const at = numOrNull(savedAtMs)
+  if (at == null) return null
+  const sec = Math.floor(at / 1000)
+  for (let i = rows.length - 1; i >= 0 && rows[i].t > sec - 86400; i--) if (!isRthBar(rows[i].t)) return sec
   return null
 }
 
@@ -579,7 +609,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'extSeen', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -659,11 +689,11 @@ function finalize(prev, next, ctx) {
   n.depth = n.bars.length
   // Live gap: checked only when a LIVE action opens a new developing bucket (a server answer
   // passes `liveGapFrom` explicitly — null — and so clears it; see liveGapStart).
-  if (!('liveGapFrom' in next) && devChanged && n.developing && n.liveGapFrom == null
+  if (!('liveGapFrom' in next) && devChanged && n.developing
       && n.developing.src !== DEV_SRC.SERVER && n.developing.src !== DEV_SRC.LOCAL
       && (!prev.developing || prev.developing.t !== n.developing.t) && n.bars.length) {
-    const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t, n.restSeen ? undefined : _viewSession(n, ctx))
-    if (g != null) n.liveGapFrom = g
+    if (n.liveGapFrom == null) n.liveGapFrom = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t)
+    if (n.extGapFrom == null) n.extGapFrom = _extGapStart(n, n.bars, n.developing.t)
   }
   n.deltaFrom = computeDeltaFrom(n)
   // ⛔ A LOCAL HOLE OLDER THAN THE DELTA START IS NEVER RE-READ by a since= delta (it asks only
@@ -1309,7 +1339,7 @@ function applyRest(state, action, ctx, kind) {
       stagedRise: Object.freeze({ ...sr, skip: sr.skip - 1 }) } : {}),
     // A full answer re-proves what it carries: a local hole it did not fill is the server's.
     localHoleFrom: kind === 'full' ? null : state.localHoleFrom,
-    liveGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
+    liveGapFrom: null, extGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
   }, ctx)
@@ -1628,6 +1658,8 @@ function _applyLocal(state, action, ctx, source) {
   const holeIn = numOrNull(p.repair_from)
   const localHoleFrom = (holeIn != null && !_absenceSealed(spans, bars, holeIn))
     ? Math.min(state.localHoleFrom ?? Infinity, holeIn) : state.localHoleFrom
+  // (`extSeen`, below) a saved copy that holds bars of both sessions, and when it was read
+  const extSeen = source === 'device' ? state.extSeen : _maxOrKeep(state.extSeen, _extReadAt(rows, p.saved_at))
   // A persisted contract (hydrate ∘ persist = base, S8) restores its claims.
   const C = numOrNull(p.complete_through ?? p.completeThrough)
   return finalize(state, {
@@ -1663,7 +1695,8 @@ function _applyLocal(state, action, ctx, source) {
     // feed first, the copy after it): the other order is finalize's
     ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
       ? { liveGapFrom: liveGapStart({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) },
-        bars[bars.length - 1].t, dev.t, _viewSession(state, ctx)) } : {}),
+        bars[bars.length - 1].t, dev.t), extGapFrom: _extGapStart({ ...working, restSeen: false, extSeen }, bars, dev.t) } : {}),
+    extSeen,
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
     source,
