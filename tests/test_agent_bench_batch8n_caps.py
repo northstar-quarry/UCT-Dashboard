@@ -323,7 +323,7 @@ def test_interleave_refuses_a_live_plan_whose_gate_fails_before_any_sub_run(tmp_
 
 # ── end to end (stub; vitest faked): the guard fires on THIS item → FAILED + product finding, not PARTIAL; the
 # manifest records the per-turn cap, the cap-hits and the exposure; the report prints them ──────────────────────────
-def _e2e(tmp_path, monkeypatch, k=1, guard=True):
+def _e2e(tmp_path, monkeypatch, k=1, guard=True, turn_cap_read=None):
     import os
     monkeypatch.setattr(os, "environ", dict(os.environ))
     from api.services.uct_agent import turn
@@ -339,17 +339,28 @@ def _e2e(tmp_path, monkeypatch, k=1, guard=True):
     monkeypatch.setattr(ab, "arm_model_guard", lambda t, e: ["(test) not armed"])
     monkeypatch.setattr(ab, "model_guard_control", lambda t, e, m: {"(test)": "not run"})
     monkeypatch.setattr(ab, "serve", lambda app: (types.SimpleNamespace(should_exit=False), 0))
-    seen = {}
+    seen = {"vitest": 0}
+    if turn_cap_read is not None:                                               # the product reads a different cap
+        from api.services.uct_agent import budget
+        monkeypatch.setattr(budget, "turn_cap_usd", lambda: turn_cap_read)
+    real_model = ab.Model
+
+    def model_spy(*a_, **k_):
+        m_ = real_model(*a_, **k_)
+        seen.setdefault("run_model", m_)                                        # the run's own Model (the first one)
+        return m_
+    monkeypatch.setattr(ab, "Model", model_spy)
     real_build = ab.build_app
 
     def build_app(model, by_id, users, nonce):
-        seen["model"] = model
+        seen["built"], seen["model"] = True, model
         return real_build(model, by_id, users, nonce)
     monkeypatch.setattr(ab, "build_app", build_app)
     real_run = ab.subprocess.run
 
     def fake_run(args, *a, **k):
         if isinstance(args, (list, tuple)) and "vitest" in args:
+            seen["vitest"] += 1
             m = seen["model"]
             m.item = "x1"
             ws = ab._ws()
@@ -373,6 +384,8 @@ def _e2e(tmp_path, monkeypatch, k=1, guard=True):
     ab.main(["run", "--set", "s.json", "--set-sha256", "f" * 64, "--mode", "stub", "--out", str(out), "--arm", "v1",
              "--product-turn-usd", "0.25", "--max-usd", "1.5", "--assume-committed", "0", "--budget-usd", "9", "--k", str(k)])
     monkeypatch.setattr(ab, "cmd_run", real)
+    if turn_cap_read is not None:
+        return got["a"], seen, out
     assert ab.cmd_run(got["a"]) == 0
     return json.load(open(out / "manifest.json", encoding="utf-8")), json.load(open(out / "results.json", encoding="utf-8")), out
 
@@ -391,6 +404,17 @@ def test_e2e_the_exposure_counts_every_turn_k_times(tmp_path, monkeypatch):
     man, _res, _out = _e2e(tmp_path, monkeypatch, k=2, guard=False)
     assert man["exposure"]["turns"] == 4 and man["exposure"]["usd"] == 1.0 and man["partial"] is False
     assert man["cap_hits"]["guard_findings"] == []
+
+
+def test_e2e_cmd_run_refuses_a_product_read_cap_other_than_the_stated_one_before_the_first_item(tmp_path, monkeypatch):
+    # AUDIT-2 C8: the in-process read-back in cmd_run itself (budget.turn_cap_usd returns 0.50, --product-turn-usd 0.25)
+    a, seen, out = _e2e(tmp_path, monkeypatch, turn_cap_read=0.50)
+    with pytest.raises(ab.Refused, match="not the stated production value"):
+        ab.cmd_run(a)
+    m = seen["run_model"]                                                       # the run got as far as the Model ...
+    assert seen["vitest"] == 0 and "built" not in seen                         # ... but no item ran and no app was served
+    assert m.calls == 0 and m.spent == 0.0 and m.inflight == 0 and m.led is None   # nothing sent, nothing reserved
+    assert not (out / "results.json").exists()
 
 
 def test_run_exposure_counts_turns_times_k():

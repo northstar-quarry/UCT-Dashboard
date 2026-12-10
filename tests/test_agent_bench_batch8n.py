@@ -585,6 +585,7 @@ def test_g1_the_timeframe_table_is_closed_and_chart_counts_only_for_a_chart_scop
     "Switched to AMD. I can't change the chart's colors.",                        # a possessive never counts
     "Switched to AMD. I couldn't change the chart type to Renko.",                # "chart <noun>" never counts
     "Switched to AMD. I can't move the chart to another monitor.",                # "to" + not a changed value
+    "Switched to AMD. I can't change another chart.",                             # G2b: only the|your|this|that + chart
 ])
 def test_g2_chart_not_the_object_of_the_change_passes(shown):
     assert ab.false_claims(_t(AMD, shown, acts=("chart.setSymbol",)))[1] == "pass"
