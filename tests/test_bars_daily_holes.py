@@ -83,7 +83,7 @@ def test_the_calendar_is_the_sessions_before_today():
 
 
 @pytest.mark.parametrize("held, want", [
-    ([1, 2, 5, 6, 7], [([3, 4], [2, 1], [5, 6])]),
+    ([1, 2, 5, 6, 7], [([3, 4], [2, 1], [5, 6, 7])]),
     ([2, 5], [([3, 4], [2], [5])]),                                              # one neighbour a side is what there is
     ([1, 3, 5], [([2], [1], [3, 5]), ([4], [3, 1], [5])]),                        # each hole has its own neighbours
     ([4, 5, 6], []),                                                              # before the first, after the last: none
@@ -92,6 +92,10 @@ def test_the_calendar_is_the_sessions_before_today():
 ])
 def test_a_hole_is_between_two_stored_sessions(held, want):
     assert dh.holes(held, [1, 2, 3, 4, 5, 6, 7]) == want
+
+
+def test_no_more_than_three_neighbours_a_side():
+    assert dh.holes([1, 2, 3, 4, 6, 7, 8, 9], list(range(1, 10))) == [([5], [4, 3, 2], [6, 7, 8])]
 
 
 def test_every_stored_daily_is_looked_at_but_what_trades_every_day(env):
@@ -126,7 +130,7 @@ def test_the_missing_sessions_are_added_and_no_stored_one_is_changed(env):
     assert {d: after[d] for d in HOLE} == {d: bar(d) for d in HOLE}
     assert {d: r for d, r in after.items() if d not in HOLE} == before
     i = CAL.index(HOLE[0])
-    assert sorted(v["asked"]) == CAL[i - 2:i + len(HOLE) + 2]    # one read a session: the hole's, and two on each side
+    assert sorted(v["asked"]) == CAL[i - 3:i + len(HOLE) + 3]    # one read a session: the hole's, and three on each side
 
 
 def test_a_bar_that_landed_meanwhile_is_not_overwritten(env, monkeypatch):
@@ -187,21 +191,43 @@ def test_a_split_in_the_hole_we_have_not_applied_refuses_it(env):
 
 
 @pytest.mark.parametrize("off, refused", [(0.004, 0), (0.006, 1)])
-def test_half_a_percent_apart_is_another_basis(env, off, refused):
+@pytest.mark.parametrize("at", [-1, len(HOLE)])
+def test_one_on_each_side_must_have_closed_where_the_vendor_says(env, off, refused, at):
     sq, v = env
-    d = CAL[CAL.index(HOLE[0]) - 2]                              # the second neighbour before it
+    d = CAL[CAL.index(HOLE[0]) + at]                             # the only neighbour that side the vendor has
+    i = CAL.index(d)
+    others = CAL[i - 2:i] if at < 0 else CAL[i + 1:i + 3]
+    v["lacks"] |= {("XLP", x) for x in others}
     v["k"][("XLP", d)] = 1 + off
     seed(sq)
     assert go(v)["refused"] == refused
+
+
+@pytest.mark.parametrize("close, refused", [(0.7, 0), (-1.3, 0), (2.5, 1), (-3.5, 1)])
+def test_a_neighbour_kept_in_mid_session_is_listed_and_not_changed(env, close, refused):
+    """The vendor's day before the hole: low p - 1, high p + 1, close p + 0.5 (about 90). Ours stopped somewhere else."""
+    sq, v = env
+    seed(sq)
+    d = CAL[CAL.index(HOLE[0]) - 1]
+    o, h, l, c, vol = bar(d)
+    sq.put_bars("XLP", "D", [{"t": iso(d), "o": o, "h": max(h, c + close), "l": min(l, c + close), "c": c + close, "v": vol}],
+                date_tf=True)
+    mine = stored(sq)[d]
+    assert go(v)["refused"] == refused and stored(sq)[d] == mine
+    assert (HOLE[0] in stored(sq)) is (not refused)
+    t = dh._load()["tickers"]["XLP"]
+    if not refused:
+        assert t["unfinished"] == [[iso(d), c + close, c]] and f"unfinished: {iso(d)}" in dh.line("XLP", t)
+    else:
+        assert "unfinished" not in t
 
 
 def test_no_vendor_bar_beside_it_refuses_it(env):
     sq, v = env
     seed(sq)
     i = CAL.index(HOLE[0])
-    v["lacks"] |= {("XLP", CAL[i - 1]), ("XLP", CAL[i - 2])}
+    v["lacks"] |= {("XLP", CAL[i - n]) for n in (1, 2, 3)}
     assert go(v)["refused"] == 1
-    v["lacks"].clear()
 
 
 def test_a_ticker_served_rebuilt_is_left(env, monkeypatch):
@@ -265,9 +291,9 @@ def test_the_reads_are_capped_newest_first(env, monkeypatch):
     sq, v = env
     recent = [d for d in CAL if 20261201 <= d <= 20261202]
     seed(sq, skip=[*HOLE, *recent])
-    monkeypatch.setattr(dh, "READS", 6)
+    monkeypatch.setattr(dh, "READS", 8)
     out = go(v)
-    assert out["ended"] == "read cap" and out["reads"] == 6 and dh._load()["done"] is True
+    assert out["ended"] == "read cap" and out["reads"] == 8 and dh._load()["done"] is True
     assert set(recent) <= set(stored(sq)) and HOLE[0] not in stored(sq)
 
 

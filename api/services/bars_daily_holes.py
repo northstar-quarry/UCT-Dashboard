@@ -9,9 +9,11 @@ Their newest bar was then today's, so nothing ever looked back.
 adjusted bars of the whole market for that session (one read a SESSION, whatever the number of tickers), proven: status
 OK, adjusted, every row it counts present, and a whole market's worth of them. Anything else is no answer, and nothing
 is concluded from it.
-⛔ ON ONE PRICE BASIS. The vendor's bars of the NEIGHBOURS, the sessions we hold on each side of the hole (NEIGHBOURS of
-them), must be ours within AGREE. So a hole with an unapplied split on either side, or one whose older side is another
-company's or another source's, is REFUSED BY NAME and left for whoever owns that fault.
+⛔ ON ONE PRICE BASIS. On each side of the hole, of the up to NEIGHBOURS sessions we hold nearest it: one at least closed
+where the vendor says it did, within AGREE, and none closed outside the vendor's range that day. So a hole with an
+unapplied split on either side, or whose older side is another company's or another source's, is REFUSED BY NAME and left
+for whoever owns that fault. (Inside the range but not at the close is a day we kept as it stood in mid-session: the last
+one before a hole often is. It is listed, `unfinished`, and not changed.)
 ⛔ NO TRADE IS NEVER INFERRED FROM OUR SILENCE. A session is "the vendor has none" only where its proven answer lacks the
 ticker, SETTLED_DAYS or more after it; only then is it not asked about again.
 
@@ -50,8 +52,8 @@ _ET = ZoneInfo("America/New_York")
 
 SESSIONS = max(5, int(os.environ.get("BARS_DAILY_HOLES_SESSIONS", "200")))
 READS = max(1, int(os.environ.get("BARS_DAILY_HOLES_READS", "260")))
-NEIGHBOURS = 2
-AGREE = 0.005                    # our close and the vendor's of one session, on one basis
+NEIGHBOURS = 3
+AGREE = 0.005                    # our close is the vendor's, to this much
 SETTLED_DAYS = 4                 # the vendor's word on a session younger than this is asked for again
 RETRY_DAYS = 7                   # a refused ticker is read again after this long
 MARKET = 5000                    # a whole market's answer has at least this many tickers
@@ -174,39 +176,42 @@ def _rows(sym: str, days: Sequence[int]) -> dict:
 
 class Market:
     """What the night keeps of the sessions it read, for the tickers of `missing` ({session: {tickers lacking it}}): the
-    bars of the missing ones, and every ticker's close (a few MB: 8 bytes a ticker a session)."""
+    bars of the missing ones, and every ticker's low, high and close (some MB: 24 bytes a ticker a session)."""
 
     def __init__(self, missing: dict):
         self.missing = missing
         self._ix = {s: i for i, s in enumerate(sorted({s for xs in missing.values() for s in xs}))}
-        self._bars, self._close = {}, {}
+        self._bars, self._day = {}, {}
 
     def keep(self, ymd: int, market: dict) -> None:
-        closes = array("d", bytes(8 * len(self._ix)))
+        days = array("d", bytes(24 * len(self._ix)))
         for s, i in self._ix.items():
             if s in market:
-                closes[i] = market[s][3]
-        self._close[ymd] = closes
+                _o, h, l, c, _v = market[s]
+                days[3 * i:3 * i + 3] = array("d", (l, h, c))
+        self._day[ymd] = days
         self._bars[ymd] = {s: market[s] for s in self.missing.get(ymd, ()) if s in market}
 
     def read(self, ymd: int) -> bool:
-        return ymd in self._close
+        return ymd in self._day
 
     def bar(self, ymd: int, sym: str) -> Optional[tuple]:
         return self._bars[ymd].get(sym)
 
-    def close(self, ymd: int, sym: str) -> float:
-        """0.0: the vendor has none."""
-        return self._close[ymd][self._ix[sym]]
+    def day(self, ymd: int, sym: str) -> tuple:
+        """(low, high, close); zeros: the vendor has none."""
+        i = 3 * self._ix[sym]
+        return tuple(self._day[ymd][i:i + 3])
 
 
 def judge(sym: str, runs: list, market: Market) -> tuple:
-    """({YYYYMMDD: bar to add}, {YYYYMMDD the vendor lacks}, [why a hole was refused]). A hole with a session (or a
-    neighbour) that was not read is left for another night, and nothing is said of it."""
+    """({YYYYMMDD: bar to add}, {YYYYMMDD the vendor lacks}, [why a hole was refused], {YYYYMMDD: (ours, the vendor's) close
+    of an unfinished neighbour}). A hole with a session (or a neighbour) that was not read is left for another night, and
+    nothing is said of it."""
     from api.services import bars_rebuild
-    add, none, refused = {}, set(), []
+    add, none, refused, unfinished = {}, set(), [], {}
     if bars_rebuild.active(sym):
-        return add, none, ["its daily is served rebuilt, not as stored"]
+        return add, none, ["its daily is served rebuilt, not as stored"], unfinished
     for hole, before, after in runs:
         if not all(market.read(d) for d in (*hole, *before, *after)):
             continue
@@ -216,21 +221,25 @@ def judge(sym: str, runs: list, market: Market) -> tuple:
         if not got:
             continue
         ours = _rows(sym, [*before, *after])
-        why = None
+        why, apart = None, {}
         for side, days in (("before", before), ("after", after)):
-            near = [(d, float(ours[d][3]), market.close(d, sym)) for d in days if d in ours and market.close(d, sym)]
-            off = [x for x in near if abs(x[1] / x[2] - 1.0) > AGREE]
+            near = [(d, float(ours[d][3]), *market.day(d, sym)) for d in days if d in ours and market.day(d, sym)[2]]
+            off = [x for x in near if abs(x[1] / x[4] - 1.0) > AGREE]
+            out = [x for x in near if not x[2] * (1 - AGREE) <= x[1] <= x[3] * (1 + AGREE)]
             if not near:
                 why = f"the vendor has no bar {side} it"
-            elif off:
-                why = f"{_iso(off[0][0])} {side} it is {off[0][1]:g} here and {off[0][2]:g} at the vendor"
+            elif out or len(off) == len(near):
+                x = (out or off)[0]
+                why = f"{_iso(x[0])} {side} it closed at {x[1]:g} here and {x[4]:g} at the vendor"
             if why:
                 break
+            apart.update({x[0]: (x[1], x[4]) for x in off})
         if why:
             refused.append(f"{_iso(hole[0])} to {_iso(hole[-1])}: {why}")
         else:
             add.update(got)
-    return add, none, refused
+            unfinished.update(apart)
+    return add, none, refused, unfinished
 
 
 def period_plan(sym: str, add: dict) -> dict:
@@ -426,7 +435,7 @@ def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause:
             ended = "out of time"
             break
         try:
-            add, none, refused = judge(sym, found[sym], market)
+            add, none, refused, unfinished = judge(sym, found[sym], market)
             n["untraded"] += len(none)
             for d in none:
                 if d <= old:
@@ -434,6 +443,8 @@ def run(now: Optional[datetime] = None, *, read=read_session, clock=None, pause:
             if not (add or refused):
                 continue
             t = {"day": today.isoformat(), "mode": how, "add": [], "refused": refused}
+            if unfinished:
+                t["unfinished"] = [[_iso(d), *unfinished[d]] for d in sorted(unfinished)]
             if add:
                 t["add"] = [[_iso(d), *add[d]] for d in sorted(add)]
                 t["periods"] = {tf: {"new": [p["t"] for p in new],
@@ -470,6 +481,8 @@ def line(sym: str, t: dict) -> str:
                      f"({a[-1][4]:g})")
     for tf, p in (t.get("periods") or {}).items():
         parts.append(f"{tf}: {len(p['new'])} added, {len(p['over'])} remade")
+    if t.get("unfinished"):
+        parts.append("unfinished: " + ", ".join(f"{d} {a:g} (vendor {b:g})" for d, a, b in t["unfinished"]))
     return f"{sym} " + " | ".join([*parts, *(f"REFUSED {x}" for x in t.get("refused") or ())])
 
 
