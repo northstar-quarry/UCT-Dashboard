@@ -16,19 +16,66 @@
 // (undoTurn) reverts every applied step of the last v2 turn, newest first, through the existing group Undo.
 // ISOLATION: a local-only / isolated result is never sent back as a value (`isolated: true`, result null) — the
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
-import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
+import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION, MANIFEST_CONTRACT } from './capabilities'
+import { GROUPS, groupOfAction, selectGroups } from './routing'
+import { selectGroupsV2, routeManifestV2 } from './nlm1/routingV2'
 import { UNDO_ACTION } from './capabilities/about'
-import { agentTurnV2, agentResumeV2, agentStepResult, serverV2Ask } from './agentClient'
+import { agentTurnV2, agentResumeV2, agentStepResult, serverV2Ask, serverV2Preload } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps, clarifyChoices } from './useAgent'
 import { turnContext } from './trace'
 import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
-import { routingV2Active } from './nlm1/flag'
+import { routingV2Active, pickRouter } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
 import { notDoneLines } from './notDone'
+
+/** The server's per-call load limit (turn_v2.MAX_LOAD): at most this many names are ever sent. */
+export const PRELOAD_MAX = 12
+
+/**
+ * V2 PRELOAD (pl-notes V2-LATENCY-1210 (c1); DARK: only while the config serves `v2_preload`, UCT_AGENT_V2_PRELOAD_ENABLED=1):
+ * the action names this turn's message routes to, for the server to load before round 1, so an acting turn can call its
+ * action in its first round instead of spending a round on load_actions.
+ * WHAT IT KEYS ON (no new word list): the router the v1 planner already uses for this message (pickRouter: routing v2,
+ * else v1), with its existing inputs: the manifest-generated lexical index, its curated vocabulary and v1's group regexes
+ * (VOCABULARY-BASED, existing), plus the pending proposal's actions (structural). Order = the router's own priority; the
+ * always-on groups are left out; at most `max` names. null when the router recognised nothing or narrowed nothing.
+ * A preload is EXTRA, never "only these": the server keeps load_actions and the whole action index, so the model can still
+ * load any other action; a wrong or missing preload costs a round, never an action. It never changes what may run.
+ */
+export function preloadNames(manifest, text, { pendingActions = [], recentActions = [], max = PRELOAD_MAX } = {}) {
+  try {
+    const cap = Math.max(0, Math.min(Number.isInteger(max) ? max : 0, PRELOAD_MAX))
+    if (!cap) return null
+    const opts = { pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold }
+    const router = pickRouter()
+    const routed = router(manifest, text, opts)
+    if (!routed?.routing) return null
+    // the router's own selection, for its priority order (routeManifest returns its actions in catalog order)
+    const sel = router === routeManifestV2 ? selectGroupsV2(text, { ...opts, manifest }) : selectGroups(text, opts)
+    if (!sel?.matched) return null
+    const always = new Set(GROUPS.filter(g => g.always).map(g => g.id))
+    const offered = new Set(routed.manifest.map(c => c.name))
+    const out = []
+    for (const g of sel.priority) {
+      if (always.has(g)) continue
+      for (const c of manifest) if (offered.has(c.name) && groupOfAction(c.name) === g && !out.includes(c.name)) out.push(c.name)
+    }
+    return out.length ? out.slice(0, cap) : null
+  } catch { return null }                                 // a preload is an optimisation: it never breaks a turn
+}
+
+/** The v2 request's `preload` (null while the config serves no cap): a pending proposal's actions route first, as for v1,
+ *  and the conversation's last change (session memory's receipt-derived `last_change` actions, STRUCTURAL: what actually
+ *  ran, never the member's words) is the router's `recentActions`, as v1 passes its last plan's actions. */
+export const requestPreload = (manifest, text, pending, recent = []) => {
+  const max = serverV2Preload()
+  const recentActions = Array.isArray(recent) ? recent.filter(a => typeof a === 'string') : []
+  return max > 0 ? preloadNames(manifest, text, { pendingActions: pending?.ops ? pending.ops.map(o => o.action) : [], recentActions, max }) : null
+}
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -620,6 +667,10 @@ export function createStepRunner() {
         // V2-G2: this browser runs a plan group as ONE plan (runGroup); the server groups steps only when told so
         stepGroups: true,
       }
+      // V2 PRELOAD (dark): the key is added only when the config serves a cap AND the router named actions, so with the flag
+      // off the body is master's byte for byte
+      const preload = requestPreload(full, text, pending, mem?.last_change)
+      if (preload) body.preload = preload
       active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0,
         undoBefore: (deps.undoRef?.current || []).map(e => e.id) }
       // VERIFIED COMPLETION: every v2 turn logs its steps and the board's indicators before it, so what ran is read back;

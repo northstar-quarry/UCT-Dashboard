@@ -187,6 +187,10 @@ class TurnIn(BaseModel):
     # V2-G2 (review #782): the browser runs a v2 PLAN GROUP as one plan (steps.js runGroup). Absent/false = an older
     # browser: the server sends one step at a time, as before.
     stepGroups: bool = False
+    # V2 PRELOAD (planner v2 only; v1 never reads it; dark): the action names the browser's router picked for this message,
+    # loaded before round 1 only when UCT_AGENT_V2_PRELOAD_ENABLED=1 (turn_v2.preload_actions validates each against the
+    # manifest). The browser sends it only when the config serves `v2_preload`.
+    preload: Optional[list] = None
     pending: Optional[dict] = None
     recentOutcome: Optional[str] = None
     voice: bool = False
@@ -292,7 +296,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {}),
             # v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED exactly "1", default off; planner v2 only): ABSENT otherwise, so this body
             # is master's whenever it is off or the planner is v1
-            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {})}
+            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {}),
+            # v2 preload (UCT_AGENT_V2_PRELOAD_ENABLED, default OFF; cap UCT_AGENT_V2_PRELOAD_MAX; turn_v2.preload_max): ABSENT while off, so the browser's
+            # v2 turn body carries no `preload` and is master's
+            **({"v2_preload": turn_v2.preload_max()} if turn_v2.preload_max() > 0 else {})}
 
 
 def _study_config(user: dict) -> dict:
@@ -772,6 +779,9 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
     if on_event is not None and planner_v2() and headline is None and not body.reroute and not agent_coach.is_coach_turn(body.context):
         token, v2 = _v2_register(uid)
         v2["step_groups"] = body.stepGroups is True
+        from api.services.uct_agent import turn_v2 as _turn_v2
+        if isinstance(body.preload, list) and body.preload and _turn_v2.preload_max() > 0:
+            v2["preload"] = body.preload
         clock.on_expire(lambda: _v2_unregister(token))
         # CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): each step event names the chat, so the receipts the browser records WHILE
         # the turn runs land in it (on a new chat the browser has no id until the final event; a record without one opens

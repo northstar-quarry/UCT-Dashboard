@@ -112,6 +112,16 @@
       "default": "unset (off)",
       "note": "Planner v2 only (UCT_AGENT_PLANNER=v2). When '1', the v2 tool loop offers the model an `ask_member` tool (strict, in the cached fixed prefix) and one prompt sentence: a call ALONE in its response ends the turn as a `clarify` envelope {question: {text, choices}} (choices cleaned, at most 12 of 80 chars; v1's claim rule turn._honest_question when no change ran); an ask beside other steps is a tool error and the steps run. The browser (steps.js finish) shows it as a question with choices and keeps the member's words with it (askedFor/askedAt), as v1's model clarify does; the v2 store row keeps the question's text for the next turn's history. No wording rule: a prose question stays an answer. Unset or any other value: no tool, no sentence, every v2 request byte for byte as before; v1 is never affected. PENDING: built for a later v2 arm (free oracle measured; a real-AI v2 eval before arming). Rails: tests/test_uct_agent_v2_ask.py, app/src/agent/agentV2Ask.test.jsx. ARM: set UCT_AGENT_V2_ASK_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
     },
+    "UCT_AGENT_V2_PRELOAD_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn_v2.py::preload_enabled (exactly '1' is on)",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "since": "2026-12-10",
+      "default": "unset (off)",
+      "note": "DARK (pl-notes V2-LATENCY-1210 (c1), port of the parked V2 DISCOVERY preload). Planner v2 only (UCT_AGENT_PLANNER=v2). When '1', /api/agent/config carries `v2_preload: <cap>`, the cap being the setting UCT_AGENT_V2_PRELOAD_MAX (default 6, the 12-08 affordability decision; clamped 0..12; 0 is off too); the browser (steps.js requestPreload) then sends the action names its existing router picks for the message (pickRouter: the manifest-generated index, its curated vocabulary and v1's group regexes, plus a pending proposal's actions; no new word list) as `preload`, and the server (turn_v2.preload_actions) loads at most <cap> of them that are in the request's validated manifest before round 1, so an acting turn can act in its first round. A preload is extra, never 'only these': load_actions and the action index stay in every request, and every step still passes _prepare, the browser gates, approvals, the target check, Undo and the read-back. Unset or any other value (or a cap of 0): the key is ABSENT, the browser sends no `preload`, and every v2 request is byte for byte master's; v1 never reads it. Not armed: no arming is authorised. Rails: tests/test_uct_agent_v2_preload.py, app/src/agent/agentPlannerV2Preload.test.jsx. ARM (only on an owner decision): set UCT_AGENT_V2_PRELOAD_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_RAIL_REPAIR_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::rail_repair_enabled ('1' after strip is on)",
