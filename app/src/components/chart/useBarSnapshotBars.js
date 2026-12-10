@@ -32,7 +32,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibil
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -507,6 +507,20 @@ export function useBarSnapshotBars({
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
+  // ⚡⚡ (2026-12-09, "every switch under 60 ms") A TIMEFRAME PRESS PAINTS THE DEVICE'S COPY BY THE SYMBOL SWITCH'S OWN RULE.
+  // A symbol switch paints a held device copy in its key task when the device rule passes it (prefetch.deviceVerdict:
+  // not answered by the server, the store's status paints, and deviceRefusalOf: complete through its stamp, the current
+  // bucket reached in session, not an extended view of a shared key, no kill). The press asked the copy a different
+  // question: its forming bar was judged by WHEN IT WAS WRITTEN (`devWrittenStale`: a server `rev` or proof), which a device
+  // row never carries, so in session every press onto a device copy held the previous timeframe for the server's answer
+  // (`_behindForming`, the empty hold). The copy's own stamp is the device's proof of currentness, the one the switch
+  // reads: a copy the device rule passes is not held for its forming bar's write time (`_behindUnanswered`). The decision
+  // is that one function, asked as the entry stands (`peekOnly`: no re-read while rendering). Anything it refuses waits for
+  // the answer as before. ⛔ (review of #4456) The session clock still comes first: rows short of the forming bucket in
+  // session are behind (`_behindUnanswered`'s first rule, and the edge's `_localTailComplete`), whatever the stamp says.
+  // The rows' rules (the view's need, the lake, the deep history) are unchanged.
+  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
+    && (() => { try { return deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true } catch { return false } })()
   // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
   // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of
   // session only the server's proof through the last close settles a copy, answered or local (edgeSettled 'closed').
@@ -618,7 +632,11 @@ export function useBarSnapshotBars({
       answeredAt: _answeredAt, unanswered: () => _behindUnanswered(snap, tail, f) })
   })()
   function _behindUnanswered(snap, tail, f) {
+    // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
+    // bucket in session are behind whatever the copy's stamp vouches (a 1m copy two minutes short paints, then the server's
+    // missing bars append: a staged paint). Out of session there is no forming bucket and the device's own rule decides.
     if (f != null && typeof tail === 'number' && tail < f) return true
+    if (_devicePaints) return false   // (above: the device rule's own proof of the copy's currentness)
     // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
     // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this
     // life's answer (the same bound), never stale-then-jump
