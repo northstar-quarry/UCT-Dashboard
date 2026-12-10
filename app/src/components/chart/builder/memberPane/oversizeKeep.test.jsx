@@ -30,6 +30,7 @@ import {
   setRuntimeCapabilityAdmission, latchRuntimeAdmission, __resetRuntimeAdmission, runtimeFormingRefusalOf,
 } from '../../engine/runtimeKill'
 import { saveUserDefinition } from '../../../../hooks/useUserDefinitions'
+import { DEFAULT_LIMITS } from '../../engine/runtime/limits'
 
 const paneProps = []
 vi.mock('../../pane/ChartPane', () => ({
@@ -117,7 +118,7 @@ describe('⭐⭐ the door: the preview stays the host answer; what Add keeps rid
     expect(d.oversize.saveAs.lead).toBe(keepAnotherWaySentence(bytes))
     // the per-bar step budget, said before Add in the budget's own words and number (coordinator ruling 2026-11-21)
     expect(d.oversize.saveAs.budget).toBe(keepStepBudgetSentence())
-    expect(d.oversize.saveAs.budget).toBe('On some charts this kept form may go past the number of steps a script may take on one bar (at most 200000); there it stops and says so by name, and draws nothing rather than part of it.')
+    expect(d.oversize.saveAs.budget).toBe(`On some charts this kept form may go past the number of steps a script may take on one bar (at most ${DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR}); there it stops and says so by name, and draws nothing rather than part of it.`)
     const names = d.oversize.saveAs.notes.map((n) => n.name)
     expect(names).toEqual(expect.arrayContaining(['Drawn bar by bar', 'Settles one bar later']))
     expect(keep.meta.repaint).toBe('preview-repaints')

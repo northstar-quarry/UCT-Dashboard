@@ -196,6 +196,18 @@ def test_the_most_traded_symbols_only(monkeypatch):
     assert eth.universe(ASOF) == ["AAA", "BBB", "CCC", "DDD"]
 
 
+def test_1500_symbols_and_any_other_number_by_the_variable_alone(monkeypatch):
+    from api.services import bars_sqlite
+    main = [f"S{i:04d}" for i in range(3600)]
+    monkeypatch.setattr(ffseed, "universe", lambda: main)
+    monkeypatch.setattr(bars_sqlite, "avg_dollar_volume_bulk", lambda *a: {s: 1.0 + i for i, s in enumerate(main)})
+    monkeypatch.delenv("FFSEED_ETH_SYMBOLS", raising=False)
+    assert eth.universe(ASOF) == main[::-1][:1500]
+    for value, want in (("3500", 3500), ("600", 600), ("0", 3600), ("", 1500), ("many", 1500)):
+        monkeypatch.setenv("FFSEED_ETH_SYMBOLS", value)
+        assert len(eth.universe(ASOF)) == want, value
+
+
 def test_a_pack_under_its_floor_is_not_named():
     m, packs = _build(_fake_read(_store()), floor=lambda tf: 2 if tf == "5" else 1)
     assert "5" not in m["tfs"] and "5" not in packs and "15" in m["tfs"]

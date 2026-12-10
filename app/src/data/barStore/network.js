@@ -589,7 +589,7 @@ export function createNetwork({
 
   // `full`: never a `since=` delta (the switch's one re-ask of an own answer still behind: prefetch._askOwn)
   // `fullRead`: the full read a failed edge history queued (F1: its settle, and no other tail's, ends `fullDue`)
-  function _tailJob(r, priority, { warm = false, front = false, full = false, side = false, fullRead: asked = false } = {}) {
+  function _tailJob(r, priority, { warm = false, front = false, full = false, side = false, fullRead: asked = false, newest = false } = {}) {
     // ⛔ (review of #2989, LOW) ANY non-side tail of a split-off key IS its full read (the split off, it asks the whole
     // depth): an abort of the queued one (kick's invalidate, an idle eviction) re-asks through _schedule/_tail without the
     // mark, and only a marked read ended `fullDue`, so the depth stayed "due" for good. Captured when the job runs.
@@ -632,8 +632,11 @@ export function createNetwork({
       bars = Math.min(bars, EDGE_TAIL_BARS)
     }
     const cut = split && wanted > bars && bars === EDGE_TAIL_BARS
-    const from = deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
-    const delta = !full && from != null && deltaWithinBudget(p.tf, from, now(), bars)
+    // (`newest`: only the rows from the server's newest one on, prefetch.recheckTail. A handful, however long ago that row
+    // was: no budget to check. The rows before it are re-read by the key's ordinary polls.)
+    const newestT = newest && isIntradayTf(p.tf) && !p.window && s.restSeen && !s.needsFull ? serverTailOf(s) : null
+    const from = newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
+    const delta = !full && from != null && (newestT != null || deltaWithinBudget(p.tf, from, now(), bars))
     lastDelta.delete(r.key)
     lastDelta.set(r.key, !!delta)
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
@@ -2520,10 +2523,19 @@ export function createNetwork({
      * server holding only today's few rows while it backfills shares no bar with a lake that ends yesterday, the
      * reducer keeps none of it, and the history that exists would fill in after the paint. False without a lake.
      * ⛔ Not the proof of a whole series (reducer `wholeFrom`, historyComplete): the server may still be fetching more.
+     * ⭐ A WINDOW (a chart at a past date) is read ONCE, whole (`_nextDelay`), and never scrolls back: once answered, and not
+     * `filling`, nothing more of it is coming, however wide the view (the sweep's dated charts under a 5,800-bar zoom, 600
+     * and 4,000 rows: held 4 s every time). Not while a read of it is out, or rows of the lake's wait to join it.
      */
     nothingOlder(key) {
       const p = parseKey(key)
-      if (!p || p.window || !isIntradayTf(p.tf) || !history?.olderBars) return false
+      if (!p || !isIntradayTf(p.tf)) return false
+      if (p.window) {
+        const w = registry.peek(key)
+        const r = keys.get(key)
+        return !!w?.restSeen && w.bars.length > 0 && !w.error && !r?.inflight && !r?.side && !r?.filling && !r?.pendingDeepen && !fillRounds.has(key)
+      }
+      if (!history?.olderBars) return false
       const from = heldFrom.get(key)
       const s = registry.peek(key)
       return from != null && !!s?.restSeen && s.bars.length > 0 && s.bars[0].t <= from
@@ -2759,7 +2771,7 @@ export function createNetwork({
      * flight is aborted only when the last one-shot waiter has left AND no subscriber holds
      * the key — a prefetch or a mounted chart riding the same request never loses it.
      */
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0 } = {}) {
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       r.depth = Math.max(r.depth, depth || 0)
@@ -2771,7 +2783,7 @@ export function createNetwork({
       // A key a chart is subscribed to is LIVE: a one-shot ask of it rides the chart's rank and
       // never goes out as a shed-able `&warm=1` warm.
       const live = r.refs > 0
-      const out = _tail(r, live ? _best(r.priority, priority) : priority, live ? { front, full } : { warm, front, full })
+      const out = _tail(r, live ? _best(r.priority, priority) : priority, live ? { front, full, newest } : { warm, front, full, newest })
       r.once = (r.once || 0) + 1
       let left = false
       const leave = () => { if (!left) { left = true; r.once-- } }

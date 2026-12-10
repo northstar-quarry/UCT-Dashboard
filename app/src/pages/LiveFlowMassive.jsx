@@ -1647,7 +1647,7 @@ function DateRail({ targetDate, onDateChange, onRange, rangeDays }) {
     return (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <label style={{ color: P.dm, fontSize: 12 }}>Date:</label>
-        <Input aria-label="Date"
+        <Input aria-label="Date" data-reload-safe=""
           type="date" value={iso}
           onChange={(e) => {
             const v = e.target.value;
@@ -2320,7 +2320,7 @@ function TuningPanel({ thresholds, onChange, onSave, onReset, dirty, alerts, aut
             </span>
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 11,
               fontWeight: 700, color: autoPushCfg.enabled ? DIR_BULL : P.dm }}>
-              <Checkbox checked={!!autoPushCfg.enabled}
+              <Checkbox checked={!!autoPushCfg.enabled} data-reload-safe=""
                 onChange={e => onAutoPush && onAutoPush({ enabled: e.target.checked })} />
               {autoPushCfg.enabled ? "ON" : "OFF"}
             </label>
@@ -2332,25 +2332,25 @@ function TuningPanel({ thresholds, onChange, onSave, onReset, dirty, alerts, aut
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 10, color: P.dm }}>
             <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-              <Checkbox checked={!!autoPushCfg.alpha_gold}
+              <Checkbox checked={!!autoPushCfg.alpha_gold} data-reload-safe=""
                 onChange={e => onAutoPush && onAutoPush({ alpha_gold: e.target.checked })} /> Alpha Gold
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
                    title="Aggregate ask-side build (sweeps + blocks) ≥ $3M on one LEAP contract (DTE ≥ 180), near-the-money. Institutional conviction the single-print tiers miss.">
-              <Checkbox checked={autoPushCfg.alpha_leaps !== false}
+              <Checkbox checked={autoPushCfg.alpha_leaps !== false} data-reload-safe=""
                 onChange={e => onAutoPush && onAutoPush({ alpha_leaps: e.target.checked })} /> Alpha LEAPS
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-              <Checkbox checked={!!autoPushCfg.grade_a}
+              <Checkbox checked={!!autoPushCfg.grade_a} data-reload-safe=""
                 onChange={e => onAutoPush && onAutoPush({ grade_a: e.target.checked })} /> Grade A / A+
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
                    title="Aggregate ask-side build (sweeps + blocks) ≥ $1M on one strike of a name that normally sees no flow. Catches conviction on quiet tickers that no single print surfaces.">
-              <Checkbox checked={autoPushCfg.ask_accum !== false}
+              <Checkbox checked={autoPushCfg.ask_accum !== false} data-reload-safe=""
                 onChange={e => onAutoPush && onAutoPush({ ask_accum: e.target.checked })} /> Ask Accumulation
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-              <Checkbox checked={!!autoPushCfg.size_sweep_enabled}
+              <Checkbox checked={!!autoPushCfg.size_sweep_enabled} data-reload-safe=""
                 onChange={e => onAutoPush && onAutoPush({ size_sweep_enabled: e.target.checked })} /> Size B sweeps &ge; $3M
             </label>
           </div>

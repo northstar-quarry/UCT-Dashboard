@@ -16,6 +16,9 @@ import { createDeviceClient } from './client'
 import { memoryIO } from './io'
 import { deviceServesTf, setDeviceWmNamed, DEVICE_WM_STORAGE_KEY } from './tfs'
 import { periodKeyOf } from './resample'
+// W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once): this file states the off half too.
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
 
 const FIX = JSON.parse(readFileSync(fileURLToPath(new URL('./__fixtures__/wm_from_daily.json', import.meta.url)), 'utf8'))
 const unix = (k) => Date.UTC(Math.floor(k / 10000), Math.floor(k / 100) % 100 - 1, k % 100) / 1000
