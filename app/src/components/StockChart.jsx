@@ -311,7 +311,7 @@ import useQuietRealtimePrices from '../hooks/useQuietRealtimePrices'
 import { readLiveQuote, readLiveFeed } from '../lib/liveQuote'
 import { getSnapshot as getLivePriceStoreSnapshot } from '../hooks/livePriceStore'
 import { _packStillIngesting, setPrefetchShowExtended, barsBeforeUrl, registerSymbolWarmer } from '../utils/prefetchBars'
-import { resolveShowExtended, resolveShowOvernight, setViewShowOvernight } from '../utils/viewSession'
+import { resolveShowExtended, resolveShowOvernight, holdOvernightView } from '../utils/viewSession'
 import { useOvernightBars } from './chart/useOvernightBars'
 import { mergeOvernight, TRADING_DAY_SHIFT_SEC } from '../data/overnight/overnightSession'
 import { sessionClampApplies } from '../data/barStore/extendedSession'
@@ -6714,13 +6714,14 @@ function StockChartBody({
   // publishes in the task its layer is shown (a flip: the new front's), and whenever its session changes while shown.
   // A chart with no layer handle (or an <Activity> board's) publishes as before.
   const showOvernight = resolveShowOvernight(cs, forceExtendedHours)
+  useEffect(() => (showOvernight ? holdOvernightView() : undefined), [showOvernight])
   useEffect(() => {
     const vis = boardVisibility
-    const publish = () => { if (!boardHiddenNow(vis)) { setPrefetchShowExtended(showExtended); setViewShowOvernight(showOvernight) } }
+    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(showExtended) }
     publish()
     if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return undefined
     return vis.subscribe(publish)
-  }, [showExtended, showOvernight, boardVisibility])
+  }, [showExtended, boardVisibility])
   // Latest showExtended, read by the live-tick writers (which are callbacks and
   // would otherwise close over a stale value). When false (RTH), the live path
   // must not paint pre/post-market intraday bars — mirroring the sessionBars fetch
@@ -9847,7 +9848,7 @@ function StockChartBody({
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
-    sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
+    sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (2026-12-04) a currency pair: its D/W/M bars follow the server's live cadence (useLegacyChartBars `_pairDailyLive`)
     roundTheClock,
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
