@@ -12,8 +12,10 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { renderHook, act } from '@testing-library/react'
+import { render, renderHook, act } from '@testing-library/react'
 import useDrillWorkspace, { drillWorkspaceValue } from './drillWorkspace'
+import { WorkspaceContext, useWorkspace } from '../../charts/WorkspaceContext'
+import { chartGroupKey, decisionFor, registerMember } from '../../../hooks/handoffGroups'
 
 const src = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
 
@@ -131,6 +133,40 @@ describe('useDrillWorkspace — the live link between list and chart', () => {
     // Watchlists memoizes its row-select handler on this callback; an unstable
     // identity re-renders every row on every selection.
     expect(result.current.setGroupSym).toBe(first)
+  })
+
+  // (2026-12-10) the drill's chart took neither the press's device read nor its one-task decision, and no next row was drawn
+  // ahead for it: its workspace had no symbol store, which is what all three are scoped to
+  it('a pick reads the device copy and decides in the press, before the symbol is written; a repeat does neither', () => {
+    const { result } = renderHook(() => useDrillWorkspace({ initialSym: 'AEHR' }))
+    const ws = result.current
+    const seen = []
+    const off = registerMember(ws.groupSymsStore, chartGroupKey('A'), 1, {
+      prime: (s) => seen.push(['read', s, ws.groupSymsStore.get().A]),
+      canShowNow: (s) => { seen.push(['asked', s]); return true },
+      showDecided: () => {}, tf: () => 'D',
+    })
+    act(() => { ws.setGroupSym('A', 'COHU') })
+    expect(seen).toEqual([['read', 'COHU', 'AEHR'], ['asked', 'COHU']])
+    expect(ws.groupSymsStore.get().A).toBe('COHU')
+    expect(decisionFor(ws.groupSymsStore, chartGroupKey('A'))?.sym).toBe('COHU')
+    act(() => { ws.setGroupSym('A', 'COHU') })
+    act(() => { ws.setGroupSym('B', 'NVDA') })
+    expect(seen).toHaveLength(2)
+    off()
+  })
+
+  it('a widget reading the workspace follows every pick, through a host that spreads the value; the host itself is not re-rendered', () => {
+    let hostRenders = 0, ws = null
+    const Reader = () => useWorkspace().groupSyms.A
+    const Host = () => { hostRenders += 1; ws = useDrillWorkspace({ initialSym: 'AEHR' }); return <WorkspaceContext.Provider value={{ ...ws }}><Reader /></WorkspaceContext.Provider> }
+    const { container } = render(<Host />)
+    expect(container.textContent).toBe('AEHR')
+    act(() => { ws.setGroupSym('A', 'COHU') })
+    expect(container.textContent).toBe('COHU')
+    act(() => { ws.setGroupSym('A', null) })
+    expect(container.textContent).toBe('')
+    expect(hostRenders).toBe(1)
   })
 
   it('gives each board its own chart-api registry and crosshair bus', () => {
