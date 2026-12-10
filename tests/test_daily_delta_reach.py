@@ -215,6 +215,19 @@ def test_a_whole_read_that_is_only_yahoos_writes_nothing(thin, store):
         massive.get_agg_bars = real
 
 
+@pytest.mark.parametrize("plain", [0, 1])
+def test_nor_one_whose_newest_bar_alone_is_a_plain_row(thin, store, monkeypatch, plain):
+    """What Yahoo's whole answer looks like where Massive gave none: every row add-only, its newest perhaps not."""
+    newest = min(n for n in thin["m"] if n > 40)
+    before = min(n for n in thin["m"] if n > newest)
+    _hold(store, dict(_bar(before, c=15.0), h=15.0), _bar(newest))
+    rows = [store.AddOnlyBar(b) for b in thin["y"]]
+    if plain:
+        rows[-1] = dict(rows[-1])
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda t, n, deep=False: rows)
+    assert bars_fetch._delta_daily("XLP", _ymd(newest)) == []
+
+
 @pytest.mark.parametrize("tf, delta", [("W", "_delta_weekly"), ("M", "_delta_monthly")])
 @pytest.mark.parametrize("close, whole", [(1.5, False), (15.0, True)])
 def test_weeks_and_months_too(vendor, store, monkeypatch, tf, delta, close, whole):

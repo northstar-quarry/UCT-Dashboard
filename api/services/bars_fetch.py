@@ -4317,7 +4317,10 @@ def _joined(ticker: str, tf: str, got: list[dict], new: list[dict], last_ts: int
         if abs(float(r[4]) / c - 1.0) <= _JOIN_TOL:
             return new
         whole = {"D": _fetch_daily, "W": _fetch_weekly, "M": _fetch_monthly}[tf](ticker, 60000, deep=True)
-        return whole if any(not isinstance(b, _sqlite.AddOnlyBar) for b in whole) else []     # (Yahoo's alone: none)
+        # (Massive's read can fail the second time, and what comes back is then Yahoo's: `AddOnlyBar`s, or its newest bar
+        # alone. Only an answer that holds THIS day again, as Massive's, replaces the series.)
+        again = {int(b["t"].replace("-", "")) for b in whole if not isinstance(b, _sqlite.AddOnlyBar)}
+        return whole if int(r[0]) in again else []
     return new
 
 
