@@ -316,6 +316,9 @@ describe('the front end\'s reads of the bars', () => {
       // engine 83/84: "are there bars at all" (the count's class: `none`), with the symbol's timezone read through
       // `bindConsts` (reported, so the memo checks it); sessionReuseIdentity.test.js lists the same line
       "const exchangeZone = bars.length > 0 && bindConsts['syminfo.timezone'] === 'America/New_York' ? 'America/New_York' : null",
+      // PICK ON THE CHART: "are there bars at all" (the count's class `none`): a run waits for a `confirm = true` pick,
+      // the door's compile check (no bars) stands the default in (`bindPickInput`)
+      'if (bars.length > 0) throw awaitingPickRefusal(call, name, at)',
     ]
     const unknown = reads.filter((r) => !KNOWN.includes(r))
     expect(unknown).toEqual([])

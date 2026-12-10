@@ -418,17 +418,17 @@
  *  about text, and the run stopped `interpret:bind-time-text` with the field settled. An unsettled field still refuses
  *  by name. Census (run-owned drawings): 8 stopped this way. Witness: volatility-coil-edge-bullbyte RDDT 1D
  *  (2026-11-17) grades MATCH (was DIVERGE). Rail: runtime/__tests__/censusSyminfoText.test.js. */
-/** 105 = (feat/pine-confirm-pick) PICK ON THE CHART. A runtime document's `input.time(…, confirm = true)` and
+/** NUMBER PENDING = (feat/pine-confirm-pick; the coordinator numbers the train) PICK ON THE CHART. A runtime document's `input.time(…, confirm = true)` and
  *  `input.price(…, confirm = true)` (v4's `input(…, type = input.time|price, confirm = true)` too; `confirm` named or
  *  positional index 5) are minted as settings with NO default and `pick: 'time'|'price'` (`runtimeInputs.js::pickOf`),
  *  as TradingView creates no study until the member picks (capture Q-D5, docs/pine/evidence/2026-12-10-ruling-0927-
  *  c45-captures/EVIDENCE.md). A run with bars and no picked value refuses `runtime:awaiting-pick` ("Waiting for you to
  *  set <title> on the chart."); a picked value runs, even one equal to the author's default. ⚰️ `input.price(…,
  *  confirm = true)` used to run on its default. The door's compile check (no bars) stands the default in, so the door
- *  mints the document. The translator lanes are unchanged (`timeInputDefaultOf` keeps its `confirm` refusal). Bumped
- *  because a saved price-confirm document's spec changes (default -> pick). Rails runtime/__tests__/runtimeInputsPick.test.js,
+ *  mints the document. The translator lanes are unchanged (`timeInputDefaultOf` keeps its `confirm` refusal). Needs a
+ *  bump because a saved price-confirm document's spec changes (default -> pick). Rails runtime/__tests__/runtimeInputsPick.test.js,
  *  ast/ruling0927.test.js, tests/test_runtime_input_kinds.py. */
-export const SCRIPT_ENGINE_VERSION = 105
+export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
