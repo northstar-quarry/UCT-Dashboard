@@ -225,6 +225,13 @@ def test_the_vendors_daily_is_read_again(env, now, read, again, today):
     assert (("SPX", "D") in env.kicked) is again
 
 
+def test_and_while_one_can_only_be_built_from_bars_that_stopped(env):
+    env.pin(IN_SESSION)
+    c = five(env, "12:00", at("12:04"))
+    env.seed("SPX", "D", DAILY + [SNAP], saved_at=NOON)
+    assert last(env, SNAP)["c"] == c and env.kicked == [("SPX", "D")]
+
+
 def test_it_is_not_while_one_can_be(env):
     env.pin(IN_SESSION)
     five(env, "13:00", IN_SESSION - 60)

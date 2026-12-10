@@ -2171,8 +2171,9 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
     if held and read_at >= close_ts + SETTLED_AFTER_CLOSE_S:
         return None
     made = _todays_build(sym, now, read_at)
-    if made is None:
+    if made is None or made[1] < min(now, close_ts) - DEVELOPING_MAX_LAG_S:
         _reread_daily(sym, now)
+    if made is None:
         return None
     built, reaches = made
     if tail_t is not None and tail_t > built["t"]:
@@ -2185,7 +2186,7 @@ def with_todays_session(ticker: str, bars: list, now: Optional[float] = None) ->
 
 
 def _reread_daily(sym: str, now: float) -> None:
-    """Today's bar cannot be built: from the open until the session settles, read the vendor's daily again, in the
+    """Today's bar cannot be built, or only from bars that stopped: from the open until the session settles, read the vendor's daily again, in the
     background, once the copy is `DAILY_REREAD_S` old."""
     close = _session_close_ts(now)
     _today, open_ts, _close = _session_of(now)
