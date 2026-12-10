@@ -84,6 +84,8 @@ POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER
 # batch 8n freeze trim (12-10): the four names removed from the allowlist are popped always too
 POP_ONLY += ("UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS",
              "UCT_AGENT_V2_TARGET_CHECK_INSIST")
+# batch 8n option (1) inert-flag trim (12-10): the two flags with no reader at S leave the allowlist and are popped always
+POP_ONLY += ("UCT_AGENT_V2_FASTPATH", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED")
 
 
 def _child_env(env, names):
