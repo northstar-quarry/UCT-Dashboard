@@ -3191,11 +3191,13 @@ export function createPrefetch(o = {}) {
     // answer is usually held by Enter.
     const closedBehind = (s) => _behindClock(key, s)
     const held = S().peek(key)
-    // (2026-12-10) the extended 1h chart's own depth is up to 50,000 rows, and no device copy covers Enter meanwhile: its
-    // frame's pieces only, as a linked key's (_linkedFrame). Every other timeframe's whole depth, as below.
-    const ownFrame = p.session === 'eth' ? _linkedFrame(T, key, [tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])]) : 0
+    // ⛔ (2026-12-10) ITS FRAME'S PIECES, as a linked key's (_linkedFrame), never its whole depth: a regular-hours 5m
+    // answer draws ~468 of the 600 rows a switch needs, so Enter waited for all 20,000 rows being read for the one piece
+    // holding the rest (the two share one load), and that read competed with the linked charts'. The rest of the depth
+    // is off the left edge: the shown chart reads it once the member stays (network `_payShown`).
+    const ownFrame = _linkedFrame(T, key, [tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])])
     // the flip paints it as it is; or, behind, it was answered a moment ago (Enter asks for itself: prepareForDisplay)
-    // ⭐ ...WITH ITS WHOLE DEPTH (2026-11-26, typed vs arrow on a board with a list). A typed LIST member is held this way
+    // ⭐ ...WITH ITS DEPTH (its whole depth 2026-11-26, its frame's since 2026-12-10; typed vs arrow on a board with a list). A typed LIST member is held this way
     // (the list's warm answered it, ~500-1,100 bars) and nothing joined its lake depth before Enter: the first frame drew
     // the answer's rows and the chart's own subscribe loaded the lake after it (pieces asked +31 ms, the whole chart drawn
     // a second time +85-400 ms), where an arrow onto the next row paints the whole depth at once (the neighbour hold's
@@ -3254,10 +3256,10 @@ export function createPrefetch(o = {}) {
       // a copy behind the clock is asked even when its status says it is satisfied (ASK_AGAIN: no status is)
       const s = await ensure(key, { until: behind ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: s0 || {} })
       if (ctl.signal.aborted && !mine.kept) return false
-      // ⭐ AND ITS WHOLE DEPTH BEFORE ENTER (2026-11-17): the handoff paints a held key at once, so a
+      // ⭐ AND ITS FRAME'S DEPTH BEFORE ENTER (2026-11-17; the whole of it until 2026-12-10): the handoff paints a held key at once, so a
       // key held with only the answer's ~1,150 bars painted shallow and the depth joined a blink later
-      // (production A/B: first frame ~1,100 bars, the lake's depth ~250 ms after). The lake's whole
-      // depth joins it now, while the member is still typing.
+      // (production A/B: first frame ~1,100 bars, the lake's depth ~250 ms after). The rows its view
+      // draws join it now, while the member is still typing.
       if (typed === mine) _joinLake(key, null, ownFrame)
       // (an intraday answer early in a bucket can be the forming bar alone: still the server's answer)
       return s?.restSeen && !s.error && (s.depth || s.developing) ? 'network' : false
@@ -3441,8 +3443,8 @@ export function createPrefetch(o = {}) {
           return
         }
         if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'visible', signal }); return }   // the edge's history
-        // the edge's lake pieces (2026-12-10: an extended 1h key's, as the typed warm's that follows: one prime per key)
-        _primeFrame(k, p.session === 'eth' ? _linkedFrame(String(p.sym), k, [tf], showExtended) : 0)
+        // the edge's lake pieces its view draws (2026-12-10; as the typed warm's that follows: one prime per key)
+        _primeFrame(k, _linkedFrame(String(p.sym), k, [tf], showExtended))
       }).catch(() => {})
     }
     return n
