@@ -42,7 +42,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 
 import ChartPane from './ChartPane'
 import { viewNeed } from '../paintLog'
-import { TYPED_LINKED_QUIET_MS } from '../typedLinkedPrime'
+import { TYPED_LINKED_QUIET_MS, quietBackgroundTask } from '../typedLinkedPrime'
 import { registerMember, chartGroupKey } from '../../../hooks/handoffGroups'
 import { primeTypedIntent } from '../../../pages/charts/widgets/typedIntentPrime'
 
@@ -275,33 +275,46 @@ test('linked charts: the prime is a background-priority task where the page offe
   } finally { vi.useRealTimers(); delete globalThis.scheduler }
 })
 
-test('linked charts, 4 members: a keystroke adds under 1 ms, and every member is primed well before a typical Enter', async () => {
-  // four linked charts through the real group (handoffGroups) and the host's real prime (typedIntentPrime); each member's
-  // prime costs PRIME_MS of synchronous work (the hydrate's memory half, the device-cache look)
-  const PRIME_MS = 2
+test('the keystroke only sets a timer: no prime, no scheduler task, one wait however many keys (CONTROL: the quiet then runs it once)', () => {
+  const postTask = vi.fn((fn) => { fn(); return Promise.resolve() })
+  globalThis.scheduler = { postTask }
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const fn = vi.fn()
+    const task = quietBackgroundTask(fn)
+    for (let i = 0; i < 18; i++) {
+      task.ask(`T${i}`)
+      expect(vi.getTimerCount(), 'the newest ask is the only thing waiting').toBe(1)
+    }
+    expect(fn).not.toHaveBeenCalled()
+    expect(postTask).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(TYPED_LINKED_QUIET_MS)
+    expect(fn.mock.calls).toEqual([['T17']])
+    expect(postTask).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers(); delete globalThis.scheduler }
+})
+
+test('linked charts, 4 members: no member is primed inside a keystroke; each is primed once, well before a typical Enter', () => {
+  // four linked charts through the real group (handoffGroups) and the host's real prime (typedIntentPrime)
   const scope = {}
   const primed = []
-  const offs = [0, 1, 2, 3].map((i) => registerMember(scope, chartGroupKey('red'), `m${i}`, {
-    prime: (sym) => { const t = performance.now(); while (performance.now() - t < PRIME_MS) { /* work */ } primed.push([i, sym, performance.now()]) },
-  }))
+  const offs = [0, 1, 2, 3].map((i) => registerMember(scope, chartGroupKey('red'), `m${i}`, { prime: (sym) => { primed.push([i, sym]) } }))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     pane({ onTypedIntent: (s) => primeTypedIntent(scope, 'red', s) })
     const lane = chartSearch().onTypedLocal
     const TOPS = ['AAPL', 'AMD', 'AMZN', 'AMAT', 'ABNB', 'ADBE']
-    const costs = []
     for (let i = 0; i < 18; i++) {
-      const t = performance.now()
       lane([TOPS[i % TOPS.length], 'MSFT'])
-      costs.push(performance.now() - t)
+      expect(primed, 'nothing primed while keys arrive').toEqual([])
+      vi.advanceTimersByTime(TYPED_LINKED_QUIET_MS - 10)
+      expect(primed, 'nor between two keys').toEqual([])
     }
-    const last = performance.now()
-    expect(primed, 'nothing primed inside the keystrokes').toEqual([])
-    costs.sort((a, b) => a - b)
-    expect(costs[Math.floor(costs.length / 2)], `keystroke ms, median of ${costs.length}`).toBeLessThan(1)
-    while (primed.length < 4 && performance.now() - last < ENTER_AFTER_MS + 200) await wait(5)
-    expect(primed.map(([i, s]) => [i, s])).toEqual([0, 1, 2, 3].map((i) => [i, TOPS[17 % TOPS.length]]))
-    expect(Math.max(...primed.map((p) => p[2])) - last, 'every member primed before a typical Enter').toBeLessThan(ENTER_AFTER_MS)
-  } finally { offs.forEach((off) => off()) }
+    vi.advanceTimersByTime(ENTER_AFTER_MS - 100 - (TYPED_LINKED_QUIET_MS - 10))
+    expect(primed).toEqual([0, 1, 2, 3].map((i) => [i, TOPS[17 % TOPS.length]]))
+    vi.advanceTimersByTime(1000)
+    expect(primed).toHaveLength(4)
+  } finally { vi.useRealTimers(); offs.forEach((off) => off()) }
 })
 
 test('linked charts: a host that throws costs this pane nothing (its own device read still leaves)', () => {
