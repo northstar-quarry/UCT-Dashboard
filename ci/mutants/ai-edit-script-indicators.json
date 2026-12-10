@@ -87,8 +87,8 @@
    "id": "AE-10",
    "mutant": "the JavaScript lane is not given the working program (dev case: the band follow-up)",
    "file": "api/services/definition_conversation.py",
-   "from": "turns=turns, prior=prior, kept=keep)",
-   "to": "turns=turns, prior=None, kept=keep)",
+   "from": "turns=turns, prior=prior, kept=keep, picture=picture)",
+   "to": "turns=turns, prior=None, kept=keep, picture=picture)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "band_follow_up_edits_that_program"
   },

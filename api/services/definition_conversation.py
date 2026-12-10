@@ -14690,6 +14690,12 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
 
     ⭐ G1: a picture is billed by its pixels, never its bytes (a 5 MB upload is resized), so it is counted here as the
     picture reader's own worst case (`IMAGE_TOKENS_WORST`), not as megabytes of base64 a failed call would charge."""
+    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": priced_messages(messages)}
+
+
+def priced_messages(messages: List[dict]) -> List[dict]:
+    """``messages`` as `dc.charge_unreported` prices them: each picture as the picture reader's worst case in tokens
+    (`IMAGE_TOKENS_WORST`), never its base64 bytes. Every lane that sends a picture (this one, both script lanes)."""
     from api.services import indicator_from_image as vision
 
     def priced(block: Any) -> Any:
@@ -14697,9 +14703,8 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
             return {"type": "image", "source": {"type": "base64", "data": "x" * vision.IMAGE_TOKENS_WORST}}
         return block
 
-    sent = [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
+    return [{**m, "content": [priced(b) for b in m["content"]]} if isinstance(m, Mapping) and isinstance(m.get("content"), list)
             else m for m in messages]
-    return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": sent}
 
 
 #: ⭐⭐ (2026-12-04, frontier F022, local rig) AN ANSWER CUT AT THE OUTPUT LIMIT IS A FRAGMENT, SAID AS ONE. A 12-month
@@ -15541,8 +15546,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
 
     ⭐⭐ G1: ``image`` is a picture of a chart sent with this turn (``{media_type, data}``, base64), or None. It is
-    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``), and a
-    picture turn is a formula turn only (the script lane, which would not see the picture, is not tried).
+    read by the same model call as the words, under the picture reader's switch and file rules (``picture_of``, refused
+    there before anything is spent). ⭐⭐ (2026-12-10) A picture turn takes the ordinary routes (`_with_script_lane`),
+    and every script call of it sees the picture too: what the formula lane declines from it, a script lane draws.
 
     ``saved`` reads this member's OWN saved indicators (`saved(user_id)` -> their definitions), or
     None for a turn that offers no usual choice (every test that does not ask for one). It is
@@ -15608,8 +15614,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
                                           readings=readings, working=working)
 
-            carried_picture = None
-            if image is not None and _view_is_empty(view):
+            # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
+            picture, carried_picture = picture_of(image)
+            if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
                 pic_prior, pic_refusal = carried_script(script)
@@ -15624,12 +15631,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                                        snippets=snippets, working=working, authoring=authoring)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
-                (formula_turn if image is not None else
-                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
-                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
-                                           admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
-                                           carried=script, kept=refused_patch_rule(browser_refusal)))),
+                lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
+                                          snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
+                                          admin=admin, accepts=accepts, script_refusal=script_refusal,
+                                          cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
+                                          carried=script, kept=refused_patch_rule(browser_refusal),
+                                          picture=picture)),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
@@ -16934,7 +16941,8 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None,
+                      picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -16949,7 +16957,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         failed for any other reason leaves the formula turn's own answer standing.
       * ⭐⭐ (2026-12-03, frontier F024) ``kept``: what the formula patch the app refused this turn measured
         (`refused_patch_rule`). When the formula lane's repair declines and a script answers instead, the script is
-        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh."""
+        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh.
+      * ⭐⭐ (2026-12-10) ``picture``: a picture turn's picture (`picture_of` accepted it). Every script call of the turn
+        sees it, so a picture the formula lane declines (boxes, labels, segments, tables) is drawn by a script lane."""
     from api.services import script_conversation as sc
     # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
     # about a script is never answered by a formula built from its words alone (the lane closed included)
@@ -17002,7 +17012,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
-                              turns=turns, prior=pine_prior, kept=keep, built_in=built_in)
+                              turns=turns, prior=pine_prior, kept=keep, built_in=built_in, picture=picture)
 
     def built_in_or_build(result: Dict[str, Any], entry_id: Optional[str]) -> Dict[str, Any]:
         # ⭐⭐ (round 6) the model said the built-in covers everything asked: the door's own offer (or, for a browser that
@@ -17033,7 +17043,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["handed_off"] = True
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=prior, kept=keep)
+                           turns=turns, prior=prior, kept=keep, picture=picture)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
