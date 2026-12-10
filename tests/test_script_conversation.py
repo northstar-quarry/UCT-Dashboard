@@ -155,6 +155,17 @@ def test_a_loop_over_an_arrays_indexes_is_guarded_before_the_member_gets_it(conv
     assert "if array.size(a) > 0\n    for i = 0 to array.size(a) - 1\n        s += array.get(a, i)" in r["script"]["pine"]
 
 
+def test_a_nested_colour_choice_is_written_flat_before_the_member_gets_it(conv, clean_env, model, lane):
+    """(2026-12-10, house gallery macd-histogram-regime) the chart does not read a `?:` nested in an arm and drew the
+    four-colour histogram in the text colour: the door writes the one flat chain it means
+    (`pine_authoring.flatten_colour_choices`)."""
+    nested = GOOD + "c = close > open ? (close > close[1] ? color.lime : color.green) : color.red\nplot(close, \"C\", color=c)\n"
+    model([writes(nested)])
+    r = ask(conv)
+    assert ("c = close > open and close > close[1] ? color.lime : close > open ? color.green : color.red"
+            in r["script"]["pine"])
+
+
 def test_a_read_of_a_possibly_empty_array_is_guarded_before_the_member_gets_it(conv, clean_env, model, lane):
     """(2026-12-10, house gallery vcp) Pine v5's `and` evaluates both sides, so `array.size(bs) > 0 and
     array.first(bs) ...` still stops the script on bar 1: the door puts the read under a lazy `?:` arm

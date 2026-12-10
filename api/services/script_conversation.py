@@ -1107,6 +1107,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if guarded != pine:
             trace["script"]["empty_array_loops"] = guarded.count("\n") - pine.count("\n")
             pine = guarded
+        # ⭐⭐ (2026-12-10, house gallery macd) a colour chosen by a `?:` nested in an arm is not read by the chart (drawn in
+        # the text colour): written as the one flat chain it means, which is, with no call (rule 4 tells the model)
+        flat = pine_authoring.flatten_colour_choices(pine)
+        if flat != pine:
+            trace["script"]["flat_colour"] = True
+            pine = flat
+
         # ⭐⭐ (2026-12-10, house gallery vcp) and a read of an array that can be empty (`array.first/last/get/pop/shift`),
         # where Pine v5's eager `and` does not protect it: put under a lazy `?:` arm or an `if`, with no call
         read_guarded = pine_authoring.guard_empty_array_reads(pine)
