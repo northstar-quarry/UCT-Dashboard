@@ -8472,8 +8472,14 @@ function StockChartBody({
   // the bottom-right of the plot when a symbol has no earnings marker. Positioned
   // imperatively (no React re-render) while the button is shown.
   const presentBtnElRef = useRef(null)
+  // ⭐ (2026-12-10) AT A DATE THE WAY BACK IS ALWAYS ON THE CHART. The header's Latest button goes with the date box when a
+  // narrow pane's one-row header runs out of room (ChartPane `rowHideDateNav`), and an intraday chart at a date reads the
+  // window that ENDS there: its last bar is in view, so `lastBarOff` never showed this button. Handing the date back is
+  // all it does then (the Latest button's own act), never the view reset.
+  const _atDate = anchorWidth > 0 && !!anchorDate && !!onAnchorRelease
+  const _toPresent = _atDate || lastBarOff
   useEffect(() => {
-    if (!lastBarOff || !chartReady) return undefined
+    if (!_toPresent || !chartReady) return undefined
     const BTN = 26, GAP = 9
     let alive = true
     const position = () => {
@@ -8542,7 +8548,7 @@ function StockChartBody({
     const unsubRange = onVisibleLogicalRange(chartRef.current, wake)
     return () => { alive = false; cancelAfterPaint(startH); fl.stop(); try { unsubRange() } catch { /* gone */ } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastBarOff, chartReady])
+  }, [_toPresent, chartReady])
   const buildRegionSections = useCallback((region, clickPrice) => {
     const setCs = (path, value) => {
       const next = { ...cs }
@@ -22434,7 +22440,11 @@ function StockChartBody({
               // session): the symbol IS carried, so the provider sentence below would be untrue
               <span data-testid="chart-empty-window">{data?.dated
                 ? <>No {tfLabel(resolvedTf)} bars for {sym} at this date. Pick a later date or another timeframe.</>
-                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}</span>
+                : <>No {tfLabel(resolvedTf)} bars for {sym} yet.</>}
+                {/* (2026-12-10) ...and the way back, on the note itself: a narrow pane has no date box to clear */}
+                {data?.dated && _atDate && (
+                  <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'block', margin: '8px auto 0' }} onClick={() => onAnchorRelease()}>Latest</button>
+                )}</span>
             ) : data?.reason === 'delisted' ? (
               <span data-testid="chart-delisted-intraday">
                 {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
@@ -23779,13 +23789,13 @@ function StockChartBody({
           Not shown on pinned (Model Book) / replay charts, where there is no "present".
           `!showGoLive`: a surface that opted into the thumb-sized » pill below (the
           phone/tablet shell) gets exactly ONE back-to-now affordance, not two. */}
-      {!showGoLive && lastBarOff && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
+      {!showGoLive && _toPresent && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
         <button
           ref={presentBtnElRef}
           type="button"
           className={styles.toPresentBtn}
-          onClick={() => doResetView()}
-          title="Scroll to present"
+          onClick={() => (_atDate ? onAnchorRelease() : doResetView())}
+          title={_atDate ? 'Back to the latest bar' : 'Scroll to present'}
           aria-label="Scroll to present day"
         >
           <svg width="13" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -23817,12 +23827,12 @@ function StockChartBody({
           scrollToRealTime(), which KEEPS the user's pinch zoom (the
           TradingView-mobile behavior), where the desktop button resets the
           whole view. */}
-      {showGoLive && lastBarOff && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
+      {showGoLive && _toPresent && chartReady && filteredBars?.length > 1 && !exactDateRange && !entryDate && !replayCutoff && (
         <button
           type="button"
           className={styles.goLivePill}
           aria-label="Back to latest bar"
-          onClick={() => { try { chartRef.current?.timeScale().scrollToRealTime() } catch { /* torn down */ } }}
+          onClick={() => { if (_atDate) { onAnchorRelease(); return } try { chartRef.current?.timeScale().scrollToRealTime() } catch { /* torn down */ } }}
         >
           <UIcon name="skipForward" size={16} gold={false} />
         </button>

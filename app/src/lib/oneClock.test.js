@@ -94,6 +94,7 @@ describe('C6 when an answer came, from before the time was known', () => {
       hear(err)
       expect(Math.abs(serverNow() - TRUE_NOW), 'NON-VACUITY: learned').toBeLessThan(1500)
       expect(Math.abs(net.answeredTime(key) - TRUE_NOW)).toBeLessThan(1500)
+      expect(Math.abs(net.lastAnsweredAt(key) - TRUE_NOW), 'and as the flip reads it').toBeLessThan(1500)
       expect(net.answeredAt(key)).toBe(stamp)
       stop()
     })

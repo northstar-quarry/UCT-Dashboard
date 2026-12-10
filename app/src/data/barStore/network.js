@@ -401,6 +401,8 @@ export function createNetwork({
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
   const plainAnsweredAt = new Map()   // present key -> when its newest tail answer landed (`steady` ms): kept past its record (bounded)
+  /** A `steady` moment as a time, on `now`'s clock as it is known now. */
+  const _timeOf = (at) => (typeof at === 'number' ? now() - (steady() - at) : null)
   /** (2026-12-08, diagnostics) key -> how its last tail request ended: 'answered' | 'refused:<gen|history_rev|foreign>' |
    *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
@@ -2965,7 +2967,10 @@ export function createNetwork({
     answeredAt(key) { const t = keys.get(key)?.answeredAt; return typeof t === 'number' ? t : null },
     /** ⛔ ...and WHAT TIME IT WAS, on the server's clock as it is known now, for a rule that sets it against a bar: stamped
      *  with `now` at the landing, an answer from before a fast PC's clock was learned lay up to its error in the future */
-    answeredTime(key) { const t = api.answeredAt(key); return t == null ? null : now() - (steady() - t) },
+    answeredTime(key) { return _timeOf(api.answeredAt(key)) },
+    /** What time it was (as `answeredTime`) when the server last answered `key` on this page, or null: the record's own
+     *  answer, or, once the record is gone, the one kept past it (present keys, bounded). */
+    lastAnsweredAt(key) { return _timeOf(api.answeredAt(key) ?? plainAnsweredAt.get(key)) },
     /** (review of #3187) Has a tail request of `session` ('rth' | 'eth') settled for `key` in this life? */
     answeredIn(key, session) { return !!keys.get(key)?.answeredIn?.has(session) },
     /** (review of #2947, M1) The key's last tail answer was the server's `filling` one: a window still landing, its rows

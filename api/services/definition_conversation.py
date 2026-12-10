@@ -624,9 +624,6 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant called a number adjustable that is not one of this indicator's settings, so nothing was offered to apply"),
     "envelope:input-unwired": (
         "the assistant added a setting that no part of the formula reads, so nothing was offered to apply"),
-    # ⭐⭐ G1 (2026-11-29) -- `check_picture_numbers`: on a picture turn every number is said as an assumption
-    "envelope:picture-number-unstated": (
-        "the assistant used a number from your picture without saying it assumed it, so nothing was offered to apply"),
     "envelope:data-read-placement": (
         "the assistant read UCT data that is not served on this chart's timeframe, so nothing was offered to apply"),
     "envelope:data-field": (
@@ -8036,8 +8033,8 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
 # reader's switch and file rules (`indicator_from_image`: `INDICATOR_VISION_ENABLED`, the media types, the 5 MB ceiling),
 # read there, never restated here, and refused by that door's own gates and sentences before anything is spent.
 # ⛔ A PICTURE DOES NOT DETERMINE A FORMULA. Every number the assistant takes from it is an ASSUMPTION the member sees,
-# on its slot, so it is one tap to change in the indicator's numbers (`check_picture_numbers` refuses a change that
-# uses one silently). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
+# on its slot, so it is one tap to change in the indicator's numbers (`mend_picture_numbers` says one the model left
+# unsaid). Whether a number was really legible cannot be checked by code; the instructions forbid claiming one.
 # --------------------------------------------------------------------------- #
 
 PICTURE_NOTE = (
@@ -8054,6 +8051,37 @@ _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), 
 def _picture_refusal(gate: str) -> Dict[str, Any]:
     from api.services import indicator_from_image as vision
     return {"ok": False, "gate": gate, "reason": vision.REFUSALS[gate], "attempts": 0, "cost_usd": 0.0}
+
+
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) what the model is told about a word the door does not ground, on a
+#: picture turn: "stronger trend", "Market State" were listed as not understood (and the door asked which average to use)
+#: while the picture beside them showed exactly what they draw.
+PICTURE_WORD_RULE = ("a word describing what the attached picture draws: read its meaning from the picture and the "
+                     "member's words around it and build that; never ask what it means")
+
+
+def picture_words_described(understood: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-10) ON A PICTURE TURN, A WORD THE VOCABULARY DECLINES IS A DESCRIPTION. "strong" alone could be relative
+    strength, momentum or quality, and "Market State" is no name UCT knows, so a text turn lists them as not understood;
+    beside a picture of the indicator they describe what it draws. Each such word (a `concept:` gate) leaves
+    `not_understood` and reaches the model as `picture_words` (`PICTURE_WORD_RULE`). A refusal, and every other gate,
+    are left as they are. Never raises (the reading as it came)."""
+    try:
+        if not isinstance(understood, Mapping) or understood.get("refusal") is not None:
+            return understood
+        words = [n for n in understood.get("not_understood") or []
+                 if isinstance(n, Mapping) and str(n.get("gate") or "").startswith("concept:")]
+        if not words:
+            return understood
+        kept = [n for n in understood["not_understood"] if not any(n is w for w in words)]
+        notes = dict(understood.get("notes") or {})
+        notes["not_understood"] = [n for n in notes.get("not_understood") or []
+                                   if not str((n or {}).get("gate") or "").startswith("concept:")]
+        notes["picture_words"] = [{"phrase": w.get("phrase"), "rule": PICTURE_WORD_RULE} for w in words]
+        return {**understood, "not_understood": kept, "notes": notes}
+    except Exception:                              # noqa: BLE001 -- the reading as it came
+        logger.exception("[converse] the picture-word reading failed")
+        return understood
 
 
 def picture_of(image: Any) -> Tuple[Optional[Dict[str, str]], Optional[Dict[str, Any]]]:
@@ -8104,16 +8132,23 @@ def _number_words(value: float) -> List[str]:
     return sorted(out)
 
 
-def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
-    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
-    member did not type came from the picture or from a default, and either way it is an assumption the member sees:
-    an assumption on its slot, or one whose words carry the number. One that is in neither is refused, with the repair."""
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) the mend's name in `usage.mended`, and the line it writes
+MEND_PICTURE_NUMBERS = "picture-number-assumed"
+PICTURE_ASSUMED_LINE = "assumed {value} for {slot}, not readable in the picture"
+#: the patch's own ceiling on assumptions (`patchSchema.json`, `assumptions.maxItems`)
+_ASSUMPTIONS_MAX = 12
+
+
+def _unstated_picture_numbers(envelope: Mapping[str, Any], message: Any) -> List[Tuple[str, float]]:
+    """``(slot, value)`` for each number of a picture-turn change that the member did not type and no assumption says
+    (on its slot, or in its words), in the order the change writes them."""
     if envelope.get("disposition") not in (None, "change"):
-        return
+        return []
     typed = {float(m.group(0)) for m in _TYPED_NUMBER.finditer(str(message or ""))}
     said = [a for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
     slots = {a.get("slot") for a in said if isinstance(a.get("slot"), str)}
     text = " ".join(str(a.get("text") or "") for a in said)
+    out: List[Tuple[str, float]] = []
     for op in envelope.get("ops") or []:
         if not isinstance(op, Mapping):
             continue
@@ -8135,15 +8170,40 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
                 # (a zero line and "the bar before" are the grammar's, never a number read from a picture)
                 if float(value) == 0 or (value == 1 and slot.endswith(("#n", ".n"))):
                     continue
-                if float(value) in typed or slot in slots:
+                if float(value) in typed or slot in slots or any(s == slot for s, _v in out):
                     continue
                 if any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\d])", text) for w in _number_words(float(value))):
                     continue
-                raise _Refused(
-                    "envelope:picture-number-unstated",
-                    f"{slot} is {value:g}, a number the member did not type, and no assumption says it. On a picture "
-                    f"turn every number you take from the picture, or use as a default because the picture does not "
-                    f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
+                out.append((slot, float(value)))
+    return out
+
+
+def mend_picture_numbers(envelope: Mapping[str, Any], message: Any) -> Tuple[Mapping[str, Any], int]:
+    """⭐⭐ G1 -- ON A PICTURE TURN, EVERY NUMBER OF THE CHANGE IS SAID. A number in a tree this change writes that the
+    member did not type came from the picture or from a default, and either way it is an assumption the member sees.
+    ⭐⭐ (2026-12-10, recreate-from-a-picture run) one the model left unsaid is SAID BY THE DOOR, on its slot
+    (`PICTURE_ASSUMED_LINE`), and the turn goes on: refusing it (`envelope:picture-number-unstated`, the old gate) cost a
+    second paid call and, when that one also left a number unsaid, the whole build. The number stays a setting the
+    member can change. ``(envelope, n)``, n the lines written; past the patch's ceiling on assumptions the rest share
+    one line. Never raises (the envelope as it came)."""
+    try:
+        unstated = _unstated_picture_numbers(envelope, message)
+        if not unstated:
+            return envelope, 0
+        kept = [a for a in envelope.get("assumptions") or []]
+        room = _ASSUMPTIONS_MAX - len(kept)
+        if room <= 0:
+            return envelope, 0
+        lines = [{"slot": slot, "text": PICTURE_ASSUMED_LINE.format(value=f"{value:g}", slot=slot), "by": "uct"}
+                 for slot, value in unstated]
+        if len(lines) > room:
+            rest = unstated[room - 1:]
+            folded = "; ".join(PICTURE_ASSUMED_LINE.format(value=f"{v:g}", slot=s) for s, v in rest)
+            lines = lines[:room - 1] + [{"text": folded[:300], "by": "uct"}]
+        return {**envelope, "assumptions": kept + lines}, len(unstated)
+    except Exception:                              # noqa: BLE001 -- the turn goes on as it was
+        logger.exception("[converse] the picture-number mend failed")
+        return envelope, 0
 
 
 #: ⭐⭐ (2026-12-03, frontier F115) what a weekly or monthly chart's fact says of a length in days: settled, never asked
@@ -18516,6 +18576,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
     understood_turn = understand_turn(message, chart, view)
+    if picture:
+        understood_turn = picture_words_described(understood_turn)   # ⭐⭐ (2026-12-10) the picture says what they mean
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)
@@ -18536,7 +18598,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # answers first: it is about the chart, not the word). A question from the member is the assistant's to answer.
     term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get("wrote"), message)]
     refusal = understood_turn["refusal"]
-    if term_hits and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
+    if term_hits and not picture and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
         term_question = trader_terms.open_question(term_hits, message)
         if term_question is not None:
             question = {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "clarify",
@@ -18578,7 +18640,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         trace["standard"] = [u[0] for u in standard_used]
     if as_before:
         trace["remembered"] = [qid for qid, _label in as_before]
-    asking = door_question(understood_turn, view)
+    # ⭐⭐ (2026-12-10) never on a picture turn: the picture answers it ("which kind of average?"), and the choice made
+    # from it is said as an assumption the member can change (`PICTURE_NOTE`)
+    asking = None if picture else door_question(understood_turn, view)
     if asking is not None:
         trace["asked"] = asking
         # ⭐ THE DOOR ASKS, with no model call: the same question every time, for nothing. ONE
@@ -18926,7 +18990,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_ADJUSTABLE_CLAIM) if x)
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             if picture:
-                check_picture_numbers(envelope, message)       # a number from the picture is said (G1)
+                # a number from the picture is said (G1): by the door, when the model left it unsaid (2026-12-10)
+                envelope, assumed = mend_picture_numbers(envelope, message)
+                if assumed:
+                    logger.info("[converse] mended %s on attempt=%d", MEND_PICTURE_NUMBERS, attempts)
+                    trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_PICTURE_NUMBERS) if x)
             # ⭐⭐ (2026-12-04 verify) an unasked rename is taken out and the edit ships (`mend_output_renames`); the
             # gate after it holds only a patch that was nothing but such a rename
             envelope, renames_kept = mend_output_renames(envelope, message, view, turns)
