@@ -29,6 +29,15 @@ describe.each(['regular', 'halfday'])('rollup of the %s day equals the server\'s
     for (const tf of ROLLUP_TFS) {
       it(`${sym} ${tf}`, () => {
         const want = exp.expected[sym][tf] || []
+        if (tf === 'D') {
+          // ⛔ (2026-11-30) the D VOLUME is never a sum of minutes: these frames carry no `av`, so the rollup REFUSES it
+          // (absent, marked) where the fixture's daily rule summed them. The prices still equal the server's.
+          const bars = sink.series(sym, tf)
+          expect(bars.map((b) => [b.t, b.o, b.h, b.l, b.c])).toEqual(want.map((w) => w.slice(0, 5)))
+          expect(bars.every((b) => !('v' in b) && b.volRefused === true)).toBe(true)
+          expect(sink.series(sym, tf).every((b) => b.final && !b.partial)).toBe(true)
+          return
+        }
         const got = sink.series(sym, tf).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])
         expect(got).toEqual(want)
         // every bar is closed by the end of the session (20:00 frame), none partial or stale
@@ -56,19 +65,29 @@ describe('rollup rules', () => {
     expect(bucketOf(min(12, 0) * 60, 'D')).toEqual([Date.UTC(2026, 10, 18) / 1000, min(20, 0) * 60])
   })
 
-  it('D: open/high/low/close from regular-session minutes, volume from every minute or from av', () => {
+  it('D: open/high/low/close from regular-session minutes; volume ONLY from av, never a sum of minutes', () => {
     const sink = createMemorySink()
     const r = createMinuteRollup({ sink, tfs: ['D'] })
-    r.applyMinute('X', min(8, 0), 9, 20, 1, 9, 100)        // pre-market: volume only
+    r.applyMinute('X', min(8, 0), 9, 20, 1, 9, 100)        // pre-market: no price fields
     expect(sink.series('X', 'D')).toEqual([])              // no D bar before the open
     r.applyMinute('X', min(9, 30), 10, 11, 9.5, 10.5, 50)
-    r.applyMinute('X', min(16, 30), 12, 30, 2, 12, 25)      // post-market: volume only
-    expect(sink.series('X', 'D')[0]).toMatchObject({ o: 10, h: 11, l: 9.5, c: 10.5, v: 175 })
+    r.applyMinute('X', min(16, 30), 12, 30, 2, 12, 25)
+    // 2026-11-30: the vendor's minutes do not add up to its day (NVDA 213.2 M vs 280.7 M): without av the D volume
+    // is REFUSED (absent, marked), never the 175 the minutes sum to, and never NaN
+    const bar = sink.series('X', 'D')[0]
+    expect(bar).toMatchObject({ o: 10, h: 11, l: 9.5, c: 10.5, volRefused: true })
+    expect('v' in bar).toBe(false)
     const s2 = createMemorySink()
     const r2 = createMinuteRollup({ sink: s2, tfs: ['D'] })
     r2.applyMinute('X', min(9, 30), 10, 11, 9.5, 10.5, 50, 5000)
     r2.applyMinute('X', min(9, 31), 10.5, 10.6, 10.4, 10.6, 70, 5070)
     expect(s2.series('X', 'D')[0].v).toBe(5070)            // the vendor's accumulated day volume
+    expect(s2.series('X', 'D')[0].volRefused).toBeUndefined()
+    // a frame without av after av frames: the volume stays the vendor's, marked; a later av replaces a refused NaN
+    r2.applyMinute('X', min(9, 32), 10.6, 10.7, 10.5, 10.7, 90)
+    expect(s2.series('X', 'D')[0]).toMatchObject({ v: 5070, volRefused: true })
+    r.applyMinute('X', min(16, 31), 12, 12, 12, 12, 5, 9000)
+    expect(sink.series('X', 'D')[0].v).toBe(9000)
   })
 
   it('a late minute merges exactly into a closed bucket and re-emits it final', () => {
