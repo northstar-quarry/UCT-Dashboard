@@ -21,6 +21,8 @@
 //   V3b a key a chart already shows: no read; and one a chart subscribes to while the read is out: never joined
 //   V3c the member's ask that does not say the copy is behind, and a warm read: no read at all
 //   V3e a device copy that is not fresh: never joined
+//   V6 (diagnostics) a tester's page says what became of each device copy offered (persist.deviceTrailOf): joined, or why
+//      not; any other page keeps nothing
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -154,6 +156,27 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     expect(asks.mock.calls).toEqual([[key, { urgent: true }]])
     again.ctl.abort()
     store.dispose()
+  })
+
+  it('V6 a tester sees what became of the device copy: joined, or the rule that refused it; a member's page keeps nothing', async () => {
+    vi.setSystemTime(NOW)
+    const trailOf = async (through, tester) => {
+      memClear()
+      if (tester) localStorage.setItem('uct.deviceStore.diag', '1'); else localStorage.setItem('uct.deviceStore.diag', '0')
+      const { store, pf, key } = boot(fakeDevice(DEV, { through }))
+      saved(store, key, SAVED, et(FRI, 10, 0) * 1000)
+      const run = prepare(pf)
+      await vi.advanceTimersByTimeAsync(40)
+      const out = pf.deviceTrailOf('NEWB', '5', { showExtended: false })
+      run.ctl.abort()
+      store.dispose()
+      return out
+    }
+    try {
+      expect((await trailOf(THROUGH, true)).at(-1)).toMatchObject({ why: 'joined', vouched: true, through: THROUGH, tail: et(FRI, 9, 55) })
+      expect((await trailOf(THROUGH - 600, true)).at(-1)).toMatchObject({ why: 'stamped', through: THROUGH - 600 })
+      expect(await trailOf(THROUGH, false)).toBe(null)
+    } finally { localStorage.removeItem('uct.deviceStore.diag') }
   })
 
   it('V3a on another price basis (a split since the save): never joined, the saved copy stays as it was', async () => {
