@@ -134,7 +134,7 @@ describe('a cold typed D ticker the universe knows: the edge history and a short
   })
 })
 
-describe('W and M carry the calendar sealed date: their history leaves beside a short tail', () => {
+describe('W and M carry the calendar sealed date: their history leaves beside the tail (a short one, for a deep view)', () => {
   it('W: the previous week\'s Friday (the server\'s label), beside the tail, before either answers', async () => {
     const w = await boot()
     const typed = w.pf.warmTypedSymbol('WKLY', 'W', { cover: COVER })
@@ -148,7 +148,7 @@ describe('W and M carry the calendar sealed date: their history leaves beside a 
     const w = await boot()
     w.pf.warmTypedSymbol('WKLY', 'M', { cover: 600 })   // (a cover of the whole 1,200-month depth asks the origin for all of it)
     await settle(w)
-    expect(w.server.open().map(what).sort()).toEqual(['WKLY history M d=2026-10-01', `WKLY tail M bars=${w.EDGE_TAIL_BARS}`])
+    expect(w.server.open().map(what).sort(), 'an ordinary W / M page is asked whole (2026-12-10: the view rows first)').toEqual(['WKLY history M d=2026-10-01', 'WKLY tail M bars=600'])
     await w.server.drain()
   })
 })
