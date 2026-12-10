@@ -415,6 +415,20 @@ def _build_hot_payload(depth: int) -> tuple[dict, int]:
     return payload, bars_total
 
 
+def _filled() -> dict:
+    """{ticker: the first day its daily was lately given that it lacked} (`bars_daily_holes.recent_fills`): a browser's
+    saved copy gets those bars with the daily update. Not a ticker with a split since: its new bars would land beside a
+    copy's old ones; none at all where the vendor's split list cannot be read."""
+    from datetime import date as _date
+    from api.services import bars_daily_holes, bars_night_fill
+    from api.services.massive import to_polygon_symbol
+    fills = bars_daily_holes.recent_fills()
+    if not fills:
+        return {}
+    split = bars_night_fill.split_names(_date.fromisoformat(min(fills.values())))
+    return {} if split is None else {s: d for s, d in fills.items() if s not in split and to_polygon_symbol(s).upper() not in split}
+
+
 def _delta_bars(bars: list, tf: str, since: "str | None") -> list:
     """What the daily update carries of one series: its last _DELTA_TAIL bars, or, where the daily was given sessions it
     lacked (`bars_daily_holes.recent_fills`), every bar from the first of them on: a saved copy is only ever added to."""
@@ -427,9 +441,9 @@ def _delta_bars(bars: list, tf: str, since: "str | None") -> list:
 
 
 def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
-          tickers: list[str] | None = None, date: str | None = None) -> dict:
+          tickers: list[str] | None = None, date: str | None = None, filled: "dict | None" = None) -> dict:
     """Build the whole pack IN MEMORY (no network). Returns
-    {"manifest": {...}, "shards": {key: gz_bytes}}.
+    {"manifest": {...}, "shards": {key: gz_bytes}}. `filled`: `_filled()`.
 
     Raises BarsPackError if the result is below the size floor (so a bad build
     never gets published). Peak memory ~ one raw shard + all gzipped shards
@@ -448,8 +462,6 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     manifest_shards: list[dict] = []
     delta_tickers: dict[str, dict] = {}   # last _DELTA_TAIL bars/series, all tickers
     included: set = set()                 # exact ticker SET in the pack → seed
-    from api.services import bars_daily_holes
-    filled = bars_daily_holes.recent_fills()   # dailies given days they lacked: a browser's copy gets them too
     total_tickers = 0
     total_bars = 0
     newest_daily_ymd = 0                  # max daily bar date seen (freshness floor)
@@ -465,7 +477,7 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                 bars = _sanitized_bars(sym, tf, depth)
                 if bars:
                     entry[tf] = _columnar(bars)
-                    dentry[tf] = _columnar(_delta_bars(bars, tf, filled.get(sym)))
+                    dentry[tf] = _columnar(_delta_bars(bars, tf, (filled or {}).get(sym)))
                     shard_bars += len(bars)
                     if tf == "D":
                         newest_daily_ymd = max(newest_daily_ymd, _ymd_int(bars[-1].get("t")))
@@ -592,7 +604,7 @@ def publish(built: dict) -> dict:
 
 def build_and_upload(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                      tickers: list[str] | None = None) -> dict:
-    return publish(build(depth=depth, num_shards=num_shards, tickers=tickers))
+    return publish(build(depth=depth, num_shards=num_shards, tickers=tickers, filled=_filled()))
 
 
 def _is_date_folder(name: str) -> bool:
