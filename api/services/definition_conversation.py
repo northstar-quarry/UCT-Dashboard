@@ -2132,6 +2132,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "never the event's own length (\"bars since the last 50-bar high\" is barssince(cond, 500), not 50: "
     "at 50 the line would stop at 50 and read 50 for 51, 80 or 300 bars). Say in `assumptions` where the "
     "count stops.\n"
+    # ⭐⭐ (2026-12-09 frontier A/B, state_machine-023) "while price stays above the gap day low" was written
+    # barssince(close <= gapLow, 60) > barssince(event, 60): na when price NEVER undercut, so the state switched off
+    # exactly when it held
+    "  NOTHING HAS HAPPENED SINCE an event (\"while it stays above\", \"no close below since\", \"held\"): "
+    "barssince(bad, w) is na when `bad` did not happen inside the window, and na compares as false, so the test "
+    "turns off exactly when the condition held. Write nz(barssince(bad, w), w + 1) > barssince(event, w).\n"
     "  A RANK, or a count of the bars of a window measured against TODAY's value (\"where does today's "
     "volume rank among the last 20 bars\", \"how many of the last 50 closes were above today's\"): inside "
     "sum(..., N) and every other window, each series is read at ITS OWN bar, so nothing written there "
@@ -16516,6 +16522,14 @@ def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
         return False
 
 
+#: ⭐⭐ (2026-12-09 frontier run) A TUNING VERB the change list lacks: "allow 2%", "stop at 50%", "split by up and down
+#: days", "cap it at 3", "require two closes" were asked "is this a change, or a new indicator?" after a script build
+_TUNE_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:allow|stop|split|separate|cap|limit|"
+    r"require|exclude|ignore|skip|keep|count|reset|wait|filter|cut|trim|start|end|tighten|loosen|relax|break\s+(?:it\s+)?"
+    r"(?:out|down)|group|anchor|expire|expand|shrink|let)\b", re.I)
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
@@ -16538,6 +16552,11 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
                   or bool(_ALERT_OPEN.match(words)))
         if _BARE_SETTING.match(words) or undo_ask(words):
             return CARRIED_EDIT
+        if not refers and said & its_words and (_CHANGE_VERB.match(words) or _TUNE_VERB.match(words)):
+            # ⭐⭐ (2026-12-09 frontier run) A CHANGE VERB OVER THE SCRIPT'S OWN WORDS IS ITS EDIT: "change RSI(2) threshold
+            # to 5" after a mean-reversion script that reads RSI, "change to 7 bars", "extend each box to session close"
+            # were asked "change or new?" because the shared word also names an indicator
+            refers = True
         if not refers and said & its_words:
             # (re-review R3-2) a word the script uses, and nothing else pointing at it: when the words ALSO name
             # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
@@ -16560,6 +16579,9 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
             return CARRIED_NEW
+        if _TUNE_VERB.match(words):
+            # (2026-12-09 frontier run) a tuning verb that names no other indicator tunes the script
+            return CARRIED_EDIT
         return CARRIED_ASK
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")

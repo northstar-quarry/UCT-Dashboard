@@ -143,12 +143,43 @@ def follows_an_empty_build(turns: Any, prior: Optional[Mapping[str, Any]] = None
         return False
 
 
+# ⭐⭐ (2026-12-09 frontier run, 509 own ideas) NAMED STATES AND A REMEMBERED EVENT ARE RUNNING STATE TOO. Nine of 26
+# graded failures were built on the formula lane, which cannot hold ordered transitions or an event kept until
+# something happens: "a pullback state: Trending, Pulling back, Reset, Resumed" jumped straight from Pulling back to
+# Resumed, "Oversold when ..., Bounce when ..., Exit when ..." became three unrelated conditions, "the last downside gap
+# that never filled ... until it fills" kept only the newest gap. None named a "state machine". Read off the SHAPE:
+#: (1) states the member NAMES ("<x> state: A, B, C", "with states", "then switch to <State>", or a run of "<when>" rules
+#: after the word state / stage / phase)
+_ORDERED_STATES = re.compile(
+    r"\bstates?\s*(?::|\()"
+    r"|\bwith\s+(?:the\s+)?(?:\w+\s+){0,2}states\b"
+    r"|\b(?:switch(?:es)?|moves?|go(?:es)?|transitions?|flips?)\s+(?:back\s+)?to\s+(?:a\s+|the\s+)?[\"'A-Z]"
+    r"|\b(?:states?|stages?|phases?)\b[^.;!?\n]{0,40}\b(?:when|after|once)\b[^.;!?\n]{0,120},[^.;!?\n]{0,120}"
+    r"\b(?:when|after|once)\b")
+#: (2) an event KEPT until something ends it ("until it fills", "never filled", "expire after", "since the run began",
+#: "after a breakout, track whether ...")
+_REMEMBERED_UNTIL = re.compile(
+    r"\buntil\s+(?:it|they|the\s+\w+(?:\s+\w+)?)\s+(?:is\s+|gets?\s+|are\s+)?(?:fill\w*|broken|breaks?|hit|"
+    r"touch\w*|expires?|closes?\s+(?:below|above)|reclaim\w*)\b"
+    r"|\b(?:never|not\s+yet|un)[- ]?filled\b|\bexpire[sd]?\b"
+    r"|\bsince\s+the\s+(?:run|move|rally|breakout|signal|base|advance|trend)\s+(?:began|started|start)\b"
+    r"|\btrack\s+whether\b|\bafter\s+(?:a|the|each)\s+[^.;!?\n]{3,60}?,\s*(?:track|watch|mark|flag|count)\b"
+    # the last N EVENTS kept as a set ("the last 5 breakout prices", "a running list of"), never the last N bars
+    r"|\brunning\s+list\b|\blist\s+of\s+the\s+last\b"
+    r"|\blast\s+(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:\w+\s+){0,1}(?:breakouts?|signals?|"
+    r"pivots?|events?|gaps?|crosses|crossovers?|swing\s+(?:highs?|lows?)|earnings|reports?|trades?|entries|"
+    r"touches|retests?|setups?)\b",
+    re.I)
+
+
 def needs_state(message: Any) -> bool:
     """Does the ask need running state the formula language cannot hold (the state words, or a structure that keeps
     objects or values across bars: a drawing set, a per-session accumulation, a remembered prior event, a last-N set)?
     Never raises (False)."""
     try:
-        return bool(_STATE_WORDS.search(str(message or ""))) or bool(structures(message))
+        text = str(message or "")
+        return (bool(_STATE_WORDS.search(text)) or bool(_ORDERED_STATES.search(text))
+                or bool(_REMEMBERED_UNTIL.search(text)) or bool(structures(message)))
     except Exception:                              # noqa: BLE001
         return False
 
