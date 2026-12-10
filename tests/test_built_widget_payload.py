@@ -603,3 +603,11 @@ def test_wave10_keys_never_reach_a_public_page(conn):
         assert all(not {"d1", "d2", "d3", "dd1"} & set(r) for r in shown.get("series", []))
     shared = public.allowed_params("builtWidget", cum)          # a shared curve still draws
     assert [r["v1"] for r in shared["series"]] == [100.0, -50.0, -70.0]
+
+
+def test_an_average_loss_is_written_as_a_plain_amount_never_with_a_plus_sign():
+    """The engine holds an average loss as a positive size. Formatted as signed money it read "+$324.07", in the
+    gain colour; it is a plain amount ("$324.07"). An average win keeps its sign."""
+    from api.services.journal_two.widget_engine import payload as wpayload
+    assert wpayload.MEASURE_FMT["avg_loss"] == "money_plain"
+    assert wpayload.MEASURE_FMT["avg_win"] == "money"

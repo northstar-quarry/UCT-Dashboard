@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
-import WidgetSettingsWindow, { resetLabelFor, PREVIEW_MAX_SCALE, windowItems, findItem } from './WidgetSettingsWindow'
+import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
+import WidgetSettingsWindow, { PREVIEW_MAX_SCALE, windowItems, findItem, previewFit } from './WidgetSettingsWindow'
 import { patchWidgetTabOpts } from '../widgetTabs'
 import { WidgetDockContext, WidgetIdContext, useDockedPanel } from './widgetDock'
 import { WorkspaceContext } from '../WorkspaceContext'
@@ -54,69 +54,127 @@ describe('the gold dot: changed from its default', () => {
 })
 
 describe('Widget settings window', () => {
-  it('lists the widgets by Add widget category, numbers repeats, and leaves charts out', () => {
+  it('lists the widgets in Add widget order with no category labels, numbers repeats, and leaves charts out', () => {
     mount()
     const rail = screen.getByRole('tablist')
     expect(within(rail).getByText('News 1')).toBeTruthy()
     expect(within(rail).getByText('News 2')).toBeTruthy()
     expect(within(rail).queryByText('Chart')).toBeNull()
-    expect(within(rail).getByText('Research')).toBeTruthy()
-    expect(within(rail).getByText('Market internals')).toBeTruthy()
-    expect(screen.getByText('Your chart keeps its own Chart settings.')).toBeTruthy()
+    expect(within(rail).queryByText('Research')).toBeNull()
+    expect(within(rail).queryByText('Market internals')).toBeNull()
+    expect(screen.getByText('Your chart is set in Chart settings.')).toBeTruthy()
     expect(screen.queryByLabelText('Find a widget')).toBeNull()   // short list: no search box
   })
   it('a long list gets a search box that filters it', () => {
     const many = Array.from({ length: 10 }, (_, i) => W(`n${i}`, i % 2 ? 'news' : 'notebook'))
     mount({ widgets: many })
     fireEvent.change(screen.getByLabelText('Find a widget'), { target: { value: 'notebook' } })
-    expect(screen.queryByText(/^News/)).toBeNull()
-    expect(screen.getAllByText(/^Notebook/).length).toBe(5)
+    const rail = screen.getByRole('tablist')
+    expect(within(rail).queryByText(/^News/)).toBeNull()
+    expect(within(rail).getAllByText(/^Notebook/).length).toBe(5)
   })
-  it('a widget page draws the live preview, its settings slot, Layout and Copy look to', () => {
+  const openSpacing = () => fireEvent.click(screen.getByRole('button', { name: /^Spacing/ }))
+  it('a widget page: its status, the live preview, its settings slot and Spacing folded — no tabs, no Copy look to', () => {
     mount({ page: 'w:n1' })
+    expect(screen.queryByTestId('widget-status')).toBeNull()   // no status line while it follows the board
+    expect(screen.getByTestId('widget-reset').disabled).toBe(true)   // the one Reset row is always there; nothing to reset yet
     expect(screen.getByTestId('preview').textContent).toBe('news')
     expect(screen.getByTestId('preview').parentElement.hasAttribute('inert')).toBe(true)   // looks live, takes no clicks or focus
     expect(screen.getByTestId('widget-settings-slot')).toBeTruthy()
-    expect(screen.getByTestId('widget-layout-section')).toBeTruthy()
-    expect(screen.getByTestId('widget-copy-section')).toBeTruthy()
+    expect(screen.queryByTestId('widget-layout-section')).toBeNull()   // folded
+    expect(screen.queryByText(/Copy look to/)).toBeNull()
+    expect(document.querySelector('[data-page-tab]')).toBeNull()
   })
-  it('Layout writes this widget’s own value, and Follow board removes it', () => {
+  it('Spacing writes this widget’s own value, and opens by itself once the widget has one', () => {
     const p = mount({ page: 'w:n1' })
+    openSpacing()
     fireEvent.click(screen.getByLabelText(/^Row height for this widget:/))
     fireEvent.click(within(screen.getByRole('listbox')).getByText('Dense'))
     expect(p.onOptsFor).toHaveBeenLastCalledWith('n1', expect.objectContaining({ density: { rows: 'dense' } }))
+    cleanup()
+    mount({ page: 'w:n1', widgets: [W('n1', 'news', { density: { rows: 'dense' } })] })
+    expect(screen.getByTestId('widget-layout-section')).toBeTruthy()
   })
-  it('Copy look to… carries canvas, text and up/down colours to the widgets picked', () => {
-    const settings = { bgMode: 'solid', bg: '#123456', textColor: '#abcdef', upColor: '#00ff00', downColor: '#ff0000', headerColor: '#222222' }
-    const p = mount({ page: 'w:n1', widgets: [W('n1', 'news', { settings }), W('w1', 'watchlist', { settings: { gridColor: '#333333' } })] })
-    fireEvent.click(screen.getByText('Choose widgets'))
-    fireEvent.click(screen.getByLabelText('Watchlist'))
-    fireEvent.click(screen.getByText(/^Copy to 1/))
-    const [id, opts] = p.onOptsFor.mock.calls.at(-1)
-    expect(id).toBe('w1')
-    expect(opts.settings).toMatchObject({ bg: '#123456', textColor: '#abcdef', upColor: '#00ff00', gridColor: '#333333' })
-    expect(opts.settings.headerColor).toBeUndefined()   // a news-only key does not cross to a watchlist
+  it('a widget with its own look says so, and Reset clears its colors, spacing and chart exception', () => {
+    const settings = { ...newsDefaultsForTheme('dark'), bg: '#123456', upColor: '#00ff00' }
+    const p = mount({ page: 'w:n1', widgets: [W('n1', 'news', { settings, density: { rows: 'dense' }, ownLook: true, keep: 1 })] },
+      { setMatchChart: vi.fn(), matchChart: { on: true } })
+    expect(screen.getByTestId('widget-status').textContent).toMatch(/^Changed from the board/)
+    fireEvent.click(screen.getByTestId('widget-reset'))
+    expect(p.onOptsFor).toHaveBeenLastCalledWith('n1', { settings: null, keep: 1 })
+  })
+  it('stepping out of Match the chart alone is its own look too', () => {
+    mount({ page: 'w:n1', widgets: [W('n1', 'news', { ownLook: true })] }, { setMatchChart: vi.fn(), matchChart: { on: true } })
+    expect(screen.getByTestId('widget-status').textContent).toMatch(/^Changed from the board/)
   })
   it('a shared-preference widget says its settings are shared, not "this widget only"', () => {
     mount({ page: 'w:b1', widgets: [W('b1', 'breadth')] })
     expect(screen.getByText(/^Shared by every Breadth widget/)).toBeTruthy()
     expect(screen.queryByText(/^This widget only/)).toBeNull()
   })
-  it('the reset button names the type when its settings are shared, else "this widget"', () => {
-    expect(resetLabelFor('themes', 'Theme Tracker')).toBe('Reset Theme Tracker')
-    expect(resetLabelFor('breadth', 'Breadth')).toBe('Reset Breadth')
-    expect(resetLabelFor('news', 'News')).toBe('Reset this widget')
-    expect(resetLabelFor('indexes', 'Indexes')).toBe('Reset this widget')
+  it('every widget page starts with the same row: Reset, which for a SHARED type also runs its panel reset', () => {
+    const onPanelReset = vi.fn()
+    const p = mount({ page: 'w:b1', widgets: [W('b1', 'breadth')], onPanelReset })
+    expect(screen.getByTestId('widget-top-row')).toBeTruthy()
+    const reset = screen.getByTestId('widget-reset')
+    expect(reset.disabled).toBe(false)               // shared settings can always be put back
+    expect(reset.title).toMatch(/every Breadth setting/)
+    fireEvent.click(reset)
+    expect(onPanelReset).toHaveBeenCalledTimes(1)
+    expect(p.onOptsFor).toHaveBeenLastCalledWith('b1', expect.any(Object))
+    cleanup()
+    const onPanelReset2 = vi.fn()
+    mount({ page: 'w:n1', widgets: [W('n1', 'news', { density: { rows: 'dense' } })], onPanelReset: onPanelReset2 })
+    fireEvent.click(screen.getByTestId('widget-reset'))
+    expect(onPanelReset2).not.toHaveBeenCalled()      // own settings: Reset's opts write covers them (no double write)
   })
-  it('a docked panel reads its reset label from the dock; off the window it is plain "Reset"', () => {
-    const Probe = () => <span data-testid="rl">{useDockedPanel().resetLabel}</span>
+  it('a docked panel draws no reset (it hands its own to the window); off the window it keeps a plain "Reset"', () => {
+    const onReset = vi.fn()
+    const Probe = () => <span data-testid="rl">{String(useDockedPanel({ onReset }).resetLabel)}</span>
     const slot = document.createElement('div')
-    const dock = { dockedId: 't1', slotEl: slot, open: vi.fn(), resetLabelOf: (id) => (id === 't1' ? 'Reset Theme Tracker' : 'x') }
+    let registered = null
+    const dock = { dockedId: 't1', slotEl: slot, open: vi.fn(), setPanelReset: (fn) => { registered = fn } }
     const { unmount } = render(<WidgetDockContext.Provider value={dock}><WidgetIdContext.Provider value="t1"><Probe /></WidgetIdContext.Provider></WidgetDockContext.Provider>)
-    expect(screen.getByTestId('rl').textContent).toBe('Reset Theme Tracker')
+    expect(screen.getByTestId('rl').textContent).toBe('null')
+    registered()
+    expect(onReset).toHaveBeenCalledTimes(1)
     unmount()
+    expect(registered).toBeNull()                    // handed back when the panel leaves the window
     render(<WidgetDockContext.Provider value={dock}><WidgetIdContext.Provider value="other"><Probe /></WidgetIdContext.Provider></WidgetDockContext.Provider>)
     expect(screen.getByTestId('rl').textContent).toBe('Reset')
+  })
+  it('one Board page; the old Headers / Charts / Frame pages land on it', () => {
+    for (const page of ['looks', 'frame', 'charts']) {
+      mount({ page })
+      expect(screen.getAllByText('Board').length).toBe(2)   // the rail entry and the page title
+      expect(screen.getByRole('tab', { name: /^Board/ }).getAttribute('aria-selected')).toBe('true')
+      expect(screen.queryByRole('tab', { name: /Frame|Charts|Headers/ })).toBeNull()
+      cleanup()
+    }
+  })
+  it('Board previews a widget of the board, switchable', () => {
+    mount({ page: 'looks' })
+    expect(screen.getByTestId('preview').textContent).toBe('news')
+    fireEvent.click(within(screen.getByRole('group', { name: 'Preview which widget' })).getByText('Watchlist'))
+    expect(screen.getByTestId('preview').textContent).toBe('watchlist')
+  })
+  it('the preview fits the column width, cuts a tall widget at the bottom, and the box hugs the widget', () => {
+    // a wide, tall Watchlist (483 x 900) in a 400 x 560 column: width-fit at 78% (fitting the whole widget gave
+    // 59% and less), its top part shown, the box the column's full height
+    const wide = previewFit({ w: 400, h: 560 }, { w: 483, h: 900 })
+    expect(wide.scale).toBeCloseTo(376 / 483, 3)
+    expect(wide.cropped).toBe(true)
+    expect(wide.boxH).toBe(560 - 22)
+    // a short wide widget (New Highs / Lows, 497 x 165): no empty frame above and below it
+    const short = previewFit({ w: 400, h: 560 }, { w: 497, h: 165 })
+    expect(short.cropped).toBe(false)
+    expect(short.boxH).toBeCloseTo(165 * short.scale + 24, 3)
+  })
+  it('opening Spacing keeps the docked panel mounted (it is portalled into the slot)', () => {
+    mount({ page: 'w:n1' })
+    const slot = screen.getByTestId('widget-settings-slot')
+    openSpacing()
+    expect(screen.getByTestId('widget-settings-slot')).toBe(slot)
   })
   it('the live preview may grow past the board size, up to twice it', () => {
     expect(PREVIEW_MAX_SCALE).toBe(2)
@@ -135,6 +193,7 @@ describe('Widget settings window', () => {
     const p = mount({ page: 'w:s1~__main__', widgets: [TABBED()], onShowTab })
     expect(onShowTab).toHaveBeenCalledWith('s1', 0)
     expect(screen.getAllByText('Watchlist').length).toBe(2)   // its rail entry and the page title
+    openSpacing()
     fireEvent.click(screen.getByLabelText(/^Row height for this widget:/))
     fireEvent.click(within(screen.getByRole('listbox')).getByText('Dense'))
     expect(p.onOptsFor).toHaveBeenLastCalledWith('s1~__main__', expect.objectContaining({ density: { rows: 'dense' }, settings: { bg: '#111111' } }))
@@ -151,12 +210,7 @@ describe('Widget settings window', () => {
     expect(patchWidgetTabOpts(TABBED(), 'wt1', { y: 2 }).wtabs[0].opts).toEqual({ y: 2 })
     expect(patchWidgetTabOpts(TABBED(), 'gone', { y: 2 })).toEqual(TABBED())
   })
-  it('Looks carries the board-wide Match the chart switch', () => {
-    const setMatchChart = vi.fn()
-    mount({ page: 'looks' }, { setMatchChart, matchChart: { on: false } })
-    fireEvent.click(screen.getByLabelText('All widgets match the chart'))
-    expect(setMatchChart).toHaveBeenCalledWith(true)
-  })
+  // Board page itself (Colors / Size / Style / More options): BoardPage.test.jsx.
   it('Show on board folds the window and Escape closes it', () => {
     const p = mount({ page: 'w:n1' })
     const btn = screen.getByTestId('widget-settings-peek')
@@ -166,11 +220,11 @@ describe('Widget settings window', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(p.onClose).toHaveBeenCalled()
   })
-  it('↓ in the rail moves to the next page', () => {
+  it('↓ in the rail moves from Board to the first widget', () => {
     const p = mount({ page: 'looks' })
-    const looks = screen.getByRole('tab', { name: /Looks/ })
+    const looks = screen.getByRole('tab', { name: /^Board/ })
     looks.focus()
     fireEvent.keyDown(looks, { key: 'ArrowDown' })
-    expect(p.setPage).toHaveBeenLastCalledWith('headers')
+    expect(p.setPage.mock.calls.at(-1)[0]).toMatch(/^w:/)
   })
 })

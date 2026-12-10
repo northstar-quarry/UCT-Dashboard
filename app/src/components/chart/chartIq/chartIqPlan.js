@@ -28,6 +28,8 @@ export const AREAS = Object.freeze([
   { id: 'cycle', label: 'Cycle', on: true },
   { id: 'gap', label: 'Gaps', on: true },
   { id: 'ref', label: 'AVWAP & weekly levels', on: true },
+  // r19 B7 (v6.22): the traders' named setups + IBD / Market School signals, each with its own on/off (layers.off)
+  { id: 'concepts', label: 'Setups & signals', on: true },
 ])
 const AREA_IDS = AREAS.map((a) => a.id)
 
@@ -36,13 +38,14 @@ export const CHART_IQ_TFS = Object.freeze(['D', 'W'])
 
 /** The payload carries its own budget (contract.py); this is only the fallback for a payload without one. */
 export const BUDGET = Object.freeze({
-  desktop: { sr: 4, trend: 2, pattern: 3, candle: 4, cycle: 6, gap: 3, ref: 3, global: 12 },
-  phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, ref: 1, global: 7 },
+  desktop: { sr: 4, trend: 2, pattern: 3, candle: 4, cycle: 6, gap: 3, ref: 3, concepts: 8, global: 12 },
+  phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, ref: 1, concepts: 2, global: 7 },
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
-    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
+    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 20], pattern: [1, 2, 3, 4, 16], candle: [1, 3, 5, 8, 14],
     cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
     ref: [1, 2, 3, 4, 4],                                 // r19 B3: event AVWAP, anchored AVWAP, a weekly level, the other
+    concepts: [1, 3, 8, 20, 40],                          // r19 B7: the live concepts by 3, the window's history by 5
   },
 })
 
@@ -132,12 +135,33 @@ function validLevel(v) {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= SENS_LEVELS
 }
 
+/** r19 B7: the concept kinds a member switched off (layers.off, saved with the levels). */
+export function offKinds(areas) {
+  const v = areas && areas.off
+  return Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && k))].sort() : []
+}
+
+/** r19 B7: the concept kinds this chart has, plus any already off, as [{ kind, label, on }] (the panel's list). */
+export function conceptKinds(payload, areas) {
+  const off = new Set(offKinds(areas))
+  const seen = new Map()
+  const list = payload && payload.areas && Array.isArray(payload.areas.concepts) ? payload.areas.concepts : []
+  for (const m of list) {
+    const d = (m && m.detail) || {}
+    if (typeof d.kind === 'string' && !seen.has(d.kind)) seen.set(d.kind, d.kind_label || d.kind)
+  }
+  for (const k of off) if (!seen.has(k)) seen.set(k, k.replace(/_/g, ' '))
+  return [...seen].map(([kind, label]) => ({ kind, label, on: !off.has(kind) })).sort((a, b) => a.label.localeCompare(b.label))
+}
+
 export function loadAreas() {
   const out = defaultAreas()
   try {
     const raw = JSON.parse(window.localStorage.getItem(SENS_KEY) || 'null')
     if (raw && typeof raw === 'object') {
       for (const id of AREA_IDS) if (validLevel(raw[id])) out[id] = raw[id]
+      const off = offKinds(raw)
+      if (off.length) out.off = off
       return out
     }
   } catch { /* a bad value: try the old switches, else the defaults */ }
@@ -151,6 +175,8 @@ export function loadAreas() {
 export function saveAreas(areas) {
   try {
     const keep = Object.fromEntries(AREA_IDS.map((id) => [id, levelOf(areas, id)]))
+    const off = offKinds(areas)
+    if (off.length) keep.off = off
     window.localStorage.setItem(SENS_KEY, JSON.stringify(keep))
   } catch { /* storage unavailable: the level simply does not stick */ }
 }
@@ -168,7 +194,13 @@ export function defaultLayers() {
 export const VIEWS = Object.freeze(['full', 'focus'])
 export const VIEW_KEY = 'uct.chartIq.view'
 export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
-export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend'])   // no candle or cycle ink in Focus
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap', 'trend', 'ref'])   // no candle or cycle ink in Focus
+export const FOCUS_REF_ATR = 1.0        // compose.FOCUS_REF_ATR (r19 B4): the one reference line nearest the close, within 1 ATR
+/** compose._ref_price: an AVWAP's value on the last session (detail.now), a weekly level's price. */
+export function refPrice(m) {
+  if (m && m.detail && m.detail.kind === 'avwap') return fx(m.detail.now)
+  return m ? fx(m.price) : null
+}
 export const FOCUS_TREND_MAX = 1        // compose.FOCUS_TREND_MAX (r13 fix 1): the top-priority trendline
 export const FOCUS_SUPPORT2_ATR = 1.5   // compose.FOCUS_SUPPORT2_ATR (r13 fix 2): a second support this far from every drawn
 export const FOCUS_SUPPORT2_DEPTH = 0.4 // horizontal, within this share of the close (compose.FOCUS_SUPPORT2_DEPTH)
@@ -282,6 +314,12 @@ export function styleOf(m) {
     const now = m.detail && 'now' in m.detail ? !!m.detail.now : m.status === 'pending'
     return { color, width: 1, opacity: 1, dash: null, glyph: bear ? 'down' : 'up', size: CM.glyph_px,
       outline: now ? CM.pending_ring : null, outlineWidth: 1.2, hollow: now }
+  }
+  if (a === 'concepts') {
+    // r19 B7: a named setup / signal, an amber (bull) or coral (bear) diamond at the bar
+    const CX = STYLE.concepts
+    const color = m.role === 'bear' ? CX.bear : m.role === 'neutral' ? CX.neutral : CX.bull
+    return { color, width: 1, opacity: 1, dash: null, glyph: 'diamond', size: CX.glyph_px }
   }
   if (a === 'cycle' && isHealth(m)) {
     // r19 B2: a health mark (a dated holding fact: 50-day break, largest down day, ...) is its own glyph, a hollow
@@ -402,6 +440,18 @@ export function focusMarks(payload, areas = defaultAreas()) {
     const struct2 = cand.filter((m) => m.detail && m.detail.structural)
     const pick = (struct2.length ? struct2 : cand).reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
     if (pick) marks.push(pick)
+  }
+  if (on.has('ref') && !marks.some((m) => m.area === 'ref')) {
+    // r19 B4 (compose.focus_marks): the AVWAP behind an "AVWAP reclaim" trigger is already the trigger item; else the one
+    // reference line nearest the close, within FOCUS_REF_ATR
+    let best = null, bd = Infinity
+    for (const m of list('ref')) {
+      const p = refPrice(m)
+      if (p == null) continue
+      const d = Math.abs(p - close)
+      if (d < bd) { best = m; bd = d }
+    }
+    if (best && bd <= FOCUS_REF_ATR * atr) marks.push(best)
   }
   if (on.has('gap')) {
     const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
@@ -558,6 +608,10 @@ export function selectMarks(payload, areas = defaultAreas(), { weekly = false, p
     // v6.13: a mark shows when its area's level reaches its `sens` (no `sens`: the default level)
     const at = viewLevel(area, lv, areas)
     let ms = every.filter((m) => sensOf(m) <= at)
+    if (area === 'concepts') {
+      const off = new Set(offKinds(areas))
+      if (off.size) ms = ms.filter((m) => !(m.detail && off.has(m.detail.kind)))
+    }
     if (weekly) ms = ms.filter((m) => HORIZONTAL.includes(m.type))
     if (log) ms = ms.filter((m) => m.area !== 'trend' && !(m.detail && m.detail.scale === 'linear'))
     if (area === 'gap' && !every.some((m) => 'sens' in m)) ms = gapViewMarks(ms, areas)   // an older payload: the C13 rule
@@ -624,6 +678,8 @@ export function planLabels(sel, barIndex, n, { phone = false } = {}) {
       side = m.role === 'resistance' ? 'above' : 'below'
     } else if (m.area === 'cycle') {
       rank = LABEL_RANK.cycle; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
+    } else if (m.area === 'concepts') {
+      rank = LABEL_RANK.setup; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
     } else if (m.area === 'candle') {
       rank = LABEL_RANK.candle; d = m.d0; side = m.at === 'high' ? 'above' : 'below'
     }

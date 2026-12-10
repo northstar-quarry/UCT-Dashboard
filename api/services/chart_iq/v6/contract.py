@@ -27,6 +27,7 @@ AREA_TYPES = {
     "cycle": ("marker",),
     "gap": ("band",),
     "ref": ("line", "level"),      # r19 B3: an AVWAP curve (pts, one per session) and a weekly level
+    "concepts": ("marker",),       # r19 B7: the traders' named setups + IBD / Market School signals (v6/concepts.py)
 }
 TAG_TYPES = {("sr", "level"), ("sr", "band"), ("pattern", "pivot"),      # C7: the tag column is S/R + pivot ...
              ("ref", "level")}                                           # ... and (r19 B3) the weekly levels, tagged W

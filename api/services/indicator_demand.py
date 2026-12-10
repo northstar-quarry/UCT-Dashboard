@@ -24,6 +24,9 @@ window (``INDICATOR_DEMAND_RETENTION_DAYS``, default 180) are pruned on write an
 read path is admin-only (``api/routers/indicator_demand.py``).
 
 Every public writer NEVER RAISES: the log must never cost a member's turn.
+
+The learning loop's phases live below: 1 trouble events, 2 learning from edits, 3 LEARNING ITEMS (one row per distinct
+failed ask, exported for the local regression rig) and the one-tap "Not what I meant".
 """
 from __future__ import annotations
 
@@ -163,6 +166,30 @@ CREATE TABLE IF NOT EXISTS edit_events (
 );
 CREATE INDEX IF NOT EXISTS edit_events_day ON edit_events(day);
 CREATE INDEX IF NOT EXISTS edit_events_member ON edit_events(member_key, setting);
+CREATE TABLE IF NOT EXISTS learning_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  norm TEXT NOT NULL UNIQUE,
+  ask TEXT NOT NULL,
+  lane TEXT,
+  gate TEXT,
+  kind TEXT NOT NULL,
+  chart_sym TEXT,
+  chart_tf TEXT,
+  built TEXT,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  distinct_members INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'new',
+  status_at TEXT,
+  followup INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS learning_members (
+  item_id INTEGER NOT NULL,
+  member_key TEXT NOT NULL,
+  day TEXT NOT NULL,
+  PRIMARY KEY (item_id, member_key)
+);
 CREATE TABLE IF NOT EXISTS resolutions (
   cluster_key TEXT PRIMARY KEY,
   gate TEXT,
@@ -186,9 +213,23 @@ def connect() -> sqlite3.Connection:
         with _LOCK:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            _migrate(conn)
             conn.commit()
             _INIT_FOR = path
     return conn
+
+
+#: Columns added after a table first shipped: (table, column, type). ``CREATE TABLE IF NOT EXISTS`` never adds a column
+#: to a store that already exists, so each is added here when missing.
+_ADDED_COLUMNS = (("trouble_events", "chart_sym", "TEXT"), ("trouble_events", "chart_tf", "TEXT"),
+                  ("trouble_events", "built", "TEXT"))
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, col, typ in _ADDED_COLUMNS:
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if col not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
 
 def _reset_for_tests() -> None:
@@ -217,15 +258,21 @@ def member_key(user_id: Any) -> str:
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _URL = re.compile(r"\bhttps?://\S+|\bwww\.\S+", re.I)
 _LONG_DIGITS = re.compile(r"(?<![\d.])(?:\d[\s-]?){7,}\d(?![\d.])")
+#: a phone number written with brackets or dots ("(555) 123-4567", "555.123.4567"): the long-digit rule misses those
+_PHONE = re.compile(r"(?<![\w.])(?:\+?\d{1,2}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?![\w.])")
+#: a social handle (``@someone``); an e-mail is replaced before this runs, so its ``@`` is never read as one
+_HANDLE = re.compile(r"(?<![\w@])@[A-Za-z0-9_]{2,30}\b")
 
 
 def scrub(text: Any) -> str:
-    """The request as stored: e-mails, URLs and long digit runs (phone / account numbers) replaced, whitespace
+    """The request as stored: e-mails, URLs, phone numbers, long digit runs (account numbers) and @handles replaced, whitespace
     collapsed, capped at ``REQUEST_MAX``. Tickers, numbers of a rule ("20 day", "1.5x") and ideas are kept."""
     s = str(text or "")
     s = _EMAIL.sub("[email]", s)
     s = _URL.sub("[link]", s)
+    s = _PHONE.sub("[number]", s)
     s = _LONG_DIGITS.sub("[number]", s)
+    s = _HANDLE.sub("[handle]", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s[:REQUEST_MAX]
 
@@ -333,7 +380,7 @@ def record_turn(user: Any, message: Any, result: Any, chart: Any = None) -> bool
         if not isinstance(usd, (int, float)):
             usd = result.get("cost_usd") if isinstance(result.get("cost_usd"), (int, float)) else None
         now = _now()
-        return _write({
+        row = {
             "at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(),
             "member_key": member_key(uid),
             "access": "admin" if isinstance(user, Mapping) and user.get("role") == "admin" else "member",
@@ -342,7 +389,12 @@ def record_turn(user: Any, message: Any, result: Any, chart: Any = None) -> bool
             # the $0 path produced it (no model call): the nightly replay can judge it
             "deterministic": bool(gate) and not is_operational(gate) and not (usage.get("calls") or 0),
             **_chart_fields(chart),
-        })
+        }
+        ok = _write(row)
+        if ok and not is_operational(gate):
+            note_learning(row["request"], kind=kind, gate=gate, lane=row["lane"], member=row["member_key"],
+                          chart_sym=row.get("chart_sym"), chart_tf=row.get("chart_tf"))
+        return ok
     except Exception:                              # noqa: BLE001
         log.exception("[indicator-demand] record_turn failed")
         return False
@@ -369,12 +421,16 @@ def record_report(user: Any, request: Any, *, gate: Any = None, outcome: Any = N
         g = gate if isinstance(gate, str) and _GATE_RX.fullmatch(gate) else None
         ln = lane if lane in ("formula", "script", "door") else None
         now = _now()
-        return _write({
-            "at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(), "member_key": member_key(uid),
+        mk = member_key(uid)
+        ok = _write({
+            "at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(), "member_key": mk,
             "access": "admin" if isinstance(user, Mapping) and user.get("role") == "admin" else "member",
             "request": text, "outcome_kind": "report", "gate": g, "lane": ln, "cost_usd": None,
             "build": build_stamp(), "deterministic": False,
         })
+        if ok:
+            note_learning(text, kind="report", gate=g, lane=ln, member=mk)
+        return ok
     except Exception:                              # noqa: BLE001
         log.exception("[indicator-demand] record_report failed")
         return False
@@ -389,6 +445,11 @@ def prune(keep_days: Optional[int] = None, *, now: Optional[datetime] = None) ->
         trouble_cut = ((now or _now()).date() - timedelta(days=trouble_retention_days())).isoformat()
         c.execute("DELETE FROM trouble_events WHERE day < ?", (trouble_cut,))
         c.execute("DELETE FROM edit_events WHERE day < ?", (trouble_cut,))
+        c.execute("DELETE FROM learning_members WHERE day < ?", (trouble_cut,))
+        # a learning item holds a member's (scrubbed) words: it lives no longer than the demand rows it came from
+        c.execute("DELETE FROM learning_members WHERE item_id IN (SELECT id FROM learning_items WHERE last_seen < ?)",
+                  (cutoff,))
+        c.execute("DELETE FROM learning_items WHERE last_seen < ?", (cutoff,))
         c.execute("DELETE FROM digests WHERE generated_at < ?", (cutoff,))
         c.commit()
     return n
@@ -690,6 +751,7 @@ def latest_digest() -> Optional[Dict[str, Any]]:
 #   negative_followup  the member said the last answer was wrong ("that's wrong", "not what I asked", "no, ...")
 #   reading_flip       the member pressed a "how I read your ask" chip to a different reading
 #   slow_turn          the turn took longer than ``SLOW_TURN_MS``
+#   not_what_i_meant   the member pressed "Not what I meant" on a reply that built something (``record_not_what_i_meant``)
 #
 # Same privacy rules as the demand log (one module, one rule set): the ask is ``scrub``-bed, the member is the keyed
 # hash ``member_key`` (never the id or e-mail), the conversation id is hashed the same way, and rows live
@@ -697,7 +759,7 @@ def latest_digest() -> Optional[Dict[str, Any]]:
 # ``INDICATOR_TROUBLE_CAPTURE_ON=0`` stops the writes (a kill switch: it never deletes what is stored).
 
 TROUBLE_KINDS = ("refusal", "transport", "empty_build", "browser_refused", "undo_after_build",
-                 "reedit_after_build", "negative_followup", "reading_flip", "slow_turn")
+                 "reedit_after_build", "negative_followup", "reading_flip", "slow_turn", "not_what_i_meant")
 SLOW_TURN_MS = 45_000
 REEDIT_WINDOW_TURNS = 2
 TRACKED_CONVERSATIONS = 2000
@@ -814,12 +876,13 @@ def _write_trouble(row: Mapping[str, Any]) -> bool:
     try:
         with contextlib.closing(connect()) as c:
             c.execute("INSERT INTO trouble_events (at, day, member_key, conversation_key, kind, gate, reason_codes, lane,"
-                      " request, latency_ms, calls, output_tokens, turns_since_build, build, prompt_sha)"
-                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      " request, latency_ms, calls, output_tokens, turns_since_build, build, prompt_sha, chart_sym,"
+                      " chart_tf, built) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (row["at"], row["day"], row["member_key"], row.get("conversation_key"), row["kind"],
                        row.get("gate"), row.get("reason_codes"), row.get("lane"), row.get("request"),
                        row.get("latency_ms"), row.get("calls"), row.get("output_tokens"),
-                       row.get("turns_since_build"), row.get("build"), row.get("prompt_sha")))
+                       row.get("turns_since_build"), row.get("build"), row.get("prompt_sha"), row.get("chart_sym"),
+                       row.get("chart_tf"), row.get("built")))
             c.commit()
         _maybe_prune()
         return True
@@ -842,6 +905,7 @@ def _remember_turn(mk: str, ck: Optional[str], *, built: bool, request: str, lan
         since = st["turn"] - st["last_build_turn"] if st.get("last_build_turn") is not None else None
         if built:
             st["last_build_turn"] = st["turn"]
+        st["prev_request"] = st.get("request")
         st["request"], st["lane"] = request, lane
         _CONVERSATION_STATE[(mk, ck)] = st
         while len(_CONVERSATION_STATE) > TRACKED_CONVERSATIONS:
@@ -851,7 +915,7 @@ def _remember_turn(mk: str, ck: Optional[str], *, built: bool, request: str, lan
 
 def record_trouble_turn(user: Any, message: Any, result: Any, *, latency_ms: Any = None, conversation_id: Any = None,
                         browser_refusal: Any = None, script_refusal: Any = None, view: Any = None,
-                        memory: Any = None) -> List[str]:
+                        memory: Any = None, chart: Any = None) -> List[str]:
     """Log one /converse turn's trouble events. NEVER RAISES. Returns the kinds written."""
     try:
         if not trouble_capture_on() or not isinstance(result, Mapping) or not isinstance(message, str):
@@ -860,6 +924,8 @@ def record_trouble_turn(user: Any, message: Any, result: Any, *, latency_ms: Any
         mk, ck = member_key(uid), conversation_key_of(conversation_id)
         lane, request = trouble_lane(result), scrub(message)
         since = _remember_turn(mk, ck, built=_built(result), request=request, lane=lane)
+        with _CONV_LOCK:
+            st = dict(_CONVERSATION_STATE.get((mk, ck)) or {}) if ck else {}
         if view is not None:                       # ⭐ PHASE 2: the edit DIFF of a build right after a build
             learn_from_edit(mk, ck, result, view, since=since, lane=lane, memory=memory)
         kinds = trouble_kinds(result, message, latency_ms=latency_ms,
@@ -873,8 +939,20 @@ def record_trouble_turn(user: Any, message: Any, result: Any, *, latency_ms: Any
                 "conversation_key": ck, "gate": gate, "reason_codes": _reason_codes(result), "lane": lane,
                 "request": request, "latency_ms": _int_or_none(latency_ms), "calls": _int_or_none(usage.get("calls")),
                 "output_tokens": _int_or_none(usage.get("output_tokens")), "turns_since_build": since,
-                "build": build_stamp(), "prompt_sha": _prompt_sha()}
-        return [k for k in kinds if _write_trouble({**base, "kind": k})]
+                "build": build_stamp(), "prompt_sha": _prompt_sha(), **_chart_fields(chart)}
+        written = [k for k in kinds if _write_trouble({**base, "kind": k})]
+        # ⭐ LEARNING ITEMS at record time (the nightly ``refresh_learning_items`` is the authority; this is the cheap
+        # early copy). A "refusal" is already noted by ``record_turn`` for the same turn, so it is not noted twice; a
+        # "that's wrong" is the complaint, so the item is the ASK BEFORE it.
+        followup = bool(st.get("turn", 0) > 1)
+        for k in written:
+            if k not in LEARNING_TROUBLE_KINDS:
+                continue
+            ask = st.get("prev_request") if k == "negative_followup" else request
+            note_learning(ask, kind=k, gate=gate, lane=lane, member=mk, followup=followup or k == "negative_followup",
+                          chart_sym=base.get("chart_sym"), chart_tf=base.get("chart_tf"),
+                          add=0 if k == "refusal" else 1)
+        return written
     except Exception:                              # noqa: BLE001
         log.exception("[indicator-trouble] record_trouble_turn failed")
         return []
@@ -904,6 +982,9 @@ def record_trouble_signal(user: Any, conversation_id: Any, signal: str) -> Optio
                              "conversation_key": ck, "kind": kind, "lane": st.get("lane"),
                              "request": st.get("request"), "turns_since_build": since, "build": build_stamp(),
                              "prompt_sha": _prompt_sha()})
+        if ok:
+            note_learning(st.get("request"), kind=kind, lane=st.get("lane"), member=mk,
+                          followup=bool(st.get("turn", 0) > 1))
         return kind if ok else None
     except Exception:                              # noqa: BLE001
         log.exception("[indicator-trouble] record_trouble_signal failed")
@@ -1184,3 +1265,242 @@ def aggregate_edits(rs: Iterable[Mapping[str, Any]], *, min_members: int = SUGGE
                             f" changed it from {frm} to {to} ({len(members)} of {editors})"})
     out.sort(key=lambda s: (-s["members"], -s["share"], s["subject"], s["setting"], s["to"]))
     return out
+
+
+# ── ⭐ THE LEARNING LOOP, PHASE 3: LEARNING ITEMS (2026-12-09) ──────────────────
+#
+# One row per DISTINCT failed ask (deduplicated by its ``normalise``-d words), built from the demand rows and the trouble
+# events: the ask as a member said it (``scrub``-bed: no e-mail, phone, URL or @handle), the lane, the gate / kind it
+# failed with, the chart it was asked on, first and last seen, how many times, how many DISTINCT members (a count only:
+# the member hashes behind it sit in ``learning_members`` and are pruned with the trouble rows), whether it came after
+# an earlier turn of its conversation (``followup``: replayed alone it may lack its context), and a status an admin sets
+# (``new`` -> ``fixed`` / ``wontfix``). A ``fixed`` item seen failing AGAIN after it was marked goes back to ``new``.
+#
+# Filled at record time (``note_learning``, cheap: one upsert) and rebuilt nightly from the rows
+# (``refresh_learning_items``, the authority: counts only ever grow to what the rows show). Exported for the local
+# regression rig by ``learning_set`` (GET /api/admin/indicator-demand/learning-set, ``tools/door_nightly.py --learning``).
+
+LEARNING_STATUSES = ("new", "fixed", "wontfix")
+#: The trouble kinds that name a failed ask. ``transport`` and ``slow_turn`` are the service's trouble, not the ask's.
+LEARNING_TROUBLE_KINDS = ("refusal", "empty_build", "browser_refused", "undo_after_build", "reedit_after_build",
+                          "negative_followup", "reading_flip", "not_what_i_meant")
+#: Gates that are an HONEST refusal (data or a market nobody holds, a withheld name): the right answer is still a
+#: refusal, so the replay expects an answer, not a build.
+HONEST_REFUSAL_GATES = ("market:", "data:", "unsupported:market-data", "named:withheld", "named:proprietary-as-original")
+#: The kinds the rig's coarse grader can JUDGE: a build where there was none is evidence of a fix. A build of an ask
+#: whose build was WRONG (not what I meant, undone, re-edited, flipped, refused by the browser, reported) proves nothing.
+JUDGEABLE_KINDS = ("refusal", "clarify", "build_failed", "empty_build")
+BUILT_MAX = 300
+LEARNING_EXPORT_MAX = 500
+DEFAULT_CHART = {"sym": "AAPL", "tf": "D"}
+
+
+def expectation_of(kind: Any, gate: Any) -> str:
+    """What the replay should see for an item: ``build`` unless the ask was a stand-in or an honest refusal."""
+    if kind == "stand_in":
+        return "build_stand_in"
+    if isinstance(gate, str) and gate.startswith(HONEST_REFUSAL_GATES):
+        return "refuse"
+    return "build"
+
+
+def _merge_learning(c: sqlite3.Connection, *, ask: str, kind: str, gate: Any, lane: Any, chart_sym: Any,
+                    chart_tf: Any, built: Any, first_day: str, last_day: str, last_at: str, members: Iterable[str],
+                    followup: bool, add: int = 0, at_least: int = 0) -> Optional[Tuple[int, str]]:
+    """Fold sightings of one ask into its item. ``add`` counts new sightings (record time); ``at_least`` raises the
+    count to what the rows show (nightly). Returns (item id, ``created`` / ``reopened`` / ``updated``) or None."""
+    norm = normalise(ask)
+    if not norm or kind not in LEARNING_TROUBLE_KINDS + OUTCOME_KINDS:
+        return None
+    cur = c.execute("SELECT id, count, status, status_at, first_seen, last_seen, followup FROM learning_items"
+                    " WHERE norm = ?", (norm,)).fetchone()
+    what = "updated"
+    if cur is None:
+        c.execute("INSERT INTO learning_items (norm, ask, lane, gate, kind, chart_sym, chart_tf, built, first_seen,"
+                  " last_seen, count, distinct_members, status, followup) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,'new',?)",
+                  (norm, ask, lane, gate, kind, chart_sym, chart_tf, built, first_day, last_day,
+                   max(add, at_least, 1), int(bool(followup))))
+        item_id, what = int(c.execute("SELECT id FROM learning_items WHERE norm = ?", (norm,)).fetchone()[0]), "created"
+    else:
+        item_id, count, status, status_at, first_seen, last_seen, was_followup = cur
+        newest = last_day >= (last_seen or "")
+        reopen = status == "fixed" and (add > 0 or at_least > count) and last_at > (status_at or "")
+        sets = {"count": max(count + add, at_least), "first_seen": min(first_seen, first_day),
+                "last_seen": max(last_seen, last_day), "followup": int(bool(was_followup) or bool(followup))}
+        if newest:
+            sets.update({"ask": ask, "kind": kind, "gate": gate, "lane": lane})
+            if chart_sym or chart_tf:
+                sets.update({"chart_sym": chart_sym, "chart_tf": chart_tf})
+            if built:
+                sets["built"] = built
+        if reopen:
+            sets.update({"status": "new", "status_at": last_at})
+            what = "reopened"
+        c.execute(f"UPDATE learning_items SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
+                  (*sets.values(), item_id))
+    for mk in members:
+        c.execute("INSERT INTO learning_members (item_id, member_key, day) VALUES (?,?,?) ON CONFLICT(item_id,"
+                  " member_key) DO UPDATE SET day = MAX(day, excluded.day)", (item_id, mk, last_day))
+    n = int(c.execute("SELECT COUNT(*) FROM learning_members WHERE item_id = ?", (item_id,)).fetchone()[0])
+    c.execute("UPDATE learning_items SET distinct_members = MAX(distinct_members, ?) WHERE id = ?", (n, item_id))
+    return item_id, what
+
+
+def note_learning(ask: Any, *, kind: str, gate: Any = None, lane: Any = None, member: Optional[str] = None,
+                  followup: bool = False, chart_sym: Any = None, chart_tf: Any = None, built: Any = None,
+                  add: int = 1) -> Optional[int]:
+    """Record time: one sighting of a failed ask folded into its learning item. NEVER RAISES. The item id, or None."""
+    try:
+        text = scrub(ask)
+        if not text:
+            return None
+        now = _now()
+        day, at = now.date().isoformat(), now.isoformat(timespec="seconds")
+        with contextlib.closing(connect()) as c:
+            out = _merge_learning(c, ask=text, kind=kind, gate=gate if isinstance(gate, str) and gate else None,
+                                  lane=lane, chart_sym=chart_sym, chart_tf=chart_tf,
+                                  built=scrub(built)[:BUILT_MAX] or None if built else None, first_day=day,
+                                  last_day=day, last_at=at, members=[member] if member else [], followup=followup,
+                                  add=add)
+            c.commit()
+        return out[0] if out else None
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-learning] note failed")
+        return None
+
+
+def refresh_learning_items(days: Optional[int] = None, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """⭐ The nightly authority: rebuild every learning item from the demand rows and trouble events of the window.
+    A turn that wrote a demand row AND a trouble row is ONE sighting (refusals are read from the demand rows only)."""
+    window = days if days is not None else retention_days()
+    since = ((now or _now()).date() - timedelta(days=max(1, int(window)))).isoformat()
+    events: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    with contextlib.closing(connect()) as c:
+        cur = c.execute("SELECT at, day, member_key, request, outcome_kind, gate, lane, chart_sym, chart_tf, NULL, 0"
+                        " FROM demand_rows WHERE day >= ?", (since,))
+        demand_rs = cur.fetchall()
+        # a trouble "refusal" always has its demand row (``record_turn`` logs every refused turn), written a moment
+        # apart (possibly across a second): read from the demand rows only, or one turn would count twice. A "that's
+        # wrong" row's words are the complaint, not the ask: its item is written at record time only.
+        kinds = [k for k in LEARNING_TROUBLE_KINDS if k not in ("refusal", "negative_followup")]
+        cur = c.execute(f"SELECT at, day, member_key, request, kind, gate, lane, chart_sym, chart_tf, built,"
+                        f" turns_since_build IS NOT NULL FROM trouble_events WHERE day >= ? AND kind IN"
+                        f" ({','.join('?' * len(kinds))})", (since, *kinds))
+        trouble_rs = cur.fetchall()
+        for at, day, mk, request, kind, gate, lane, sym, tf, built, followup in demand_rs + trouble_rs:
+            if is_operational(gate) or not request:
+                continue
+            norm = normalise(request)
+            if not norm:
+                continue
+            key = (mk, at, norm)
+            ev = events.get(key)
+            if ev is None:
+                events[key] = {"at": at, "day": day, "mk": mk, "ask": request, "kind": kind, "gate": gate, "lane": lane,
+                               "sym": sym, "tf": tf, "built": built, "followup": bool(followup), "norm": norm}
+            else:                                  # the same turn seen twice: keep what either row knew
+                ev["followup"] = ev["followup"] or bool(followup)
+                ev["built"] = ev["built"] or built
+                ev["sym"], ev["tf"] = ev["sym"] or sym, ev["tf"] or tf
+        by_norm: Dict[str, List[Dict[str, Any]]] = {}
+        for ev in events.values():
+            by_norm.setdefault(ev["norm"], []).append(ev)
+        tally = {"items": 0, "created": 0, "reopened": 0, "updated": 0}
+        for evs in by_norm.values():
+            evs.sort(key=lambda e: e["at"])
+            last = evs[-1]
+            sym = next((e["sym"] for e in reversed(evs) if e["sym"]), None)
+            tf = next((e["tf"] for e in reversed(evs) if e["tf"]), None)
+            built = next((e["built"] for e in reversed(evs) if e["built"]), None)
+            out = _merge_learning(c, ask=last["ask"], kind=last["kind"], gate=last["gate"], lane=last["lane"],
+                                  chart_sym=sym, chart_tf=tf, built=built, first_day=evs[0]["day"],
+                                  last_day=last["day"], last_at=last["at"], members={e["mk"] for e in evs},
+                                  followup=any(e["followup"] for e in evs), at_least=len(evs))
+            if out:
+                tally["items"] += 1
+                tally[out[1]] += 1
+        c.commit()
+    return tally
+
+
+def learning_items(status: Optional[str] = "new", limit: int = 100) -> List[Dict[str, Any]]:
+    """The stored items, most members first. ``status=None`` (or ``all``) for every status."""
+    q, args = "SELECT * FROM learning_items", []
+    if status and status != "all":
+        q += " WHERE status = ?"
+        args.append(status)
+    q += " ORDER BY distinct_members DESC, count DESC, last_seen DESC, id"
+    with contextlib.closing(connect()) as c:
+        cur = c.execute(q + " LIMIT ?", (*args, max(1, min(int(limit), LEARNING_EXPORT_MAX))))
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def learning_set(status: Optional[str] = "new", limit: int = 100) -> Dict[str, Any]:
+    """⭐ THE EXPORT: the items in the shape ``tools/door_nightly.py --learning`` drives (``message``, ``chart``,
+    ``expected``), plus what the rig reports with. Never a member key."""
+    items = []
+    for r in learning_items(status, limit):
+        expected = expectation_of(r["kind"], r["gate"])
+        items.append({
+            "id": f"learn:{r['id']}", "learning_id": r["id"], "source": "learning", "message": r["ask"],
+            "expected": expected,
+            "chart": {"sym": r["chart_sym"] or DEFAULT_CHART["sym"], "tf": r["chart_tf"] or DEFAULT_CHART["tf"]},
+            "kind": r["kind"], "gate": r["gate"], "lane": r["lane"], "followup": bool(r["followup"]),
+            "judgeable": expected == "build" and r["kind"] in JUDGEABLE_KINDS, "built": r["built"],
+            "count": r["count"], "distinct_members": r["distinct_members"], "first_seen": r["first_seen"],
+            "last_seen": r["last_seen"], "status": r["status"],
+        })
+    return {"contract": "uct.learning-set/1", "exported_at": _now().isoformat(timespec="seconds"),
+            "status": status or "all", "count": len(items), "items": items}
+
+
+def set_learning_status(item_id: int, status: str) -> bool:
+    """An admin's verdict on one item. False for an unknown status or item."""
+    if status not in LEARNING_STATUSES:
+        return False
+    with contextlib.closing(connect()) as c:
+        n = c.execute("UPDATE learning_items SET status = ?, status_at = ? WHERE id = ?",
+                      (status, _now().isoformat(timespec="seconds"), int(item_id))).rowcount
+        c.commit()
+    return n == 1
+
+
+def not_what_i_meant_today(user_id: Any) -> int:
+    try:
+        with contextlib.closing(connect()) as c:
+            return int(c.execute("SELECT COUNT(*) FROM trouble_events WHERE member_key = ? AND day = ? AND kind ="
+                                 " 'not_what_i_meant'", (member_key(user_id), _now().date().isoformat())).fetchone()[0])
+    except Exception:                              # noqa: BLE001
+        return 0
+
+
+def record_not_what_i_meant(user: Any, request: Any, built: Any = None, *, lane: Any = None, chart: Any = None,
+                            followup: Any = False) -> bool:
+    """⭐ The one-tap "Not what I meant" on a reply that built something: a ``not_what_i_meant`` trouble row (the ask
+    and the built summary, both scrubbed) and its learning item. Capped per member per day. NEVER RAISES."""
+    try:
+        if not trouble_capture_on():
+            return False
+        text = scrub(request)
+        if not text:
+            return False
+        uid = user.get("id") if isinstance(user, Mapping) else user
+        if not_what_i_meant_today(uid) >= REPORTS_PER_MEMBER_DAY:
+            return False
+        mk = member_key(uid)
+        summary = scrub(built)[:BUILT_MAX] or None
+        ln = lane if lane in ("formula", "pine", "js", "script", "door") else None
+        fu = followup is True
+        now = _now()
+        ch = _chart_fields(chart)
+        ok = _write_trouble({"at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(), "member_key": mk,
+                             "kind": "not_what_i_meant", "lane": ln, "request": text, "built": summary,
+                             "build": build_stamp(),
+                             "prompt_sha": _prompt_sha(), **ch})
+        if ok:
+            note_learning(text, kind="not_what_i_meant", lane=ln, member=mk, followup=fu, built=summary, **ch)
+        return ok
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-learning] record_not_what_i_meant failed")
+        return False
