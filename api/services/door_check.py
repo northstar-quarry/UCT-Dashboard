@@ -41,8 +41,8 @@ SERIES = frozenset({"open", "high", "low", "close", "volume", "hl2", "hlc3", "oh
 #: not traced: it has many honest shapes (a sum over a length).
 #: past-value fallbacks for a window read: a build may write the window by its own extreme
 WINDOW_FALLBACK: Dict[str, frozenset] = {
-    "highest": frozenset({"max", "highestbars", "pivothigh"}),
-    "lowest": frozenset({"min", "lowestbars", "pivotlow"}),
+    "highest": frozenset({"max", "highestbars", "pivothigh", "cummax"}),
+    "lowest": frozenset({"min", "lowestbars", "pivotlow", "cummin"}),
     "stdev": frozenset({"dev", "variance"}),
 }
 
@@ -61,6 +61,41 @@ def known_funcs() -> frozenset:
 
 
 _KNOWN: Optional[frozenset] = None
+_READS: Optional[Dict[str, str]] = None
+
+
+def registry_reads() -> Dict[str, str]:
+    """``{read id: its name}`` for every served data read the capability registry lists (its breadth series and the
+    reads of its served topics): a build reading one of these reads UCT's own series. {} when the registry cannot be
+    read. Derived, never hand-listed (`capability_registry`, generated from the data store)."""
+    global _READS
+    if _READS is None:
+        try:
+            from api.services import capability_registry
+            data = capability_registry.registry().get("data") or {}
+            out: Dict[str, str] = {}
+            for b in data.get("breadth") or []:
+                if isinstance(b, Mapping) and b.get("id"):
+                    out[str(b["id"]).upper()] = str(b.get("name") or "")
+            for t in data.get("served_topics") or []:
+                for r in (t.get("reads") or []) if isinstance(t, Mapping) else []:
+                    out.setdefault(str(r).upper(), str(t.get("what") or ""))
+            _READS = out
+        except Exception:                          # noqa: BLE001
+            _READS = {}
+    return _READS
+
+
+def _served_topics() -> List[Tuple[Any, Set[str]]]:
+    try:
+        from api.services import capability_registry
+        out = []
+        for t in (capability_registry.registry().get("data") or {}).get("served_topics") or []:
+            if isinstance(t, Mapping) and t.get("words"):
+                out.append((re.compile(t["words"], re.I), {str(r).upper() for r in t.get("reads") or []}))
+        return out
+    except Exception:                              # noqa: BLE001
+        return []
 
 #: spec visual kind -> the build's visual kinds that honour it
 VISUAL_OK: Dict[str, frozenset] = {
@@ -121,6 +156,10 @@ class Artifact:
     editable_colours: List[str] = field(default_factory=list)
     visuals: Set[str] = field(default_factory=set)
     text: str = ""
+    #: the served data reads the build uses that the capability registry names (`UCTA50`, `ADD`): `registry_reads`
+    reads: Set[str] = field(default_factory=set)
+    #: the names a script ASSIGNS or declares (`adx = ...`, `const highestHigh`): a function computed by hand
+    assigned: Set[str] = field(default_factory=set)
     #: what each visual is drawn as, for `door_describe`: [{kind, label, colour}]
     drawn: List[Dict[str, Any]] = field(default_factory=list)
 
@@ -190,13 +229,22 @@ def _walk(node: Any, art: Artifact) -> None:
         art.series.add(name.lower())
     elif kind in ("call", "op") and isinstance(name, str):
         art.funcs.add(_canon(name))
+        if kind == "call":
+            art.funcs |= _expanded_funcs(name, node.get("args") or [])
     elif kind == "num" and isinstance(node.get("value"), (int, float)) and not isinstance(node.get("value"), bool):
         art.numbers.append(float(node["value"]))
         art.editable.append(float(node["value"]))
+    if kind == "sym" and isinstance(node.get("value"), str):
+        art.reads.add(node["value"].upper())
+    if kind == "offset" and isinstance(node.get("value"), (int, float)) and not isinstance(node.get("value"), bool):
+        # a bar offset is a number of the build (`close[10]`: "sell 10 days later" is in it)
+        art.numbers.append(float(node["value"]))
     if kind == "offset" and isinstance(node.get("value"), int):
         for a in node.get("args") or []:
             if isinstance(a, Mapping) and a.get("type") == "series" and isinstance(a.get("name"), str):
                 art.lags.add((a["name"].lower(), int(node["value"])))
+            elif isinstance(a, Mapping):
+                art.lags.add(("*", int(node["value"])))   # a past value of a derived series or another symbol
     if kind == "call" and isinstance(name, str) and _canon(name) in ("change", "rising", "falling"):
         args = node.get("args") or []
         if args and isinstance(args[0], Mapping) and args[0].get("type") == "series":
@@ -207,6 +255,34 @@ def _walk(node: Any, art: Artifact) -> None:
     for v in node.values():
         if isinstance(v, (list, Mapping)):
             _walk(v, art)
+
+
+def _expanded_funcs(name: str, args: List[Any]) -> Set[str]:
+    """The functions a library call is written out to (`call_expansions`, the browser's exact closed forms):
+    ``bbLower`` computes ``sma`` and ``stdev``, ``kcUpper`` an ``ema`` and an ``atr``. Derived from the expansion
+    itself, so a new composite needs no row here. set() for a call that is no expansion. Never raises."""
+    try:
+        from api.services import call_expansions
+        row = call_expansions.CALL_EXPANSIONS.get(name)
+        if row is None:
+            return set()
+        lo, hi, _sig, build = row
+        tree = None
+        for trial in (list(args), [{"type": "series", "name": "close"}, {"type": "num", "value": 20},
+                                   {"type": "num", "value": 2}][:hi]):
+            if lo <= len(trial) <= hi:
+                try:
+                    tree = build(trial)
+                except Exception:                  # noqa: BLE001
+                    tree = None
+            if tree is not None:
+                break
+        inner = Artifact("formula")
+        if tree is not None:
+            _walk(tree, inner)
+        return inner.funcs
+    except Exception:                              # noqa: BLE001
+        return set()
 
 
 _HEX = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b|#[0-9a-fA-F]{3}\b")
@@ -265,6 +341,8 @@ def from_formula(envelope: Any, working: Any = None) -> Artifact:
             art.visuals.add("alert")
     if isinstance(working, Mapping):
         _walk(working.get("plots") or [], art)
+        compute = working.get("compute") if isinstance(working.get("compute"), Mapping) else {}
+        _walk(compute.get("trees") or {}, art)        # the working formula's own trees (the plots hold styles only)
     art.partial = not any(isinstance(o, Mapping) and o.get("op") == "create" for o in ops or []) \
         and not isinstance(working, Mapping)
     try:
@@ -273,7 +351,7 @@ def from_formula(envelope: Any, working: Any = None) -> Artifact:
         art.text = ""
     art.colours = [c.lower() for c in _HEX.findall(art.text)]
     art.editable_colours = list(art.colours)          # a formula's colours are its style settings
-    return art
+    return _finished(art)
 
 
 def _strip_comments(source: str, lane: str) -> str:
@@ -350,7 +428,7 @@ def from_pine(source: Any) -> Artifact:
         colour = re.search(r"color\s*=\s*(color\.\w+|#[0-9a-fA-F]{6,8})", args)
         art.drawn.append({"kind": "marker" if m.group(1) else "line", "label": title.group(1) if title else None,
                           "colour": colour.group(1) if colour else None})
-    return art
+    return _finished(art)
 
 
 def from_js(source: Any) -> Artifact:
@@ -401,6 +479,31 @@ def from_js(source: Any) -> Artifact:
     if (art.visuals & {"background", "bar_colour", "coloured_line"}
             and re.search(r"\b(rgb|rgba|hsl|hsla)\s*\(|\b\w*(gradient|lerp|interpolat|blend|mix)\w*\s*\(", code, re.I)):
         art.visuals.add("gradient")
+    return _finished(art)
+
+
+_ASSIGNED = re.compile(r"(?:^|[\s;{(,])(?:(?:const|let|var|varip|float|int|bool|series|simple)\s+)*([A-Za-z_]\w*)\s*"
+                       r"(?::=|=(?![=>]))", re.M)
+_DECLARED = re.compile(r"\bfunction\s+([A-Za-z_]\w*)|^\s*([A-Za-z_]\w*)\s*\([^)\n]*\)\s*=>", re.M)
+_QUOTED_ID = re.compile(r"['\"]([A-Za-z0-9.:_!^-]{2,32})['\"]")
+
+
+def _finished(art: Artifact) -> Artifact:
+    """What every lane's reading shares: the served reads the build uses (a formula's `sym` nodes; a script's quoted
+    ids the capability registry names), the numbers those reads carry in their own names ("% above 200-day MA" holds
+    200), and, for a script, the names it computes by hand and the window extremes a loop computes."""
+    served = registry_reads()
+    if art.lane in ("pine", "js"):
+        art.reads |= {m.upper() for m in _QUOTED_ID.findall(art.text) if m.upper() in served}
+        code = art.text
+        art.assigned = {(a or b).lower() for a, b in _DECLARED.findall(code)} | {
+            m.lower() for m in _ASSIGNED.findall(code)}
+        # a loop over past bars that keeps the larger / smaller value IS a highest / lowest written by hand
+        if (re.search(r"\b(?:for|while)\s*\(|\bfor\s+\w+\s*=", code) and re.search(r"[^=<>!]\s[<>]=?\s", code)
+                and re.search(r"\b(?:high|low|close)\b", code)):
+            art.funcs |= {"max", "min"}
+    for r in art.reads & set(served):
+        art.numbers += [float(n) for n in re.findall(r"\d+(?:\.\d+)?", served[r])]
     return art
 
 
@@ -535,9 +638,42 @@ def _self_lags(part: Mapping[str, Any]) -> Set[Tuple[str, int]]:
     return out
 
 
-def _has_func(name: str, funcs: Set[str]) -> bool:
-    """A build computes ``name``: the same name, a variant of it (`atrPine`), or a window fallback."""
-    return any(f == name or f.startswith(name) for f in funcs) or bool(WINDOW_FALLBACK.get(name, frozenset()) & funcs)
+def _has_func(name: str, funcs: Set[str], assigned: Iterable[str] = ()) -> bool:
+    """A build computes ``name``: the same name, a variant of it (`atrPine`), a window fallback, or (a script) a value
+    it computes BY HAND under that name (`adx = ta.rma(dx, len)`, `const highestHigh = ...`)."""
+    return (any(f == name or f.startswith(name) for f in funcs) or bool(WINDOW_FALLBACK.get(name, frozenset()) & funcs)
+            or any(a == name or a.startswith(name) or a.endswith(name) for a in assigned))
+
+
+_WORD = re.compile(r"[a-z]{4,}")
+_STOP = frozenset({"with", "from", "that", "this", "index", "line", "less"})
+
+
+def _names_the_topic(words: str, read: str) -> bool:
+    """Do the ask's ``words`` name what ``read`` is (a served topic's own words match them, or the read's registry name
+    shares its numbers and a word with them)?"""
+    for rx, reads in _served_topics():
+        if read in reads and rx.search(words):
+            return True
+    name = registry_reads().get(read, "").lower()
+    nums = set(re.findall(r"\d+", name))
+    shared = (set(_WORD.findall(name)) - _STOP) & set(_WORD.findall(words))
+    return bool(shared) and nums <= set(re.findall(r"\d+", words))
+
+
+def _served_instead(sym: str, part: Mapping[str, Any], spec: Mapping[str, Any], art: "Artifact") -> bool:
+    """A symbol the spec names that the build reads UNDER UCT'S OWN NAME: the spec wrote a vendor's ticker for a
+    breadth series (`S5FI`) and the build reads the served one (`UCTA50`, the capability registry). A ticker the spec
+    chose is satisfied by any served read; one the MEMBER named only by a served read whose topic their words name."""
+    served = art.reads & set(registry_reads())
+    if not served or sym in registry_reads():
+        return False
+    member = any(isinstance(p, Mapping) and str(p.get("value")).upper() == sym and p.get("provenance") == "member"
+                 for q in spec.get("parts") or [] if isinstance(q, Mapping) for p in q.get("parameters") or [])
+    if not member:
+        return True
+    words = " ".join(str(x or "") for x in (part.get("what"), part.get("expression"), spec.get("summary"))).lower()
+    return any(_names_the_topic(words, r) for r in served)
 
 
 def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> List[Finding]:
@@ -553,18 +689,24 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
         rule = _rule_text(part)
         params = _params(part)
         missing: List[str] = []
-        for operand in _operands(part):
+        # a CHANGED part of an edit restates the formula it changes: only its numbers are judged (a patch holds the
+        # change, not the whole rule); a NEW part is judged whole
+        changed = spec.get("kind") == "edit" and part.get("status") == "changed"
+        for operand in ([] if changed else _operands(part)):
             need = needs_of(operand)
             for s in sorted(need.series & REQUIRED_SERIES):
                 if s not in art.series and not any(s == ls for ls, _n in art.lags):
                     missing.append(f"it never reads {_SERIES_WORDS.get(s, s)}")
             for f in sorted(need.funcs):
-                if f in known_funcs() and not _has_func(f, art.funcs):
+                if f in ("change", "mom") and art.lags:
+                    continue                           # a one-bar difference written as `x - x[1]`
+                if f in known_funcs() and not _has_func(f, art.funcs, art.assigned):
                     missing.append(f"it never computes `{f}`")
             for sym in sorted(need.symbols):  # noqa: B007
-                if not re.search(r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])", text_upper):
+                if not re.search(r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])", text_upper) \
+                        and not _served_instead(sym, part, spec, art):
                     missing.append(f"it never reads {sym}")
-        for s, n in sorted(_self_lags(part)):
+        for s, n in sorted(set() if changed else _self_lags(part)):
             if (s, n) not in art.lags and (s in art.series or any(s == ls for ls, _ in art.lags)):
                 missing.append(f"it never compares with {_SERIES_WORDS.get(s, s)} {n} bar{'s' if n != 1 else ''} "
                                f"back (`{s}[{n}]`)")
@@ -574,7 +716,8 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
             value, unit = p.get("value"), p.get("unit")
             if (isinstance(value, str) and p.get("provenance") == "member" and unit != "colour"
                     and re.fullmatch(r"[A-Z][A-Z0-9]{1,5}", value)
-                    and not re.search(r"(?<![A-Z0-9])" + re.escape(value) + r"(?![A-Z0-9])", art.text)):
+                    and not re.search(r"(?<![A-Z0-9])" + re.escape(value) + r"(?![A-Z0-9])", art.text)
+                    and not _served_instead(value, part, spec, art)):
                 found.append(Finding("operand-missing", pid, f"the member's {value} ({name}) is not in the build: it "
                                                              f"never reads {value}"))
                 continue
@@ -641,17 +784,26 @@ def _drawn_count(kind: str, record: Mapping[str, Any]) -> Optional[int]:
 
 def _visual_findings(spec: Mapping[str, Any], art: Artifact, record: Optional[Mapping[str, Any]]) -> List[Finding]:
     out: List[Finding] = []
-    checked = {str(p.get("id")) for p in _checked_parts(spec)}
-    for v in spec.get("visuals") or []:
-        if not isinstance(v, Mapping):
-            continue
+    visuals = [v for v in spec.get("visuals") or [] if isinstance(v, Mapping)]
+    # an edit's visuals are judged for the parts it ADDS: a changed part keeps what it drew (a new length is a number)
+    added = {str(p.get("id")) for p in _checked_parts(spec) if p.get("status") == "new"}
+    # a STATS TABLE is the answer of its ask: the markers the spec sketches beside it are the spec's, not the member's
+    stats = any(v.get("kind") == "table" for v in visuals)
+    painted = any(v.get("kind") in ("bar_colour", "background") for v in visuals)
+    for v in visuals:
         kind = v.get("kind")
         part = v.get("part") if isinstance(v.get("part"), str) else ""
-        if spec.get("kind") == "edit" and part and part not in checked:
+        if spec.get("kind") == "edit" and (not part or part not in added):
+            continue
+        if stats and kind == "marker" and v.get("colour_provenance") != "member":
             continue
         ok = VISUAL_OK.get(kind)
         if ok is None:
             continue
+        if kind == "bar_colour" and v.get("where") == "pane":
+            ok = ok | {"coloured_line"}               # "colour it by tier" in a pane colours the pane's line
+        if kind == "marker" and painted and v.get("colour_provenance") != "member":
+            ok = ok | {"bar_colour", "background"}    # the spec's own sketch beside the colouring it also asks for
         if not (ok & art.visuals):
             out.append(Finding("visual-missing", part or str(kind),
                                f"the ask wants {VISUAL_WORDS.get(kind, kind)}"
