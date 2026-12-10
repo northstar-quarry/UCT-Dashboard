@@ -121,6 +121,9 @@ const _hit = (cols, eth = false) => {
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
     seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
+    // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
+    // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
+    historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
     // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
@@ -138,8 +141,9 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).
   const joined = new WeakMap()      // W / M pack cols → { minute, d, cols }
-  /** Does this W / M pack copy need the D copy now (a session has begun since its as-of session)? */
-  const _needsDaily = (w) => typeof w?.asof === 'string' && sessionBegunSince(w.asof, now())
+  /** Does this W / M pack copy need the D copy now (an exceptions pack always; a whole one once a session has begun since its
+   *  as-of session)? */
+  const _needsDaily = (w) => w?.whole !== true || (typeof w?.asof === 'string' && sessionBegunSince(w.asof, now()))
   /** The W / M the page gets from the pack copy `w` and the D copy `d` (resample.composeServed), or null. */
   const _join = (w, d, tf) => {
     if (!w) return null

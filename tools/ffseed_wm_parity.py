@@ -19,7 +19,8 @@ server (`/api/bars/{sym}?tf=W` and `tf=M`: the stored W / M rows and the live de
 `--packs` (tfs.DEVICE_WM_FROM_PACKS): the published W and M packs are downloaded once from the edge
 (`/api/seed/v1/latest.json`, then each pack: tens of MB, the same bytes a device downloads), each symbol's rows are read
 with the reference decoder (api/services/ffseed_format.py), and the device's answer is `composeServed` over them and the
-D copy of step 1. A symbol the pack leaves out (the builder's `underived`) is reported `no-pack`: the device asks the
+D copy of step 1 (2026-12-10: the packs carry only the server's bars the daily does not give, ffseed_wm_exceptions; the
+same door lays them over the daily). A symbol the pack leaves out (the builder's `underived`) is reported `no-pack`: the device asks the
 network for it, so it is not a difference. Exit codes as below.
 
 Signs in as the synthetic MEMBER account (`bench`, tools/synthetic_session.py: the one sign-in, signed out however
@@ -183,7 +184,7 @@ def _run(a, s, syms) -> int:
                 name = next((x for x in (sym, sym.replace("-", "."), sym.replace(".", "-")) if x in tr["symbols"]), None)
                 rows = fmt.read_served(blob, name, tr) if name else None
                 packs[sym][tf] = None if not rows else {
-                    "asof": man["asof"], **{k: [unix_of(b["t"]) if k == "t" else b[k] for b in rows] for k in ("t",) + FIELDS}}
+                    "asof": man["asof"], "historyRev": (tr.get("series_from") or {}).get(name), "whole": tr.get("whole") is True, **{k: [unix_of(b["t"]) if k == "t" else b[k] for b in rows] for k in ("t",) + FIELDS}}
     for sym in syms:
         hist = get(f"{BASE}/api/bars-history/{sym}?tf=D&bars=60000&d={d}")
         tail = get(f"{BASE}/api/bars/{sym}?tf=D&bars=600")

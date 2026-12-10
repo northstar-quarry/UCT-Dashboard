@@ -660,6 +660,11 @@ another basis no longer starts there and is due its history again.
 `/api/bars?tf=W|M` serves the STORED vendor W / M rows, which are not this D resampled (volume, the pre-2004
 adjustment history, a few recent weeks), so a derived W / M would differ from the server's. The newest week
 equals the server's for 200 / 200 symbols. Next: seed the stored W / M rows as their own packs.
+(2026-12-10) The W and M packs are EXCEPTIONS packs (`api/services/ffseed_wm_exceptions.py`; manifest entry
+`exceptions: true`, no `whole` in the trailer): per ticker, main and ext together, only the completed bars the server serves
+and this build's D pack does not give when resampled (the newest completed bar when there is none). A ticker in them is
+proven: its daily with those bars laid over IS the server's answer. `series_from` holds the `history_rev` bars-api stated
+for the ticker's rows. A device uses one only with a D copy of the same build (`resample.composeServed`).
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole

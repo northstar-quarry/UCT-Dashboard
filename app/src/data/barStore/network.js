@@ -631,6 +631,7 @@ export function createNetwork({
       // origin is asked, and no history follows (`_whole`), so there is nothing to fall back for
       bars = Math.min(bars, EDGE_TAIL_BARS)
     }
+    const cut = split && wanted > bars && bars === EDGE_TAIL_BARS
     const from = deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
     const delta = !full && from != null && deltaWithinBudget(p.tf, from, now(), bars)
     lastDelta.delete(r.key)
@@ -650,6 +651,14 @@ export function createNetwork({
         _noteEnd(r.key, `bad-answer:${json?.error || '-'}`)
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: json?.error || 'bad_answer' } })
         return { error: true, retryAfterSec: json?.retry_after ?? null }
+      }
+      if (cut && !delta && answerReplacesHistory(registry.getSnapshot(r.key), json, { gen })) {
+        const page = Math.min(wanted, Math.max(dateCoverFor(p.tf, r.cover), r.cover || 0, dateCoverMaxFor(p.tf)))
+        const full = await _wholePage(r, barsUrl(r.key, { bars: page, since: null, session }))
+        if (!registry.has(r.key)) return { aborted: true, evicted: true }
+        if (!full) { _noteEnd(r.key, 'page-failed'); return { error: true } }      // the held frame stays; asked again
+        json = full
+        bars = page
       }
       const type = delta ? ACTION.REST_DELTA : ACTION.REST_FULL
       if (!delta) {
@@ -731,6 +740,22 @@ export function createNetwork({
         // (2026-12-04) the server's live cadence for THIS answer (breadth intraday): present only while its candle forms
         livePollMs: json.live_poll_ms ?? null }
     }, { front, side, fullRead, ...(viaLake || {}) })
+  }
+
+  /**
+   * ⛔⛔ THIRTY ROWS ARE NEVER A CHART (2026-12-10, review of #4539). A tail cut to the newest EDGE_TAIL_BARS (the entry held the
+   * rest: a whole device copy, or the edge brings it) whose answer names ANOTHER history would replace everything held. The
+   * sealed history lands with it (`_stageDeep`), but when that fails, is partial or misses STAGE_DEEP_HOLD_MS, the 30 rows
+   * landed alone: the chart collapsed to 30 bars, then refilled. So the answer is asked again at the view's whole page before
+   * anything lands, the held frame shown meanwhile (`historyStaging`). Null (failed, empty): nothing lands, the held frame
+   * stays and the key asks again (`_nextDelay`'s backoff).
+   */
+  async function _wholePage(r, url) {
+    _setStaging(r, true)
+    try {
+      const j = await request(url, { priority: 'urgent' })
+      return j && !j.error && !j.no_data && Array.isArray(j.bars) && j.bars.length ? j : null
+    } catch { return null } finally { _setStaging(r, false) }
   }
 
   // ⭐⭐ A CHART AT A PAST DATE READS THE LAKE (2026-11-28, zero-network plan PR 1.1). A windowed intraday key (`@to=`: the

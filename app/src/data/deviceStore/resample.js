@@ -178,12 +178,14 @@ export function sessionBegunSince(asof, nowMs) {
  *     copy whose period in progress is known (periodKnown) and which holds that period from its first day.
  * Never from a W / M copy that is not the symbol's whole series (the bar store takes no shallow W / M: persist.js).
  * `forming` (the tf) when the newest period has not ended by `nowMs`.
+ * ⭐ (2026-12-10) AN EXCEPTIONS PACK (api/services/ffseed_wm_exceptions.py: not `whole`, its `seriesFrom` the server's history_rev):
+ * the D copy's own weeks / months, with the pack's bars laid over them (`composeExceptions`).
  */
 export function composeServed(w, d, tf, nowMs) {
   if (tf !== 'W' && tf !== 'M') return { cols: null, why: 'tf' }
   if (!w || !w.t?.length) return { cols: null, why: 'no-pack' }
   if (w.pack !== true || typeof w.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(w.asof)) return { cols: null, why: 'wm-not-pack' }
-  if (w.whole !== true) return { cols: null, why: 'wm-shallow' }
+  if (w.whole !== true) return composeExceptions(w, d, tf, nowMs)
   const n = w.t.length
   const key = periodKeyOf(w.asof, tf)
   if (w.t[n - 1] !== key) return { cols: null, why: 'wm-pack-tail' }      // the builder's rule; a file that breaks it serves nothing
@@ -208,17 +210,7 @@ export function composeServed(w, d, tf, nowMs) {
     // ⛔ NO HOLE AFTER THE AS-OF SESSION (review of #3718): every session from the copy's newest row back to the as-of
     // one is in the copy (the calendar's sessions, sessions.js). A D copy missing one would derive a week / month
     // without that day. A symbol that truly did not trade on a session is refused too: the server answers it.
-    {
-      let label = dayLabelOf(d.t[m - 1])
-      let p = m - 1
-      let steps = 0
-      while (label > w.asof) {
-        if (p < 0 || dayLabelOf(d.t[p]) !== label || ++steps > 400) return { cols: null, why: 'wm-daily-hole' }
-        label = prevSessionISO(label)
-        p--
-      }
-      if (label !== w.asof || p < 0 || dayLabelOf(d.t[p]) !== w.asof) return { cols: null, why: 'wm-daily-hole' }
-    }
+    if (!_everySessionSince(d, w.asof)) return { cols: null, why: 'wm-daily-hole' }
     const part = {}
     for (const c of COLS) part[c] = d[c].subarray(i)
     const tail = deriveFromDaily(part, tf, { forming: true, whole: true })
@@ -239,6 +231,59 @@ export function composeServed(w, d, tf, nowMs) {
   return { cols: out, why: 'ok' }
 }
 const COLS = ['t', 'o', 'h', 'l', 'c', 'v']
+
+/** Is every session from the D copy's newest row back to `asof` in the copy (the calendar's sessions, sessions.js)? */
+function _everySessionSince(d, asof) {
+  let p = d.t.length - 1
+  let label = dayLabelOf(d.t[p])
+  let steps = 0
+  while (label > asof) {
+    if (p < 0 || dayLabelOf(d.t[p]) !== label || ++steps > 400) return false
+    label = prevSessionISO(label)
+    p--
+  }
+  return label === asof && p >= 0 && dayLabelOf(d.t[p]) === asof
+}
+
+/**
+ * ⭐ W / M FROM THE D COPY AND THE BARS THE SERVER SERVES DIFFERENTLY (2026-12-10; api/services/ffseed_wm_exceptions.py). `w`: the
+ * ticker's rows of the exceptions pack (every completed bar the server serves and this daily does not give, or, when there
+ * is none, the newest completed one); its presence is the build's proof that daily + these bars IS the server's answer.
+ * The proof was made on the D pack of the SAME build, so any other D copy answers null. `historyRev`: the server's
+ * history_rev those bars were read at (barStore: an answer of another history replaces the copy).
+ */
+function composeExceptions(w, d, tf, nowMs) {
+  if (!Number.isSafeInteger(w.seriesFrom)) return { cols: null, why: 'wm-shallow' }
+  if (!d) return { cols: null, why: 'no-daily' }
+  if (!w.build || w.build !== d.build) return { cols: null, why: 'wm-other-build' }
+  const base = deriveServed(d, tf, nowMs)
+  if (!base.cols) return base
+  if (!_everySessionSince(d, w.asof)) return { cols: null, why: 'wm-daily-hole' }
+  const b = base.cols
+  const n = b.t.length
+  const m = w.t.length
+  let extra = 0
+  for (let i = 0, j = 0; j < m; j++) {
+    while (i < n && b.t[i] < w.t[j]) i++
+    if (i >= n || b.t[i] !== w.t[j]) extra++
+  }
+  const out = {}
+  for (const c of COLS) out[c] = new Float64Array(n + extra)
+  for (let i = 0, j = 0, k = 0; i < n || j < m; k++) {
+    const own = j >= m || (i < n && b.t[i] < w.t[j])
+    const from = own ? b : w
+    const at = own ? i : j
+    for (const c of COLS) out[c][k] = from[c][at]
+    if (own || (i < n && b.t[i] === w.t[j])) i++
+    if (!own) j++
+  }
+  out.through = b.through
+  out.whole = true
+  out.historyRev = w.seriesFrom
+  if (d.build != null) out.build = d.build
+  if (b.forming) out.forming = b.forming
+  return { cols: out, why: 'ok' }
+}
 
 /**
  * ⭐ THE ONE DOOR FOR A DEVICE W / M (tfs.DEVICE_WM_FROM_FULL_D): {cols, why}: W ('W') or M ('M') columns from a D copy
