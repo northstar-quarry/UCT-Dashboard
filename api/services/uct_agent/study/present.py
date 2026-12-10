@@ -101,10 +101,39 @@ def proxy_lines(plan: dict) -> list:
     return out
 
 
-def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], src=None) -> Optional[dict]:
+#: at most this many outcome series' starts are stated in the window line (one per outcome step; the card bound holds)
+MAX_STARTS = 3
+
+
+def late_starts(src, window: Optional[dict], before_history: int = 0) -> list:
+    """The outcome series (series_ops.outcome_start records on the outcome table's meta) whose stored history starts
+    AFTER the dates studied: after the plan's start, or after the dataset's research era floor (today.ERA_FLOOR) when
+    that is later, or (no reference) whenever events fell before it. 2026-12-05, the QQQ investigation: QQQ's served
+    history starts 2006-08-07 (a provider hole and the listing cut), and the answer said only "searched Sep 10, 2003"
+    and an undated count. Display only: nothing measured changes."""
+    from api.services.uct_agent.study import today as T
+    if src is None:
+        return []
+    asked = ((window or {}).get("asked") or {}).get("from")
+    out, seen = [], set()
+    for x in src.meta.get("outcome_starts") or ():
+        if not isinstance(x, dict) or not isinstance(x.get("first"), str):
+            continue
+        refs = [v for v in (asked, (T.ERA_FLOOR or {}).get(x.get("ds"))) if isinstance(v, str)]
+        late = x["first"] > max(refs) if refs else before_history > 0
+        key = (x.get("ds"), x.get("label"), x["first"])
+        if late and key not in seen:
+            seen.add(key)
+            out.append(x)
+    return out[:MAX_STARTS]
+
+
+def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], src=None,
+                starts: Optional[list] = None) -> Optional[dict]:
     """The window line (research-dates, #3820): the member's own dates in their terms ("Since 2015"), the events (or
     rows / periods) the study actually reported, and the sessions searched. Dates in words, never ISO keys.
-    `window` is exec's {asked, used}; `used` falls back to the outcome table's own dated rows."""
+    `window` is exec's {asked, used}; `used` falls back to the outcome table's own dated rows. `starts` (late_starts):
+    each outcome series whose stored history starts after the dates studied, stated with its date."""
     from api.services.uct_agent.study import display as D
     used = (window or {}).get("used")
     if not (isinstance(used, dict) and used.get("n") and used.get("first")):
@@ -134,6 +163,10 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
     if searched:
         body += f" (searched {D.fmt_date(searched['from'])} to {D.fmt_date(searched['to'])})"
     text = (f"{asked}: {body}." if asked else f"{body[:1].upper()}{body[1:]}.")
+    for x in starts or ():
+        w = D.history_start_words(x)
+        if w:
+            text += f" {w}."
     asked_to = ((window or {}).get("asked") or {}).get("to")
     if asked_to:
         text += (f" Each event inside the dates is measured over its full horizon, even where that runs past "
@@ -343,7 +376,12 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     proxies = proxy_lines(plan)
     order = [ref[1:] for ref in plan["show"]["tables"]] + [n["id"] for n in nodes]
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
-    win = window_view(plan, nodes, tables, window, src)
+    # the outcome series that start after the dates studied (stated, dated, in the window and the coverage line)
+    src_counts = next((n.get("counts") or {} for n in nodes if src is not None and tables.get(n["id"]) is src), {})
+    cov0 = src.meta.get("coverage") if src is not None else None
+    bh = cov0.get("before_history") if isinstance(cov0, dict) else src_counts.get("before_history")
+    starts = late_starts(src, window, bh if isinstance(bh, int) and not isinstance(bh, bool) else 0)
+    win = window_view(plan, nodes, tables, window, src, starts=starts)
     align = alignment_lines(plan, nodes)
     late = list(dict.fromkeys(x for n in nodes if n.get("status") == "ok"
                               for x in ((n.get("counts") or {}).get("entry_after_close") or ())))
@@ -393,7 +431,7 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     small_below = D.MODEST_SAMPLE if (th is not None or cal is not None) else D.SMALL_SAMPLE
     # AUDIT-2 on #3864: a filter / exclude that RAN selected the events by an outcome column (stated once, here)
     sel = any(n.get("status") == "ok" and (n.get("counts") or {}).get("on_outcome") for n in nodes)
-    caveats = D.caveats(summ, win, cov, small_below=small_below, selected_on_outcome=sel)
+    caveats = D.caveats(summ, win, cov, small_below=small_below, selected_on_outcome=sel, starts=starts)
     ns = [x["stats"]["n"] for x in summ]
     if th is not None and ns and min(ns) < THRUST_TOO_FEW:
         return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,

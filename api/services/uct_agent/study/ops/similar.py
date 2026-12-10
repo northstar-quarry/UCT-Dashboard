@@ -260,6 +260,8 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
     meta.update({k: v for k, v in table.meta.items() if k not in meta})
     if isinstance(res.table.meta.get("coverage"), dict):     # #3819's coverage, from forward's own counting
         meta["coverage"] = dict(res.table.meta["coverage"])
+    if isinstance(res.table.meta.get("outcome_starts"), list):   # and its dated start record, beside it (2026-12-05)
+        meta["outcome_starts"] = [dict(x) for x in res.table.meta["outcome_starts"] if isinstance(x, dict)]
     if rule:                                                 # the answer states it (present: the session line)
         meta["entry_rule"] = rule
         counts["entry_after_close"] = rule["after_close"]

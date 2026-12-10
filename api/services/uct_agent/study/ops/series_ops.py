@@ -56,6 +56,13 @@ def _today(t: Table) -> dict:
     return {"today": min(i["today"] for i in infos), "first": max(i["first"] for i in infos)}
 
 
+def outcome_start(t: Table) -> dict:
+    """The measured series and its effective first session (2026-12-05, the QQQ investigation): the research block names
+    it when it starts after the dates studied (present.late_starts), so a member is told where the measuring began."""
+    return {"ds": t.meta.get("ds"), "label": t.meta.get("key_label"),
+            "source": next(iter(t.meta.get("member_sources") or ()), None), "first": _today(t)["first"]}
+
+
 def _span(tables: list) -> list:
     today = min(_today(t)["today"] for t in tables)
     first = max(_today(t)["first"] for t in tables)
@@ -668,6 +675,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     # #3819's field: the coverage counts, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": incomplete + after_h, "before_history": before_h, "missing": missing,
                         "overlapping": overlapping, "skipped_overlapping": skipped}
+    meta["outcome_starts"] = [outcome_start(s)]
     return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources | read, meta=meta),
                   counts=counts)
 
