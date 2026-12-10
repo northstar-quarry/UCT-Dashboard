@@ -2,7 +2,7 @@
 // GEMQ 1m (1 row), MUNJ 1m (4 rows), XVNV 60m (251 rows): the full answer landed, short of the view and with no proof of the
 // whole series (`series_from`: the server states it only after a deep fetch a first page never runs). The prepare reported
 // 'current', the switch refused a short unproved copy, nothing more was asked, and the hang guard (4 s) painted the same
-// rows. The report is now settled by one more full ask, SHORT_SETTLE_MS on (prefetch _settleShort).
+// rows. The report is now settled by one more full ask, SHORT_SETTLE_MS on (prefetch settleShort).
 //   S1 (red first) the second full answer brings nothing older: 'settled', in about a second, never before that answer
 //   S2 CONTROL the server states the series' first row: 'current' at once, no second ask
 //   S3 the second answer brings OLDER rows (the server's own fetch landed): asked again, settled on what it brought
@@ -66,7 +66,10 @@ function page({ full, lake = async () => { throw new Error('lake down') } }) {
 }
 const press = (w, need = COVER_ROWS) => {
   let v = 'PENDING'
-  w.pf.prepareForDisplay('THIN', '5', { showExtended: false, need }).then((x) => { v = x }, () => { v = 'REJECTED' })
+  // (the switch's own order: the prepare's report, then the settle; useSymbolHandoff)
+  w.pf.prepareForDisplay('THIN', '5', { showExtended: false, need })
+    .then((out) => { w.reported = out; return w.pf.settleShort('THIN', '5', { showExtended: false, need }) })
+    .then((x) => { v = x ?? w.reported }, () => { v = 'REJECTED' })
   return () => v
 }
 
@@ -76,6 +79,7 @@ describe('a thin name\'s intraday switch settles on a second full answer', () =>
     const out = press(w)
     await vi.advanceTimersByTimeAsync(SHORT_SETTLE_MS - 50)
     expect(w.asked(), 'non-vacuity: the first answer landed').toBe(1)
+    expect(w.reported, 'the prepare reports no later than it did').toBe('current')
     expect(out(), 'settled on one answer').toBe('PENDING')
     await vi.advanceTimersByTimeAsync(1200)
     expect(out()).toBe('settled')
