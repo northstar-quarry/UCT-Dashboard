@@ -691,3 +691,6 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
 - Only symbols proven complete for the as-of day: every entry says `complete.proven`, and a device reads no other.
 - A device takes them only when the account shows extended hours (`localStorage uct.deviceStore.eth = 0`: not this browser;
   `ETH_PACKS_DEFAULT`, `app/src/data/deviceStore/extHours.js`), under its own slots (`e5.<gen>.pack`).
+- A browser's FIRST download of them starts at a moment of its own, 0 to 10 minutes after a page that wants them settled (kept
+  across reloads), once the member pauses, and after the main packs (`app/src/data/deviceStore/ethFirst.js`, `client.js`).
+  `uct.deviceStore.eth = 1` (by hand) does not wait.
