@@ -410,3 +410,23 @@ every other detected shape away at every level.
   the close need not hold). Only on the last `OOPS_LIVE` 2 bars (older ones fire on most charts). Label "Oops trigger",
   kind `oops_trigger`, bull. The candle area's closing "Oops reversal" is unchanged.
 - Lab, half A: Oops calls 10.0% -> 67.5% recall, 20.0% on the same tickers' random dates (lift 3.4).
+
+## r20 (v6.25): Go signal shows at level 5 only
+
+- `concepts.MIN_LEVEL["go_signal"] = 5`: on the sealed half B it fired on 8% of the calls and 12% of random dates (an
+  intraday read the daily bars cannot see). Demoted, never deleted (owner rule).
+
+## r20 C19 (v6.26): one idea, one mark per bar (pre-review audit, 95 charts)
+
+- `compose.c19_concept_said_once` (in `cross_area`): a Setups & signals marker whose idea another area already names on
+  the same bar is dropped (`CONCEPT_SAID`: MA pullback vs "Pullback 21 EMA", Oops trigger vs "Oops reversal", slingshot,
+  capitulation); a candle mark with the same label as a pattern marker on the bar ("Inside day") yields to the pattern.
+- Cycle level 5 back to 14 (the v6.23 raise to 24 added ~9 marks a chart with no measured gain).
+- Audit (v6.25 -> v6.26): same-idea pairs on one bar 7 -> 0 at level 3; bars with 4+ markers at level 3 15 -> 11;
+  level 5 marks per chart 91.6 -> 82.7 (v6.21: 52.9). No hover-text defects; 0 invalid payloads; 0.33 s median a chart.
+- `concepts._one_per_episode` (`EPISODE` 5 sessions): the same Setups & signals kind again within 5 sessions is one
+  episode and only its newest mark is drawn (Higher low d1 then d2; a pullback two days running). Audit: 66 of 281
+  higher lows and 30-44 of the pullbacks / dry-ups / launch pads were such repeats. Half-A recall unchanged
+  (day1/2 42.5, launch pad 37.5, pullback 95, oops 67.5, slingshot 72.5, stage 1 37.5).
+- Lab note: the context strip's "RS line x% under" chip (master) matches the scorer's rs_leader regex on most charts
+  (rs_leader null 20 -> 60%); read rs_leader through that.
