@@ -79,6 +79,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
@@ -6409,6 +6410,7 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line.
     A new build and (2026-12-08) an edit that carried the browser's whole working formula (``working``) alike."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+    verdict = door_check.with_spec(verdict, "formula", envelope, working)   # (2026-12-10) DOOR_SPEC=check only
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
@@ -15327,18 +15329,24 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              repair_gate: Optional[str] = None,
              browser_codes: Optional[str] = None,
              input_wrapper: Optional[str] = None,
-             examples: Optional[int] = None, mended: Optional[str] = None) -> Dict[str, Any]:
+             examples: Optional[int] = None, mended: Optional[str] = None,
+             house: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
+
+    ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
+    UCT checking its own work, never charged to the member. They are LISTED (``calls`` counts them, ``per_call`` holds
+    them marked ``house``) and priced apart (``house_usd``); ``usd`` and the token totals stay the member's own.
 
     ⛔ SHAPE ONLY. Model id, token counts, call count, dollars, the outcome code
     (turn kind or gate) -- never the prompt, the member's words, the view, the
     envelope or any definition content.
     """
+    house = [dict(h) for h in house or [] if isinstance(h, Mapping)]
     usage: Dict[str, Any] = {
         "model": dc.MODEL,
-        "calls": len(calls),
+        "calls": len(calls) + len(house),
         "max_calls": MAX_MODEL_CALLS,
-        "per_call": [dict(c) for c in calls],
+        "per_call": [dict(c) for c in calls] + house,
         "input_tokens": sum(c["input_tokens"] for c in calls),
         "output_tokens": sum(c["output_tokens"] for c in calls),
         "usd": round(sum(c["usd"] for c in calls), 6),
@@ -15355,6 +15363,9 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         "mended": mended,
         "conversation": None,
     }
+    if house:
+        usage["house_calls"] = len(house)
+        usage["house_usd"] = round(sum(float(h.get("usd") or 0.0) for h in house), 6)
     key = conversation_key(conversation_id)
     if key is not None:
         with _CONVERSATIONS_LOCK:
@@ -15518,6 +15529,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
     asked_value = saved_value_ask(message) if accepts_saved_value(accepts) and image is None else None
@@ -15556,13 +15568,19 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 if stand_in is not None and carried_intent(message, stand_in, chart,
                                                            can_add_built_ins(accepts, addable)) != CARRIED_NEW:
                     carried_picture = picture_with_script_answer(view)
-            result = carried_picture if carried_picture is not None else _bounded_turn(
+            if carried_picture is None:
+                spec_handle = door_spec.start_for_turn(message, view=view, chart=chart, script=script,
+                                                       user_id=user_id, cap_usd=cap_usd,
+                                                       conversation_id=conversation_id, image=image,
+                                                       snippets=snippets, working=working, authoring=authoring)
+            result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
+                spec_handle,
                 (formula_turn if image is not None else
                  lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                            admin=admin, accepts=accepts, script_refusal=script_refusal,
                                            cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
-                                           carried=script, kept=refused_patch_rule(browser_refusal))),
+                                           carried=script, kept=refused_patch_rule(browser_refusal)))),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)
@@ -15594,6 +15612,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
+    result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
+                                   working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
     latency_ms = int((time.monotonic() - started) * 1000)
     outcome = result.get("turn") if result.get("ok") else result.get("gate")
     try:
@@ -15602,7 +15622,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    repair_gate=trace.get("repair_gate"),
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
-                                   examples=trace.get("examples"), mended=trace.get("mended"))
+                                   examples=trace.get("examples"), mended=trace.get("mended"),
+                                   house=door_spec.house_calls(spec_handle))
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
@@ -15811,10 +15832,11 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             examples=usage.get("examples"),
             mended=usage.get("mended"),
             usd=usage.get("usd"),
+            house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
-            cache_read_tokens=sum(int(c.get("cache_read_tokens") or 0) for c in per_call),
-            cache_write_tokens=sum(int(c.get("cache_creation_tokens") or 0) for c in per_call),
+            cache_read_tokens=sum(int(c.get("cache_read_tokens") or 0) for c in per_call if not c.get("house")),
+            cache_write_tokens=sum(int(c.get("cache_creation_tokens") or 0) for c in per_call if not c.get("house")),
             latency_ms=latency_ms,
             op_kinds=",".join(o for o in ops if isinstance(o, str)) or None,
             preflight=bool(result.get("preflight")),

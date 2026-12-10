@@ -1087,7 +1087,9 @@ function applyRest(state, action, ctx, kind) {
   if (contract) {
     if (p.developing) {
       const d = toBar(p.developing, state.tf, {})
-      if (d) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
+      // (2026-12-10) the answer's forming bar obeys the session rule like every other live door (`_offSession`):
+      // a server that still sends an overnight one (its store holds overnight minutes) opens nothing here.
+      if (d && !_offSession(state, d.t)) devIn = { ...d, rev: numOrNull(p.developing.rev) ?? rev }
     }
   } else if (rows.length) {
     const last = rows[rows.length - 1]
@@ -1628,6 +1630,13 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // ⭐ `deviceExt` (2026-12-10): the device's rows hold BOTH sessions (an extended-hours pack's, persist `eth`), so an
+    // extended view may draw them (prefetch.deviceRefusalOf). ⛔ Only of a seed, or of a join its shared rows prove leaving
+    // no hole; a regular-session copy on the entry, before or after it, takes the mark away: its older rows lack the
+    // pre- and post-market the server's answer would add.
+    ...(source === 'device' && (p.eth === true || state.deviceExt) ? {
+      deviceExt: p.eth === true && joinProven && localHoleFrom == null && (state.deviceRows !== true || state.deviceExt === true),
+    } : {}),
   }, ctx)
 }
 

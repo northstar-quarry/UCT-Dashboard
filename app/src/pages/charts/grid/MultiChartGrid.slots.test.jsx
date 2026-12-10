@@ -5,12 +5,13 @@
 //   G1 eight new tickers at once: all eight shown, no timer needed
 //   G2 CONTROL: the queue still bounds the reads: tickers not ready hold their slots, the fourth waits, one ready lets it in
 //   G3 three tickers typed, then a fourth within the 5 s: shown at once; one typed and typed back leaves no slot held
+//   G5 a cell that left the board and came back (Undo, a regrown layout) waits its turn
 //   G4 a ticker the device store paints whole does not wait behind three server reads; one it does not, waits
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { render, screen, act, cleanup } from '@testing-library/react'
 
-const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0 }))
+const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), slow: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0 }))
 const deviceWarm = vi.hoisted(() => vi.fn(() => Promise.resolve(true)))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
@@ -28,7 +29,7 @@ vi.mock('../../../hooks/useSymbolHandoff', () => ({
 }))
 vi.mock('../../../components/StockChart', () => ({ default: (p) => {
   const once = useRef(false)
-  useEffect(() => { if (!once.current) { once.current = true; p.onBarsReady?.() } })
+  useEffect(() => { if (!once.current && !H.slow.has(p.sym)) { once.current = true; p.onBarsReady?.() } })
   return <div data-testid="chart" data-cell={p.chartId}>{p.sym}</div>
 } }))
 vi.mock('../../../components/chart/SymbolSearch', async () => { const { forwardRef } = await import('react'); return { default: forwardRef(() => null) } })
@@ -62,7 +63,7 @@ const ready = async (...syms) => { for (const s of syms) H.hold.delete(s); act((
 
 beforeEach(async () => {
   vi.useFakeTimers()
-  H.hold = new Set(); H.device = new Set(); H.short = new Set(); deviceWarm.mockClear()
+  H.hold = new Set(); H.slow = new Set(); H.device = new Set(); H.short = new Set(); deviceWarm.mockClear()
   H.prefs = { multichart_state: JSON.stringify({ mode: 'grid', layout: '2x4', cells: A.map((sym, i) => ({ id: `c${i}`, sym, tf: 'D' })) }) }
   render(<Host />)
   await settle()
@@ -96,6 +97,22 @@ describe('the slot of a cell that shows its ticker is free', () => {
     for (const i of [0, 1, 2]) { await type(i, `X${i}`); await type(i, `B${i}`) }
     await type(4, 'B4')
     expect(shown()).toEqual(['B0', 'B1', 'B2', 'B3', 'B4', 'A5', 'A6', 'A7'])
+  })
+})
+
+describe('G5 a cell that left the board and came back', () => {
+  it('waits its turn: Undo after a group fill mounts three charts at a time', async () => {
+    const before = mc.state.cells
+    act(() => { mc.fillCells(B, { id: 'g' }) })
+    await settle()
+    expect(shown(), 'NON-VACUITY: the group filled, in new cells').toEqual(B)
+    H.slow = new Set(A)                                   // the restored charts have not drawn yet
+    act(() => { mc.restoreCells(before, null) })
+    await settle()
+    expect(mc.state.cells.map((c) => c.id), 'NON-VACUITY: the same cells are back').toEqual(before.map((c) => c.id))
+    expect(shown()).toEqual(['A0', 'A1', 'A2'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(5001) })
+    expect(shown(), 'the safety timeout still lets the next ones in').toHaveLength(6)
   })
 })
 
