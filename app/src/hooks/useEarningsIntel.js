@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import useSWR from 'swr'
 import { sectionFetcher } from '../components/research/sections/sectionFetch'
 import { earningsChangedAt, newerEarnings, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
@@ -20,15 +20,12 @@ export default function useEarningsIntel(sym, { fetcher = sectionFetcher } = {})
   const answer = data?.quarters?.length || !packed ? data : undefined
   const intel = newerEarnings(answer, packed)
 
-  // This company has reported since what is on screen was built: ask again, once per report.
+  // This company has reported since what is on screen was built: ask again. An answer that is
+  // still the old build does not ask a second time (nothing this depends on has moved).
   const changedAt = useSyncExternalStore(onEarningsChanged, () => earningsChangedAt(sym))
   const heldAt = Number(intel?.meta?.retrieved_at) || 0
-  const asked = useRef('')
   useEffect(() => {
-    const key = `${sym}:${changedAt}`
-    if (!heldAt || changedAt <= heldAt || asked.current === key) return
-    asked.current = key
-    mutate()
+    if (heldAt && changedAt > heldAt) mutate()
   }, [sym, changedAt, heldAt, mutate])
   return { data: intel, error, isLoading: isLoading && !intel, mutate }
 }

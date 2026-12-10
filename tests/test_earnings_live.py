@@ -48,6 +48,11 @@ def test_behind(quarters, expected):
     assert el.behind(ROW, record(*quarters)) is expected
 
 
+def test_last_quarter_s_report_is_not_this_one_s():
+    old = (date.today() - timedelta(days=30)).isoformat()      # a late filer's, a month back
+    assert el.behind(ROW, record(q(2026, 2, old, 1.5, revenue_actual=200.0))) is True
+
+
 def test_a_row_with_no_actuals_is_not_a_report():
     assert el.behind({**ROW, "epsActual": None, "revenueActual": None}, None) is False
 
@@ -176,6 +181,7 @@ def held_after(new):
 def test_a_lesser_leg_does_not_displace_what_we_hold(new):
     n, row = held_after(new)
     assert n == 1
+    assert row["report_date"] == "2026-09-24"
     assert (row["eps_actual"], row["revenue_actual"], row["eps_basis"]) == (6.6, 95723e6, "consensus_comparable")
     assert row["eps_estimate"] == 6.4
     assert "eps_yoy_pct" not in row                    # what is computed is computed again
@@ -194,10 +200,41 @@ def test_a_fresh_report_takes_the_lesser_leg_s_figure_and_keeps_the_estimate():
     assert tier1[(2026, 4)]["eps_actual"] == 6.9 and tier1[(2026, 4)]["eps_estimate"] == 6.4
 
 
+def test_a_statement_never_displaces_a_result_however_fresh():
+    tier1 = {(2026, 4): {"fiscal_year": 2026, "fiscal_quarter": 4, "eps_actual": 6.75, "revenue_actual": 1.0,
+                         "eps_basis": "gaap", "_rank": 2, "report_date": None}}
+    ei._hold_quarters(tier1, record({**COST, "report_date": TODAY}))
+    assert (tier1[(2026, 4)]["eps_actual"], tier1[(2026, 4)]["eps_basis"]) == (6.6, "consensus_comparable")
+
+
 def test_a_report_now_placed_in_another_quarter_leaves_no_ghost():
     tier1 = {(2026, 3): {**COST, "fiscal_quarter": 3, "_rank": 0}}
     assert ei._hold_quarters(tier1, record(COST)) == 0
     assert set(tier1) == {(2026, 3)}
+
+
+def test_a_lost_feed_changes_nothing_in_the_record_itself(monkeypatch):
+    """Through `_build`: the statements answer, the earnings feed does not."""
+    from api.services import annual_financials, earnings_reaction, earnings_table, financial_statements
+    filed = [{"period": p, "values": {"revenue": r, "eps_diluted": e, "net_income": 10.0}} for p, r, e in
+             (("2026-09-30", 93873e6, 6.75), ("2026-06-30", 90e9, 5.0), ("2025-09-30", 80e9, 4.0))]
+    monkeypatch.setattr(financial_statements, "get_statements", lambda s: {
+        "income": {"annual": [{"period": "2025-12-31", "values": {}}], "quarterly": filed},
+        "meta": {"source": "FMP"}})
+    monkeypatch.setattr(ei, "_quarters_from_estimates", lambda s, c: {})
+    monkeypatch.setattr(ei, "_forward_quarters", lambda *a: [])
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: "USD")
+    monkeypatch.setattr(annual_financials, "get_annual_financials", lambda s: [])
+    monkeypatch.setattr(earnings_reaction, "reaction_for", lambda *a: None)
+    monkeypatch.setattr(earnings_table, "_next_report_date", lambda s: None)
+    good = {**COST, "fiscal_quarter": 3, "report_date": "2026-10-24", "period_end": "2026-09-30"}
+    snap.put(ei._KIND, "AAA", record(good, annual={"reported": [{"fiscal_year": 2025}], "estimates": []}), 900)
+    out = ei._build("AAA")
+    top = out["quarters"][0]
+    assert (top["fiscal_year"], top["fiscal_quarter"]) == (2026, 3)
+    assert (top["eps_actual"], top["revenue_actual"], top["eps_basis"]) == (6.6, 95723e6, "consensus_comparable")
+    assert out["annual"]["reported"] == [{"fiscal_year": 2025}]
+    assert out["meta"]["quarters_held"] == 1
 
 
 def test_a_statement_quarter_is_never_held():
