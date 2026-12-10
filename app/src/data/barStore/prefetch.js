@@ -2154,7 +2154,8 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const s = key ? S().peek(key) : null
     if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.localHoleFrom != null || s.liveGapFrom != null) return null
-    if (s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
+    // (a dated window is read once: its newest bar is old, so its status is never current)
+    if (!viewWindow && s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
     if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
     return s.bars
   }

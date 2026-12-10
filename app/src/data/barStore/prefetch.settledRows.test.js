@@ -5,13 +5,13 @@ import { createPrefetch } from './prefetch'
 import { keyOf, STATUS } from './types'
 
 const BARS = [{ t: '2016-05-11' }, { t: '2025-02-13' }]
-const rowsOf = (entry, net = {}, store = {}) => {
-  const key = keyOf({ sym: 'GAP', tf: 'D' })
+const rowsOf = (entry, net = {}, store = {}, [tf, opts] = ['D', {}]) => {
+  const key = keyOf({ sym: 'GAP', tf, ...(opts.viewWindow ? { window: opts.viewWindow } : {}) })
   const pf = createPrefetch({
     store: { peek: (k) => (k === key ? entry : null), network: { filling: () => false, ...net }, deepPending: () => false, deepUnavailable: () => false, ...store },
     tickerMeta: () => {}, extended: () => false,
   })
-  return pf.settledRows('GAP', 'D')
+  return pf.settledRows('GAP', tf, opts)
 }
 const ok = { restSeen: true, status: STATUS.CURRENT, bars: BARS, error: null, needsFull: false, pendingHistoryRev: null, localHoleFrom: null, liveGapFrom: null }
 
@@ -27,6 +27,13 @@ describe('settledRows', () => {
       'a full read owed': { ...ok, needsFull: true }, 'a correction coming': { ...ok, pendingHistoryRev: 3 },
     }
     for (const [why, e] of Object.entries(not)) expect(rowsOf(e), why).toBe(null)
+  })
+  it('a dated window: its newest bar is old, so it reads UPDATING; the other tests stand', () => {
+    const at = ['5', { viewWindow: { to: 1539529200 } }]
+    expect(rowsOf({ ...ok, status: STATUS.UPDATING }, {}, {}, at)).toBe(BARS)
+    expect(rowsOf({ ...ok, status: STATUS.UPDATING, restSeen: false }, {}, {}, at)).toBe(null)
+    expect(rowsOf({ ...ok, status: STATUS.UPDATING, error: { status: 500 } }, {}, {}, at)).toBe(null)
+    expect(rowsOf({ ...ok, status: STATUS.UPDATING }, { filling: () => true }, {}, at)).toBe(null)
   })
   it('a window still filling, a deep history due or failed: null', () => {
     expect(rowsOf(ok, { filling: () => true })).toBe(null)
