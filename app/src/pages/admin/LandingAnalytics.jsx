@@ -44,7 +44,7 @@ export default function LandingAnalytics() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div>
-          <h1 className={styles.h1}>Landing Analytics</h1>
+          <h1 className={styles.h1}>Landing analytics</h1>
           <p className={styles.sub}>
             Anonymous conversion events from <code>/</code>. Visitor IDs are
             localStorage-stable; IPs trimmed to /24.

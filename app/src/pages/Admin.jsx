@@ -686,40 +686,21 @@ function PageAnalytics() {
     <div className={styles.analyticsSection}>
       <div className={styles.sectionTitle}>Most-visited pages, last 7 days</div>
       <div className={styles.analyticsBars}>
-        {data.slice(0, 10).map(d => (
+        {data.slice(0, 15).map(d => (
           <div key={d.page} className={styles.analyticsBarRow}>
-            <span className={styles.analyticsBarLabel}>{d.page}</span>
+            <span className={styles.analyticsBarLabel} title={d.page}>{d.page}</span>
             <div className={styles.analyticsBarTrack}>
               <div
                 className={styles.analyticsBar}
                 style={{ width: `${(d.views / maxViews) * 100}%` }}
               />
             </div>
-            <span className={styles.analyticsBarVal}>{d.views}</span>
-            <span className={styles.analyticsBarUsers}>{d.unique_users}u</span>
+            <span className={styles.analyticsBarVal}>{d.views} {d.views === 1 ? 'view' : 'views'}</span>
+            <span className={styles.analyticsBarUsers}>{d.unique_users} {d.unique_users === 1 ? 'member' : 'members'}</span>
           </div>
         ))}
       </div>
-      <div className={styles.analyticsTable}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Page</th>
-              <th>Views</th>
-              <th>Members</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map(d => (
-              <tr key={d.page}>
-                <td className={styles.analyticsPageCell}>{d.page}</td>
-                <td>{d.views}</td>
-                <td>{d.unique_users}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {data.length > 15 && <div className={styles.queueClear}>and {data.length - 15} more pages</div>}
     </div>
   )
 }
@@ -2060,7 +2041,7 @@ export default function Admin() {
                 </div>
 
                 {usersLoading ? (
-                  <div className={styles.loading}>Loading members\u2026</div>
+                  <div className={styles.loading}>Loading members…</div>
                 ) : (
                   <div className={styles.tableWrap}>
                     <table className={styles.table}>
@@ -2109,7 +2090,7 @@ export default function Admin() {
                               </td>
                               <td className={styles.nameCell}>{u.display_name || '\u2014'}</td>
                               <td>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+                                <div className={styles.memberTags}>
                                   {(u.tags || []).map(t => <TagPill key={t} tag={t} />)}
                                 </div>
                               </td>

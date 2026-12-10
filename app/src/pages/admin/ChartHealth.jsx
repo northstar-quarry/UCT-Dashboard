@@ -248,7 +248,7 @@ export default function ChartHealth() {
 
   return (
     <div className={styles.page}>
-      <h1 className={styles.heading}>Chart Health</h1>
+      <h1 className={styles.heading}>Chart health</h1>
       {error && <div className={styles.error}>{error}</div>}
 
       <div className={styles.summary}>
@@ -270,19 +270,19 @@ export default function ChartHealth() {
 
       <div className={styles.actions}>
         <button onClick={() => runAudit('priority')} disabled={running}>
-          {running ? 'Running…' : 'Run Priority Audit (UCT20 + watchlists)'}
+          {running ? 'Running…' : 'Audit priority charts (UCT 20 and watchlists)'}
         </button>
         <button onClick={() => runAudit('universe')} disabled={running}>
-          {running ? 'Running…' : 'Run Full Universe Audit (3,685 tickers × 8 TFs)'}
+          {running ? 'Running…' : 'Audit every ticker, all timeframes'}
         </button>
         <button onClick={runSmokeAudit} disabled={running}>
-          Run Smoke Audit (20 tickers)
+          Quick check (20 tickers)
         </button>
       </div>
 
       {report && (
         <div className={styles.reportCard}>
-          <h2 className={styles.subheading}>Last Audit Report</h2>
+          <h2 className={styles.subheading}>Last audit</h2>
           <div className={styles.kv}>
             <div>Tickers scanned</div><div>{report.tickers_scanned}</div>
             <div>Bars scanned</div><div>{report.bars_scanned}</div>
@@ -319,7 +319,7 @@ export default function ChartHealth() {
       )}
 
       <div className={styles.livenessSection}>
-        <h2 className={styles.subheading}>Real-Time Feed Liveness</h2>
+        <h2 className={styles.subheading}>Live feed freshness</h2>
         <p className={styles.muted}>Top 50 most-stale subscribed tickers. Red = &gt;60s old (potential stall during RTH).</p>
         {Object.keys(liveness).length === 0 ? (
           <p className={styles.muted}>No tickers subscribed yet.</p>
@@ -342,7 +342,7 @@ export default function ChartHealth() {
       </div>
 
       <div className={styles.livenessSection}>
-        <h2 className={styles.subheading}>Source Health</h2>
+        <h2 className={styles.subheading}>Data sources</h2>
         <p className={styles.muted}>Per-source pass rate (1hr rolling). Below 95% with 20+ attempts → degraded.</p>
         {Object.keys(sourceHealth.sources).length === 0 ? (
           <p className={styles.muted}>No source attempts recorded yet.</p>
@@ -365,7 +365,7 @@ export default function ChartHealth() {
       </div>
 
       <div className={styles.livenessSection}>
-        <h2 className={styles.subheading}>Provenance Lookup</h2>
+        <h2 className={styles.subheading}>Where a bar came from</h2>
         <p className={styles.muted}>Find the source that produced a specific cached bar.</p>
         <form onSubmit={lookupProvenance} className={styles.provForm}>
           <Input aria-label="Ticker"
@@ -405,7 +405,7 @@ export default function ChartHealth() {
 
       {/* Quality Heatmap */}
       <div className={styles.livenessSection}>
-        <h2 className={styles.subheading}>Per-Ticker Quality Score</h2>
+        <h2 className={styles.subheading}>Quality score by ticker</h2>
         <p className={styles.muted}>0-100 composite. Red = &lt;50, Amber = 50-69, Olive = 70-89, Green = 90+.</p>
         {Object.keys(quality).length === 0 ? (
           <p className={styles.muted}>No quality data yet — run an audit to populate.</p>
@@ -428,7 +428,7 @@ export default function ChartHealth() {
 
       {/* Alerts Feed */}
       <div className={styles.livenessSection}>
-        <h2 className={styles.subheading}>Recent Alerts</h2>
+        <h2 className={styles.subheading}>Recent alerts</h2>
         <p className={styles.muted}>In-memory queue of operator alerts (10min throttle per key).</p>
         {alerts.length === 0 ? (
           <p className={styles.muted}>No alerts.</p>
@@ -454,7 +454,7 @@ export default function ChartHealth() {
 
       {/* Hot Tier Status */}
       <div className={styles.livenessSection}>
-        <h2 className={styles.subheading}>Hot Tier Cache</h2>
+        <h2 className={styles.subheading}>Hot cache</h2>
         <p className={styles.muted}>Top-priority tickers served from RAM (LRU, capacity 500).</p>
         <div className={styles.kv}>
           <div>Size</div><div>{hotTier.size}</div>
