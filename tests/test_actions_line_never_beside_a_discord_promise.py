@@ -1,7 +1,7 @@
 """THE "THIS DOES NOT: POST TO DISCORD" LINE NEVER STANDS BESIDE A SENTENCE PROMISING DISCORD (2026-12-04, matrix E0070).
 
 "send me a Discord DM when volume spikes": the build stood and the reply said both "where it is delivered, including
-whether it goes to Discord, is chosen in Alerts" and "This does not: post to Discord (a member's own alert sends no
+whether it goes to Discord, is chosen in Alerts" and "Not included: post to Discord (a member's own alert sends no
 Discord message)". The promise is taken out; a sentence that says Discord is NOT reached stays. No paid calls.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ def test_THE_CASE_the_promise_is_taken_out_and_the_line_said():
     assert families
     said = cat.with_actions_line(f"{BUILT} {PROMISE}", families)
     assert "including whether it goes to Discord" not in said
-    assert BUILT in said and "This does not: post to Discord" in said
+    assert BUILT in said and "Not included: post to Discord" in said
 
 
 def test_CONTROL_a_sentence_that_says_discord_is_not_reached_stays_and_layout_is_kept():
@@ -40,5 +40,5 @@ def test_THE_CASE_E0069_a_question_never_places_the_discord_dm_where_you_manage_
     asked = {"ok": True, "disposition": "clarify", "turn": "question", "reply": QUESTION,
              "envelope": {"disposition": "clarify", "reply": QUESTION, "questions": [{"id": "q", "text": "How big?"}]}}
     out = dc.with_actions_said(asked, ASK)
-    assert "such as a Discord DM" not in out["reply"] and "This does not: post to Discord" in out["reply"]
+    assert "such as a Discord DM" not in out["reply"] and "Not included: post to Discord" in out["reply"]
     assert out["reply"].startswith("I can build a volume spike alert") and out["envelope"]["reply"] == out["reply"]

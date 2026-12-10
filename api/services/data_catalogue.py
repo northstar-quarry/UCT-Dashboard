@@ -196,7 +196,10 @@ _TRAILING_JOIN = re.compile(r"[\s,;:.!?—–-]*(?:\b(?:but|however)\b)?[\s,;:�
 _DANGLING = frozenset({"note", "however"})
 #: ⭐⭐ (S280) The door's own "This does not: <what>; <what>." line is NEVER dropped whole: each item is judged alone,
 #: a false item goes, and every true item stays under its heading.
-_THIS_DOES_NOT_HEAD = re.compile(r"^\s*this\s+does\s+not(?:\s+do)?\s*:\s*", re.I)
+#: ⭐⭐ (2026-12-09, communication audit D5) the line reads "Not included: ..." now; "This does not: ..." (a model that
+#: still writes it, an older reply) is the same line, read the same way everywhere
+_THIS_DOES_NOT_HEAD = re.compile(r"^\s*(?:this\s+does\s+not(?:\s+do)?|not\s+included)\s*:\s*", re.I)
+NOT_INCLUDED_HEAD = "Not included:"
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\s+[–—-]\s+(?=[A-Z])")
 
 
@@ -550,7 +553,9 @@ def false_claims(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]
             body = s[head.end():].rstrip()
             stop = body[-1] if body[-1:] in ".!?" else "."
             items = [i.strip() for i in body.rstrip(".!? ").split(";") if i.strip()]
-            hits = [(i, _first_claim(i, claims)) for i in items]
+            # (2026-12-09, communication audit D5) the heading IS the denial: an item written without its own "no"
+            # ("Not included: per-quarter revenue") claims the same absence as one with it, and is judged as one
+            hits = [(i, _first_claim(i if _NEGATION.search(i) else "no " + i, claims)) for i in items]
             false = [(i, h) for i, h in hits if h is not None]
             if not false:
                 continue
@@ -827,7 +832,7 @@ STAND_IN_RULE = (
     "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Abdi-Ranaldo "
     "estimator, written exactly as its note gives it), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
     "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
-    "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
+    "(never as the real thing), and end the reply with 'Not included: <what is not there>.' Where it has none, build "
     "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
 
 
@@ -1003,7 +1008,7 @@ def script_lane_facts(text: Any) -> str:
 
 
 #: A reply that already says what a stand-in does not do.
-_THIS_DOES_NOT = re.compile(r"\bthis\s+does\s+not\b", re.I)
+_THIS_DOES_NOT = re.compile(r"\bthis\s+does\s+not\b|\bnot\s+included\s*:", re.I)
 
 
 def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
@@ -1013,7 +1018,7 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     if not families or _THIS_DOES_NOT.search(text):
         return text
     missing = "; ".join(f["real"] for f in families)
-    return (text + " " if text else "") + f"This does not: {missing}."
+    return (text + " " if text else "") + f"{NOT_INCLUDED_HEAD} {missing}."
 
 
 # ── actions UCT cannot take from an indicator (2026-12-03, hidden set: an unsupported part was met with silence) ──────
@@ -1162,7 +1167,7 @@ def _without_discord_promises(text: str) -> str:
     parts = re.split(r"(?<=[.!?])\s+", text)
     kept = [s for s in parts if not (re.search(r"\bdiscord\b", s, re.I)
                                      and (not _NEGATION.search(s) or _ELSEWHERE.search(s))
-                                     and not s.lower().startswith("this does not:"))]
+                                     and not _THIS_DOES_NOT_HEAD.match(s))]
     if len(kept) == len(parts) or not kept:
         return text                                 # nothing promised (the layout untouched), or nothing else said
     return " ".join(kept).strip()
@@ -1185,7 +1190,7 @@ def _without_text_promises(text: str) -> str:
     parts = re.split(r"(?<=[.!?])\s+", text)
     kept = [s for s in parts if not (_TEXT_CHANNEL.search(s)
                                      and (not _NEGATION.search(s) or _TEXT_ELSEWHERE.search(s))
-                                     and not s.lower().startswith("this does not:"))]
+                                     and not _THIS_DOES_NOT_HEAD.match(s))]
     if len(kept) == len(parts) or not kept:
         return text
     return " ".join(kept).strip()
@@ -1209,10 +1214,12 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text
-    at = text.lower().rfind("this does not:")
+    low = text.lower()
+    at = max(low.rfind("this does not:"), low.rfind("not included:"))
     tail = text[at:] if at >= 0 else ""
     opens = at == 0 or (at > 0 and (text[at - 1] == "\n" or re.match(r"[.!?]\s", text[at - 2:at])))
-    listed = re.match(r"this does not:[ \t]*(?:\n[ \t]*(?:[-*•]|\d+[.)])[^\n]*)+", tail, re.I) if at >= 0 else None
+    listed = (re.match(r"(?:this does not|not included):[ \t]*(?:\n[ \t]*(?:[-*•]|\d+[.)])[^\n]*)+", tail, re.I)
+              if at >= 0 else None)
     if listed and opens:
         # the line is a list, one item a line (bullets or numbers, a paragraph after it or not): each action is one more
         # item of it, written right after its last item
@@ -1226,7 +1233,7 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
             and (text.endswith(".") or text[-1].isalnum() or text.endswith(")"))):
         return (text[:-1] if text.endswith(".") else text) + "; " + "; ".join(missing) + "."
     # a reply laid out in lines gets the line on a line of its own
-    return (text + ("\n" if "\n" in text else " ") if text else "") + f"This does not: {'; '.join(missing)}."
+    return (text + ("\n" if "\n" in text else " ") if text else "") + f"{NOT_INCLUDED_HEAD} {'; '.join(missing)}."
 
 
 #: The end of a sentence inside a "This does not: ..." line: a stop and a space, never the stop of "e.g." / "i.e." / "vs."
@@ -1285,7 +1292,7 @@ TTM_QUARTER_RULE = (
     + "; ".join(f"{what}: {formula}" for what, formula in TTM_QUARTER_FORMULAS)
     + ". Operating margin and operating profit are the same with EV-FOM- in place of EV-FGM-. The honest build is the TTM ladder (TTM now and the TTM readings before it) and the newest quarter "
     "against the same quarter a year earlier, labelled 'quarter vs same quarter a year ago (pts, est.)' for a margin "
-    "in points (in $ for a dollar figure, exact). End the reply with 'This does not: show a single quarter's "
+    "in points (in $ for a dollar figure, exact). End the reply with 'Not included: a single quarter's "
     "<what was asked>; UCT holds it only as trailing twelve months.'")
 
 #: The door's own sentence when the last attempt still says it (the lanes fail soft: the member gets the build, and this).

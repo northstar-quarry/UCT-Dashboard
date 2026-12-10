@@ -12,7 +12,7 @@ import pytest
 from api.services import data_catalogue as cat
 
 ASK = "send me an SMS and an email when the 50 SMA crosses the 200 SMA, and draw the cross on the chart"
-LINE = ("This does not: send a text message or make a phone call (UCT alerts arrive in the alert bell, by email, as "
+LINE = ("Not included: send a text message or make a phone call (UCT alerts arrive in the alert bell, by email, as "
         "push or browser notifications, and on your phone where you have turned on push).")
 BUILT = ("I built the 50 and 200 bar simple moving averages on the price chart, with a green up arrow on each bar the 50 "
          "crosses above the 200, and requested an alert on each cross.")
@@ -46,7 +46,7 @@ def test_the_measured_replies_never_place_sms_and_state_the_real_channels(promis
 @pytest.mark.parametrize("promise", MEASURED)
 def test_the_line_is_added_when_the_lane_left_it_out(promise):
     out = _said(f"{BUILT} {promise}")
-    assert out.count("This does not:") == 1 and "send a text message or make a phone call" in out
+    assert out.count("Not included:") == 1 and "send a text message or make a phone call" in out
     assert not re.search(r"\bsms\b", out[: out.lower().rfind("this does not:")], re.I)
 
 

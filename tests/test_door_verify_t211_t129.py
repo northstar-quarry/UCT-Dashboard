@@ -189,7 +189,7 @@ T211_REPLY = (
     "UCT's gross margin series is trailing twelve months only, so this derives an approximate single-quarter gross "
     "margin from consecutive TTM readings: each quarter's figure is four times the latest TTM less three times the TTM "
     "one quarter earlier, which is the single-quarter margin when quarterly revenue is steady, so read it as an estimate. "
-    "This does not: UCT holds gross margin only as trailing twelve months, not single-quarter; the quarterly margin is "
+    "Not included: UCT holds gross margin only as trailing twelve months, not single-quarter; the quarterly margin is "
     "derived from TTM changes.")
 T211_SOURCE = """indicator({
   name: 'Quarterly gross margin trend',
@@ -224,7 +224,7 @@ HONEST_SOURCE = """indicator({
 HONEST_REPLY = (
     "UCT holds gross margin only as trailing twelve months, so a single quarter's gross margin cannot be recovered. "
     "This draws the TTM gross margin ladder and 4 x (TTM now - TTM a quarter ago): the newest quarter against the same "
-    "quarter a year ago, in points, an estimate, exact when every quarter's revenue is the same. This does not: "
+    "quarter a year ago, in points, an estimate, exact when every quarter's revenue is the same. Not included: "
     "show a single "
     "quarter's gross margin; UCT holds it only as trailing twelve months.")
 REVENUE_SOURCE = """indicator({
@@ -245,8 +245,8 @@ def test_THE_FINDING_T211_the_verify_runs_program_presents_a_quarter_from_ttm():
     got = sjs.ttm_quarter_problem(script(T211_SOURCE, T211_REPLY))
     assert "Quarterly gross margin (est, %)" in got and "Quarterly gross margin trend" in got
     assert any("which is the single-quarter margin when quarterly revenue is steady" in s for s in got)
-    # the reply's own "This does not:" line, which says it is NOT one, is no claim
-    assert not any(s.startswith("This does not") for s in got)
+    # the reply's own "Not included:" line, which says it is NOT one, is no claim
+    assert not any(s.startswith(("This does not", "Not included")) for s in got)
 
 
 def test_CONTROL_T211_the_honest_ladder_passes():
@@ -291,7 +291,7 @@ def test_THE_RULE_T211_ways_of_presenting_a_quarter_are_claims(said):
     "This is not the quarterly gross margin.",
     "The change in the quarterly gross margin against the same quarter a year ago, in points.",
     "Gross margin year-over-year change (pts)",
-    "This does not: show a single quarter's gross margin; UCT holds it only as trailing twelve months.",
+    "Not included: show a single quarter's gross margin; UCT holds it only as trailing twelve months.",
     "The quarterly report moved the TTM gross margin up.",
 ])
 def test_PROBE_T211_honest_sentences_are_not_claims(said):
@@ -302,7 +302,7 @@ def test_THE_RULE_T211_is_handed_to_both_lanes():
     assert data_catalogue.TTM_QUARTER_RULE in sjs.system_blocks()[0]["text"]
     assert data_catalogue.TTM_QUARTER_RULE in dc.system_prompt()
     for words in ("4 * TTM now - 3 * TTM a quarter ago", "'quarter vs same quarter a year ago (pts, est.)'",
-                  "This does not:"):
+                  "Not included:"):
         assert words in data_catalogue.TTM_QUARTER_RULE, words
 
 

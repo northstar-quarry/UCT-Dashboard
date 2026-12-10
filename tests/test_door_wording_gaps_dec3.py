@@ -4,7 +4,7 @@ An independent reviewer listed LOW-to-MEDIUM gaps in rules already on master. Ea
 only the words ABOUT the term (or judges what is BUILT), every change below has its CONTROL, and nothing here rewrites
 or cuts a reply. Texts are paraphrases written here by hand (the repository is public); no paid calls.
 
-  A. UNSUPPORTED ACTIONS (`data_catalogue.IMPOSSIBLE_ACTIONS`, an appended "This does not:" line, never a gate).
+  A. UNSUPPORTED ACTIONS (`data_catalogue.IMPOSSIBLE_ACTIONS`, an appended "Not included:" line, never a gate).
      Over-reach: a trade DRAWN ("place the trade arrows"), Discord as a place the member goes or a LOOK ("in the
      discord colours", "a discord webhook style message"), the member's own notifications described ("my discord
      notifications are noisy"). Under-reach: an exit at the target or when it hits, "buy shares when it fires", "trade
@@ -98,7 +98,7 @@ def test_A_CONTROL_words_that_ask_for_no_such_action(words):
 
 def test_A_the_line_is_still_appended_never_a_gate():
     line = cat.with_actions_line("Built the cross.", cat.actions_asked("sell my position at the target"))
-    assert line.startswith("Built the cross.") and "This does not: place an order" in line
+    assert line.startswith("Built the cross.") and "Not included: place an order" in line
 
 
 # ── 2. stop side: ONE rule (coordinator's ruling on #3814) ───────────────────────────────────────────────────────────

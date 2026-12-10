@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
@@ -461,9 +462,12 @@ def composed_schema() -> Dict[str, Any]:
 #: What the model reads for `reply` (`composed_schema`). ⛔ Never invites a stand-in: nothing fills it in later.
 REPLY_DESCRIPTION = (
     "Your own words to the member, shown to them EXACTLY as you write them: nothing fills this in or rewrites it "
-    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as one or two plain "
-    "sentences: for a change, what you built; for an answer, the answer; for unsupported, what cannot be done and why. "
-    "It is never applied and never the read-back of the indicator.")
+    "later, so it is always the real sentence, never a stand-in word. Write it after the ops, as at most four short "
+    "plain sentences: for a change, what you built and how to read it (each line, marker and fill with its colour and "
+    "place) and the numbers you chose that the member did not give (adjustable in the settings); for an answer, the "
+    "answer; for unsupported, what cannot be done and why. If the ops build only some of the things the member named, "
+    "say which named part is not built. It is never applied and never the read-back of the indicator. "
+    + reply_voice.ONE_NEXT_STEP_RULE)
 
 
 #: ⭐ 2026-11-18 -- A NOTE SAYS WHO SAID IT. The door's own notes ("Built to UCT's checked formula
@@ -1814,7 +1818,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard "
     "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
-    "sentence of `reply`. Ask only when no reasonable default exists.\n"
+    "sentence of `reply` (its ONE closing offer). Ask only when no reasonable default exists.\n"
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
@@ -1833,7 +1837,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names.\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -2258,7 +2262,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * IRRELEVANT: anything the definition does not depend on. Never ask about it.\n"
     # ⭐⭐ (2026-12-01, capability sweep: thirteen questions on requests with one standard reading)
     "  * A STANDARD READING IS NOT A QUESTION. Where the words have one reading traders mean by default, build it, say "
-    "the reading in `assumptions`, and offer the other reading in one sentence of `reply`; never ask. For example: '%b' "
+    "the reading in `assumptions`, and offer the other reading as the ONE closing offer of `reply` (never a second offer); never ask. For example: '%b' "
     "is Bollinger %B (20, 2); '<SYMBOL> on my chart' is that symbol's close as a line; 'new highs minus new lows' is the "
     "market's breadth line UCT publishes (its new 52-week highs minus its new 52-week lows); a 'quarterly open line' is "
     "the open of the quarter each bar is in; 'insider buying markers' mark each session of net insider buying above "
@@ -2268,7 +2272,7 @@ CONVERSE_SYSTEM_PROMPT = (
     # each new breakout" was answered with questions about the stop's style, the breakout and the ATR settings
     "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what "
     "resets it, what it is measured on, which side it is on); build it as written, give each part the words leave open "
-    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`. "
+    "its common default, say each default in `assumptions`, and offer to change them as the ONE closing offer of `reply` (never a second offer). "
     # ⭐⭐ (2026-12-03 regression re-check, T129) "inside day yesterday, then arrow on the 5 min when price breaks
     # yesterday's high" on a daily chart was asked "build it for the 5-minute chart or this daily one?" and "trades above
     # or closes above?": the words named the timeframe, and a break has a standard reading
@@ -2278,7 +2282,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "(they can ask again on a chart of that timeframe). A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A "
     "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below) unless the member's "
     "earlier choice says otherwise, said in `assumptions`, with trading through it intrabar (the high above it) offered "
-    "in one sentence of `reply`.\n"
+    "as the ONE closing offer of `reply` (never a second offer).\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -2553,7 +2557,7 @@ ASKED_TWICE_RULE = (
     "your question from the last turn is still open and the member answered with something else, so do not ask "
     "again: build it now. Take the first choice of your earlier question (or its most common reading), apply the "
     "member's new words to it, disclose that choice in `assumptions` (as a setting where it is a number), and offer "
-    "the other readings in one sentence of `reply`.")
+    "the other readings as the ONE closing offer of `reply` (never a second offer).")
 
 
 def check_asked_twice(envelope: Mapping[str, Any], state: Any) -> None:
@@ -10102,7 +10106,7 @@ _LENGTH_NUMBERS = re.compile(r"(?<![\w.])(\d{1,4})(?![\w.])")
 LENGTHS_NOT_A_NAME_RULE = (
     "these words, with a crossover or a stack of the member's lengths, mean that many PLAIN exponential averages (one "
     "per length the member wrote), not the indicator that shares the name. Build those, say in `assumptions` that the "
-    "words were read as separate averages, and offer the named indicator in one sentence of `reply`")
+    "words were read as separate averages, and offer the named indicator as the ONE closing offer of `reply` (never a second offer)")
 
 
 def lengths_over_a_name(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:

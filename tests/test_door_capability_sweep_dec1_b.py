@@ -13,7 +13,7 @@ stored: the sentences below are written here in the shapes the sweep recorded.
   5. S029 and ten more: a false "adjustable" sentence is cut by the door, not sent back for a second paid call;
      S143: the `$PARAMETER_VALUE` wrapper is unwrapped.
   6. Cluster 10: ONE stand-in rule per data family, in every lane's instructions, and a built stand-in always says
-     "This does not: ...".
+     "Not included: ...".
 """
 from __future__ import annotations
 
@@ -327,7 +327,7 @@ def test_the_rule_is_in_every_lanes_instructions():
     assert cat.STAND_IN_RULE in dconv.system_prompt()
     assert cat.STAND_IN_RULE in sc.system_blocks()[0]["text"]
     assert cat.STAND_IN_RULE in sjs.system_blocks()[0]["text"]
-    assert "This does not:" in cat.STAND_IN_RULE and "Never present a stand-in as the real data" in cat.STAND_IN_RULE
+    assert "Not included:" in cat.STAND_IN_RULE and "Never present a stand-in as the real data" in cat.STAND_IN_RULE
 
 
 @pytest.mark.parametrize("message, family", [
@@ -351,10 +351,10 @@ def test_THE_RAIL_a_built_stand_in_always_says_what_it_is_not():
     built = {"ok": True, "turn": "js", "disposition": "answer", "reply": "A bar-based delta estimate.",
              "envelope": {"reply": "A bar-based delta estimate."}}
     got = dconv.with_stand_in_said(built, "cumulative delta from tick data")
-    assert got["reply"].startswith("A bar-based delta estimate. This does not: real bid and ask")
+    assert got["reply"].startswith("A bar-based delta estimate. Not included: real bid and ask")
     assert got["envelope"]["reply"] == got["reply"]
     # the lane's own line stands; a refusal, a question and an ordinary request are untouched
-    own = {**built, "reply": "An estimate. This does not: tick data."}
+    own = {**built, "reply": "An estimate. Not included: tick data."}
     assert dconv.with_stand_in_said(own, "cumulative delta from tick data")["reply"] == own["reply"]
     refused = {"ok": False, "gate": "script:unsupported", "reason": "No tick data."}
     assert dconv.with_stand_in_said(refused, "cumulative delta from tick data") == refused

@@ -542,7 +542,7 @@ def test_CONTROL_no_note_intraday_or_without_vwap():
 
 # ═══ D. T211: a quarter's revenue is held ════════════════════════════════════════════════════════════════════════════
 
-T211 = ("This does not: UCT holds gross margin only as trailing twelve months, not as a single quarter's margin; no "
+T211 = ("Not included: UCT holds gross margin only as trailing twelve months, not as a single quarter's margin; no "
         "per-quarter revenue or cost of goods to rebuild a stand-alone quarterly margin.")
 
 
@@ -558,8 +558,8 @@ def test_THE_FINDING_T211_no_per_quarter_revenue_is_a_false_claim_and_the_true_i
 
 
 @pytest.mark.parametrize("said", [
-    "This does not: no per-quarter cost of goods or gross profit.", "UCT holds no quarterly gross profit.",
-    "This does not: no quarterly cost of goods sold.", "UCT holds a quarter's revenue (EV-FRV-Q0).",
+    "Not included: no per-quarter cost of goods or gross profit.", "UCT holds no quarterly gross profit.",
+    "Not included: no quarterly cost of goods sold.", "UCT holds a quarter's revenue (EV-FRV-Q0).",
 ])
 def test_CONTROL_what_is_truly_unheld_is_not_called_false(said):
     assert data_catalogue.false_claims(said) == []

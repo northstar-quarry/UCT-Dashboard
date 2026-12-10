@@ -1404,7 +1404,7 @@ function lastMemberWords(transcript) {
 function DoesNot({ items }) {
   return (
     <div className={styles.doesNot} data-testid="create-indicator-does-not">
-      <span className={styles.doesNotLabel}>This does not:</span>
+      <span className={styles.doesNotLabel}>Not included:</span>
       <ul>{items.map((x) => <li key={x}>{x}</li>)}</ul>
     </div>
   )
