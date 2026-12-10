@@ -1,13 +1,13 @@
 // ⛔ (2026-12-10) TWO HUNG BACKGROUND READS STOPPED EVERY BACKGROUND WARM UNTIL A RELOAD: the lane has two slots, freed only
-// when their request settled. Now each gives up after a minute of silence (utils/stalledFetch), its slot goes to the next
-// waiter, and the next ask for the same URL is sent again.
-//   HS1 the lane: two hung reads, a third waits; a minute on it goes, and the hung URL asked again is a new request
-//   HS2 CONTROL not before the minute; a chart's own request (visible) goes at once all along, and is never given up by this
+// when their request settled. Now each is given up after two minutes (SLOT_GIVE_UP_MS), its slot goes to the next waiter,
+// and the next ask for the same URL is sent again.
+//   HS1 the lane: two hung reads, a third waits; once they are given up it goes, and the hung URL asked again is a new request
+//   HS2 CONTROL not before then; a chart's own request (visible) goes at once all along, and is never given up by this
 //   HS3 the warm queue (prefetchBars): hung jobs give way, and every symbol is asked for in the end
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { STALL_MS } from './stalledFetch'
 
 let lane
+let STALL_MS
 const pending = []
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
 beforeEach(async () => {
@@ -20,20 +20,21 @@ beforeEach(async () => {
   }))
   vi.resetModules()
   lane = await import('./prefetchBars')
+  STALL_MS = lane.SLOT_GIVE_UP_MS
 })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
 const urls = () => pending.map((p) => p.url)
 
 describe('two hung background reads', () => {
-  it('HS1 a minute of silence frees their slots; the next ask is sent again', async () => {
+  it('HS1 are given up, and their slots freed; the next ask is sent again', async () => {
     const failed = []
-    for (const u of ['/x/a', '/x/b']) lane.barsLaneRequest(u, { priority: 'urgent' }).catch((e) => failed.push(e.name))
+    for (const u of ['/x/a', '/x/b']) lane.barsLaneRequest(u, { priority: 'urgent' }).catch((e) => failed.push(e.message))
     await flush()
     lane.barsLaneRequest('/x/c', { priority: 'background' }).catch(() => {})
     await vi.advanceTimersByTimeAsync(STALL_MS - 100)
     expect(urls(), 'both slots are held').toEqual(['/x/a', '/x/b'])
     await vi.advanceTimersByTimeAsync(200)
-    expect(failed).toEqual(['StalledError', 'StalledError'])
+    expect(failed).toEqual(['no answer', 'no answer'])
     expect(urls()).toEqual(['/x/a', '/x/b', '/x/c'])
     const again = lane.barsLaneRequest('/x/a', { priority: 'urgent' })
     await flush()
