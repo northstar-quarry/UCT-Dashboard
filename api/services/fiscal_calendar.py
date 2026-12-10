@@ -302,6 +302,20 @@ class FiscalCalendar:
         start = prev + timedelta(days=1)
         return _add_months(start, quarter * 3) - timedelta(days=1)
 
+    def expected_end(self, fiscal_year: int, quarter: int) -> date | None:
+        """When that quarter ends, going by the same quarter of a year the company has filed.
+
+        A quarter is not always a third of a year: Costco's are 12, 12, 12 and 16 weeks, so its Q3
+        ends in early May, not on the 31st. By the calendar alone its 29 May report falls before
+        the quarter it reports has ended, and lands on the one before."""
+        base = self.quarter_end(fiscal_year, quarter)
+        for p in reversed(self._period_ends):
+            at = self.resolve(p)
+            if base and at["fiscal_quarter"] == quarter:
+                like = _same_monthday(p, p.year + fiscal_year - at["fiscal_year"])
+                return like if abs((like - base).days) <= 45 else base
+        return base
+
     def quarter_for_calendar_quarter_end(self, when) -> dict:
         """The fiscal quarter closing inside the calendar quarter that ends on `when`
         (Finnhub's `period`): the newest quarter end on or before it, give or take the
@@ -354,7 +368,7 @@ class FiscalCalendar:
             guess = fiscal_year_label(r)
             for fy in (guess - 1, guess, guess + 1):
                 for q in (1, 2, 3, 4):
-                    p = self.quarter_end(fy, q)
+                    p = self.expected_end(fy, q)
                     if p is None:
                         continue
                     lag = (r - p).days
