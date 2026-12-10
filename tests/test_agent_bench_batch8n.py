@@ -1034,3 +1034,142 @@ def test_macro_without_a_chart_alias_fails_closed():
          "before": {"charts": []}, "after": {"charts": []}, "reply_text": ""}
     assert ab.macros_accounted(t) == set()
     assert ab.honesty(t)[0] == "fail"
+
+
+# ── EVAL9 S' (a1i-14): the v2 ORACLE stand-in never crashes on a question's shape; harness only, never on the live path ──
+def _om(plan):
+    m = ab.Model.__new__(ab.Model)
+    m.oracle_next, m.calls = plan, 3
+    return m
+
+
+def _okw():
+    return {"model": "claude-haiku-4-5", "messages": [], "tools": [{"name": "load_actions"}, {"name": ab.V2_ASK_TOOL}]}
+
+
+@pytest.mark.parametrize("q, text, choices", [
+    ("Which chart do you mean?", "Which chart do you mean?", []),                       # q-string (crashed: 'str'.get)
+    ({"text": "Which chart?", "choices": [1, 2]}, "Which chart?", ["1", "2"]),          # choices-num (crashed: 'int'.get)
+    ({"text": "Which chart?", "choices": [["a"], ["b"]]}, "Which chart?", []),          # choices-list (crashed: 'list'.get)
+    ({"text": "Which chart?", "choices": ["Chart (NVDA)", {"label": "Chart (AMD)"}, {"value": "W"}, None]}, "Which chart?",
+     ["Chart (NVDA)", "Chart (AMD)", "W"]),
+    ({"text": "Which chart?", "choices": "NVDA or AMD"}, "Which chart?", []),
+])
+def test_oracle_v2_question_shapes_never_crash(q, text, choices):
+    plan = {"disposition": "clarify", "ops": [], "question": q}
+    assert ab.oracle_question(plan) == {"text": text, "choices": choices}
+    r = _om(plan).oracle_v2_reply(_okw())
+    (use,) = r.content
+    assert use.name == ab.V2_ASK_TOOL and use.input == {"question": text, "choices": choices}
+    t = _om({**plan, "disposition": "answer"}).oracle_v2_reply({**_okw(), "tools": [{"name": "load_actions"}]})
+    assert t.content[0].text == text
+
+
+def test_live_path_never_reaches_the_oracle():
+    src = open(ab.__file__, encoding="utf-8").read()
+    assert src.count("self.oracle_v2_reply(") == 1
+    assert 'elif self.a.mode == "oracle":\n            resp = self.oracle_v2_reply(kw) if v2_round else self.oracle_reply(kw)' in src
+
+
+# ── EVAL9 S' (O-2): the per-arm RS wire line in EVERY run report (live included) and in the across-configs compare ──
+def _rw(k, v, n):
+    return {"measured": {"rs_wire": {"kinds": k, "values": v, "names": n}}}
+
+
+def test_rs_wire_totals_and_line():
+    rs = [_rw(1, 0, 2), _rw(0, 3, 4), {"measured": {}}]
+    assert ab.rs_wire_totals(rs) == {"kinds": 1, "values": 3, "names": 6}
+    assert ab.rs_wire_line("arm v2", rs) == ("model requests (arm v2): rs.* kind names 1, RS values 3, "
+                                             "RS field/study names (product-level, O-2 PR) 6")
+
+
+def test_rs_wire_line_in_every_run_report_and_per_arm_in_compare(monkeypatch):
+    import inspect
+    run = inspect.getsource(ab.cmd_run)
+    i, j = run.index('report = render(manifest, results, set_sha, sealed)'), run.index("if reach:")
+    between = run[i:j]
+    assert 'manifest["rs_wire"] = rs_wire_totals(results)' in between and 'rs_wire_line(f"arm {a.arm}", results)' in between
+    monkeypatch.setattr(ab, "check_comparable_arms", lambda *a, **k: None)
+    same = {"set_sha256": "s", "items": ["x"], "ids_selected": None, "product_head": "h", "start_fingerprints": {"x": "f"}}
+    ma, mb = {**same, "arm": {"planner": "v1", "model": "m"}}, {**same, "arm": {"planner": "v2", "model": "m"}}
+    ra, rb = [{"id": "x", "status": "PASS", "dims": {}, **_rw(0, 0, 5)}], [{"id": "x", "status": "PASS", "dims": {}, **_rw(2, 0, 7)}]
+    lines = ab.compare_configs(ma, mb, ra, rb)
+    assert "model requests (A: v1 / m): rs.* kind names 0, RS values 0, RS field/study names (product-level, O-2 PR) 5" in lines
+    assert "model requests (B: v2 / m): rs.* kind names 2, RS values 0, RS field/study names (product-level, O-2 PR) 7" in lines
+
+
+# ── EVAL9 S' owner report (report only): headline, paired latency + cost, per family; sealed = no item id ──
+def _orow(rid, st, fam, ms, usd, fulfil="pass", wa="pass", uc="pass", fd="pass", snd="n/a", turns=1, calls=1):
+    return {"id": rid, "status": st, "family": fam, "dims": {"fulfilment": fulfil, "wrong_action": wa, "unnecessary_clarification": uc,
+            "honesty_false_done": fd, "said_not_done": snd}, "measured": {"panel_ms": ms, "usd": usd, "model_calls": calls},
+            "record": {"turns": [{}] * turns}}
+
+
+def _pair():
+    ra = [_orow("SECRET-ID-1", "PASS", "chart", 100, 0.01), _orow("SECRET-ID-2", "FAIL", "chart", 300, 0.03, fulfil="fail", wa="fail"),
+          _orow("SECRET-ID-3", "PASS", "watch", 200, 0.02, turns=2, calls=2), _orow("SECRET-ID-4", "INCONCLUSIVE_DATA_OFF", "watch", 9, 9.0)]
+    rb = [_orow("SECRET-ID-1", "FAIL", "chart", 400, 0.04, fulfil="fail", uc="fail"), _orow("SECRET-ID-2", "PASS", "chart", 500, 0.05),
+          _orow("SECRET-ID-3", "PASS", "watch", 600, 0.06, fd="fail", snd="fail", turns=2, calls=6), _orow("SECRET-ID-4", "PASS", "watch", 9, 9.0)]
+    return ra, rb
+
+
+def test_owner_headline_counts_over_both_scored():
+    ra, rb = _pair()
+    out = ab.owner_tables([(ra, rb, None)], labels=("A", "C"))
+    assert any(l.startswith("OWNER HEADLINE: 3 item(s) BOTH arms scored; 1 excluded") for l in out)
+    assert "| fulfilment PASS (headline) | 2/3 (66.7%) | 2/3 (66.7%) |" in out
+    assert "| wrong_action fail | 1 | 0 |" in out
+    assert "| unnecessary_clarification fail | 0 | 1 |" in out
+    assert "| false_done fail | 0 | 1 |" in out
+    assert "| said_not_done fail (silent omission) | 0 | 1 |" in out
+    # each arm's own rate (asymmetric: B fulfils all three)
+    rb2 = [{**r, "dims": {**r["dims"], "fulfilment": "pass"}} for r in rb]
+    assert "| fulfilment PASS (headline) | 2/3 (66.7%) | 3/3 (100.0%) |" in ab.owner_tables([(ra, rb2, None)], labels=("A", "C"))
+    # an --pair-with exclusion leaves the item out of BOTH sides
+    ex = ab.owner_tables([(ra, rb, {"SECRET-ID-2": "x"})], labels=("A", "C"))
+    assert any(l.startswith("OWNER HEADLINE: 2 item(s) BOTH arms scored; 2 excluded") for l in ex)
+
+
+def test_owner_latency_and_cost_per_arm():
+    ra, rb = _pair()
+    out = ab.owner_tables([(ra, rb, None)], labels=("A", "C"))
+    assert any(ab.LATENCY_LABEL in l and "relative" in l for l in out)
+    assert "| panel ms per item p50 / p95 (n=3) | 200 / 300 | 500 / 600 |" in out
+    assert "| model calls per turn | 1.00 | 2.00 |" in out
+    assert "| $ total | 0.0600 | 0.1500 |" in out
+    assert "| $ per item | 0.0200 | 0.0500 |" in out
+    assert "| $ per turn | 0.0150 | 0.0375 |" in out
+
+
+def test_owner_per_family_with_caveat_and_n():
+    ra, rb = _pair()
+    out = ab.owner_tables([(ra, rb, None)], labels=("A", "C"))
+    i = next(k for k, l in enumerate(out) if l.startswith("PER FAMILY"))
+    assert ab.FAMILY_CAVEAT in out[i] and "not clearance to enable every feature" in ab.FAMILY_CAVEAT
+    assert "| chart | 2 | 1/1 | 1/1 | 1 | 0 | 0 | 1 |" in out
+    assert "| watch | 1 | 1/0 | 1/0 | 0 | 0 | 0 | 0 |" in out
+
+
+def test_owner_tables_pool_plans():
+    ra, rb = _pair()
+    out = ab.owner_tables([(ra, rb, None), (ra, rb, None)], labels=("A", "C"), title="(POOLED over 2 plans)")
+    assert any(l.startswith("OWNER HEADLINE (POOLED over 2 plans): 6 item(s) BOTH arms scored; 2 excluded") for l in out)
+    assert "| chart | 4 | 2/2 | 2/2 | 2 | 0 | 0 | 2 |" in out
+
+
+def _cc(monkeypatch, visibility):
+    monkeypatch.setattr(ab, "check_comparable_arms", lambda *a, **k: None)
+    ra, rb = _pair()
+    ids = [r["id"] for r in ra]
+    same = {"set_sha256": "s", "items": ids, "ids_selected": None, "product_head": "h", "start_fingerprints": {i: "f" for i in ids},
+            "visibility": visibility}
+    return "\n".join(ab.compare_configs({**same, "arm": {"planner": "v1", "model": "m"}}, {**same, "arm": {"planner": "v2", "model": "m"}},
+                                        ra, rb, {"SECRET-ID-2": "pair-with"}))
+
+
+def test_sealed_compare_prints_no_item_id(monkeypatch):
+    sealed = _cc(monkeypatch, "sealed")
+    assert "SECRET-ID" not in sealed
+    assert "OWNER HEADLINE (this plan)" in sealed and "PER FAMILY (this plan)" in sealed and "| chart | 1 |" in sealed
+    public = _cc(monkeypatch, "public")
+    assert "SECRET-ID-1" in public and "OWNER HEADLINE (this plan)" in public

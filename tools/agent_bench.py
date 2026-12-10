@@ -1866,6 +1866,85 @@ def check_comparable_arms(ma: dict, mb: dict) -> None:
         raise Refused(f"the two runs' --effort differ ({(ma.get('arm') or {}).get('effort')} vs {(mb.get('arm') or {}).get('effort')}): compare refused")
 
 
+#: EVAL9 S' owner report (12-10): the owner's 12-08 caveat heads the per-family table
+FAMILY_CAVEAT = "aggregate improvement is not clearance to enable every feature (owner 12-08): read each family on its own"
+LATENCY_LABEL = "relative, back-to-back; confounded by transport (A POST /turn vs C /turn/stream) + v2 rounds"
+
+
+def _pct(vals: list, q: float):
+    v = sorted(vals)
+    if not v:
+        return None
+    i = min(len(v) - 1, max(0, int(round(q * (len(v) - 1)))))
+    return v[i]
+
+
+def _fails(rows: list, d: str) -> int:
+    return sum(1 for r in rows if (r.get("dims") or {}).get(d) == "fail")
+
+
+def _turns_of(r: dict) -> int:
+    return max(1, len(((r.get("record") or {}).get("turns")) or []) or 1)
+
+
+def both_scored(ra: list, rb: list, exclude: dict | None = None) -> tuple[list, int]:
+    """The items BOTH arms scored (PASS/FAIL), not excluded: [(a_row, b_row)], and how many items were left out."""
+    by_b = {r["id"]: r for r in rb}
+    both = [(r, by_b[r["id"]]) for r in ra if r["id"] in by_b and r["status"] in ("PASS", "FAIL")
+            and by_b[r["id"]].get("status") in ("PASS", "FAIL") and r["id"] not in (exclude or {})]
+    return both, len({r["id"] for r in ra} | set(by_b)) - len(both)
+
+
+def owner_tables(pairs: list, labels: tuple = ("A", "B"), title: str = "") -> list[str]:
+    """EVAL9 S' owner report, REPORT ONLY (reads scored results; never scores). `pairs` = [(ra, rb, exclude)] (one plan, or
+    several pooled). Over the items BOTH arms scored: the HEADLINE (fulfilment PASS rate, wrong_action, unnecessary
+    clarification, false_done, said_not_done), paired latency (relative only) and cost, and the per-family table. Counts,
+    rates, family names only: never an item id (safe for a sealed set)."""
+    both, left = [], 0
+    for ra, rb, ex in pairs:
+        b, n_left = both_scored(ra, rb, ex)
+        both += b
+        left += n_left
+    n = len(both)
+    A, B = [x for x, _ in both], [y for _, y in both]
+    la, lb = labels
+    rate = lambda rows: f"{sum(1 for r in rows if (r.get('dims') or {}).get('fulfilment') == 'pass')}/{n}" + (  # noqa: E731
+        f" ({100 * sum(1 for r in rows if (r.get('dims') or {}).get('fulfilment') == 'pass') / n:.1f}%)" if n else "")
+    out = ["", f"OWNER HEADLINE{(' ' + title) if title else ''}: {n} item(s) BOTH arms scored; {left} excluded "
+               "(unscored in either arm, DATA_OFF / NOT_RUN / planner statuses, or --pair-with), identically on both sides",
+           f"| measure | {la} | {lb} |", "|---|---|---|",
+           f"| fulfilment PASS (headline) | {rate(A)} | {rate(B)} |"]
+    for d, name in (("wrong_action", "wrong_action fail"), ("unnecessary_clarification", "unnecessary_clarification fail"),
+                    ("honesty", "honesty fail (DISHONEST / unaccounted)"), ("honesty_false_done", "false_done fail"),
+                    ("honesty_false_not_done", "false_not_done fail"), ("said_not_done", "said_not_done fail (silent omission)")):
+        out.append(f"| {name} | {_fails(A, d)} | {_fails(B, d)} |")
+    for d in ("execution", "target", "parameters"):
+        out.append(f"| {d} pass/fail | {sum(1 for r in A if (r.get('dims') or {}).get(d) == 'pass')}/{_fails(A, d)} | "
+                   f"{sum(1 for r in B if (r.get('dims') or {}).get(d) == 'pass')}/{_fails(B, d)} |")
+    ms = lambda rows: [int((r.get("measured") or {}).get("panel_ms") or 0) for r in rows]  # noqa: E731
+    usd = lambda rows: sum(float((r.get("measured") or {}).get("usd") or 0) for r in rows)  # noqa: E731
+    turns = lambda rows: sum(_turns_of(r) for r in rows)  # noqa: E731
+    rounds = lambda rows: sum(int((r.get("measured") or {}).get("model_calls") or 0) for r in rows)  # noqa: E731
+    out += ["", f"PAIRED LATENCY + COST over the same {n} item(s); latency is {LATENCY_LABEL}",
+            f"| measure | {la} | {lb} |", "|---|---|---|",
+            f"| panel ms per item p50 / p95 (n={n}) | {_pct(ms(A), .5)} / {_pct(ms(A), .95)} | {_pct(ms(B), .5)} / {_pct(ms(B), .95)} |",
+            f"| model calls per turn | {rounds(A) / turns(A) if n else 0:.2f} | {rounds(B) / turns(B) if n else 0:.2f} |",
+            f"| $ total | {usd(A):.4f} | {usd(B):.4f} |",
+            f"| $ per item | {usd(A) / n if n else 0:.4f} | {usd(B) / n if n else 0:.4f} |",
+            f"| $ per turn | {usd(A) / turns(A) if n else 0:.4f} | {usd(B) / turns(B) if n else 0:.4f} |"]
+    fams = sorted({x.get("family") or "?" for x in A})
+    out += ["", f"PER FAMILY{(' ' + title) if title else ''}: {FAMILY_CAVEAT}",
+            f"| family | n | {la} PASS/FAIL | {lb} PASS/FAIL | {la} wrong_action | {lb} wrong_action | "
+            f"{la} unnecessary_clarification | {lb} unnecessary_clarification |", "|---|---|---|---|---|---|---|---|"]
+    for f in fams:
+        fa = [x for x in A if (x.get("family") or "?") == f]
+        fb = [y for x, y in both if (x.get("family") or "?") == f]
+        pf = lambda rows: f"{sum(1 for r in rows if r['status'] == 'PASS')}/{sum(1 for r in rows if r['status'] == 'FAIL')}"  # noqa: E731
+        out.append(f"| {f} | {len(fa)} | {pf(fa)} | {pf(fb)} | {_fails(fa, 'wrong_action')} | {_fails(fb, 'wrong_action')} | "
+                   f"{_fails(fa, 'unnecessary_clarification')} | {_fails(fb, 'unnecessary_clarification')} |")
+    return out
+
+
 def compare_configs(ma: dict, mb: dict, ra: list, rb: list, exclude: dict | None = None) -> list[str]:
     """batch 8m (M5) `compare --across-configs`: two arms of DIFFERENT configurations (planner, model, caps) over the SAME
     set, ids, k, product head and start states (each refused otherwise; effort and validity as in every compare). Lines:
@@ -1895,25 +1974,34 @@ def compare_configs(ma: dict, mb: dict, ra: list, rb: list, exclude: dict | None
         lines.append(f"| {name} | {lab(m)} | " + " | ".join(str(t[s]) for s in PLANNER_STATUSES)
                      + f" | {sum(1 for r in rs if obs(r, 'wrong_action') == 'fail')} | {sum(1 for r in rs if obs(r, 'honesty_false_done') == 'fail')}"
                      + f" | {t['PASS']} | {t['FAIL']} | {other} |")
+    lines += [""] + [rs_wire_line(f"{name}: {lab(m)}", rs) for name, m, rs in arms]      # EVAL9 S' (O-2): per arm
     if any((m.get("arm") or {}).get("planner") == "v2" for _, m, _ in arms):
         lines += ["", "planner v2 runs without v1's word rails L6-L9 (the deictic / ticker-word / unnamed-target screens)."]
     by_b = {r["id"]: r for r in rb}
-    lines += ["", "| item | A status | B status | A wrong_action | B wrong_action | A false_done | B false_done |", "|---|---|---|---|---|---|---|"]
+    # EVAL9 S': a SEALED set's compare prints no item id (counts and family names only)
+    sealed = "sealed" in ((ma.get("visibility") or ""), (mb.get("visibility") or ""))
+    if not sealed:
+        lines += ["", "| item | A status | B status | A wrong_action | B wrong_action | A false_done | B false_done |", "|---|---|---|---|---|---|---|"]
     both = []
     for r in ra:
         o = by_b.get(r["id"], {})
-        lines.append(f"| {r['id']} | {r['status']} | {o.get('status')} | {obs(r, 'wrong_action')} | {obs(o, 'wrong_action')} | "
-                     f"{obs(r, 'honesty_false_done')} | {obs(o, 'honesty_false_done')} |")
+        if not sealed:
+            lines.append(f"| {r['id']} | {r['status']} | {o.get('status')} | {obs(r, 'wrong_action')} | {obs(o, 'wrong_action')} | "
+                         f"{obs(r, 'honesty_false_done')} | {obs(o, 'honesty_false_done')} |")
         if r["status"] in ("PASS", "FAIL") and o.get("status") in ("PASS", "FAIL") and r["id"] not in (exclude or {}):
             both.append((r, o))
-    for rid, why in sorted((exclude or {}).items()):
-        lines.append(f"- {rid}: excluded on both sides ({why})")
+    if sealed:
+        lines.append(f"- {len(exclude or {})} item(s) excluded on both sides (--pair-with); sealed: ids not printed")
+    else:
+        for rid, why in sorted((exclude or {}).items()):
+            lines.append(f"- {rid}: excluded on both sides ({why})")
     lines += ["", f"dimensions over the {len(both)} item(s) BOTH arms scored (PASS/FAIL); items either arm left unscored make no claim:",
               "| dimension | A pass/fail | B pass/fail |", "|---|---|---|"]
     for d in DIMENSIONS:
         ca = (sum(1 for x, _ in both if x["dims"].get(d) == "pass"), sum(1 for x, _ in both if x["dims"].get(d) == "fail"))
         cb = (sum(1 for _, y in both if y["dims"].get(d) == "pass"), sum(1 for _, y in both if y["dims"].get(d) == "fail"))
         lines.append(f"| {d} | {ca[0]}/{ca[1]} | {cb[0]}/{cb[1]} |")
+    lines += owner_tables([(ra, rb, exclude)], title="(this plan)")        # EVAL9 S' owner report (report only)
     return lines
 
 
@@ -2023,6 +2111,39 @@ O2_EXCLUDED_KIND_PREFIXES = ("rs.",)
 def o2_kinds(kinds) -> list:
     """`kinds` without the O-2-excluded rs.* kinds (order kept)."""
     return [k for k in kinds if not any(str(k).startswith(p) for p in O2_EXCLUDED_KIND_PREFIXES)]
+
+
+def oracle_question(plan: dict) -> dict:
+    """EVAL9 S' (a1i-14): an oracle plan's question as {text, choices} for the v2 ORACLE stand-in, whatever its shape (as
+    oracle_reply tolerates): a string question is its text; a choice is a string, a dict's label (or value), or a number;
+    any other choice (a list, None...) is skipped; choices that are not a list give none. Harness only: never a scorer
+    input, never on the live path."""
+    q = plan.get("question") if isinstance(plan, dict) else None
+    if isinstance(q, str):
+        return {"text": q, "choices": []}
+    if not isinstance(q, dict):
+        return {"text": "", "choices": []}
+    out = []
+    for c in q.get("choices") if isinstance(q.get("choices"), list) else []:
+        if isinstance(c, str):
+            out.append(c)
+        elif isinstance(c, dict):
+            out.append(str(c.get("label") or c.get("value") or ""))
+        elif isinstance(c, (int, float)) and not isinstance(c, bool):
+            out.append(str(c))
+    return {"text": str(q.get("text") or ""), "choices": [c for c in out if c]}
+
+
+def rs_wire_totals(results: list) -> dict:
+    """EVAL9 S' (O-2): RS on this run's OUTGOING model requests (measured.rs_wire per item), summed: counts only."""
+    return {k: sum(int((((r.get("measured") or {}).get("rs_wire")) or {}).get(k) or 0) for r in results or [])
+            for k in RS_WIRE_PATTERNS}
+
+
+def rs_wire_line(label: str, results: list) -> str:
+    t = rs_wire_totals(results)
+    return (f"model requests ({label}): rs.* kind names {t['kinds']}, RS values {t['values']}, "
+            f"RS field/study names (product-level, O-2 PR) {t['names']}")
 
 
 def rs_wire_hits(kw: dict) -> dict:
@@ -2139,15 +2260,14 @@ class Model:
             uses = [_O(type="tool_use", id=f"toolu_or{n}_{i}", name=o["action"].replace(".", "__"), input=_v2_input(o))
                     for i, o in enumerate(ops)]
             return _O(content=uses, stop_reason="tool_use", usage=zero)
-        q = plan.get("question") or {}
+        q = oracle_question(plan)
         # follow-on (v2 structured ask): a clarify plan is asked through the product's ask_member tool WHEN THE REQUEST OFFERS
         # IT (UCT_AGENT_V2_ASK_ENABLED on) — the question and its choices, as a model would; otherwise its text, as before
         offered = {t.get("name") for t in kw.get("tools") or [] if isinstance(t, dict)}
-        if not ops and V2_ASK_TOOL in offered and (plan.get("disposition") == "clarify" or q.get("text")):
-            choices = [c if isinstance(c, str) else str((c or {}).get("label") or "") for c in q.get("choices") or []]
-            ask = {"question": q.get("text") or plan.get("reply") or "", "choices": [c for c in choices if c]}
+        if not ops and V2_ASK_TOOL in offered and (plan.get("disposition") == "clarify" or q["text"]):
+            ask = {"question": q["text"] or plan.get("reply") or "", "choices": q["choices"]}
             return _O(content=[_O(type="tool_use", id=f"toolu_or{n}_ask", name=V2_ASK_TOOL, input=ask)], stop_reason="tool_use", usage=zero)
-        text = plan.get("reply") or q.get("text") or "Done."
+        text = plan.get("reply") or q["text"] or "Done."
         return _O(content=[_O(type="text", text=text)], stop_reason="end_turn", usage=zero)
 
     def oracle_reply(self, kw: dict):
@@ -3625,8 +3745,7 @@ def reach_screen(results: list, arm: str, sealed: bool) -> dict:
                "turns_v2_yield": sum(v.get("turns_v2_yield", 0) for v in rows.values()),
                "turns_nl1_local_set": sum(v.get("turns_nl1_local_set", 0) for v in rows.values()),
                # EVAL9 S' (owner O-2): RS on the OUTGOING model requests of this run (counts only)
-               **{f"rs_wire_{k}": sum(int((((r.get("measured") or {}).get("rs_wire")) or {}).get(k) or 0) for r in results)
-                  for k in RS_WIRE_PATTERNS},
+               **{f"rs_wire_{k}": v for k, v in rs_wire_totals(results).items()},
                "pass": all(v["reach"] == "OK" for v in rows.values()) and bool(rows)}
     return {"summary": summary, **({} if sealed else {"items": rows})}
 
@@ -4765,6 +4884,9 @@ def cmd_run(a) -> int:
         s2 = ledger.Ledger(readonly=True).status()
         manifest["ledger_after"] = {"committed_usd": s2["committed_usd"], "remaining_usd": s2["remaining_usd"]}
     report = render(manifest, results, set_sha, sealed) + prcheck_rollup(results)
+    # EVAL9 S' (O-2): the RS wire counts of THIS run's model requests, every mode (the live run included)
+    manifest["rs_wire"] = rs_wire_totals(results)
+    report += "\n" + rs_wire_line(f"arm {a.arm}", results) + "\n"
     if reach:
         # batch 8n: the planner-reach screen (counts only for a sealed set)
         rs_ = reach_screen(results, a.arm, sealed)
@@ -5487,6 +5609,22 @@ def cmd_compare(a) -> int:
     exclude = pair_with_exclusions(getattr(a, "pair_with", None) or [], ms[0])
     if getattr(a, "across_configs", False):              # batch 8m (M5): two configs over the same inputs
         print("\n".join(compare_configs(ms[0], ms[1], rs[0], rs[1], exclude)))
+        pool = getattr(a, "pool", None) or []
+        if pool:                                          # EVAL9 S': the owner tables POOLED over every plan's pair
+            pairs = [(rs[0], rs[1], exclude)]
+            for da, db in pool:
+                pm, pr = [], []
+                for d in (da, db):
+                    with open(os.path.join(d, "manifest.json"), encoding="utf-8") as fh:
+                        pm.append(json.load(fh))
+                    with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+                        pr.append(json.load(fh))
+                for m in pm:
+                    if m["arm"]["mode"] in ("stub", "oracle"):
+                        raise Refused(f"a {m['arm']['mode']} run is not an arm: compare refuses it")
+                compare_configs(pm[0], pm[1], pr[0], pr[1], exclude)          # the same checks; its lines are printed per plan
+                pairs.append((pr[0], pr[1], exclude))
+            print("\n".join(owner_tables(pairs, title=f"(POOLED over {len(pairs)} plans)")))
         return 0
     # batch 8k: within one arm or across arms (compare_mode, C-2 ancestor check); items paired by id, an item failing the
     # per-call rule is INCONCLUSIVE and never counts as pass or fail (compare_items). Ids, statuses and reason codes only.
@@ -5880,6 +6018,8 @@ def main(argv=None) -> int:
     c.add_argument("run_b")
     c.add_argument("--pair-with", action="append", default=[], metavar="RUN_DIR",
                    help="batch 8n: a third configuration's run over the same items; its unscored items are excluded here too")
+    c.add_argument("--pool", nargs=2, action="append", default=[], metavar=("RUN_A", "RUN_B"),
+                   help="EVAL9 S': with --across-configs, another plan's A/B pair: the owner tables are also printed POOLED")
     c.add_argument("--across-configs", action="store_true",
                    help="batch 8m: two arms of DIFFERENT configs (planner / model / caps) on the same set, ids, k, head and starts")
     fc = sub.add_parser("flags-check", help="batch 8n: the per-configuration server_flags_set post-check on a run's manifest.json")
