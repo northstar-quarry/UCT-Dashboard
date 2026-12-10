@@ -375,27 +375,38 @@ describe('an intraday timeframe press never paints a page short of the view it w
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
     const seen = []
     let paintedAt = null
+    let firstRows = 0
     for (let t = 0; t < ms; t += 20) {
       await act(async () => { await vi.advanceTimersByTimeAsync(20) })
       h.rerender(p)
       const r = h.result.current
-      if (paintedAt == null && r.bars?.length) paintedAt = t
+      if (paintedAt == null && r.bars?.length) { paintedAt = t; firstRows = r.bars.length }
       const st = r.bars?.length ? (r._historyUnavailable ? 'unavailable' : r._historyPartial || 'none') : 'blank'
       if (seen.at(-1)?.st !== st) seen.push({ st, at: t })
     }
-    return { seen, paintedAt, states: seen.map((x) => x.st) }
+    return { seen, paintedAt, firstRows, states: seen.map((x) => x.st) }
   }
   it('F7 the lake lands at 300 ms (a normal load): never the loading note', async () => {
     const { states } = await firstPaint(300)
     expect(states, 'the note flashed on a normal lake load').not.toContain('first')
     expect(states).not.toContain('unavailable')
   })
-  it('F8 the lake still due 1 s after a short first paint: the loading note, not before the delay', async () => {
+  // ⛔⛔ (2026-12-09, the owner's rule: never a staged paint) a first paint on screen never draws rows short of its view while
+  // the lake is due: no candles (the loading state) until the rows cover it or the join ends, TF_SWITCH_EMPTY_HOLD_MS at most
+  it('F8 the lake still due: no short candles before the bound; past it the held rows paint under the loading note', async () => {
     const { FIRST_NOTE_DELAY_MS } = await import('./useBarSnapshotBars')
-    const { seen, paintedAt, states } = await firstPaint(5000, { ms: 1400 })
-    expect(states, 'a short first paint still due at 1 s read as complete').toContain('first')
+    const { seen, paintedAt, states } = await firstPaint(9000, { ms: TF_SWITCH_EMPTY_HOLD_MS + 1400 })
+    expect(paintedAt, 'short candles painted while the lake was still coming').toBeGreaterThanOrEqual(TF_SWITCH_EMPTY_HOLD_MS - 20)
+    expect(states, 'a short first paint still due read as complete').toContain('first')
     const at = seen.find((x) => x.st === 'first').at
     expect(at - paintedAt, 'the note before the delay').toBeGreaterThanOrEqual(FIRST_NOTE_DELAY_MS - 20)
+  })
+  it('F8b the lake lands at 1.5 s: the first candles ARE the covering depth (no short page, then the rest)', async () => {
+    const { paintedAt, firstRows, states } = await firstPaint(1500, { ms: 2400 })
+    expect(paintedAt, 'non-vacuity: it painted').not.toBeNull()
+    expect(paintedAt, 'short candles before the lake landed').toBeGreaterThanOrEqual(1500 - 20)
+    expect(firstRows, 'the first paint was short of the 300-bar view (700 rows)').toBeGreaterThanOrEqual(700)
+    expect(states).not.toContain('first')
   })
   it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
     const { seen, states } = await firstPaint(600, { lakeFail: true })

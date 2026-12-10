@@ -807,7 +807,28 @@ export function useBarSnapshotBars({
   // paints at once.
   const _viewDrawsNone = _intradayLike && !showExtended && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen.length > 0 && rthRowCount(chosen, null, 1) === 0
-  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone) ? null : chosen
+  // ⛔⛔ (2026-12-09, the owner's rule: never a staged paint; the hang-clock review) A FIRST INTRADAY PAINT ON SCREEN NEVER
+  // DRAWS ROWS SHORT OF ITS VIEW WHILE THE LAKE'S DEPTH IS STILL COMING. The symbol hand-off commits a short key only when it
+  // is forced (its hang guard, a run's chain bound: useSymbolHandoff) or on a failure; a mount does not wait at all. Those
+  // painted the short page (the 'first' note came only FIRST_NOTE_DELAY_MS later) and the lake's join then grew it: short
+  // candles, then the rest. The symbol is shown (header, the chart's loading state) and its candles wait for the rows that
+  // cover the view, or the join's end ('done': nothing more exists; 'unavailable': the unavailable note), bounded by
+  // TF_SWITCH_EMPTY_HOLD_MS (past it the held rows paint under the 'first' note, as before). A timeframe press has its own
+  // hold (`_viewShort`); a hidden layer (the double buffer's shadow, a kept board) paints as before: nothing of it is on
+  // screen, and the flip itself asks for rows that cover the view.
+  const _firstBoard = useLayerBoard()
+  const _firstHoldRef = useRef({ key: null, t0: 0, done: false })
+  const _firstShortDue = _firstIntra && !_pressShort && _deepDue && _rowsNow < _viewNeedRows && !boardHiddenNow(_firstBoard)
+  // eslint-disable-next-line react-hooks/purity
+  if (_firstShortDue && _firstHoldRef.current.key !== key) _firstHoldRef.current = { key, t0: Date.now(), done: false }
+  const _firstHold = _firstShortDue && !_firstHoldRef.current.done
+  useEffect(() => {
+    if (!_firstHold) return undefined
+    const sw = _firstHoldRef.current
+    const id = setTimeout(() => { sw.done = true; _setLakeTick((n) => n + 1) }, Math.max(0, TF_SWITCH_EMPTY_HOLD_MS - (Date.now() - sw.t0)) + 1)
+    return () => clearTimeout(id)
+  }, [_firstHold, key])
+  const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone || _firstHold) ? null : chosen
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
