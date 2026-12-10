@@ -11,6 +11,7 @@
 //   L6 (review of #3254) typed start -> an AWAITED caller joins -> the typed text moves on: the awaited caller still gets
 //      the join (the typed signal no longer aborts a load someone waits on)
 //   L7 typed start -> aborted -> a later awaited caller starts a NEW load at once and gets the join
+//   L9 (2026-12-10) ...and only the pieces a first frame draws: never the whole depth, which Enter would wait for
 //   L8 (review of #3254) no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke (a text input); an awaited caller
 //      takes it at once
 // Through the real store and facade, against the fake bars server and a fake lake.
@@ -37,12 +38,12 @@ afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'
 function lakeOf({ ms = 0, deaf = false } = {}) {
   const calls = []
   const olderBars = vi.fn((key, beforeT, opts = {}) => {
-    calls.push({ key, signal: opts.signal || null })
+    calls.push({ key, signal: opts.signal || null, bars: opts.bars })
     const step = /_30$/.test(key) ? 1800 : /_15$/.test(key) ? 900 : /_60$/.test(key) ? 3600 : 300
     const out = []
     for (let t = OPEN - step * 400; t <= OPEN + 600; t += step) if (t < beforeT) out.push({ t, o: 10, h: 11, l: 9, c: 10.5, v: 100 })
     return new Promise((resolve, reject) => {
-      const done = () => resolve({ bars: out })
+      const done = () => resolve({ bars: out, complete: true })   // (a lake that holds nothing older: the key settles)
       if (!ms) return done()
       const id = setTimeout(done, ms)
       // (`deaf`: a request that does not stop at once on abort, as a fetch already on the wire can linger)
@@ -52,7 +53,7 @@ function lakeOf({ ms = 0, deaf = false } = {}) {
   return { olderBars, prime: vi.fn(), hasSymbol: vi.fn(async () => true), calls }
 }
 
-async function boot({ lake }) {
+async function boot({ lake, extended }) {
   vi.resetModules()
   const server = installFakeBarsServer()
   const { createBarStore } = await import('./index')
@@ -63,7 +64,7 @@ async function boot({ lake }) {
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: lake,
   })
-  const pf = createPrefetch({ store, tickerMeta: () => {} })
+  const pf = createPrefetch({ store, tickerMeta: () => {}, ...(extended ? { extended } : {}) })
   return { server, store, pf, LINKED_LAKE_MAX, TYPED_JOIN_QUIET_MS, k: (sym, tf) => keyOf({ sym, tf }) }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
@@ -132,6 +133,93 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     expect(linked.size).toBe(w.LINKED_LAKE_MAX)
   })
 
+  it('L9 the pieces a first frame draws, not the depth: a held linked key, one not held, and the held one of an intraday chart', async () => {
+    const { lakeTargetBars } = await import('../../utils/historyPrepend')
+    const { COVER_ROWS } = await import('./coverRows')
+    const asks = (lake, key) => lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+    const bounded = (n, tf) => n >= COVER_ROWS && n < lakeTargetBars(tf) / 4
+    for (const [typed, held] of [['D', true], ['D', false], ['5', true]]) {
+      const lake = lakeOf()
+      const w = await boot({ lake })
+      const k30 = w.k('REAL', '30')
+      await holdAnswered(w, held ? [w.k('REAL', typed), k30] : [w.k('REAL', typed)])
+      w.pf.warmTypedSymbol('REAL', typed, { alsoTfs: ['30'] })
+      await tick(50)
+      await w.server.drain()
+      await tick(50)
+      const got = asks(lake, k30)
+      expect(got.length, `${typed} ${held}`).toBe(1)
+      expect(bounded(got[0], '30'), `${typed} ${held}: ${got[0]}`).toBe(true)
+    }
+  })
+
+  it('L10 an extended 1h chart typed into: only the pieces of its frame too, held or not; and a regular one', async () => {
+    const { COVER_ROWS } = await import('./coverRows')
+    for (const [showExtended, held] of [[true, false], [true, true], [false, false]]) {
+      const lake = lakeOf()
+      const w = await boot({ lake, extended: () => showExtended })
+      const { keyOf } = await import('./types')
+      const key = keyOf({ sym: 'REAL', tf: '60', session: showExtended ? 'eth' : 'rth' })
+      await holdAnswered(w, held ? [w.k('REAL', 'D'), key] : [w.k('REAL', 'D')])
+      w.pf.warmTypedSymbol('REAL', '60', { alsoTfs: [], showExtended })
+      await tick(80)
+      await w.server.drain()
+      await tick(80)
+      const asks = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+      expect(asks.length, `${showExtended} ${held}`).toBe(1)
+      expect(asks[0]).toBeGreaterThanOrEqual(COVER_ROWS)
+      expect(asks[0]).toBeLessThan(1000)
+    }
+  })
+
+  it('L11 a linked CUSTOM timeframe (4h, 10m) is sized in its base\'s rows, at the view it shows; two charts on one key: the larger', async () => {
+    const asked = async (alsoTfs, span = 0, tf = null) => {
+      const lake = lakeOf()
+      const w = await boot({ lake })
+      const { noteMemberView } = await import('../../components/chart/paintLog')
+      const member = {}
+      if (span) noteMemberView(member, span, { tf })
+      await holdAnswered(w, [w.k('REAL', 'D')])
+      w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs })
+      await tick(50)
+      await w.server.drain()
+      await tick(50)
+      const key = w.k('REAL', alsoTfs[0] === '10' ? '5' : '60')
+      const primes = lake.prime.mock.calls.filter((c) => c[0] === key)
+      expect(primes.map((c) => c[1]?.pieces), `${alsoTfs}: primed as bounded`).toEqual([1])
+      const bars = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+      expect(bars, `${alsoTfs}`).toEqual([primes[0][1].bars])
+      return [bars[0], member]
+    }
+    const [plain] = await asked(['60'])
+    expect(plain).toBeGreaterThanOrEqual(600)
+    expect(plain).toBeLessThan(700)
+    expect((await asked(['240']))[0], 'four hours a bar').toBeGreaterThanOrEqual(2400)
+    expect((await asked(['240', '60']))[0], 'the larger of the two').toBeGreaterThanOrEqual(2400)
+    expect((await asked(['60', '240']))[0]).toBeGreaterThanOrEqual(2400)
+    expect((await asked(['240'], 1000, '240'))[0], 'its own view: 1,000 bars across').toBeGreaterThanOrEqual(1400 * 4)
+    expect((await asked(['240'], 1000, '60'))[0], 'another timeframe\'s view says nothing of it').toBeLessThan(3000)
+    expect((await asked(['10']))[0], 'two 5m rows a bar, of which the regular session is a part').toBeGreaterThanOrEqual(2 * 600 / 0.41)
+  })
+
+  it('L12 an extended 4h chart typed into is sized the same way', async () => {
+    const lake = lakeOf()
+    const w = await boot({ lake, extended: () => true })
+    const { keyOf } = await import('./types')
+    const key = keyOf({ sym: 'REAL', tf: '60', session: 'eth' })
+    await holdAnswered(w, [w.k('REAL', 'D')])
+    w.pf.warmTypedCandidates(['REAL'], '240', { showExtended: true })
+    w.pf.warmTypedSymbol('REAL', '240', { alsoTfs: [], showExtended: true })
+    await tick(80)
+    await w.server.drain()
+    await tick(80)
+    const bars = lake.calls.filter((c) => c.key === key).map((c) => c.bars)
+    expect(bars.length).toBe(1)
+    expect(bars[0]).toBeGreaterThanOrEqual(2400)
+    expect(bars[0]).toBeLessThan(3000)
+    expect(lake.prime.mock.calls.filter((c) => c[0] === key).every((c) => c[1]?.bars === bars[0] && c[1]?.pieces === 1)).toBe(true)
+  })
+
   it('L5 a load already running for the key (another caller\'s) never carries the typed warm\'s signal', async () => {
     const lake = lakeOf({ ms: 500 })
     const w = await boot({ lake })
@@ -154,7 +242,7 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     await holdAnswered(w, [w.k('REAL', 'D'), k30, w.k('OTHR', 'D')])
     w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })        // the typed load starts (with its signal)
     await tick(20)
-    const awaited = w.store.lakeSeed(k30, { awaited: true })        // the press's handoff waits on it
+    const awaited = w.store.lakeSeed(k30, { awaited: true, bars: 2000 })   // the press's handoff waits on it, for its frame
     w.pf.warmTypedSymbol('OTHR', 'D', { alsoTfs: ['30'] })          // the typed signal aborts
     await tick(400)
     await expect(awaited).resolves.toBe('join')
@@ -197,7 +285,7 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     key()
     w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['5'] })
     await tick(5)
-    const awaited = w.store.lakeSeed(k5, { awaited: true })
+    const awaited = w.store.lakeSeed(k5, { awaited: true, bars: 2000 })
     await tick(20)
     await expect(awaited).resolves.toBe('join')
   })

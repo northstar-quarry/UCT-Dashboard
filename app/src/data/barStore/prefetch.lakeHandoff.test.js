@@ -24,7 +24,11 @@ afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'
 const rows = (end, n) => Array.from({ length: n }, (_, i) => ({ t: end - 300 * (n - 1 - i), o: 100, h: 101, l: 99, c: 100.5, v: 10 }))
 function lakeOf(lakeRows, { known = ['COLD', 'REAL'] } = {}) {
   return {
-    olderBars: vi.fn(async (key, beforeT) => ({ bars: lakeRows.filter((b) => b.t < beforeT) })),
+    // (as the real feed: the newest `bars` of them, and `complete` when it holds nothing older)
+    olderBars: vi.fn(async (key, beforeT, o = {}) => {
+      const all = lakeRows.filter((b) => b.t < beforeT)
+      return { bars: o.bars ? all.slice(-o.bars) : all, complete: !o.bars || all.length <= o.bars }
+    }),
     prime: vi.fn(),
     hasSymbol: vi.fn(async (s) => known.includes(String(s).toUpperCase())),
   }
@@ -144,7 +148,8 @@ describe('ONE paint, the whole chart (owner 2026-11-17: "a good chunk, then the 
       const step = /(^|[^0-9])15([^0-9]|$)/.test(String(key)) ? 900 : 300
       const out = []
       for (let t = OPEN - step * 200; t <= OPEN + 600; t += step) out.push({ t, o: 10, h: 11, l: 9, c: 10.5, v: 100 })
-      return { bars: out.filter((b) => b.t < beforeT) }
+      // (`complete`: it holds nothing older; a linked key's typed join reads its frame's pieces, prefetch.typedLinkedLake L9)
+      return { bars: out.filter((b) => b.t < beforeT), complete: true }
     }),
     prime: vi.fn(),
     hasSymbol: vi.fn(async () => true),
@@ -417,7 +422,7 @@ describe('typed warm: the lake vouches for a real ticker the daily pack lacks', 
     const w = await boot({ lake })
     const typed = w.pf.warmTypedSymbol('REAL', '5')
     await vi.advanceTimersByTimeAsync(100)
-    expect(lake.prime).toHaveBeenCalledWith(w.k('REAL', '5'))
+    expect(lake.prime).toHaveBeenCalledWith(w.k('REAL', '5'), expect.objectContaining({ pieces: 1 }))
     expect(ofTf(w.server.open(), '5')).toEqual(['REAL'])
     await w.server.drain()
     await expect(typed).resolves.toBe('network')

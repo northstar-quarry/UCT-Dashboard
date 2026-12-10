@@ -2977,8 +2977,15 @@ def ts_bounds(ticker: str, tf: str) -> tuple[int, int] | None:
     return (lo, hi) if hi is not None else None
 
 
-def count_from(ticker: str, tf: str, from_ts: int) -> int:
-    """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window)."""
+def count_from(ticker: str, tf: str, from_ts: int, limit: int | None = None) -> int:
+    """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window). `limit`:
+    counted no further than that many."""
+    if limit is not None:
+        row = _conn().execute(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? LIMIT ?)",
+            (ticker.upper(), tf, int(from_ts), max(0, int(limit))),
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
     row = _conn().execute(
         "SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
         (ticker.upper(), tf, int(from_ts)),
