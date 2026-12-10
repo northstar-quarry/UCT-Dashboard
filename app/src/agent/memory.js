@@ -60,6 +60,7 @@ export function createMemory({ now = () => Date.now() } = {}) {
   let seq = 0
   let visit = null              // the host's layout-visit count when memory last looked (`seeBoard`)
   let engaged = 0               // ⭐ STALE-REFERENT GUARD: the latest member message that committed or pointed back (turn id)
+  let landed = null             // REFERENT RESOLVER (AUDIT R1): { turn, clean } — did every outcome of that turn apply directly?
 
   const fresh = (x) => !!x && now() - x.at <= MEMORY_TTL_MS
   const sameBoard = (x, epoch) => !!x && (x.epoch == null || epoch == null || x.epoch === epoch)
@@ -77,7 +78,7 @@ export function createMemory({ now = () => Date.now() } = {}) {
 
     /** A committed change. `ops` carry their resolved target refs; `epoch` = the board it ran on;
      *  `undoId` = the id of the Undo entry that reverses exactly this change (null: it has none). */
-    noteChange({ ops, epoch = null, chartSymbol = null, undoId = null }) {
+    noteChange({ ops, epoch = null, chartSymbol = null, undoId = null, board = null }) {
       const clean = (ops || []).filter(o => o?.action).map(o => ({ action: o.action, args: o.args || {}, target: o.target || null }))
       if (!clean.length) return
       last = { ops: clean, at: now(), epoch, undoId: undoId || null }
@@ -89,7 +90,8 @@ export function createMemory({ now = () => Date.now() } = {}) {
       const charts = [...new Set(clean.map(o => o.target).filter(t => typeof t === 'string'))]
       // ⛔ P2-B F10: a change on SEVERAL charts leaves no single subject — "it" afterwards is a question,
       // never the chart an EARLIER change happened to leave behind
-      if (charts.length === 1) subjects.chart = { ref: charts[0], symbol: chartSymbol ? upper(chartSymbol) : null, at: now(), epoch }
+      // (referent resolver, AUDIT R2) `board`: the chart refs on the board when this landed — compared with the LIVE board
+      if (charts.length === 1) subjects.chart = { ref: charts[0], symbol: chartSymbol ? upper(chartSymbol) : null, at: now(), epoch, board: Array.isArray(board) ? [...board] : null }
       else if (charts.length > 1) subjects.chart = null
     },
 
@@ -115,6 +117,16 @@ export function createMemory({ now = () => Date.now() } = {}) {
       if (!s) return
       subjects = { ...s.subjects }; last = s.last; turn = s.turn; indSet = s.indSet; priorInd = s.priorInd; pick = s.pick; ment = s.ment; engaged = s.engaged
     },
+
+    /** ⭐ REFERENT RESOLVER (AUDIT R1): every outcome row of the message now being answered. The turn LANDED only when each
+     *  of its rows is a change APPLIED directly by that message (instant / model / follow-up path) — a card (proposed,
+     *  approved later, dismissed), a failure, a stop, a refusal, a question or a later chart fault leaves it not landed. */
+    noteOutcome({ kind, path = null } = {}) {
+      if (!kind) return
+      const ok = kind === 'applied' && (path === 'fast' || path === 'model' || path === 'followup')
+      landed = landed && landed.turn === turnId ? { turn: turnId, clean: landed.clean && ok } : { turn: turnId, clean: ok }
+    },
+    turnLanded(id) { return !!landed && landed.turn === id && landed.clean },
 
     /** ⭐ PHASE 2: a new member message is being answered — its committed steps form one turn. */
     beginTurn() { turnId += 1; return turnId },
@@ -191,7 +203,7 @@ export function createMemory({ now = () => Date.now() } = {}) {
       visit = n
     },
     forgetIndicator() { subjects.indicator = null },
-    clear() { sets = []; subjects = { chart: null, indicator: null }; last = null; corrections = []; turn = null; indSet = null; priorInd = null; pick = null; ment = null },
+    clear() { sets = []; subjects = { chart: null, indicator: null }; last = null; corrections = []; turn = null; indSet = null; priorInd = null; pick = null; ment = null; landed = null },
 
     /** What the MODEL may see: result sets (first MODEL_ITEMS tickers, in order), the last change's
      *  action names, and corrections. No values, no chart settings. */
