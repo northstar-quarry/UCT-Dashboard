@@ -11941,7 +11941,7 @@
   },
   {
    "capture": "vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [

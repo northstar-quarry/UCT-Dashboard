@@ -106,3 +106,18 @@
   .dayNum { font-size: 14px; }
   .pnl { font-size: 10px; }
 }
+
+/* ── Inside a Journal board widget (UCT Signature): today is a framed day with a short gold line under it (spec 2b.1),
+   never a gold box; hover is bright, not gold. ── */
+:global([data-jboard-part]) .cellToday {
+  border-color: #383b41;
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
+}
+:global([data-jboard-part]) .cell:hover .dayNum {
+  color: #f8f7f3;
+}
+
+/* The widget's frame already says "This week": the strip's own heading is not drawn twice. */
+:global([data-jboard-part]) .head {
+  display: none;
+}

@@ -18,7 +18,7 @@
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
 import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
-import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
+import { agentTurnV2, agentResumeV2, agentStepResult, serverV2Ask } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps, clarifyChoices } from './useAgent'
@@ -387,6 +387,7 @@ export function createStepRunner() {
     const { host, execute, tapRef } = deps
     const out = new Map()
     const run = []
+    let bodiesSeen = null                                // ONE QUESTION A TURN: what this group's records said (below)
     for (const ev of evs) {
       if (!getCapability(ev.action)?.query) active.changeSteps += 1
       let op = withSources({ action: ev.action, target: ev.target, args: ev.args || {} }, active.sources)
@@ -483,6 +484,7 @@ export function createStepRunner() {
           stepLog: active.stepLog || null, before: active.before || null, cardLog: [] }
         tapRef.current = []
       }
+      bodiesSeen = bodies
       const each = groupOutcomes(bodies, ops, res)
       if (active.stepLog) {
         // each step from its OWN result (never the group's): ran = its own status is done; an explicit no-op is known only
@@ -502,11 +504,15 @@ export function createStepRunner() {
         if (o.status === 'done' && res.added && !addedSent) { out.set(r.ev.id, o); addedSent = true } else out.set(r.ev.id, o === res && res.added ? { ...res, added: undefined } : o)
       })
     }
+    // ONE QUESTION A TURN: a screen of this group put a QUESTION to the member (a `clarify-*` record): the result says so, and
+    // the server (with ask_member offered) ends the turn there — never a second question from the model in the same turn.
+    // ⛔ AUDIT B1 (#4368): ONLY while the served config says the ask is on (`v2_ask`) — off, the body is master's, no `asked` key
+    const asked = serverV2Ask() && (bodiesSeen || []).some(b => /^clarify/.test(String(b?.outcomeData?.kind || '')))
     for (const ev of evs) {
       const o = out.get(ev.id)
       // dark (UCT_AGENT_V2_TARGETING_RULE_ENABLED -> deps.kindHints): off, the refusal is master's byte for byte
       const hint = o?.status === 'refused' && deps.kindHints?.() === true ? kindHint({ action: ev.action, target: ev.target }, active.refMap, host) : ''
-      await agentStepResult({ turnId: ev.turnId, id: ev.id, ...o, ...(hint ? { refusal: `${o.refusal || 'UCT did not run that step'}${hint}` } : {}) })
+      await agentStepResult({ turnId: ev.turnId, id: ev.id, ...o, ...(hint ? { refusal: `${o.refusal || 'UCT did not run that step'}${hint}` } : {}), ...(asked ? { asked: true } : {}) })
     }
   }
 

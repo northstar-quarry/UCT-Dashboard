@@ -1369,6 +1369,13 @@ function ChartSettingsModal({
                 <span className={styles.fieldLabel}>Shade pre / post-market <span className={styles.fieldHint}>extended-hours bars + shading, intraday · same as the toolbar's Extended hours</span></span>
                 {liveSwitch('Shade pre / post-market', extendedHours, () => setSetting({ extendedHoursShading: !extendedHours }))}
               </div>
+              {/* Overnight session (2026-12-10): the session toggle's 24H, the same per-chart key (`overnightSession`,
+                  kept only while on). It needs the extended-hours bars, so turning it on turns those on too. */}
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>Overnight session <span className={styles.fieldHint}>8:00 PM to 4:00 AM ET bars on intraday stock charts · same as the session toggle's 24H</span></span>
+                {liveSwitch('Overnight session', extendedHours && settings?.overnightSession === true, () => setSetting(
+                  extendedHours && settings?.overnightSession === true ? { overnightSession: false } : { extendedHoursShading: true, overnightSession: true }))}
+              </div>
             </div>
           </section>
 

@@ -60,7 +60,7 @@
 
 import { getBarStore } from './index'
 import { COVER_ROWS } from './coverRows'
-import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
+import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { legacyBars } from './adapter'
@@ -69,7 +69,11 @@ import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../..
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose } from '../../utils/marketSession'
+import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict } from '../../utils/marketSession'
+import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
+import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
+import { getExtSessionCached } from '../../utils/extSession'
+import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -148,6 +152,8 @@ const WARM = Object.freeze({ warm: true })
  *  than the one held (persist.refreshDevice `newer`), so the client's recently-read cache (20 s) cannot answer it with the
  *  very copy just refused. Only where the rule says 'stale'; every other read keeps the cache. */
 const URGENT_NEWER = Object.freeze({ urgent: true, newer: true })
+/** (2026-12-09) the prepare's one device read where the key holds a saved copy behind the clock (prefetch `_deviceRead`) */
+const URGENT_BEHIND = Object.freeze({ urgent: true, behind: true })
 
 /** TERM-033: what a FAILED device-cache hydrate resolves to (`_hydrate`). "Nothing was hydrated",
  *  never an answer: the caller takes its verdict on the store as it stands, so the key is asked of
@@ -418,6 +424,21 @@ export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 
 /** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
 export const ERR_WHY_MAX = 300
 
+/** Could the chart state `sym`'s daily bar of today itself, with no request (its today seed: chart/useLegacyChartBars
+ *  resolveDailyTodaySeed: a trading day, not in pre / post market, the live-price row or the today pack)? Its price-sanity
+ *  check is the chart's own and is not asked: a seed it would reject reads as one here (the hold is then not taken, as
+ *  before it existed). */
+function _dailySeedable(sym) {
+  try {
+    if (!tradingSessionTodayET()) return false
+    const sess = getExtSessionCached()?.session
+    if (sess === 'pre' || sess === 'post') return false
+    const q = livePriceSnapshot()?.[sym]
+    if (q && !q.ext_session && q.day_open > 0 && q.day_high > 0 && q.day_low > 0) return true
+    return todayPackUsable() && !!getTodayBar(sym)
+  } catch { return true }
+}
+
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
@@ -432,6 +453,7 @@ export function createPrefetch(o = {}) {
   const visible = o.visible ?? isAppVisible
   const inSession = o.inSession ?? (() => inRegularSession(now()))
   const random = o.random ?? Math.random
+  const seedable = o.seedable ?? _dailySeedable
 
   /** key → {at, gen} of the last request this module caused (cooldown). */
   const asked = new Map()
@@ -521,18 +543,42 @@ export function createPrefetch(o = {}) {
    * every other warm, through the whole D/W/M hold. The two prepares ask here, urgently, exactly as deviceWarm
    * does. Nothing with the device store off (persist.refreshDevice: no source).
    */
-  function _deviceNow(key) {
-    try { return Promise.resolve(S().persist?.refreshDevice?.(key, URGENT)).catch(() => false) } catch { return Promise.resolve(false) }
+  function _deviceNow(key, how = URGENT) {
+    try { return Promise.resolve(S().persist?.refreshDevice?.(key, how)).catch(() => false) } catch { return Promise.resolve(false) }
+  }
+  /**
+   * ⭐ (2026-12-09, #4402 + #4419 folded: ONE device read per prepare, ONE contestant, ONE paint rule) THE INTRADAY
+   * PREPARE'S DEVICE READ. Always urgent; it says the copy is BEHIND (persist.refreshDevice `behind`, URGENT_BEHIND) only
+   * where the key holds a saved copy (no server answer this life, not the device's) that is behind by the handoff's own
+   * measure (`_behindClock`, the session grid: off hours a copy complete through the close is NOT behind, and the read
+   * is the plain urgent one, which reads nothing for a stamped saved copy). That copy shut the device out (persist
+   * `_deviceMay`) and the switch waited ~90 ms for the server with a good device copy in the browser (the whole-feed
+   * ledger's "local copy held" bucket, `pre=held:idb`); vouched, a fresh device copy on one price basis joins it (persist
+   * _joinRefused, _deviceHit). Where the entry the read may move is none of those, the flag changes nothing (persist
+   * `vouched` needs `!_deviceMay` and `_savedHeld`). ⛔ Exactly one refreshDevice call per prepare: the race below
+   * judges THIS read's landing, there is no second read to race it (a held DEVICE copy is re-read by `_hydrate` itself,
+   * urgently: that is the prepare's one read, and this one is not made).
+   */
+  function _deviceRead(key, tf, showExtended, date) {
+    let behind = false
+    try {
+      const s = S().peek(key)
+      behind = !date && !!s && !s.restSeen && s.source !== 'device' && isIntradayTf(normTf(tf) ?? fetchTf(String(tf)))
+        && _behindClock(key, s, showExtended)
+    } catch { behind = false }
+    return _deviceNow(key, behind ? URGENT_BEHIND : URGENT)
   }
   /**
    * ⭐ (2026-12-09, typed intraday `prepare`) THE SWITCH'S OWN DEVICE READ RACES THE ANSWER. The prepare asks the device
-   * (`_deviceNow`, urgent) beside the server, but the hydrate waits for the device only DEVICE_HYDRATE_WAIT_MS (persist):
+   * (`_deviceRead`, urgent) beside the server, but the hydrate waits for the device only DEVICE_HYDRATE_WAIT_MS (persist):
    * a copy that landed after that never took part, and the switch waited for the server's answer although the copy it
    * would paint was in (production records, typed stage: `rest|held:rest|why=ext:ok`, the device copy fine and committed
    * from the server ~100 ms later). Now the read's landing is one more contender, judged EXACTLY as a hydrated local copy
    * (`localFirst`: `_localPaints`, behind the clock held up to ROLL_HOLD_MAX_MS), and the report it wins is the local
    * copy's (`_markShort`, the lake's join, and a copy still short of the view unproved waits for the answer: never a short
-   * paint). An entry the rule refuses once the read settled never resolves (the answer decides, as before).
+   * paint). A device copy JOINED onto a saved one (the vouched read above: the reducer marks its rows `deviceRows`) is
+   * judged by the same rule, on the same contender. An entry the rule refuses once the read settled never resolves (the
+   * answer decides, as before). Created ONCE per prepare and raced by both races (one of them runs).
    */
   function _deviceFirst(dev, key, tf, showExtended) {
     // (judged on the entry once the read settled: the hydrate's own device read may be the one that put the copy in)
@@ -542,7 +588,7 @@ export function createPrefetch(o = {}) {
       if (!_deviceRows(h) || !_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
       if (!_behindClock(key, h, showExtended)) return DEVICE_WON
       return new Promise((resolve) => setTimer(() => resolve(DEVICE_WON), ROLL_HOLD_MAX_MS))
-    })
+    }).catch(() => new Promise(() => {}))
   }
   /** _deviceFirst's win (the switch's own device read landed first and its copy paints) */
   const DEVICE_WON = Symbol('device-won')
@@ -1225,6 +1271,25 @@ export function createPrefetch(o = {}) {
     return !!s && (s.bars.length > 0 || !!s.developing)
   }
 
+  /**
+   * ⛔ (2026-12-09, the 8-chart sweep: EFSC's daily chart drew 180 ms after the other seven) SYNCHRONOUS: WOULD THE CHART
+   * REFUSE TO PAINT THE DAILY COPY HELD FOR `sym`? A copy saved in this browser on an earlier day (no server answer yet)
+   * is refused by the chart's own daily paint authority (useBarSnapshotBars `_dailyLocalRefused`:
+   * marketSession.dailyCachePaintVerdict, the same tail, saved time, clock and today seed): its newest session is missing.
+   * The switch read such a copy as a whole held set, so it showed a chart with nothing to draw. D only, as there; false
+   * for nothing held, an answered key, a breadth series (its own gap rule) and any doubt.
+   */
+  function dailyCopyRefused(sym, tf) {
+    if (String(tf) !== 'D') return false
+    const key = keyFor(sym, 'D')
+    const s = key ? S().peek(key) : null
+    if (!s || s.restSeen) return false
+    const last = s.developing ?? s.bars?.[s.bars.length - 1]
+    if (!last || isBreadthSymbol(sym)) return false
+    return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
+      { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
+  }
+
   /** SYNCHRONOUS: how many rows (closed + the developing one) the store holds for the chart `sym` / `tf`
    *  would show, with no legacy array built. 0 for nothing held, and, with `answered`, 0 until the server
    *  has answered the key in this life (never a saved copy alone: `_answeredHere`). Never hydrates: the
@@ -1435,8 +1500,11 @@ export function createPrefetch(o = {}) {
       // otherwise the request leaves now and a local copy that paints still commits if it lands
       // before the answer.
       const t0 = now()
+      // (a held DEVICE copy: _hydrate re-reads it itself, urgently, and that read is the one the race judges)
+      const viaHydrate = _deviceHeld(S().peek(key))
       const hyd = _hydrate(key, URGENT)
-      const dev = _deviceNow(key)
+      const dev = viaHydrate ? hyd : _deviceRead(key, tf, showExtended, date)
+      const devWon = date ? new Promise(() => {}) : _deviceFirst(dev, key, tf, showExtended)
       // The lake's whole depth loads from here, in parallel with the server (after the saved-copy
       // read: a saved copy is never overtaken). See _lakeAlone / _joined.
       // ⭐⭐ (2026-12-04, production: a click on a 5m + 60m board made ~80-95 /api/hist requests, most for symbols the
@@ -1478,7 +1546,7 @@ export function createPrefetch(o = {}) {
           if (!_behindClock(key, h, showExtended)) return LOCAL_PAINTS
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })
-        let won = await _on(key, 'race', Promise.race([req, localFirst, date ? new Promise(() => {}) : _deviceFirst(dev, key, tf, showExtended), _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
+        let won = await _on(key, 'race', Promise.race([req, localFirst, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
         if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join())); return _paintedOutcome(key) }
         if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
         if (won === LAKE_PAINTS) return 'lake'
@@ -1528,7 +1596,7 @@ export function createPrefetch(o = {}) {
       // for the same URL joins it.
       const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
-      let s = await _on(key, 'race', Promise.race([req, date ? new Promise(() => {}) : _deviceFirst(dev, key, tf, showExtended), _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
+      let s = await _on(key, 'race', Promise.race([req, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
       if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
       if (s === LAKE_PAINTS) return 'lake'
       if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended }))
@@ -1960,8 +2028,9 @@ export function createPrefetch(o = {}) {
       // (its history joined on an earlier visit) is not due, and takes the old path.
       const t0 = now()
       if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: rank, want: true, wantSignal: signal })
+      const viaHydrate = _deviceHeld(S().peek(key))   // a held DEVICE copy: _hydrate's own urgent read is the one read
       const hyd = _hydrate(key, typedAhead ? undefined : URGENT)
-      if (!typedAhead) _deviceNow(key)
+      if (!typedAhead && !viaHydrate) _deviceNow(key)
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
       if (!S().deepPending?.(key)) {
         const s = await ensure(key, { until: DAILY_PREPARED, priority: 'urgent', signal, _s0: s0 ?? null, cover })
@@ -2048,6 +2117,13 @@ export function createPrefetch(o = {}) {
     } catch { return false }
   }
 
+  /** (2026-12-10) Intraday: neither the server nor the history lake has a row older than the ones held for the chart `sym` /
+   *  `tf` shows (store.nothingOlder). Not the proof of a whole series (holdsWholeSeries): the switch reads it only once its
+   *  prepare has reported (useSymbolHandoff). */
+  function nothingOlder(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return !!key && !!S().nothingOlder?.(key)
+  }
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     return !!key && !!S().deepPending?.(key)
@@ -3273,7 +3349,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3296,6 +3372,8 @@ export function peekDisplayable(sym, tf, opts = {}) { return _f().peekDisplayabl
 export function edgeSettled(key, opts = {}) { return _f().edgeSettled(key, opts) }
 export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opts) }
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
+/** Would the chart refuse to paint the daily copy held for `sym` (a saved copy behind today)? (createPrefetch `dailyCopyRefused`) */
+export function dailyCopyRefused(sym, tf) { return _f().dailyCopyRefused(sym, tf) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }
 export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDisplay(sym, tf, opts) }
 /** (diagnostics) why the last prepare of (sym, tf) reported 'error', or null (createPrefetch `prepareErrorWhy`). */
@@ -3306,6 +3384,7 @@ export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, t
 export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts) }
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }
 export function lakeJoined(sym, tf, opts = {}) { return _f().lakeJoined(sym, tf, opts) }
+export function nothingOlder(sym, tf, opts = {}) { return _f().nothingOlder(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailable(sym, tf, opts) }
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }

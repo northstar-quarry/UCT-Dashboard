@@ -124,11 +124,12 @@ def _contract_values() -> Dict[str, str]:
 
 def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
-    from api.services import data_catalogue, door_build_rules
+    from api.services import capability_registry, data_catalogue, door_build_rules
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("js"))             # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + door_build_rules.text("js")              # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + capability_registry.prompt_text("js"))     # ⭐⭐ (2026-12-10) what each lane draws, generated
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -1180,14 +1181,26 @@ def _request_text(message: str, chart: Any) -> str:
             f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
 
+#: ⭐⭐ (2026-12-09 frontier run, lane_specific-018) A JAVASCRIPT ANSWER AFTER THE PINE LANE DECLINED never says UCT has
+#: no Pine: "Pine: use varip to count intrabar ticks" was declined by the Pine lane and handed here, and the reply told
+#: the member "UCT's script lane has no Pine", which is false (UCT writes Pine every day).
+AFTER_PINE_NOTE = (
+    "\n\nThe member asked for Pine. UCT does write Pine, and its Pine writer declined THIS request. In `reply`, name "
+    "the exact Pine feature or data the request needs that UCT does not support (for example `varip` or a realtime "
+    "tick stream), in one sentence, and never say or imply that UCT has no Pine. Then build the nearest real "
+    "alternative here as a JavaScript indicator and say what it measures instead.")
+
+
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              handoff: bool = False, core_only: bool = False) -> List[dict]:
+              handoff: bool = False, core_only: bool = False, after_pine: bool = False) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    if after_pine:
+        out[0]["content"] += AFTER_PINE_NOTE
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1205,11 +1218,11 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
-    from api.services.definition_conversation import bounded_client
-    client = bounded_client(_get_anthropic_client())   # (2026-12-09) inside the turn's bound, as the formula lane
-    msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
-                                 **dc.door_effort_kwargs())
+    from api.services.definition_conversation import door_create
+    # (2026-12-09) streamed, bounded by the turn, as the formula lane
+    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
+                      tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
+                      **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 
@@ -1337,7 +1350,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         market_date = dc._market_date()
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
-                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
+                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
+                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")))
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -1475,6 +1489,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["false_claim"] = claims[0]["ticker"]
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
+            # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
+            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace and
+            # gets its repair while a call is left, told what the registry holds and to build it
+            from api.services import capability_registry
+            limits = capability_registry.false_limits(" ".join([reply] + _not_built_texts(answer)), "js")
+            if limits:
+                trace["js"]["false_limit"] = capability_registry.trace_entry(limits)
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            "[js:false-limit] " + capability_registry.repair_note(limits, "js"))
+                    continue
             # ⭐⭐ (2026-12-05, capability matrix sealed half) a read the member named by its catalogue name is the read
             # built, never another economic series in its place (`definition_conversation.named_read_substitute`): a
             # VALUE gate, hard. The repair while a call is left; on the last call the program is refused, never shipped

@@ -381,7 +381,12 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
 _bars_proxy_client = None
 
 
-async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session=""):
+def _rth_rows_of(v) -> int:
+    """The `rth_rows` an ask carries (an int > 0), else 0 (absent, or the in-process Query() default object)."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session="", rth_rows=0):
     """Forward a /api/bars request to the dedicated bars-serving tier and return its
     response VERBATIM — body + status + the exact Cache-Control/Pragma/Server-Timing
     headers `serve_bars` sets — so the browser cannot tell proxy from local (the tier
@@ -400,6 +405,8 @@ async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session
     params = {"tf": tf, "bars": bars, "since": since, "to": to, "warm": warm}
     if session:
         params["session"] = session   # the tier must see the chart's session too
+    if _rth_rows_of(rth_rows):
+        params["rth_rows"] = rth_rows   # (2026-12-09) only when asked: an old ask's URL is unchanged
     r = await _bars_proxy_client.get(url, params=params, headers=bars_service_headers())
     # ⛔⛔ A TIER AUTH REFUSAL IS OURS, NEVER THE MEMBER’S. This caller already
     # decided the request is entitled; a 401/403 from the tier can only mean
@@ -1090,6 +1097,7 @@ async def get_bars(
     warm: int = Query(default=0, description="1 = best-effort background warm (skips the provider fetch when the pod is busy, so it can't starve a real chart request)"),
     session: str = Query(default="", description="Chart session: 'rth' | 'eth' (intraday only). eth on tf=60 serves TradingView's extended 60m grid (clock hours); tail_status is judged against this session. Absent = legacy behaviour."),
     pit: int = Query(default=0, description="1 = a UCT breadth series as UCT PUBLISHED it, each session's value from that session (a formula's read): never a reconstructed or rebuilt value"),
+    rth_rows: int = Query(default=0, ge=0, le=60000, description="A regular-hours intraday first read: the stored rows back to this many regular-session rows, when the store holds them (api/services/bars_rth_window.py); else `bars` as asked"),
     request: Request = None,
 ):
     """HTTP route → the dedicated bars-serving tier (Path B Phase 2) or the local
@@ -1163,7 +1171,8 @@ async def get_bars(
         try:
             # `session` only when asked: an absent param keeps the legacy call/URL exactly.
             _extra = (session,) if session else ()
-            return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra)
+            return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra,
+                                             **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
         except Exception:
             # tier unreachable/slow/error → fall through to local serve (today's path), EXCEPT an intraday
             # read whose local tail is cold-stale: see `_tier_down_cold_tail`.
@@ -1177,7 +1186,8 @@ async def get_bars(
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
     _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
                                     *((session,) if session else ()),
-                                    **({"edge_fallback": True} if _edge_fallback else {}))
+                                    **({"edge_fallback": True} if _edge_fallback else {}),
+                                    **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -1481,6 +1491,9 @@ def _augment_with_contract(response, ticker: str, tf: str, session: str | None, 
             headers = {}
     if tail_status and asked:
         _stamp_series_from(payload, ticker, tf, session, asked)
+        if store_backed:
+            _stamp_held_from(payload, ticker, tf, session)
+        _stamp_history_from(payload, ticker, tf)
     payload.pop("tail_pending", None)      # the since path's marker is the router's to read, never a client's
     out = PayloadResponse(content=payload, status_code=getattr(response, "status_code", 200))
     for h in ("retry-after", "x-bars-shed"):
@@ -1508,18 +1521,59 @@ def _stamp_series_from(payload: dict, ticker: str, tf: str, session, asked: int)
         from api.services.bar_contract import source_series
         src = source_series(tf, session)
         src_ask = _eth_src_count(int(asked)) if src != tf else int(asked)
-        tk = str(ticker).upper()
-        if not _bars_fetch._history_complete(tk, src, src_ask):
-            return
-        from api.services import bars_sqlite as _bs
-        from api.services import histfull_marker as _hfm
-        first = _bs.get_first_ts(tk, src)
         # ⛔ (2026-12-09, third review) ...AND ONLY WHILE THE STORE STILL STARTS AT THE FIRST ROW THAT FETCH RECORDED, whether
         # the marker came from this process' memory or bars.db: an admin wipe clears the memory markers of its own process
         # only, so another one's (up to 6 h) vouched for a store refilled shallow, and its new first row read as the whole
-        # series. Any mismatch, or nothing recorded: no stamp.
-        if first is not None and _hfm.recorded_first(tk, src) == int(first):
+        # series. Any mismatch, or nothing recorded: no stamp. (2026-12-09) The rule is bars_fetch.series_from, the ONE
+        # authority the device packs state it through too (ffseed.build_tf).
+        first = _bars_fetch.series_from(ticker, src, src_ask)
+        if first is not None:
             payload["series_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_held_from(payload: dict, ticker: str, tf: str, session) -> None:
+    """⭐ (2026-12-10) `held_from`: THE FIRST ROW THE SERVER HOLDS of this intraday series, on every full answer. Not a claim of
+    the whole series (`series_from`, above: only after a recorded deep fetch, which a first page never runs): it says
+    the answer was not cut, so nothing older is held here. The client shows a thin name's short rows on it only when
+    the history lake, too, has answered that it holds nothing older (barStore network `nothingOlder`); it held the
+    previous ticker for 4 s instead. An answer cut by its row cap starts later than this and proves nothing.
+    One point read. Never raises."""
+    try:
+        rows = payload.get("bars")
+        if tf not in _INTRADAY_TFS or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        from api.services.bar_contract import source_series
+        from api.services import bars_sqlite as _bs
+        first = _bs.get_first_ts(str(ticker).upper(), source_series(tf, session))
+        if first is not None:
+            payload["held_from"] = int(first)
+    except Exception:
+        return
+
+
+def _stamp_history_from(payload: dict, ticker: str, tf: str) -> None:
+    """⭐ (2026-12-10) `history_from` ("YYYY-MM-DD"): THE D / W / M SERIES STARTS AT THIS ROW, AND NOTHING OLDER EXISTS. Stated on a
+    FULL D / W / M answer only where `/api/bars-history`'s own rule proves it (`_history_known_complete`: the deep graft landed,
+    the listing date, or a persisted proof); the sealed history then holds no older row either. A chart whose rows
+    already reach back to it need not wait for that history to say so: a weekly chart of a 2021 listing (TSPA: 288 rows,
+    every week it has traded) held the previous ticker up to 4 s for an edge MISS that added nothing. Absent = no claim, as
+    before. READ ONLY: no metadata warm (no vendor call), no backfill. Never raises. (Its own key, never `series_from`: an
+    intraday statement with another proof; `_stamp_series_from`.)"""
+    try:
+        rows = payload.get("bars")
+        if tf not in ("D", "W", "M") or payload.get("delta") or not isinstance(rows, list) or not rows:
+            return
+        tk = str(ticker).upper()
+        from api.services import bars_sanitize as _bsan
+        with _bsan.suppress_meta_warm():
+            if not _history_known_complete(tk, tf):
+                return
+        first = _bars_fetch._sqlite.get_first_ts(tk, tf)
+        s = "" if first is None else str(int(first))
+        if len(s) == 8:
+            payload["history_from"] = f"{s[:4]}-{s[4:6]}-{s[6:]}"
     except Exception:
         return
 
@@ -1847,12 +1901,17 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
 SLOW_BARS_LOG_MS = 500
 
 
-def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False):
+def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False, rth_rows=0):
     """`serve_bars` for an HTTP request behind the edge: runs it under ONE wait budget
     (bars_fetch._bounded_wait) so the sum of every request-path wait stays under the
     edge's 8 s abort. ⚠️ HTTP routes only — in-process callers (seasonality,
     cot_prewarm, data_exports, discord...) call `serve_bars` and keep each wait's own
     ceiling (review F3). Resolves `serve_bars` at call time, so a patched core is used."""
+    # ⭐ (2026-12-09) `rth_rows`: a regular-hours first paint asked in DRAWN rows, served from the rows the store holds,
+    # or exactly `bars` (api/services/bars_rth_window.py). Absent: nothing here runs, an old client's answer is unchanged.
+    if rth_rows:
+        from api.services.bars_rth_window import first_paint_bars
+        bars = first_paint_bars(ticker, _canonical_tf(tf) or tf, bars, rth_rows, since=since, to=to, session=session)
     _bars_fetch.start_request_budget(edge_fallback=edge_fallback)
     try:
         return (serve_bars(ticker, tf, bars, since, to, warm, session) if session

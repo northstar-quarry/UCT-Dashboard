@@ -1,6 +1,8 @@
-.page { padding: 24px 28px 40px; max-width: 1200px; }
-.header { margin-bottom: 20px; }
-.heading { font-size: 19px; font-weight: 700; color: var(--text-heading); letter-spacing: 0.2px; }
+.page {
+  --page-pad-top: 30px; --page-pad-x: 36px;
+  padding: 30px 36px 72px; max-width: 1320px; margin: 0 auto; box-sizing: border-box;
+  color: var(--set-text); font-family: var(--font-sans);
+}
 
 /* ── Section Headers ── */
 .sectionHeader {
@@ -10,10 +12,9 @@
   margin-bottom: 12px;
 }
 .sectionTitle {
-  font-size: 12px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--set-bright);
 }
 
 /* ── Stats Cards ── */
@@ -49,10 +50,8 @@
   font-variant-numeric: tabular-nums;
 }
 .statLabel {
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
+  font-size: 12px;
+  color: var(--set-faint);
 }
 
 /* ── MRR Popover ── */
@@ -104,8 +103,6 @@
 .chartTitle {
   font-size: 12px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
   margin-bottom: 12px;
 }
 .chart {
@@ -227,8 +224,6 @@
   border-radius: var(--radius-xl);
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   flex-shrink: 0;
 }
 .act_muted  { background: rgba(255,255,255,0.06); color: var(--text-muted); }
@@ -327,8 +322,6 @@
   color: var(--text-muted);
   font-weight: 500;
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
@@ -386,8 +379,6 @@
   border-radius: var(--radius-sm);
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
 }
 .badgePro { background: rgba(52, 209, 124,0.15); color: var(--gain); }
 .badgeFree { background: rgba(255,255,255,0.06); color: var(--text-muted); }
@@ -477,7 +468,6 @@
   border-radius: var(--radius-sm);
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.8px;
 }
 
 /* ── Announcement Section ── */
@@ -571,8 +561,6 @@
 .healthLabel {
   font-size: 11px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
   min-width: 90px;
 }
 .healthValue {
@@ -646,7 +634,6 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--text-heading);
-  letter-spacing: 0.5px;
 }
 .drawerClose {
   background: none;
@@ -711,8 +698,6 @@
 .drawerStatLbl {
   font-size: 9px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
   text-align: center;
 }
 
@@ -724,8 +709,6 @@
 .drawerSectionTitle {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(255,255,255,0.06);
 }
@@ -790,15 +773,6 @@
   color: var(--text-muted);
   font-size: 13px;
 }
-.error {
-  color: var(--loss);
-  font-size: 12px;
-  margin-bottom: 8px;
-  padding: 8px 12px;
-  background: rgba(239,68,68,0.08);
-  border-radius: var(--radius-sm);
-}
-
 /* ── Revenue Chart ── */
 .revenueChart {
   background: var(--bg-surface);
@@ -827,8 +801,6 @@
 .revenueStatLbl {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
 }
 .revenueSvg {
   width: 100%;
@@ -987,14 +959,14 @@
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-heading);
-  min-width: 36px;
+  min-width: 64px;
   text-align: right;
 }
 .analyticsBarUsers {
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text-muted);
-  min-width: 28px;
+  min-width: 72px;
   text-align: right;
 }
 .analyticsTable {
@@ -1202,7 +1174,6 @@
   border-radius: var(--radius-xl);
   font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.4px;
   background: rgba(255,255,255,0.08);
   color: var(--text);
   white-space: nowrap;
@@ -1314,8 +1285,6 @@
 .ticketStatMiniLabel {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .ticketFilters {
@@ -1354,8 +1323,6 @@
 }
 .ticketCatPill {
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
   padding: 1px 7px;
   border-radius: var(--radius-lg);
   white-space: nowrap;
@@ -1369,8 +1336,6 @@
 
 .ticketStatusPill {
   font-size: 10px;
-  text-transform: capitalize;
-  letter-spacing: 0.4px;
   padding: 1px 7px;
   border-radius: var(--radius-lg);
   white-space: nowrap;
@@ -1406,8 +1371,6 @@
 .ticketDrawerLabel {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 .ticketDrawerSelect {
   background: rgba(255,255,255,0.04);
@@ -1505,11 +1468,11 @@
 .hideOnMobile {}
 
 /* ── Responsive ── */
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .statsGrid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 640px) {
-  .page { padding: 16px 12px 80px; }
+  .page { --page-pad-top: 16px; --page-pad-x: 14px; padding: 16px 14px 96px; }
   .statsGrid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .statNumber { font-size: 22px; }
   .controls { flex-direction: column; align-items: stretch; }
@@ -1652,3 +1615,199 @@
 }
 .todoDelete:hover { color: var(--loss); }
 .todoDelete:disabled { cursor: not-allowed; opacity: 0.5; }
+
+/* ── Admin console (2026-12-09): a section rail, one section at a time, UCT Signature ───────────────────────────
+   The page root carries `uct-sig`, so --set-* come from styles/signature.css and follow every app theme. */
+.header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 22px; }
+.headText { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.heading { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; color: var(--set-bright); }
+.headLede { margin: 0; font-size: 13.5px; color: var(--set-faint); }
+.headerRight { display: flex; align-items: center; gap: 8px; }
+.onlineWrap { position: relative; display: inline-flex; }
+.onlineWrap .onlineBadge { border: 0; cursor: pointer; font: 600 12.5px var(--font-sans); }
+.onlineWrap .onlinePopover { right: 0; left: auto; }
+
+.maintenanceBanner {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 14px; border-radius: 10px;
+  background: var(--set-bad-soft); box-shadow: inset 3px 0 0 var(--set-bad); color: var(--set-bright); font-size: 13px;
+}
+.maintenanceBanner > span { flex: 1; }
+.bannerBtn {
+  height: 30px; padding: 0 12px; border: 0; border-radius: 7px; cursor: pointer;
+  background: var(--set-soft-top); color: var(--set-bright); font: 600 12.5px var(--font-sans);
+}
+.bannerBtn:hover { background: var(--set-soft-top-hi); }
+
+.console { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 28px; align-items: start; }
+.rail { position: sticky; top: 18px; }
+.railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.railItem, .railItemOn {
+  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 8px;
+  font-size: 13.5px; font-weight: 550; text-decoration: none; color: var(--set-dim);
+  transition: background .14s, color .14s;
+}
+.railItem:hover { background: var(--set-soft); color: var(--set-bright); }
+.railItemOn { background: var(--set-selected); color: var(--set-bright); font-weight: 650; box-shadow: inset 2px 0 0 var(--ut-gold); }
+.railItem svg, .railItemOn svg { flex: none; opacity: .85; }
+.railLabel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.railCount {
+  min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px;
+  display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--set-soft-top); color: var(--set-bright);
+}
+.railItem:focus-visible, .railItemOn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.railMenu { display: none; }
+
+.content { min-width: 0; }
+.sectionHead { margin: 2px 0 18px; }
+.sectionHeading { margin: 0 0 4px; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--set-bright); }
+.sectionLede { margin: 0; font-size: 13px; color: var(--set-faint); max-width: 70ch; }
+
+.error, .notice {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 9px 10px 9px 12px; border-radius: 9px;
+  font-size: 13px; line-height: 1.5;
+}
+.error { background: var(--set-bad-soft); color: var(--set-bright); box-shadow: inset 3px 0 0 var(--set-bad); }
+.notice { background: var(--set-soft); color: var(--set-text); box-shadow: inset 3px 0 0 var(--set-good); }
+.error > span, .notice > span { flex: 1; }
+.noteClose {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--set-faint); cursor: pointer;
+}
+.noteClose:hover { background: var(--set-soft); color: var(--set-bright); }
+
+.attention { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; }
+.attentionRow {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--set-edge); background: var(--set-card); text-align: left;
+  font: 600 13px var(--font-sans); color: var(--set-bright); transition: background .14s;
+}
+.attentionRow > span { flex: 1; }
+.attentionRow:hover { background: var(--set-selected); }
+.attentionRow svg:last-child { opacity: .6; }
+
+.toolGrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.toolCard {
+  display: flex; align-items: flex-start; gap: 12px; height: 100%; box-sizing: border-box; padding: 14px 16px;
+  border: 1px solid var(--set-edge); border-radius: 12px; background: var(--set-card); text-decoration: none;
+  transition: background .14s, border-color .14s;
+}
+.toolCard:hover { background: var(--set-selected); border-color: var(--set-outline); }
+.toolCard:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+.toolIcon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--set-soft); color: var(--set-bright); }
+.toolText { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.toolName { font-size: 13.5px; font-weight: 650; color: var(--set-bright); }
+.toolLine { font-size: 12.5px; line-height: 1.5; color: var(--set-faint); }
+
+/* the MRR card is a button now (it opens a breakdown) */
+button.statCard { font: inherit; text-align: left; color: inherit; cursor: pointer; }
+button.statCard:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+
+.emailBtn {
+  padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
+  font: inherit; color: inherit; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
+}
+.emailBtn:hover { text-decoration-color: currentColor; }
+.emailBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 3px; }
+.deleteBtn {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--set-faint); cursor: pointer; transition: background .14s, color .14s;
+}
+.deleteBtn:hover { background: var(--set-bad-soft-hi); color: var(--set-bad); }
+.deleteBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.ticketRow:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+
+/* Touch: the rail becomes one menu above the section, and controls reach the 44 px floor. */
+@media (max-width: 1024px) {
+  /* the app's own top bar already says "Admin" on touch; the lede repeats what the menu below says */
+  .headText { display: none; }
+  .header { margin-bottom: 12px; justify-content: flex-start; }
+  .console { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .rail { display: none; }
+  .railMenu { display: block; }
+  .toolGrid { grid-template-columns: minmax(0, 1fr); }
+  .bannerBtn, .attentionRow { min-height: var(--tap-min, 44px); }
+  .noteClose, .deleteBtn { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
+  .onlineWrap .onlineBadge { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 640px) {
+  .header { margin-bottom: 14px; }
+  .maintenanceBanner { flex-wrap: wrap; }
+}
+
+
+/* ── The older panels inside a section (2026-12-09) ───────────────────────────────────────────────────────────────
+   Many section panels (accounts we read on X, the catalyst curator, the moderation queues, AI Search) style their
+   controls inline and leave the element itself unclassed, so they rendered as the browser's default white buttons
+   and inputs. These give any UNCLASSED button, field and table inside the console's content the Signature look.
+   :where() keeps them at zero specificity: a control with its own class, or an inline style, always wins. */
+.content :where(button:not([class])) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--set-line);
+  background: var(--set-soft); color: var(--set-text); font: 600 12px var(--font-sans); cursor: pointer;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.content :where(button:not([class]):hover:not(:disabled)) { background: var(--set-soft-hi); color: var(--set-bright); }
+.content :where(button:not([class]):focus-visible) { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.content :where(button:not([class]):disabled) { opacity: .5; cursor: default; }
+.content :where(input:not([class]):not([type=checkbox]):not([type=radio]), textarea:not([class]), select:not([class])) {
+  min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--set-line);
+  background: var(--set-well); color: var(--set-text); font: 500 13px var(--font-sans);
+}
+.content :where(textarea:not([class])) { padding: 8px 10px; }
+.content :where(input:not([class]), textarea:not([class])):focus { outline: none; border-color: var(--set-ring); }
+.content :where(input:not([class]))::placeholder { color: var(--set-faint); }
+.content :where(table:not([class])) th { font: 600 11.5px var(--font-sans); color: var(--set-faint); text-align: left; }
+.content :where(table:not([class])) td { color: var(--set-text); }
+.content :where(table:not([class])) tr + tr { border-top: 1px solid var(--set-line); }
+.queueClear { margin: 6px 0 2px; font-size: 13px; color: var(--set-faint); }
+
+@media (max-width: 1024px) {
+  .content :where(button:not([class])) { min-height: 36px; }
+  .content :where(.healthSection, .analyticsSection) { overflow-x: auto; }
+}
+
+@media (max-width: 640px) {
+  /* one line per member: the table scrolls sideways instead of wrapping each cell into a tall row */
+  .tableWrap { margin: 0 -18px; padding: 0 18px; }
+  .tableWrap .table th, .tableWrap .table td { white-space: nowrap; }
+  .tableWrap .memberTags { flex-wrap: nowrap; }
+}
+.memberTags { display: flex; flex-wrap: wrap; gap: 3px; }
+
+/* the oldest ticket has waited over a day: the row says so in colour as well as words */
+.attentionMeta { color: var(--set-faint); font-weight: 500; }
+.attentionLate { border-color: color-mix(in srgb, var(--set-warn) 45%, transparent); }
+.attentionLate .attentionMeta { color: var(--set-warn); }
+
+/* Members on a phone: one card per member instead of a ten-column table to scroll sideways. Email and plan lead,
+   then name and status, the tags, and the actions; verified, last sign-in and sign-up date live in the account
+   drawer the email opens. The markup is the same table, so selection, actions and tests are unchanged. */
+@media (max-width: 640px) {
+  .tableWrap:has(.membersTable) { margin: 0; padding: 0; }
+  .tableWrap .membersTable { display: block; width: 100%; min-width: 0; }
+  .membersTable thead { display: none; }
+  .membersTable tbody { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .membersTable tr {
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px;
+    grid-template-areas: "check email plan" ". name status" ". tags tags" ". actions actions";
+    padding: 12px; border: 1px solid var(--set-line); border-radius: 12px; background: var(--set-card);
+    width: 100%; box-sizing: border-box; min-width: 0;
+  }
+  .membersTable tr:has(.emptyRow) { display: block; }
+  .tableWrap .membersTable td { display: block; padding: 0; border: 0; white-space: normal; }
+  .tableWrap .membersTable td.hideOnMobile, .tableWrap .membersTable td.mcSignup { display: none; }
+  .membersTable .mcCheck { grid-area: check; align-self: center; }
+  .tableWrap .membersTable .mcEmail { grid-area: email; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .membersTable .mcPlan { grid-area: plan; justify-self: end; align-self: center; }
+  .membersTable .mcName { grid-area: name; color: var(--set-dim); }
+  .membersTable .mcStatus { grid-area: status; justify-self: end; color: var(--set-faint); }
+  .membersTable .mcTags { grid-area: tags; }
+  .tableWrap .membersTable .mcTags .memberTags { flex-wrap: wrap; }
+  .membersTable .mcActions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+}
+
+.voiceStack { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; min-width: 0; }
+
+/* Short words never wrap: "No subscription" broke over two lines and doubled every row's height. */
+.statusActive, .statusTrialing, .statusCanceled, .badge { white-space: nowrap; }

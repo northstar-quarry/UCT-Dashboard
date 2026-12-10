@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import styles from './Admin.module.css'
 import UIcon from '../components/ui/UIcon'
 import TwitterAccountsPanel from '../components/admin/TwitterAccountsPanel'
@@ -12,6 +13,10 @@ import DataPipelineHealthPanel from '../components/admin/DataPipelineHealthPanel
 import ThemeEngineHealthPanel from '../components/admin/ThemeEngineHealthPanel'
 import NotebookReturnMetricsPanel from '../components/admin/NotebookReturnMetricsPanel'
 import { formatETDate } from '../utils/timeAgo'
+import ChoiceMenu from '../components/chart/ChoiceMenu'
+import { isAppVisible } from '../lib/deskVisibility'
+import { parseServerTime } from '../lib/serverTime'
+import { useConfirm } from './admin/AdminConfirm'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -21,17 +26,50 @@ import Textarea from '../components/ui/Textarea'
 const FILTERS = [
   { key: null, label: 'All' },
   { key: 'pro', label: 'Pro' },
-  { key: 'free', label: 'Free' },
+  { key: 'free', label: 'No plan' },
   { key: 'comped', label: 'Comped' },
 ]
 
+// The actions api/routers/auth.py logs (log_activity), lowercase as stored. An unknown one still shows, in grey.
 const ACTION_COLORS = {
-  LOGIN: 'muted',
-  SIGNUP: 'green',
-  EMAIL_VERIFIED: 'blue',
-  PASSWORD_RESET: 'amber',
-  COMP: 'gold',
-  REVOKE: 'red',
+  login: 'muted',
+  signup: 'green',
+  email_verified: 'blue',
+  password_reset: 'amber',
+  comp_granted: 'gold',
+  comp_revoked: 'red',
+  force_verified: 'blue',
+  user_deleted: 'red',
+  password_set_by_admin: 'amber',
+  password_reset_sent: 'amber',
+  announcement_sent: 'gold',
+  maintenance_toggled: 'red',
+  tag_added: 'muted',
+  tag_removed: 'muted',
+  ticket_replied: 'green',
+  ticket_status_changed: 'muted',
+  totp_enabled: 'blue',
+  totp_disabled: 'amber',
+}
+export const ACTION_LABELS = {
+  comp_granted: 'Comped',
+  comp_revoked: 'Comp revoked',
+  force_verified: 'Verified by admin',
+  user_deleted: 'Account deleted',
+  password_set_by_admin: 'Password set by admin',
+  password_reset_sent: 'Reset email sent',
+  announcement_sent: 'Announcement sent',
+  maintenance_toggled: 'Maintenance mode',
+  ticket_status_changed: 'Ticket status',
+  totp_enabled: 'Two-step on',
+  totp_disabled: 'Two-step off',
+}
+export function actionLabel(action) {
+  if (!action) return ''
+  const key = String(action).toLowerCase()
+  if (ACTION_LABELS[key]) return ACTION_LABELS[key]
+  const words = key.replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 // ── Helpers ──
@@ -96,23 +134,26 @@ function copyToClipboard(text) {
 
 // ── Sub-components ──
 function StatusText({ status }) {
-  if (!status) return <span className={styles.statusCanceled}>none</span>
-  if (status === 'active') return <span className={styles.statusActive}>active</span>
-  if (status === 'trialing') return <span className={styles.statusTrialing}>trialing</span>
-  if (status === 'comped') return <span className={styles.statusActive}>comped</span>
-  return <span className={styles.statusCanceled}>{status}</span>
+  if (!status) return <span className={styles.statusCanceled}>No subscription</span>
+  if (status === 'active') return <span className={styles.statusActive}>Active</span>
+  if (status === 'trialing') return <span className={styles.statusTrialing}>Trial</span>
+  if (status === 'comped') return <span className={styles.statusActive}>Comped</span>
+  const words = String(status).replace(/_/g, ' ')
+  return <span className={styles.statusCanceled}>{words.charAt(0).toUpperCase() + words.slice(1)}</span>
 }
 
 function PlanBadge({ plan }) {
   const cls = plan === 'pro' ? styles.badgePro
     : plan === 'comped' ? styles.badgeComped
     : styles.badgeFree
-  return <span className={`${styles.badge} ${cls}`}>{plan}</span>
+  // There is no free tier: a member without Pro or a comp has no plan, so say that rather than "free".
+  const label = plan === 'pro' ? 'Pro' : plan === 'comped' ? 'Comped' : 'None'
+  return <span className={`${styles.badge} ${cls}`}>{label}</span>
 }
 
 function ActionBadge({ action }) {
-  const color = ACTION_COLORS[action] || 'muted'
-  return <span className={`${styles.actBadge} ${styles[`act_${color}`]}`}>{action}</span>
+  const color = ACTION_COLORS[String(action || '').toLowerCase()] || 'muted'
+  return <span className={`${styles.actBadge} ${styles[`act_${color}`]}`}>{actionLabel(action)}</span>
 }
 
 // ── Tag System ──
@@ -186,7 +227,7 @@ function ActivityFeed({ items, loading, onRefresh }) {
   return (
     <div className={styles.activitySection}>
       <div className={styles.sectionHeader}>
-        <span className={styles.sectionTitle}>Activity Feed</span>
+        <span className={styles.sectionTitle}>Recent sign-ins and sign-ups</span>
         <button className="btn btn-secondary btn-sm" onClick={onRefresh} disabled={loading}>
           {loading ? 'Loading...' : 'Refresh'}
         </button>
@@ -252,13 +293,19 @@ function AnnouncementSection() {
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
+  const AUDIENCE = { all: 'every member', pro: 'paying and comped members', free: 'members without a paid plan' }
 
   async function handleSend() {
     if (!subject.trim() || !message.trim()) {
       setError('Subject and message are required')
       return
     }
-    if (!window.confirm(`Send this announcement to ${audience === 'all' ? 'ALL users' : audience === 'pro' ? 'Pro users only' : 'Free users only'}?`)) {
+    if (!(await confirm({
+      title: 'Send this announcement?',
+      body: <>&ldquo;<strong>{subject.trim()}</strong>&rdquo; goes by email to {AUDIENCE[audience]}. An email cannot be called back once sent.</>,
+      confirmLabel: 'Send email', danger: true,
+    }))) {
       return
     }
     setSending(true)
@@ -288,20 +335,20 @@ function AnnouncementSection() {
 
   return (
     <div className={styles.announcementSection}>
-      <div className={styles.sectionTitle}>Send Announcement</div>
+      <div className={styles.sectionTitle}>Email an announcement</div>
       <div className={styles.announcementForm}>
         <Input
           type="text"
           aria-label="Announcement subject"
           className={styles.announcementInput}
-          placeholder="Subject line..."
+          placeholder="Subject line"
           value={subject}
           onChange={e => setSubject(e.target.value)}
         />
         <Textarea
           aria-label="Announcement message"
           className={styles.announcementTextarea}
-          placeholder="Message body (plain text)..."
+          placeholder="Message"
           rows={5}
           value={message}
           onChange={e => setMessage(e.target.value)}
@@ -309,12 +356,14 @@ function AnnouncementSection() {
         <div className={styles.announcementControls}>
           <div className={styles.audiencePills}>
             {[
-              { key: 'all', label: 'All Users' },
-              { key: 'pro', label: 'Pro Only' },
-              { key: 'free', label: 'Free Only' },
+              { key: 'all', label: 'Everyone' },
+              { key: 'pro', label: 'Paid and comped' },
+              { key: 'free', label: 'No paid plan' },
             ].map(a => (
               <button
                 key={a.key}
+                type="button"
+                aria-pressed={audience === a.key}
                 className={audience === a.key ? styles.pillActive : styles.pill}
                 onClick={() => setAudience(a.key)}
               >
@@ -327,12 +376,13 @@ function AnnouncementSection() {
             onClick={handleSend}
             disabled={sending || !subject.trim() || !message.trim()}
           >
-            {sending ? 'Sending...' : 'Send Announcement'}
+            {sending ? 'Sending\u2026' : 'Send announcement'}
           </button>
         </div>
         {error && <div className={styles.error}>{error}</div>}
         {result && <div className={styles.successMsg}>{result}</div>}
       </div>
+      {confirmDialog}
     </div>
   )
 }
@@ -341,6 +391,39 @@ function AnnouncementSection() {
 // ⭐ (2026-12-01, zero-network C1) the members' own interaction speed (pages/admin/PerfInteractions.jsx), loaded only
 // when opened: no route of its own, so the surfaces manifest (in every page's first download) gains no row.
 const PerfInteractions = lazy(() => import('./admin/PerfInteractions'))
+// Compass voice testing (moved here from Settings, 2026-12-09): operator tools, not a member preference. Every one of
+// these reads the SIGNED-IN admin's own voice sessions (each endpoint scopes to user.id), so they are labelled that way.
+const VoiceSessionsPanel = lazy(() => import('../components/voice/VoiceSessionsPanel'))
+const VoiceTelemetryPanel = lazy(() => import('../components/voice/VoiceTelemetryPanel'))
+const VoiceHallucinationsPanel = lazy(() => import('../components/voice/VoiceHallucinationsPanel'))
+const VoiceLearningPanel = lazy(() => import('../components/voice/VoiceLearningPanel'))
+
+function VoiceTestingBlock() {
+  // Closed by default: the four panels make a dozen requests between them, and most visits to this section are for
+  // the news sources above. They mount (and fetch) only once opened.
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={styles.healthSection}>
+      <div className={styles.sectionHeader}>
+        <span className={styles.sectionTitle}>Compass voice testing</span>
+        <button type="button" className={styles.refreshBtn} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {open ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      <p className={styles.queueClear}>Your own voice sessions with Compass, not members’: session traces, usage and cost, numbers it got wrong, and what it is learning.</p>
+      {open && (
+        <Suspense fallback={<div className={styles.loading}>Loading…</div>}>
+          <div className={styles.voiceStack}>
+            <VoiceSessionsPanel />
+            <VoiceTelemetryPanel />
+            <VoiceHallucinationsPanel />
+            <VoiceLearningPanel />
+          </div>
+        </Suspense>
+      )}
+    </div>
+  )
+}
 function InteractionSpeedSection() {
   const [open, setOpen] = useState(false)
   return (
@@ -422,7 +505,7 @@ function AdminTodoList() {
     <div className={styles.todoSection}>
       <div className={styles.sectionHeader}>
         <span className={styles.sectionTitle}>
-          Team To-Do
+          Team to-do
           {todos.length > 0 && (
             <span className={styles.todoCounts}>
               {openCount} open{doneCount > 0 ? ` · ${doneCount} done` : ''}
@@ -449,7 +532,7 @@ function AdminTodoList() {
           onClick={handleAdd}
           disabled={adding || !newTask.trim()}
         >
-          {adding ? 'Adding...' : 'Add Task'}
+          {adding ? 'Adding\u2026' : 'Add task'}
         </button>
       </div>
 
@@ -457,7 +540,7 @@ function AdminTodoList() {
         {loading && todos.length === 0 ? (
           <div className={styles.loading}>Loading tasks...</div>
         ) : todos.length === 0 ? (
-          <div className={styles.emptyActivity}>No tasks yet — add the first one above</div>
+          <div className={styles.emptyActivity}>No tasks yet. Add the first one above.</div>
         ) : (
           todos.map(t => (
             <div key={t.id} className={`${styles.todoItem} ${t.done ? styles.todoItemDone : ''}`}>
@@ -532,25 +615,25 @@ function RevenueChart({ data }) {
   return (
     <div className={styles.revenueChart}>
       <div className={styles.sectionHeader}>
-        <span className={styles.sectionTitle}>Revenue — MRR Over Time</span>
+        <span className={styles.sectionTitle}>Revenue over time</span>
       </div>
       <div className={styles.revenueStats}>
         <div className={styles.revenueStat}>
           <span className={styles.revenueStatVal}>${currentMrr.toLocaleString()}</span>
-          <span className={styles.revenueStatLbl}>Current MRR</span>
+          <span className={styles.revenueStatLbl}>MRR now</span>
         </div>
         <div className={styles.revenueStat}>
           <span className={styles.revenueStatVal} style={{ color: mrrChange > 0 ? '#4ade80' : mrrChange < 0 ? '#f87171' : 'var(--text-muted)' }}>
             {mrrChange != null ? `${mrrChange >= 0 ? '+' : ''}$${mrrChange}` : '\u2014'}
             {mrrChangePct != null && <span style={{ fontSize: 11, marginLeft: 4 }}>({mrrChange >= 0 ? '+' : ''}{mrrChangePct}%)</span>}
           </span>
-          <span className={styles.revenueStatLbl}>30d Change</span>
+          <span className={styles.revenueStatLbl}>Change, 30 days</span>
         </div>
         <div className={styles.revenueStat}>
           <span className={styles.revenueStatVal} style={{ color: subsTrend > 0 ? '#4ade80' : subsTrend < 0 ? '#f87171' : 'var(--text-muted)' }}>
             {currentSubs} <span style={{ fontSize: 11 }}>({subsTrend >= 0 ? '+' : ''}{subsTrend})</span>
           </span>
-          <span className={styles.revenueStatLbl}>Subscribers</span>
+          <span className={styles.revenueStatLbl}>Paying</span>
         </div>
       </div>
       <svg viewBox={`0 0 ${w} ${h}`} className={styles.revenueSvg} preserveAspectRatio="none">
@@ -575,33 +658,36 @@ function RevenueChart({ data }) {
 }
 
 // ── Admin Audit Log ──
-const ADMIN_ACTIONS = new Set([
-  'comp_granted', 'comp_revoked', 'force_verified', 'delete_user',
-  'COMP_GRANTED', 'COMP_REVOKED', 'FORCE_VERIFIED', 'DELETE_USER',
-  'ANNOUNCEMENT_SENT', 'announcement_sent',
+// Every action an ADMIN takes, as api/routers/auth.py logs it. A test reads that file and fails when an admin route
+// logs a name missing here (AdminAudit.test.js), so this list cannot drift from the server again.
+export const ADMIN_ACTIONS = new Set([
+  'comp_granted', 'comp_revoked', 'force_verified', 'user_deleted', 'password_set_by_admin', 'password_reset_sent',
+  'announcement_sent', 'maintenance_toggled', 'tag_added', 'tag_removed', 'ticket_replied', 'ticket_status_changed',
 ])
 
 function AuditLogSection({ activity }) {
-  const [showAuditOnly, setShowAuditOnly] = useState(false)
+  const [showAuditOnly, setShowAuditOnly] = useState(true)
 
   const items = showAuditOnly
-    ? activity.filter(a => ADMIN_ACTIONS.has(a.action))
+    ? activity.filter(a => ADMIN_ACTIONS.has(String(a.action || '').toLowerCase()))
     : activity
 
   return (
     <div className={styles.auditSection}>
       <div className={styles.sectionHeader}>
-        <span className={styles.sectionTitle}>Admin Audit Log</span>
+        <span className={styles.sectionTitle}>{showAuditOnly ? 'Admin actions' : 'All account activity'}</span>
         <button
+          type="button"
           className={showAuditOnly ? styles.auditToggleActive : styles.auditToggle}
           onClick={() => setShowAuditOnly(v => !v)}
+          aria-pressed={!showAuditOnly}
         >
-          {showAuditOnly ? 'Showing Admin Only' : 'Show Admin Actions Only'}
+          {showAuditOnly ? 'Show all activity' : 'Show admin actions only'}
         </button>
       </div>
       <div className={styles.activityList}>
         {items.length === 0 ? (
-          <div className={styles.emptyActivity}>No admin actions found</div>
+          <div className={styles.emptyActivity}>{showAuditOnly ? 'No admin actions in the last 200 events.' : 'No activity yet.'}</div>
         ) : items.map((a, i) => (
           <div key={i} className={styles.activityRow}>
             <span className={styles.activityTime}>{timeAgo(a.created_at)}</span>
@@ -635,48 +721,29 @@ function PageAnalytics() {
 
   return (
     <div className={styles.analyticsSection}>
-      <div className={styles.sectionTitle}>Page Analytics — Last 7 Days</div>
+      <div className={styles.sectionTitle}>Most-visited pages, last 7 days</div>
       <div className={styles.analyticsBars}>
-        {data.slice(0, 10).map(d => (
+        {data.slice(0, 15).map(d => (
           <div key={d.page} className={styles.analyticsBarRow}>
-            <span className={styles.analyticsBarLabel}>{d.page}</span>
+            <span className={styles.analyticsBarLabel} title={d.page}>{d.page}</span>
             <div className={styles.analyticsBarTrack}>
               <div
                 className={styles.analyticsBar}
                 style={{ width: `${(d.views / maxViews) * 100}%` }}
               />
             </div>
-            <span className={styles.analyticsBarVal}>{d.views}</span>
-            <span className={styles.analyticsBarUsers}>{d.unique_users}u</span>
+            <span className={styles.analyticsBarVal}>{d.views} {d.views === 1 ? 'view' : 'views'}</span>
+            <span className={styles.analyticsBarUsers}>{d.unique_users} {d.unique_users === 1 ? 'member' : 'members'}</span>
           </div>
         ))}
       </div>
-      <div className={styles.analyticsTable}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Page</th>
-              <th>Views</th>
-              <th>Unique Users</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map(d => (
-              <tr key={d.page}>
-                <td className={styles.analyticsPageCell}>{d.page}</td>
-                <td>{d.views}</td>
-                <td>{d.unique_users}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {data.length > 15 && <div className={styles.queueClear}>and {data.length - 15} more pages</div>}
     </div>
   )
 }
 
 // ── User Detail Drawer ──
-function UserDetailDrawer({ userId, onClose, onAction }) {
+function UserDetailDrawer({ userId, onClose, onAction, confirm }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState(null)
@@ -741,7 +808,16 @@ function UserDetailDrawer({ userId, onClose, onAction }) {
     return () => document.removeEventListener('keydown', handleKey)
   }, [userId, onClose])
 
+  const ASK = {
+    comp: () => ({ title: 'Comp this member?', body: <><strong>{user.email}</strong> gets full paid access at no charge until you revoke it.</>, confirmLabel: 'Comp' }),
+    revoke: () => ({ title: 'Revoke comped access?', body: <><strong>{user.email}</strong> loses paid access now, unless they also have a paid subscription.</>, confirmLabel: 'Revoke', danger: true }),
+    force_verify: () => ({ title: 'Mark this email as verified?', body: <><strong>{user.email}</strong> skips the confirmation email. Use it only for an address you know is real.</>, confirmLabel: 'Verify' }),
+    reset_password: () => ({ title: 'Send a password reset email?', body: <><strong>{user.email}</strong> gets a link to choose a new password. Their current password keeps working until they do.</>, confirmLabel: 'Send email' }),
+    delete: () => ({ title: 'Delete this account?', body: <><strong>{user.email}</strong> and everything in it (journal, notes, broker links, tickets) is deleted for good. This cannot be undone.</>, confirmLabel: 'Delete account', danger: true, typeToConfirm: user.email }),
+  }
+
   async function handleAction(action, payload = {}) {
+    if (confirm && ASK[action] && !(await confirm(ASK[action]()))) return
     setActionLoading(action)
     setError('')
     try {
@@ -757,22 +833,21 @@ function UserDetailDrawer({ userId, onClose, onAction }) {
       } else if (action === 'reset_password') {
         res = await fetch(`/api/auth/admin/users/${userId}/reset-password`, { method: 'POST' })
       } else if (action === 'delete') {
-        if (!window.confirm(`Permanently delete ${user.email}? This cannot be undone.`)) {
-          setActionLoading(null)
-          return
-        }
         res = await fetch(`/api/auth/admin/users/${userId}`, { method: 'DELETE' })
       }
       if (res && !res.ok) {
         const err = await res.json().catch(() => ({}))
         setError(err.detail || 'Action failed')
+      } else if (action === 'delete') {
+        if (onAction) onAction()
+        onClose()
       } else {
         // Refresh drawer data + parent
         await refreshUser()
         if (onAction) onAction()
       }
     } catch {
-      setError('Network error')
+      setError('Could not reach the server. Nothing changed.')
     } finally {
       setActionLoading(null)
     }
@@ -1330,7 +1405,43 @@ function TicketDrawer({ ticketId, onClose, onRefresh }) {
 }
 
 // ── Main Admin Page ──
+
+// ── The console's sections. `?section=` picks one; only the open section mounts, so only its data loads. ──
+export const ADMIN_SECTIONS = [
+  { id: 'overview', label: 'Overview', icon: 'dashboard', lede: 'Members, revenue and signups at a glance, and the team\u2019s to-do list.' },
+  { id: 'members', label: 'Members', icon: 'user', lede: 'Find a member, open their account, comp or revoke access. Every change is logged.' },
+  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member tickets and feedback. A reply emails the member a link to the conversation.' },
+  { id: 'community', label: 'Community', icon: 'community', lede: 'Announcements to members, reports from The Floor and chat moderation.' },
+  { id: 'growth', label: 'Growth', icon: 'graph', lede: 'Where members go, referrals, what they ask AI Search and how often they come back.' },
+  { id: 'health', label: 'Health', icon: 'wave', lede: 'Maintenance mode, billing sync, and every data pipeline\u2019s last run.' },
+  { id: 'content', label: 'Content and AI', icon: 'sparkle', lede: 'News sources, the catalyst curator\u2019s learned rules, and Compass voice testing.' },
+  { id: 'tools', label: 'Review tools', icon: 'wrench', lede: 'The dedicated admin pages: review queues, diagnostics and spend.' },
+  { id: 'audit', label: 'Audit log', icon: 'shield', lede: 'What admins changed, newest first, and recent account activity.' },
+]
+const SECTION_IDS = ADMIN_SECTIONS.map(s => s.id)
+
+// The dedicated admin pages (each has its own route under /admin). Two of them were linked from nowhere before.
+export const ADMIN_TOOLS = [
+  { to: '/admin/chart-health', label: 'Chart health', icon: 'chart', line: 'Bars audit, liveness and source health.' },
+  { to: '/admin/ai-spend', label: 'AI spend', icon: 'dollar', line: 'Every Claude call by feature, model and day, with cache hits.' },
+  { to: '/admin/indicator-demand', label: 'Indicator demand', icon: 'ruler', line: 'What members asked Create Indicator for and did not get, ranked.' },
+  { to: '/admin/wisdom', label: 'Wisdom loop', icon: 'book', line: 'Review queue, metrics with sample sizes, capture, jobs and reports.' },
+  { to: '/admin/pattern-review', label: 'Pattern review', icon: 'eye', line: 'The vision judge\u2019s verdicts. Thumbs and drawn corrections teach it.' },
+  { to: '/admin/patterns', label: 'Pattern verification', icon: 'patterns', line: 'Gate 5 shadow-mode operator review.' },
+  { to: '/admin/rare-preview', label: 'Rare-pattern preview', icon: 'star', line: 'Live rare-pattern instances to approve or reject before release.' },
+  { to: '/admin/landing-analytics', label: 'Landing analytics', icon: 'globe', line: 'Visits and sign-up clicks on the public landing page.' },
+]
+
 export default function Admin() {
+  const [params, setParams] = useSearchParams()
+  const section = SECTION_IDS.includes(params.get('section')) ? params.get('section') : 'overview'
+  const sectionMeta = ADMIN_SECTIONS.find(s => s.id === section)
+  const goSection = useCallback((id) => {
+    setParams(prev => { const next = new URLSearchParams(prev); if (id === 'overview') next.delete('section'); else next.set('section', id); return next })
+  }, [setParams])
+  const [confirm, confirmDialog] = useConfirm()
+  const [notice, setNotice] = useState('')
+
   // Stats
   const [stats, setStats] = useState(null)
   const [statsLoading, setStatsLoading] = useState(true)
@@ -1403,15 +1514,16 @@ export default function Admin() {
       .finally(() => setStatsLoading(false))
   }, [])
 
-  useEffect(() => { fetchStats() }, [fetchStats])
+  useEffect(() => { if (section === 'overview') fetchStats() }, [fetchStats, section])
 
   // ── Fetch MRR History ──
   useEffect(() => {
+    if (section !== 'overview') return
     fetch('/api/auth/admin/mrr-history?days=90')
       .then(r => { if (!r.ok) throw new Error('Failed'); return r.json() })
       .then(d => setMrrHistory(Array.isArray(d) ? d : []))
       .catch(() => {})
-  }, [])
+  }, [section])
 
   // ── Fetch Users (debounced search) ──
   const fetchUsers = useCallback(() => {
@@ -1429,30 +1541,32 @@ export default function Admin() {
   }, [search, planFilter])
 
   useEffect(() => {
+    if (section !== 'members') return undefined
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(fetchUsers, 300)
     return () => clearTimeout(debounceRef.current)
-  }, [fetchUsers])
+  }, [fetchUsers, section])
 
   // ── Fetch Activity ──
   const fetchActivity = useCallback(() => {
     setActivityLoading(true)
-    fetch('/api/auth/admin/activity?limit=30')
+    fetch('/api/auth/admin/activity?limit=200')
       .then(r => { if (!r.ok) throw new Error('Failed'); return r.json() })
       .then(d => setActivity(Array.isArray(d) ? d : d.items || []))
       .catch(() => {})
       .finally(() => setActivityLoading(false))
   }, [])
 
-  useEffect(() => { fetchActivity() }, [fetchActivity])
+  useEffect(() => { if (section === 'audit') fetchActivity() }, [fetchActivity, section])
 
   // ── Fetch Health ──
   useEffect(() => {
+    if (section !== 'health') return
     fetch('/api/health')
       .then(r => r.json())
       .then(d => setHealth(d))
       .catch(() => {})
-  }, [])
+  }, [section])
 
   // ── Fetch Active Now (every 30s) ──
   const fetchActiveNow = useCallback(() => {
@@ -1462,10 +1576,13 @@ export default function Admin() {
       .catch(() => {})
   }, [])
 
+  // Rule 6: the 30 s poll skips while the app is hidden, and catches up the moment it is shown again.
   useEffect(() => {
     fetchActiveNow()
-    const interval = setInterval(fetchActiveNow, 30000)
-    return () => clearInterval(interval)
+    const interval = setInterval(() => { if (isAppVisible()) fetchActiveNow() }, 30000)
+    const onShow = () => { if (isAppVisible()) fetchActiveNow() }
+    document.addEventListener('visibilitychange', onShow)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onShow) }
   }, [fetchActiveNow])
 
   // Close active popover on outside click
@@ -1480,11 +1597,12 @@ export default function Admin() {
 
   // ── Fetch Referral Stats ──
   useEffect(() => {
+    if (section !== 'growth') return
     fetch('/api/auth/admin/referrals')
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d) setReferralStats(d) })
       .catch(() => {})
-  }, [])
+  }, [section])
 
   // ── Fetch Maintenance State ──
   useEffect(() => {
@@ -1494,20 +1612,36 @@ export default function Admin() {
       .catch(() => {})
   }, [])
 
-  // ── Toggle Maintenance ──
+  // ── Toggle Maintenance ── (asks first: turning it on signs every member out of the product)
   async function handleToggleMaintenance() {
+    const turningOn = !maintenanceMode
+    const ok = await confirm(turningOn ? {
+      title: 'Turn on maintenance mode?',
+      body: <>Every member who is not an admin is locked out until you turn it off. Admins keep full access.</>,
+      confirmLabel: 'Turn on', danger: true,
+    } : {
+      title: 'Turn off maintenance mode?',
+      body: <>Members can sign in and use the product again straight away.</>,
+      confirmLabel: 'Turn off',
+    })
+    if (!ok) return
     setMaintenanceLoading(true)
+    setError('')
     try {
       const res = await fetch('/api/auth/admin/maintenance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: !maintenanceMode }),
+        body: JSON.stringify({ enabled: turningOn }),
       })
       if (res.ok) {
         const d = await res.json()
         setMaintenanceMode(d.maintenance)
+        setNotice(d.maintenance ? 'Maintenance mode is on. Members are locked out.' : 'Maintenance mode is off.')
+      } else {
+        const err = await res.json().catch(() => ({}))
+        setError(err.detail || `Maintenance mode was not changed (${res.status}).`)
       }
-    } catch { /* silent */ }
+    } catch { setError('Could not reach the server. Maintenance mode was not changed.') }
     finally { setMaintenanceLoading(false) }
   }
 
@@ -1521,7 +1655,7 @@ export default function Admin() {
       .finally(() => setFeedbackLoading(false))
   }, [])
 
-  useEffect(() => { fetchFeedback() }, [fetchFeedback])
+  useEffect(() => { if (section === 'support') fetchFeedback() }, [fetchFeedback, section])
 
   // ── Fetch Support Tickets ──
   const fetchTicketStats = useCallback(() => {
@@ -1543,7 +1677,7 @@ export default function Admin() {
   }, [ticketFilter])
 
   useEffect(() => { fetchTicketStats() }, [fetchTicketStats])
-  useEffect(() => { fetchAdminTickets() }, [fetchAdminTickets])
+  useEffect(() => { if (section === 'support') fetchAdminTickets() }, [fetchAdminTickets, section])
 
   // ── Bulk Actions ──
   function toggleSelectUser(userId) {
@@ -1563,46 +1697,75 @@ export default function Admin() {
     }
   }
 
-  async function handleBulkComp() {
+  // Runs one admin request per selected member; returns how many failed (a failure is never swallowed silently).
+  async function eachSelected(run) {
+    let failed = 0
     for (const uid of selectedUsers) {
       const u = users.find(x => x.id === uid)
-      if (u) {
-        await fetch('/api/auth/admin/comp-access', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: u.email, action: 'grant' }),
-        }).catch(() => {})
-      }
+      if (!u) continue
+      try { const r = await run(u); if (!r.ok) failed += 1 } catch { failed += 1 }
     }
+    return failed
+  }
+  function reportBulk(verb, failed) {
+    const n = selectedUsers.size
+    if (failed) setError(`${verb} ${n - failed} of ${n}. ${failed} failed; check them in the list and try again.`)
+    else setNotice(`${verb} ${n} member${n === 1 ? '' : 's'}.`)
+  }
+
+  async function handleBulkComp() {
+    const n = selectedUsers.size
+    if (!(await confirm({
+      title: `Comp ${n} member${n === 1 ? '' : 's'}?`,
+      body: <>Each gets full paid access at no charge until you revoke it. This is logged in the audit log.</>,
+      confirmLabel: `Comp ${n}`,
+    }))) return
+    setError('')
+    const failed = await eachSelected(u => fetch('/api/auth/admin/comp-access', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u.email, action: 'grant' }),
+    }))
+    reportBulk('Comped', failed)
     setSelectedUsers(new Set())
     fetchUsers()
-    fetchStats()
   }
 
   async function handleBulkVerify() {
-    for (const uid of selectedUsers) {
-      await fetch(`/api/auth/admin/users/${uid}/verify`, { method: 'POST' }).catch(() => {})
-    }
+    const n = selectedUsers.size
+    if (!(await confirm({
+      title: `Mark ${n} email${n === 1 ? '' : 's'} as verified?`,
+      body: <>Use this only for addresses you know are real: it skips the confirmation email.</>,
+      confirmLabel: 'Verify',
+    }))) return
+    setError('')
+    const failed = await eachSelected(u => fetch(`/api/auth/admin/users/${u.id}/verify`, { method: 'POST' }))
+    reportBulk('Verified', failed)
     setSelectedUsers(new Set())
     fetchUsers()
-    fetchStats()
   }
 
   async function handleBulkTag(tag) {
-    for (const uid of selectedUsers) {
-      await fetch(`/api/auth/admin/users/${uid}/tags`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tag }),
-      }).catch(() => {})
-    }
     setBulkTagOpen(false)
+    setError('')
+    const failed = await eachSelected(u => fetch(`/api/auth/admin/users/${u.id}/tags`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag }),
+    }))
+    reportBulk(`Tagged \u201c${tag}\u201d on`, failed)
     setSelectedUsers(new Set())
     fetchUsers()
   }
 
   // ── Comp/Revoke ──
   async function handleComp(email, action) {
+    const grant = action === 'grant'
+    if (!(await confirm(grant ? {
+      title: 'Comp this member?',
+      body: <><strong>{email}</strong> gets full paid access at no charge until you revoke it.</>,
+      confirmLabel: 'Comp',
+    } : {
+      title: 'Revoke comped access?',
+      body: <><strong>{email}</strong> loses paid access now, unless they also have a paid subscription.</>,
+      confirmLabel: 'Revoke', danger: true,
+    }))) return
     setCompLoading(email)
     setError('')
     try {
@@ -1616,10 +1779,10 @@ export default function Admin() {
         setError(err.detail || 'Failed')
         return
       }
+      setNotice(grant ? `Comped ${email}.` : `Revoked comped access for ${email}.`)
       fetchUsers()
-      fetchStats()
     } catch {
-      setError('Network error')
+      setError('Could not reach the server. Nothing changed.')
     } finally {
       setCompLoading(null)
     }
@@ -1627,6 +1790,12 @@ export default function Admin() {
 
   // ── Force Verify ──
   async function handleForceVerify(userId) {
+    const u = users.find(x => x.id === userId)
+    if (!(await confirm({
+      title: 'Mark this email as verified?',
+      body: <><strong>{u?.email || 'This member'}</strong> skips the confirmation email. Use it only for an address you know is real.</>,
+      confirmLabel: 'Verify',
+    }))) return
     try {
       const res = await fetch(`/api/auth/admin/users/${userId}/verify`, { method: 'POST' })
       if (!res.ok) {
@@ -1646,7 +1815,11 @@ export default function Admin() {
 
   // ── Delete User ──
   async function handleDelete(userId, email) {
-    if (!window.confirm(`Permanently delete ${email}? This cannot be undone.`)) return
+    if (!(await confirm({
+      title: 'Delete this account?',
+      body: <><strong>{email}</strong> and everything in it (journal, notes, broker links, tickets) is deleted for good. This cannot be undone.</>,
+      confirmLabel: 'Delete account', danger: true, typeToConfirm: email,
+    }))) return
     try {
       const res = await fetch(`/api/auth/admin/users/${userId}`, { method: 'DELETE' })
       if (!res.ok) {
@@ -1654,10 +1827,10 @@ export default function Admin() {
         setError(err.detail || 'Delete failed')
         return
       }
+      setNotice(`Deleted ${email}.`)
       fetchUsers()
-      fetchStats()
     } catch {
-      setError('Network error')
+      setError('Could not reach the server. Nothing was deleted.')
     }
   }
 
@@ -1690,22 +1863,37 @@ export default function Admin() {
     ? ((stats.pro_subscribers / stats.total_users) * 100).toFixed(1)
     : '0.0'
 
+  const openTickets = ticketStats ? (ticketStats.open ?? 0) : 0
+  // Waiting = the member wrote and we have not answered since (server-derived; an older server without the field
+  // falls back to the open count). The oldest wait is what members feel, so the overview leads with it.
+  const waitingTickets = ticketStats ? (ticketStats.waiting ?? openTickets) : 0
+  const oldestWaitAt = ticketStats?.oldest_waiting_at ? parseServerTime(ticketStats.oldest_waiting_at) : null
+  const oldestWaitH = oldestWaitAt && !Number.isNaN(oldestWaitAt.getTime()) ? (Date.now() - oldestWaitAt.getTime()) / 3.6e6 : null
+  const oldestWaitText = oldestWaitH == null ? null
+    : oldestWaitH < 1 ? 'under an hour' : oldestWaitH < 48 ? `${Math.floor(oldestWaitH)}h` : `${Math.floor(oldestWaitH / 24)} days`
+
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h1 className={styles.heading}>
-          Admin
+    <div className={`uct-sig ${styles.page}`}>
+      <header className={styles.header}>
+        <div className={styles.headText}>
+          <h1 className={styles.heading}>Admin</h1>
+          <p className={styles.headLede}>Run the product: members, support, health and the review queues.</p>
+        </div>
+        <div className={styles.headerRight}>
           {activeNow && (
-            <span
-              className={styles.onlineBadge}
-              onClick={() => setActivePopover(v => !v)}
-              ref={activeRef}
-              style={{ position: 'relative' }}
-            >
-              <span className={styles.onlineDot} />
-              {activeNow.count} online
+            <span className={styles.onlineWrap} ref={activeRef}>
+              <button
+                type="button"
+                className={styles.onlineBadge}
+                onClick={() => setActivePopover(v => !v)}
+                aria-expanded={activePopover}
+                aria-controls="admin-online-now"
+              >
+                <span className={styles.onlineDot} />
+                {activeNow.count} online now
+              </button>
               {activePopover && activeNow.users && (
-                <div className={styles.onlinePopover}>
+                <div className={styles.onlinePopover} id="admin-online-now" role="region" aria-label="Members online now">
                   {activeNow.users.length === 0 ? (
                     <div className={styles.emptyActivity}>No one online</div>
                   ) : activeNow.users.map((u, i) => (
@@ -1718,584 +1906,632 @@ export default function Admin() {
               )}
             </span>
           )}
-        </h1>
-      </div>
-
-      {error && <div className={styles.error}>{error}</div>}
-
-      {/* ── Section 1: Stats Cards (Row 1) ── */}
-      <div className={styles.statsGrid}>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.total_users ?? 0}</span>
-          <span className={styles.statLabel}>Total Users</span>
         </div>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.pro_subscribers ?? 0}</span>
-          <span className={styles.statLabel}>Active Subscribers</span>
-        </div>
-        <div
-          className={`${styles.statCard} ${styles.statCardClickable}`}
-          onClick={() => setMrrOpen(v => !v)}
-          style={{ position: 'relative' }}
-        >
-          <span className={styles.statNumber}>
-            {statsLoading ? '\u2014' : `$${(stats?.mrr ?? 0).toLocaleString()}`}
-          </span>
-          <span className={styles.statLabel}>MRR</span>
-          <MRRPopover stats={stats} visible={mrrOpen} onClose={() => setMrrOpen(false)} />
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.new_signups_7d ?? 0}</span>
-          <span className={styles.statLabel}>New This Week</span>
-        </div>
-      </div>
+      </header>
 
-      {/* ── Stats Cards (Row 2) ── */}
-      <div className={styles.statsGrid}>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : `${conversionRate}%`}</span>
-          <span className={styles.statLabel}>Conversion Rate</span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.unverified_count ?? 0}</span>
-          <span className={styles.statLabel}>Unverified Users</span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.active_sessions ?? 0}</span>
-          <span className={styles.statLabel}>Active Sessions</span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.churn_30d ?? 0}</span>
-          <span className={styles.statLabel}>30d Churn</span>
-        </div>
-      </div>
-
-      {/* ── Team To-Do List (shared across admins) ── */}
-      <AdminTodoList />
-
-      {/* ── Section 2: Signups Chart ── */}
-      <div className={styles.chartSection}>
-        <div className={styles.chartTitle}>
-          Signups — Last 30 Days ({stats?.new_signups_30d ?? 0} total)
-        </div>
-        {stats?.signups_by_day ? (
-          <SignupsChart data={stats.signups_by_day} />
-        ) : (
-          <div className={styles.loading}>Loading chart...</div>
-        )}
-      </div>
-
-      {/* ── Section 2b: Revenue Chart (MRR over time) ── */}
-      <RevenueChart data={mrrHistory} />
-
-      {/* ── Section 3: Page Analytics ── */}
-      <PageAnalytics />
-
-      {/* ── Section 4: User Management Table ── */}
-      <div className={styles.usersSection}>
-        <div className={styles.sectionHeader}>
-          <span className={styles.sectionTitle}>User Management</span>
-          <button
-            className={styles.csvBtn}
-            onClick={() => exportUsersCSV(users)}
-            disabled={users.length === 0}
-          >
-            Export CSV
-          </button>
-        </div>
-
-        <div className={styles.controls}>
-          <Input
-            type="text"
-            aria-label="Search users by email"
-            className={styles.searchInput}
-            placeholder="Search by email..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-          <div className={styles.filterPills}>
-            {FILTERS.map(f => (
-              <button
-                key={f.key ?? 'all'}
-                className={planFilter === f.key ? styles.pillActive : styles.pill}
-                onClick={() => setPlanFilter(f.key)}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {usersLoading ? (
-          <div className={styles.loading}>Loading users...</div>
-        ) : (
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th style={{ width: 32 }}>
-                    <Checkbox
-                      aria-label="Select all users"
-                      indeterminate={selectedUsers.size > 0 && selectedUsers.size < users.length}
-                      className={styles.checkbox}
-                      checked={users.length > 0 && selectedUsers.size === users.length}
-                      onChange={toggleSelectAll}
-                    />
-                  </th>
-                  <th>Email</th>
-                  <th>Display Name</th>
-                  <th>Tags</th>
-                  <th>Plan</th>
-                  <th>Status</th>
-                  <th className={styles.hideOnMobile}>Verified</th>
-                  <th className={styles.hideOnMobile}>Last Login</th>
-                  <th>Signup</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.length === 0 ? (
-                  <tr><td colSpan={10} className={styles.emptyRow}>No users found</td></tr>
-                ) : users.map(u => {
-                  const plan = getUserPlan(u)
-                  const isComped = u.sub_status === 'comped'
-                  return (
-                    <tr key={u.id}>
-                      <td>
-                        <Checkbox
-                          aria-label={`Select ${u.email}`}
-                          className={styles.checkbox}
-                          checked={selectedUsers.has(u.id)}
-                          onChange={() => toggleSelectUser(u.id)}
-                        />
-                      </td>
-                      <td
-                        className={styles.emailCell}
-                        onClick={() => setDrawerUserId(u.id)}
-                        title="Click to view details"
-                      >
-                        {u.email}
-                      </td>
-                      <td className={styles.nameCell}>{u.display_name || '\u2014'}</td>
-                      <td>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-                          {(u.tags || []).map(t => <TagPill key={t} tag={t} />)}
-                        </div>
-                      </td>
-                      <td><PlanBadge plan={plan} /></td>
-                      <td><StatusText status={u.sub_status} /></td>
-                      <td className={styles.hideOnMobile}>
-                        {u.email_verified
-                          ? <span className={styles.verifiedYes}>&#10003;</span>
-                          : <span className={styles.verifiedNo}>&#10007;</span>
-                        }
-                      </td>
-                      <td className={`${styles.dateCell} ${styles.hideOnMobile}`}>
-                        {u.last_login_at ? timeAgo(u.last_login_at) : '\u2014'}
-                      </td>
-                      <td className={styles.dateCell}>{formatDate(u.created_at)}</td>
-                      <td className={styles.actionsCell}>
-                        {u.stripe_customer_id && (
-                          <a
-                            href={`https://dashboard.stripe.com/customers/${u.stripe_customer_id}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={styles.stripeLink}
-                            title="Open in Stripe"
-                            onClick={e => e.stopPropagation()}
-                          >
-                            $
-                          </a>
-                        )}
-                        {isComped ? (
-                          <button
-                            className={styles.revokeBtn}
-                            onClick={() => handleComp(u.email, 'revoke')}
-                            disabled={compLoading === u.email}
-                          >
-                            {compLoading === u.email ? '...' : 'Revoke'}
-                          </button>
-                        ) : (
-                          <button
-                            className={styles.compBtn}
-                            onClick={() => handleComp(u.email, 'grant')}
-                            disabled={compLoading === u.email}
-                          >
-                            {compLoading === u.email ? '...' : 'Comp'}
-                          </button>
-                        )}
-                        {!u.email_verified && (
-                          <button
-                            className={styles.verifyBtn}
-                            onClick={() => handleForceVerify(u.id)}
-                            title="Force verify email"
-                          >
-                            Verify
-                          </button>
-                        )}
-                        <button
-                          className="btn btn-danger"
-                          onClick={() => handleDelete(u.id, u.email)}
-                          title="Delete user"
-                        >
-                          Del
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* ── Section 5: Send Announcement ── */}
-      <AnnouncementSection />
-
-      {/* ── Section 6: Referral Program ── */}
-      {referralStats && (
-        <div className={styles.referralSection}>
-          <div className={styles.sectionTitle}>Referral Program</div>
-          <div className={styles.statsGrid} style={{ marginTop: 12, marginBottom: 12 }}>
-            <div className={styles.statCard}>
-              <span className={styles.statNumber}>{referralStats.total_referrals}</span>
-              <span className={styles.statLabel}>Total Referrals</span>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statNumber}>{referralStats.completed_referrals}</span>
-              <span className={styles.statLabel}>Completed</span>
-            </div>
-            <div className={styles.statCard}>
-              <span className={styles.statNumber}>{referralStats.conversion_rate}%</span>
-              <span className={styles.statLabel}>Conversion</span>
-            </div>
-          </div>
-          {referralStats.top_referrers && referralStats.top_referrers.length > 0 && (
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Email</th>
-                    <th>Code</th>
-                    <th>Referrals</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {referralStats.top_referrers.map((r, i) => (
-                    <tr key={i}>
-                      <td className={styles.emailCell}>{r.email}</td>
-                      <td className={styles.dateCell}>{r.code}</td>
-                      <td>{r.successful}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+      {maintenanceMode && (
+        <div className={styles.maintenanceBanner} role="status">
+          <UIcon name="warning" size={15} gold={false} />
+          <span>Maintenance mode is on: members who are not admins are locked out.</span>
+          <button type="button" className={styles.bannerBtn} onClick={() => goSection('health')}>Open Health</button>
         </div>
       )}
 
-      {/* ── Section 6b: Admin Tools (links to subpages) ── */}
-      <div className={styles.healthSection}>
-        <div className={styles.sectionTitle}>Admin Tools</div>
-        <div className={styles.healthGrid}>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Pattern Verification</span>
-            <div className={styles.healthSyncRow}>
-              <a
-                href="/admin/patterns"
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none', display: 'inline-block' }}
-              >
-                Open Verification Dashboard
-              </a>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Gate 5 shadow-mode operator review
-              </span>
-            </div>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Pattern Review (AI Judge)</span>
-            <div className={styles.healthSyncRow}>
-              <a
-                href="/admin/pattern-review"
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none', display: 'inline-block' }}
-              >
-                Open Pattern Review
-              </a>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Vision-judge verdicts · 👍/👎 · draw the ideal → teaches the AI
-              </span>
-            </div>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Chart Health</span>
-            <div className={styles.healthSyncRow}>
-              <a
-                href="/admin/chart-health"
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none', display: 'inline-block' }}
-              >
-                Open Chart Health
-              </a>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Bars audit · liveness · source health
-              </span>
-            </div>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>AI Spend</span>
-            <div className={styles.healthSyncRow}>
-              <a
-                href="/admin/ai-spend"
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none', display: 'inline-block' }}
-              >
-                Open AI Spend
-              </a>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Every Claude call by feature · model · day · cache hit
-              </span>
-            </div>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Indicator Demand</span>
-            <div className={styles.healthSyncRow}>
-              <a
-                href="/admin/indicator-demand"
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none', display: 'inline-block' }}
-              >
-                Open Indicator Demand
-              </a>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                What members asked Create Indicator for and did not get · ranked fix list
-              </span>
-            </div>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Wisdom Loop</span>
-            <div className={styles.healthSyncRow}>
-              <a
-                href="/admin/wisdom"
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none', display: 'inline-block' }}
-              >
-                Open Wisdom Admin
-              </a>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Review queue · metrics with n · capture · jobs · reports
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Section 6c: Twitter News Ingestion (spec 2026-05-25) ── */}
-      <TwitterAccountsPanel />
-
-      {/* ── Section 6c-2: AI Search Insights (learning-loop data foundation) ── */}
-      <AiSearchInsightsPanel />
-
-      {/* ── Section 6d: Community Reports (The Floor) ── */}
-      <CommunityReportsPanel />
-
-      {/* ── Section 6d-2: Chat Moderation (Packet Q, signed 2026-09-22) ── */}
-      <ChatModerationPanel />
-
-      {/* ── Section 6e: Catalyst Curator learned rules (notes → durable rules) ── */}
-      <CatalystRulesPanel />
-
-      {/* ── Section 6f: Compass Health (Packet M, signed 2026-09-22) ── */}
-      <CompassHealthPanel />
-
-      {/* ── Section 6g: Data Pipeline Health — 12 no-auth monitors (Packet Y CP2, signed 2026-09-23) ── */}
-      <DataPipelineHealthPanel />
-
-      {/* ── Section 6h: Theme Engine run ledger + day-cost (Packet Y CP3, signed 2026-09-23) ── */}
-      <ThemeEngineHealthPanel />
-
-      {/* ── Section 6h-2: Notebook return metrics (audit 2026-11-05, S20) ── */}
-      <NotebookReturnMetricsPanel />
-
-      {/* ── Section 6h-3: Interaction speed (zero-network C1, 2026-12-01) ── */}
-      <InteractionSpeedSection />
-
-      {/* ── Section 6i: Alert Ops Monitor + channel health (AC-7, dark: renders nothing on 404) ── */}
-      <AlertOpsPanel />
-
-      {/* ── Section 7: System Health ── */}
-      <div className={styles.healthSection}>
-        <div className={styles.sectionTitle}>System Health</div>
-        <div className={styles.healthGrid}>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Wire Data</span>
-            <span className={styles.healthValue}>
-              {health?.wire_date || health?.wire_data_date || '\u2014'}
-            </span>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Stripe Sync</span>
-            <div className={styles.healthSyncRow}>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={handleSync}
-                disabled={syncing}
-              >
-                {syncing ? 'Syncing...' : 'Sync Subscriptions'}
-              </button>
-              {syncMsg && <span className={styles.syncMsg}>{syncMsg}</span>}
-            </div>
-          </div>
-          <div className={styles.healthItem}>
-            <span className={styles.healthLabel}>Maintenance</span>
-            <div className={styles.healthSyncRow}>
-              <label className={styles.maintenanceToggle}>
-                <input
-                  type="checkbox"
-                  checked={maintenanceMode}
-                  onChange={handleToggleMaintenance}
-                  disabled={maintenanceLoading}
-                />
-                <span className={styles.maintenanceSwitch} />
-              </label>
-              <span style={{ fontSize: 12, color: maintenanceMode ? '#f87171' : 'var(--text-muted)' }}>
-                {maintenanceMode ? 'ON' : 'OFF'}
-              </span>
-              {maintenanceMode && (
-                <span className={styles.maintenanceWarning}>All non-admin users are locked out</span>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Section 8: User Feedback ── */}
-      <div className={styles.healthSection}>
-        <div className={styles.sectionHeader}>
-          <span className={styles.sectionTitle}>User Feedback</span>
-          <button className="btn btn-secondary btn-sm" onClick={fetchFeedback} disabled={feedbackLoading}>
-            {feedbackLoading ? 'Loading...' : 'Refresh'}
-          </button>
-        </div>
-        <div className={styles.feedbackList}>
-          {feedbackLoading && feedback.length === 0 ? (
-            <div className={styles.loading}>Loading feedback...</div>
-          ) : feedback.length === 0 ? (
-            <div className={styles.emptyActivity}>No feedback yet</div>
-          ) : (
-            feedback.map(fb => (
-              <div key={fb.id} className={styles.feedbackItem}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-bright)', fontFamily: 'var(--font-mono)' }}>{fb.email}</span>
-                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{timeAgo(fb.created_at)}</span>
-                </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                  {fb.page && <span style={{ fontSize: 10, color: 'var(--text-muted)', background: 'rgba(255,255,255,0.04)', padding: '1px 6px', borderRadius: 4 }}>{fb.page}</span>}
-                  {fb.rating && <StarRating value={fb.rating} />}
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text)', lineHeight: 1.5 }}>{fb.message}</div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* ── Section 9: Support Tickets ── */}
-      <div className={styles.healthSection}>
-        <div className={styles.sectionHeader}>
-          <span className={styles.sectionTitle}>Support Tickets</span>
-          <button className="btn btn-secondary btn-sm" onClick={() => { fetchTicketStats(); fetchAdminTickets() }} disabled={ticketsLoading}>
-            {ticketsLoading ? 'Loading...' : 'Refresh'}
-          </button>
-        </div>
-
-        {/* Stats row */}
-        {ticketStats && (
-          <div className={styles.ticketStatsRow}>
-            {[
-              { label: 'Open', value: ticketStats.open, cls: styles.ticketStatOpen },
-              { label: 'In Progress', value: ticketStats.in_progress, cls: styles.ticketStatProgress },
-              { label: 'Resolved', value: ticketStats.resolved, cls: styles.ticketStatResolved },
-            ].map(s => (
-              <div key={s.label} className={`${styles.ticketStatMini} ${s.cls}`}>
-                <span className={styles.ticketStatMiniVal}>{s.value}</span>
-                <span className={styles.ticketStatMiniLabel}>{s.label}</span>
-              </div>
+      <div className={styles.console}>
+        <nav className={styles.rail} aria-label="Admin sections">
+          <ul className={styles.railList}>
+            {ADMIN_SECTIONS.map(s => (
+              <li key={s.id}>
+                <Link
+                  to={s.id === 'overview' ? '/admin' : `/admin?section=${s.id}`}
+                  className={section === s.id ? styles.railItemOn : styles.railItem}
+                  aria-current={section === s.id ? 'page' : undefined}
+                >
+                  <UIcon name={s.icon} size={15} gold={false} />
+                  <span className={styles.railLabel}>{s.label}</span>
+                  {s.id === 'support' && openTickets > 0 && (
+                    <span className={styles.railCount} aria-label={`${openTickets} open`}>{openTickets}</span>
+                  )}
+                </Link>
+              </li>
             ))}
+          </ul>
+        </nav>
+
+        <div className={styles.railMenu}>
+          <ChoiceMenu
+            value={section}
+            onChange={goSection}
+            ariaLabel="Admin section"
+            options={ADMIN_SECTIONS.map(s => ({ value: s.id, label: s.id === 'support' && openTickets ? `${s.label} (${openTickets} open)` : s.label }))}
+          />
+        </div>
+
+        <main className={styles.content} aria-labelledby="admin-section-title">
+          <div className={styles.sectionHead}>
+            <h2 id="admin-section-title" className={styles.sectionHeading}>{sectionMeta.label}</h2>
+            <p className={styles.sectionLede}>{sectionMeta.lede}</p>
           </div>
-        )}
 
-        {/* Filter pills */}
-        <div className={styles.ticketFilters}>
-          {[
-            { key: null, label: 'All' },
-            { key: 'open', label: 'Open' },
-            { key: 'in_progress', label: 'In Progress' },
-            { key: 'resolved', label: 'Resolved' },
-          ].map(f => (
-            <button
-              key={f.label}
-              className={`${styles.ticketFilterPill} ${ticketFilter === f.key ? styles.ticketFilterActive : ''}`}
-              onClick={() => setTicketFilter(f.key)}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+          {error && (
+            <div className={styles.error} role="alert">
+              <span>{error}</span>
+              <button type="button" className={styles.noteClose} onClick={() => setError('')} aria-label="Dismiss">
+                <UIcon name="x" size={13} gold={false} />
+              </button>
+            </div>
+          )}
+          {notice && !error && (
+            <div className={styles.notice} role="status">
+              <span>{notice}</span>
+              <button type="button" className={styles.noteClose} onClick={() => setNotice('')} aria-label="Dismiss">
+                <UIcon name="x" size={13} gold={false} />
+              </button>
+            </div>
+          )}
 
-        {/* Ticket table */}
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Email</th>
-                <th>Subject</th>
-                <th>Category</th>
-                <th>Status</th>
-                <th>Msgs</th>
-                <th>Priority</th>
-                <th>Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ticketsLoading && adminTickets.length === 0 ? (
-                <tr><td colSpan={7} className={styles.loading}>Loading tickets...</td></tr>
-              ) : adminTickets.length === 0 ? (
-                <tr><td colSpan={7} className={styles.emptyActivity}>No tickets</td></tr>
-              ) : (
-                adminTickets.map(t => (
-                  <tr
-                    key={t.id}
-                    className={styles.ticketRow}
-                    onClick={() => setTicketDrawerId(t.id)}
-                  >
-                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{t.email}</td>
-                    <td>
-                      {t.subject}
-                      {t.last_sender === 'admin' && <span className={styles.ticketAdminDot} />}
-                    </td>
-                    <td><span className={`${styles.ticketCatPill} ${styles[`tCat_${t.category}`] || ''}`}>{t.category}</span></td>
-                    <td>
-                      <span className={`${styles.ticketStatusPill} ${styles[`tStatus_${t.status}`] || ''}`}>
-                        {t.status === 'in_progress' ? 'In Progress' : t.status}
+          {section === 'overview' && (
+            <>
+              {/* ── Section 1: Stats Cards (Row 1) ── */}
+              <div className={styles.statsGrid}>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.total_users ?? 0}</span>
+                  <span className={styles.statLabel}>Members</span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.pro_subscribers ?? 0}</span>
+                  <span className={styles.statLabel}>Paying or comped</span>
+                </div>
+                <button
+                  type="button"
+                  className={`${styles.statCard} ${styles.statCardClickable}`}
+                  onClick={() => setMrrOpen(v => !v)}
+                  aria-expanded={mrrOpen}
+                  style={{ position: 'relative' }}
+                >
+                  <span className={styles.statNumber}>
+                    {statsLoading ? '\u2014' : `$${(stats?.mrr ?? 0).toLocaleString()}`}
+                  </span>
+                  <span className={styles.statLabel}>MRR</span>
+                  <MRRPopover stats={stats} visible={mrrOpen} onClose={() => setMrrOpen(false)} />
+                </button>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.new_signups_7d ?? 0}</span>
+                  <span className={styles.statLabel}>New this week</span>
+                </div>
+              </div>
+
+              {/* ── Stats Cards (Row 2) ── */}
+              <div className={styles.statsGrid}>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : `${conversionRate}%`}</span>
+                  <span className={styles.statLabel}>Paid share</span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.unverified_count ?? 0}</span>
+                  <span className={styles.statLabel}>Unverified emails</span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.active_sessions ?? 0}</span>
+                  <span className={styles.statLabel}>Signed-in sessions</span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statNumber}>{statsLoading ? '\u2014' : stats?.churn_30d ?? 0}</span>
+                  <span className={styles.statLabel}>Cancelled, 30 days</span>
+                </div>
+              </div>
+              {(waitingTickets > 0 || maintenanceMode) && (
+                <div className={styles.attention}>
+                  {waitingTickets > 0 && (
+                    <button type="button" className={`${styles.attentionRow} ${oldestWaitH >= 24 ? styles.attentionLate : ''}`} onClick={() => goSection('support')}>
+                      <UIcon name="chat" size={14} gold={false} />
+                      <span>
+                        {waitingTickets} ticket{waitingTickets === 1 ? '' : 's'} waiting for a reply
+                        {oldestWaitText && <span className={styles.attentionMeta}> · oldest has waited {oldestWaitText}</span>}
                       </span>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>{t.message_count}</td>
-                    <td>
-                      <span style={{ color: t.priority === 'urgent' ? '#f87171' : t.priority === 'high' ? '#fbbf24' : 'var(--text-muted)', fontSize: 11, textTransform: 'capitalize' }}>
-                        {t.priority || 'normal'}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{timeAgo(t.updated_at)}</td>
-                  </tr>
-                ))
+                      <UIcon name="chevronRight" size={13} gold={false} />
+                    </button>
+                  )}
+                </div>
               )}
-            </tbody>
-          </table>
-        </div>
+              <AdminTodoList />
+              {/* ── Section 2: Signups Chart ── */}
+              <div className={styles.chartSection}>
+                <div className={styles.chartTitle}>
+                  Signups, last 30 days ({stats?.new_signups_30d ?? 0})
+                </div>
+                {stats?.signups_by_day ? (
+                  <SignupsChart data={stats.signups_by_day} />
+                ) : (
+                  <div className={styles.loading}>Loading chart...</div>
+                )}
+              </div>
+              <RevenueChart data={mrrHistory} />
+            </>
+          )}
+
+          {section === 'members' && (
+            <>
+              {/* ── Section 4: User Management Table ── */}
+              <div className={styles.usersSection}>
+                <div className={styles.sectionHeader}>
+                  <span className={styles.sectionTitle}>{usersLoading ? 'Members' : `Members (${users.length})`}</span>
+                  <button
+                    className={styles.csvBtn}
+                    onClick={() => exportUsersCSV(users)}
+                    disabled={users.length === 0}
+                  >
+                    Export CSV
+                  </button>
+                </div>
+
+                <div className={styles.controls}>
+                  <Input
+                    type="text"
+                    aria-label="Search users by email"
+                    className={styles.searchInput}
+                    placeholder="Search by email"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                  />
+                  <div className={styles.filterPills}>
+                    {FILTERS.map(f => (
+                      <button
+                        key={f.key ?? 'all'}
+                        className={planFilter === f.key ? styles.pillActive : styles.pill}
+                        onClick={() => setPlanFilter(f.key)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {usersLoading ? (
+                  <div className={styles.loading}>Loading members…</div>
+                ) : (
+                  <div className={styles.tableWrap}>
+                    <table className={`${styles.table} ${styles.membersTable}`}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 32 }}>
+                            <Checkbox
+                              aria-label="Select all users"
+                              indeterminate={selectedUsers.size > 0 && selectedUsers.size < users.length}
+                              className={styles.checkbox}
+                              checked={users.length > 0 && selectedUsers.size === users.length}
+                              onChange={toggleSelectAll}
+                            />
+                          </th>
+                          <th>Email</th>
+                          <th>Name</th>
+                          <th>Tags</th>
+                          <th>Plan</th>
+                          <th>Status</th>
+                          <th className={styles.hideOnMobile}>Verified</th>
+                          <th className={styles.hideOnMobile}>Last sign-in</th>
+                          <th>Signup</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {users.length === 0 ? (
+                          <tr><td colSpan={10} className={styles.emptyRow}>{search || planFilter ? 'No members match.' : 'No members yet.'}</td></tr>
+                        ) : users.map(u => {
+                          const plan = getUserPlan(u)
+                          const isComped = u.sub_status === 'comped'
+                          return (
+                            <tr key={u.id}>
+                              <td className={styles.mcCheck}>
+                                <Checkbox
+                                  aria-label={`Select ${u.email}`}
+                                  className={styles.checkbox}
+                                  checked={selectedUsers.has(u.id)}
+                                  onChange={() => toggleSelectUser(u.id)}
+                                />
+                              </td>
+                              <td className={`${styles.emailCell} ${styles.mcEmail}`}>
+                                <button type="button" className={styles.emailBtn} onClick={() => setDrawerUserId(u.id)} title="Open this member's account">
+                                  {u.email}
+                                </button>
+                              </td>
+                              <td className={`${styles.nameCell} ${styles.mcName}`}>{u.display_name || '\u2014'}</td>
+                              <td className={styles.mcTags}>
+                                <div className={styles.memberTags}>
+                                  {(u.tags || []).map(t => <TagPill key={t} tag={t} />)}
+                                </div>
+                              </td>
+                              <td className={styles.mcPlan}><PlanBadge plan={plan} /></td>
+                              <td className={styles.mcStatus}><StatusText status={u.sub_status} /></td>
+                              <td className={styles.hideOnMobile}>
+                                {u.email_verified
+                                  ? <span className={styles.verifiedYes}>&#10003;</span>
+                                  : <span className={styles.verifiedNo}>&#10007;</span>
+                                }
+                              </td>
+                              <td className={`${styles.dateCell} ${styles.hideOnMobile}`}>
+                                {u.last_login_at ? timeAgo(u.last_login_at) : '\u2014'}
+                              </td>
+                              <td className={`${styles.dateCell} ${styles.mcSignup}`}>{formatDate(u.created_at)}</td>
+                              <td className={`${styles.actionsCell} ${styles.mcActions}`}>
+                                {u.stripe_customer_id && (
+                                  <a
+                                    href={`https://dashboard.stripe.com/customers/${u.stripe_customer_id}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={styles.stripeLink}
+                                    title="Open in Stripe"
+                                    onClick={e => e.stopPropagation()}
+                                  >
+                                    $
+                                  </a>
+                                )}
+                                {isComped ? (
+                                  <button
+                                    className={styles.revokeBtn}
+                                    onClick={() => handleComp(u.email, 'revoke')}
+                                    disabled={compLoading === u.email}
+                                  >
+                                    {compLoading === u.email ? '...' : 'Revoke'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    className={styles.compBtn}
+                                    onClick={() => handleComp(u.email, 'grant')}
+                                    disabled={compLoading === u.email}
+                                  >
+                                    {compLoading === u.email ? '...' : 'Comp'}
+                                  </button>
+                                )}
+                                {!u.email_verified && (
+                                  <button
+                                    className={styles.verifyBtn}
+                                    onClick={() => handleForceVerify(u.id)}
+                                    title="Force verify email"
+                                  >
+                                    Verify
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={styles.deleteBtn}
+                                  onClick={() => handleDelete(u.id, u.email)}
+                                  aria-label={`Delete ${u.email}`}
+                                  title="Delete this account"
+                                >
+                                  <UIcon name="trash" size={13} gold={false} />
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              {/* ── Bulk Action Bar ── */}
+              {selectedUsers.size > 0 && (
+                <div className={styles.bulkBar}>
+                  <span style={{ fontSize: 13, color: 'var(--text-bright)', fontWeight: 600 }}>
+                    {selectedUsers.size} user{selectedUsers.size !== 1 ? 's' : ''} selected
+                  </span>
+                  <button type="button" className={styles.compBtn} onClick={handleBulkComp}>Comp</button>
+                  <button type="button" className={styles.verifyBtn} onClick={handleBulkVerify}>Verify</button>
+                  <div style={{ position: 'relative' }}>
+                    <button type="button" className={styles.actionBtn} onClick={() => setBulkTagOpen(v => !v)} aria-expanded={bulkTagOpen}>Tag</button>
+                    {bulkTagOpen && (
+                      <div style={{
+                        position: 'absolute', bottom: '100%', left: 0, marginBottom: 8,
+                        background: '#1a1c17', border: '1px solid rgba(255,255,255,0.1)',
+                        borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 4,
+                        zIndex: 210, minWidth: 140,
+                      }}>
+                        {PREDEFINED_TAGS.map(t => (
+                          <button
+                            key={t}
+                            className={styles.actionBtn}
+                            style={{ fontSize: 11, textAlign: 'left' }}
+                            onClick={() => handleBulkTag(t)}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    className={styles.actionBtn}
+                    onClick={() => setSelectedUsers(new Set())}
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {section === 'support' && (
+            <>
+              {/* ── Section 9: Support Tickets ── */}
+              <div className={styles.healthSection}>
+                <div className={styles.sectionHeader}>
+                  <span className={styles.sectionTitle}>Tickets</span>
+                  <button className="btn btn-secondary btn-sm" onClick={() => { fetchTicketStats(); fetchAdminTickets() }} disabled={ticketsLoading}>
+                    {ticketsLoading ? 'Loading\u2026' : 'Refresh'}
+                  </button>
+                </div>
+
+                {/* Stats row */}
+                {ticketStats && (
+                  <div className={styles.ticketStatsRow}>
+                    {[
+                      { label: 'Open', value: ticketStats.open, cls: styles.ticketStatOpen },
+                      { label: 'In progress', value: ticketStats.in_progress, cls: styles.ticketStatProgress },
+                      { label: 'Resolved', value: ticketStats.resolved, cls: styles.ticketStatResolved },
+                    ].map(s => (
+                      <div key={s.label} className={`${styles.ticketStatMini} ${s.cls}`}>
+                        <span className={styles.ticketStatMiniVal}>{s.value}</span>
+                        <span className={styles.ticketStatMiniLabel}>{s.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Filter pills */}
+                <div className={styles.ticketFilters}>
+                  {[
+                    { key: null, label: 'All' },
+                    { key: 'open', label: 'Open' },
+                    { key: 'in_progress', label: 'In progress' },
+                    { key: 'resolved', label: 'Resolved' },
+                  ].map(f => (
+                    <button
+                      key={f.label}
+                      className={`${styles.ticketFilterPill} ${ticketFilter === f.key ? styles.ticketFilterActive : ''}`}
+                      onClick={() => setTicketFilter(f.key)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Ticket table */}
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Email</th>
+                        <th>Subject</th>
+                        <th>Category</th>
+                        <th>Status</th>
+                        <th>Msgs</th>
+                        <th>Priority</th>
+                        <th>Updated</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ticketsLoading && adminTickets.length === 0 ? (
+                        <tr><td colSpan={7} className={styles.loading}>Loading tickets...</td></tr>
+                      ) : adminTickets.length === 0 ? (
+                        <tr><td colSpan={7} className={styles.emptyActivity}>No tickets</td></tr>
+                      ) : (
+                        adminTickets.map(t => (
+                          <tr
+                            key={t.id}
+                            className={styles.ticketRow}
+                            onClick={() => setTicketDrawerId(t.id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTicketDrawerId(t.id) } }}
+                            tabIndex={0}
+                            aria-label={`Open ticket: ${t.subject}`}
+                          >
+                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{t.email}</td>
+                            <td>
+                              {t.subject}
+                              {t.last_sender === 'admin' && <span className={styles.ticketAdminDot} />}
+                            </td>
+                            <td><span className={`${styles.ticketCatPill} ${styles[`tCat_${t.category}`] || ''}`}>{({ bug: 'Broken', question: 'Question', account: 'Account', feature: 'Idea', other: 'Other' })[t.category] || t.category}</span></td>
+                            <td>
+                              <span className={`${styles.ticketStatusPill} ${styles[`tStatus_${t.status}`] || ''}`}>
+                                {t.status === 'in_progress' ? 'In progress' : t.status === 'open' ? 'Open' : 'Resolved'}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'center' }}>{t.message_count}</td>
+                            <td>
+                              <span style={{ color: t.priority === 'urgent' ? '#f87171' : t.priority === 'high' ? '#fbbf24' : 'var(--text-muted)', fontSize: 11, textTransform: 'capitalize' }}>
+                                {({ low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' })[t.priority || 'normal'] || t.priority}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{timeAgo(t.updated_at)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              {/* ── Section 8: Feedback ── */}
+              <div className={styles.healthSection}>
+                <div className={styles.sectionHeader}>
+                  <span className={styles.sectionTitle}>Feedback</span>
+                  <button className="btn btn-secondary btn-sm" onClick={fetchFeedback} disabled={feedbackLoading}>
+                    {feedbackLoading ? 'Loading\u2026' : 'Refresh'}
+                  </button>
+                </div>
+                <div className={styles.feedbackList}>
+                  {feedbackLoading && feedback.length === 0 ? (
+                    <div className={styles.loading}>Loading feedback...</div>
+                  ) : feedback.length === 0 ? (
+                    <div className={styles.emptyActivity}>No feedback yet</div>
+                  ) : (
+                    feedback.map(fb => (
+                      <div key={fb.id} className={styles.feedbackItem}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <span style={{ fontSize: 12, color: 'var(--text-bright)', fontFamily: 'var(--font-mono)' }}>{fb.email}</span>
+                          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{timeAgo(fb.created_at)}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
+                          {fb.page && <span style={{ fontSize: 10, color: 'var(--text-muted)', background: 'rgba(255,255,255,0.04)', padding: '1px 6px', borderRadius: 4 }}>{fb.page}</span>}
+                          {fb.rating && <StarRating value={fb.rating} />}
+                        </div>
+                        <div style={{ fontSize: 13, color: 'var(--text)', lineHeight: 1.5 }}>{fb.message}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {section === 'community' && (
+            <>
+              <AnnouncementSection />
+              <CommunityReportsPanel />
+              <ChatModerationPanel />
+            </>
+          )}
+
+          {section === 'growth' && (
+            <>
+              <PageAnalytics />
+              {/* ── Section 6: Referrals ── */}
+              {referralStats && (
+                <div className={styles.referralSection}>
+                  <div className={styles.sectionTitle}>Referrals</div>
+                  <div className={styles.statsGrid} style={{ marginTop: 12, marginBottom: 12 }}>
+                    <div className={styles.statCard}>
+                      <span className={styles.statNumber}>{referralStats.total_referrals}</span>
+                      <span className={styles.statLabel}>Referred</span>
+                    </div>
+                    <div className={styles.statCard}>
+                      <span className={styles.statNumber}>{referralStats.completed_referrals}</span>
+                      <span className={styles.statLabel}>Completed</span>
+                    </div>
+                    <div className={styles.statCard}>
+                      <span className={styles.statNumber}>{referralStats.conversion_rate}%</span>
+                      <span className={styles.statLabel}>Converted</span>
+                    </div>
+                  </div>
+                  {referralStats.top_referrers && referralStats.top_referrers.length > 0 && (
+                    <div className={styles.tableWrap}>
+                      <table className={styles.table}>
+                        <thead>
+                          <tr>
+                            <th>Email</th>
+                            <th>Code</th>
+                            <th>Referrals</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {referralStats.top_referrers.map((r, i) => (
+                            <tr key={i}>
+                              <td className={styles.emailCell}>{r.email}</td>
+                              <td className={styles.dateCell}>{r.code}</td>
+                              <td>{r.successful}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+              <AiSearchInsightsPanel />
+              <NotebookReturnMetricsPanel />
+            </>
+          )}
+
+          {section === 'health' && (
+            <>
+              {/* ── Section 7: System Health ── */}
+              <div className={styles.healthSection}>
+                <div className={styles.sectionTitle}>Site controls</div>
+                <div className={styles.healthGrid}>
+                  <div className={styles.healthItem}>
+                    <span className={styles.healthLabel}>Latest Morning Wire</span>
+                    <span className={styles.healthValue}>
+                      {health?.wire_date || health?.wire_data_date || '\u2014'}
+                    </span>
+                  </div>
+                  <div className={styles.healthItem}>
+                    <span className={styles.healthLabel}>Billing sync</span>
+                    <div className={styles.healthSyncRow}>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={handleSync}
+                        disabled={syncing}
+                      >
+                        {syncing ? 'Syncing\u2026' : 'Sync subscriptions from Stripe'}
+                      </button>
+                      {syncMsg && <span className={styles.syncMsg}>{syncMsg}</span>}
+                    </div>
+                  </div>
+                  <div className={styles.healthItem}>
+                    <span className={styles.healthLabel}>Maintenance</span>
+                    <div className={styles.healthSyncRow}>
+                      <label className={styles.maintenanceToggle}>
+                        <input
+                          type="checkbox"
+                          aria-label="Maintenance mode"
+                          checked={maintenanceMode}
+                          onChange={handleToggleMaintenance}
+                          disabled={maintenanceLoading}
+                        />
+                        <span className={styles.maintenanceSwitch} />
+                      </label>
+                      <span style={{ fontSize: 12, color: maintenanceMode ? '#f87171' : 'var(--text-muted)' }}>
+                        {maintenanceMode ? 'On' : 'Off'}
+                      </span>
+                      {maintenanceMode && (
+                        <span className={styles.maintenanceWarning}>All non-admin users are locked out</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <DataPipelineHealthPanel />
+              <ThemeEngineHealthPanel />
+              <CompassHealthPanel />
+              <AlertOpsPanel />
+              <InteractionSpeedSection />
+            </>
+          )}
+
+          {section === 'content' && (
+            <>
+              <TwitterAccountsPanel />
+              <CatalystRulesPanel />
+              <VoiceTestingBlock />
+            </>
+          )}
+
+          {section === 'tools' && (
+            <ul className={styles.toolGrid}>
+              {ADMIN_TOOLS.map(tool => (
+                <li key={tool.to}>
+                  <Link to={tool.to} className={styles.toolCard}>
+                    <span className={styles.toolIcon}><UIcon name={tool.icon} size={16} gold={false} /></span>
+                    <span className={styles.toolText}>
+                      <span className={styles.toolName}>{tool.label}</span>
+                      <span className={styles.toolLine}>{tool.line}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {section === 'audit' && (
+            <>
+              <AuditLogSection activity={activity} />
+              <ActivityFeed
+                items={activity.filter(a => ['login', 'signup', 'email_verified'].includes(String(a.action || '').toLowerCase()))}
+                loading={activityLoading}
+                onRefresh={fetchActivity}
+              />
+            </>
+          )}
+        </main>
       </div>
 
       {/* ── Ticket Drawer ── */}
@@ -2306,64 +2542,16 @@ export default function Admin() {
           onRefresh={() => { fetchTicketStats(); fetchAdminTickets() }}
         />
       )}
-
-      {/* ── Section 10: Activity Feed (least priority — bottom) ── */}
-      <ActivityFeed
-        items={activity}
-        loading={activityLoading}
-        onRefresh={fetchActivity}
-      />
-
-      {/* ── Section 11: Admin Audit Log ── */}
-      <AuditLogSection activity={activity} />
-
-      {/* ── Bulk Action Bar ── */}
-      {selectedUsers.size > 0 && (
-        <div className={styles.bulkBar}>
-          <span style={{ fontSize: 13, color: 'var(--text-bright)', fontWeight: 600 }}>
-            {selectedUsers.size} user{selectedUsers.size !== 1 ? 's' : ''} selected
-          </span>
-          <button className={styles.compBtn} onClick={handleBulkComp}>Bulk Comp</button>
-          <button className={styles.verifyBtn} onClick={handleBulkVerify}>Bulk Verify</button>
-          <div style={{ position: 'relative' }}>
-            <button className={styles.actionBtn} onClick={() => setBulkTagOpen(v => !v)}>Bulk Tag</button>
-            {bulkTagOpen && (
-              <div style={{
-                position: 'absolute', bottom: '100%', left: 0, marginBottom: 8,
-                background: '#1a1c17', border: '1px solid rgba(255,255,255,0.1)',
-                borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 4,
-                zIndex: 210, minWidth: 140,
-              }}>
-                {PREDEFINED_TAGS.map(t => (
-                  <button
-                    key={t}
-                    className={styles.actionBtn}
-                    style={{ fontSize: 11, textAlign: 'left' }}
-                    onClick={() => handleBulkTag(t)}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button
-            className={styles.actionBtn}
-            onClick={() => setSelectedUsers(new Set())}
-          >
-            Clear
-          </button>
-        </div>
-      )}
-
       {/* ── User Detail Drawer ── */}
       {drawerUserId && (
         <UserDetailDrawer
           userId={drawerUserId}
           onClose={() => setDrawerUserId(null)}
           onAction={handleDrawerAction}
+          confirm={confirm}
         />
       )}
+      {confirmDialog}
     </div>
   )
 }

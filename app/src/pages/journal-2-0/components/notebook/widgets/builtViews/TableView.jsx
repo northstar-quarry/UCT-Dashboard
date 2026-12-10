@@ -1,4 +1,4 @@
-import { tableModelOf, SMALL_SAMPLE } from './builtModel'
+import { signedValue, tableModelOf, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -9,15 +9,16 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  * fetches. Task 8.14: each row is focusable (one Tab stop, the arrow keys move), and Enter or a click opens the
  * rows behind it (`onDrill`, absent on a shared page).
  */
-export default function TableView({ params, onDrill, label = 'Widget rows, as captured' }) {
-  const model = tableModelOf(params || {})
+export default function TableView({ params, onDrill, label = 'Widget rows, as captured', board = false, look = null }) {
+  const raw = tableModelOf(params || {})
+  const model = board ? boardModel(raw) : raw
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
   return (
-    <div className={s.tableWrap} data-testid="built-table-view">
+    <div className={s.tableWrap} data-testid="built-table-view" data-dense={look?.dense === 'compact' ? '' : undefined}>
       <table className={s.table} aria-label={label}>
         <thead>
-          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr>
+          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && /^n\d+$/.test(c.key) ? 'From' : c.label}</th>)}</tr>
         </thead>
         <tbody {...group.groupProps}>
           {model.rows.map((r, ri) => {
@@ -27,7 +28,7 @@ export default function TableView({ params, onDrill, label = 'Widget rows, as ca
             return (
               <tr key={r.key} {...mark} className={drill ? styles.drillRow : undefined}>
                 {r.cells.map((c, i) => (
-                  <td key={model.columns[i]?.key || i} className={c.hidden ? '' : toneOf(i > 0 ? c.value : null)}>
+                  <td key={model.columns[i]?.key || i} className={c.hidden ? '' : toneOf(i > 0 ? (board ? signedValue(c) : c.value) : null)}>
                     {c.text}
                     {i === 0 && r.flagged && <span className={styles.flagged}>Flagged</span>}
                     {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}

@@ -11,7 +11,9 @@ import { describe, it, expect } from 'vitest'
 import { _walkExec } from './deixis'
 import { exceptMatches } from './spatialCheck'
 
-// ── the OLD forms, verbatim from 08fb7314ba ──
+// ── the OLD forms, verbatim from 08fb7314ba — ONE deliberate amendment since: GAP 1 (AUDIT ruling 12-09, rail-veto #4416):
+// "<scope> but ONLY …" is a restriction, never an exclusion, so both OLD forms below carry the same `(?!\s+only\b)` the live
+// spatialCheck.exceptForm does (the rail still holds the rewrite equal to the lookbehind form, match by match) ──
 const N_WORD = '((?<=\\b(?:chart|charts|one|cell|cells|pane|panel|graph|neighbou?r|up|down|it|just|only|exactly|by|is|sits?)\\s)(?:a|an|one)|(?<![-\\w])(?:two|three|four|[1-4]))'
 const WALK_FROM = `(?:\\s+(?:(?:away\\s+)?(?:from|of|to|than|as)\\s+)?(?:this|that|here|it|the\\s+(?:selected|clicked|current|highlighted|active|focused)(?:\\s+(?:chart|one))?|the\\s+one\\s+(?:that\\s+)?(?:i|you)(?:'ve|\\s+have|\\s+just)?\\s*(?:clicked|selected|picked|chose|chosen|highlighted|tapped)(?:\\s+on)?)(?:\\s+(?:chart|one|cell|pane|panel))?\\b)?`
 const GRID_UNIT = '(?:columns?|charts?|cells?|spots?|places?|positions?|slots?|spaces?)'
@@ -21,8 +23,8 @@ const OLD_WALK = {
   H1: new RegExp(`\\b${N_WORD}\\s+(?:${GRID_UNIT}\\s+)?(?:over\\s+)?(?:(?:to|on)\\s+the\\s+)?(left|right)\\b(?!\\s+(?:above|below|under|over|beneath)\\b)${WALK_FROM}`, 'i'),
   H2: new RegExp(`\\b${N_WORD}\\s+(?:${GRID_UNIT}\\s+)?over\\b${WALK_FROM}`, 'i'),
 }
-const OLD_EXCEPT = /\b(?:except(?:\s+for)?|but\s+not|other\s+than|apart\s+from|excluding|save\s+for|minus|(?<=\b(?:everything|all|charts|ones|them|these|row|column|board))\s+but(?!\s+not\b))\s+((?:the\s+)?(?:top|bottom|upper|lower|middle|cent(?:er|re)|first|second|third|last|left|right)\s+(?:row|column)|(?:the\s+)?(?:(?:two|three|four|pair|2|3|4)\s+)?(?:(?:charts?|ones?)\s+)?(?:on|at|along)\s+the\s+(?:left|right|top|bottom)(?:\s+(?:side|edge|row|column))?|(?:the\s+)?[A-Za-z0-9 -]{1,30}?)(?=\s+(?:on|to|in|onto|at|for|from|please|thanks|weekly|daily|monthly|hourly)\b|\s*[,.;!?]|\s*$)/gi
-const oldExceptForm = (t) => String(t || '').replace(/\b(everything|all|charts|ones|them|these|row|column|board|(?:every|each)\s+chart)\s+but\b(?!\s+not\b)/gi, '$1 except')
+const OLD_EXCEPT = /\b(?:except(?:\s+for)?|but\s+not|other\s+than|apart\s+from|excluding|save\s+for|minus|(?<=\b(?:everything|all|charts|ones|them|these|row|column|board))\s+but(?!\s+not\b)(?!\s+only\b))\s+((?:the\s+)?(?:top|bottom|upper|lower|middle|cent(?:er|re)|first|second|third|last|left|right)\s+(?:row|column)|(?:the\s+)?(?:(?:two|three|four|pair|2|3|4)\s+)?(?:(?:charts?|ones?)\s+)?(?:on|at|along)\s+the\s+(?:left|right|top|bottom)(?:\s+(?:side|edge|row|column))?|(?:the\s+)?[A-Za-z0-9 -]{1,30}?)(?=\s+(?:on|to|in|onto|at|for|from|please|thanks|weekly|daily|monthly|hourly)\b|\s*[,.;!?]|\s*$)/gi
+const oldExceptForm = (t) => String(t || '').replace(/\b(everything|all|charts|ones|them|these|row|column|board|(?:every|each)\s+chart)\s+but\b(?!\s+not\b)(?!\s+only\b)/gi, '$1 except')
 
 const shape = (m) => (m ? [m.index, ...m] : null)
 const oldWalk = (k, s) => shape(OLD_WALK[k].exec(s))

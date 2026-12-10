@@ -232,3 +232,69 @@ def test_a_proven_quiet_symbols_daily_is_packed_when_it_ends_on_its_last_traded_
     # no proof at hand (the default, with no ledger): stale, as it always was
     _data, st = ffseed.build_tf("D", ["ZZQUIET"], asof, "B1")
     assert (st["symbols"], st["quiet"], st["stale"]) == (0, 0, 1)
+
+
+# ---- huge old prices (2026-12-10): NUWE, PPCB, TOPS, WHLR, XTIA, UVXY were in no daily pack
+
+def _reverse_split(days, cheap):
+    """A stock after huge reverse splits: prices in the hundreds of trillions, then its newest `cheap` sessions in
+    dollars and cents. Both are exact alone, and at no one scale together."""
+    rows = _series(days)
+    old = [(r[0], *(267_216_884_858_880.0 + 1000 * i + j for j in (0, 3, -3, 1)), 5) for i, r in enumerate(rows[:-cheap])]
+    return old + [(r[0], 3.25, 3.2501, 3.1999, 3.2, r[5]) for r in rows[-cheap:]]
+
+
+def test_a_series_too_wide_for_one_scale_is_packed_from_where_it_fits_and_is_partial(stored):
+    days = _trading_days(date(2019, 1, 2), 1700)
+    stored[("ZZHUGE", "D")] = _reverse_split(days, 900)
+    data, st = ffseed.build_tf("D", ["ZZHUGE"], days[-1], "B1")
+    tr = fmt.read_trailer(data)
+    assert st["symbols"] == 1 and st["inexact"] == 0 and st["shortened"] == 1
+    # never the whole series: not to this format's readers, not in the manifest's count
+    assert tr["partial"] == ["ZZHUGE"] and fmt.whole_symbols(tr) == frozenset() and st["partial"] == 1
+    assert "series_from" not in tr and "rth_whole" not in tr
+    seed = fmt.read_served(data, "ZZHUGE")
+    chart = _api_bars("ZZHUGE", 900)
+    assert len(seed) >= ffseed.FIRST_PAINT_READ["D"] and seed[-1]["t"] == days[-1].isoformat()
+    _assert_same(seed, chart)                           # every bar it can hold, and no bar changed
+    with pytest.raises(fmt.InexactError):               # ...and one bar more does not fit
+        fmt.served_to_ints(_history("ZZHUGE")[-901:], "D")
+
+
+def test_one_that_fits_only_shorter_than_a_first_paint_is_left_out(stored):
+    """A short copy would draw and then fill in from the server."""
+    days = _trading_days(date(2019, 1, 2), 1700)
+    stored[("ZZHUGE", "D")] = _reverse_split(days, ffseed.FIRST_PAINT_READ["D"] - 1)
+    data, st = ffseed.build_tf("D", ["ZZHUGE"], days[-1], "B1")
+    assert st["inexact"] == 1 and st["symbols"] == 0 and "shortened" not in st
+    assert fmt.read_trailer(data)["symbols"] == {}
+
+
+def test_a_shallow_pack_never_shortens(stored):
+    """It has no `partial`: a shortened copy there would say nothing."""
+    days = _trading_days(date(2019, 1, 2), 1700)
+    stored[("ZZHUGE", "D")] = _reverse_split(days, 100)
+    _data, st = ffseed.build_tf("D", ["ZZHUGE"], days[-1], "B1", depth=350)
+    assert st["inexact"] == 1 and st["symbols"] == 0
+
+
+def test_a_bad_bar_is_not_worked_around(stored):
+    """Only values too wide for one scale: any other reason a series cannot be packed leaves it out, as before."""
+    bars = [{"t": f"2026-01-{d:02d}", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for d in (2, 5, 6, 7)]
+    bars[0] = dict(bars[0], v=-1)
+    with pytest.raises(fmt.SeedError) as e:
+        fmt.newest_exact(bars, "D", 4)
+    assert not isinstance(e.value, fmt.InexactError)
+
+
+def test_the_delta_carries_a_shortened_symbol_as_partial(stored):
+    days = _trading_days(date(2019, 1, 2), 1701)
+    stored[("ZZHUGE", "D")] = _reverse_split(days[:-1], 900)
+    stored[("ZZSAFE", "D")] = _series(days[:-1])
+    base, _ = ffseed.build_tf("D", ["ZZHUGE", "ZZSAFE"], days[-2], "B1")
+    stored[("ZZHUGE", "D")] = _reverse_split(days, 901)
+    stored[("ZZSAFE", "D")] = _series(days)
+    new, _ = ffseed.build_tf("D", ["ZZHUGE", "ZZSAFE"], days[-1], "B2")
+    delta, _stats = ffseed_delta.build_delta(base, new)
+    assert ffseed_delta.read_delta_trailer(delta)["partial"] == ["ZZHUGE"]
+    ffseed_delta.verify_delta(base, delta, new)

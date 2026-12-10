@@ -254,6 +254,13 @@ function _splitsOf(m) {
  * named in two lists is claimed by neither (the build never does that: a list that does is not believed).
  */
 export const ABSENT_FILE = 'absent.json'
+/** (2026-12-10) the tickers whose W / M a device builds from its D copy (manifest `wm_from_d`; tfs.js setDeviceWmNamed) */
+export const WM_FILE = 'wm-from-d.json'
+/** The list in a manifest's `wm_from_d`, or null: anything but a non-empty list of names is none. */
+function _wmOf(m) {
+  const a = m?.wm_from_d?.symbols
+  return Array.isArray(a) && a.length && a.every((s) => typeof s === 'string' && s) ? a : null
+}
 function _absentOf(m) {
   const a = m?.absent
   if (!a || typeof a.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.asof) || !Array.isArray(a.tfs) || !Array.isArray(a.symbols)) return null
@@ -307,6 +314,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
    *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
   let absent = null
+  /** (2026-12-10) the manifest's `wm_from_d` list, or null (WM_FILE) */
+  let wmNamed = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
   /** live.js overlay of today's bars (attachLive), or null */
@@ -515,6 +524,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // RTH_WHOLE (codec.rthWholeOf): the copy is every regular-session bar the server can serve of the symbol. Said only
     // of a copy handed out complete (never a cut or behind one below); today's overlay only appends, so it survives.
     const rthWhole = L.index.rthWhole?.has(S) === true
+    // SERIES_FROM (codec.seriesFromOf): the server's stated oldest row of the series (source.js `seriesFrom`). Said only of a
+    // copy handed out complete, like `rthWhole`; today's overlay only appends, so it survives.
+    const seriesFrom = L.index.seriesFrom?.get(S)
     // the seed is complete through the end of its as-of day (built after that day's 20:00 ET close)
     seed.through = Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 86400
     // ...unless its rows stop before that session's last bucket (_shortOfClose). Then:
@@ -538,6 +550,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     if (whole) seed.whole = true
     if (rthWhole) seed.rthWhole = true
+    if (Number.isSafeInteger(seriesFrom)) seed.seriesFrom = seriesFrom
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
@@ -560,6 +573,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     out.through = Math.max(seed.through, add.through)
     if (whole) out.whole = true
     if (rthWhole) out.rthWhole = true
+    if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
     return { out, why: 'ok' }
@@ -602,6 +616,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         const all = await io.list()
         if (all.includes(SPLITS_FILE)) {
           try { const j = await _readJson(SPLITS_FILE); splits = _splitsOf({ splits: j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) } }) } catch { splits = null }
+        }
+        if (all.includes(WM_FILE)) {
+          try { wmNamed = _wmOf({ wm_from_d: await _readJson(WM_FILE) }) } catch { wmNamed = null }
         }
         if (all.includes(ABSENT_FILE)) {
           try { absent = _absentOf({ absent: await _readJson(ABSENT_FILE) }) } catch { absent = null }
@@ -679,6 +696,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await _writeJson(ABSENT_FILE, file) } catch { /* memory still holds it */ }
       try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
     },
+
+    /** (2026-12-10) The manifest's `wm_from_d` list, kept as the absent list is: none in the manifest clears the one held. */
+    async setWmNamed(manifest) {
+      const a = _wmOf(manifest)
+      if (a === wmNamed || (a && wmNamed && a.length === wmNamed.length && a.every((s, i) => s === wmNamed[i]))) return
+      wmNamed = a
+      try { await _writeJson(WM_FILE, a ? { symbols: a } : null) } catch { /* memory still holds it */ }
+      try { onEvent?.({ type: 'wm' }) } catch { /* listener */ }
+    },
+    /** The tickers whose W / M a page may build from its D copy, or null. */
+    wmNamed: () => wmNamed,
 
     /**
      * (2026-12-06) THE SYMBOLS PROVED TO HAVE NO BARS AT `tf`, as this engine can vouch for them NOW:
@@ -890,6 +918,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (d && d.free < diskFloorOf(d.total)) await _evictExt('disk')
       await api.setSplits(manifest)
       await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
+      await api.setWmNamed(manifest)
       const out = []
       for (const tf of SLOTS) {
         const x = isExtSlot(tf)
@@ -1245,6 +1274,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
         ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
+        ...(dt.seriesFrom?.size ? { series_from: Object.fromEntries([...dt.seriesFrom].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -1266,6 +1296,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
       if (index.rthWhole.size !== dt.rthWhole.size || [...dt.rthWhole].some((x) => !index.rthWhole.has(x))) {
         throw new IngestError('delta: the new file reads back another rth_whole')
+      }
+      const sfWant = dt.seriesFrom ?? new Map()
+      if (index.seriesFrom.size !== sfWant.size || [...sfWant].some(([k, v]) => index.seriesFrom.get(k) !== v)) {
+        throw new IngestError('delta: the new file reads back another series_from')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {

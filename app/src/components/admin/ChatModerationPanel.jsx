@@ -10,6 +10,7 @@
 // endpoint is thread/post-scoped; whether it applies to chat authors is not
 // verified here, per the packet's own explicit deferral).
 import useSWR from 'swr'
+import adminStyles from '../../pages/Admin.module.css'
 import { apiCall, fetcher } from '../../pages/community/hooks/useCommunity'
 
 export default function ChatModerationPanel() {
@@ -24,9 +25,9 @@ export default function ChatModerationPanel() {
   }
 
   return (
-    <section style={{ marginTop: 24 }}>
-      <h3>Chat Moderation ({reports.length} open)</h3>
-      {reports.length === 0 && <p style={{ opacity: 0.6 }}>Queue is clear.</p>}
+    <section className={adminStyles.healthSection}>
+      <div className={adminStyles.sectionTitle}>Reported chat messages{reports.length ? ` (${reports.length} open)` : ''}</div>
+      {reports.length === 0 && <p className={adminStyles.queueClear}>Nothing reported. The queue is clear.</p>}
       {reports.map((r) => (
         <div key={r.id} style={{ display: 'flex', gap: 12, alignItems: 'center',
                                  padding: '8px 0', borderBottom: '1px solid var(--border)' }}>

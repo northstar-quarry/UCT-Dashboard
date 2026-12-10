@@ -56,7 +56,7 @@ import {
   ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
-import { clampToExtendedSession } from './extendedSession'
+import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from './extendedSession'
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
@@ -169,7 +169,9 @@ function toBar(r, tf, extra) {
   // dropped) is the server's (`bars_fetch._fmt_sqlite_bars`); a breadth count is signed, and the positive-only rule here
   // dropped 3,307 of NYAD's 4,399 days. Not by registry: a row must not depend on whether the registry has landed.
   if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
-  return { t, o, h, l, c, v: _vol(r.v ?? r.volume), ...extra }
+  const v = r.v ?? r.volume
+  // (`vu`: the copy does not know this bar's volume, which is not the same as none: `_noTradeDay`)
+  return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
 const freezeBar = (b) => (Object.isFrozen(b) ? b : Object.freeze(b))
@@ -202,7 +204,9 @@ function devToRow(d) {
   // A forming row restored from the caches (LOCAL) closes as a local row: it never ranks 'rest'.
   const rank = d.src === DEV_SRC.TICK || d.provisional || d.ticked ? 'tick'
     : (d.src === DEV_SRC.SERVER ? 'rest' : (d.src === DEV_SRC.LOCAL ? 'local' : 'push'))
-  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank })
+  // a bar ticks made or touched TRADED: no volume on it means unknown (`vu`), never none
+  const vu = rank === 'tick' && !(d.v > 0) ? { vu: true } : null
+  return freezeBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v, rev: d.rev ?? null, fin: false, src: rank, ...vu })
 }
 
 // ── closed-row merge (the one rule for `bars`) ───────────────────────────────
@@ -557,8 +561,34 @@ function _sameFields(a, b) {
   return ka.every((k) => a[k] === b[k] || (Number.isNaN(a[k]) && Number.isNaN(b[k])))
 }
 
+/**
+ * ⛔ (2026-12-10, the ticker sweep: RDACU and BTCK drew 2-3 days their stock did not trade) A DAY WITH NO TRADE IS NO
+ * CANDLE, HERE AS ON THE SERVER. The server drops a daily bar of volume 0 whose four prices are equal from every answer,
+ * except the NEWEST (api/services/bars_fillers.py: a session not traded yet is the chart's present). So each evening the
+ * device's pack and the saved copy rightly end with one, and the next day it stayed behind, a flat candle for a day
+ * that never traded. Once a later day is held (a row, or the forming bar) it goes. Read over the newest rows only: an
+ * older one can only come from an answer, which the server has cleaned. ⛔ A series that shows no volume at all there (an
+ * index, a breadth line) is never read for it. ⛔ UNKNOWN IS NOT ZERO (review of #4504): only a row a copy or an answer
+ * STATES as volume 0 counts. A day ticks opened while the stream was down carries no volume and did trade (`vu`, which
+ * the saved copy keeps as a null volume); a live feed's row (push, final, tick) is never one.
+ */
+const NO_TRADE_LOOK = 32
+function dropNoTradeDays(bars, dev) {
+  const lo = Math.max(0, bars.length - NO_TRADE_LOOK)
+  const end = dev ? bars.length : bars.length - 1        // (exclusive: the newest bar stays)
+  let traded = false, found = false
+  for (let i = lo; i < bars.length; i++) {
+    const b = bars[i]
+    if (b.v > 0) traded = true
+    else if (i < end && _noTradeDay(b)) found = true
+  }
+  return found && traded ? bars.filter((b, i) => i < lo || i >= end || !_noTradeDay(b)) : bars
+}
+const _noTradeDay = (b) => b.v === 0 && !b.vu && (b.src === 'rest' || b.src === 'local') && b.o === b.c && b.h === b.c && b.l === b.c
+
 function finalize(prev, next, ctx) {
   const n = { ...prev, ...next }
+  if (n.tf === 'D' && n.bars.length > 1 && (n.bars !== prev.bars || n.developing?.t !== prev.developing?.t)) n.bars = dropNoTradeDays(n.bars, n.developing)
   // the closed bucket the switch painted this copy without: settled once the copy holds it (a row at or after it, or a
   // developing bar of a later bucket)
   if (n.awaitingClosed != null) {
@@ -1428,9 +1458,13 @@ function _applyLocal(state, action, ctx, source) {
   // never-opened symbol often holds the universe pack's newest rows). Two local copies are joined only
   // when the lake's rows prove the held basis over the bars they share: on another basis (a split
   // between the two) or with no bar in common (they could straddle a hole) the held copy stays as it is.
+  // (2026-12-09) `joinProven`: a DEVICE copy seeds the entry, or its rows share bars with what is held that prove one basis
+  // (`basisVerdict`, never a stamp alone): what lets its whole-series mark (`whole_from`) stand on the joined entry below
+  let joinProven = false
   if (_bulk(source) && !state.restSeen) {
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
     if (held.length && !heldBasisProof(held)) return state
+    joinProven = source === 'device' && (!held.length || basisVerdict(rows, held) === 'same')
   }
   // ⭐ ...and the other order: a SAVED copy landing after the lake (2026-11-18: the open's lake load
   // waits for the cache read at most HYDRATE_WAIT_MS, prefetch _lakeLoad). The lake's rows carry no
@@ -1562,7 +1596,12 @@ function _applyLocal(state, action, ctx, source) {
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
     // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
     // judged the series yet; a lake, device or older copy names none: unchanged
-    wholeFrom: !state.restSeen && finite(numOrNull(p.whole_from)) ? numOrNull(p.whole_from) : state.wholeFrom,
+    // ⭐ (2026-12-09, FIX 2) ...AND A DEVICE COPY'S (the pack's `series_from`, the server's same statement): only on a seed or a
+    // join whose shared rows prove one basis (`joinProven`) leaving no interior hole (`localHoleFrom`): a deeper saved copy
+    // joined so is the same series, continuous to the device's rows. Otherwise the device's mark drops (the held one stays).
+    wholeFrom: state.restSeen || !finite(numOrNull(p.whole_from)) ? state.wholeFrom
+      : source !== 'device' || (joinProven && localHoleFrom == null) ? numOrNull(p.whole_from)
+        : state.wholeFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
     // (review of #4348 F3) a local copy's proof has no landing time here: one that raises the held proof leaves none
     verifiedAt: numOrNull(p.verified_through ?? p.verifiedThrough) > (state.verifiedThrough ?? -Infinity) ? null : state.verifiedAt,
@@ -1620,6 +1659,7 @@ function applyPush(state, action, ctx, isFinal) {
   // A bar's `t` is its bucket start; a frame off the grid is malformed (folding is the
   // ingest's job for stored rows — a live frame is never re-keyed).
   if (!isDateTf(state.tf) && bucketOf(f.t, state) !== f.t) return state
+  if (_offSession(state, f.t)) return state            // no live bucket outside the session (see `_offSession`)
   // I4 by trade time, in unix: the newest trade must lie inside the frame's own bucket.
   if (f.tradeTs != null) {
     const ts = Math.floor(f.tradeTs / 1000)
@@ -1714,7 +1754,19 @@ export function tickAdmission(state, ev) {
   const t = bucketOf(ts, state)
   if (!finite(t)) return null
   if ((last && t <= last.t) || (dev && t < dev.t)) return null
+  if (_offSession(state, t)) return null
   return { price, ts, t }
+}
+
+// ⭐ (2026-12-10) THE EXTENDED-SESSION RULE, AT THE LIVE DOORS TOO. A stored row outside a stock's extended session is
+// dropped at ingest (`clampToExtendedSession`, below); a LIVE price was not judged, because until overnight trading
+// began (2026-12-06) none arrived there. Since then the quote feed carries prints from 20:00 to 04:00 ET, and each
+// opened a developing bucket: a flat candle with no volume at the current minute, drawn after the 19:55 bar on every
+// intraday chart at night (seen 2026-12-09 23:05 ET). A tick or a push frame whose bucket lies outside the session
+// opens nothing. The overnight session has its own series, drawn in the 24-hour view from real bars
+// (components/chart/useOvernightBars.js). D/W/M and a name with no session (a pair, a future) are not judged.
+function _offSession(state, t) {
+  return !isDateTf(state.tf) && typeof t === 'number' && sessionClampApplies(state.sym) && !inExtendedSession(t)
 }
 
 function applyTick(state, action, ctx) {

@@ -66,6 +66,11 @@ class SeedError(ValueError):
     """A series cannot be encoded exactly, or a pack failed validation."""
 
 
+class InexactError(SeedError):
+    """A series' values span more than the integers of one scale hold (a stock split 1:10,000,000 over the years: its old
+    prices in the trillions beside 4-decimal ones). Fewer of them may still fit (`newest_exact`)."""
+
+
 # --------------------------------------------------------------------------------------------
 # served bars <-> exact integers
 # --------------------------------------------------------------------------------------------
@@ -143,16 +148,37 @@ def served_to_ints(bars: List[dict], tf: str) -> dict:
         raise SeedError("a volume is negative")
     ps = smallest_exact_scale(prices.reshape(-1))
     if ps is None:
-        raise SeedError("prices are not exact at any power-of-ten scale up to 1e9")
+        raise InexactError("prices are not exact at any power-of-ten scale up to 1e9")
     vs = smallest_exact_scale(vol)
     if vs is None:
-        raise SeedError("volumes are not exact at any power-of-ten scale up to 1e9")
+        raise InexactError("volumes are not exact at any power-of-ten scale up to 1e9")
     pscale, pints = ps
     vscale, vints = vs
     pints = pints.reshape(4, -1)
     return {"t": t, "o": pints[0], "h": pints[1], "l": pints[2], "c": pints[3],
             "v": vints, "n": np.zeros(t.size, dtype=np.int64),
             "pscale": int(pscale), "vscale": int(vscale)}
+
+
+def newest_exact(bars: List[dict], tf: str, floor: int) -> List[dict]:
+    """The longest run of the NEWEST of `bars` this format holds exactly, or [] when even the newest `floor` are not.
+    Fewer bars are never harder to hold (a scale exact for all is exact for some), so its length is found by halving."""
+    def holds(k: int) -> bool:
+        try:
+            encode_body(served_to_ints(bars[-k:], tf), tf)
+            return True
+        except InexactError:
+            return False
+    lo, hi = int(floor), len(bars)
+    if lo < 1 or lo > hi or not holds(lo):
+        return []
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if holds(mid):
+            lo = mid
+        else:
+            hi = mid - 1
+    return bars[-lo:]
 
 
 def ints_to_served(cols: dict, tf: str) -> List[dict]:
@@ -229,7 +255,7 @@ def encode_body(cols: dict, tf: str) -> Tuple[bytes, dict]:
         if int(a.min()) < 0:
             raise SeedError(f"column {name!r} has a negative value")
     if max(int(x.max()) for x in (o, h, l, c)) > MAX_PRICE:
-        raise SeedError("a price is too large for the format (>= 2**52 at its scale)")
+        raise InexactError("a price is too large for the format (>= 2**52 at its scale)")
     if max(int(t[-1]), int(v.max()), int(nn.max())) > MAX_VALUE:
         raise SeedError("a time, volume or count is above 2**53 - 1")
     prev_c = np.empty_like(c)
@@ -293,7 +319,8 @@ class PackBuilder:
     function of (timeframe, as-of, build id, compression, depth, the bar sets)."""
 
     def __init__(self, tf: str, *, asof: str, build: str, depth: int, comp: str = "gzip",
-                 whole: bool = False, partial: Iterable[str] = (), rth_whole: Iterable[str] = ()):
+                 whole: bool = False, partial: Iterable[str] = (), rth_whole: Iterable[str] = (),
+                 series_from: Optional[Dict[str, int]] = None):
         if tf not in T_UNIT:
             raise SeedError(f"unknown timeframe {tf!r}")
         if comp not in COMPRESSIONS:
@@ -312,6 +339,17 @@ class PackBuilder:
         # `whole`: that key says the copy is the symbol's whole stored series (a device skips its history join on it),
         # and an intraday copy holds the regular session only, so its extended-session rows still join.
         self.rth_whole = set(rth_whole or ())
+        # SERIES_FROM (2026-12-09): symbol -> the server's `series_from` (unix s; bars_fetch.series_from, the ONE authority
+        # the /api/bars full answer states it through): the oldest row the server holds or would fetch of the stored series.
+        # A device holds the whole series while its rows reach back to it (client reducer `wholeFrom`). One optional
+        # trailer key (section 8: readers ignore keys they do not know), written only when a symbol is named.
+        self.series_from: Dict[str, int] = dict(series_from or {})
+
+    def mark_series_from(self, symbol: str, t: int) -> None:
+        """The server's stated oldest row of `symbol`'s stored series (unix s)."""
+        if not _is_count(t):
+            raise SeedError(f"series_from of {symbol!r} is not a time")
+        self.series_from[symbol] = int(t)
 
     def mark_partial(self, symbol: str) -> None:
         """`symbol`'s window may not be its whole series (only meaningful on a `whole` pack)."""
@@ -339,6 +377,11 @@ class PackBuilder:
     def __len__(self) -> int:
         return len(self._items)
 
+    def record_bytes(self, symbol: str) -> int:
+        """The compressed size of one added symbol's record (0: not in the pack). Counting only."""
+        it = self._items.get(symbol)
+        return len(it[0]) if it else 0
+
     def finish(self) -> bytes:
         parts, entries, off = [], {}, 0
         for sym in sorted(self._items):
@@ -359,11 +402,45 @@ class PackBuilder:
         named = sorted(s for s in self.rth_whole if s in entries)
         if named:
             tr["rth_whole"] = named
+        sf = {s: self.series_from[s] for s in sorted(self.series_from) if s in entries}
+        if sf:
+            tr["series_from"] = sf
         trailer = _json(tr)
         parts.append(trailer)
         parts.append(_TAIL.pack(len(trailer)))
         parts.append(MAGIC)
         return b"".join(parts)
+
+
+def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
+    """`pack` with each of `symbols` exactly as `donor` holds it (its blob, entry and marks; absent there = absent
+    here), every other symbol untouched: byte for byte what one `PackBuilder` given those series writes."""
+    a, b = read_trailer(pack), read_trailer(donor)
+    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "blob_bytes")
+    head = {k: v for k, v in a.items() if k not in per_symbol}
+    if head != {k: v for k, v in b.items() if k not in per_symbol}:
+        raise SeedError("the packs are not of one build and timeframe")
+    take = set(symbols)
+    src = {s: (pack, a) for s in a["symbols"] if s not in take}
+    src.update({s: (donor, b) for s in b["symbols"] if s in take})
+    parts, entries, off = [], {}, 0
+    for sym in sorted(src):
+        data, tr = src[sym]
+        e = tr["symbols"][sym]
+        parts.append(bytes(data[e[0]:e[0] + e[1]]))
+        entries[sym] = [off] + e[1:]
+        off += e[1]
+    head["symbols"] = entries
+    for mark in ("partial", "rth_whole"):
+        named = {id(tr): frozenset(tr.get(mark) or ()) for tr in (a, b)}
+        got = sorted(s for s, (_d, tr) in src.items() if s in named[id(tr)])
+        if got or (mark == "partial" and "partial" in a):      # a whole pack always names its partial list
+            head[mark] = got
+    sf = {s: tr["series_from"][s] for s, (_d, tr) in src.items() if s in (tr.get("series_from") or {})}
+    if sf:
+        head["series_from"] = sf
+    trailer = _json(head)
+    return b"".join(parts + [trailer, _TAIL.pack(len(trailer)), MAGIC])
 
 
 # --------------------------------------------------------------------------------------------
@@ -418,6 +495,10 @@ def read_trailer(data: bytes) -> dict:
     if "rth_whole" in tr and (tr["tf"] in DATE_TFS or not isinstance(tr["rth_whole"], list) or not tr["rth_whole"]
                               or not all(isinstance(x, str) and x in tr["symbols"] for x in tr["rth_whole"])):
         raise SeedError("trailer rth_whole is malformed")
+    if "series_from" in tr and (not isinstance(tr["series_from"], dict) or not tr["series_from"]
+                                or not all(isinstance(k, str) and k in tr["symbols"] and _is_count(v)
+                                           for k, v in tr["series_from"].items())):
+        raise SeedError("trailer series_from is malformed")
     tr["blob_bytes"] = blob_end
     return tr
 

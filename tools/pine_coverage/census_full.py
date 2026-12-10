@@ -712,6 +712,11 @@ def member_served_rows(rows, rt_rows, paths):
     out = {}
     for key, line in rows.items():
         r = json.loads(line)
+        if "servedBy" in r:
+            # ⭐ 2026-12-10 (`serve` on the runner): a row credited once is never credited again (its `clean` is
+            # then the member-served verdict, which read as host-only would double-count)
+            out[key] = line if line.endswith("\n") else line + "\n"
+            continue
         host_only = bool(r.get("clean"))
         by = "host" if host_only else None
         p = paths.get(key)
@@ -725,6 +730,40 @@ def member_served_rows(rows, rt_rows, paths):
         r["servedBy"] = by
         out[key] = json.dumps(r, ensure_ascii=False) + "\n"
     return out
+
+
+def cmd_serve(a):
+    """RUNNER (2026-12-10). THE PRODUCTION ROWS AS PRODUCTION SERVES THEM, CREDITED WHERE THE SOURCES ARE. census9's
+    production rows were reported raw: `member_served_rows` runs only in the operator's `assemble`, which needs a
+    local source cache the operator no longer had, so the runtime-served scripts (315+) were not counted. The runner
+    holds every source of its shard (items.json, sha-verified by `shard`), so it credits its own rows before they are
+    sealed: prod/census.jsonl is rewritten with `clean` (member-served), `cleanHostOnly` and `servedBy`. Idempotent;
+    a missing runtime-on lane leaves every row its host verdict (no credit without evidence)."""
+    items = json.load(open(a.items, encoding="utf-8"))
+    paths = {i["key"]: i["path"] for i in items}
+    prod_path = os.path.join(a.prod, "census.jsonl")
+    rows = {}
+    for l in open(prod_path, encoding="utf-8"):
+        if l.strip():
+            rows[json.loads(l)["key"]] = l if l.endswith("\n") else l + "\n"
+    rt_rows = {}
+    rt_path = os.path.join(a.rt, "census.jsonl")
+    if os.path.exists(rt_path):
+        for l in open(rt_path, encoding="utf-8"):
+            if l.strip():
+                r = json.loads(l)
+                rt_rows[r["key"]] = r
+    served = member_served_rows(rows, rt_rows, paths)
+    tmp = prod_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        for key in sorted(served):
+            f.write(served[key])
+    os.replace(tmp, prod_path)
+    by = {}
+    for line in served.values():
+        k = json.loads(line).get("servedBy") or "not-clean"
+        by[k] = by.get(k, 0) + 1
+    print("SERVED production rows %d: %s" % (len(served), " ".join("%s=%d" % kv for kv in sorted(by.items()))))
 
 
 # ── operator: the record the full map carries, and the full-population demand view ───────────────────
@@ -1132,6 +1171,11 @@ def main(argv=None):
     p.add_argument("--lane", required=True, choices=("production", "runtime-on"))
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_assemble)
+    p = sub.add_parser("serve")
+    p.add_argument("--items", required=True)
+    p.add_argument("--prod", required=True, help="the production lane's cache dir (census.jsonl rewritten)")
+    p.add_argument("--rt", required=True, help="the runtime-on lane's cache dir")
+    p.set_defaults(fn=cmd_serve)
     p = sub.add_parser("stamp")
     p.add_argument("--population", required=True)
     p.add_argument("--map", required=True)

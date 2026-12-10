@@ -429,6 +429,43 @@ def _prev_session_change(prev_day: dict, prior_close) -> dict:
     return {"prev_change": None, "prev_change_pct": None}
 
 
+def _in_overnight_window(now=None) -> bool:
+    """Is it the US overnight session's clock window (20:00 to 04:00 New York, the nights
+    of Sunday to Thursday)? Friday night and Saturday have no overnight session."""
+    now = now or datetime.now(ZoneInfo("America/New_York"))
+    wd, late, early = now.weekday(), now.hour >= 20, now.hour < 4
+    return (late and wd in (6, 0, 1, 2, 3)) or (early and wd in (0, 1, 2, 3, 4))
+
+
+def _unroll_overnight(ticker: str, day: dict, prev_day: dict, last_map: dict, prior_map: dict):
+    """The (day, prevDay) pair as it stood before the vendor rolled its trading day, or None.
+
+    Since 2026-12-06 (overnight trading) the vendor starts its next trading day at 21:00 New
+    York: the snapshot's `day` is zeroed and `prevDay` becomes the session that closed at
+    16:00 THAT afternoon, while `lastTrade` and `todaysChange` carry live overnight prints
+    (measured 2026-12-09 22:17 ET: NVDA day all 0, prevDay.c 132.82 = that day's close,
+    lastTrade 132.12). Until then the roll came at about 03:30. Read unchanged, every row
+    after 21:00 served the overnight print as `price` and the overnight move as the day's
+    change, with no `day_close`: the session that just closed lost its own numbers.
+
+    This gives the rest of the row builder the pair it was written for: `day` = the session
+    that just closed (the vendor's prevDay), `prevDay` = the close before it. The prior close
+    comes from the settled whole-market map, and only when that map's last session AGREES
+    with this snapshot's prevDay (the rule `_last_session_row` uses): agreement proves which
+    session the maps describe. No agreement, or no prior close: None, and the caller serves
+    the last-session row instead of a wrong change."""
+    if day.get("c"):
+        return None
+    close = _f(prev_day.get("c"))
+    if not close or close <= 0:
+        return None
+    settled = last_map.get(ticker)
+    prior = prior_map.get(ticker)
+    if not settled or abs(settled - close) / close >= 0.001 or not prior or prior <= 0:
+        return None
+    return dict(prev_day), {"c": prior}
+
+
 def _last_session_row(ticker: str, t: dict, last_map: dict, prior_map: dict) -> dict | None:
     """Build a quote from prevDay when the live feed is empty (market closed).
 
@@ -548,13 +585,24 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
     # Closes of the session BEFORE the last completed one (cached, warmed async) — lets
     # us report the PREVIOUS regular session's change (prevDay.c vs the one before it),
     # which the header's pre-market split shows as the "original" (regular-hours) number.
-    _, _prior_map = _session_closes()
+    _last_map, _prior_map = _session_closes()
     _ext_start = _ext_session_start(session)
+    _overnight = session == "post_market" and _in_overnight_window()
     for ticker, t in result.value.items():
         day = t.get("day", {})
         prev_day = t.get("prevDay", {})
         last_trade = t.get("lastTrade", {})
         minute = t.get("min", {})
+        # Overnight (20:00 to 04:00 ET) the vendor has already rolled its trading day: read the
+        # pair as it stood before the roll, or serve the last-session row (see _unroll_overnight).
+        _unrolled = False
+        if _overnight and not (day or {}).get("c") and (prev_day or {}).get("c"):
+            _pair = _unroll_overnight(ticker, day or {}, prev_day, _last_map, _prior_map)
+            if _pair is None:
+                degraded[ticker] = t
+                continue
+            day, prev_day = _pair
+            _unrolled = True
         # Seam 8 (2026-09-07): the vendor's own observation timestamp for
         # THIS ticker, already computed by massive.py::get_batch_quotes for
         # every ticker in this SAME batch (previously only folded into a
@@ -707,6 +755,10 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # rth_close / rth_volume: the last REGULAR session as of its 4:00 PM close —
             #   today's after the bell, the previous day's before the open.
             "market_session": session,
+            # Additive (2026-12-10): the extended price is an OVERNIGHT-session print (20:00 to 04:00 ET, read after
+            # the vendor's day roll). `ext_session` stays 'post_market' for every reader that knows two sessions;
+            # a reader that names the session says "Overnight" on this.
+            "overnight": bool(_unrolled and ext_price is not None),
             "ext_fresh": bool(ext_fresh),
             "ext_volume": _ext_session_volume(ticker, session, _today),
             "rth_close": (round(float(day["c"]), 2) if session == "post_market" and day.get("c")
@@ -726,7 +778,8 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # The PREVIOUS regular session's change (prevDay.c vs the close before it).
             # The header shows this as the "original" regular-hours number during
             # pre-market/overnight, when today's regular session hasn't happened yet.
-            **_prev_session_change(prev_day, _prior_map.get(ticker)),
+            **(_prev_session_change(prev_day, _prior_map.get(ticker)) if not _unrolled
+               else {"prev_change": None, "prev_change_pct": None}),
         }
 
     # Serve last-session values for the held-back tickers when the market isn't

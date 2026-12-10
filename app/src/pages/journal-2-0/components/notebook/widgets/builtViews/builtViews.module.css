@@ -518,3 +518,251 @@
     height: var(--tap-min);
   }
 }
+
+/* ── A single line's fill: drawn only where a skin shows it (the Journal board, below). ── */
+.area {
+  display: none;
+}
+
+/* ── The Journal board's skin (UCT Signature, docs/uct-signature-style.md). Everything here is scoped to a board
+   (`data-jboard` on the workspace root), so a note's embedded widget is drawn exactly as before. No boxes inside
+   the widget card, hairlines between rows, two greys of text, colour only on signed numbers, no gold. ── */
+:global([data-jboard]) .numbers {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: var(--jb-s-10) 0;
+}
+:global([data-jboard]) .metric {
+  gap: var(--jb-s-3);
+  padding: 2px var(--jb-s-14) 2px 0;
+  border: 0;
+  border-radius: 0;
+}
+:global([data-jboard]) .metric + .metric {
+  padding-left: var(--jb-s-14);
+  border-left: 1px solid #26282c;
+}
+:global([data-jboard]) .metricLabel {
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
+  font-weight: 600;
+}
+/* Each figure sizes to its own column, so a long dollar amount shrinks instead of breaking across two lines.
+   The figure's colour is inherited (bright), so a signed one keeps its up or down tone. */
+:global([data-jboard]) .metric {
+  container-type: inline-size;
+  color: var(--text-bright);
+}
+:global([data-jboard]) .metricValue {
+  /* the figure never breaks; in a column too narrow for both, its "small sample" badge is the one cut short
+     (never laid over the next figure, and never pushed onto a second line the card has no room for) */
+  display: flex;
+  align-items: center;
+  gap: var(--jb-s-6);
+  min-width: 0;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px)));
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+:global([data-jboard]) .metricHidden {
+  color: var(--text-muted);
+  white-space: normal;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+:global([data-jboard]) .metricCount,
+:global([data-jboard]) .metricNote,
+:global([data-jboard]) .progressNotice {
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
+}
+:global([data-jboard]) .badge {
+  padding: var(--jb-s-1) var(--jb-s-6);
+  border: 0;
+  border-radius: var(--jb-r-5);
+  background: rgba(248, 247, 243, 0.06);
+  color: var(--text-muted);
+  letter-spacing: 0;
+}
+:global([data-jboard]) .metricValue .badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:global([data-jboard]) .drillable {
+  margin: calc(var(--jb-s-3) * -1) calc(var(--jb-s-6) * -1);
+  padding: var(--jb-s-3) var(--jb-s-6);
+  border-radius: var(--jb-r-7);
+  transition: background var(--duration-fast) ease;
+}
+:global([data-jboard]) .drillable:hover,
+:global([data-jboard]) .drillRow:hover {
+  background: rgba(248, 247, 243, 0.05);
+}
+:global([data-jboard]) .drillable:focus-visible,
+:global([data-jboard]) .drillRow:focus-visible,
+:global([data-jboard]) .listRow:focus-visible {
+  outline: 2px solid var(--text-muted);
+}
+/* charts */
+:global([data-jboard]) .axis,
+:global([data-jboard]) .grid {
+  stroke: #26282c;
+}
+:global([data-jboard]) .label {
+  fill: #c9c6be;
+  font-weight: 500;
+}
+:global([data-jboard]) .value {
+  fill: #ededed;
+  font-weight: 600;
+}
+:global([data-jboard]) .tick,
+:global([data-jboard]) .valueDim,
+:global([data-jboard]) .flagText,
+:global([data-jboard]) .badgeText,
+:global([data-jboard]) .quadrantText {
+  fill: #93939a;
+}
+:global([data-jboard]) .barPos,
+:global([data-jboard]) .barNeg {
+  rx: 3px;
+}
+:global([data-jboard]) .hit {
+  rx: 6px;
+  transition: fill var(--duration-fast) ease;
+}
+:global([data-jboard]) .mark[data-built-cell]:hover .hit {
+  fill: rgba(248, 247, 243, 0.05);
+}
+:global([data-jboard]) .mark[data-built-cell]:focus-visible .hit,
+:global([data-jboard]) .mark[data-built-cell]:focus-visible .band,
+:global([data-jboard]) .mark[data-built-cell]:focus-visible .heatRing {
+  stroke: rgba(248, 247, 243, 0.5);
+}
+:global([data-jboard]) .line {
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+:global([data-jboard]) .area {
+  display: inline;
+  fill: var(--info);
+  opacity: 0.07;
+  pointer-events: none;
+}
+:global([data-jboard]) .dot,
+:global([data-jboard]) .dotNeg {
+  stroke: #1a1b1f;
+  stroke-width: 1.5;
+}
+:global([data-jboard]) .guide {
+  stroke: #93939a;
+}
+:global([data-jboard]) .readout {
+  padding: var(--jb-s-6) var(--jb-s-10);
+  border: 1px solid #383b41;
+  border-radius: var(--jb-r-7);
+  /* its background is the view's own token (--bg-elevated): a board gives that token the menu's graphite */
+  color: var(--text);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+:global([data-jboard]) .legend,
+:global([data-jboard]) .caption {
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
+}
+:global([data-jboard]) .track,
+:global([data-jboard]) .heatZero,
+:global([data-jboard]) .heatNone {
+  fill: rgba(248, 247, 243, 0.06);
+}
+/* lists and notes */
+:global([data-jboard]) .listRow {
+  gap: var(--jb-s-10);
+  padding: var(--jb-s-7) var(--jb-s-6);
+  border-bottom: 1px solid #26282c;
+  border-radius: 0;
+  font-size: 13px;
+}
+:global([data-jboard]) .listRow:last-child {
+  border-bottom: 0;
+}
+:global([data-jboard]) .listSub {
+  color: var(--text-dim);
+}
+:global([data-jboard]) .listValue {
+  min-width: 64px;
+  text-align: right;
+  font-weight: 600;
+}
+:global([data-jboard]) .valueDimText {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+:global([data-jboard]) .listBar rect {
+  rx: 2px;
+}
+:global([data-jboard]) .coverage,
+:global([data-jboard]) .footnotes {
+  padding-left: 0;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: var(--jb-fs-11_5, 11px);
+  line-height: 1.5;
+}
+:global([data-jboard]) .compareLine {
+  color: var(--text-dim);
+}
+:global([data-jboard]) .compareThen {
+  color: var(--text);
+}
+/* the trades behind a number: a floating menu */
+:global([data-jboard]) .drillPanel {
+  padding: var(--jb-s-10) 12px;
+  border: 1px solid #383b41;
+  border-radius: var(--jb-r-10);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+/* A widget that is one figure alone gives it the room: larger than a figure that shares the card. */
+:global([data-jboard]) .numbers[data-lone] .metricValue { font-size: clamp(var(--jb-fs-18, 17px), 17cqi, var(--jb-fs-34, 36px)); }
+
+:global([data-jboard]) .numbers[data-lone] .metricHidden { font-size: var(--text-md, 13px); }
+
+/* ── A board widget's own look (board/widgetLook.js): the fine settings in its settings window. ── */
+.barPlain {
+  fill: #c9c6be;
+  rx: 3px;
+}
+:global([data-jboard]) .numbers[data-fig='s'] .metricValue { font-size: var(--jb-fs-18, 17px); }
+:global([data-jboard]) .numbers[data-fig='m'] .metricValue { font-size: 24px; }
+:global([data-jboard]) .numbers[data-fig='l'] .metricValue { font-size: clamp(var(--jb-fs-22, 20px), 24cqi, var(--jb-fs-40, 36px)); }
+:global([data-jboard]) .numbers[data-fig] .metricHidden { font-size: 13px; }
+:global([data-jboard]) .numbers[data-align='center'] .metric {
+  align-items: center;
+  padding-right: var(--jb-s-14);
+  text-align: center;
+}
+:global([data-jboard]) .numbers[data-align='center'] .metricBody { align-items: center; }
+:global([data-jboard]) .numbers[data-align='center'] .metricValue { justify-content: center; }
+/* "Mark each period" off: the points rest invisible and show under the pointer, on focus and when selected. */
+:global([data-jboard]) [data-dots='off'] circle { opacity: 0; transition: opacity var(--duration-fast) ease; }
+:global([data-jboard]) [data-dots='off'] .mark[data-active] circle,
+:global([data-jboard]) [data-dots='off'] .mark:focus-visible circle { opacity: 1; }
+:global([data-jboard]) .list[data-dense] .listRow { padding: var(--jb-s-3) var(--jb-s-6); font-size: var(--jb-fs-12_5, 12px); }
+
+/* A narrow widget (a tablet's three-column card) stacks its figures: there the "from 28 trades" lines are left to
+   "What this shows", so two figures fit the card instead of the second being cut off. The widget's inner box is the
+   size container (Board.module.css .wInner); the switch is a custom property because a figure is its own container. */
+:global([data-jboard]) .metricCount { display: var(--jb-count, block); }
+@container (max-width: 250px) {
+  :global([data-jboard]) .numbers:not([data-lone]) { --jb-count: none; --jb-fig: var(--jb-fs-16, 17px); row-gap: 4px; }
+  :global([data-jboard]) .numbers:not([data-lone]) .metric { gap: 0; }
+  :global([data-jboard]) .numbers:not([data-lone]) .metric + .metric { padding-left: 0; border-left: 0; }
+}

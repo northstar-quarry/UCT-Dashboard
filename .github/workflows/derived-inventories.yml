@@ -23,6 +23,15 @@ on:
       - 'tools/build_entitlements_manifest.py'
       - 'tools/bars_ordinal_census.py'
       - 'tools/build_canonical_address_book.py'
+      - 'tools/capability_registry/**'
+      - 'api/data/capabilities.json'
+      - 'api/data/script_lane_contract.md'
+      - 'app/src/components/chart/builder/authoring/patchSchema.json'
+      - 'app/src/components/chart/builder/authoring/colorStates.js'
+      - 'app/src/components/chart/builder/authoring/styleCapabilities.json'
+      - 'app/src/components/chart/builder/authoring/crossContext.json'
+      - 'app/src/components/chart/engine/jsLane/drawingBounds.json'
+      - 'tests/test_capability_registry.py'
       - 'app/src/components/chart/engine/ast/closedTable.json'
       - 'app/src/components/chart/engine/ast/timeframeLabels.json'
       - 'tests/test_alert_taxonomy_indicator_condition_schema.py'
@@ -68,6 +77,7 @@ jobs:
           tests/test_entitlements_manifest.py
           tests/test_bars_ordinal_census.py
           tests/test_canonical_address_book.py
+          tests/test_capability_registry.py
           tests/test_ci_derived_inventories.py
 
       - name: Explain a failure
@@ -78,4 +88,5 @@ jobs:
           echo "  python tools/build_entitlements_manifest.py"
           echo "  python tools/bars_ordinal_census.py"
           echo "  python tools/build_canonical_address_book.py"
+          echo "  python tools/capability_registry/build.py"
           echo "A caller-set red (indicator_condition) is a new wire to the type module: classify it in the test."

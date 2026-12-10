@@ -208,3 +208,42 @@
   .editBtn { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
   .editInput { font-size: 16px; min-height: var(--tap-min, 44px); }
 }
+
+/* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
+   text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page
+   itself is unchanged. ── */
+:global([data-jboard-part]) .section {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+:global([data-jboard-part]) .card,
+:global([data-jboard-part]) .nudge {
+  border-color: transparent;
+  background: rgba(248, 247, 243, 0.035);
+}
+:global([data-jboard-part]) .nudge:hover {
+  border-color: transparent;
+  background: rgba(248, 247, 243, 0.06);
+}
+:global([data-jboard-part]) .nudgeCta,
+:global([data-jboard-part]) .editBtn:hover {
+  color: #f8f7f3;
+}
+:global([data-jboard-part]) .editInput {
+  border-color: #383b41;
+  background: #0f1012;
+}
+:global([data-jboard-part]) .bar {
+  background: rgba(248, 247, 243, 0.06);
+}
+
+/* The widget's frame already says "Goals": the section's own icon and heading are not drawn twice (the account
+   name stays, on the right). */
+:global([data-jboard-part]) .header .dot,
+:global([data-jboard-part]) .header .title {
+  display: none;
+}
+:global([data-jboard-part]) .header {
+  justify-content: flex-end;
+}

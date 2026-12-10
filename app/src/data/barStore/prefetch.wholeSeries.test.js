@@ -250,7 +250,8 @@ describe('the short-copy rule needs proof of the whole series', () => {
 
 // (2026-12-09, second review of #4378) THE STAMP IS A NEW KEY, never the pack trailer's `whole` (deviceStore/codec.wholeOf:
 // a client that sees it SKIPS the history join). The reducer reads `series_from` and never `whole`; the trailer readers
-// never read `series_from`; the server writes `series_from` and never a `whole` on a bars answer.
+// read `series_from` (FIX 2, 2026-12-09: the packs state the same fact) only into `seriesFrom`, never into `whole`; the
+// server writes `series_from` and never a `whole` on a bars answer.
 describe('series_from never collides with the pack trailer whole', () => {
   const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
   const read = (f) => readFileSync(resolve(ROOT, f), 'utf8').replace(/\r\n/g, '\n')
@@ -261,7 +262,13 @@ describe('series_from never collides with the pack trailer whole', () => {
     expect(red).not.toMatch(/\bp\.whole\b|p\[['"]whole['"]\]/)
     const codec = read('app/src/data/deviceStore/codec.js') + read('app/src/data/deviceStore/delta.js')
     expect(codec, 'NON-VACUITY: the trailer key is read where this rail says').toMatch(/hasOwn\(tr, 'whole'\)/)
-    expect(codec).not.toMatch(/series_from/)
+    // (2026-12-09, FIX 2) the packs now state the SAME fact under the SAME name (codec.seriesFromOf -> `seriesFrom`), and the
+    // two vocabularies still never meet: nothing reads `series_from` into `whole`, nor `whole` into a series_from
+    expect(codec, 'NON-VACUITY: the pack key is read where this rail says').toMatch(/hasOwn\(tr, 'series_from'\)/)
+    const sfAt = codec.indexOf('export function seriesFromOf')
+    const sfReader = codec.slice(sfAt, codec.indexOf('\n}\n', sfAt))
+    expect(sfReader).toContain('return { seriesFrom: out }')
+    expect(sfReader).not.toMatch(/whole/)
     const py = read('api/routers/bars.py')
     expect(py).toContain('payload["series_from"] = int(first)')
     expect(py).not.toMatch(/payload\[['"]whole['"]\]/)
