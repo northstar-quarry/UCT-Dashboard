@@ -12,6 +12,10 @@
  *   A6 (review of #2786) a chart subscribing to a key with nothing saved paints the lake's newest bars first: that load
  *      is awaited (index.js _start) (red before: it yielded)
  *   A7 a chart subscribing over a saved copy only deepens it: that load still yields
+ *   A9 (2026-12-10, historyLake/lane.js) which loads a CHART waits on: an awaited one, never a background one nor a row
+ *      ahead's (`ahead`, though its rows join at once); one that a chart starts to wait on is, from then on
+ *   A10 (review of #4672) a chart with nothing to show: its prime is wanted until it has rows, or the member has left
+ *   A11 (review of #4672) a shown chart's own depth goes first (rank 1), before a row ahead's and a hidden chart's (2)
  *   A8 (review of #2786 delta) an entry holding only a developing bar, no bars, is not a chart yet: its load is awaited
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -45,6 +49,61 @@ const makeStore = (history) => createBarStore({
 const waits = (load) => { const w = load.opts.yieldTask(); return w && typeof w.then === 'function' ? 'yields' : 'at once' }
 
 describe('a lake load a paint waits on never yields', () => {
+  it('A9 wanted: a chart waits on it, now; a row ahead is not wanted until a chart is on it', async () => {
+    const lake = { ...heldLake(), raise: vi.fn() }
+    const store = makeStore(lake)
+    const key = (sym) => keyOf({ sym, tf: '5' })
+    const wanted = (sym) => lake.loads.findLast((l) => l.key === key(sym)).opts.wanted()
+    store.lakeSeed(key('AAA'))
+    store.lakeSeed(key('BBB'), { awaited: true })
+    store.lakeSeed(key('CCC'), { awaited: true, ahead: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect([wanted('AAA'), wanted('BBB'), wanted('CCC')]).toEqual([false, true, false])
+    expect(waits(lake.loads.find((l) => l.key === key('CCC'))), 'CONTROL: its rows still join at once').toBe('at once')
+    const n = lake.raise.mock.calls.length
+    store.lakeSeed(key('AAA'), { awaited: true })
+    store.lakeSeed(key('CCC'), { awaited: true })
+    expect([wanted('AAA'), wanted('CCC')]).toEqual([true, true])
+    expect(lake.raise.mock.calls.length - n, 'and the lane is told').toBe(2)
+    for (const l of lake.loads) l.done()
+    await vi.advanceTimersByTimeAsync(3000)
+    store.lakeSeed(key('BBB'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wanted('BBB'), 'the wait is over with its load').toBe(false)
+  })
+
+  it('A10 a chart with nothing to show: its prime is wanted, until it has rows or the member has left', async () => {
+    const lake = { ...heldLake(), prime: vi.fn() }
+    const store = makeStore(lake)
+    const a = keyOf({ sym: 'AAA', tf: '5' }), b = keyOf({ sym: 'BBB', tf: '5' })
+    store.subscribe(a, () => {})
+    const leave2 = store.subscribe(b, () => {})
+    await vi.advanceTimersByTimeAsync(50)
+    const prime = Object.fromEntries(lake.prime.mock.calls.map(([k, o]) => [k, o]))
+    expect([prime[a].wanted(), prime[b].wanted()]).toEqual([true, true])
+    store.registry.dispatch(a, { type: 'rest-full', payload: { bars: [{ t: OPEN, o: 1, h: 1, l: 1, c: 1, v: 1 }] } })
+    leave2()
+    expect(store.peek(a).bars.length, 'NON-VACUITY: it has rows now').toBe(1)
+    expect([prime[a].wanted(), prime[b].wanted()]).toEqual([false, false])
+  })
+
+  it('A11 a shown chart\'s own depth goes before a row ahead\'s and a hidden chart\'s', async () => {
+    const lake = heldLake()
+    const store = makeStore(lake)
+    const a = keyOf({ sym: 'AAA', tf: '5' }), c = keyOf({ sym: 'CCC', tf: '5' })
+    const leave = store.subscribe(a, () => {})
+    store.lakeSeed(c, { awaited: true, ahead: true })
+    await vi.advanceTimersByTimeAsync(50)
+    const rank = (k) => lake.loads.findLast((l) => l.key === k).opts.rank()
+    expect([rank(a), rank(c)]).toEqual([1, 2])
+    leave()
+    expect(rank(a), 'the member left').toBe(2)
+    store.subscribe(c, () => {}, { hidden: true })
+    expect(rank(c), 'a hidden chart is still a row around').toBe(2)
+    store.subscribe(c, () => {})
+    expect(rank(c)).toBe(1)
+  })
+
   it('A1 an unawaited load yields before each piece; A2 an awaited one never does', async () => {
     const lake = heldLake()
     const store = makeStore(lake)

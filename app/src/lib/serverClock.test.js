@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   noteServerDate, serverNow, serverClockOffset, cacheableAnswer, __resetServerClockForTests, serverSkewMs, serverStampNow,
   SAMPLES_KEPT, OFFSET_MAX_MS, SAMPLE_RTT_MIN_MS, CLOCK_JUMP_MS,
+  steadyNow, STEP_BACK_SAMPLES, STEP_BACK_MIN_MS, STEP_BACK_AGREE_MS,
 } from './serverClock'
 
 // two clocks the test moves: the member's wall clock (Date.now) and the page's monotonic one (performance)
@@ -140,13 +141,93 @@ describe('(review of #2733, round 2) a sleep: the monotonic clock paused while t
     expect(Math.abs(serverNow() - (mono + 6200))).toBeLessThanOrEqual(520)
   })
 
+  // (2026-12-10) the rule as it was pinned, and still is for an error this size: a PC found more than STEP_BACK_MIN_MS fast
+  // now steps back once instead of standing still for as long as it is fast (the next describe)
   it('(LOW) the first sample never steps serverNow back: a member clock 3 s FAST holds until the server catches up', () => {
     const before = serverNow()                 // nothing learned: the member clock, recorded
     expect(before).toBe(wall)
     expect(sample(wall - 3000)).toBe(true)
     expect(serverNow()).toBe(before)           // held, not stepped back 3 s
+    for (let i = 0; i < 4; i++) sample(wall - 3000)
+    expect(serverNow()).toBe(before)           // ...nor by more answers saying the same
     tick(4000)
     expect(serverNow()).toBeGreaterThan(before)
+  })
+})
+
+describe('(2026-12-10) a PC found to be far fast: one step back, and then never again', () => {
+  const FAST = 48_000
+  it('48 s fast: held by the first answers, at the server time from the third that agrees', () => {
+    const before = serverNow()
+    for (let i = 0; i < STEP_BACK_SAMPLES - 1; i++) { sample(wall - FAST); tick(300); expect(serverNow()).toBe(before) }
+    sample(wall - FAST)
+    expect(Math.abs(serverNow() - (wall - FAST))).toBeLessThanOrEqual(520)
+    tick(1000)
+    expect(Math.abs(serverNow() - (wall - FAST))).toBeLessThanOrEqual(520)
+  })
+
+  it('it steps once: a later, earlier estimate is held as ever', () => {
+    serverNow()
+    for (let i = 0; i < STEP_BACK_SAMPLES; i++) sample(wall - FAST)
+    const a = serverNow()
+    for (let i = 0; i < SAMPLES_KEPT; i++) sample(wall - 2 * FAST)
+    expect(serverNow()).toBe(a)
+  })
+
+  it('an accurate PC spends the chance on its first answers: later ones cannot step it back', () => {
+    for (let i = 0; i < STEP_BACK_SAMPLES; i++) sample(wall)
+    const a = serverNow()
+    for (let i = 0; i < SAMPLES_KEPT; i++) sample(wall - FAST)
+    expect(serverNow()).toBe(a)
+  })
+
+  it('answers that do not agree do not step it; once three in a row do, it steps', () => {
+    const before = serverNow()
+    for (const s of [FAST, FAST + 3 * STEP_BACK_AGREE_MS, FAST]) sample(wall - s)
+    expect(serverNow()).toBe(before)
+    sample(wall - FAST); sample(wall - FAST)
+    expect(Math.abs(serverNow() - (wall - FAST))).toBeLessThanOrEqual(520)
+  })
+
+  it('an accurate PC handed the edge oldest fresh copies (5 s old, their own Date) never moves back', () => {
+    const before = serverNow()
+    for (let i = 0; i < SAMPLES_KEPT; i++) { sample(wall - 5000); tick(100); expect(serverNow()).toBeGreaterThanOrEqual(before) }
+    expect(STEP_BACK_MIN_MS).toBeGreaterThan(5000 + 1000)          // ...and half a second of the Date header, with room
+  })
+
+  it('a slow PC never moves back', () => {
+    let last = serverNow()
+    for (let i = 0; i < 4; i++) { sample(wall + FAST); tick(100); expect(serverNow()).toBeGreaterThan(last); last = serverNow() }
+  })
+})
+
+describe('(2026-12-10) steadyNow: how much time has passed', () => {
+  it('runs on while serverNow is held, through its step, and through the first answers of a fast and a slow PC', () => {
+    for (const err of [-48_000, 48_000, 0]) {
+      wall = 1_795_617_474_400; mono = wall
+      __resetServerClockForTests({ wall: () => wall, mono: () => mono })
+      serverNow()
+      const a = steadyNow()
+      let t = 0
+      for (let i = 0; i < 5; i++) { sample(wall - err); tick(700); t += 700; serverNow(); expect(steadyNow() - a).toBe(t) }
+    }
+  })
+
+  it('the PC clock set back or forward: never back, and set back it does not move it', () => {
+    const a = steadyNow()
+    wall -= 48_000
+    tick(500)
+    expect(steadyNow() - a).toBe(500)
+    wall += 48_000                                   // (indistinguishable from a sleep: counted, an age reads older)
+    tick(500)
+    expect(steadyNow() - a).toBeGreaterThanOrEqual(1000)
+  })
+
+  it('an hour asleep is an hour: an age counts the sleep the monotonic clock paused through', () => {
+    const a = steadyNow()
+    wall += 3_600_000
+    tick(10)
+    expect(steadyNow() - a).toBe(3_600_010)
   })
 })
 
@@ -180,8 +261,8 @@ describe('(review of #4330) the skew the worker is told, and the stamp clock', (
   it('serverSkewMs is the RAW estimate: a fresh tab on a PC 48 s fast posts ~-48 s at once, never the hold sliding from 0', () => {
     expect(serverSkewMs()).toBeNull()
     const held = serverNow()                   // read before the first sample: serverNow is held at the member clock
-    for (let i = 0; i < 3; i++) { sample(wall - 48_000); tick(300) }
-    expect(serverNow()).toBe(held)             // the page's own hold (never backwards) stands
+    for (let i = 0; i < 2; i++) { sample(wall - 48_000); tick(300) }
+    expect(serverNow()).toBe(held)             // the page's own hold stands (2026-12-10: until a third answer agrees)
     expect(Math.abs(serverSkewMs() + 48_000)).toBeLessThanOrEqual(520)
     tick(10_000)
     expect(Math.abs(serverSkewMs() + 48_000)).toBeLessThanOrEqual(520)
@@ -189,7 +270,7 @@ describe('(review of #4330) the skew the worker is told, and the stamp clock', (
 
   it('a stamp is the raw estimate too: during the hold it is never dated in the future', () => {
     serverNow()
-    for (let i = 0; i < 3; i++) { sample(wall - 48_000); tick(300) }
+    for (let i = 0; i < 2; i++) { sample(wall - 48_000); tick(300) }       // (2026-12-10: a third would end the hold)
     expect(serverNow() - (wall - 48_000)).toBeGreaterThan(40_000)          // the hold: ~48 s ahead
     expect(Math.abs(serverStampNow() - (wall - 48_000))).toBeLessThanOrEqual(520)
   })

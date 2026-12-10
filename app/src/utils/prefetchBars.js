@@ -18,7 +18,6 @@ import { seriesCacheTf, barsSessionQuery, barsGridQuery } from '../components/ch
 import { setViewShowExtended } from './viewSession'
 import { isBarsSymbol } from './barsSymbol'
 import { noteServerDate, monoNow, serverNow, serverStampNow } from '../lib/serverClock'
-import { guardedFetch, lineGuardOn, HEADERS_DEADLINE_MS } from './lineGuard'
 import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
@@ -48,7 +47,18 @@ export function tellSymbolWarmers(syms, tf, opts = {}) {
 // ⛔ D10 (2026-11-10): a non-OK body is NOT data. `r.json()` on a 404/429/500 handed the
 // error body ({detail:…}) to the caller as if it were bars. Both fetchers now throw the
 // same tagged error StockChart's own fetcher throws (`status`, `warming`, `retryAfterMs`).
-const fetcher = url => _chartLaneFetch(url)
+// ⛔ (2026-12-10) A BACKGROUND READ THAT NEVER ANSWERS IS GIVEN UP. The two background slots (`_MAX_CONCURRENT`) came free only when
+// a read settled, and nothing made one settle: two that never did stopped every background warm until a reload. Given up, its
+// slot goes to the next, and the next ask for it is sent again. Two minutes: the slowest read on record that did answer took
+// 31 s (2026-12-10, 19:24-19:44Z), and the largest here (~350 KB) needs only 3 KB/s. ⛔ Never a chart's own request: it holds
+// no slot, and a member on a slow line waits on that one.
+export const SLOT_GIVE_UP_MS = 120_000
+const _giveUp = (ic) => setTimeout(() => ic?.abort(new Error('no answer')), SLOT_GIVE_UP_MS)
+const fetcher = (url) => {
+  const ic = new AbortController()
+  _giveUp(ic)
+  return _chartLaneFetch(url, ic.signal)
+}
 
 // ── Cold-start flood guard ───────────────────────────────────────────────────
 // On a genuinely fresh browser the universe pack is still downloading + ingesting
@@ -121,7 +131,7 @@ function _holdJob(job) {
 // Warm fetcher: reports the HTTP status a plain `.json()` would hide, so a 503 shed
 // drives the backoff even though its body parses fine. Shares the URL with the
 // chart's own SWR key, so `preload` still dedupes one network request across both.
-const warmFetcher = url => _chartLaneFetch(url)
+const warmFetcher = fetcher
 
 // ── ONE warm request per URL, and NOTHING LEFT BEHIND ───────────────────────
 // ⛔⛔ SWR's `preload` keeps its promise until a hook WITH THAT EXACT KEY consumes it,
@@ -533,19 +543,14 @@ export async function _chartLaneFetch(url, signal) {
   // adopted by its EXACT url, once, with the time it was SENT (its answer's server-clock sample and as-of are that
   // request's); a failed or non-ok early answer is no answer, and this request is sent as it always was
   const early = takeBootChartBars(url)
-  // (the guard: an early answer that never comes is no answer)
-  let r = early ? await (lineGuardOn() ? Promise.race([early.p, new Promise((res) => { setTimeout(() => res(null), HEADERS_DEADLINE_MS) })]) : early.p) : null
+  let r = early ? await early.p : null
   let sentAt = early ? early.sentAt : monoNow()
   let sentServer = null
   try { sentServer = serverNow() - (early ? monoNow() - early.sentAt : 0) } catch { sentServer = null }
   if (!r) {
     if (early) { sentAt = monoNow(); try { sentServer = serverNow() } catch { sentServer = null } }
-    return guardedFetch((sig) => fetch(url, sig ? { signal: sig } : undefined), (res) => _chartAnswer(res, sentAt, sentServer), signal)
+    r = await fetch(url, signal ? { signal } : undefined)
   }
-  return _chartAnswer(r, sentAt, sentServer)
-}
-/** One bars answer read: its rows (with the time they are as of), or the tagged error. */
-async function _chartAnswer(r, sentAt, sentServer) {
   // ⭐ (2026-11-25) a bars answer is a sample of the server's clock (lib/serverClock.js: the roll decisions' `now`), on the
   // monotonic clock, and never one a cache could have served (review of #2733: its Date is the cached answer's, not now)
   try {
@@ -658,6 +663,7 @@ function _laneAttach(j, signal) {
 function _laneFetch(url, slot) {
   if (slot) _active++
   const ic = typeof AbortController !== 'undefined' ? new AbortController() : null
+  if (slot) _giveUp(ic)
   const req = _chartLaneFetch(url, ic?.signal)
   const entry = { url, req, ic, refs: 0 }
   _laneInflight.set(url, entry)

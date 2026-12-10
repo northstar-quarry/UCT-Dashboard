@@ -883,6 +883,22 @@ describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unkn
     expect(h.network.windowSource(K)).toBe('origin')
   })
 
+  it('(review of #4672) a warm\'s pieces are nobody\'s; from the moment a chart joins it they are waited on, and the lane is told', async () => {
+    const src = fakeSource(M, { through: LAKE_THROUGH })
+    src.loadBars = vi.fn(() => new Promise(() => {}))
+    const raise = (src.raise = vi.fn())
+    const h = net({ request: originOf(M).request, history: createHistoryFeed({ source: src }) })
+    const K = winKey('ABC', '5', '2006-02-15')
+    h.network.fetchOnce(K, { priority: 'background', warm: true })
+    await h.flush()
+    const use = src.loadBars.mock.calls[0][2]
+    expect([use.wanted(), use.rank()]).toEqual([false, 2])
+    h.network.start(K)
+    await h.run()
+    expect([use.wanted(), use.rank()]).toEqual([true, 1])
+    expect(raise).toHaveBeenCalled()
+  })
+
   it('(F-E, 2026-12-10) ...and the origin is asked at the rank of the chart, not of the warm: a lake that stalls, one that is short', async () => {
     const { WINDOW_LAKE_HEAD_START_MS } = await import('./network')
     for (const [name, join] of [['a chart', (h, K) => h.network.start(K)], ['a switch', (h, K) => { h.network.fetchOnce(K, { priority: 'visible' }) }], ['CONTROL nobody', () => {}]]) {
