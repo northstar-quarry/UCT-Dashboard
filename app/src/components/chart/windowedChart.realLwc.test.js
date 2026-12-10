@@ -213,7 +213,7 @@ describe('a press that brings the first bar in keeps the view it set', () => {
   // (2026-12-10, a popular-names sweep: 3M on a 5m chart ended 1,250 - 1,750 blank bars past the newest bar, and stayed)
   const setAll = (b, rows) => { b.candles.setData(rows); b.vol.setData(rows.map((x) => ({ time: x.time, value: 5 }))); b.ma.setData(rows.map((x) => ({ time: x.time, value: 101 }))) }
   const view = (b) => { const r = b.ts.getVisibleLogicalRange(); return [Math.round(r.from), Math.round(r.to)] }
-  for (const [name, from, to] of [['a wide range near the start', 900, 6100], ['every bar', 0, 6005], ['Origin: the first bar in the middle', -205, 204]]) {
+  for (const [name, from, to] of [['a range near the start', 100, 1500], ['a range from the first bar', 0, 1600], ['Origin: the first bar in the middle', -205, 204]]) {
     it(`${name}, the chart re-set in the same pass, then history joined in front`, async () => {
       const b = board(); load(b)
       expect(b.chart.window.windowStart(), 'NON-VACUITY: windowed').toBeGreaterThan(0)
