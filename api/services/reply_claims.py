@@ -24,7 +24,9 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 #: The runtime's per-bar step limit (`app/src/components/chart/engine/runtime/limits.js`, INSTRUCTIONS_PER_BAR).
-STEP_LIMIT = 200_000
+STEP_LIMIT = 25_000_000
+#: (owner ruling 2026-12-10: raised from 200,000 with limits.js; tests/test_reply_claims.py reads limits.js and fails
+#: if the two ever disagree, so this sentence never names a limit the chart does not enforce.)
 #: Steps one loop iteration costs, measured: IM066's 252 x 24 profile loop came to 200,037 steps (about 33 each).
 STEPS_PER_ITERATION = 33
 #: Said once the estimate reaches this share of the limit.

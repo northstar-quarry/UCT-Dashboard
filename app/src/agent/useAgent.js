@@ -2722,12 +2722,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (grounded && [...named].every(c => written.has(c))) return null
       const found = []
       const cands = new Set()
+      // (`choices`: only the charts a rail LOCATED — a deictic re-aim, a place, a ticker. A rail that only ASKS (a deictic with no
+      // referent, words that name no chart) offers every chart as a choice; those are options, not what the words point at, so they
+      // never become candidates and the sentence says the words do not say which chart: V2-GAPS-1210 (iii), both AUDITs 12-10)
       const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
       const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
-      if (d?.ask || d?.refuse) take('deictic', d.ask?.choices)
+      if (d?.ask || d?.refuse) take('deictic', null)
       else if (d?.aim && d.aim.some((o, i) => o.target !== ops[i]?.target)) take('deictic', d.aim.map(o => ({ ref: o.target })))
       const u = rails.unnamed(ops)
-      if (u?.ask || u?.propose) take('unnamed', u.ask?.choices)
+      if (u?.ask || u?.propose) take('unnamed', null)
       const sp = rails.spatial(ops)
       if (sp?.ask) take('spatial', sp.ask.choices)
       const tk = await rails.ticker(ops)

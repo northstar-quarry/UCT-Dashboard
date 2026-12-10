@@ -11,11 +11,13 @@ measure: any price at 4 decimals, or the volume by 2% and 100 shares). It is the
 ⛔ NEVER: no bar is added or removed (`bars_night_fill` fills); nothing of a ticker with a split or a published
 correction in the span; no bar the spike repair put right, recorded or not (a stored bar whose only difference is a
 SHORTER wick is left); nothing of a series that does not agree with the answer (9 in 10 closes within 0.5%: another
-price basis); and a 15m / 30m / 60m bar only when Massive's own 15m says it is wrong too (thin names: an odd-lot minute
+price basis); no bar of a half day's 13:01 to 16:00 ET (rebuilt from trades Massive's bars do not hold); no impossible
+bar; and a 15m / 30m / 60m bar only when Massive's own 15m says it is wrong too (thin names: an odd-lot minute
 counts in a 5m bar and not in a 15m one, so the two can differ with neither wrong).
 
-WHEN. After the settle and the night fill, the leader only, until 04:00 ET, never beside the split check. MAX_CALLS vendor
-reads and MAX_ROWS bars a night, the settle's vendor pace; BREAKER errors in a row stop it (asked again RETRY_S later,
+WHEN. After the settle and the night fill, the leader only, from 20:00 to 04:00 ET, and the split check goes first: it
+stops at its next ticker for one that is due. MAX_CALLS vendor reads and MAX_ROWS bars a night, the settle's vendor pace,
+and after each ticker it rests REST times the processor time it took (that process serves members); BREAKER errors in a row stop it (asked again RETRY_S later,
 MAX_ATTEMPTS times). The tickers checked longest ago first, the charted universe before the rest.
 
 ONE SWITCH: BARS_VENDOR_CHECK = "dry" (default: logs each wrong bar, as it is and as it would be; writes nothing) | "1" |
@@ -29,7 +31,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, Sequence
 from zoneinfo import ZoneInfo
 
@@ -39,7 +41,7 @@ SPAN_DAYS = 235                               # calendar days: the 1,138 hourly 
 MAX_CALLS = max(1, int(os.environ.get("BARS_VENDOR_CHECK_MAX_CALLS", "8000")))
 MAX_ROWS = max(1, int(os.environ.get("BARS_VENDOR_CHECK_MAX_ROWS", "50000")))
 BREAKER, RETRY_S, MAX_ATTEMPTS = 10, 1800.0, 4
-BATCH, PAUSE_S = 2000, 0.05
+BATCH, PAUSE_S, REST = 2000, 0.05, 3.0
 LOG_BARS = 20                                 # bars named per series in the log
 TFS = ("5", "15", "30", "60")
 _FILE = "bars_vendor_check.json"
@@ -84,6 +86,33 @@ def _made(five: dict, fifteen: Optional[dict] = None) -> dict:
     return out
 
 
+def _gaps(lo: int, end: int) -> list:
+    """The half days' 13:01 to 16:00 ET in [lo, end), as (start, end)."""
+    from api.services import halfday_gap
+    d, last, out = datetime.fromtimestamp(lo, _ET).date(), datetime.fromtimestamp(end, _ET).date(), []
+    while d <= last:
+        out.append(halfday_gap.gap_window(d))
+        d += timedelta(days=1)
+    return [g for g in out if g]
+
+
+def _repaired(sym: str, lo: int, end: int) -> dict:
+    """{tf: the bars the spike repair changed}: the repair records the bars it wrote (1m, 5m, or 15m), and every longer
+    bar was then made from those."""
+    from api.services import bars_fetch, spike_repair
+    out: dict = {tf: set() for tf in TFS}
+    for src in ("1", "5", "15"):
+        for t in spike_repair.repaired_keys(sym, src, lo, end):
+            for tf in TFS:
+                if int(tf) >= int(src):
+                    out[tf].add(bars_fetch._derived_bucket_start(tf, t))
+    return out
+
+
+def _shorter_wick(bar: dict, stored) -> bool:
+    return round(stored[2], 4) < round(bar["h"], 4) or round(stored[3], 4) > round(bar["l"], 4)
+
+
 def wrong(bar: dict, stored) -> bool:
     """Is `stored` (ts, o, h, l, c, v) another bar than Massive's `bar`? A shorter wick alone is the spike repair's."""
     from api.services import bars_live_store as bls
@@ -112,12 +141,18 @@ def check(sym: str, end: int, spent: list) -> dict:
     if not five:
         raise Skip("no answer")
     vendor = {"5": five, **_made(five)}
-    out = {}
+    out, repaired, gaps = {}, _repaired(sym, lo, end), _gaps(lo, end)
+    unrecorded = spike_repair.unrecorded_repair_days()       # (days repaired before the repair recorded its bars)
+
+    def not_ours(tf: str, t: int, r) -> bool:
+        """A bar Massive's answer is not the judge of."""
+        if t in repaired[tf] or any(t < b and t + int(tf) * 60 > a for a, b in gaps):
+            return True
+        return _shorter_wick(vendor[tf][t], r) and spike_repair._et_ymd(t) in unrecorded
     for tf, rows in stored.items():
         if not fill.agrees(rows, vendor[tf]):
             raise Skip("another price basis")
-        kept = spike_repair.repaired_keys(sym, tf, lo, end)
-        bad = [t for t, r in rows.items() if t in vendor[tf] and t not in kept and wrong(vendor[tf][t], r)]
+        bad = [t for t, r in rows.items() if t in vendor[tf] and wrong(vendor[tf][t], r) and not not_ours(tf, t, r)]
         if bad:
             out[tf] = bad
     if set(out) - {"5"}:
@@ -175,6 +210,8 @@ def _swap(sym: str, tf: str, rows: Sequence, log=None) -> int:
                     bars_sqlite._stamp_txn(c, [(sym, tf)])
                 c.commit()
                 bars_sqlite._committed(c)
+                if done:
+                    bars_sqlite._track(((sym, tf),))
             except BaseException:
                 c.rollback()
                 bars_sqlite._rolled_back(c)
@@ -185,10 +222,16 @@ def _swap(sym: str, tf: str, rows: Sequence, log=None) -> int:
 
 
 def write(sym: str, night: int, found: dict) -> int:
-    from api.services import intraday_split_heal as ish
+    """Write `found`. Raises Skip when an undo took the ticker meanwhile (seen inside the write's own transaction)."""
+    from api.services import bars_sqlite, intraday_split_heal as ish
     n = 0
     for tf, rows in found.items():
+        ok = {b["t"] for b in bars_sqlite._writable_bars(sym, tf, [dict(zip("tohlcv", (t, *new))) for t, _o, new in rows])[0]}
+        rows = [r for r in rows if r[0] in ok]
+
         def log(c, done, tf=tf):
+            if c.execute("SELECT 1 FROM vendor_check_leave WHERE ticker=?", (sym.upper(),)).fetchone():
+                raise Skip("left alone")
             c.executemany("INSERT OR REPLACE INTO vendor_check_log VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
                           [(night, sym.upper(), tf, t, *frm, *to) for t, frm, to in done])
         n += _swap(sym, tf, [(t, old[1:6], new) for t, old, new in rows], log)
@@ -283,7 +326,9 @@ def _open(night: int) -> dict:
 
 def _must_stop(now: datetime) -> bool:
     from api.services import bars_night_fill as fill, split_auto
-    return fill._must_stop(now) or bool(fill._state.get("running")) or bool(split_auto._status.get("running"))
+    d = now.astimezone(_ET)
+    return (4 * 60 <= d.hour * 60 + d.minute < 20 * 60 or fill._must_stop(now) or bool(fill._state.get("running"))
+            or bool(split_auto._status.get("running")) or bool(split_auto._status.get("loop") and split_auto.pending(now)))
 
 
 def due(now: datetime) -> Optional[int]:
@@ -304,6 +349,16 @@ def _order(st: dict, night: int, since: int) -> list:
     last, charted = st["checked"][mode()], set(bls._universe())
     todo = [s for s in fill.tickers(since) if last.get(s, 0) < night]
     return sorted(todo, key=lambda s: (s not in charted, last.get(s, 0), s))
+
+
+def _first(found: dict, n: int) -> dict:
+    """The first `n` bars of `found`."""
+    out = {}
+    for tf, rows in found.items():
+        if n > 0:
+            out[tf] = rows[:n]
+        n -= len(rows)
+    return out
 
 
 def run(night: int, clock=None, splits=None) -> dict:
@@ -334,7 +389,7 @@ def run(night: int, clock=None, splits=None) -> dict:
         if errors >= BREAKER:
             ended = "breaker"
             break
-        spent, why = [0], None
+        spent, why, busy = [0], None, time.thread_time()
         try:
             if sym in alone:
                 raise Skip("left alone")
@@ -343,7 +398,10 @@ def run(night: int, clock=None, splits=None) -> dict:
             found = check(sym, end, spent)
             errors = 0
             if found:
+                left = MAX_ROWS - st["rows"]
                 n = sum(len(rows) for rows in found.values())
+                if n > left:
+                    found, n, why = _first(found, left), left, "the rest another night"
                 _say(sym, found, dry)
                 n = n if dry else write(sym, night, found)
                 st["rows"] += n
@@ -359,10 +417,11 @@ def run(night: int, clock=None, splits=None) -> dict:
         _state["tickers"] += 1
         if why:
             _state["skipped"][why] = _state["skipped"].get(why, 0) + 1
-        if why != "failed":
+        if why not in ("failed", "the rest another night"):
             st["checked"][mode()][sym] = night
         if _state["tickers"] % 50 == 0:
             _save(st)
+        time.sleep(REST * (time.thread_time() - busy))
     st["done"] = ended in ("done", "tonight's share is spent")
     if ended == "out of time":
         st["attempts"] -= 1                              # cut by the clock or the settle: not a failed attempt

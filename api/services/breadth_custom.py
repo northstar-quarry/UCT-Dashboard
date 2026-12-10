@@ -995,6 +995,9 @@ def validate(rule) -> dict:
         return out
     if measure == "formula":
         out = {"measure": "formula", "expr": _check_expr(rule.get("expr"), [0])}
+        from api.services import breadth_custom_series as bcs
+        if len(formula_series(out)) > bcs.MAX_SERIES:
+            raise RuleError(f"a formula reads at most {bcs.MAX_SERIES} data series")
         for k, check in (("over", _check_over), ("show", _check_show)):
             if rule.get(k) is not None:
                 out[k] = check(rule[k])
@@ -1036,18 +1039,25 @@ def validate(rule) -> dict:
 
 
 def _check_expr(e, leaves: list, depth: int = 0) -> dict:
-    """{"col": KEY} | {"num": X} | {"add"|"sub"|"mul"|"div": [expr, expr]}. KEY = a Monitor column or "custom:<id>"."""
+    """{"col": KEY} | {"num": X} | {"series": TICKER} | {"add"|"sub"|"mul"|"div": [expr, expr]}. KEY = a Monitor
+    column or "custom:<id>"; TICKER = any series UCT serves as daily bars (breadth_custom_series, owner 2026-12-10)."""
     if not isinstance(e, dict) or len(e) != 1:
-        raise RuleError("a formula part is one of col, num, add, sub, mul, div")
+        raise RuleError("a formula part is one of col, num, series, add, sub, mul, div")
     if depth > 4:
         raise RuleError("the formula nests too deeply")
     (k, v), = e.items()
-    if k in ("col", "num"):
+    if k in ("col", "num", "series"):
         leaves[0] += 1
         if leaves[0] > MAX_EXPR_LEAVES:
             raise RuleError(f"a formula uses at most {MAX_EXPR_LEAVES} numbers and columns")
         if k == "num":
             return {"num": _num(v, "num")}
+        if k == "series":
+            from api.services import breadth_custom_series as bcs
+            t = bcs.normalize(v)
+            if t is None:
+                raise RuleError(f"there is no data series {v!r}")
+            return {"series": t}
         if not isinstance(v, str) or not (v in FORMULA_COLUMNS or _CUSTOM_REF.fullmatch(v)):
             raise RuleError(f"there is no Monitor column {v!r}")
         return {"col": v}
@@ -1105,13 +1115,29 @@ def formula_refs(rule: dict) -> list:
     return out
 
 
+def formula_series(rule: dict) -> list:
+    """The outside data series a formula reads (tickers), in order (duplicates once)."""
+    out: list = []
+
+    def walk(e):
+        (k, v), = e.items()
+        if k == "series" and v not in out:
+            out.append(v)
+        elif k in EXPR_OPS:
+            walk(v[0])
+            walk(v[1])
+    if rule.get("measure") == "formula":
+        walk(rule["expr"])
+    return out
+
+
 def formula_value(expr: dict, get) -> Optional[float]:
     """The formula on one session; `get(key)` = that column's value (None when it has none). Division by 0 → None."""
     (k, v), = expr.items()
     if k == "num":
         return v
-    if k == "col":
-        x = get(v)
+    if k in ("col", "series"):
+        x = get(v if k == "col" else f"series:{v}")
         return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
     a, b = formula_value(v[0], get), formula_value(v[1], get)
     if a is None or b is None:
@@ -1127,14 +1153,21 @@ def formula_value(expr: dict, get) -> Optional[float]:
 
 def formula_points(rule: dict, rows: list, custom: Optional[dict] = None) -> list:
     """[[date, value]] oldest first, over the Monitor's rows ({date, <key>: value}) and the member's other custom
-    columns' stored series ({"custom:<id>": {date: value}})."""
+    columns' stored series ({"custom:<id>": {date: value}}) and outside data ({"series:<T>": {date: close}}). A formula
+    of outside data alone runs over that data's own sessions (back past the Monitor's first day)."""
     custom = custom or {}
     out = []
-    for r in sorted(rows, key=lambda r: r.get("date") or ""):
-        d = r.get("date")
-        if not d:
-            continue
-        v = formula_value(rule["expr"], lambda k: (custom.get(k) or {}).get(d) if k.startswith("custom:") else r.get(k))
+    by_day = {r.get("date"): r for r in rows if r.get("date")}
+    days = set(by_day)
+    if not formula_refs(rule):
+        days = set()
+        for t in formula_series(rule):
+            days |= set(custom.get(f"series:{t}") or {})
+        days = days or set(by_day)
+    for d in sorted(days):
+        r = by_day.get(d) or {}
+        v = formula_value(rule["expr"], lambda k: (custom.get(k) or {}).get(d) if k.startswith(("custom:", "series:"))
+                          else r.get(k))
         if v is not None and math.isfinite(v):
             out.append([d, round(v, 4)])
     return out
@@ -1348,6 +1381,9 @@ def better_of(rule: dict) -> str:
     """"higher" or "lower": the member's choice, else read off the rule. A net (strong minus weak) reads higher."""
     if rule.get("better") in BETTER:
         return rule["better"]
+    if rule.get("measure") == "formula":            # (owner 2026-12-10) read off what its parts mean
+        from api.services import breadth_custom_shade as bcsh
+        return "lower" if bcsh.shade_of(rule)["tone"] == "lower" else "higher"
     if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS + PICKS + ("groups",) or not rule.get("when"):
         return "higher"
     return "lower" if _lean(rule["when"]) < 0 else "higher"
@@ -2095,6 +2131,8 @@ def _say_expr(e: dict, names: Optional[dict], top: bool = True) -> str:
     (k, v), = e.items()
     if k == "num":
         return _fmt_num(v)
+    if k == "series":
+        return f"{v}'s daily close"
     if k == "col":
         return (names or {}).get(v) or ("your column" if v.startswith("custom:") else FORMULA_COLUMNS.get(v, v))
     inner = f"{_say_expr(v[0], names, False)} {EXPR_OPS[k]} {_say_expr(v[1], names, False)}"
@@ -2102,7 +2140,9 @@ def _say_expr(e: dict, names: Optional[dict], top: bool = True) -> str:
 
 
 def _readback_formula(rule: dict, names: Optional[dict] = None) -> str:
-    return f"Each session, {_say_expr(rule['expr'], names)}, from the Monitor's columns."
+    src = "from the data series' daily closes" if not formula_refs(rule) else (
+        "from the Monitor's columns and outside data" if formula_series(rule) else "from the Monitor's columns")
+    return f"Each session, {_say_expr(rule['expr'], names)}, {src}."
 
 
 def _say_over(o: dict, base: str) -> str:
@@ -2385,9 +2425,28 @@ Grammar:
     group stock: ranked by `of` itself (no stat); `when` optional (only those stocks).
   A FORMULA over the Monitor's own columns (they all have full history), for anything built from them
     ("net new highs as a % of the universe", "advancers divided by decliners", "VIX minus its term structure"):
-    {"measure": "formula", "expr": E}   E := {"col": KEY} | {"num": X} | {"add"|"sub"|"mul"|"div": [E, E]}
+    {"measure": "formula", "expr": E}   E := {"col": KEY} | {"num": X} | {"series": TICKER}
+                                            | {"add"|"sub"|"mul"|"div": [E, E]}
     KEY: one of the Monitor columns listed below, or "custom:<id>" for one of the member's own columns (listed below
-    when they have any). Use a formula ONLY when the ask is built from these columns, not from stock conditions.
+    when they have any). Use a formula ONLY when the ask is built from these columns or outside data, not from
+    stock conditions.
+    OUTSIDE DATA, in a formula: {"series": TICKER} = that series' daily close each session (full history, each value
+    from the day it was public). TICKER is any stock / ETF symbol (sector ETFs XLK XLF XLE XLV XLY XLP XLI XLB XLU
+    XLRE XLC; SMH IGV KRE XBI ARKK; bonds TLT IEF SHY HYG LQD JNK; dollar UUP; gold GLD, silver SLV, oil USO, copper
+    CPER, natural gas UNG; IWM RSP DIA MDY EEM EFA FXI EWJ) or one of: INDEX:SPX INDEX:NDX INDEX:RUT INDEX:DJX;
+    CRYPTO:BTCUSD; yields ECON:UST3M ECON:UST2Y ECON:UST5Y ECON:UST10Y ECON:UST30Y, spreads ECON:UST10Y2Y
+    ECON:UST10Y3M, real yield ECON:UST10YTIPS, breakeven ECON:UST10YBE, dollar index ECON:USDOLLARIDX, fed funds
+    ECON:USFEDFUNDSU, Fed balance sheet ECON:USFEDBAL, reverse repo ECON:USRRP, TGA ECON:USTGA, CPI YoY ECON:USCPIYOY,
+    core CPI YoY ECON:USCORECPIYOY; credit spreads FRED:BAMLH0A0HYM2 (high yield) FRED:BAMLC0A0CM (investment grade)
+    FRED:BAMLH0A3HYC (CCC); FRED:NFCI financial conditions, FRED:STLFSI4 financial stress, FRED:M2SL M2,
+    FRED:PAYEMS payrolls, FRED:JTSJOL job openings, FRED:MORTGAGE30US, FRED:SOFR; volatility CBOE:VIX CBOE:VIX9D
+    CBOE:VIX3M CBOE:VIX6M CBOE:VVIX CBOE:SKEW CBOE:VXN CBOE:RVX; sentiment AAII:BULLS AAII:BEARS SENT:NAAIM;
+    UCT volume breadth VOL:UVOL VOL:DVOL VOL:UDR VOL:TRIN; exchange breadth NYSE:AD NASDAQ:AD NYSE:MCO;
+    COT positioning COT:<CODE>:LARGE|COMM|SMALL (net contracts: large specs, commercials, small traders) with CODE
+    ES (S&P 500) NQ YM VI (VIX) ZN ZB ZT ZF (Treasuries) DX (dollar) E6 J6 B6 (euro, yen, pound) GC SI HG PL (metals)
+    CL NG (oil, gas) ZC ZS ZW (grains) BTC ETH. Ratios are a div ("copper / gold" = div[series CPER, series GLD]),
+    a relative-strength line is a div too ("XLK vs the S&P" = div[series XLK, series SPY]); a % change or average
+    of one is an `over` on the formula. At most 4 different series in one formula.
   over (optional, on any number answer incl. formula): math ACROSS SESSIONS on the column's own daily values
     {"avg": N} N-session average | {"sum": N} | {"change": N} today minus N sessions ago | {"pct_change": N}
     | {"max": N} | {"min": N} | {"percentile": N} where today ranks 0-100 among the last N sessions (20-6000)
@@ -2605,7 +2664,8 @@ def list_metrics(owner: str) -> list:
     out = []
     for mid, name, rule, text, at in rows:
         r = json.loads(rule)
-        out.append({"id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
+        from api.services import breadth_custom_shade as bcsh
+        out.append({"shade": bcsh.shade_of(r), "id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
                     "measure": r["measure"], "readback": readback(r, names), "created_at": at,
                     "better": better_of(r), "late_start": late_start(r), "start_min": start_minutes(r),
                     "universe": r.get("universe") or "uct", "by": r.get("by"),

@@ -317,7 +317,7 @@ describe("2c. each lane's work has a hard ceiling, read from the module that cou
 
 const house = (slug) => HOUSE.indicators.find((h) => h.slug === slug).definition
 const withMeta = (def, meta) => ({ ...def, meta: { ...def.meta, ...meta } })
-const PER_BAR = lines('//@version=5', 'indicator("per bar")', 'var float s = 0.0', 'for i = 0 to 20000', '    s := s + i', 'plot(s)')
+const PER_BAR = lines('//@version=5', 'indicator("per bar")', 'var float s = 0.0', 'for i = 0 to 2000000', '    s := s + i', 'plot(s)')
 // ~100 instructions a pass, 1,000 passes a bar: under the per-bar ceiling and the loop ceiling, so the
 // WHOLE-RUN instruction ceiling is the one met (~bar 2,000 of 5,000)
 const WHOLE_RUN = lines('//@version=5', 'indicator("whole run")', 'var float a = 0.0', 'var float b = 0.0',
