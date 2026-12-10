@@ -12,6 +12,9 @@ os.environ.setdefault("BARS_META_FLUSH_SECONDS", "0")
 # met that thread's connection: "database is locked". A test that exercises the warm-up sets `WARM_ENABLED` itself
 # (tests/test_bars_boot_warm.py); the thread is also joined with its test (`BARS_REFRESH_THREADS` below).
 os.environ.setdefault("BARS_API_WARMUP", "0")
+# A read outside the session re-reads its ticker from the vendor in the background (bars_live_fresh): by the wall clock,
+# so never in a test that does not ask for it (tests/test_bars_live_fresh.py).
+os.environ.setdefault("BARS_LIVE_HEAL_ON_READ", "0")
 # (2026-12-08) /api/ticker-search keeps an answer for 15 s in production; a suite that changes what a search should
 # return between two requests would read the kept one. Tests of the keeping itself set it (tests/test_ticker_search_cache.py).
 os.environ.setdefault("TICKER_SEARCH_CACHE_S", "0")
