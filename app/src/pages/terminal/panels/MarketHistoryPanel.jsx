@@ -257,7 +257,7 @@ function MarketHistoryRead({ code, index, pick }) {
     <div className={styles.toolbar} role="toolbar" aria-label="Market history controls">
       <label className={`${styles.muted} ${styles.pick}`}>
         Index{' '}
-        <Select value={index} onChange={(e) => pick(e.target.value)} options={INDEX_OPTIONS} className={styles.chip} data-testid="terminal-mkth-index" />
+        <Select value={index} onChange={(e) => pick(e.target.value)} options={INDEX_OPTIONS} className={styles.chip} data-testid="terminal-mkth-index" data-reload-safe="" />
       </label>
       {ix.state === 'ok' && ix.episodes.length ? <PanelColumns table={table} testId="terminal-mkth-columns" /> : null}
     </div>

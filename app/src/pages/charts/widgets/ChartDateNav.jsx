@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './ChartDateNav.module.css'
 import { parseDate, maskMDY } from '../../../components/chart/dateText'
+import { markFieldsSaved } from '../../../lib/reloadHolds'
 
 // Time Navigator — the top-bar date box (MarketSmith-style). Sits between the
 // timeframe buttons and the info fields. Type a date + Enter (or pick from the
@@ -262,7 +263,11 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
         onFocus={(e) => { wentRef.current = false; setEditing(true); setDraft(fmtDate(meta?.rightMs)); requestAnimationFrame(() => e.target.select()) }}
         onChange={(e) => { const t = maskMDY(e.target.value); setDraft(t); onDraft?.(t, parseDate(t, { whole: true })) }}
         // (review of #3722, F3) leaving the field ends the draft too, except the blur that follows a Go (`wentRef`)
-        onBlur={() => { setEditing(false); if (!wentRef.current) onDraft?.('', null); wentRef.current = false }}
+        // ...and it ends the quiet reload's hold (lib/reloadHolds.js): a date gone to (Enter, which blurs) is the chart's
+        // committed view date, which the quiet reload carries over (lib/restoredView.js); a draft left without Enter is
+        // dropped by this box itself (it shows the chart's date again), so nothing is left to lose. WHILE a date is typed
+        // and not yet committed, the field holds.
+        onBlur={(e) => { setEditing(false); if (!wentRef.current) onDraft?.('', null); wentRef.current = false; markFieldsSaved(e.currentTarget) }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); submit(); e.currentTarget.blur() }
           else if (e.key === 'Escape') { setEditing(false); onDraft?.('', null); e.currentTarget.blur() }

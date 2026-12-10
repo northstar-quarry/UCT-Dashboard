@@ -249,12 +249,12 @@ export default function SectorEarningsPanel({ season: seasonProp = null, metric:
       <label className={`${styles.muted} ${styles.pick}`}>
         Season{' '}
         <Select value={season} onChange={(e) => pickSeason(e.target.value)} options={seasonOptions} className={styles.chip}
-          data-testid="terminal-ernsc-season" />
+          data-testid="terminal-ernsc-season" data-reload-safe="" />
       </label>
       <label className={`${styles.muted} ${styles.pick}`}>
         Measure{' '}
         <Select value={metric} onChange={(e) => pickMetric(e.target.value)} options={METRIC_OPTIONS} className={styles.chip}
-          data-testid="terminal-ernsc-metric" />
+          data-testid="terminal-ernsc-metric" data-reload-safe="" />
       </label>
       <PanelColumns table={table} testId="terminal-ernsc-columns" />
     </div>

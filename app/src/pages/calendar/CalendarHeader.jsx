@@ -486,7 +486,7 @@ export default function CalendarHeader({
   ))
 
   const sortSelect = (
-    <Select aria-label="Sort" className={styles.sel} value={filters.sort} onChange={e => set('sort', e.target.value)}>
+    <Select aria-label="Sort" data-reload-safe="" className={styles.sel} value={filters.sort} onChange={e => set('sort', e.target.value)}>
       {SORTS.map(([k, lbl]) => <option key={k} value={k}>Sort: {lbl}</option>)}
     </Select>
   )
@@ -494,24 +494,24 @@ export default function CalendarHeader({
     <>
       <div className={styles.filterRow}>
         <label className={styles.filterLbl}>Min avg vol</label>
-        <Input aria-label="Minimum average volume" className={styles.filterInput} type="number" min={0} inputMode="numeric"
+        <Input aria-label="Minimum average volume" data-reload-safe="" className={styles.filterInput} type="number" min={0} inputMode="numeric"
                placeholder="e.g. 500000" value={filters.minAvgVol ?? ''}
                onChange={e => setNum('minAvgVol', e.target.value)} />
       </div>
       <div className={styles.filterRow}>
         <label className={styles.filterLbl}>Price min ($)</label>
-        <Input aria-label="Minimum price" className={styles.filterInput} type="number" min={0} inputMode="decimal"
+        <Input aria-label="Minimum price" data-reload-safe="" className={styles.filterInput} type="number" min={0} inputMode="decimal"
                placeholder="e.g. 5" value={filters.priceMin ?? ''}
                onChange={e => setNum('priceMin', e.target.value)} />
       </div>
       <div className={styles.filterRow}>
         <label className={styles.filterLbl}>Price max ($)</label>
-        <Input aria-label="Maximum price" className={styles.filterInput} type="number" min={0} inputMode="decimal"
+        <Input aria-label="Maximum price" data-reload-safe="" className={styles.filterInput} type="number" min={0} inputMode="decimal"
                placeholder="e.g. 500" value={filters.priceMax ?? ''}
                onChange={e => setNum('priceMax', e.target.value)} />
       </div>
       <label className={styles.gearRow} title="Hide reporters whose date is only a projection">
-        <Checkbox checked={!!filters.confirmedOnly}
+        <Checkbox checked={!!filters.confirmedOnly} data-reload-safe=""
                onChange={e => set('confirmedOnly', e.target.checked)} /> Confirmed dates only
       </label>
     </>
@@ -519,7 +519,7 @@ export default function CalendarHeader({
 
   const sourcesCheckboxes = SOURCES.map(([k, lbl]) => (
     <label key={k} className={styles.gearRow}>
-      <Checkbox checked={mySources.includes(k)} onChange={() => toggleSource(k)} /> {lbl}
+      <Checkbox checked={mySources.includes(k)} data-reload-safe="" onChange={() => toggleSource(k)} /> {lbl}
     </label>
   ))
 
@@ -570,7 +570,7 @@ export default function CalendarHeader({
       {view !== 'month' && availableSectors.length > 1 && (
         <div className={styles.sheetSec}>
           <div className={styles.sheetLbl}>Sector</div>
-          <Select aria-label="Sector" className={styles.sel} value={filters.sector || ''}
+          <Select aria-label="Sector" data-reload-safe="" className={styles.sel} value={filters.sector || ''}
                   onChange={e => set('sector', e.target.value || null)}>
             <option value="">All sectors</option>
             {availableSectors.map(([s, c]) => (

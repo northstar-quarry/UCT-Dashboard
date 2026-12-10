@@ -39,7 +39,8 @@
 // through their own view lock (components/StockChart.jsx `viewLockKey`, written at every pan or zoom settle on /charts,
 // so always written before the 30 s input settle ends). Scroll positions are BEST EFFORT (a list that renders
 // differently after the reload may land elsewhere). Not restored: which pane was active, and the zoom of a grid cell
-// (both are not persisted by the charts page).
+// (both are not persisted by the charts page). Each chart's COMMITTED view date (its date box) comes back too, through this
+// reload's one-shot note only (lib/restoredView.js: never stored anywhere a member's own reload would read it).
 //
 // Loaded lazily (lib/buildWatch.js imports it only once a newer build is confirmed, or to restore after a quiet
 // reload), so first open pays nothing for it.
@@ -50,6 +51,7 @@ import { shouldDeferReload, reloadNow } from './reloadGuard'
 import { isAppVisible, onDeskHiddenChange } from './deskVisibility'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from './serverClock'
+import { captureViewDates, seedRestoredViewDates } from './restoredView'
 import { onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
 
 /** No input for this long and the visible page is quiet (outside the regular session, or past the cap). */
@@ -280,6 +282,7 @@ export function restoreAfterQuietReload({
   const r = _readJson(store, RESTORE_KEY)
   try { store?.removeItem(RESTORE_KEY) } catch { /* none */ }
   if (!r || !(now - r.at >= 0 && now - r.at <= RESTORE_MAX_AGE_MS)) return null
+  seedRestoredViewDates(r.views)                               // each chart's committed view date (lib/restoredView.js)
   warm(r.warm)                                                 // the warm set, whatever page the reload came back on
   const here = loc ? `${loc.pathname}${loc.search}${loc.hash}` : null
   if (r.url === here) apply(r.scroll)
@@ -307,6 +310,7 @@ export function armQuietReload(target, {
   reload = () => reloadNow(),
   capture = () => captureScroll(win, doc),
   held = () => captureHeld(),
+  views = () => captureViewDates(),
   setTimer = (fn, ms) => setInterval(fn, ms),
   clearTimer = (h) => clearInterval(h),
   presses = (cb) => onPress(cb, PRESSES),
@@ -357,7 +361,7 @@ export function armQuietReload(target, {
       try {
         store?.setItem(LAST_KEY, JSON.stringify({ target, at: now() }))
         const here = win?.location ? `${win.location.pathname}${win.location.search}${win.location.hash}` : null
-        store?.setItem(RESTORE_KEY, JSON.stringify({ at: now(), url: here, target, scroll: capture(), warm: held() }))
+        store?.setItem(RESTORE_KEY, JSON.stringify({ at: now(), url: here, target, scroll: capture(), warm: held(), views: views() }))
       } catch { /* a reload without its restore is still a reload */ }
       disarm()
       reload()

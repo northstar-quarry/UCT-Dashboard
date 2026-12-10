@@ -372,7 +372,7 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
         {lineView ? (
           <label className={`${form.field} ${styles.pick}`}>
             Line
-            <Select className={form.input} value={lineId} options={lineOptions} onChange={(e) => commit({ line: e.target.value })} data-testid="terminal-fund-line-metric" />
+            <Select className={form.input} value={lineId} options={lineOptions} onChange={(e) => commit({ line: e.target.value })} data-testid="terminal-fund-line-metric" data-reload-safe="" />
           </label>
         ) : (
           <button type="button" className={styles.chip} aria-pressed={showDates} onClick={() => setShowDates(!showDates)} data-testid="terminal-fund-dates">

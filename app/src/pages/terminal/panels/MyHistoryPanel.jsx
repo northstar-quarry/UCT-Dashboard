@@ -522,7 +522,7 @@ function MyHistoryForTicker({ sym: s, code, account: accountProp }) {
           <label className={own.filter}>
             Account
             <Select value={pick.mode === 'all' ? 'ALL' : String(pick.ordinal)} onChange={(e) => choose(e.target.value)}
-              data-testid="terminal-myh-account-pick"
+              data-testid="terminal-myh-account-pick" data-reload-safe=""
               options={[...served.accounts.map((acc, i) => ({ value: String(i + 1), label: acc.name })), { value: 'ALL', label: 'All accounts together' }]} />
           </label>
         ) : null}

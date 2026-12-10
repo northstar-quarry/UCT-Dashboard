@@ -248,7 +248,8 @@ export default function ScatterPanel({ universe = null, yKey: yProp = null, xKey
   const axisSelect = (label, value, set, testId) => (
     <label className={`${styles.muted} ${styles.pick}`}>
       {label}{' '}
-      <Select value={value} onChange={(e) => set(e.target.value)} data-testid={testId} className={styles.chip}>
+      <Select value={value} onChange={(e) => set(e.target.value)} data-testid={testId} className={styles.chip}
+        data-reload-safe={unsaved ? undefined : ''}>
         {[...new Set(catalog.map((m) => m.group || ''))].map((g) => (
           <optgroup key={g} label={g || 'Metrics'}>
             {catalog.filter((m) => (m.group || '') === g).map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}

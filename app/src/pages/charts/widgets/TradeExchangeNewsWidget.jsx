@@ -757,6 +757,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
             value={watchlistId}
             onChange={(e) => patchOpts({ watchlistId: e.target.value || null })}
             aria-label="Filter by watchlist"
+            data-reload-safe=""
             title="Only headlines naming a symbol on this watchlist"
             options={listOptions}
           />

@@ -211,7 +211,7 @@ export default function SavedHeadlines({ active, opts, patchOpts, linkedSym, onS
             placeholder={onBoard ? 'Search saved headlines and notes…' : 'Search...'} aria-label="Search saved headlines and notes" maxLength={120} />
           {queryRaw && <button type="button" className={news.searchClear} onClick={() => setQueryRaw('')} aria-label="Clear search" title="Clear">×</button>}
         </span>
-        <Input className={`${news.searchInput} ${styles.tickerInput}`} value={ticker} maxLength={12} placeholder="Ticker" aria-label="Filter by ticker"
+        <Input className={`${news.searchInput} ${styles.tickerInput}`} value={ticker} maxLength={12} placeholder="Ticker" aria-label="Filter by ticker" data-reload-safe=""
           onChange={(e) => patchOpts({ ticker: e.target.value.toUpperCase().replace(/[^A-Z0-9.$-]/g, '') || null })} />
         {onBoard ? (
           <ListPicker value={activeCollection} options={colOptions} menuVars={menuVars}
@@ -219,7 +219,7 @@ export default function SavedHeadlines({ active, opts, patchOpts, linkedSym, onS
             allLabel={`All saved`} menuLabel="Show" ariaLabel="Filter by collection"
             title="Only saved headlines in this collection" findLabel="Find a collection…" />
         ) : (
-          <Select className={news.listSelect} value={activeCollection} aria-label="Filter by collection"
+          <Select className={news.listSelect} value={activeCollection} aria-label="Filter by collection" data-reload-safe=""
             onChange={(e) => patchOpts({ collection: e.target.value || null })} options={colOptions} />
         )}
       </div>

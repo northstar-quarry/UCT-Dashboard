@@ -672,6 +672,7 @@ function SourceCustomizer({ mySources, setMySources }) {
             <label key={k} className={styles.gearRow}>
               <Checkbox
                 checked={mySources.includes(k)}
+                data-reload-safe=""
                 onChange={() => toggleSource(k)}
               />
               {' '}{lbl}

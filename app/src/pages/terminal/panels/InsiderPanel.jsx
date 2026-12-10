@@ -105,12 +105,12 @@ function InsiderBuysView({ side: sideProp, window: windowProp }) {
     <div className={form.form} data-testid="terminal-insider-form">
       <label className={form.field}>
         Side{' '}
-        <Select value={side} onChange={(e) => choose({ side: e.target.value })} data-testid="terminal-insider-side"
+        <Select value={side} onChange={(e) => choose({ side: e.target.value })} data-testid="terminal-insider-side" data-reload-safe=""
           options={Object.entries(INS_SIDES).map(([value, s]) => ({ value, label: s.label }))} />
       </label>
       <label className={form.field}>
         Window{' '}
-        <Select value={String(window)} onChange={(e) => choose({ window: Number(e.target.value) })} data-testid="terminal-insider-window"
+        <Select value={String(window)} onChange={(e) => choose({ window: Number(e.target.value) })} data-testid="terminal-insider-window" data-reload-safe=""
           options={Object.entries(INS_WINDOWS).map(([value, w]) => ({ value, label: w.label }))} />
       </label>
     </div>

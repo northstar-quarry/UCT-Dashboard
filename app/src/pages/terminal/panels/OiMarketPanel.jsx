@@ -73,12 +73,12 @@ export default function OiMarketPanel({ view: viewProp, side: sideProp }) {
     <div className={form.form} data-testid="terminal-oim-form">
       <label className={form.field}>
         Show{' '}
-        <Select value={pick.view} onChange={(e) => choose({ view: e.target.value })} data-testid="terminal-oim-view"
+        <Select value={pick.view} onChange={(e) => choose({ view: e.target.value })} data-testid="terminal-oim-view" data-reload-safe=""
           options={Object.entries(OI_VIEWS).map(([value, v]) => ({ value, label: v.label }))} />
       </label>
       <label className={form.field}>
         Side{' '}
-        <Select value={pick.side} onChange={(e) => choose({ side: e.target.value })} data-testid="terminal-oim-side"
+        <Select value={pick.side} onChange={(e) => choose({ side: e.target.value })} data-testid="terminal-oim-side" data-reload-safe=""
           options={Object.entries(OI_SIDES).map(([value, s]) => ({ value, label: s.label }))} />
       </label>
       {view.rows.length ? <PanelColumns table={table} testId="terminal-oim-columns" /> : null}
