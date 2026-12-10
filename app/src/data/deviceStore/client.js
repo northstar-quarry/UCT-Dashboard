@@ -247,6 +247,7 @@ export function createDeviceClient({
   const pending = new Map()      // id → resolve
   const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
+  let diskAskErrors = 0          // desktop free-disk asks the bridge failed (diagnostics, TERM-033)
   const cache = new Map()        // `${tf}|${SYM}` → {cols, at, bytes} (LRU: Map order)
   let cacheBytes = 0             // the columns' bytes the cache holds (SYNC_CACHE_MAX_BYTES)
   const reads = new Map()        // `${tf}|${SYM}` → in-flight read
@@ -548,7 +549,10 @@ export function createDeviceClient({
     // the desktop app: the PC's free disk first (DISK_ASK_MS at most), then the same ask with `disk`
     let timer = null
     const late = new Promise((resolve) => { timer = setTimer(() => resolve(null), DISK_ASK_MS) })
-    return Promise.race([Promise.resolve(ask).catch(() => null), late]).then((d) => {
+    // ⛔ (TERM-033) a bridge that FAILS is not one that answered "unknown": the failure is counted (`diskAskErrors`)
+    // and named, then the ask goes out without `disk` exactly as for no answer (the engine keeps every pack)
+    const failed = (e) => { diskAskErrors++; return { failed: String(e?.message || e || 'error') } }
+    return Promise.race([Promise.resolve(ask).catch(failed), late]).then((d) => {
       if (timer != null) clearTimer(timer)
       const free = d?.free, total = d?.total
       const ok = Number.isFinite(free) && Number.isFinite(total) && free >= 0 && total > 0
@@ -757,6 +761,8 @@ export function createDeviceClient({
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
     readTimeouts() { return readTimeouts },
+    /** Diagnostics: the desktop bridge's free-disk asks that failed (each one's ingest ask went out without `disk`). */
+    diskAskErrors() { return diskAskErrors },
     /** Diagnostics: which file the copy this page holds of (sym, tf) came from, 'main' | 'ext' (the leader marks a copy
      *  from an EXT pack), or null when the page holds none now. No worker question, and the cache is not touched. */
     packOf(sym, tf) {

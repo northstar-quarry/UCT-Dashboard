@@ -226,7 +226,9 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
     liveTiming() {
       const c = current()
-      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) }
+      // ⛔ (TERM-033) a failed ask answers `{error}`, never the `null` of "no feed yet": a reader takes only a `through`
+      const failed = (e) => ({ error: String(e?.message || e || 'error') })
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(failed) : Promise.resolve(null) } catch (e) { return Promise.resolve(failed(e)) }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */
