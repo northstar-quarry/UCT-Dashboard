@@ -92,11 +92,12 @@ function grow(s) {
  * @param {boolean} [o.dailyServerRow]   today's D bar from the server's own row (from the open: the developing bar) (forming.js
  *   DEVICE_DAILY_SERVER_ROW; the frames' DAILY section, consumer.js)
  * @param {boolean} [o.eth]              keep today's extended-hours bars too (extHours.js; setEth)
- * @param {(sym:string) => boolean} [o.ethHolds]  ...of which tickers: those an extended-hours pack holds (engine.ethHolds).
- *   Nothing can be handed out of any other (an extended copy is the pack's rows, then today's), and there are six times
- *   as many of them (2026-12-10: 9,000 tickers on the device, 1,500 in a pack)
+ * @param {() => Set<string>} [o.ethNames]  ...of which tickers: those the extended-hours packs hold (engine.ethNames), as
+ *   the day's bars start (`ethList`). Nothing can be handed out of any other (an extended copy is the pack's rows, then
+ *   today's), and there are six times as many of them (2026-12-10: 9,000 tickers on the device, 1,500 in a pack). None
+ *   given: every ticker.
  */
-export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds = () => true, formingIntraday = DEVICE_FORMING_INTRADAY,
+export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames = null, formingIntraday = DEVICE_FORMING_INTRADAY,
   formingDaily = DEVICE_FORMING_DAILY, dailyServerRow = DEVICE_DAILY_SERVER_ROW } = {}) {
   let day = null                 // 'YYYY-MM-DD' of the bars held
   let lastMinute = null          // unix minute of the newest frame applied (its minute is complete)
@@ -107,6 +108,18 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds
   let ethOn = eth === true       // extended-hours bars are kept (`ethSeries`: those bars alone, and the '60e' series)
   let ethWhole = ethOn           // ...since the day began: only then can one be handed out
   const ethSeries = new Map()
+  // ⛔ (review of #4646) THE TICKERS KEPT ARE SETTLED WHEN THE DAY'S BARS START, and they are the only ones handed out. Asked
+  // of the packs as they are at each bar, a ticker that joined one mid-day had lost its bars until then, and its copy read
+  // as whole: an extended chart without today's pre-market. One that joins later waits for the next start of the day.
+  // (A ticker the device knows under two spellings is left out: its bars would be filed under the other one.)
+  const _listNow = () => {
+    if (!ethNames) return null
+    const out = new Set()
+    for (const k of ethNames()) if (nameOf(k.replace(/-/g, '.')) === k && nameOf(k.replace(/\./g, '-')) === k) out.add(k)
+    return out
+  }
+  let ethList = null
+  const _listed = (name) => ethList === null || ethList.has(name)
   const dailyRows = new Map()    // SYM (the seed's name) → { o, h, l, c, v }: the server's day row (FLAG_DAILY)
   let dailyOk = false            // the consumer vouches: those rows are the server's current ones
   const stats = { upserts: 0, kept: 0, gaps: 0, stale: 0, resets: 0 }
@@ -139,15 +152,16 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds
     stats.kept++
   }
 
-  function _ethClear() { ethSeries.clear(); ethWhole = ethOn }
+  function _ethClear() { ethSeries.clear(); ethWhole = ethOn; ethList = ethOn ? _listNow() : null }
+  _ethClear()
 
   /** The rollup's sink (lib/minuteFrames/rollup.js header). */
   const sink = {
     upsert(sym, tf, bar) {
       stats.upserts++
       if (ethOn && (tf === '60e' || (_ETH_TFS.has(tf) && !isRthBar(bar.t)))) {
-        const name = ethHolds(sym) ? nameOf(sym) : null
-        if (name) _put(name, tf, bar, ethSeries)
+        const name = nameOf(sym)
+        if (name && _listed(name)) _put(name, tf, bar, ethSeries)
         return
       }
       if (!_TFS.has(tf)) return
@@ -158,8 +172,8 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds
     stale(sym, tf) {
       const hours = tf === '60e' && ethOn
       if (!hours && !_TFS.has(tf)) return
-      const name = hours && !ethHolds(sym) ? null : nameOf(sym)
-      if (!name) return
+      const name = nameOf(sym)
+      if (!name || (hours && !_listed(name))) return
       stats.stale++
       const into = hours ? ethSeries : series
       let s = into.get(keyOf(name, tf))
@@ -255,10 +269,11 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds
 
   /** Today's bars of (sym, tf) with BOTH sessions, under the same rules at the extended clock (`tf`: the timeframe of an
    *  extended-hours slot; its 60 is the clock grid). ⛔ Any gap since 04:00 refuses, and so does a day whose extended bars
-   *  were not kept from its start. */
+   *  were not kept from its start, and a ticker that joined a pack since (`ethList`). */
   function _readEth(sym, tf, seedAsof) {
     if (!day || lastMinute == null) return { res: null, why: 'no-day' }
     if (!ethOn || !ethWhole) return { res: null, why: 'eth-off' }
+    if (!_listed(sym)) return { res: null, why: 'eth-late' }
     if (seedAsof !== prevSessionISO(day)) return { res: null, why: 'other-session' }
     if (gapAny) return { res: null, why: 'gap' }
     const through = (lastMinute + 1) * 60
@@ -294,7 +309,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds
     setEth(on) {
       if ((on === true) === ethOn) return
       ethOn = on === true
-      ethSeries.clear()
+      _ethClear()
       ethWhole = ethOn && lastMinute == null && !series.size
     },
     /**
@@ -306,6 +321,8 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethHolds
     read: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).res,
     /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series. */
     why: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).why,
+    /** Are `sym`'s extended-hours bars kept today? (the rollup's `only`: the one list, `ethList`) */
+    ethKeeps(sym) { if (!ethOn) return false; const name = nameOf(sym); return !!name && _listed(name) },
     /** The day held and the newest minute applied (unix minute), for diagnostics and freshness. */
     state: () => ({ day, lastMinute, gapRth, gapAny, series: series.size, ethSeries: ethSeries.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
     /** Drop everything (a re-sync replays the day into a clean overlay). */

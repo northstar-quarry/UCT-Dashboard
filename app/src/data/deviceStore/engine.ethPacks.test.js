@@ -112,31 +112,95 @@ describe('the extended-hours packs on the device', () => {
     expect(eng.read(SYM, 'e5').t.length).toBe(192 + DAY.expected[SYM]['5'].length)
   })
 
-  it('today\'s extended bars are kept for the tickers an extended pack holds, and no other; the regular ones for every ticker', async () => {
-    const { eng } = await boot()
-    expect([eng.ethHeld(), eng.ethHolds(SYM), eng.ethHolds(SYM.toLowerCase()), eng.ethHolds('ZZZZ'), eng.ethHolds(null)]).toEqual([true, true, true, false, false])
-    const none = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async () => new Response('', { status: 404 }), now: () => AFTER_DAY })
-    expect([none.ethHeld(), none.ethHolds(SYM)]).toEqual([false, false])
-
-    const day = (ethHolds) => {
-      const o = createLiveOverlay({ eth: true, ...(ethHolds ? { ethHolds } : {}) })
-      const r = createMinuteRollup({ sink: o.sink, tfs: [...STORED_TFS, '60e'], ...(ethHolds ? { only: { '60e': ethHolds } } : {}) })
-      o.sink.reset({ day: DAY.day })
-      for (const f of FRAMES()) { r.applyFrame(f); o.sink.frameDone({ day: DAY.day, seq: f.seq, minute: f.minute }) }
-      return { o, r }
+  // the device's own wiring (workerCore): the overlay asks the engine for the packs' tickers, the rollup asks the overlay
+  const OTHER = Object.keys(DAY.expected).find((s) => s !== SYM && DAY.expected[s]['5'].some((b) => !isRthBar(b[0])))
+  async function device({ eth = true } = {}) {
+    const asof = '2026-11-17'
+    const rth = yesterday(300).filter((b) => isRthBar(b.t))
+    const files = {
+      'b1/5': seedPackOf({ [SYM]: rth, [OTHER]: rth }, { tf: '5', asof, build: 'b1' }),
+      'h1/5': seedPackOf({ [SYM]: yesterday(300) }, { tf: '5', asof, build: 'h1' }),
+      'h1/60': seedPackOf({ [SYM]: yesterday(3600) }, { tf: '60', asof, build: 'h1' }),
+      'h2/5': seedPackOf({ [SYM]: yesterday(300), [OTHER]: yesterday(300) }, { tf: '5', asof, build: 'h2' }),
+      'h2/60': seedPackOf({ [SYM]: yesterday(3600), [OTHER]: yesterday(3600) }, { tf: '60', asof, build: 'h2' }),
     }
-    const all = day(null)
-    const held = day((s) => s === SYM)
-    const other = Object.keys(DAY.expected).find((s) => s !== SYM)
-    expect(other, 'NON-VACUITY: another ticker trades').toBeTruthy()
-    expect(all.o.state().ethSeries, 'NON-VACUITY: kept for both before').toBeGreaterThan(5)
-    expect(held.o.state().ethSeries, '1, 5, 15, 30 and the extended hour').toBe(5)
-    expect(held.r.peek(other, '60e')).toBe(null)
-    expect(held.r.peek(SYM, '60e')).not.toBe(null)
-    const read = (d, s, tf) => { const c = d.o.read(s, tf, '2026-11-17')?.cols; return c ? rowsOf(c) : null }
-    for (const tf of ['e1', 'e5', 'e15', 'e30', 'e60']) expect([tf, read(held, SYM, tf)]).toEqual([tf, read(all, SYM, tf)])
-    for (const s of [SYM, other]) for (const tf of ['1', '5', '15', '30', '60']) expect([s, tf, read(held, s, tf)]).toEqual([s, tf, read(all, s, tf)])
-    expect(held.o.state().series).toBe(all.o.state().series)
+    const entry = (build, tf) => ({ url: `${build}/${tf}`, bytes: files[`${build}/${tf}`].length, sha256: sha(files[`${build}/${tf}`]), complete: { proven: true } })
+    const eng = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async (u) => new Response(files[u]), now: () => AFTER_DAY })
+    await eng.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { 5: entry('b1', '5') }, splits: { session: '2026-11-18', symbols: {} } })
+    const overlay = createLiveOverlay({ nameOf: (s) => eng.seedName(s), eth, ethNames: () => eng.ethNames() })
+    eng.attachLive(overlay)
+    const r = createMinuteRollup({ sink: overlay.sink, tfs: [...STORED_TFS, '60e'], only: { '60e': overlay.ethKeeps } })
+    return {
+      eng, overlay, r,
+      land: async (build) => expect((await eng.ingestEth({ v: 1, kind: 'ffseed', session: 'eth', build, tfs: { 5: entry(build, '5'), 60: entry(build, '60') } })).map((x) => x.status)).toEqual(['ingested', 'ingested']),
+      play: (frames) => { for (const f of frames) { r.applyFrame(f); overlay.sink.frameDone({ day: DAY.day, seq: f.seq, minute: f.minute }) } },
+      start: () => { r.reset(); overlay.sink.reset({ day: DAY.day }) },            // the day's bars start (consumer.js startDay)
+      today: (s, tf) => { const c = eng.read(s, tf); return [eng.why(s, tf), rowsOf(c, tf === 'e5' ? 192 : 16), c.through] },
+    }
+  }
+  const REFUSED = [[], CLOSE_20]
+  const whole = (s) => ({ e5: ['ok', DAY.expected[s]['5'], Date.UTC(2026, 10, 19, 1, 0) / 1000], e60: ['ok', DAY.expected[s]['60e'], Date.UTC(2026, 10, 19, 1, 0) / 1000] })
+  const CUT = 500                                                          // 04:00 .. 12:20 ET: the pre-market, and some of the session
+
+  it('⛔ a ticker that joins a pack mid-day is refused today\'s bars (its pre-market was not kept) until the day is read again', async () => {
+    const d = await device()
+    d.start()
+    d.play(FRAMES().slice(0, CUT))
+    await d.land('h1')                                                     // the first pack of all
+    d.play(FRAMES().slice(CUT))
+    for (const tf of ['e5', 'e60']) expect([tf, ...d.today(SYM, tf)]).toEqual([tf, 'seed-only:eth-late', ...REFUSED])
+    expect(d.overlay.state().ethSeries, 'nothing kept that could be handed out').toBe(0)
+    d.start()
+    d.play(FRAMES().slice(0, CUT))
+    expect(d.today(SYM, 'e5')[0], 'read again from 04:00').toBe('ok')
+
+    await d.land('h2')                                                     // ...and a later one that adds a ticker
+    d.play(FRAMES().slice(CUT))
+    for (const tf of ['e5', 'e60']) {
+      expect([tf, ...d.today(OTHER, tf)]).toEqual([tf, 'seed-only:eth-late', ...REFUSED])
+      expect([tf, d.today(SYM, tf)], 'the one that was there all day').toEqual([tf, whole(SYM)[tf]])
+    }
+    d.start()
+    d.play(FRAMES())
+    for (const s of [SYM, OTHER]) for (const tf of ['e5', 'e60']) expect([s, tf, d.today(s, tf)]).toEqual([s, tf, whole(s)[tf]])
+  })
+
+  it('turned on mid-day: refused until the next day starts, then whole, with no new consumer', async () => {
+    const d = await device({ eth: false })
+    await d.land('h1')
+    d.start()
+    d.play(FRAMES().slice(0, CUT))
+    d.overlay.setEth(true)
+    d.play(FRAMES().slice(CUT))
+    for (const tf of ['e5', 'e60']) expect([tf, ...d.today(SYM, tf)]).toEqual([tf, 'seed-only:eth-off', ...REFUSED])
+    d.start()
+    d.play(FRAMES())
+    for (const tf of ['e5', 'e60']) expect([tf, d.today(SYM, tf)]).toEqual([tf, whole(SYM)[tf]])
+  })
+
+  it('today\'s extended bars are kept for the packs\' tickers and no other; the regular ones for every ticker, the same', async () => {
+    const d = await device()
+    await d.land('h1')
+    d.start()
+    d.play(FRAMES())
+    expect(d.overlay.state().ethSeries, '1, 5, 15, 30 and the extended hour of one ticker').toBe(5)
+    expect([d.overlay.ethKeeps(SYM), d.overlay.ethKeeps(OTHER), d.overlay.ethKeeps('ZZZZ')]).toEqual([true, false, false])
+    expect([d.r.peek(SYM, '60e') != null, d.r.peek(OTHER, '60e')]).toEqual([true, null])
+    const off = await device({ eth: false })
+    off.start()
+    off.play(FRAMES())
+    expect([off.overlay.state().ethSeries, off.r.peek(SYM, '60e')]).toEqual([0, null])
+    for (const s of [SYM, OTHER]) for (const tf of ['1', '5', '15', '30', '60']) {
+      const of = (x) => { const c = x.overlay.read(s, tf, '2026-11-17').cols; return [s, tf, rowsOf(c)] }
+      expect(of(d)).toEqual(of(off))
+    }
+  })
+
+  it('a ticker the device knows under two spellings is left out (its bars would be filed under the other)', () => {
+    const names = new Set(['A-B', 'A.B', 'C-D'])
+    const nameOf = (s) => (names.has(s) ? s : names.has(s.replace('.', '-')) ? s.replace('.', '-') : null)
+    const o = createLiveOverlay({ nameOf, eth: true, ethNames: () => new Set(['A-B', 'C-D']) })
+    expect([o.ethKeeps('A.B'), o.ethKeeps('A-B'), o.ethKeeps('C.D'), o.ethKeeps('C-D')]).toEqual([false, false, true, true])
   })
 
   it('a minute missing anywhere since 04:00 refuses today: the pre-market counts here', async () => {

@@ -324,7 +324,6 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   let overlay = null
   /** every symbol any held timeframe file names (the overlay keeps only these), rebuilt lazily */
   let names = null
-  let ethNames = null             // the extended-hours packs' tickers (ethHolds)
   const inflight = new Map()   // tf → ingest promise
   let opening = null
   const tfOpening = new Map()  // stored tf → the promise of its own open (openTf)
@@ -401,7 +400,6 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   function _install(tf, entry) {
     names = null
-    ethNames = null
     const old = live.get(tf)
     live.set(tf, { ...entry, scratch: new Uint8Array(4096), bad: 0, asofMax: _asofMaxOf(entry.index) })
     if (old && old.handle !== entry.handle) { try { old.handle.close() } catch { /* gone */ } }
@@ -880,13 +878,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** The name a held file uses for `sym` ('BRK-B' or 'BRK.B' spelling), or null when none holds it. */
     /** Is an extended-hours pack held (tfs.ETH_TFS)? */
     ethHeld() { return ETH_TFS.some((tf) => live.has(ethSlot(tf))) },
-    /** Does one hold `sym`? (live.js: today's extended-hours bars are kept for these tickers only; asked of every extended
-     *  bar of the day, so from one set.) */
-    ethHolds(sym) {
-      if (!ethNames) { ethNames = new Set(); for (const tf of ETH_TFS) for (const k of live.get(ethSlot(tf))?.index.row.keys() || []) ethNames.add(k) }
-      if (typeof sym !== 'string') return false
-      const S = sym.toUpperCase()
-      return ethNames.has(S) || (S.includes('-') && ethNames.has(S.replace(/-/g, '.'))) || (S.includes('.') && ethNames.has(S.replace(/\./g, '-')))
+    /** The tickers the held ones hold, NOW: a list of its own (live.js keeps it for the day). */
+    ethNames() {
+      const out = new Set()
+      for (const tf of ETH_TFS) for (const k of live.get(ethSlot(tf))?.index.row.keys() || []) out.add(k)
+      return out
     },
     seedName(sym) {
       if (!names) { names = new Set(); for (const L of live.values()) for (const k of L.index.row.keys()) names.add(k) }
@@ -1030,7 +1026,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** Close and delete every generation of one slot (an ext pack that lost its room, or that the build dropped). */
   async function _dropSlot(slot) {
     const held = live.get(slot)
-    if (held) { try { held.handle.close() } catch { /* gone */ } live.delete(slot); names = null; ethNames = null }
+    if (held) { try { held.handle.close() } catch { /* gone */ } live.delete(slot); names = null }
     let gens
     try { gens = _scan(await io.list()).get(slot) } catch { gens = null }
     for (const g of gens?.keys() || []) await _removeGen(slot, g)

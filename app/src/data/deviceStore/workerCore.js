@@ -46,7 +46,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
+import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
@@ -145,6 +145,8 @@ export const FEED_QUIET_MS = 2500
 /** A tab whose pages have not posted a skew for this long no longer counts in the median (a closed tab). */
 export const SKEW_TAB_MAX_AGE_MS = 10 * 60_000
 export const FEED_QUIET_MAX_MS = 90_000
+/** A feed keeping extended-hours bars for the packs held, which no page has asked for by now, stops (_live). */
+export const ETH_UNASKED_MS = 120_000
 /**
  * ⭐ (2026-12-08) THE PAGE-OPEN FEED (client.js FEED_AT_OPEN_KEY). Measured on production in market hours (4 runs): the first
  * list visits that missed 60 ms were device copies refused not-fresh, all in the first ~33 s after the page opened, while the
@@ -184,6 +186,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
   let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext}: what a successor look re-asks
+  let ethAsked = false       // ...and a page has asked (a worker that holds one keeps them before any page does)
   let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
   let ethManifest = false    // ...and their manifest has been asked for since
   let extOff = null          // why the last ingest asked for no ext pack: 'save-data' | 'page' (the page's switch) | null
@@ -306,9 +309,12 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** A page wants the extended-hours copies: today's extended bars are kept from now on. ⛔ (2026-12-10) NOTHING IS REPLAYED
    *  FOR IT: replaying clears the day for every ticker, so no device copy was current until the day file was read again,
    *  and the page says this after its first charts are up. A worker that holds an extended pack keeps them from its start
-   *  (_live), and the first pack to land replays the day as any new seed does (_kickIngest). */
+   *  (_live); otherwise extended charts wait for the server until the day's bars next start (a page load, a regular
+   *  pack's landing, a new day). */
   function _noteEth(req) {
-    if (req?.eth !== true || ethOn) return
+    if (req?.eth !== true) return
+    ethAsked = true
+    if (ethOn) return
     ethOn = true
     overlay?.setEth(true)
   }
@@ -332,14 +338,15 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
     if (!feed) {
       const nameOf = (sym) => engine.seedName(sym)
-      const ethHolds = (sym) => engine.ethHolds(sym)
       if (engine.ethHeld()) ethOn = true            // (_noteEth: before the page has said so)
-      overlay = createLiveOverlay({ nameOf, eth: ethOn, ethHolds })
+      overlay = createLiveOverlay({ nameOf, eth: ethOn, ethNames: () => engine.ethNames() })
       engine.attachLive(overlay)
       const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethHolds, ...liveOpts, consumerOpts })
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
+    // (an extended pack is held, and no page has wanted one: the switch or the account's extended hours went off)
+    if (ethOn && !ethAsked && gate.startedAt != null && now() - gate.startedAt > ETH_UNASKED_MS) { ethOn = false; overlay.setEth(false) }
     _feedCheck()
     // ⭐ FEED_AT_OPEN: the page's ask at open starts a feed whose seed serves now (a hidden page waits: its feed would not poll)
     // (its consumer loads asynchronously: nothing below, which would queue a second, quiet start behind it)
@@ -475,7 +482,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         lastIngest = out
         // a new seed may name symbols the overlay dropped while it ran: replay today into it; a feed
         // that was waiting for its first seed starts now
-        if (feed?.running() && out.some((r) => r.status === 'ingested')) _startFeedWhenQuiet({ resync: true })
+        // (the extended-hours packs' do not: _noteEth)
+        if (feed?.running() && out.some((r) => r.status === 'ingested' && !isEthSlot(r.tf))) _startFeedWhenQuiet({ resync: true })
         else if (feed && !feed.running() && _seedServes()) _startFeedWhenQuiet()
         _feedCheck()
         return out
