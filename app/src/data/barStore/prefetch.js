@@ -298,6 +298,8 @@ export const LAKE_JOIN_WAIT_MS = 550
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
  *  DAILY_HOLD_MAX_MS = 400), so the prepare's outcome, not the hang guard, commits. */
 export const DEEP_JOIN_WAIT_MS = 380
+/** (2026-12-10) The most older windows a prepare asks for a view wider than its rows (`_olderForView`). */
+export const OLDER_READS_MAX = 8
 /** The edge warm of a list (edgeWarmList): the chart timeframes that warm (the chart's own, then 60m,
  *  the deepest and slowest cold), the rows per list, the keys per page (each ~1 index GET + 2-23 HEADs),
  *  and how long after the latest list it starts. */
@@ -945,9 +947,31 @@ export function createPrefetch(o = {}) {
   // last bar of the day runs 15:30-16:00 (12:30-13:00 on a half-day), so the end minus 60 min read 15:00. On every other
   // timeframe the two are the same number (the grid is regular: bucketEndUnix = bucketStartUnix + tf).
   const _rollMs = (tf) => bucketStartUnix(Math.floor(now() / 1000), tf) * 1000
+  /**
+   * ⛔ (2026-12-10, review of #4606) AN ANSWER OF ANOTHER DAY ON AN EXTENDED 1h VIEW (the default one), which
+   * `_bucketsBehind` does not judge: does the copy lack bars the view should have by now? With that session on: no row or
+   * forming bar as new as its newest closed hour (its first hour: as the session's open). With it over: none as new as its
+   * last hour, unless the answer came after its close. Today's answer ends it, so a press waits for one ask. ⛔ Every route's
+   * rule (`_behindClock`), not the flip's alone: the switch the flip falls back to would paint the same old copy at once.
+   */
+  function _extHourBehind(key, s, showExtended) {
+    const p = parseKey(key)
+    if (!s?.restSeen || Number(p?.tf) !== 60 || p.window || !_viewExt(key, showExtended) || !(s.bars.length || s.developing)) return false
+    const HOUR = 3600
+    const sec = Math.floor(now() / 1000)
+    const at = S().network?.lastAnsweredAt?.(key) ?? null
+    if (at == null || etDateOf(Math.floor(at / 1000)) === etDateOf(sec)) return false
+    const tail = Math.max(s.bars.length ? s.bars[s.bars.length - 1].t : -Infinity, s.developing?.t ?? -Infinity)
+    if (sessionRunningAt(sec, true)) {
+      const opened = _sessionOpenUnix(now(), true)
+      return opened != null && tail < Math.max(opened, sec - (sec % HOUR) - HOUR)
+    }
+    const close = closedSessionCloseUnix(sec, true)
+    return Number.isFinite(close) && at < close * 1000 && tail < close - HOUR
+  }
   function _behindClock(key, s, showExtended) {
     const n = _bucketsBehind(key, s, showExtended)
-    if (n < 1) return false
+    if (n < 1) return _extHourBehind(key, s, showExtended)
     return !_ownGrace(key, s, n, showExtended)
   }
   /**
@@ -1376,8 +1400,12 @@ export function createPrefetch(o = {}) {
     // AN INTRADAY KEY COUNTS THE ROWS IT DRAWS, whatever session the key names: the chart's view keeps only those rows
     // (chartDerived.sessionBarsOf -> barTime.keepRthBars), and this count is the same rule (barTime.rthRowCount). The
     // `rth` key (1h) was counted whole, so a copy of pre-market rows read as rows the view would draw.
-    const rthView = !ext && !!p && !p.window && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
+    const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
     if (!rthView) return all
+    // ...unless it holds what a read for this many rows asks (coverRows windowReadRows): an ordinary jump's first page draws
+    // about 468 of the 600 the switch names, and going back to it would read it again for nothing
+    if (p.window && all >= windowReadRows(upTo)) return Math.max(upTo, 1)
     const n = rthRowCount(s.bars, s.developing, upTo)
     // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds
     // every regular-session bar the server can serve of it (the pack says so: persist.deviceRthWhole), so there is
@@ -1513,9 +1541,36 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
     if (key) errWhy.delete(key)
     let out
-    try { out = await _prepareForDisplay(sym, tf, opts) } finally { if (key) waits.delete(key) }   // (its report: no await left)
+    try {
+      out = await _prepareForDisplay(sym, tf, opts)
+      if (key && out !== 'error' && out !== 'nodata' && out !== 'hang') await _on(key, 'older', _olderForView(key, opts))
+    } finally { if (key) waits.delete(key) }   // (its report: no await left)
     if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
     return out
+  }
+
+  /**
+   * ⛔⛔ (2026-12-10, a popular-names sweep: SLV 1m held 4.07 s on 1,155 of the 7,419 rows its view draws, SOXX 15m on 1,011 of
+   * 6,851, with nothing asked after the first 100 ms) A PREPARE NEVER REPORTS SHORT WITH NOTHING ON ITS WAY. The switch never
+   * commits a short page (useSymbolHandoff paintsWholeNow), so once the answer is in and the lake's load is over (it
+   * failed, was given up by the hidden layer that began it, or was refused on another price basis), a view wider than the
+   * first page waited for rows nobody had asked for, to the hang guard. So the rows just older than the held ones are
+   * asked, the chart's own scroll-back (the lake, else the server's window, joined by its rules), until the view is
+   * covered, there are none, or OLDER_READS_MAX. The switch's own watch commits the moment they cover it.
+   */
+  async function _olderForView(key, { signal = null, showExtended, need = 0 } = {}) {
+    const p = parseKey(key)
+    if (!(need > 0) || !p || p.window || !isIntradayTf(p.tf)) return
+    const st = S()
+    for (let i = 0; i < OLDER_READS_MAX && !signal?.aborted; i++) {
+      if (_viewRows(st.peek(key), key, extOf(showExtended), need) >= need || _wholeSeries(key) || st.nothingOlder?.(key)) return
+      // (a lake load still out, whoever began it: waited for, and no longer a quiet one's)
+      if (st.lakeLoading?.(key)) { try { await st.lakeSeed?.(key, { awaited: true }) } catch { /* it failed: asked below */ } continue }
+      let res = null
+      try { res = await st.scrollBack?.(key, { priority: 'visible' }) } catch { res = null }
+      if (res?.filling) await new Promise((resolve) => setTimer(resolve, Math.min(res.retryAfterMs || 1000, 1000)))   // (the server still reads it)
+      else if (!res?.aborted && !(res?.added > 0)) return   // (aborted: the layer that had the key left it; asked again)
+    }
   }
 
   async function _prepareForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, need = 0 } = {}) {
@@ -1576,7 +1631,7 @@ export function createPrefetch(o = {}) {
       const stillShort = () => short() && !_wholeSeries(key)
       // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
       // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
-      const depth = viewWindow && !date ? windowReadRows(need) : 0
+      const depth = viewWindow && !date ? windowReadRows(need, extOf(showExtended)) : 0
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
@@ -1886,14 +1941,22 @@ export function createPrefetch(o = {}) {
    * confirmed, is painted by the switch only when it is current on the clock (peekDisplayable, _localPaints,
    * `_behindClock`; behind, it asks first). The flip's proof says the hidden chart drew the store's rows; it never asked
    * whether those rows may be shown. Returns 'stale' (no rule paints it) | 'behind' (a bar or more behind the clock) | null
-   * (nothing held back: a server answer, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
+   * (nothing held back: a server answer of today, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
    */
   function savedHold(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const s = S().peek(key)
-    if (!s || s.restSeen || _deviceRows(s) || !(s.bars.length || s.developing)) return null
+    if (!s || _deviceRows(s) || !(s.bars.length || s.developing)) return null
+    // ⛔ (review of #4596) AN ANSWER OF ANOTHER DAY CONFIRMS NOTHING ABOUT TODAY. A page left open overnight holds yesterday's
+    // answers; a hidden chart drawn from one was flipped to with yesterday's candles. The same ET day's: not questioned
+    // (the chart's own polls keep it). When it was answered is not known: not questioned, as before.
+    if (s.restSeen) {
+      const at = S().network?.lastAnsweredAt?.(key) ?? null
+      if (at == null || etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))) return null
+      return _behindClock(key, s, showExtended) ? 'behind' : null
+    }
     if (!HANDOFF_PAINTS.includes(s.status) && !_localPaints(s, p.tf, showExtended)) return 'stale'
     return _behindClock(key, s, showExtended) ? 'behind' : null
   }
@@ -2159,6 +2222,17 @@ export function createPrefetch(o = {}) {
    *  then prepares instead of painting a held shallow set at once (see prepareDailyForDisplay). */
   /** (2026-11-28) Is the key's whole history here, proved (store historyComplete: a sealed deep join, or a lake load that
    *  took every older piece)? Keyed as heldRows keys it (a custom timeframe: its native base key). */
+  /** (2026-12-10) The rows held for (sym, tf), ONLY where their silence means something: the server answered the key on this
+   *  page, and nothing says a row may be missing or late (an error, a window still filling, a tail behind, a hole, a deep
+   *  history due or failed, a re-read owed). Null otherwise. What a chart may say "did not trade then" from. */
+  function settledRows(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const s = key ? S().peek(key) : null
+    if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.localHoleFrom != null || s.liveGapFrom != null) return null
+    if (s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
+    if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
+    return s.bars
+  }
   function historyComplete(sym, tf, { showExtended } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     return !!key && !!S().historyComplete?.(key)
@@ -3537,6 +3611,7 @@ export function createPrefetch(o = {}) {
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
     releaseRefusedCopy,
+    settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -3579,6 +3654,7 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
+export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (2026-12-09) Does a regular-hours view draw nothing of the rows held for (sym, tf)? (createPrefetch `viewDrawsNone`) */
 export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sym, tf, opts) }

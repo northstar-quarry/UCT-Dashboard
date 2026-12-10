@@ -26,6 +26,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import useStockBrief from '../../../hooks/useStockBrief'
 import useMobileSWR from '../../../hooks/useMobileSWR'
+import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import useEarningsTable from '../../../hooks/useEarningsTable'
 import CompanyLogo from '../../../components/CompanyLogo'
 import { fmtPct, fmtShares, fmtVol, fmtEps, websiteDomain } from '../../../utils/profileFormat'
@@ -193,9 +194,7 @@ export default function DockProfile({ sym }) {
   // earnings-intel (ungated, already company-cached, and already the shape the
   // Earnings tab uses). The request is skipped entirely when the prototype is
   // off, so the study costs a normal viewer nothing.
-  const { data: intel } = useMobileSWR(
-    sym ? `/api/earnings-intel/${encodeURIComponent(sym)}` : null,
-    jsonFetcher, { refreshInterval: 0, dedupingInterval: 300000, revalidateOnFocus: false })
+  const { data: intel } = useEarningsIntel(sym)
   const g = useGrowth(earn?.quarterly)
 
   // Two INDEPENDENT disclosures with different jobs: `More` opens the company

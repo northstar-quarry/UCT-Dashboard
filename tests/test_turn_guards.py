@@ -215,7 +215,7 @@ def test_through_the_door_it_is_refused_by_name_before_anything_walks_it(store, 
     r = conv.converse("Add an adaptive average", user_id="u1", view=empty_view(0), chart=CHART)
     assert time.monotonic() - started < 5.0
     assert r["ok"] is False and r["gate"] == "envelope:formula-size" and len(client.calls) == 1
-    assert r["reason"] == "the UCT Agent wrote a formula too large to check, so nothing was changed"
+    assert r["reason"].startswith("I wrote a formula too large to check, so I changed nothing.")   # (audit D10)
     assert "envelope" not in r and last_turn()["failure_class"] == "model_invalid"
     monkeypatch.undo()
 
@@ -286,7 +286,7 @@ def test_an_answer_whose_inlined_form_is_over_the_cap_is_refused_by_name_while_t
     client = model([emits(over), emits(answer(copy.deepcopy(GOOD)))])
     r = conv.converse("Add an adaptive average", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is False and r["gate"] == "envelope:formula-size" and len(client.calls) == 1
-    assert r["reason"] == "the UCT Agent wrote a formula too large to check, so nothing was changed"
+    assert r["reason"].startswith("I wrote a formula too large to check, so I changed nothing.")   # (audit D10)
     assert "envelope" not in r and last_turn()["failure_class"] == "model_invalid"
     r = conv.converse("Add a 20 day EMA", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and len(client.calls) == 2
@@ -331,7 +331,9 @@ def test_a_turn_that_runs_past_the_ceiling_is_answered_by_name_and_the_account_i
     took = time.monotonic() - started
     assert 0.3 < took < 1.2, took                                            # at the ceiling, not when the call ended
     assert r["ok"] is False and r["gate"] == "internal:timeout" and "envelope" not in r
-    assert r["reason"] == "That took too long on our side and nothing was changed. Try again."
+    # (2026-12-09, communication audit D10) first person, with a way forward (a smaller ask, never a bare retry)
+    assert r["reason"] == ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first "
+                           "and I'll build that, then add the rest.") == conv.TOOK_TOO_LONG
     # recorded as an internal error, so the weekly report counts it
     assert last_turn()["failure_class"] == "internal"
     assert tel.weekly_report(7)["internal_error"]["this"]["turns"] == 1
@@ -381,5 +383,7 @@ def test_the_window_says_the_same_sentence():
     js = (ROOT / "app/src/components/chart/builder/authoring/memberWords.js").read_text(encoding="utf-8")
     code = "\n".join(line for line in re.sub(r"/\*.*?\*/", "", js, flags=re.S).splitlines() if not line.lstrip().startswith("//"))
     (line,) = [ln for ln in code.splitlines() if ln.startswith("export const TOOK_TOO_LONG = ")]
-    assert line == "export const TOOK_TOO_LONG = 'That took too long on our side and nothing was changed. Try again.'"
+    from api.services import definition_conversation as dconv
+    assert line == f"export const TOOK_TOO_LONG = \"{dconv.TOOK_TOO_LONG}\"" and "Ask me for just the main part" in line
+    assert dconv.REFUSALS["internal:timeout"] == dconv.TOOK_TOO_LONG
     assert "  if (g === 'internal:timeout') return TOOK_TOO_LONG" in code

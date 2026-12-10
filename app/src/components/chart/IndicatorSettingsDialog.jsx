@@ -121,7 +121,7 @@ function chipFacts(def, instanceId, values, registry) {
 // section's rows itself (`section.rows`, the shape this file called
 // `section.items`) and reads `meta.groupsCollapsed` through `initialCollapsed`.
 
-export default function IndicatorSettingsDialog({ open, instanceId, settings, onChange, onClose, registry, sheetClassName = '' }) {
+export default function IndicatorSettingsDialog({ open, instanceId, settings, onChange, onClose, registry, sheetClassName = '', onPickOnChart = null }) {
   const uid = useId()
   const rootRef = useRef(null)
   const [tab, setTab] = useState('inputs')
@@ -697,6 +697,17 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
               value={effectiveColourFor(def, field.key, value)} title={field.label} disabled={!active}
               onChange={(hex) => { setDraft((d) => ({ ...d, [field.key]: hex })); schedule(field.key, hex) }}
             />
+          )}
+          {/* ⭐⭐ PICK ON THE CHART — a Pine `confirm = true` input: the value is set by clicking the
+              chart (the host arms its one-shot pick and this dialog closes); blank reads "Not set". */}
+          {field.pick && (value === undefined || value === null || value === '') && (
+            <span className={styles.unit} data-pick-unset="">Not set</span>
+          )}
+          {field.pick && typeof onPickOnChart === 'function' && (
+            <button type="button" className={styles.pickOnChart} data-pick-on-chart={field.key}
+              onClick={() => onPickOnChart(instanceId, field.key)}>
+              Pick on chart
+            </button>
           )}
         </span>
         {field.tooltip && <span className={styles.tip} id={tipId}>{field.tooltip}</span>}

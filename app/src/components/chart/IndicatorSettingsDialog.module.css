@@ -474,3 +474,19 @@
     min-height: var(--tap-min);
   }
 }
+
+/* ⭐⭐ PICK ON THE CHART — "Pick on chart" beside a Pine `confirm = true` input's value */
+.pickOnChart {
+  appearance: none;
+  background: none;
+  border: 1px solid var(--border, rgba(232, 230, 224, 0.22));
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  min-height: 26px;
+  margin-left: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}

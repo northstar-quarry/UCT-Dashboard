@@ -33,6 +33,8 @@ NYSE_START, NASDAQ_START = "2009-06-11", "2008-01-02"
 RESTART_BACKOFF_S = (60, 300, 900, 3600)
 #: How often the paths produced so far are published (breadth_minute_history.publish: only changed shards are sent).
 PUBLISH_EVERY_S = 1800
+#: After the frozen grind finished: how often the live-era leg (`breadth_path_live`) looks for new sessions.
+LIVE_EVERY_S = 3600
 
 _STATE: dict = {"enabled": False, "started": None, "child_pid": None, "launches": 0, "last_exit": None,
                 "uct_ledger": None, "refused": None}
@@ -109,7 +111,8 @@ def loop() -> None:
     while True:
         if finished(read_progress()):
             _STATE["child_pid"] = None
-            time.sleep(3600)
+            live_tick()
+            time.sleep(LIVE_EVERY_S)
             continue
         uct = choose_uct_ledger()
         _STATE["uct_ledger"] = uct
@@ -139,6 +142,22 @@ def loop() -> None:
             continue
         time.sleep(RESTART_BACKOFF_S[min(fails, len(RESTART_BACKOFF_S) - 1)])
         fails += 1
+
+
+def live_tick() -> dict:
+    """After the frozen grind: keep the minute path of every published live-era session (`breadth_path_live`), then
+    publish if any was kept. The live minute record holds 21 days, so this must run for as long as sessions trade."""
+    if os.environ.get("BREADTH_PATH_LIVE", "1") == "0":
+        return {"skipped": "BREADTH_PATH_LIVE=0"}
+    from api.services import breadth_path_live as bpl
+    try:
+        res = bpl.run_once()
+        if res.get("kept"):
+            _STATE["last_publish"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **publish_once()}
+    except Exception as e:                              # noqa: BLE001 - retried next tick
+        res = {"error": "%s: %s" % (type(e).__name__, e)}
+    _STATE["live"] = res
+    return res
 
 
 def publish_once() -> dict:
@@ -183,5 +202,6 @@ def start_thread() -> Optional[threading.Thread]:
 
 
 def status() -> dict:
+    from api.services import breadth_path_live as bpl
     return {**{k: v for k, v in _STATE.items() if k != "thread"}, "enabled": enabled(), "tag": tag(),
-            "progress": read_progress()}
+            "progress": read_progress(), "live_era": bpl.status()}

@@ -177,6 +177,11 @@ function computeOf(source, chart, history, { dropLast = 0, forming = false } = {
   const errors = nativeRegistry.columnErrors(cols) || {}
   const first = Object.keys(errors)[0]
   if (first) return { ok: false, guard: errors[first].guard || 'refused', why: errors[first].message || '', values: 0 }
+  // ⭐⭐ (owner ruling 2026-12-10) a finished-bars-only runtime document on a forming chart is drawn through the last
+  // finished bar and only the newest bar is withheld by name: it still WAITS for that bar (the member is told so)
+  const closedOnly = ((nativeRegistry.chartClockReport(cols) || { withheld: [] }).withheld || [])
+    .some((r) => r && r.code === RUNTIME_FORMING_GUARD)
+  if (closedOnly) return { ok: false, guard: RUNTIME_FORMING_GUARD, why: 'drawn through the last finished bar', values: 0 }
   const keys = Object.keys(cols)
   const column = keys.length ? cols[keys[0]] : []
   let values = 0

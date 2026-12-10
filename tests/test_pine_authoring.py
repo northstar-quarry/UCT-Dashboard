@@ -79,7 +79,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-05: 40k -> 42k for three worked examples (simulated backtest, volume profile, zones until filled)
     # 2026-12-10: 42k -> 42.5k for rule 16's empty-array loop sentence (the document was within 40 characters of 42k)
     # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
-    assert 8_000 < len(doc) < 44_500
+    # 2026-12-10: 44.5k -> 45k for the plot-title sentence (rule 4; weekly-ma-on-daily's legend read "script")
+    assert 8_000 < len(doc) < 45_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
@@ -752,8 +753,10 @@ def test_the_sentence_about_the_bar_is_the_windows_and_word_for_word_this_one():
     client = (here / "converseClient.js").read_text(encoding="utf-8")
     assert "s.waits_for_the_bar === true ? { waitsForTheBar: true }" in client
     # with the reply whole again, the disclosure is never cut by it
+    # (2026-12-09, audit D8) the disclosure has its own allowance beyond the reply's limit, and is never cut
+    from api.services import reply_voice
     long = pa.said_with_disclosure("x" * 2000, None)
-    assert len(long) <= pa.SAID_MAX_CHARS and long.endswith(pa.UNCHECKED_LINE)
+    assert len(long) <= pa.REPLY_MAX_CHARS + reply_voice.DOOR_LINES_ALLOWANCE and long.endswith(pa.UNCHECKED_LINE)
 
 
 # ═══ rule 11: a script draws only what was asked, and offers the rest ═══════════════
@@ -958,3 +961,8 @@ def test_a_read_in_a_plot_is_guarded_in_place_never_put_under_an_if():
     assert "plot((array.size(a) > 0 ? array.get(a, 0) : na), \"First\")\n" in out
     assert "plot(n > 0 ? array.last(a) : na, \"Last\")\n" in out          # the held size already guards it
     assert pa.compile_problem(out) is None
+
+
+def test_rule_4_says_a_plot_title_is_a_plain_string():
+    """(2026-12-10, house gallery weekly-ma-on-daily) `str.tostring(l1) + "W SMA"` as a title came out as "script"."""
+    assert pa.PLOT_TITLE_RULE in pa.contract() and "str.tostring(len)" in pa.PLOT_TITLE_RULE

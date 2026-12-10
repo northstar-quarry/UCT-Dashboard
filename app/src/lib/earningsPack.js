@@ -1,0 +1,115 @@
+// app/src/lib/earningsPack.js
+//
+// Every company's earnings record, held in this page's memory, so an earnings table is drawn in
+// the same render that learns the symbol. Built overnight (api/services/earnings_pack.py): the
+// same payload `/api/earnings-intel/{sym}` answers, packed.
+//
+// The shards are immutable URLs, so the browser's own HTTP cache keeps them between visits and a
+// return costs one small manifest read. Each company stays TEXT in memory (about 6 KB) and is
+// parsed when it is looked at; parsing thousands up front would cost a second nobody asked for.
+//
+// Strictly additive: anything missing here, the panel asks the server for exactly as before.
+import { whenFirstChartPainted } from './firstChartPaint'
+import { isAppVisible } from './deskVisibility'
+
+export const PACK_FORMAT = 1
+const RECHECK_MS = 2 * 3600 * 1000
+const MEMO_MAX = 64
+
+let _records = new Map()   // sym -> { text, strings }
+let _memo = new Map()      // sym -> decoded payload (one object per symbol, so a render sees no change)
+let _version = null
+let _started = false
+
+/** Unpack one value. The other half of `encode` in api/services/earnings_pack.py. */
+export function decode(v, strings) {
+  if (Array.isArray(v)) return v.map(x => decode(x, strings))
+  if (v === null || typeof v !== 'object') return v
+  if ('$c' in v) {
+    const cols = strings[v.$c]
+    return v.$r.map(row => {
+      const o = {}
+      for (let i = 0; i < cols.length; i++) o[cols[i]] = decode(row[i], strings)
+      return o
+    })
+  }
+  if ('$s' in v) return strings[v.$s]
+  const o = {}
+  for (const k of Object.keys(v)) o[k] = decode(v[k], strings)
+  return o
+}
+
+/** The record held for `sym`, or undefined. Synchronous: no promise, no storage. */
+export function packedEarnings(sym) {
+  const s = (sym || '').toUpperCase()
+  const hit = _memo.get(s)
+  if (hit) return hit
+  const rec = _records.get(s)
+  if (!rec) return undefined
+  let out
+  try { out = decode(JSON.parse(rec.text), rec.strings) } catch { _records.delete(s); return undefined }
+  if (_memo.size >= MEMO_MAX) _memo.delete(_memo.keys().next().value)
+  _memo.set(s, out)
+  return out
+}
+
+/** The newer of two answers about one company. A server can hold an older build than the pack. */
+export function newerEarnings(a, b) {
+  if (!a || !b) return a || b
+  const at = x => Number(x?.meta?.retrieved_at) || 0
+  return at(b) > at(a) ? b : a
+}
+
+const idle = () => new Promise(resolve => {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 4000 })
+  else setTimeout(resolve, 50)
+})
+
+const getJson = async (url) => {
+  const r = await fetch(url, { credentials: 'same-origin' })
+  if (!r.ok) throw new Error(`${url}: ${r.status}`)
+  return r.json()
+}
+
+/** Read the live pack, one shard per idle moment. Keeps what it holds until the new one is whole. */
+export async function loadEarningsPack() {
+  let m
+  try { m = await getJson('/api/earningspack/manifest') } catch { return false }
+  if (!m?.version || m.format !== PACK_FORMAT || !Array.isArray(m.shards)) return false
+  if (m.version === _version) return true
+  const first = _version === null
+  const next = new Map()
+  let whole = true
+  for (const sh of m.shards) {
+    await idle()
+    try {
+      const body = await getJson(`/api/earningspack/${m.version}/${sh.idx}`)
+      for (const sym of Object.keys(body.t)) {
+        const rec = { text: body.t[sym], strings: body.strings }
+        next.set(sym, rec)
+        // Nothing to keep consistent on a first load: each company is ready as it lands.
+        if (first) _records.set(sym, rec)
+      }
+    } catch { whole = false }
+  }
+  if (!whole) return false          // asked again on the next check
+  _records = next
+  _memo = new Map()
+  _version = m.version
+  return true
+}
+
+/** Once per page: after its first chart has drawn, then every two hours it is on screen. */
+export function initEarningsPack() {
+  if (_started) return
+  _started = true
+  // A member who asked their browser to spare data keeps the per-company reads.
+  if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return
+  whenFirstChartPainted(() => { loadEarningsPack() })
+  setInterval(() => { if (isAppVisible()) loadEarningsPack() }, RECHECK_MS)
+}
+
+/** Test seam. */
+export function __resetEarningsPack() {
+  _records = new Map(); _memo = new Map(); _version = null; _started = false
+}
