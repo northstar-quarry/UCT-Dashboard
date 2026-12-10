@@ -262,7 +262,7 @@ const S = (id, cap) => ({ id, agent: `specialized:${cap}` })
 const SPECIALIZED = [
   S('chartType', 'chart.setType'), S('breadthChartType', 'chart.setType'),
   S('logScale', 'chart.setScale'), S('percentScale', 'chart.setScale'),
-  S('extendedHoursShading', 'chart.setSession'), S('sessionView', 'chart.setSession'),
+  S('extendedHoursShading', 'chart.setSession'), S('sessionView', 'chart.setSession'), S('overnightSession', 'chart.setSession'),
   S('background', 'chart.setBackground'),
   ...['upColor', 'downColor', 'upBorder', 'downBorder', 'upWick', 'downWick', 'oneColor'].map(k => S(`candles.${k}`, 'chart.setCandleColors')),
   S('volume.visible', 'volume.setState'), S('volume.removed', 'volume.setState'),
