@@ -196,7 +196,7 @@ function DayPicker({ date, meta, onPick }) {
   return (
     <label className={`${styles.muted} ${styles.pick}`} htmlFor={id}>
       Day{' '}
-      <Select id={id} value={date || LATEST} className={styles.chip} data-testid="terminal-updg-day"
+      <Select id={id} value={date || LATEST} className={styles.chip} data-testid="terminal-updg-day" data-reload-safe=""
         options={dayOptions(meta.dates, date)} onChange={(e) => onPick({ date: normUpgradesDate(e.target.value) })} />
     </label>
   )
