@@ -76,6 +76,7 @@ async function rememberReading(memory) {
 }
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
 import MicButton from './MicButton'
+import { PICTURE_ACCEPT, readPicture } from '../authoring/picturePick'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
 import useHistoryUserId from '../../useHistoryUserId'
@@ -321,6 +322,9 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
   )
 }
 
+/** ⭐⭐ (2026-12-10) the words a picture sent with none of its own carries to the door */
+export const PICTURE_ONLY_WORDS = 'Recreate the indicator in this picture.'
+
 export default function IndicatorStudio({
   onClose, settings = null, onChange = null, sym = null, tf = null, anchorRef = null, onOpenScript = null,
   onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurn,
@@ -349,6 +353,22 @@ export default function IndicatorStudio({
   const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
+  // ⭐⭐ (2026-12-10) A PICTURE OF A CHART FOR THE NEXT TURN (`picturePick.js`), sent through the same conversation as the
+  // words: the door reads it beside them and every lane can answer it, scripts with boxes, labels and tables included.
+  // "From a screenshot" opens this picker (it once opened the separate picture reader, which offers formulas only).
+  const [picture, setPictureState] = useState(null)
+  const pictureRef = useRef(null)
+  const pictureInputRef = useRef(null)
+  const [pictureNote, setPictureNote] = useState('')
+  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p) }, [])
+  const pickPicture = useCallback(async (e) => {
+    const file = e.target.files && e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    const got = await readPicture(file)
+    setPicture(got)
+    setPictureNote(got ? '' : 'That file could not be read as a picture.')
+  }, [setPicture])
   // ⭐ (review of #3762, H1 / L11) a script is the working artifact: the member can start a new indicator instead, and
   // is told up front when changing a script by asking is closed to this account
   const scriptLaneOpen = useScriptLaneOpen(!!(conv.workingScript && onOpenScript))
@@ -710,16 +730,18 @@ export default function IndicatorStudio({
     onOpenScript({ pine, ...(editsSavedPine(open, editRow) ? { editRow } : {}) })
   }, [onOpenScript, clearPreview, open, editRow])
   const submit = useCallback(async (text) => {
-    const words = String(text ?? message).trim()
+    const picked = pictureRef.current
+    const words = String(text ?? message).trim() || (picked ? PICTURE_ONLY_WORDS : '')
     if (!words || busy || saving) return
     // a pasted TradingView script opens in the script importer, where it is checked, previewed and saved
-    if (!editMode && looksLikeScript(words) && onOpenScript) { setMessage(''); openScript(words); return }
-    const ask = state.working ? tryAskOf(words, conv.settings) : null
+    if (!picked && !editMode && looksLikeScript(words) && onOpenScript) { setMessage(''); openScript(words); return }
+    const ask = state.working && !picked ? tryAskOf(words, conv.settings) : null
     if (ask) { setMessage(''); setVariantAsk((prev) => ({ ...ask, text: words, seq: ((prev && prev.seq) || 0) + 1 })); return }
     setMessage('')
     setGoal(null)
-    await conv.send(words)
-  }, [message, busy, saving, conv, state.working, editMode, onOpenScript, openScript])
+    setPicture(null)                                // the picture rides with THIS turn (and its repairs) only
+    await conv.send(words, picked ? { picture: picked } : undefined)
+  }, [message, busy, saving, conv, state.working, editMode, onOpenScript, openScript, setPicture])
   const seedSentRef = useRef(false)
   useEffect(() => {
     if (!sendSeed || seedSentRef.current) return
@@ -1144,7 +1166,8 @@ export default function IndicatorStudio({
           {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('formula'))}>Write a formula</button>}
           {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('pine'))}>Import a TradingView script</button>}
           {onOpenLibrary && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(onOpenLibrary)}>Browse the library</button>}
-          {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('image'))}>From a screenshot</button>}
+          <button type="button" role="menuitem" className={styles.moreItem} data-testid="create-indicator-from-screenshot"
+            onClick={() => { setMoreOpen(false); pictureInputRef.current?.click() }}>From a screenshot</button>
         </div>
       )}
     </div>
@@ -1262,7 +1285,7 @@ export default function IndicatorStudio({
         {transcript.length > 0 && (
           <ol className={styles.log} data-testid="create-indicator-log" aria-live="polite">
             {transcript.map((t, ti) => (t.role === 'member'
-              ? <li key={t.id} className={styles.member} data-role="member">{t.text}</li>
+              ? <li key={t.id} className={styles.member} data-role="member">{t.text}{t.picture ? <span className={styles.replyNote} style={{ display: 'block' }} data-testid="create-indicator-member-picture">Picture attached: {t.picture}</span> : null}</li>
               : (
                 <li key={t.id} className={styles.uct} data-role="uct" data-kind={t.kind}>
                   {renderUct(t)}
@@ -1351,9 +1374,18 @@ export default function IndicatorStudio({
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
         <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
+        <input ref={pictureInputRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="create-indicator-picture-input" onChange={pickPicture} />
+        <button type="button" className={styles.linkBtn} data-testid="create-indicator-attach-picture" disabled={busy || saving || blocked}
+          title="Attach a picture of a chart: the assistant builds what it shows" onClick={() => pictureInputRef.current?.click()}>
+          {picture ? 'Change picture' : 'Picture'}</button>
         <button type="button" className={styles.send} data-testid="create-indicator-send"
-          disabled={busy || saving || blocked || !message.trim()} onClick={() => submit()}>Send</button>
+          disabled={busy || saving || blocked || !(message.trim() || picture)} onClick={() => submit()}>Send</button>
       </div>}
+      {!(view === 'code' && state.working) && (picture || pictureNote) && (
+        <p className={styles.replyNote} style={{ padding: '0 14px' }} data-testid="create-indicator-picture" role="status">
+          {picture ? <>Picture: {picture.name} <button type="button" className={styles.linkBtn} data-testid="create-indicator-picture-remove" onClick={() => setPicture(null)}>Remove</button>. Every number read from it is listed as an assumption you can change.</> : pictureNote}
+        </p>
+      )}
       {view !== 'code' && <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />}
       <div className={styles.foot}>
         <span className={styles.footHint}>{!started && !editMode && onOpenScript ? 'You can also paste a TradingView script.' : ''}</span>

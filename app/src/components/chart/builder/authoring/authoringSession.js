@@ -686,11 +686,13 @@ function refusalWithNextStep(refusal, errors, working, gaps) {
  * @returns `{ok, entries, state: next|null, changed}` — `changed`: a new revision of the
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null } = {}) {
   // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
-  const carried = script ? { script } : {}
+  // ⭐⭐ (2026-12-10) `image`: a picture of a chart for THIS turn (`picturePick.js`), sent with the turn and with every
+  // repair of it (a script the sandbox refused, a patch this engine refused), as ConverseBox sends it
+  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}) }
   const askedAt = Date.now()
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
@@ -817,7 +819,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const repairable = turn.outcome === OUTCOMES.CHANGE && !browserRefusal && !(signal && signal.aborted)
       && turn.envelope && (result.errors || []).length > 0 && repairFitsTurn(Date.now() - askedAt)
     if (!repairable) return final
-    const again = await modelTurn(before, current, words, { snippets, gateCtx, converse, keepCreateName, keepCreateLabel, signal,
+    const again = await modelTurn(before, current, words, { snippets, gateCtx, converse, keepCreateName, keepCreateLabel, signal, image,
       browserRefusal: { envelope: turn.envelope, errors: (result.errors || []).map((e) => memberError(e).detail) } })
     if (again.stopped) return again
     return again.outcome === OUTCOMES.REFUSED ? final : { ...again, repairedAfterRefusal: true }
@@ -838,7 +840,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const onChart = typeof chartOf === 'function'
       ? (pine, script, { cancelled } = {}) => (checkScript || defaultCheckScript)(pine, { chart: chartOf(), admission: script && script.admission, cancelled })
       : checkScript
-    const resend = (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, scriptRefusal: refusal })
+    const resend = (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, ...(image ? { image } : {}), scriptRefusal: refusal })
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) a JavaScript companion is run and repaired in the sandbox, and its entry
     // carries the companion mark, so the next turn sends it back (`workingScript.scriptOfEntry`)
     const settled = second.turn === 'js'
