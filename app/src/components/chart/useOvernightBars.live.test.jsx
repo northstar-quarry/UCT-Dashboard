@@ -8,7 +8,7 @@ const subs = []
 vi.mock('../../lib/barsStreamManager', () => ({
   subscribe: (sym, tf, cbs) => { const s = { sym, tf, cbs, off: false }; subs.push(s); return () => { s.off = true } },
 }))
-import { useOvernightBars } from './useOvernightBars'
+import { useOvernightBars, _resetReads } from './useOvernightBars'
 
 const T0 = etUnix('2026-12-09', 22 * 60)            // 22:00 ET, a Wednesday night
 const row = (t, c, v = 100) => ({ t, o: c, h: c, l: c, c, v })
@@ -16,6 +16,7 @@ const frame = (t, c, v) => ({ bar: { t: t * 1000, o: c, h: c, l: c, c, v }, rev:
 let answers
 beforeEach(() => {
   subs.length = 0
+  _resetReads()
   answers = []
   vi.useFakeTimers()
   vi.setSystemTime(new Date((T0 + 400) * 1000))
@@ -28,6 +29,22 @@ afterEach(() => { vi.useRealTimers() })
 const settle = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
 describe('useOvernightBars', () => {
+  it('two charts on one symbol share each read; another symbol asks for itself', async () => {
+    answers.push({ bars: [row(T0, 10), row(T0 + 300, 11)], live: true, poll_s: 8 })
+    const a = renderHook(() => useOvernightBars({ sym: 'SHR1', minutes: 5, on: true }))
+    const b = renderHook(() => useOvernightBars({ sym: 'SHR1', minutes: 5, on: true }))
+    await settle(10)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(a.result.current.rows.map((r) => r.t)).toEqual([T0, T0 + 300])
+    expect(b.result.current.rows.map((r) => r.t)).toEqual([T0, T0 + 300])
+    await settle(8_000)                                 // the next poll of both: one more request, not two
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    const c = renderHook(() => useOvernightBars({ sym: 'SHR2', minutes: 5, on: true }))
+    await settle(10)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
+    a.unmount(); b.unmount(); c.unmount()
+  })
+
   it('off: no read, no subscription, one shared empty result', async () => {
     const { result, rerender } = renderHook((p) => useOvernightBars(p), { initialProps: { sym: 'NVDA', minutes: 5, on: false } })
     const first = result.current

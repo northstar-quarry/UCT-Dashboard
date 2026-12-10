@@ -4,7 +4,7 @@
 // (asked for only after the readings land, like SeriesView). From them: each reading's
 // sparkline + typical band, and the weekly sentiment composite with its 3-year percentile.
 import { useEffect, useMemo, useState } from 'react'
-import { cachedJson, cachedValue, rowsUrl } from '../cot/cotCache'
+import { cachedJson, cachedValue, rowsUrl, subscribeFresh } from '../cot/cotCache'
 import { priceUrlFor } from './positioningFormat'
 import {
   readingPositions, cotPositions, compositeSeries, compositeNow, percentileRank,
@@ -17,6 +17,8 @@ function useCachedJson(url, enabled = true) {
   const [answers, setAnswers] = useState({})
   const ans = url ? (answers[url] ?? cachedValue(url) ?? null) : null
   const known = !!ans
+  // a kept answer painted first: the fresh one replaces it when it lands (cotCache.subscribeFresh)
+  useEffect(() => (url ? subscribeFresh((u, v) => { if (u === url) setAnswers(a => ({ ...a, [u]: v })) }) : undefined), [url])
   useEffect(() => {
     if (!url || !enabled || known) return undefined
     let cancelled = false
