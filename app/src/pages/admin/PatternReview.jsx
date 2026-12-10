@@ -5,6 +5,7 @@ import { captureChartPng } from '../../utils/chartCapture'
 import styles from './PatternReview.module.css'
 import Textarea from '../../components/ui/Textarea'
 import GoldReview from './GoldReview'
+import { useConfirm } from './AdminConfirm'
 import StudyReview from './StudyReview'
 
 const MODES = ['verdicts', 'gold', 'study']
@@ -92,8 +93,19 @@ function VerdictReview() {
     { revalidateOnFocus: false },
   )
 
+  const [confirm, confirmDialog] = useConfirm()
+  const [exError, setExError] = useState('')
   async function deleteExemplar(id) {
-    await fetch(`/api/patterns/exemplar/${id}`, { method: 'DELETE', credentials: 'include' })
+    if (!(await confirm({
+      title: 'Delete this drawn example?',
+      body: <>The judge stops learning from it. Drawing it again is the only way back.</>,
+      confirmLabel: 'Delete example', danger: true,
+    }))) return
+    setExError('')
+    try {
+      const r = await fetch(`/api/patterns/exemplar/${id}`, { method: 'DELETE', credentials: 'include' })
+      if (!r.ok) setExError(`The example was not deleted (${r.status}).`)
+    } catch { setExError('Could not reach the server. The example was not deleted.') }
     examplars.mutate()
   }
 
@@ -198,14 +210,16 @@ function VerdictReview() {
                 {(examplars.data?.exemplars || []).map((e) => (
                   <div key={e.id} className={styles.exItem}>
                     <span>{e.ticker || '—'} {e.note ? `· ${e.note}` : ''}</span>
-                    <button className={styles.exDel} onClick={() => deleteExemplar(e.id)}>delete</button>
+                    <button type="button" className={styles.exDel} onClick={() => deleteExemplar(e.id)} aria-label={`Delete the ${e.ticker || ''} example`.replace('  ', ' ')}>delete</button>
                   </div>
                 ))}
               </div>
+              {exError && <div className={styles.exEmpty} role="alert">{exError}</div>}
             </>
           )}
         </div>
       </div>
+      {confirmDialog}
     </>
   )
 }
@@ -224,7 +238,7 @@ export default function PatternReview() {
   return (
     <div className={styles.page}>
       <div className={styles.header}>
-        <h1 className={styles.title}>Pattern Review</h1>
+        <h1 className={styles.title}>Pattern review</h1>
         <div className={styles.modes} role="tablist" aria-label="Review mode">
           <button role="tab" aria-selected={mode === 'verdicts'}
             className={`${styles.mode} ${mode === 'verdicts' ? styles.modeActive : ''}`}

@@ -249,6 +249,18 @@ def test_the_route_refuses_a_malformed_board(conn, body):
     assert _client().post(f"{BASE}/board", json=body).status_code == 400
 
 
+def test_a_board_may_be_bigger_than_one_widgets_request_and_no_bigger_than_its_own_limit(conn):
+    """A board names many widgets: its body is read up to BOARD_MAX_BODY, past the MAX_BODY every other route in
+    the router keeps (the router has one body reader; the board hands it its own limit)."""
+    pad = "x" * (wdr.MAX_BODY + 1024)
+    ok = _client().post(f"{BASE}/board", json={"cards": [{"key": "a", "def": _p()}], "pad": pad})
+    assert ok.status_code == 200, ok.text
+    over = _client().post(f"{BASE}/board", json={"cards": [{"key": "a", "def": _p()}], "pad": "x" * (wdr.BOARD_MAX_BODY + 1)})
+    assert over.status_code == 413
+    # CONTROL: the same padding is refused by a route that keeps the smaller limit
+    assert _client().post(f"{BASE}/ask", json={"q": "win rate", "pad": pad}).status_code == 413
+
+
 def test_the_route_is_dark_without_the_wave_flag(conn, monkeypatch):
     monkeypatch.delenv("NOTEBOOK_WIDGETS_W8_ENABLED")
     assert _client().post(f"{BASE}/board", json={"cards": []}).status_code == 404
