@@ -19,12 +19,15 @@ export const COVER_ROWS = 600
  * ⛔ (2026-12-10, a popular-names sweep: zoomed-out dated charts drew 2,848 bars of 6,443, 2,874 of 6,446, 3,396 of 7,019,
  * the rest of the view blank for good) `rows` ARE ROWS ON THE SCREEN; A READ COUNTS ROWS OF THE WHOLE DAY. A window answers
  * its newest bars of 04:00-20:00, the lake's as the server's, and a regular-hours chart draws 390 minutes in 960 of them,
- * so it asks that many more. `extended`: the chart draws them all. The view's own rows are rounded first, so two members
- * zoomed a little apart still ask one URL.
+ * so it asks that many more. ONLY for a view wider than the first page draws (WINDOW_PAGE_DRAWN): an ordinary jump reads
+ * what it always has. `extended`: the chart draws every row.
  */
 export const WINDOW_ROWS_STEP = 1000
+/** The bars a regular-hours chart draws of the first page (1,152 rows of the whole day). */
+export const WINDOW_PAGE_DRAWN = Math.floor(1152 * RTH_VISIBLE_FRACTION)
 const _steps = (rows) => Math.ceil(rows / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP
 export function windowReadRows(rows, extended = false) {
   if (!(Number.isFinite(rows) && rows > 0)) return 0
-  return extended ? _steps(rows) : _steps(_steps(rows) / RTH_VISIBLE_FRACTION)
+  const onScreen = rows - (COVER_ROWS - 200)   // (the view's own bars, without the averages' lookback: paintLog rowsLeftOfDate)
+  return _steps(extended || onScreen <= WINDOW_PAGE_DRAWN ? rows : rows / RTH_VISIBLE_FRACTION)
 }

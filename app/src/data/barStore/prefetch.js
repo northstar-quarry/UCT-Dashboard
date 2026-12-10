@@ -1371,7 +1371,8 @@ export function createPrefetch(o = {}) {
     // AN INTRADAY KEY COUNTS THE ROWS IT DRAWS, whatever session the key names: the chart's view keeps only those rows
     // (chartDerived.sessionBarsOf -> barTime.keepRthBars), and this count is the same rule (barTime.rthRowCount). The
     // `rth` key (1h) was counted whole, so a copy of pre-market rows read as rows the view would draw.
-    const rthView = !ext && !!p && !p.window && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
+    const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
     if (!rthView) return all
     const n = rthRowCount(s.bars, s.developing, upTo)
     // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds

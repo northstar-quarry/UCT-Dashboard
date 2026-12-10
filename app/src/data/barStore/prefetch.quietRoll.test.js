@@ -195,7 +195,7 @@ describe('a bar that could pop in after the paint is never risked', () => {
     // (the edge's copy is shared: members zoomed a little apart ask one URL)
     for (const need of [6001, 6400, 7000]) expect(await barsAsked({ viewWindow: { to: CLOSE }, need }), `${need} rows`).toBe(7000)
     // (2026-12-10) a regular-hours view draws 390 of the day's 960 minutes: it asks that many more rows
-    expect(await barsAsked({ viewWindow: { to: CLOSE }, need: 6400, showExtended: false }), 'regular hours').toBe(18000)
+    expect(await barsAsked({ viewWindow: { to: CLOSE }, need: 6400, showExtended: false }), 'regular hours').toBe(16000)
     expect(await barsAsked({ need: 6000 }), 'CONTROL').toBeLessThan(2000)
   })
 })

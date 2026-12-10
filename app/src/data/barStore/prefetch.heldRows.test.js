@@ -59,7 +59,15 @@ describe('prefetch.heldRows', () => {
     store.held.set(windowed, { bars: rows(900), developing: null, restSeen: true })
     expect(pf.heldRows('AAA', '30', { showExtended: true, viewWindow: w })).toBe(900)
     expect(pf.heldRows('AAA', '30', { showExtended: true })).toBe(150)      // at the present: the plain key, as before
+    // (2026-12-10) ...and a regular-hours view of it, the rows it draws: counted whole, a view 40% drawn read as covered
+    const { isRthBar } = await import('../../components/chart/barTime')
+    const rthKey = pf.keyFor('AAA', '30', { showExtended: false, window: w })
+    store.held.set(rthKey, { bars: rows(900), developing: null, restSeen: true })
+    const drawn = rows(900).filter((b) => isRthBar(b.t)).length
+    expect(drawn, 'NON-VACUITY').toBeLessThan(500)
+    expect(pf.heldRows('AAA', '30', { showExtended: false, viewWindow: w })).toBe(drawn)
     store.held.delete(windowed)
+    store.held.delete(rthKey)
     expect(pf.heldRows('AAA', '30', { showExtended: true, viewWindow: w })).toBe(0)   // the window not held: nothing
   })
 
