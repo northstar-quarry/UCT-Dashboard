@@ -337,11 +337,21 @@ describe('Origin on an intraday chart (real StockChart)', () => {
   it('O6 pressed at a past date: the first bar of the present chart, well inside the 6 s', async () => {
     T.dated = [2, 3].flatMap(session)
     await mount()
-    const first = realCandles()[0].time
     await T.setAnchor({ date: DATED, width: 100 })
-    expect(await until(() => realCandles().length > 0 && realCandles()[0].time < first, 5000), 'NON-VACUITY: the chart is at the date').not.toBeNull()
+    const today = realCandles()[0].time
+    expect(await until(() => realCandles().length > 0 && realCandles()[0].time < today, 5000), 'NON-VACUITY: the chart is at the date').not.toBeNull()
+    const settle = owing()
     await origin()
-    expect(await until(() => atOrigin() && realCandles()[0].time === first, 3000), 'not framed').not.toBeNull()
+    // the lake's depth lands on the present chart: older than it was, newer than the date the press was made at
+    const { getBarStore } = await import('../data/barStore')
+    const { registry } = getBarStore()
+    const key = 'SYN_1'
+    expect(registry.peek(key)?.bars?.length, 'NON-VACUITY: the present chart is held').toBeGreaterThan(0)
+    await act(async () => { registry.dispatch(key, { type: 'scroll-back', key, gen: registry.getSnapshot(key).gen, payload: { ticker: 'SYN', tf: '1', bars: [9, 10].flatMap(session) }, server: true }) })
+    expect(registry.peek(key).bars[0].t, 'NON-VACUITY: it landed').toBe(et(9, 9, 30))
+    await settle()
+    expect(await until(atOrigin, 3000), 'not framed').not.toBeNull()
+    expect(realCandles()[0].time > today - 8 * 86400 && realCandles()[0].time < today, 'on the present chart').toBe(true)
     await wait(800)
     expect(atOrigin(), 'moved off it again').toBe(true)
     expect(pill()).toBe(false)
