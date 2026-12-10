@@ -253,6 +253,11 @@ REGISTER: dict[tuple, tuple] = {
         "then a REAL rescale of stored intraday rows (bars_sqlite.apply_split_"
         "basis), stamped in series_meta.adj_basis. A THIRD rescale site beside "
         "bars_sanitize and bars_split_repair; the first one that records itself."),
+    ("api/services/wm_from_daily.py", ADJUSTMENT_APPLIED): (
+        OUTSIDE,
+        "the W/M-from-the-daily job's split guard: unadjusted_splits() over a ticker's stored daily names one that "
+        "does not carry a declared split, and that ticker is skipped. It never rescales a price: the rows it writes "
+        "are the served daily's own weekly / monthly resample."),
     ("api/services/rs_leader_test/panel.py", ADJUSTMENT_APPLIED): (
         OUTSIDE,
         "the RS screens' (32bb102b22) split guard: unadjusted_splits() over a "
