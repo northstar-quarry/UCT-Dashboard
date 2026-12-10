@@ -36,7 +36,9 @@
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--widget-text-strong, #ededed);
+  /* (2026-12-09) the widget ink is painted at runtime (components/chart/chartThemes.js); its fallback is the THEME's own
+     bright ink, never a Graphite literal (terminalReachableContrast: the ‹ › step is no new rule under AA) */
+  color: var(--widget-text-strong, var(--text-bright));
   font: inherit;
   font-size: 15px;
   line-height: 1;
