@@ -94,11 +94,26 @@ export function spliceTail(rows, tail) {
   return rows.slice(0, cut).concat(tail)
 }
 
-async function _read(sym, src, since) {
+async function _fetchRead(sym, src, since) {
   const q = `tf=${src}&sessions=${SESSIONS[src]}${since ? `&since=${since}` : ''}`
   const res = await fetch(`/api/overnight-bars/${encodeURIComponent(sym)}?${q}`, { credentials: 'include' })
   if (!res.ok) throw new Error(`overnight bars ${res.status}`)
   return res.json()
+}
+// ⭐ ONE READ PER SYMBOL, HOWEVER MANY CHARTS SHOW IT. Every chart (and each of a chart's layers) on one symbol holds
+// the same kept rows, so they ask the same question: the same request, in flight or answered within the server's own
+// cache age (MIN_POLL_MS), is answered once and shared. A failed read is forgotten at once.
+const _reads = new Map()                     // `${sym}|${src}|${since}` -> { at, p }
+export function _resetReads() { _reads.clear() }
+function _read(sym, src, since) {
+  const key = `${sym}|${src}|${since || 0}`, now = Date.now()
+  const hit = _reads.get(key)
+  if (hit && now - hit.at < MIN_POLL_MS) return hit.p
+  for (const [k, v] of _reads) if (now - v.at >= MIN_POLL_MS) _reads.delete(k)
+  const p = _fetchRead(sym, src, since)
+  _reads.set(key, { at: now, p })
+  p.catch(() => { if (_reads.get(key)?.p === p) _reads.delete(key) })
+  return p
 }
 
 /**
