@@ -148,6 +148,33 @@ describe('flag turned on mid-conversation: a follow-up of a LOCAL change goes to
   }, 30000)
 })
 
+describe('routing v2 on (NLM-1): its rewrites, ordinals and follow-up ops yield too, and v2 gets the TYPED words', () => {
+  // the referent tracker holds a change NLM-1 can read a follow-up against; flag off, NLM-1 / the readers make it locally
+  it.each([
+    ['make the left chart weekly', 'now the right one too'],
+    ['add a chart for TSLA', 'same but weekly'],
+    ['put TSLA on the right chart', 'same on the left but weekly'],
+    ['add charts for AMD and QQQ', 'make all of them weekly'],
+    ['make the right chart weekly', 'and the other one monthly'],
+    ['add the 9 and 21 ema to the left chart', 'put those on the other chart too'],
+    ['make the left chart weekly', 'same on the right but monthly'],
+  ])('%s, then %s', async (first, second) => {
+    srv = installStepServer(p, [{ reply: 'never reached' }], { config: { routing_v2: true } })
+    const { say, board } = p.mount(...TWO())
+    await say(first)
+    await settled()
+    expect(srv.bodies).toHaveLength(0)
+    srv.uninstall(); _resetAgentConfig()
+    srv = installStepServer(p, [{ reply: 'Second by v2.' }], { config: { routing_v2: true, v2_fastpath: 'yield' } })
+    await loadAgentConfig()
+    const before = JSON.stringify(board.state.widgets)
+    await say(second)
+    await settled()
+    expect(srv.bodies.map(b => b.message)).toEqual([second])                 // the member's typed words, never a rewrite
+    expect(JSON.stringify(board.state.widgets)).toBe(before)
+  }, 30000)
+})
+
 describe('only the exact value yields', () => {
   it.each([['all'], ['yes'], [true], ['YIELD']])('config v2_fastpath %s: the reader answers', async (v) => {
     srv = installStepServer(p, [{ reply: 'never reached' }], { config: { v2_fastpath: v } })
