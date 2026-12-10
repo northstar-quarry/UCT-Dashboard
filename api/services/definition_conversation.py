@@ -2040,6 +2040,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "never the event's own length (\"bars since the last 50-bar high\" is barssince(cond, 500), not 50: "
     "at 50 the line would stop at 50 and read 50 for 51, 80 or 300 bars). Say in `assumptions` where the "
     "count stops.\n"
+    # ⭐⭐ (2026-12-09 frontier A/B, state_machine-023) "while price stays above the gap day low" was written
+    # barssince(close <= gapLow, 60) > barssince(event, 60): na when price NEVER undercut, so the state switched off
+    # exactly when it held
+    "  NOTHING HAS HAPPENED SINCE an event (\"while it stays above\", \"no close below since\", \"held\"): "
+    "barssince(bad, w) is na when `bad` did not happen inside the window, and na compares as false, so the test "
+    "turns off exactly when the condition held. Write nz(barssince(bad, w), w + 1) > barssince(event, w).\n"
     "  A RANK, or a count of the bars of a window measured against TODAY's value (\"where does today's "
     "volume rank among the last 20 bars\", \"how many of the last 50 closes were above today's\"): inside "
     "sum(..., N) and every other window, each series is read at ITS OWN bar, so nothing written there "
