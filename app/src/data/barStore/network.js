@@ -1220,7 +1220,7 @@ export function createNetwork({
     r.histAsked = true
     const job = { run: () => _historyJob(r), resolve: (res) => { if (res?.aborted) r.histAsked = false } }
     // (2026-12-10) a history already fetched (a prime that landed) joins before anything else queued asks the network
-    if (deepPrimes.get(_deepUrl(r.key))?.done) r.queue.unshift(job); else r.queue.push(job)
+    if (deepPrimes.get(_deepUrl(r.key))?.done) r.queue.push(job); else r.queue.push(job)
     return job
   }
   /**
