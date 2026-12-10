@@ -13,7 +13,7 @@
  * passes just as happily as one over a correct render.
  */
 import { useState } from 'react'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, act } from '@testing-library/react'
 import { vi } from 'vitest'
 import IndexesWidget from './IndexesWidget'
 import { chgDirection, INDEX_SYMBOLS } from './indexesModel'
@@ -163,11 +163,17 @@ test('CONTROL — the toast rail fails when the door says nothing', async () => 
   // Proves the assertion above is reading the chip's TEXT: a door whose
   // result never reaches the chip leaves it empty, and this is what that
   // looks like.
-  sendMock.mockImplementationOnce(async () => '')
+  // The chip says "sending…" until the door answers, so the answer is given here: read in between, whichever of the two
+  // the test met was chance (it failed the gate on a busy runner).
+  let answer
+  sendMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
   mockData.mockReturnValue(SNAPSHOT)
   render(<Wrap />)
   fireEvent.click(screen.getByRole('button', { name: /send these index levels to journal/i }))
-  expect(await screen.findByRole('status')).toHaveTextContent('')
+  const chip = screen.getByRole('status')
+  expect(chip, 'NON-VACUITY: the chip talks while the door is open').toHaveTextContent('sending…')
+  await act(async () => { answer('') })
+  expect(chip).toHaveTextContent(/^$/)
   expect(screen.queryByText('Saved to Today’s note')).not.toBeInTheDocument()
 })
 

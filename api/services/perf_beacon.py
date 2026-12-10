@@ -265,7 +265,7 @@ RUM_DPR = ("unknown", "1x", "1.5x", "2x", "3x+")
 RUM_VW = ("unknown", "<=640", "<=1024", "<=1440", "<=1920", "<=2560", ">2560")
 RUM_COHORT = ("device-store", "board-keepalive", "board-premount", "rum-detail", "rig")
 RUM_COUNTERS = ("overflow", "fast-inferred", "loaf-overflow", "unclocked", "unmatched-mark")
-RUM_BUFFER = ("flip", "stale", "no-front", "no-slot", "no-shadow", "shadow-other-row", "shadow-other-tf", "shadow-other-session", "shadow-unreported", "shadow-short", "sym", "tf", "session", "settings", "cutoff", "anchor", "tf-replay", "ext-dated", "sym-and-tf", "view-short", "view-frame", "view-lock", "view-zoom", "view-anchor", "view-price", "view-reserve", "view-dwm", "view-offset", "view-locked-past", "view-unknown", "other", "shadow-abandoned", "device-hold", "date-replay")
+RUM_BUFFER = ("flip", "stale", "no-front", "no-slot", "no-shadow", "shadow-other-row", "shadow-other-tf", "shadow-other-session", "shadow-unreported", "shadow-short", "sym", "tf", "session", "settings", "cutoff", "anchor", "tf-replay", "ext-dated", "sym-and-tf", "view-short", "view-frame", "view-lock", "view-zoom", "view-anchor", "view-price", "view-reserve", "view-dwm", "view-offset", "view-locked-past", "view-unknown", "other", "shadow-abandoned", "device-hold", "date-replay", "saved-hold")
 BUFFER_PREFIX = "buf:"
 BUFFER_RIG_PREFIX = "bufrig:"         # the same decisions from an automated browser (cohort `rig`), kept apart
 _RIG_BIT = 1 << RUM_COHORT.index("rig")

@@ -583,8 +583,11 @@ export function createPrefetch(o = {}) {
     let behind = false
     try {
       const s = S().peek(key)
+      // ⭐ (2026-12-10) ...OR ONE THE DEVICE RULE REFUSES AS 'stale' (_deviceRefusal): the device's own rows, which the lake or a
+      // saved copy joined since and named theirs. Inside its bucket no bar is missing, so the clock does not call it behind,
+      // and nothing read the device again: such a copy over two minutes old waited for the server at every press.
       behind = !date && !!s && !s.restSeen && s.source !== 'device' && isIntradayTf(normTf(tf) ?? fetchTf(String(tf)))
-        && _behindClock(key, s, showExtended)
+        && (_behindClock(key, s, showExtended) || _deviceRefusal(s, showExtended) === 'stale')
     } catch { behind = false }
     return _deviceNow(key, behind ? URGENT_BEHIND : URGENT)
   }
@@ -1869,6 +1872,25 @@ export function createPrefetch(o = {}) {
     if (r !== 'stale' || peekOnly) return r
     try { S().persist?.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     return _deviceRefusal(S().peek(key), showExtended)
+  }
+
+  /**
+   * ⛔⛔ (2026-12-10, the market-hours sweep: RAPP and HNRG painted yesterday's close with today's bars due, HMN a 60m chart
+   * without today, IMTX a chart ending the morning before; 3 to 18 newer bars then popped in) THE SAME QUESTION OF A SAVED
+   * COPY, for the double buffer's flip. A copy of this browser's (idb, mem) or the lake's, that no server answer has
+   * confirmed, is painted by the switch only when it is current on the clock (peekDisplayable, _localPaints,
+   * `_behindClock`; behind, it asks first). The flip's proof says the hidden chart drew the store's rows; it never asked
+   * whether those rows may be shown. Returns 'stale' (no rule paints it) | 'behind' (a bar or more behind the clock) | null
+   * (nothing held back: a server answer, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
+   */
+  function savedHold(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf)) return null
+    const s = S().peek(key)
+    if (!s || s.restSeen || _deviceRows(s) || !(s.bars.length || s.developing)) return null
+    if (!HANDOFF_PAINTS.includes(s.status) && !_localPaints(s, p.tf, showExtended)) return 'stale'
+    return _behindClock(key, s, showExtended) ? 'behind' : null
   }
 
   /** ...and while it holds, THE bars request for that key, now (the chart's own when it is shown, which then joins it): the
@@ -3498,7 +3520,7 @@ export function createPrefetch(o = {}) {
 
   return {
     keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
-    deviceHold, askForDisplay, noDataNow,
+    deviceHold, savedHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
@@ -3549,6 +3571,7 @@ export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym,
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
+export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }
 /** Does the chart of (sym, tf) say "no data" now (the server's word, or the build's proof)? (createPrefetch `noDataNow`) */
 export function noDataNow(sym, tf, opts = {}) { return _f().noDataNow(sym, tf, opts) }

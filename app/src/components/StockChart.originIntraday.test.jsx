@@ -5,7 +5,11 @@
 //   O1 (red first) the lake has nothing more: framed as soon as its load has said so, the pill gone
 //   O2 the lake already settled: framed at once
 //   O3 the lake still owes its depth: the press asks for it and is framed when it settles
+//   O5 (review) older bars than the loaded ones: shown once they are in, never a blank half they then fill
+//   O6 pressed at a past date: the present's first bar, not a 6 s wait
+//   O7 Go while it waits: the dated chart is not moved
 //   O4 the member's newer range press still wins over a waiting Origin
+import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -113,16 +117,6 @@ vi.mock('lightweight-charts', async (importOriginal) => {
   }
   return { ...real, createChart: (_el, o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale); return chart }, createSeriesMarkers: () => ({ setMarkers: () => {} }) }
 })
-// the lake's depth, as the test says it is (`T.lake`: null = the real store's own answers)
-vi.mock('../data/barStore/prefetch', async (orig) => {
-  const real = await orig()
-  return {
-    ...real,
-    lakePending: (...x) => (T.lake ? T.lake.due : real.lakePending(...x)),
-    lakeUnavailable: (...x) => (T.lake ? false : real.lakeUnavailable(...x)),
-    lakeForView: (...x) => { if (!T.lake) return real.lakeForView(...x); T.lake.asks++; return T.lake.load },
-  }
-})
 vi.mock('../utils/intradayTiming', async (orig) => {
   const real = await orig()
   return { ...real, timingMarkEmpty: (...a) => { T.markEmpty = (T.markEmpty || 0) + 1; return real.timingMarkEmpty(...a) } }
@@ -201,6 +195,10 @@ function serve({ historyLatency = 300, history = 'ok' } = {}) {
     if (history === 'fail' && /\/api\/bars\/[^?]+\?tf=D(&|$)/.test(u) && dTails++ > 0) return Promise.resolve(down())
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     if (!m) return Promise.resolve(ok({}))
+    const to = /[?&]to=([^&]+)/.exec(u)?.[1]
+    // an older window (a scroll-back's, `to=` the oldest bar's day), or the window of a date gone to
+    if (m[2] === '1' && to === DATED) return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: T.dated || [] }))
+    if (m[2] === '1' && to && T.older) return T.older.then((bars) => ok({ ticker: 'SYN', tf: '1', bars }))
     if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
     if (m[2] === 'D') {
       const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), 600)
@@ -230,15 +228,30 @@ function frame() {
 beforeEach(async () => {
   clock.retarget(NOW_ISO)
   cleanup()
-  T.lake = null
+  T.lake = null; T.older = null; T.dated = null; T.setAnchor = null
   T.series.length = 0; T.empties.length = 0; T.push = null; T.onBar = null; T.historyAsks = 0; T.tailAsks = []
   _real = await vi.importActual('lightweight-charts')
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
+  // the lake's depth, as the test says it is (`T.lake`: null = the real store's own answers)
+  // ⛔ doMock, for every test: a vi.mock factory runs once, and the modules are loaded anew for each test, so the second
+  // test's prefetch read the FIRST test's store while its chart drew from its own
+  vi.doMock('../data/barStore/prefetch', async (orig) => {
+    const real = await orig()
+    return {
+      ...real,
+      lakePending: (...x) => (T.lake ? T.lake.due : real.lakePending(...x)),
+      lakeUnavailable: (...x) => (T.lake ? false : real.lakeUnavailable(...x)),
+      lakeForView: (...x) => { if (!T.lake) return real.lakeForView(...x); T.lake.asks++; return T.lake.load },
+    }
+  })
   const mod = await loadWithBarStore(true, () => import('./StockChart'))
   StockChart = mod.default; BARSTORE_ON = mod.__barStore
   ;({ TF_SWITCH_EMPTY_HOLD_MS } = await import('./chart/useBarSnapshotBars'))
 }, 60_000)   // (the first test's cold import of StockChart under load ran past the 10 s default hook bound)
 
+const DATED = '2026-11-03'
+/** one regular session's minutes of 2026-11-`d` */
+const session = (d) => Array.from({ length: 390 }, (_, i) => ({ t: et(d, 9, 30) + i * 60, o: 50, h: 50.2, l: 49.8, c: 50.1, v: 100 }))
 const origin = () => act(async () => { fireEvent.click(screen.getByText('Origin')) })
 const pill = () => document.body.textContent.includes('Loading chart history')
 /** bar 0 at the centre of the plot (StockChart centerFirstBar): as many bars of blank left of it as bars right of it */
@@ -246,7 +259,14 @@ const atOrigin = () => { const f = frame(); return !!f && f.from < -10 && Math.a
 async function until(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return Date.now() - t0; await wait(20) } return null }
 async function mount() {
   serve()
-  render(<StockChart sym="SYN" tf="1" backgroundWarm={false} showRangeSelector forceExtendedHours={false} />)
+  // the host's date box (ChartWidget): a range button hands the date back
+  const Host = () => {
+    const [anchor, setAnchor] = useState(null)
+    T.setAnchor = (a) => act(async () => { setAnchor(a) })
+    return <StockChart sym="SYN" tf="1" backgroundWarm={false} showRangeSelector forceExtendedHours={false}
+      anchorDate={anchor?.date ?? null} anchorWidth={anchor?.width ?? null} onAnchorRelease={anchor ? () => setAnchor(null) : undefined} />
+  }
+  render(<Host />)
   expect(await until(() => realCandles().length > 0 && !!screen.queryByText('Origin'), 8000), 'the 1m chart painted, with its range bar').not.toBeNull()
   expect(BARSTORE_ON).toBe(true)
   expect(atOrigin(), 'NON-VACUITY: not there yet').toBe(false)
@@ -294,5 +314,66 @@ describe('Origin on an intraday chart (real StockChart)', () => {
     await wait(800)
     expect(T.lake.asks, 'NON-VACUITY: the Origin press was waiting').toBe(1)
     expect(atOrigin(), 'the older Origin press moved the view after the newer one').toBe(false)
+  }, 30_000)
+  it('O5 older bars exist: held until they are in, then shown with its left half drawn', async () => {
+    let land
+    T.older = new Promise((r) => { land = () => r([4, 5, 6, 9, 10].flatMap(session)) })
+    await mount()
+    const first = realCandles()[0].time
+    // every frame that shows that bar at the centre: where its left edge is
+    const shown = []
+    const at = (f) => candle().__data[Math.round((f.from + f.to) / 2)]?.time
+    const id = setInterval(() => { const f = frame(); if (f && at(f) === first) shown.push(f.from) }, 2)
+    await origin()
+    await wait(500)
+    expect(pill(), 'waiting for them').toBe(true)
+    expect(shown, 'shown before its older bars were in').toEqual([])
+    await act(async () => { land() })
+    expect(await until(() => shown.length > 0, 3000), 'not framed').not.toBeNull()
+    await wait(800)
+    clearInterval(id)
+    expect(Math.min(...shown), 'a frame with a blank left half').toBeGreaterThanOrEqual(0)
+    expect(at(frame())).toBe(first)
+    expect(pill()).toBe(false)
+  }, 30_000)
+  it('O6 pressed at a past date: the first bar of the present chart, well inside the 6 s', async () => {
+    T.dated = [2, 3].flatMap(session)
+    await mount()
+    const today = realCandles()[0].time
+    await T.setAnchor({ date: DATED, width: 100 })
+    expect(await until(() => realCandles().length > 0 && realCandles()[0].time < today, 5000), 'NON-VACUITY: the chart is at the date').not.toBeNull()
+    const settle = owing()
+    await origin()
+    // the lake's depth lands on the present chart: older than it was, newer than the date the press was made at
+    const { getBarStore } = await import('../data/barStore')
+    const { registry } = getBarStore()
+    const key = 'SYN_1'
+    const { peekBars } = await import('../data/barStore/prefetch')
+    expect(registry.peek(key)?.bars?.length, 'NON-VACUITY: the present chart is held').toBeGreaterThan(0)
+    await act(async () => { registry.dispatch(key, { type: 'scroll-back', key, gen: registry.getSnapshot(key).gen, payload: { ticker: 'SYN', tf: '1', bars: [9, 10].flatMap(session) }, server: true }) })
+    expect(registry.peek(key).bars[0].t, 'NON-VACUITY: it landed').toBe(et(9, 9, 30))
+    expect(peekBars('SYN', '1')?.[0]?.t, 'NON-VACUITY: the chart and its readers share one store').toBe(et(9, 9, 30))
+    await settle()
+    expect(await until(atOrigin, 3000), 'not framed').not.toBeNull()
+    expect(realCandles()[0].time > today - 8 * 86400 && realCandles()[0].time < today, 'on the present chart').toBe(true)
+    await wait(800)
+    expect(atOrigin(), 'moved off it again').toBe(true)
+    expect(pill()).toBe(false)
+  }, 30_000)
+  it('O7 a date gone to while Origin waits: the dated chart stays at its date', async () => {
+    T.dated = [2, 3].flatMap(session)
+    await mount()
+    const settle = owing()
+    await origin()
+    expect(pill(), 'NON-VACUITY: the press is waiting').toBe(true)
+    const first = realCandles()[0].time
+    await T.setAnchor({ date: DATED, width: 100 })
+    expect(await until(() => realCandles().length > 0 && realCandles()[0].time < first, 5000)).not.toBeNull()
+    const was = frame()
+    await settle()
+    await wait(1200)
+    expect(atOrigin(), 'a press from before the date moved the chart').toBe(false)
+    expect(frame()).toEqual(was)
+    expect(pill()).toBe(false)
   }, 30_000)
 })
