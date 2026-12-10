@@ -1,0 +1,15 @@
+//@version=6
+indicator("UCTPROBE_VW_INPUT_TIME_ZONES_TZARG", overlay = false)
+
+// PROVENANCE: written 2026-12-10, split out of `vw-input-time-zones.pine` (Q-D2). ONE row: the
+// tz-argument form `timestamp("UTC+5:30", y, m, d, h, m)` as an `input.time` default. Suspected to be
+// the row that made the parent probe fail to compile (an input default must be a const; this
+// `timestamp` overload may not be). A compile error here is the answer.
+//   T03  timestamp("UTC+5:30", 2000, 1, 1, 0, 0) UTC+05:30   -> 946665000000
+// CAPTURE: AMEX:SPY 1D, inputs at defaults.
+
+t3 = input.time(timestamp("UTC+5:30", 2000, 1, 1, 0, 0), "t3")
+
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(t3, "T03_utc_plus_5_30_ms")
+plot(time >= t3 ? 1 : 0, "D03_time_ge_t3")

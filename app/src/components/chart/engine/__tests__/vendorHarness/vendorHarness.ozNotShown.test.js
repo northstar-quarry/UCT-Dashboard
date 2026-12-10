@@ -32,7 +32,8 @@ describe('⭐⭐ OZ — the family the run drew none of is withheld BY NAME, gra
     ['volume-profile-rddt-1d-2026-09-28', ['lines'], NOT_SHOWN.NOT_CARRIED],
     ['atr-support-and-resistance-rddt-1d-2026-09-28', ['lines', 'boxes'], NOT_SHOWN.NOT_CARRIED],
     ['liquidity-heatmap-nephew-sam-rddt-1d-2026-09-28', ['labels'], NOT_SHOWN.NOT_CARRIED],
-    ['poor-man039s-volume-profile-rddt-1d-2026-09-28', ['labels'], NOT_SHOWN.NOT_COMPUTABLE],
+    // ⭐ (owner ruling 2026-12-10) poor-man's-volume-profile left this list: its 40 labels' run was over the old
+    // 200,000 per-bar budget; under 25,000,000 they are drawn and agree (`vendorHarness.p2SetXloc`)
   ])('%s: INCONCLUSIVE, withheld by name', (id, rows, guard) => {
     const v = graded(id)
     expect(v.ours.objects.ok).toBe(true)

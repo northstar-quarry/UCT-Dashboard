@@ -1,0 +1,73 @@
+{
+ "schema": "uct.vendor-batch-result/v1",
+ "runId": "20261210-075615",
+ "slug": "vw-input-time-forms-spy-d",
+ "path": "tools/visual_conformance/probes/vw-input-time-forms.pine",
+ "sha256": "69250193c13e7bb3ef823fc3f8d8b755e35093ac9fa59ae65eb9bc6dc32b5c53",
+ "startedAtUTC": "2026-12-10T13:59:57+00:00",
+ "outcome": "REFUSED_BY_TV",
+ "reason": "TradingView: Compilation error: Cannot call \"{funId}\" with argument \"{argDisplayName}\"=\"{argUserFriendlyRepresentation}\". An argument of \"{argumentType}\" type was used but a \"{currentTypeDocStr}\" {typePostfix} is expected.",
+ "detail": {
+  "found": true,
+  "rows": 0,
+  "status": {
+   "type": 3,
+   "error": "Cannot call \"{funId}\" with argument \"{argDisplayName}\"=\"{argUserFriendlyRepresentation}\". An argument of \"{argumentType}\" type was used but a \"{currentTypeDocStr}\" {typePostfix} is expected.",
+   "title": "Compilation error"
+  }
+ },
+ "cleanup": {
+  "steps": [
+   "cleanup:state",
+   "remove:jMSU6N",
+   "cleanup:state",
+   "cleanup:restore",
+   "globals"
+  ],
+  "removed": [
+   "jMSU6N"
+  ],
+  "ok": true,
+  "problems": []
+ },
+ "provenance": {
+  "runId": "20261210-075615",
+  "account": "no-salt",
+  "profile": "tradingview",
+  "rigLayout": "B8PyGuX3",
+  "engineSha": "3b9ad64d0392872a631f92cd2b842cad9476ff71",
+  "symbol": "AMEX:SPY",
+  "tf": "1D",
+  "queueTargetId": "vw-input-time-forms@AMEX:SPY@D",
+  "rows": [
+   "capture-queue-2026-09-27#Q-D4"
+  ],
+  "localOnly": false,
+  "operator": "owner"
+ },
+ "steps": [
+  "gate:script start",
+  "signin",
+  "state_before",
+  "state",
+  "open_editor",
+  "models",
+  "title",
+  "click:title",
+  "menu:Create new",
+  "hover:Create new",
+  "menu:Indicator",
+  "click:Indicator",
+  "models",
+  "binding_gate:settle",
+  "binding_gate",
+  "set_source",
+  "gate:before add",
+  "add",
+  "state",
+  "state",
+  "compute",
+  "cleanup:state"
+ ],
+ "finishedAtUTC": "2026-12-10T14:00:00+00:00"
+}

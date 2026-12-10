@@ -23,7 +23,10 @@ def sq(env, monkeypatch):
     s, v = env
     monkeypatch.setenv("BARS_NIGHT_FILL", "0")
     monkeypatch.setenv("BARS_VENDOR_CHECK", "1")
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "0")
+    monkeypatch.setitem(split_auto._status, "loop", False)
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
+    monkeypatch.setattr(vc, "REST", 0.0)
     monkeypatch.setattr(vc, "RETRY_S", 0.0)
     monkeypatch.setattr(bls, "_universe", lambda: [])
     v["by"], v["reads"] = {}, []
@@ -121,6 +124,16 @@ def test_the_browser_is_told(sq):
     assert s.series_meta("XYZ", "60")["history_rev"] > rev
 
 
+def test_the_write_is_tracked(sq, monkeypatch):
+    s, _v = sq
+    put(sq, "XYZ", DAY)
+    spoil(s, "XYZ", "60", ts(9, 30, D0), v=5)
+    seen = set()
+    monkeypatch.setattr(bars_sqlite, "_track", lambda pairs: seen.update(pairs))
+    run()
+    assert seen == {("XYZ", "60")}
+
+
 # ---- what it never does ------------------------------------------------------------------------------------------
 
 def test_no_bar_is_added_or_removed(sq):
@@ -151,6 +164,55 @@ def test_a_recorded_spike_repair_is_left(sq):
     spoil(s, "XYZ", "5", TEN + 300, v=9)
     spike_repair.record_keys("XYZ", "5", [TEN], 1.0)
     assert found() == {"5": [TEN + 300]}
+
+
+def test_a_bar_made_from_a_repaired_one_is_left_too(sq):
+    from api.services import spike_repair
+    s, _v = sq
+    put(sq, "XYZ", DAY)
+    spike_repair.record_keys("XYZ", "5", [TEN], 1.0)
+    for tf, t in (("15", ts(10, 15)), ("30", ts(10, 0)), ("60", ts(9, 30))):
+        spoil(s, "XYZ", tf, t, v=9)
+        spoil(s, "XYZ", tf, t + int(tf) * 60, v=9)
+    assert found() == {"15": [ts(10, 30)], "30": [ts(10, 30)], "60": [ts(10, 30)]}
+
+
+def test_a_shorter_wick_of_a_day_repaired_before_the_record_is_left(sq, monkeypatch):
+    """2026-11-06 10:00: repaired by the backfill, with another volume since."""
+    from api.services import spike_repair
+    s, _v = sq
+    put(sq, "WYNN", DAY)
+    for d in (D0, D1):
+        r = stored(s, "WYNN", "5")[ts(10, 20, d)]
+        spoil(s, "WYNN", "5", ts(10, 20, d), h=max(r[0], r[3]), v=r[4] + 9000)
+        spoil(s, "WYNN", "5", ts(11, 0, d), v=9)
+    monkeypatch.setattr(spike_repair, "unrecorded_repair_days", lambda: {20261209})
+    assert found("WYNN") == {"5": [ts(11, 0, D0), ts(10, 20), ts(11, 0)]}
+
+
+def test_a_half_days_afternoon_is_left(sq, monkeypatch):
+    """Massive's bars hold no trade of 13:01 to 16:00 ET there; ours were rebuilt from its trades."""
+    from api.services import halfday_gap
+    s, _v = sq
+    put(sq, "XYZ", DAY)
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (ts(13, 1), ts(15, 50)) if d == date(*D1) else None)
+    for hm in ((12, 55), (13, 0), (13, 5), (15, 45), (15, 50)):
+        spoil(s, "XYZ", "5", ts(*hm), v=9)
+    for hm in ((11, 30), (12, 30), (15, 30)):
+        spoil(s, "XYZ", "60", ts(*hm), v=9)
+    spoil(s, "XYZ", "60", ts(12, 30, D0), v=9)
+    assert found() == {"5": [ts(12, 55), ts(15, 50)], "60": [ts(12, 30, D0), ts(11, 30)]}
+
+
+def test_an_impossible_bar_is_not_written(sq):
+    s, v = sq
+    put(sq, "XYZ", DAY)
+    for tf, rows in v["by"]["XYZ"].items():
+        v["by"]["XYZ"][tf] = [{**b, "h": b["l"] - 1.0} if b["t"] == TEN else b for b in rows]
+    spoil(s, "XYZ", "5", ts(11, 0), v=9)
+    was = stored(s, "XYZ", "5")[TEN]
+    run()
+    assert stored(s, "XYZ", "5")[TEN] == was and stored(s, "XYZ", "5")[ts(11, 0)][4] != 9
 
 
 def test_a_thin_names_15m_that_massives_own_15m_agrees_with_is_left(sq):
@@ -343,11 +405,68 @@ def test_when(sq, monkeypatch):
     assert vc.due(AT) is None
 
 
-def test_the_split_check_waits_for_it(sq, monkeypatch):
-    late = AT.replace(hour=22)
-    assert split_auto._quiet(late)
+def test_the_split_check_goes_first(sq, monkeypatch):
+    s, v = sq
+    damaged(sq, "AAA", "BBB")
+    was = everything(s)
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "dry")
+    assert vc.due(AT) == NIGHT, "where no split check runs, nothing waits for it"
+    monkeypatch.setitem(split_auto._status, "loop", True)
+    assert split_auto.due(AT) and vc.due(AT) is None
     monkeypatch.setitem(vc._state, "running", True)
-    assert not split_auto._quiet(late)
+    assert split_auto.pending(AT) and not split_auto.due(AT), "it waits for the ticker at work"
+    assert run()["ended"] == "out of time" and v["reads"] == [] and everything(s) == was
+    assert split_auto.due(AT)
+    split_auto._save({**split_auto._open(split_auto._load(), AT), "done": True})
+    assert not split_auto.pending(AT) and vc.due(AT) == NIGHT, "and goes on after it"
+    assert split_auto.pending(AT + timedelta(hours=3)) and vc.due(AT + timedelta(hours=3)) is None, "the morning's pass"
+
+
+def test_never_in_the_daytime_of_any_day(sq):
+    saturday = AT + timedelta(days=2)
+    assert vc.due(saturday) == NIGHT and vc.due(saturday + timedelta(hours=5)) == NIGHT
+    for h in (4, 12, 19):
+        assert vc.due(saturday.replace(hour=h)) is None, h
+
+
+def test_it_rests_between_tickers(sq, monkeypatch):
+    damaged(sq, "AAA", "BBB")
+    slept, clock = [], iter(range(100))
+    monkeypatch.setattr(vc, "REST", 3.0)
+    monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock))
+    monkeypatch.setattr(vc.time, "sleep", slept.append)
+    run()
+    assert [x for x in slept if x] == [3.0, 3.0]
+
+
+def test_an_undo_while_it_runs_stops_it(sq, monkeypatch):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB")
+    was = everything(s)
+    real = vc.check
+
+    def late(sym, *a):
+        got = real(sym, *a)
+        vc.leave(["AAA"])
+        return got
+    monkeypatch.setattr(vc, "check", late)
+    out = run()
+    assert out["skipped"] == {"left alone": 1}
+    assert [r for r in everything(s) if r[0] == "AAA"] == [r for r in was if r[0] == "AAA"]
+    assert [r for r in everything(s) if r[0] == "BBB"] != [r for r in was if r[0] == "BBB"]
+
+
+def test_one_ticker_cannot_go_past_tonights_share(sq, monkeypatch):
+    s, _v = sq
+    damaged(sq, "AAA")
+    was = everything(s)
+    monkeypatch.setattr(vc, "MAX_ROWS", 1)
+    out = run()
+    assert out["wrong_bars"] == 1 and out["skipped"] == {"the rest another night": 1}
+    assert len(set(everything(s)) - set(was)) == 1 and vc.due(AT) is None
+    assert "AAA" not in vc._load()["checked"]["on"], "so it comes first the next night"
+    vc.run(NIGHT + 1, clock=lambda: AT, splits=lambda f: set())
+    assert found("AAA") == {}
 
 
 def test_once_a_night_and_again_the_next(sq):
