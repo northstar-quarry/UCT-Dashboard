@@ -240,13 +240,22 @@ describe('a held switch looks again when its newest bar is due', () => {
     const n = w.request.mock.calls.length
     extra.verified_through = ROLL - 27
     at(ROLL + 2.9)
+    const body = await w.request.getMockImplementation()('/api/bars/QUIET?tf=1&since=1')
+    let land = null
+    w.request.mockImplementationOnce((_u, o) => new Promise((resolve, reject) => {
+      land = resolve
+      o?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+    }))
     const left = new AbortController()
     const a = w.pf.recheckTail('QUIET', '1', { ...EXT, signal: left.signal })
     const b = w.pf.recheckTail('QUIET', '1', { ...EXT, signal: new AbortController().signal })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(w.request.mock.calls.length - n, 'one request between them').toBe(1)
     left.abort()
+    land(body)
     await Promise.all([a, b])
     expect(w.request.mock.calls.length - n).toBe(1)
-    expect(w.newest()).toBe(true)
+    expect(w.newest(), 'the chart that stayed lost its answer').toBe(true)
   })
   it('K4 the re-ask is one request, the newest row on, and its proof releases the switch', async () => {
     at(ROLL + 0.5)
