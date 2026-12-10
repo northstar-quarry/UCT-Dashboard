@@ -12,6 +12,10 @@ import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { installFakeBarsServer } from './testing/fakeBarsServer'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
+import { setDeviceWmNamed } from '../deviceStore/tfs'
+// W / M reads OFF at load, whatever the app's default (deviceStore/tfs reads the key once): this file states the off half too.
+vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
+vi.unstubAllGlobals()
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -79,5 +83,27 @@ describe('dailyCopyRefused', () => {
     const held = w.store.peek(key)
     vi.spyOn(w.store, 'peek').mockReturnValue({ ...held, restSeen: true })
     expect(w.pf.dailyCopyRefused('EFSC', 'D'), 'the server has answered').toBe(false)
+  })
+
+  it('P4 W / M where the device serves them: a copy saved before the last session ended; else never', () => {
+    const on = (tf, savedAt, o = {}) => {
+      const w = boot()
+      const key = keyOf({ sym: 'EFSC', tf })
+      w.saved('EFSC', rows(8), savedAt)
+      w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen: w.store.registry.getSnapshot(key).gen, payload: { sym: 'EFSC', bars: [{ t: day(4), o: 1, h: 1, l: 1, c: 1, v: 1 }], saved_at: savedAt } })
+      if (o.seen) vi.spyOn(w.store, 'peek').mockReturnValue({ ...w.store.peek(key), restSeen: true })
+      return w.pf.dailyCopyRefused('EFSC', tf)
+    }
+    const before = Date.UTC(2026, 11, 9, 20, 59), after = Date.UTC(2026, 11, 10, 1)     // Wednesday 15:59 and 20:00 ET
+    for (const tf of ['W', 'M']) expect(on(tf, before), `${tf} reads off`).toBe(false)
+    setDeviceWmNamed(true)
+    try {
+      for (const tf of ['W', 'M']) {
+        expect([on(tf, before), on(tf, after), on(tf, before, { seen: true })], tf).toEqual([true, false, false])
+        expect(boot().pf.dailyCopyRefused('NONE', tf)).toBe(false)
+      }
+      vi.setSystemTime(Date.UTC(2026, 11, 10, 16, 0))                                      // Thursday 11:00 ET
+      expect([on('W', after), on('W', Date.now() - 60_000)], 'in the session: two minutes').toEqual([true, false])
+    } finally { setDeviceWmNamed(false) }
   })
 })
