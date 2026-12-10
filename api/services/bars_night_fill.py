@@ -167,11 +167,17 @@ def _write(sym: str, night: int, rows: dict, checked: float) -> None:
     now = time.time()
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
-        c.execute(_LOG_DDL)
-        c.executemany("INSERT OR IGNORE INTO night_fill_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                      [(night, sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], int(b["v"]), now)
-                       for tf, bars in rows.items() for b in bars])
-        c.commit()
+        try:
+            c.execute(_LOG_DDL)
+            c.executemany("INSERT OR IGNORE INTO night_fill_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                          [(night, sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], int(b["v"]), now)
+                           for tf, bars in rows.items() for b in bars])
+            c.commit()
+            bars_sqlite._committed(c)
+        except BaseException:                            # an open transaction would hold the store's write lock
+            c.rollback()
+            bars_sqlite._rolled_back(c)
+            raise
     for tf, bars in rows.items():
         bars_sqlite.put_bars(sym, tf, bars, on_conflict="ignore", checked_at=checked)
 

@@ -107,7 +107,19 @@ export const SERVED_TFS = Object.freeze(DEVICE_WM_FROM_PACKS ? [...STORED_TFS, .
 const _SERVED = new Set(SERVED_TFS)
 const _WORKER = new Set(WORKER_SERVED_TFS)
 
-/** Does the page ask the device store for the store cache-tf `cacheTf` ('60e': no; W / M: under DEVICE_WM_FROM_FULL_D)? */
-export function deviceServesTf(cacheTf) { return _SERVED.has(String(cacheTf)) }
+/**
+ * ⭐ W AND M FROM THE D COPY, FOR THE TICKERS THE BUILD NAMES (2026-12-10; manifest `wm_from_d`, api/services/
+ * wm_from_daily.py `device_symbols`). The server's own W / M for those tickers ARE its daily resampled, checked row for row, so
+ * the derivation of DEVICE_WM_FROM_FULL_D (resample.deriveServed) is exact there. ONE SWITCH, the server's
+ * (BARS_WM_FROM_D, off): no list in the manifest, nothing here changes. A browser's `uct.deviceWM` = '0' turns it off.
+ * The client sets it when the leader's list arrives (client.js `_refreshWm`).
+ */
+let _wmNamed = false
+export function setDeviceWmNamed(on) { _wmNamed = on === true }
+/** Is `cacheTf` a W / M the device answers only for the tickers the build names? */
+export function wmNamedTf(cacheTf) { return _wmNamed && (cacheTf === 'W' || cacheTf === 'M') && !_SERVED.has(cacheTf) }
+/** Does the page ask the device store for the store cache-tf `cacheTf` ('60e': no; W / M: from their packs under
+ *  DEVICE_WM_FROM_PACKS, or from the D copy for the tickers the build names)? */
+export function deviceServesTf(cacheTf) { return _SERVED.has(String(cacheTf)) || wmNamedTf(String(cacheTf)) }
 /** Does the worker answer a read of `tf` (the stored timeframes only)? */
 export function workerServesTf(tf) { return _WORKER.has(String(tf)) }

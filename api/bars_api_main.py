@@ -361,6 +361,12 @@ def _start_background_work() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] W/M served rows did not start (non-fatal): %s", e)
     try:
+        # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1).
+        from api.services import wm_from_daily
+        wm_from_daily.start_nightly_loop(serves=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] W/M from the daily did not start (non-fatal): %s", e)
+    try:
         from api.services import bars_wal_checkpointer
         bars_wal_checkpointer.start_bars_wal_checkpointer()
     except Exception as e:  # noqa: BLE001
