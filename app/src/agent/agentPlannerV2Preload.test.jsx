@@ -61,6 +61,23 @@ describe.each([['v1 router', routeManifest], ['routing v2', routeManifestV2]])('
   })
 })
 
+describe('requestPreload: the last change is the router recentActions (structural)', () => {
+  beforeEach(() => { agentClient._resetAgentConfig() })
+
+  // routing v2 (the production default) scores a short follow-up by the last change's groups; the v1 router (its kill-switch
+  // fallback) reads recentActions only to ORDER a message it already recognised, so there it adds nothing to a bare follow-up
+  it('routing v2: a follow-up preloads the last change actions', () => {
+    vi.spyOn(flag, 'pickRouter').mockReturnValue(routeManifestV2)
+    vi.spyOn(agentClient, 'serverV2Preload').mockReturnValue(6)
+    const full = FULL()
+    expect(requestPreload(full, 'same for the other one', null, [])).toBeNull()            // no words name an action group
+    const names = requestPreload(full, 'same for the other one', null, ['chart.setTimeframe'])
+    expect(names).toContain('chart.setTimeframe')
+    expect(names).toEqual(preloadNames(full, 'same for the other one', { recentActions: ['chart.setTimeframe'], max: 6 }))
+    expect(requestPreload(full, 'same for the other one', null, [7, null])).toBeNull()       // only action names are read
+  })
+})
+
 describe('requestPreload follows the served cap', () => {
   beforeEach(() => { agentClient._resetAgentConfig() })
 
@@ -84,12 +101,12 @@ let p, srv
 const chart = (c, i = 0) => c.body.context.charts[i].ref
 const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
 const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
-/** The step server, with the config also serving `v2_preload` (absent when `cap` is undefined). */
-function serve(script, cap) {
+/** The step server, with the config also serving `v2_preload` (absent when `cap` is undefined); `extra` adds config keys. */
+function serve(script, cap, extra = {}) {
   srv = installStepServer(p, script)
   const inner = globalThis.fetch
   globalThis.fetch = async (url, init) => (String(url) === '/api/agent/config'
-    ? json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner: 'v2', ...(cap === undefined ? {} : { v2_preload: cap }) })
+    ? json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner: 'v2', ...extra, ...(cap === undefined ? {} : { v2_preload: cap }) })
     : inner(url, init))
   return srv
 }
@@ -121,6 +138,21 @@ describe('the real panel', () => {
     expect(body.preload).toEqual(preloadNames(body.capabilities, LONG, { max: 6 }))
     expect(body.preload).toContain('chart.setTimeframe')
     expect(body.preload.length).toBeLessThanOrEqual(6)
+  }, 30000)
+
+  it('config v2_preload 6: a follow-up turn preloads the last change actions', async () => {
+    // with the fast-path yield served (it needs the structured ask), so the follow-up reaches v2 instead of a local reader,
+    // and routing v2 on (the production default)
+    serve([...ACTING, (c) => ({ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'W' } }), { reply: 'Done.' }], 6,
+      { v2_ask: true, v2_fastpath: 'yield', routing_v2: true })
+    const { say } = p.mount(...TWO())
+    await say(LONG)
+    await settled()
+    await say('same for the other one')
+    await settled()
+    expect(srv.bodies).toHaveLength(2)
+    expect(srv.bodies[1].context.conversation_memory?.last_change).toEqual(['chart.setTimeframe'])
+    expect(srv.bodies[1].preload).toContain('chart.setTimeframe')
   }, 30000)
 
   it('config v2_preload 6: an unrecognised message sends no preload key', async () => {

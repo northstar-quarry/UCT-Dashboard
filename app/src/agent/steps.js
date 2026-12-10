@@ -68,10 +68,13 @@ export function preloadNames(manifest, text, { pendingActions = [], recentAction
   } catch { return null }                                 // a preload is an optimisation: it never breaks a turn
 }
 
-/** The v2 request's `preload` (null while the config serves no cap): a pending proposal's actions route first, as for v1. */
-export const requestPreload = (manifest, text, pending) => {
+/** The v2 request's `preload` (null while the config serves no cap): a pending proposal's actions route first, as for v1,
+ *  and the conversation's last change (session memory's receipt-derived `last_change` actions, STRUCTURAL: what actually
+ *  ran, never the member's words) is the router's `recentActions`, as v1 passes its last plan's actions. */
+export const requestPreload = (manifest, text, pending, recent = []) => {
   const max = serverV2Preload()
-  return max > 0 ? preloadNames(manifest, text, { pendingActions: pending?.ops ? pending.ops.map(o => o.action) : [], max }) : null
+  const recentActions = Array.isArray(recent) ? recent.filter(a => typeof a === 'string') : []
+  return max > 0 ? preloadNames(manifest, text, { pendingActions: pending?.ops ? pending.ops.map(o => o.action) : [], recentActions, max }) : null
 }
 
 const STEP_STATUS = {
@@ -666,7 +669,7 @@ export function createStepRunner() {
       }
       // V2 PRELOAD (dark): the key is added only when the config serves a cap AND the router named actions, so with the flag
       // off the body is master's byte for byte
-      const preload = requestPreload(full, text, pending)
+      const preload = requestPreload(full, text, pending, mem?.last_change)
       if (preload) body.preload = preload
       active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0,
         undoBefore: (deps.undoRef?.current || []).map(e => e.id) }
