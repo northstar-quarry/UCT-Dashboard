@@ -1,5 +1,6 @@
 // app/src/pages/cot/cotCache.js — the COT view's per-URL session cache.
 // Kept out of CotData.jsx so that file exports only its component (fast refresh).
+import { readLastGood, writeLastGood } from '../../lib/lastGood'
 
 /** One fetch per symbol: the API maximum (10 years). */
 export const FETCH_WEEKS = 520
@@ -18,13 +19,34 @@ export const FETCH_WEEKS = 520
 const CACHE_TTL_MS = 10 * 60 * 1000
 const jsonCache = new Map()   // url -> { at, promise, value? }
 
+// ⭐ (owner 2026-12-10, "load instantly when clicking on them") the Positioning reads are also kept on this device
+// (lib/lastGood): a click paints the last answer at once, the server is asked behind it, and the fresh answer is
+// handed to every open view (`subscribeFresh`). Market data only: the Positioning series, COT rows and price bars.
+const PERSIST_RE = /^\/api\/(positioning\/|bars\/|cot\/[A-Z0-9]+\?)/
+const persistable = url => typeof url === 'string' && PERSIST_RE.test(url)
+const listeners = new Set()
+const refreshing = new Set()
+/** Be told when a fresh answer for any URL lands: fn(url, {status, body}). Returns the unsubscribe. */
+export function subscribeFresh(fn) {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
 export function cachedJson(url) {
   const hit = jsonCache.get(url)
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.promise
   const entry = { at: Date.now(), value: undefined, promise: null }
   entry.promise = fetch(url).then(r => {
     if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e }
-    return r.json().then(body => { const v = { status: r.status, body }; entry.value = v; return v })
+    return r.json().then(body => {
+      const v = { status: r.status, body }
+      entry.value = v
+      if (persistable(url)) {
+        writeLastGood(url, v)
+        listeners.forEach(fn => { try { fn(url, v) } catch { /* a view's own problem */ } })
+      }
+      return v
+    })
   })
   entry.promise.catch(() => { if (jsonCache.get(url) === entry) jsonCache.delete(url) })
   jsonCache.set(url, entry)
@@ -33,7 +55,15 @@ export function cachedJson(url) {
 
 export function cachedValue(url) {
   const hit = jsonCache.get(url)
-  return hit && Date.now() - hit.at < CACHE_TTL_MS ? hit.value : undefined
+  const fresh = !!hit && Date.now() - hit.at < CACHE_TTL_MS
+  if (fresh && hit.value !== undefined) return hit.value
+  if (!persistable(url)) return fresh ? hit.value : undefined
+  const kept = readLastGood(url)
+  if (kept !== undefined && !fresh && !refreshing.has(url)) {
+    refreshing.add(url)                                   // once per page life: ask the server behind the kept answer
+    cachedJson(url).catch(() => {}).finally(() => refreshing.delete(url))
+  }
+  return kept
 }
 
 export const rowsUrl = sym => `/api/cot/${sym}?weeks=${FETCH_WEEKS}`
@@ -44,5 +74,5 @@ export function prefetchCot(symbol = 'ES') {
 }
 
 /** Tests: forget every cached answer. */
-export function clearCotCache() { jsonCache.clear() }
+export function clearCotCache() { jsonCache.clear(); refreshing.clear() }
 

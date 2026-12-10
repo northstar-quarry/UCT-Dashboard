@@ -9,7 +9,7 @@ import SeriesPanel from './SeriesPanel'
 import { ToolbarControls } from './toolbarSlot'
 import { UnderlineTabs, DisplayMenu, CheckRow, sig } from '../breadth/signature/sigKit'
 import { RANGES, priceUrlFor } from './positioningFormat'
-import { cachedJson, cachedValue } from '../cot/cotCache'
+import { cachedJson, cachedValue, subscribeFresh } from '../cot/cotCache'
 
 // Per-viewer convenience only (exact key; a missing or blocked store just means the defaults).
 const DISPLAY_KEY = 'positioning.series.display'
@@ -49,6 +49,9 @@ export default function SeriesView({ panels, label }) {
   // Answers keyed by URL: a cached URL renders on the first pass, a new one fills
   // in when its fetch settles (no synchronous setState inside an effect).
   const [answers, setAnswers] = useState({})
+  // a kept answer painted first: the fresh one replaces it when it lands (cotCache.subscribeFresh)
+  useEffect(() => subscribeFresh((u, v) => { if (u === seriesUrl || u === priceUrl) setAnswers(a => ({ ...a, [u]: v })) }),
+    [seriesUrl, priceUrl])
   const answerOf = url => answers[url] ?? cachedValue(url) ?? null
   const seriesAns = answerOf(seriesUrl)
   const series = seriesAns?.body ? (seriesAns.body.series || {}) : null

@@ -4191,9 +4191,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   Price + % Chg. Dimmed (still clickable) while no ticker has an extended session. */}
               {onSessionMode && (uctTabbed ? (x) => x : inUctCtrls)((() => {
                 const extLive = Object.values(prices || {}).some(q => q?.ext_session)
+                // rows carry `overnight` while their extended print is an overnight-session one (live_prices)
+                const ovLive = Object.values(prices || {}).some(q => q?.overnight)
                 return (
                   <span className={styles.sessSeg} role="group" aria-label="Trading session" data-guide="watchlist.session">
-                    {[['rth', 'RTH', 'Regular trading hours'], ['ext', 'EXT', extLive ? 'Pre-market / after-hours / overnight prices' : 'Pre-market / after-hours / overnight prices (no extended session right now: showing regular numbers)']].map(([k, lab, tip]) => (
+                    {[['rth', 'RTH', 'Regular trading hours'], ['ext', 'EXT', ovLive ? 'Overnight session prices (8 PM to 4 AM ET), with the change from the 4 PM close' : extLive ? 'Pre-market / after-hours / overnight prices' : 'Pre-market / after-hours / overnight prices (no extended session right now: showing regular numbers)']].map(([k, lab, tip]) => (
                       <button key={k} type="button" aria-pressed={sessionMode === k} title={tip}
                         className={`${styles.sessBtn}${sessionMode === k ? ' ' + styles.sessBtnOn : ''}${k === 'ext' && !extLive ? ' ' + styles.sessBtnIdle : ''}`}
                         onClick={() => onSessionMode(k)}>{lab}</button>

@@ -17,7 +17,7 @@ import PositioningRail from './cot/PositioningRail'
 import useCotPalette from './cot/useCotPalette'
 import { fmtNum, fmtCompact, fmtMonthDay, sentenceCase } from './cot/cotFormat'
 import { finerPaneDefs, mergeFiner, finerTooltipRows } from './cot/cotFiner'
-import { cachedJson, cachedValue, rowsUrl, FETCH_WEEKS } from './cot/cotCache'
+import { cachedJson, cachedValue, rowsUrl, FETCH_WEEKS, subscribeFresh } from './cot/cotCache'
 import { tooltipRows } from './cot/cotTooltip'
 import { proxyFor } from './cot/cotProxies'
 import { alignPrice } from './cot/cotAnalogs'
@@ -382,6 +382,10 @@ export default function CotData({ render = null } = {}) {
       .catch(e => { if (!cancelled) { rowsStatusRef.current = e.status ?? null; setError(e.message); setLoading(false) } })
     return () => { cancelled = true }
   }, [symbol])
+  // (owner 2026-12-10) the rows painted from this device's kept copy are replaced when the fresh answer lands
+  useEffect(() => (render ? undefined : subscribeFresh((u, v) => {
+    if (u === rowsUrl(symbol)) { rowsStatusRef.current = v.status; setData(v.body); setDataSym(symbol) }
+  })), [render, symbol])
 
   // Detailed trader groups (TFF / Disaggregated), fetched only when asked for.
   useEffect(() => {

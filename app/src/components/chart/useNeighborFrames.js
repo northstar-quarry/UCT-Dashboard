@@ -33,7 +33,7 @@ import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, compute
 import { toHeikinAshi } from './indicators'
 import { deriveCustomTf, customSpecOf } from './customTfRows'
 import {
-  neighborFramesOn, scanNeighborsFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
+  neighborFramesOn, scanNeighborsFor, typedNextFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
   deriveFrom, deriveRows, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
   holdRow, releaseRows,
 } from './neighborFrames'
@@ -50,6 +50,9 @@ export const PREPARE_RANKS = 3
 export const POINTS_RANKS = 2
 /** A neighbour row whose bars change is prepared again this long after the last change. */
 export const REPREPARE_MS = 120
+/** ...and a TYPED next symbol's this long after: Enter is a few keystrokes' time away, and a linked chart's rows land after
+ *  the name is told (the named pane's own copy is what names it). */
+export const TYPED_LANDED_MS = 8
 /** (lane C, PR 1.5) The chart's OWN symbol at the member's habitual next timeframes (tfHabit.js): this many of them are
  *  prepared after the neighbour rows, so a timeframe press finds its derived arrays filed. */
 export const HABIT_TF_RANKS = 2
@@ -227,10 +230,11 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
     let alive = true
     let raf = 0
     let timer = null
+    let landed = null   // a typed next symbol's rows just landed
     let watched = []
     let habitTimer = null
     let habitTries = 0
-    const unwatch = () => { for (const off of watched) { try { off() } catch { /* gone */ } } watched = [] }
+    const unwatch = () => { if (landed != null) { clearTimeout(landed); landed = null } for (const off of watched) { try { off() } catch { /* gone */ } } watched = [] }
     const schedule = () => {
       if (!alive) return
       cancelIdleFor(owner)
@@ -243,11 +247,17 @@ export function useNeighborFrames({ on, sym, tf, showExtended, engineRef, recipe
       habit.forEach((htf, j) => scheduleIdle(owner, PREPARE_RANKS + j, prepareRow(symU, PREPARE_RANKS + j, ctx, htf)))
       // ⭐ a row whose bars change after it was prepared (its deeper history landed) is prepared again
       unwatch()
+      const typed = typedNextFor(symU)
       for (const n of order) {
         const v = viewRef.current
         const key = chartKeyFor({ sym: n, resolvedTf: v.tf, showExtended: v.showExtended, replayCutoff: null, hasOverride: false, viewWindow: v.viewWindow || null })
         if (!key || !store.registry.has(key)) continue
         watched.push(store.registry.subscribe(key, () => {
+          // ⭐ (2026-12-10) the typed ticker's rows: this one row, in idle time, before Enter (the list's rows wait as before)
+          if (n === typed) {
+            if (landed != null) clearTimeout(landed)
+            landed = setTimeout(() => { landed = null; if (alive) scheduleIdle(owner, 0, prepareRow(n, 0, ctx)) }, TYPED_LANDED_MS)
+          }
           if (timer != null) clearTimeout(timer)
           timer = setTimeout(() => { timer = null; schedule() }, REPREPARE_MS)
         }, { wake: 'base' }))
