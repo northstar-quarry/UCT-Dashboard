@@ -1120,10 +1120,11 @@ export async function idbImportPack(entries, { batchSize = 250, yieldBetween = f
 // pre-correction, wrong-scale values (e.g. WYFI cached ~$220 vs the corrected ~$27).
 // Scan only the tail (the shared ts sits at/near the cached series' end) → O(1) per
 // ticker on ingest.
+const RECENT_BARS = 8
 export function _findRecentBarByT(bars, t) {
   if (!bars?.length || t == null) return null
   const ts = String(t)
-  for (let i = bars.length - 1, stop = Math.max(0, bars.length - 8); i >= stop; i--) {
+  for (let i = bars.length - 1, stop = Math.max(0, bars.length - RECENT_BARS); i >= stop; i--) {
     if (String(bars[i].t) === ts) return bars[i]
   }
   return null
@@ -1145,7 +1146,8 @@ export function _keepLocalOverPack(cur, e, replaceIfNewer = false) {
   const packNewer = replaceIfNewer && String(bars[bars.length - 1]?.t || '') > String(cur?.lastT || '')
   const packDiffers = replaceIfNewer && !!e?.sha && cur?.sha !== e.sha
   if (packNewer || packDiffers) return false
-  return (cur.bars?.length || 0) >= bars.length
+  // `depth`: how many rows the entry holds, when `bars` is only its newest ones (a chunked entry, `_importBatch`)
+  return (cur.depth ?? cur.bars?.length ?? 0) >= bars.length
     && !_closeMismatch(_findRecentBarByT(cur.bars, bars[bars.length - 1]?.t), bars[bars.length - 1])
 }
 
@@ -1182,24 +1184,28 @@ function _importBatch(db, batch, replaceIfNewer = false) {
       getReq.onsuccess = () => {
         const cur = getReq.result
         // (2026-11-30) a CHUNKED local entry (layout 2) is judged by the same rule: its row count (the manifest's), and
-        // its last rows, read from its last two chunks
+        // its last rows, read from its newest chunks
         if (_isManifest(cur)) {
-          // the stored series' last 8 rows (`_findRecentBarByT` looks no further) sit in its last two chunks
-          const tail = cur.chunks.slice(-2)
+          // the chunks that hold the stored series' newest rows (`_findRecentBarByT` looks no further than RECENT_BARS).
+          // ⛔ (2026-12-09) Counted, never "the last two": a chunk is a window of TIME, so a thinly traded ticker's
+          // last two can hold one row each. The rows used to be laid out in an array of `cur.n` slots, the search walked
+          // past them into an empty one and threw inside this callback, which ABORTS THE IMPORT: the pack it was seeding
+          // was dropped and fetched again on every page load.
+          const tail = []
+          for (let k = cur.chunks.length - 1, held = 0; k >= 0 && held < RECENT_BARS; k--) { tail.unshift(cur.chunks[k]); held += cur.chunks[k].n }
           const parts = []
           let left = tail.length
           const decide = () => {
-            const last8 = [].concat(...parts).slice(-8)
-            const view = new Array(cur.n)
-            for (let k = 0; k < last8.length; k++) view[cur.n - last8.length + k] = last8[k]
-            if (_keepLocalOverPack({ v: cur.v, lastT: cur.lastT, sha: cur.sha, bars: view }, e, replaceIfNewer)) skipped++
+            // a listed chunk is missing or altered: no reader serves this entry (`_readChunks`), so the pack replaces it
+            if (parts.some((rows) => !rows)) { write(); return }
+            if (_keepLocalOverPack({ v: cur.v, lastT: cur.lastT, sha: cur.sha, depth: cur.n, bars: [].concat(...parts) }, e, replaceIfNewer)) skipped++
             else write()
           }
           if (!left) { write(); return }
           tail.forEach((c, i) => {
             const r = store.get(chunkKey(key, c.id, c.g))
-            r.onsuccess = () => { parts[i] = _chunkRows(r.result, c) || []; if (--left === 0) decide() }
-            r.onerror = () => { parts[i] = []; if (--left === 0) decide() }
+            r.onsuccess = () => { parts[i] = _chunkRows(r.result, c); if (--left === 0) decide() }
+            r.onerror = () => { parts[i] = null; if (--left === 0) decide() }
           })
           return
         }

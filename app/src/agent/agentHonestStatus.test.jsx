@@ -25,7 +25,7 @@ const FIELDS = [
 ]
 const UNIVERSE = [['PLTR', 28.4, 99], ['HOOD', 46.1, 98], ['NVDA', 182.5, 97], ['CRWD', 345.0, 96], ['AMD', 41.2, 95], ['TSLA', 251.0, 93]]
   .map(([ticker, price, rs]) => ({ ticker, company: ticker, price, chg_pct_1d: 1.0, rs_rank: rs }))
-const NOTHING_DONE = 'I didn\'t do that — no action was planned, so nothing in UCT changed. Ask again a little more specifically (for example, “screen for the highest RS Rank stocks”).'
+const NOTHING_DONE = 'I didn\'t do that — no action was planned, so nothing in UCT changed. Ask again a little more specifically (for example, “screen for stocks above their 50-day moving average”).'
 
 let turns, turnBodies, scans
 beforeEach(() => {
