@@ -351,6 +351,10 @@ _DAILY_OK_DDL = ("CREATE TABLE IF NOT EXISTS live_daily_ok ("
                  "id INTEGER PRIMARY KEY CHECK (id = 1), wall REAL NOT NULL)")
 #: seconds between saves (the poll succeeds every DAILY_POLL_S)
 DAILY_OK_SAVE_S = 60.0
+#: ⛔ seconds the save may wait, for the store's write lock and again for SQLite's. It runs in the thread that takes the
+#: poll's reports: a wait of DAILY_ALIVE_S there (the tier's busy timeout alone is 30 s) would read as a dead poll and
+#: turn daily coverage off mid-session. A save that cannot have the lock is dropped; the next report tries again.
+DAILY_OK_WAIT_S = 1.0
 #: seconds a read of the saved value is held (a process that does not poll asks on every W/M read)
 DAILY_OK_READ_S = 30.0
 _daily_ok = {"saved_mono": None, "read_mono": None, "read": None}
@@ -362,14 +366,26 @@ def _save_daily_ok(wall: float) -> bool:
     last = _daily_ok["saved_mono"]
     if last is not None and now - last < DAILY_OK_SAVE_S:
         return False
-    _daily_ok["saved_mono"] = now
     from api.services import bars_sqlite
     try:
-        with bars_sqlite._WRITE_LOCK:
+        if not bars_sqlite._WRITE_LOCK.acquire(timeout=DAILY_OK_WAIT_S):
+            return False
+        c = busy = None
+        try:
             c = bars_sqlite._conn()
+            busy = int(c.execute("PRAGMA busy_timeout").fetchone()[0])
+            c.execute(f"PRAGMA busy_timeout={int(DAILY_OK_WAIT_S * 1000)}")
             c.execute(_DAILY_OK_DDL)
             c.execute("INSERT OR REPLACE INTO live_daily_ok(id, wall) VALUES (1, ?)", (float(wall),))
             c.commit()
+        finally:
+            try:
+                bars_sqlite._rollback_quietly(c)       # a save that failed leaves no transaction open on this thread
+                if busy is not None:
+                    c.execute(f"PRAGMA busy_timeout={busy}")
+            finally:
+                bars_sqlite._WRITE_LOCK.release()
+        _daily_ok["saved_mono"] = now
         return True
     except Exception as e:  # noqa: BLE001 - this process still knows; only a later one would not
         _log.warning("[bars-live] daily success save failed: %s", e)
@@ -3292,6 +3308,16 @@ def _settle_loop() -> None:
             _ymd_due = _night.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _night.run_night(_ymd_due)
+            # then the 15m / 30m / 60m bars that reach past our own 5m (BARS_OWN_WICKS: dry, the default; 1; undo; or 0)
+            from api.services import bars_own_wicks as _own
+            _ymd_due = _own.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _own.run(_ymd_due)
+            # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
+            from api.services import bars_vendor_check as _vcheck
+            _ymd_due = _vcheck.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _vcheck.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3671,6 +3697,8 @@ def status() -> dict:
         try:
             from api.services import bars_night_fill as _night
             s["night_fill"] = _night.status()
+            from api.services import bars_vendor_check as _vcheck
+            s["vendor_check"] = _vcheck.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))

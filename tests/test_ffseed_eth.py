@@ -19,6 +19,11 @@ NOW = datetime(2026, 11, 19, 1, 31, tzinfo=ZoneInfo("UTC"))      # 20:31 ET: the
 YES = lambda sym, tf: True
 
 
+@pytest.fixture(autouse=True)
+def _depth(monkeypatch):
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "600")
+
+
 def _days(n):
     out, d = [], ASOF
     while len(out) < n:
@@ -167,6 +172,42 @@ def test_the_deadline_stops_the_reads_and_what_was_built_stands(monkeypatch):
     assert sorted(fmt.read_trailer(packs["5"])["symbols"]) == ["AAA", "BBB"]
 
 
+def test_the_default_floor_is_four_fifths_of_what_was_asked():
+    t, syms = _store(), [f"S{i}" for i in range(10)]
+    for s in syms[:8]:
+        for tf in DAYS:
+            t[(s, tf)] = t[("AAA", tf)]
+    assert "5" in _build(_fake_read(t), symbols=syms, floor=None)[1]
+    for tf in DAYS:
+        del t[("S7", tf)]
+    assert _build(_fake_read(t), symbols=syms, floor=None)[1] == {}
+
+
+def test_the_most_traded_symbols_only(monkeypatch):
+    from api.services import bars_sqlite
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB", "CCC", "DDD"])
+    asked = []
+    monkeypatch.setattr(bars_sqlite, "avg_dollar_volume_bulk",
+                        lambda *a: (asked.append(a), {"AAA": 1.0, "BBB": 9.0, "CCC": 5.0, "ZZZ": 99.0})[1])
+    monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "2")
+    assert eth.universe(ASOF) == ["BBB", "CCC"], "the main universe's, most traded first"
+    assert asked == [(20, 20261119, 20261004)]
+    monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "0")
+    assert eth.universe(ASOF) == ["AAA", "BBB", "CCC", "DDD"]
+
+
+def test_1500_symbols_and_any_other_number_by_the_variable_alone(monkeypatch):
+    from api.services import bars_sqlite
+    main = [f"S{i:04d}" for i in range(3600)]
+    monkeypatch.setattr(ffseed, "universe", lambda: main)
+    monkeypatch.setattr(bars_sqlite, "avg_dollar_volume_bulk", lambda *a: {s: 1.0 + i for i, s in enumerate(main)})
+    monkeypatch.delenv("FFSEED_ETH_SYMBOLS", raising=False)
+    assert eth.universe(ASOF) == main[::-1][:1500]
+    for value, want in (("3500", 3500), ("600", 600), ("0", 3600), ("", 1500), ("many", 1500)):
+        monkeypatch.setenv("FFSEED_ETH_SYMBOLS", value)
+        assert len(eth.universe(ASOF)) == want, value
+
+
 def test_a_pack_under_its_floor_is_not_named():
     m, packs = _build(_fake_read(_store()), floor=lambda tf: 2 if tf == "5" else 1)
     assert "5" not in m["tfs"] and "5" not in packs and "15" in m["tfs"]
@@ -226,12 +267,11 @@ def r2(monkeypatch):
     monkeypatch.setattr(data_sync, "_client", lambda: None)
     monkeypatch.setattr(eth, "_tries", {})
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA"])
-    monkeypatch.setattr(ffseed, "floor_for", lambda tf: 1)
     from api.services import ffseed_intraday
     monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
     real = eth.build
     monkeypatch.setattr(eth, "build", lambda asof, **kw: real(asof, read=_fake_read(_store()), series_from=lambda *a: None,
-                                                              now=NOW, floor=lambda tf: 1, **kw))
+                                                              now=NOW, **kw))
     return store, puts
 
 

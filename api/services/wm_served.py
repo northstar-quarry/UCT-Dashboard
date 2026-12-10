@@ -1,0 +1,162 @@
+"""BARS-API: the W / M rows members are SERVED, published for the seed builder (2026-12-10).
+
+A device holds the whole daily and can build any week or month from it. The server's stored weekly / monthly rows are not
+always that (an old vendor value, a correction, a week frozen as its first days), so the nightly seed build ships the rows
+that differ (`ffseed_wm_exceptions`). Which rows differ is a question about what members are SERVED, and the store that
+serves them is this process's: the worker's W / M rows are its own. So once a session, after the live daily poll has settled
+(bars_fetch `_wm_daily_poll_settled`: until then the served rows are not yet the settled ones) and this store's own split pass
+is over (`_splits_settling`: a split mended when a chart is served moves no history_rev), the leader writes the newest
+`ffseed.WM_TAIL_READ` served rows of every ticker, COMPLETED periods only, as one W and one M pack to R2
+(`wm-served/<tf>.ffs`), each ticker with the `history_rev` /api/bars answers for it.
+
+READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
+20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from datetime import date, datetime
+from typing import Callable, Iterable, List, Optional, Tuple
+
+_log = logging.getLogger(__name__)
+KEY = "wm-served/{tf}.ffs"
+READY_MIN = 20 * 60 + 45          # ET: the live daily poll's window has closed, and the split pass begun at 20:00 is over
+SPLITS_UNTIL_MIN = 23 * 60 + 30   # ...waited for until then, no longer (the seed build leaves every split ticker in doubt out)
+RETRY_S = 30 * 60
+_MARK = ".wm_served.json"
+
+
+def symbols(asof_ymd: int) -> List[str]:
+    """The tickers whose stored daily ends on `asof_ymd`."""
+    from api.services import bars_sqlite
+    return [t for (t,) in bars_sqlite._conn().execute(
+        "SELECT DISTINCT ticker FROM series_meta WHERE tf='D' ORDER BY ticker").fetchall()
+        if bars_sqlite.get_last_ts(t, "D") == asof_ymd]
+
+
+def history_rev(sym: str, tf: str, rows: list) -> Optional[int]:
+    """The `history_rev` an /api/bars answer of (sym, tf) states now (bar_contract: the one authority)."""
+    from api.services import bar_contract
+    r = bar_contract.compute(sym, tf, None, rows[-1:], reconcile=False).get("history_rev")
+    return int(r) if r is not None and int(r) >= 0 else None
+
+
+def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: dict) -> Optional[Tuple[list, int]]:
+    """(the newest served rows of completed periods, their history_rev), or None."""
+    from api.services import bars_fetch as bf, ffseed
+    before = history_rev(sym, tf, [])
+    rows, _raw, derived = ffseed.wm_store_read(sym, tf, ffseed.WM_TAIL_READ, asof_ymd, recent=recent, why=why)
+    if not derived:
+        return None
+    now_in = bf._wm_key_of(tf, asof_ymd)
+    done = [b for b in rows if int(b["t"].replace("-", "")) < now_in]
+    if not done or done[0]["t"] < "1970":
+        return None
+    # ⛔ THE REVISION ON BOTH SIDES OF THE READ: a write between them would stamp the old rows as the new history
+    rev = history_rev(sym, tf, done)
+    if rev is None or rev != before:
+        why["moved"] = why.get("moved", 0) + 1
+        return None
+    return done, rev
+
+
+def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, put=None,
+           rest: Callable[[float], None] = lambda s: time.sleep(max(0.005, min(2.0, 2 * s)))) -> dict:
+    """Publish both packs. `rest(seconds the last ticker took)`: between two tickers. Raises when an upload fails."""
+    from api.services import data_sync, ffseed, ffseed_format as fmt
+    put = put or data_sync.put_bytes
+    ymd = int(asof.strftime("%Y%m%d"))
+    recent = ffseed.wm_recent_splits(asof) if recent is None else recent
+    pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=ffseed.build_id(), depth=ffseed.WM_TAIL_READ)
+           for tf in ffseed.WM_TFS}
+    stats: dict = {"asof": asof.isoformat(), "failed": 0, "why": {}}
+    for sym in (list(names) if names is not None else symbols(ymd)):
+        t0 = time.monotonic()
+        for tf, pb in pbs.items():
+            try:
+                got = served(sym, tf, ymd, recent, stats["why"])
+                if got is not None:
+                    pb.add_served(sym, got[0])
+                    pb.mark_series_from(sym, got[1])
+            except Exception as e:  # noqa: BLE001 - one ticker never ends the night; it is left out
+                stats["failed"] += 1
+                _log.warning("[wm-served] %s %s: %s", sym, tf, type(e).__name__)
+        rest(time.monotonic() - t0)
+    for tf, pb in pbs.items():
+        data = pb.finish()
+        stats[tf] = {"symbols": len(pb), "bytes": len(data)}
+        if not put(KEY.format(tf=tf), data, ffseed.CONTENT_TYPE):
+            raise RuntimeError(f"upload failed: {tf}")
+    _log.warning("[wm-served] %s", json.dumps(stats, sort_keys=True))
+    return stats
+
+
+def _mark_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _MARK)
+
+
+def _done(asof: date) -> bool:
+    try:
+        with open(_mark_path(), encoding="ascii") as f:
+            return json.load(f).get("asof") == asof.isoformat()
+    except (OSError, ValueError):
+        return False
+
+
+def _splits_settling(now: datetime) -> bool:
+    """Is this store's split pass (split_auto, from 20:00 ET; none where that is off or absent) still to come or at work?"""
+    if not READY_MIN <= now.hour * 60 + now.minute < SPLITS_UNTIL_MIN:
+        return False
+    try:
+        from api.services import split_auto
+        return split_auto.mode() == "on" and bool(split_auto._status.get("running") or split_auto.due(now))
+    except Exception:  # noqa: BLE001 - no such pass here
+        return False
+
+
+def due(now: datetime) -> Optional[date]:
+    """The session to publish now (ET), or None: in the day's trading hours, already done, the daily not yet settled, or
+    this store's split pass not over."""
+    from api.services import bars_fetch as bf, ffseed
+    m = now.hour * 60 + now.minute
+    if not ffseed.wm_exceptions_enabled() or (ffseed.is_trading_day(now.date()) and 240 <= m < READY_MIN):
+        return None
+    asof = ffseed.last_closed_session(now, after_min=READY_MIN)
+    return None if _done(asof) or not bf._wm_daily_poll_settled(now) or _splits_settling(now) else asof
+
+
+def tick(now: datetime, seen: dict) -> bool:
+    """One minute of the loop. `seen`: its memory (a failure waits RETRY_S)."""
+    if time.monotonic() < seen.get("not_before", -1.0):
+        return False
+    asof = due(now)
+    if asof is None:
+        return False
+    seen["not_before"] = time.monotonic() + RETRY_S
+    export(asof)
+    tmp = f"{_mark_path()}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="ascii") as f:
+        json.dump({"asof": asof.isoformat()}, f)
+    os.replace(tmp, _mark_path())
+    return True
+
+
+def start_nightly_loop() -> bool:
+    """bars-api's leader (api/bars_api_main.py)."""
+    from api.services import bars_api_roles, bars_cpu_pin, ffseed
+    if not ffseed.wm_exceptions_enabled() or bars_api_roles.role() == "follower":
+        return False
+
+    def _loop():
+        seen: dict = {}
+        while True:
+            time.sleep(60)
+            try:
+                tick(datetime.now(ffseed.ET), seen)
+            except Exception as e:  # noqa: BLE001
+                _log.warning("[wm-served] failed: %s: %s", type(e).__name__, e)
+    bars_cpu_pin.background_thread(_loop, "wm-served-nightly").start()
+    return True

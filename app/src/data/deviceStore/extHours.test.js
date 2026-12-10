@@ -3,15 +3,16 @@
 // extended hours. Who reads what, who downloads, and when an extended copy is fresh.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
-import { deviceTfOf, ethPacksWanted, ethSwitchOn, onEthPacksWanted, setAccountHours, _resetExtHours, ETH_PACKS_DEFAULT } from './extHours'
-import { setViewShowExtended, setViewShowOvernight } from '../../utils/viewSession'
+import { deviceTfOf, noteChartSession, ethPacksWanted, ethSwitchOn, onEthPacksWanted, setAccountHours, _resetExtHours, ETH_PACKS_DEFAULT } from './extHours'
+import { setViewShowExtended, holdOvernightView } from '../../utils/viewSession'
 import { deviceCopyFresh } from './fresh'
 import { createDeviceClient } from './client'
 import { createWorkerCore } from './workerCore'
 import { memoryIO } from './io'
 import { seedPackOf, synthBars } from './testing/fixtures'
 
-const reset = () => { _resetExtHours(); setViewShowExtended(false); setViewShowOvernight(false) }
+let letGo = null
+const reset = () => { _resetExtHours(); setViewShowExtended(false); letGo?.(); letGo = null }
 beforeEach(reset)
 afterEach(() => { reset(); vi.unstubAllGlobals() })
 
@@ -22,14 +23,14 @@ describe('the switch', () => {
     setViewShowExtended(true)
     setAccountHours(true)
     expect([ethSwitchOn(), ethPacksWanted()]).toEqual([false, false])
-    expect(['1', '5', '15', '30', '60', 'D', '60e'].map(deviceTfOf)).toEqual(['1', '5', '15', '30', '60', 'D', null])
+    expect(['1', '5', '15', '30', '60', 'D', '60e'].map((t) => deviceTfOf(t))).toEqual(['1', '5', '15', '30', '60', 'D', null])
   })
 
   it('with it on, an account with extended hours off downloads and reads exactly what it did', () => {
     vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceStore.eth' ? '1' : null) })
     setViewShowExtended(true)                                     // (one chart of theirs on extended hours)
     expect([ethSwitchOn(), ethPacksWanted()]).toEqual([true, false])
-    expect(['5', '60e'].map(deviceTfOf)).toEqual(['5', null])
+    expect(['5', '60e'].map((t) => deviceTfOf(t))).toEqual(['5', null])
     const told = vi.fn()
     onEthPacksWanted(told)
     setAccountHours(false)
@@ -42,12 +43,24 @@ describe('the switch', () => {
   it('wanted: the extended chart reads both sessions, the regular one and every other key what they did', () => {
     _resetExtHours({ on: true, account: true })
     setViewShowExtended(true)
-    expect(['1', '5', '15', '30', '60', '60e', 'D'].map(deviceTfOf)).toEqual(['e1', 'e5', 'e15', 'e30', '60', 'e60', 'D'])
+    expect(['1', '5', '15', '30', '60', '60e', 'D'].map((t) => deviceTfOf(t))).toEqual(['e1', 'e5', 'e15', 'e30', '60', 'e60', 'D'])
     setViewShowExtended(false)
-    expect(['1', '5', '15', '30', '60', 'D'].map(deviceTfOf)).toEqual(['1', '5', '15', '30', '60', 'D'])
+    expect(['1', '5', '15', '30', '60', 'D'].map((t) => deviceTfOf(t))).toEqual(['1', '5', '15', '30', '60', 'D'])
     setViewShowExtended(true)
-    setViewShowOvernight(true)
-    expect(['5', '60e'].map(deviceTfOf), 'the 24-hour view: its night bars are in no pack').toEqual(['5', null])
+    letGo = holdOvernightView()
+    expect(['5', '60e'].map((t) => deviceTfOf(t)), 'the 24-hour view: its night bars are in no pack').toEqual(['5', null])
+    letGo(); letGo()
+    expect(deviceTfOf('5'), 'once no chart shows it').toBe('e5')
+  })
+
+  it('each chart\'s read is its own session\'s, whichever chart the page heard from last', () => {
+    _resetExtHours({ on: true, account: true })
+    setViewShowExtended(true)
+    noteChartSession('AAA_5', false)
+    expect([deviceTfOf('5', 'AAA_5'), deviceTfOf('5', 'BBB_5')]).toEqual(['5', 'e5'])
+    setViewShowExtended(false)
+    noteChartSession('AAA_5', true)
+    expect([deviceTfOf('5', 'AAA_5'), deviceTfOf('5', 'BBB_5')]).toEqual(['e5', '5'])
   })
 })
 
@@ -77,7 +90,7 @@ describe('what a page asks', () => {
       makeWorker: () => ({ postMessage: (m) => posted.push(m), terminate() {} }), manifestUrl: () => 'https://x.test/m.json',
       afterPaint: (fn) => fn(), idle: (fn) => fn(), visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 1,
       clearIntervalFn: () => {}, storage: null, noteFiles: () => {}, killed: () => false, keyNow: () => 'default',
-      ethPacks: () => wanted.v, onEthPacks: (cb) => { told = cb },
+      ethPacks: () => wanted.v, onEthPacks: (cb) => { told = cb }, ethFirst: () => null,   // (the first download's turn: ethFirst.test.js)
     })
     c.start()
     return { c, posted, tell: () => told(), eth: (op) => posted.filter((m) => m.op === op).map((m) => m.eth === true) }

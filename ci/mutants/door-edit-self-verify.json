@@ -51,8 +51,8 @@
       "id": "EV-6",
       "mutant": "the gate drops the working formula",
       "file": "api/services/definition_conversation.py",
-      "from": "    verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)\n    verdict = door_check.with_spec(verdict",
-      "to": "    verdict = door_self_verify.verify_formula(envelope, message, chart, view)\n    verdict = door_check.with_spec(verdict",
+      "from": "    verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)\n    if not verdict.findings:",
+      "to": "    verdict = door_self_verify.verify_formula(envelope, message, chart, view)\n    if not verdict.findings:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_lanes.py",
       "expectRed": "GATE_on_an_EDIT"
     },

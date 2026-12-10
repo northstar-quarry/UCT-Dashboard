@@ -72,26 +72,6 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
-    "UCT_AGENT_RAIL_REPAIR_ENABLED": {
-      "repo": "uct-dashboard",
-      "read_at": "api/services/uct_agent/turn.py::rail_repair_enabled (via agent_config; exactly '1' is on)",
-      "kind": "config",
-      "status": "pending",
-      "where": [],
-      "since": "2026-12-09",
-      "default": "unset (off)",
-      "note": "R1 rail challenge: a browser rail that would ask about the model's plan sends it back ONCE with the rail's finding (the reroute call). Default off; served to admins only (routers/uct_agent.agent_config). Built 2026-12-09, no flip decision yet."
-    },
-    "UCT_AGENT_REVERT_EXCEPTION_ENABLED": {
-      "repo": "uct-dashboard",
-      "read_at": "api/services/uct_agent/turn.py::revert_exception_enabled (via agent_config; exactly '1' is on)",
-      "kind": "config",
-      "status": "pending",
-      "where": [],
-      "since": "2026-12-09",
-      "default": "unset (off)",
-      "note": "GAP 2 (audit ruling 12-09, T3): the browser's exclusion gate lets ONE exact revert of the previous turn's change through. Default off; served to admins only (routers/uct_agent.agent_config). Built 2026-12-09, no flip decision yet."
-    },
     "UCT_AGENT_TARGET_ROLES_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::target_roles_enabled (via agent_config `target_roles`; exactly '1' is on)",
@@ -101,6 +81,16 @@
       "since": "2026-12-08",
       "default": "unset (off)",
       "note": "Both planners. When '1', /api/agent/config carries `target_roles: true` and the browser checks a model plan's chart writes against the chart ROLES the existing readers already read (conversation.chartRoles: MATCH_RE / MATCH2_RE / COPY_RE and their own chart resolution) and the plan's own structure (a capability's argRefs.from IS the reference); no new words (app/src/agent/targetRoles.js). R1: a source-taking op whose target chart is its own `from` (a copy onto itself). R2: the whole message is a match sentence and the plan writes the chart named only as the reference. R3: a copy op whose target is not a destination the words name (a `from` that is also a destination is not judged: 'to all my charts' includes the source). v1 model path: R1 refused, R2/R3 asked (targets first, a pick re-aims the plan). v2 (with UCT_AGENT_V2_TARGET_CHECK_ENABLED too): the role verdict comes first in the target check; R1 and a unique target are HARD, else SOFT. DECLARED ROLES (option 3, the same flag): the v1 envelope schema gains a required-but-nullable `roles: {reference}` plus one planner sentence (turn.ROLES_SCHEMA / ROLES_RULE; about +380 B / +109 input tokens per v1 request), and v2 chart-writing tools a nullable `reference` input (about +127 B per loaded tool); a declared reference the plan WRITES is caught (rule D: v1 asks, v2 HARD); a missing declaration is no objection (R1-R3 still apply). Bare 'like' / 'the same as' are covered only when the model declares the reference. Unset or any other value: the key is ABSENT, the schema, prompt and tools are byte for byte master's, and both planners are unchanged. PENDING: built dark. Rails: tests/test_uct_agent_target_roles.py, app/src/agent/agentTargetRoles.test.jsx. ARM: set UCT_AGENT_TARGET_ROLES_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
+    },
+    "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn_v2.py::fastpath_mode (exactly '1' is on)",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "since": "2026-12-10",
+      "default": "unset (off)",
+      "note": "Planner v2 only (UCT_AGENT_PLANNER=v2), and only with the structured ask on (UCT_AGENT_V2_ASK_ENABLED=1). ARMING PRECONDITION: under the yield the readers' local asks (clarify-target, clarify-count) are dropped, so v2 must be able to ask; without the ask the config never names the yield and the browser ignores it. When '1' (and the ask is on), /api/agent/config carries `v2_fastpath: \"yield\"` and the browser's instant readers answer only the SAFE kinds declared in app/src/agent/v2FastpathYield.js (the agent's own Undo, confirm / subset / dismiss of UCT's own card, continuity replies, guide do-it-for-me, UI-started authoring, refusals); every request a reader would INTERPRET (rewrites, follow-ups, retargets, grids, the general reader's ops and target asks, save-target, compound plans) goes to the v2 step loop instead. A reader not listed in that table yields by default (census pinned). Unset or any other value: the key is ABSENT and every request and config body is master's; v1 and NL-1 and coach turns are never affected. DARK: arming is an owner decision and needs (1) the v2 gaps fixed (widget.addCharts accounting, layout.pinToBar, follow-up on the other chart), (2) live NL evidence (paid, owner-gated): the oracle evidence is reader-vs-expectation, not model accuracy, and (3) acceptance of +4-10 s p50 latency on formerly instant turns. Rails: tests/test_uct_agent_v2_fastpath_yield.py, app/src/agent/agentPlannerV2FastpathYield.test.jsx, app/src/agent/v2FastpathYieldCensus.test.js. ARM: set UCT_AGENT_V2_FASTPATH_YIELD_ENABLED=1 on the web service with the deploy CLI (the owner's step). OFF: delete the variable, then redeploy and confirm from the pod."
     },
     "UCT_AGENT_V2_TARGET_CHECK_ENABLED": {
       "repo": "uct-dashboard",
@@ -759,6 +749,20 @@
         "worker"
       ],
       "note": ""
+    },
+    "EARNINGS_LIVE_ENABLED": {
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "note": "Report night (api/services/earnings_live.py): rebuilds a company's record when its result lands. On unless set to 0."
+    },
+    "EARNINGS_PACK_ENABLED": {
+      "status": "dark",
+      "where": [
+        "worker"
+      ],
+      "note": "The nightly earnings pack (api/services/earnings_pack.py). Off until its first night is watched."
     },
     "BARS_BYDATE_INDEX_BUILD_ENABLED": {
       "status": "dark",
@@ -4471,7 +4475,7 @@
     },
     "BARS_WM_FROM_D": {"repo": "uct-dashboard", "read_at": "api/services/wm_from_daily.py::enabled, read at boot by the nightly loops (bars-api leader, worker), per run, and per seed build on the worker", "kind": "gate", "status": "dark", "since": "2026-12-10", "where": [], "default": "unset = 0 (off); 1 builds the stored W / M from the store's own daily", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "DARK, the owner's decision: it changes numbers members see. Set it on bars-api AND worker (read at boot: needs a restart). 1: nightly from 03:10 ET to 04:00 (a day without a session: 08:00), busy half the time at most, never beside a pack build, each store's completed weekly / monthly rows become the app's own resample of its served daily (undo log wm_rewrite_undo, compare-and-set; a suspect daily is skipped). Every hour bars-api publishes the tickers whose SERVED W / M equal its daily (R2 wm-from-d/served.json) and the worker names in the seed manifest (wm_from_d) those both stores checked on the same daily: devices build W / M from the daily they hold for these only, ticker by ticker. dry (BEFORE 1): the same slot only counts what would change, writes nothing to the bars store, and logs it on lines starting [wm-dry] (seconds, done, counts, the 20 biggest price changes); a night that runs out of time goes on the next. undo: at once after the restart, every rewrite of this job is taken back (lines [wm-undo]) and the devices' list withdrawn (they read it again within 25 minutes). No bars-history URL revision is needed: the sealed weekly URL changes every week, and the fresh 600-row answer wins every row it covers. Cap: BARS_WM_FROM_D_CAP tickers written a night. OFF: 0 (nothing more is written; the list goes at the next build; one browser: localStorage uct.deviceWM = 0). Rails: tests/test_wm_from_daily.py, app/src/data/deviceStore/source.wmNamed.test.js, resample.columns.test.js."},
     "BARS_WM_FROM_D_CAP": {"repo": "uct-dashboard", "read_at": "api/services/wm_from_daily.py::nightly_cap, read per run", "kind": "config", "status": "dark", "since": "2026-12-10", "where": [], "default": "unset = 7000", "owner": "chart speed", "note": "The most tickers one night of BARS_WM_FROM_D rewrites (the night's clock is the other bound); the next night goes on from there. Not read at all while BARS_WM_FROM_D is off."},
-    "FFSEED_WM": {"repo": "uct-dashboard", "read_at": "api/services/ffseed.py::wm_enabled (through publish_tfs), read per build on the worker", "kind": "kill switch", "status": "armed", "since": "2026-12-02", "where": [], "default": "unset = 1 (on); 0 turns the W and M packs off", "values": ["1", "0"], "owner": "owner", "note": "KILL SWITCH for the W and M seed packs alone, default ON (unset = on), read PER BUILD on the WORKER (api/services/ffseed.py wm_enabled / publish_tfs). NOT SET ANYWHERE. On: the nightly seed build (FFSEED_ENABLED) also builds a W and an M pack after the six first-frame packs: the served weekly / monthly rows, the periods from the one holding the as-of session onward being the stored daily's derivation; a symbol whose tail is not is left out and counted (manifest tfs.W.skipped.underived, underived_why: daily-behind = the stored daily is not through the as-of session; basis-unknown = cold metadata the build's split list did not clear; stale-tail = cold metadata and a newest stored W / M row older than that list's span; overlay = the serve path's overlay refused, and beside it overlay-<reason> says which of its rules (a subdivision of overlay, not more symbols: overlay-no-source, overlay-daily-empty = no stored daily from the start of the stored tail's period, overlay-daily-hole = that daily is not exactly the sessions, overlay-no-period, overlay-tail-period = the newest derived period is not the as-of session's, overlay-ahead-range = the stored row of the period in progress has a higher high or lower low than the daily derives, overlay-ahead-volume = more volume and another open, high, low or close (the same four prices with only more volume are packed), overlay-basis = a split-sized step, overlay-error, overlay-unknown); seam = a refused seam). W / M can never stop the build: an unfit pack or any error building or uploading one is recorded under the manifest's refused_wm and the other timeframes publish. One extra reference read per build, shared by W and M (the vendor's split list of the last 130 days; 20 s a page, 60 s for the whole read, past which it counts as unavailable). 0: the nightly build makes the six packs only; devices keep the W / M generation they hold until the split guard retires it, then read the network. KILL: railway variable set FFSEED_WM=0 --service worker (takes effect at the next build; no client change). Rails: tests/test_ffseed_wm.py."},
+    "FFSEED_WM": {"repo": "uct-dashboard", "read_at": "api/services/ffseed.py::wm_enabled (through publish_tfs) and wm_exceptions_enabled, read per build on the worker and per minute by bars-api's wm_served loop", "kind": "kill switch", "status": "armed", "since": "2026-12-02", "where": [], "default": "unset = 1 (on): the W / M exceptions packs; 0 turns them off; full = the packs of every served row instead", "values": ["1", "0", "full"], "owner": "owner", "note": "KILL SWITCH for the W and M seed packs alone, default ON (unset = on), read PER BUILD on the WORKER. NOT SET ANYWHERE. On (2026-12-10, api/services/ffseed_wm_exceptions.py): after each seed build is published, W and M packs of only the server's weekly / monthly bars the devices' daily does not give (main and ext tickers together) are added to its manifest, proven per ticker against the rows bars-api serves, which bars-api publishes each evening from 20:45 ET, after its split pass (api/services/wm_served.py, R2 wm-served/); a ticker with a split in the last 130 days only where both stores agree. No number changes; a device builds a W / M from its D copy only for a ticker in them. Nothing waits for them and no failure of theirs touches the build. full (the packs of 2026-12-02, no device reads them): the nightly seed build (FFSEED_ENABLED) also builds a W and an M pack after the six first-frame packs: the served weekly / monthly rows, the periods from the one holding the as-of session onward being the stored daily's derivation; a symbol whose tail is not is left out and counted (manifest tfs.W.skipped.underived, underived_why: daily-behind = the stored daily is not through the as-of session; basis-unknown = cold metadata the build's split list did not clear; stale-tail = cold metadata and a newest stored W / M row older than that list's span; overlay = the serve path's overlay refused, and beside it overlay-<reason> says which of its rules (a subdivision of overlay, not more symbols: overlay-no-source, overlay-daily-empty = no stored daily from the start of the stored tail's period, overlay-daily-hole = that daily is not exactly the sessions, overlay-no-period, overlay-tail-period = the newest derived period is not the as-of session's, overlay-ahead-range = the stored row of the period in progress has a higher high or lower low than the daily derives, overlay-ahead-volume = more volume and another open, high, low or close (the same four prices with only more volume are packed), overlay-basis = a split-sized step, overlay-error, overlay-unknown); seam = a refused seam). W / M can never stop the build: an unfit pack or any error building or uploading one is recorded under the manifest's refused_wm and the other timeframes publish. One extra reference read per build, shared by W and M (the vendor's split list of the last 130 days; 20 s a page, 60 s for the whole read, past which it counts as unavailable). 0: neither; a device then asks the server for every W / M as soon as it holds the next build's D pack (its W / M copy must be of the same build). KILL: railway variable set FFSEED_WM=0 --service worker, and bars-api (takes effect at the next build; no client change). Rails: tests/test_ffseed_wm.py, tests/test_ffseed_wm_exceptions.py, app/src/data/deviceStore/resample.exceptions.test.js."},
     "FRONT_HOLD_SECONDS": {
       "repo": "uct-dashboard",
       "read_at": "api/front_app.py::hold_seconds, read per request by the front door (web-front), together with FRONT_HOLD_MAX (api/front_app.py::hold_max, default 200).",

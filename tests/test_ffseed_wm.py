@@ -10,7 +10,7 @@ is the STORED weekly / monthly rows, not its D resampled. So W and M are seeded 
   * a symbol whose tail is NOT the daily's derivation (the daily is behind the as-of session, or the stored W / M row
     holds trading the daily lacks) is left out, counted `underived`: no device can reproduce its served answer;
   * W / M never join the first-frame packs' rules: `build` without `tfs` builds the six as before, only the nightly
-    path adds them, `FFSEED_WM=0` removes them, and a W / M pack that is unfit is refused alone and starts no retry;
+    path adds them under `FFSEED_WM=full` (2026-12-10: tests/test_ffseed_wm_exceptions.py otherwise), and a W / M pack that is unfit is refused alone and starts no retry;
   * the format holds a W / M series like a D one (dates), and the daily delta carries it.
 
 After the review of #3716:
@@ -223,10 +223,11 @@ def test_a_daily_pack_is_built_as_before(store):
 
 def test_only_the_nightly_path_adds_w_and_m(store, monkeypatch):
     assert ffseed.SEED_TFS == ("1", "5", "15", "30", "60", "D") and ffseed.GATED_TFS == ("5", "15", "30", "60")
+    monkeypatch.setenv("FFSEED_WM", "full")
     assert ffseed.publish_tfs() == ffseed.SEED_TFS + ("W", "M")
     monkeypatch.setenv("FFSEED_WM", "0")
     assert ffseed.publish_tfs() == ffseed.SEED_TFS
-    monkeypatch.delenv("FFSEED_WM")
+    monkeypatch.setenv("FFSEED_WM", "full")
     from api.services import data_sync
     seen = {}
 

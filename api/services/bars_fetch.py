@@ -1796,6 +1796,34 @@ def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: d
     return out
 
 
+def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last):
+    """READ PATH (2026-12-10), where `_wm_overlay` answered None: the stored rows with the COMPLETED periods behind the
+    stored tail's corrected from the daily, or None (nothing to correct, or no daily to correct from).
+    WHY. The overlay is refused WHOLE when the period IN PROGRESS holds trading the daily lacks, and that is often a few
+    shares of volume bought later than the day's own bar (production: METC's week by 6 shares; about 1 in 6 months).
+    The completed weeks and months behind it were then served as stored, some of them frozen as their first day's bar,
+    and redrawn a moment later by the revalidation (a sweep: 2026-11 closing 63.94 against 66.20).
+    The same periods, the same guards and the same logged background write as the overlay's own (`_wm_back_periods`,
+    `_wm_write`). The tail is not touched and the answer is still not fresh: it revalidates as before."""
+    try:
+        if not d_last or _wm_daily_source(ticker_up, d_last) is None:
+            return None
+        by = {int(r[0]): tuple(r) for r in stored_rows}
+        todo, pre = [], []
+        for k, (row, p) in _wm_back_periods(ticker_up, tf, int(d_last), int(stored_rows[-1][0]), by).items():
+            if _wm_differs(by.get(k), p):
+                pre.append(by[k])
+                todo.append(p)
+                by[k] = row
+    except Exception:                      # noqa: BLE001 - the read serves the store as it is
+        return None
+    if not todo:
+        return None
+    if not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
+        _bounded_job(f"wmderive_{ticker_up}_{tf}", lambda: _wm_write(ticker_up, tf, todo, pre), 0.0, sem=_WM_WRITE_SEM)
+    return [by[k] for k in sorted(by)]
+
+
 _WM_UNDO_DDL = ("CREATE TABLE IF NOT EXISTS wm_rewrite_undo (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL,"
                 " ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL,"
                 " v2 INTEGER, reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
@@ -4565,7 +4593,17 @@ def _delta_intraday(ticker: str, tf: str, last_ts: int, status: "dict | None" = 
             # the base already current instead of re-asking the provider.
             resampled = []
             if bars_src and persist_base and not _is_intraday_stale(bars_src):
-                _sqlite.put_bars(ticker, _DERIVED_BASE_TF, bars_src, date_tf=False)
+                # ⛔ (2026-12-10) THE BASE KEEPS THE RULE EVERY OTHER HEAL KEEPS (`_delta_keep_bar`): only what its own
+                # store lacks, or its last 8 hours. The whole window was written: each 30m / 60m heal replaced up to 14
+                # days of finished 15m with whatever the vendor says now, bad prints it has added since included.
+                _base_last = _sqlite.get_last_ts(ticker, _DERIVED_BASE_TF)
+                _base_new = bars_src
+                if _base_last:
+                    _floor = _sqlite.history_floor(_DERIVED_BASE_TF, _base_last)
+                    _held = {int(r[0]) for r in _sqlite.get_bars_since(ticker, _DERIVED_BASE_TF, bars_src[0]["t"] - 1)}
+                    _base_new = [b for b in bars_src if _delta_keep_bar(b["t"], _floor, _held)]
+                if _base_new:
+                    _sqlite.put_bars(ticker, _DERIVED_BASE_TF, _base_new, date_tf=False)
                 resampled = _derive_from_stored_base(
                     ticker, tf, _derived_bucket_start(tf, bars_src[0]["t"]))
             elif bars_src:
@@ -7446,6 +7484,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
         if _ov is not None:
             stored_rows, last_ts, _wm_live = _ov[0], _ov[1], True
         else:
+            stored_rows = _wm_completed_only(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
             _wm_cold = _wm_cold_behind(ticker_up, tf, stored_rows[-1], _d_last_wm)
         _time_ck("wm_drv")
 

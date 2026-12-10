@@ -101,7 +101,7 @@ def test_the_servers_interaction_lists_are_the_pages_own():
     assert pb.RUM_COHORT[:4] == ("device-store", "board-keepalive", "board-premount", "rum-detail")
     assert pb.RUM_COHORT[4] == "rig" and pb._RIG_BIT == 16
     assert pb.RUM_BUFFER[:3] == ("flip", "stale", "no-front") and pb.RUM_BUFFER[30] == "other"
-    assert pb.RUM_BUFFER[31:] == ("shadow-abandoned", "device-hold", "date-replay")
+    assert pb.RUM_BUFFER[31:] == ("shadow-abandoned", "device-hold", "date-replay", "saved-hold")
     assert len(set(pb.RUM_BUFFER)) == len(pb.RUM_BUFFER)
     # the page names the same out-of-build buckets for a long frame's script
     for bucket in pb.RUM_CHUNK_BUCKETS:

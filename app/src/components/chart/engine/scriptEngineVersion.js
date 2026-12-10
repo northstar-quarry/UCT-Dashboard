@@ -407,6 +407,44 @@
  *  the counter's type word; `fill(plot1 = p, plot2 = q, …)` takes its sides by Pine's own parameter names. Census 9:
  *  29 servable scripts declined `runtime:statement` on these three shapes. Rail:
  *  runtime/__tests__/censusStatementWall.test.js (hand-unrolled, with controls). */
+/** NUMBER PENDING = (owner ruling 2026-12-10; feat/raise-instructions-per-bar) `INSTRUCTIONS_PER_BAR` 200,000 -> 25,000,000.
+ *  A script whose heaviest bar took more than 200,000 instructions and was refused `runtime:limit` now runs (k-clustering's
+ *  tables and poor-man's-volume-profile's 40 labels match TradingView). Every other budget is unchanged; a runaway is
+ *  still stopped by name (rail: runtime/__tests__/runawayStillStopped.test.js). */
+/** NUMBER PENDING = (census wave 3; fix/census-run-stops) A SYMBOL'S TEXT IS A STRING IN THE RUNTIME LANE: a bare
+ *  `syminfo.ticker` / `root` / `timezone` / ... read by a runtime run (a table cell, a label, a concatenation) is the
+ *  binding's own settled text (`bind.js::symbolConstantsWith`, the one authority the plot and object lanes read),
+ *  lowered as a string constant as `timeframe.period` already was. It reached the columnar resolver, which can only ASK
+ *  about text, and the run stopped `interpret:bind-time-text` with the field settled. An unsettled field still refuses
+ *  by name. Census (run-owned drawings): 8 stopped this way. Witness: volatility-coil-edge-bullbyte RDDT 1D
+ *  (2026-11-17) grades MATCH (was DIVERGE). Rail: runtime/__tests__/censusSyminfoText.test.js. */
+/** NUMBER PENDING = (feat/pine-confirm-pick; the coordinator numbers the train) PICK ON THE CHART. A runtime document's `input.time(…, confirm = true)` and
+ *  `input.price(…, confirm = true)` (v4's `input(…, type = input.time|price, confirm = true)` too; `confirm` named or
+ *  positional index 5) are minted as settings with NO default and `pick: 'time'|'price'` (`runtimeInputs.js::pickOf`),
+ *  as TradingView creates no study until the member picks (capture Q-D5, docs/pine/evidence/2026-12-10-ruling-0927-
+ *  c45-captures/EVIDENCE.md). A run with bars and no picked value refuses `runtime:awaiting-pick` ("Waiting for you to
+ *  set <title> on the chart."); a picked value runs, even one equal to the author's default. ⚰️ `input.price(…,
+ *  confirm = true)` used to run on its default. The door's compile check (no bars) stands the default in, so the door
+ *  mints the document. The translator lanes are unchanged (`timeInputDefaultOf` keeps its `confirm` refusal). Needs a
+ *  bump because a saved price-confirm document's spec changes (default -> pick). Rails runtime/__tests__/runtimeInputsPick.test.js,
+ *  ast/ruling0927.test.js, tests/test_runtime_input_kinds.py. */
+/** NUMBER PENDING = (owner ruling 2026-12-10; feat/history-only-closed-bars) A HISTORY-ONLY RUNTIME DOCUMENT (G6: it reads
+ *  `barstate.*`, the clock, another symbol, or keeps a `varip`) on a chart whose newest bar is forming or not known to be
+ *  closed is drawn on every CLOSED bar (run on the bars before the newest, as closed history) and only the newest bar is
+ *  withheld by name; it was refused whole. A run half and a run colour still wait whole. Rails:
+ *  runtime/__tests__/historyOnlyClosedBars.test.js, __tests__/runtimeFormingRefusal.test.js. */
+/** NUMBER PENDING = (C45b; feat/c45-type-word-names) EIGHT MORE TYPE WORDS ARE ALSO VARIABLE NAMES: `float`, `int`, `bool`,
+ *  `string`, `line`, `label`, `box`, `table` standing alone before `=` bind a variable, as `color` already did (witness
+ *  `vw-type-word-names-spy-1d-2026-10-02`: all eight compiled and drew on TradingView); they were refused
+ *  `pine:statement`. A dotted name with a bindable type word's head (`color.r(color)`, `box.new`) stays Pine's namespace
+ *  when the word is also a variable (W01, W10); it was refused `pine:type`. `array`, `matrix`, `map`, `polyline`,
+ *  `linefill` as names still refuse. Rail: vendorHarness/vendorHarness.c45TypeWordNames.test.js. */
+/** NUMBER PENDING = (fix/void-drawing-method-end) A FUNCTION ENDING IN A VOID DRAWING CALL WRITTEN AS A METHOD
+ *  (`L.set_y2(y)`, `al.lb.set_text(t)`, directly or in every arm of a trailing `if`) is VALUELESS, as the name form
+ *  `line.set_y2(L, y)` already was (R1): it was lowered as the function's value, the setter pushed nothing, and a call
+ *  statement popped a value no one pushed ("the program left -1 value(s) on the stack", census, equal-highs-and-lows).
+ *  A call that reads the result refuses by name; `l.copy()` keeps its value. Rail:
+ *  runtime/__tests__/voidDrawingMethodEnd.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

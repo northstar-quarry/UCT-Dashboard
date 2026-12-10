@@ -390,6 +390,7 @@ from api.csv_ingest import router as csv_ingest_router
 from api.darkpool_router import router as darkpool_router
 from api.routers.barspack_router import router as barspack_router
 from api.routers.breadthpack_router import router as breadthpack_router
+from api.routers.earningspack_router import router as earningspack_router
 from api.routers.intradaypack_router import router as intradaypack_router
 from api.discord_watchlist import register_discord_routes
 from api.services.auth_db import init_db as _init_auth_db
@@ -1375,6 +1376,16 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
             log.info("[breadth-series-warm] %s", warm_series_deep())
         except Exception:
             log.exception("[breadth-series-warm] failed")
+        # (owner 2026-12-10, "load instantly") the Breadth page's Positioning tab: its overview built once here, so
+        # the first member to open it after a restart is answered from memory (positioning_service.warm)
+        try:
+            import time as _t
+            from api.services import positioning_service
+            _t0 = _t.monotonic()
+            positioning_service.warm()
+            log.info("[positioning-warm] overview in %.1fs", _t.monotonic() - _t0)
+        except Exception:
+            log.exception("[positioning-warm] failed")
 
     threading.Thread(target=_delayed, daemon=True, name="breadth-series-warmer").start()
 
@@ -13212,6 +13223,7 @@ app.include_router(csv_ingest_router)
 app.include_router(darkpool_router, dependencies=_OPEN_READS)
 app.include_router(barspack_router)
 app.include_router(breadthpack_router)
+app.include_router(earningspack_router)
 app.include_router(intradaypack_router, dependencies=_OPEN_READS)
 app.include_router(tweets_router.router)
 app.include_router(admin_twitter_router.router)

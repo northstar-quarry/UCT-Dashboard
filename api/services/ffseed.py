@@ -82,6 +82,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
+from api.services import ffseed_known_wrong
 # the session calendar lives in its own small module, so bars-api can read it without importing this builder (its threads)
 from api.services.rth_calendar import ET, RTH_CLOSE_MIN, RTH_OPEN_MIN, is_trading_day, rth_close_min
 
@@ -106,9 +107,21 @@ WM_TFS = ("W", "M")
 SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
 
 
+def _wm_form() -> str:
+    """FFSEED_WM, read per build: "1" (the default) the exceptions packs, "full" every served row, "0" none."""
+    return os.environ.get("FFSEED_WM", "1")
+
+
 def wm_enabled() -> bool:
-    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
-    return os.environ.get("FFSEED_WM", "1") != "0"
+    """Does the nightly path build the W and M packs of every served row (`FFSEED_WM=full`, read per build)? Off since
+    2026-12-10: no device read them (a worker's W / M rows are not bars-api's), and the exceptions packs replace them."""
+    return _wm_form() == "full"
+
+
+def wm_exceptions_enabled() -> bool:
+    """The W / M EXCEPTIONS packs (ffseed_wm_exceptions, after the build is published; wm_served on bars-api): on unless
+    FFSEED_WM is 0 or full."""
+    return _wm_form() not in ("0", "full")
 
 
 def publish_tfs() -> Tuple[str, ...]:
@@ -1017,6 +1030,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_whole = ffseed_intraday.whole_series(asof)
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
+        stats["known_wrong"] = 0
     # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
     # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
     # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
@@ -1081,6 +1095,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         if not bars:
             stats["no_bars"] += 1
             continue
+        if gate is not None:
+            bars = ffseed_known_wrong.checked(sym, tf, bars)
+            if bars is None:                        # (2026-12-10) the store's rows are known wrong: the server answers
+                stats["known_wrong"] += 1
+                continue
         is_quiet = False
         if not reaches_asof(bars[-1], tf, asof_ymd):
             q = None
@@ -1212,6 +1231,8 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         "skipped": {k: stats.get(k, 0) for k in ("no_bars", "stale", "old_grid", "inexact", "error", "incomplete")},
         "short": stats["short"],
     }
+    if stats.get("known_wrong"):
+        entry["skipped"]["known_wrong"] = stats["known_wrong"]
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]
@@ -2002,7 +2023,12 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf == "D" and wm_exceptions_enabled():
+            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()
@@ -2486,18 +2512,53 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+def wm_step(now: Optional[datetime] = None) -> bool:
+    """(2026-12-10) THE W / M EXCEPTIONS (ffseed_wm_exceptions), when the published build of the last session has none yet:
+    a tick's LAST work, so every build's publish, marker and force token are down first and a restart in here repeats
+    nothing but this. Tried again each tick (bars-api's rows may come later; a gated retry is a new build), never in the
+    regular session. Returns whether the manifest now names them."""
+    now = now or datetime.now(ET)
+    if not wm_exceptions_enabled() or (is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN):
+        return False
+    m = _read_published_manifest()
+    if (m is None or m.get("asof") != last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat()
+            or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
+        return False
+
+    def dailies():
+        for entry, name in ((m["tfs"]["D"], "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+            data = _base_pack(entry, m["build"], name) if entry else None
+            if data is not None:
+                yield data
+    from api.services import ffseed_wm_exceptions
+    _building.set()                    # (the history pre-warm waits for this too)
+    try:
+        return "W" in ffseed_wm_exceptions.after_publish(m, dailies)["tfs"]
+    finally:
+        _building.clear()
+
+
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
-        try:
-            tick()
-        except SeedBuildError as e:
-            log.warning("[ffseed] not published: %s", e)
-        except Exception:  # noqa: BLE001
-            log.exception("[ffseed] build failed (non-fatal)")
+        _loop_once()
         from api.services import ffseed_eth
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         time.sleep(_SLEEP_SECONDS)
+
+
+def _loop_once() -> None:
+    """One pass: the builds (`tick`), then the W / M exceptions."""
+    try:
+        tick()
+    except SeedBuildError as e:
+        log.warning("[ffseed] not published: %s", e)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] build failed (non-fatal)")
+    try:
+        wm_step()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] W / M exceptions failed (non-fatal)")
 
 
 def start_ffseed_builder() -> bool:

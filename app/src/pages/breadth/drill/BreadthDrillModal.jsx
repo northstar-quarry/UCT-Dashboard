@@ -5,6 +5,9 @@ import { useFlagged } from '../../../hooks/useFlagged'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import { widgetOwnChrome, chartTypeCanvasEntry } from '../../charts/widgetChrome'
 import { uctDefaultTabSettings } from '../../charts/chartTabs'
+import { applyTfPresses, createTfPressQueue } from '../../charts/tfPressQueue'
+import { afterPaint } from '../../../utils/afterPaint'
+import { sameStructure } from '../../../components/chart/pane/samePaneProps'
 import useDrillWorkspace from './drillWorkspace'
 import { DrillSourceContext } from './DrillSourceContext'
 import BreadthDrillBoard from './BreadthDrillBoard'
@@ -153,12 +156,27 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     }, 500)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
   }, [board, setPref])
+  // ⭐ (2026-12-10) A TIMEFRAME PRESS SHOWS ON ITS OWN CHART FIRST, as on /charts (charts/tfPressQueue.js): its write to
+  // the board, which renders this whole window, follows the frame that shows it. A patch of `tf` alone, so an options change
+  // made meanwhile keeps. Any chart that is not one of this board's widgets writes through its own host.
+  const [tfPresses] = useState(() => createTfPressQueue({
+    defer: afterPaint,
+    write: (presses) => {
+      boardRef.current = applyTfPresses(boardRef.current, presses)   // (a close before the render saves it)
+      setBoard((prev) => applyTfPresses(prev, presses))
+      return true
+    },
+  }))
+  const pressChartTf = useCallback((chartId, key, base, tf) => (
+    boardRef.current?.widgets?.some((w) => w.id === chartId) ? tfPresses.press(chartId, key, base, tf) : false
+  ), [tfPresses])
   useEffect(() => () => {
+    tfPresses.flush({ now: true })
     if (saveTimer.current) {
       clearTimeout(saveTimer.current)
       setPref(DRILL_BOARD_PREF, serializeBoard(boardRef.current))
     }
-  }, [setPref])
+  }, [setPref, tfPresses])
 
   // ── The workspace value ─────────────────────────────────────────────────────
   const widgetCanvasByType = useMemo(
@@ -168,7 +186,9 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   // ONE canvas for the whole window: the chart's (its own settings when it has
   // them, else the member's /charts default). The list is given the same entry,
   // so list and chart read as one panel rather than two widgets side by side.
-  const widgetCanvasById = useMemo(() => {
+  // Held by content, as on /charts: it is part of the workspace value, and a board write that changes no canvas (a timeframe
+  // press) must not render every widget that reads the workspace.
+  const ownCanvasById = useMemo(() => {
     const out = {}
     for (const w of board.widgets) {
       const entry = widgetOwnChrome(w, chartsTheme)
@@ -178,6 +198,9 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     if (chartEntry) out[LIST_WIDGET_ID] = chartEntry
     return out
   }, [board.widgets, chartsTheme, widgetCanvasByType])
+  const [heldCanvasById, setHeldCanvasById] = useState(ownCanvasById)
+  const widgetCanvasById = sameStructure(heldCanvasById, ownCanvasById) ? heldCanvasById : ownCanvasById
+  if (widgetCanvasById !== heldCanvasById) setHeldCanvasById(widgetCanvasById)
   const drillCanvas = widgetCanvasById[CHART_WIDGET_ID]?.canvas || widgetCanvasByType.chart?.canvas || null
 
   const firstSym = drill?.items?.[0]?.t || null
@@ -212,6 +235,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   }, [onBoardChange])
   const workspace = useMemo(() => ({
     ...baseWorkspace,
+    pressChartTf,
     markDay,
     markDayColor: markColor,
     replayCutoff,
@@ -230,7 +254,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
         if (window.matchMedia('(max-width: 640px)').matches) setMobilePane('chart')
       } catch { /* no matchMedia — stay put rather than guess */ }
     },
-  }), [baseWorkspace, markDay, markColor, replayCutoff, setDayPref])
+  }), [baseWorkspace, pressChartTf, markDay, markColor, replayCutoff, setDayPref])
 
   // ── The scan deck ───────────────────────────────────────────────────────────
   const deck = useScanDeck(drill)

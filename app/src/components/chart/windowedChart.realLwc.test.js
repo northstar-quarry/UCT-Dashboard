@@ -209,6 +209,41 @@ describe('every way the app adds a series takes the window', () => {
   })
 })
 
+describe('a press that brings the first bar in keeps the view it set', () => {
+  // (2026-12-10, a popular-names sweep: 3M on a 5m chart ended 1,250 - 1,750 blank bars past the newest bar, and stayed)
+  const setAll = (b, rows) => { b.candles.setData(rows); b.vol.setData(rows.map((x) => ({ time: x.time, value: 5 }))); b.ma.setData(rows.map((x) => ({ time: x.time, value: 101 }))) }
+  const view = (b) => { const r = b.ts.getVisibleLogicalRange(); return [Math.round(r.from), Math.round(r.to)] }
+  for (const [name, from, to] of [['a range near the start', 100, 1500], ['a range from the first bar', 0, 1600], ['Origin: the first bar in the middle', -205, 204]]) {
+    it(`${name}, the chart re-set in the same pass, then history joined in front`, async () => {
+      const b = board(); load(b)
+      expect(b.chart.window.windowStart(), 'NON-VACUITY: windowed').toBeGreaterThan(0)
+      b.ts.setVisibleLogicalRange({ from, to })
+      expect(b.chart.window.windowStart(), 'NON-VACUITY: the press brought the first bar in').toBe(0)
+      setAll(b, BARS.map((x) => ({ ...x })))                              // the same pass: the chart's own re-set
+      await frame()
+      expect(view(b)).toEqual([from, to])
+      // 2,500 older bars join: the same bars stay on screen, at their new indices
+      const older = Array.from({ length: 2500 }, (_, i) => ({ time: T(i - 2500), open: 100, high: 103, low: 98, close: 101 }))
+      setAll(b, [...older, ...BARS])
+      await frame()
+      expect(view(b)).toEqual([from + 2500, to + 2500])
+      expect(b.candles.dataByIndex(2500 + 5999).time).toBe(T(5999))
+      // ...and a pan left still finds them
+      b.ts.setVisibleLogicalRange({ from: 100, to: 250 })
+      await frame()
+      expect(view(b)).toEqual([100, 250])
+      expect(b.candles.dataByIndex(120).time).toBe(T(120 - 2500))
+      for (const s of [b.candles, b.vol, b.ma]) expect(rawOf(s).data()[0].time).toBeGreaterThanOrEqual(b.chart.window.windowStartTime())
+    })
+  }
+  it('a new load still places its own window', async () => {
+    const b = board(); load(b)
+    b.ts.setVisibleLogicalRange({ from: 0, to: 6005 })
+    load(b)
+    expect(b.chart.window.windowStart()).toBe(5250)
+  })
+})
+
 describe('objects the library hands back are the ones the app holds', () => {
   it('a pane answers with the series the app holds (and is the same pane read twice)', () => {
     const b = board(); load(b)

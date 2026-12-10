@@ -54,6 +54,14 @@ PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
 
+#: ⭐⭐ (2026-12-10, local rig) A LINE WITH ALMOST NO VALUES IS NOT WORKING. VOL:UDR and VOL:TRIN had 3 finite values
+#: in 1,500 bars and the door said the line "plots with values". Under this share of its bars (on at least
+#: ``SPARSE_MIN_BARS`` bars) a line has too little history to use, unless its values are one unbroken run to the newest
+#: bar of at least ``SPARSE_MIN_VALUES`` (a long look-back's warmup on the check's short window, not missing data).
+SPARSE_SHARE = 0.05
+SPARSE_MIN_BARS = 40
+SPARSE_MIN_VALUES = 5
+
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
 
@@ -152,6 +160,17 @@ def tf_word(tf: str) -> str:
 
 # ------------------------------------------------------------------------------------------------------------ checks
 
+def _sparse(col: Any) -> bool:
+    """A column with values on under ``SPARSE_SHARE`` of its bars that is not a warmup (one unbroken run of at least
+    ``SPARSE_MIN_VALUES`` values ending on the newest bar)."""
+    col = list(col or [])
+    at = [i for i, v in enumerate(col) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+    if len(col) < SPARSE_MIN_BARS or not at or len(at) >= SPARSE_SHARE * len(col):
+        return False
+    warmup = at[-1] == len(col) - 1 and at[-1] - at[0] + 1 == len(at)
+    return not (warmup and len(at) >= SPARSE_MIN_VALUES)
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
@@ -161,6 +180,10 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         name = _label(key, spec)
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
+        elif _sparse(columns.get(key)):
+            out.append(Finding("plots-sparse", key,
+                               f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
+                               f"history to use, so it is not working on this chart"))
         elif not intent.constant_ok and len(vals) >= 2 and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out

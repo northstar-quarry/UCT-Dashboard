@@ -315,7 +315,14 @@ export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = f
     return `Target check: the member did not refer to the chart this step targets (${wrote}). Ask them which chart (ask_member)` +
       `${cands ? `, or aim the step at ${cands}` : ''}; it will not run on ${wrote}.`
   }
-  return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}. Call the step on ` +
+  // (no candidate: say only what the rail that fired found — words that refer back without a referent, or words that name no
+  // chart. Never "point at": no rail located a chart. V2-GAPS-1210 (iii))
+  const rails = v.rails || []
+  const found = cands ? `the member's words point at ${cands}, not ${wrote}`
+    : rails.includes('deictic') ? `the member's words refer back to a chart without saying which one, and this step changes ${wrote}`
+      : rails.includes('unnamed') ? `the member's words do not say which chart to change, and this step changes ${wrote}`
+        : `the member's words do not say which chart, not ${wrote}`
+  return `Target check: ${found}. Call the step on ` +
     'the chart they mean, or ask_member if it is unclear. ' +
     (mode === 'apply' ? 'Calling this same step again runs it as is.' : 'Calling this same step again shows it to the member for approval first.')
 }

@@ -68,16 +68,25 @@ const VISIBLE_TARGET = { '1': 390, '5': 468, '15': 468, '30': 455, '60': 462 }
 export const FIRST_PAINT_MAX = 1199
 
 /**
+ * ⭐ (2026-12-10) THE EXTENDED-HOURS FIRST PAGE HAS ROOM TO SPARE. A switch paints only rows that cover the view: its width
+ * plus 400 of lookback, never under 600 (components/chart/paintLog viewNeedOfSpan, barStore/coverRows). An extended page
+ * was exactly 600, so any view wider than 200 bars (a 1m chart's default is 390) was short of it, and each switch to a
+ * ticker not warmed whole waited for the lake's depth. A regular-hours page already asks 960 - 1,152 rows. 960: no
+ * larger than any of them. Not 60m: its extended page is built from four 15m rows an hour on the server.
+ */
+export const EXT_FIRST_PAGE = 960
+
+/**
  * Fetched-bar count for the first paint of `tf`.
  *
- * With extended hours ON nothing is filtered, so the visible target IS the fetch.
+ * With extended hours ON nothing is filtered, so the visible target IS the fetch (EXT_FIRST_PAGE at least).
  * With it OFF the client drops ~59% of the payload, so the fetch is grossed up by
  * the session fraction. D/W/M and any non-native code keep FIRST_PAINT_BARS.
  */
 export function firstPaintBarsFor(tf, showExtended = false) {
   const target = VISIBLE_TARGET[String(tf)]
   if (!target) return FIRST_PAINT_BARS
-  const fetched = showExtended ? target : Math.ceil(target / RTH_VISIBLE_FRACTION)
+  const fetched = showExtended ? (String(tf) === '60' ? target : Math.max(target, EXT_FIRST_PAGE)) : Math.ceil(target / RTH_VISIBLE_FRACTION)
   return Math.min(FIRST_PAINT_MAX, Math.max(FIRST_PAINT_BARS, fetched))
 }
 

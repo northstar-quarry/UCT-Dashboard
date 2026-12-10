@@ -17,11 +17,13 @@ the assumption.
   * unset / ``off``  nothing runs (production default);
   * ``shadow``       the spec is computed on its own thread beside the turn (never awaited: no latency is added), and
                      recorded with where it disagrees with the regex router (lane chosen, clarify vs build);
-  * ``check``        also feeds `door_check` findings into the build's existing repair loop (`door_check.with_spec`);
+  * ``check``        also sends CONFIDENT `door_check` findings to the model as one repair, kept only when the
+                     repaired build passes the check and runs (`door_check.spec_findings` / `keeps_repair`); a finding
+                     is never shown to the member;
   * ``describe``     also writes the reply from the spec and the run (`door_describe`).
 
 LATENCY: the spec runs on its own thread BESIDE the turn's first build call; a check waits for it only once that build
-is done (`door_check.with_spec`). The FAST path (`fast_path`) makes no call at all for a restyle, one changed number,
+is done (`door_check.spec_findings`), and a FOLLOW-UP never waits (only a spec already written is used). The FAST path (`fast_path`) makes no call at all for a restyle, one changed number,
 a one-study ask, an undo or a paste.
 
 ⛔ NEVER RAISES into a turn. ⛔ The member's words are never stored by this module (the record holds the spec and the
@@ -673,11 +675,13 @@ class Handle:
         self.outcome: Optional[Dict[str, Any]] = None
         self._turn: Optional[Dict[str, Any]] = None
         self.recorded = False
-        #: each `door_check.with_spec` made during the turn (`check` mode): ``{lane, findings}``
+        #: each `door_check.spec_findings` / `keeps_repair` made during the turn (`check` mode)
         self.checks: List[Dict[str, Any]] = []
         self.current = current_lane(view, script)
         self.conversation_id = str(conversation_id)[:64] if conversation_id is not None else None
         self.user_key = str(user_id)
+        #: the member's message, for each finding's confidence (`door_check.confidence`)
+        self.message = message if isinstance(message, str) else ""
         self._args = (message,)
         self._kw = {"view": view, "chart": chart, "script": script, "user_id": user_id, "cap_usd": cap_usd}
         if snippets is not None:

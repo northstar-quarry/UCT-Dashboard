@@ -230,9 +230,13 @@ Flags:
 
 ### Standing rulings (binding; the triage doc's Rulings section has the reasoning)
 
-1. **Budgets are never raised**: `INSTRUCTIONS_PER_BAR` 200,000 · `WHILE_ITERATIONS` 10,000 · the
+1. **Budgets are never raised**: `WHILE_ITERATIONS` 10,000 · the
    128-node cap · `MAX_RECURRENCE_STEPS` · `MAX_WINDOW_CAP` · the series cap · the pane's 12-row
    carry (`CARRY_MAX`). A script that needs more stays refused, by name.
+   **Owner override, 2026-12-10**: `INSTRUCTIONS_PER_BAR` was raised from 200,000 to 25,000,000
+   ("Yes raise the limit"), measured first (heaviest census script 11.6 M on one bar; a runaway
+   is still stopped by name in about 150 ms; `limits.js` carries the numbers). This override covers
+   `INSTRUCTIONS_PER_BAR` only; every other budget above is unchanged and ruling 1 still binds it.
 2. **An unwitnessed spelling or semantic is never served.** If Pine's docs say X and no committed
    capture shows X: refused by name, with the probe (`tools/visual_conformance/probes/`) and a
    `docs/pine/capture-queue-*.md` entry that would settle it.
@@ -250,6 +254,14 @@ Flags:
 8. **Saved parameter ids never move**: `engine/ast/paramIds.test.js` stays green with zero edits;
    `docs/pine/param-ids.json` may only gain ids for a script that had none.
 9. **JS and Python mirrors move together** (tree vocabulary, masks, parity tests).
+10. **G6, closed-bar history only — owner ruling 2026-12-10** ("count closed-bar drawings as served"). A script
+    using a capability admitted for closed-bar history only (`realtime-state`, `request-*`, `varip`) is still
+    never computed on a forming bar. But a runtime document is no longer refused WHOLE while the chart's newest
+    bar forms (or is not known to be closed). It is run on every bar before the newest, as closed history, and
+    only the newest bar is withheld by name (`nativeRegistry.js::closedBarsAnswer`; rail
+    `runtime/__tests__/historyOnlyClosedBars.test.js`). The census credits that runtime document's clean
+    closed-bar result (`coverage_map.runtime_admitted(closed_bars_served=True)`). A run half and a run colour are
+    still refused whole on such a chart, and are not credited.
 
 ### What is left on the 47, in one table
 
@@ -259,7 +271,7 @@ Flags:
 |---|---|---|
 | buildable now, exact rule witnessed | heat-map-seasons, trend-duration-forecast | a name that is also a namespace (`color = …`); a v6 `var x = bool(na)` is `false` on the host lane |
 | buildable, moves families but not the verdict | high-low-open-mid-ranges, position-size-calc, artemis, liquidity-heatmap, volume-profile | a `3M` request; `switch` in a helper; a `switch` over a `simple string` per call site; a default parameter value; a constant-test ternary with a dead arm |
-| budget ruling (never raised) | dual-view, k-clustering, poor-man's-volume-profile | 247,425 / 800,613 / 227,730 instructions on the last bar against 200,000 |
+| budget ruling (overridden 2026-12-10) | dual-view, k-clustering, poor-man's-volume-profile | 247,425 / 800,613 / 227,730 instructions on the last bar against the old 200,000; now under the 25,000,000 budget (k-clustering tables and poor-man's 40 labels match TradingView) |
 | row ceiling (12 plots per pane) | candlestick-patterns, madrid-ma-ribbon, ema-ribbon (its 13th plot) | a ruling, not a fix |
 | behind a dark flag | inside-bar-range (runtime pane), ema-ribbon cells (lower-tf, C41) | the flag, by ruling |
 | another symbol the store does not hold | htf-liquidity (futures), smt-divergence (XAUUSD), vold (`USI:*`), mcclellan (`ADVN`/`DECN`) | data, not a capture |

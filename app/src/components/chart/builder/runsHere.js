@@ -27,7 +27,7 @@
 
 import {
   computeFor, columnErrors, runtimeErrorStopOf, runtimeRunStopOf, runtimeColourStopOf, runtimeObjectsWithheld,
-  RUNTIME_ERROR_GUARD,
+  RUNTIME_ERROR_GUARD, chartClockReport,
 } from '../engine/nativeRegistry'
 import { hostLaneStopOf, isHostLanePending } from '../engine/hostLaneAsync.js'
 import { RUNTIME_OBJECTS_KEY, runtimeWarmupOf, drawsRunObjectsOn, runHalfOf, carriesRunHalf } from '../engine/runtime/runtimeObjects'
@@ -92,7 +92,7 @@ export function sortFindings(found) {
   const unchecked = all.filter((f) => NEEDS_THE_CHART.includes(f.guard))
   const waiting = all.filter((f) => !NEEDS_THE_CHART.includes(f.guard) && waitsForTheBar(f))
   const stops = all.filter((f) => !NEEDS_THE_CHART.includes(f.guard) && !waitsForTheBar(f))
-  const plain = ({ guard, sentence }) => ({ guard, sentence })
+  const plain = ({ guard, sentence, closedBars }) => (closedBars ? { guard, sentence, closedBars: true } : { guard, sentence })
   return { state: stops.length ? RUN.STOPPED : RUN.RAN, stops: stops.map(plain), unchecked: unchecked.map(plain), waiting: waiting.map(plain) }
 }
 
@@ -137,9 +137,11 @@ export function runHere(pane, { bars, ctx, compute = computeFor } = {}) {
   if (isPending(def, cols)) return { state: RUN.PENDING, stops: [], unchecked: [], waiting: [], notes: [] }
 
   const found = []
-  const add = (guard, sentence, code = null) => {
+  const add = (guard, sentence, code = null, closedBars = false) => {
     const s = clean(sentence)
-    if (guard && s && !found.some((f) => f.guard === guard && f.sentence === s)) found.push({ guard, sentence: s, code })
+    if (guard && s && !found.some((f) => f.guard === guard && f.sentence === s)) {
+      found.push({ guard, sentence: s, code, ...(closedBars ? { closedBars: true } : {}) })
+    }
   }
   // ── the binder's own order (`noteRuntimeErrorStop`) ──
   const own = runtimeErrorStopOf(cols)
@@ -155,6 +157,12 @@ export function runHere(pane, { bars, ctx, compute = computeFor } = {}) {
   }
   const worker = hostLaneStopOf(cols)
   if (worker) add(worker.guard, worker.sentence)
+  // ⭐⭐ (owner ruling 2026-12-10, "count closed-bar drawings as served") a runtime document admitted for finished bars
+  // only is now DRAWN through the last finished bar while the newest bar forms, and only that bar is withheld, by name
+  // (`nativeRegistry.js::closedBarsAnswer`). It still waits for that bar: said as waiting, with what IS drawn.
+  for (const r of (chartClockReport(cols) || { withheld: [] }).withheld) {
+    if (r && r.code === RUNTIME_FORMING_GUARD) add(RUNTIME_FORMING_GUARD, r.reason, null, true)
+  }
   // ── each output's own refusal: on the host lane one line can be refused while the others draw ──
   for (const key of Object.keys(errors)) {
     const e = errors[key]
@@ -234,6 +242,11 @@ export const WAITING_HEADLINE = 'Drawn after the close, not while the newest bar
 export const WAITING_LINE = "This script draws on the chart's last bar, and that is drawn only once the chart's newest bar "
   + 'has finished. While the market is open a new bar is always forming, so it appears after the close. Nothing is '
   + 'wrong with the script.'
+/** ⭐⭐ (owner ruling 2026-12-10) the headline and line when every wait is the newest bar alone: the rest IS drawn. */
+export const CLOSED_BARS_HEADLINE = 'Drawn up to the last finished bar while the newest bar is forming'
+export const CLOSED_BARS_LINE = "This script reads the state of the chart's last bar, which has only been checked on finished "
+  + 'bars. While the newest bar is forming it is drawn up to the bar before it, and the newest bar is drawn once it has '
+  + 'finished. Nothing is wrong with the script.'
 /** A script that was NOT run on a chart is never headlined "runs" (review 2026-11-19: the mark was a field nobody read). */
 export const NOT_RUN_HEADLINE = 'Passed the script check; not run on a chart yet'
 export const notRunLine = (why) => `It was not run here (${clean(why) || 'there was no chart to run it on'}). Open it in the editor on a chart to see it run.`
@@ -259,9 +272,11 @@ export function verdictOnChart(verdict, run, { maxErrors = 6, maxChars = 300 } =
     if (waiting.length) {
       // ⛔ still "runs" (no repair is asked for: there is nothing to repair), under a headline that says what
       // the member will see, with the engine's own sentence kept
+      const closedBars = waiting.every((w) => w.closedBars === true)
       return {
-        ...base, headline: WAITING_HEADLINE, waits: true,
-        notes: [WAITING_LINE, ...[...new Set(waiting.map((w) => w.sentence))], ...verdict.notes, ...run.notes, ...unchecked],
+        ...base, headline: closedBars ? CLOSED_BARS_HEADLINE : WAITING_HEADLINE, waits: true,
+        ...(closedBars ? { closedBars: true } : {}),
+        notes: [closedBars ? CLOSED_BARS_LINE : WAITING_LINE, ...[...new Set(waiting.map((w) => w.sentence))], ...verdict.notes, ...run.notes, ...unchecked],
       }
     }
     return { ...base, notes: [...verdict.notes, ...run.notes, ...unchecked] }
