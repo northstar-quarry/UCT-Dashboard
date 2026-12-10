@@ -244,7 +244,8 @@ test('linked charts: the prime waits for input quiet, names the newest text only
     vi.advanceTimersByTime(TYPED_LINKED_QUIET_MS - 1)
     expect(host, 'the text has not held still long enough').not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
-    vi.advanceTimersByTime(0)                              // the background task (no scheduler here: a timeout)
+    // the background task (no scheduler here: a timeout; set inside a timer, fake-timers files a 0 ms one 1 ms on)
+    vi.advanceTimersByTime(1)
     expect(host.mock.calls).toEqual([['AMAT']])           // the newest text's top name, once
     expect(storeWarm).not.toHaveBeenCalled()
     expect(poolWarm).not.toHaveBeenCalled()
