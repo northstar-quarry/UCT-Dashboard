@@ -1094,6 +1094,86 @@ def bounded_client(shared: Any) -> Any:
             else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
 
 
+# ⭐⭐ (2026-12-09 speed, class A) A DOOR CALL IS STREAMED, AND ITS BOUND IS THE TURN, NOT A FLAT MINUTE. Every class-A
+# failure since 12-06 was a generation-heavy answer that was still being written when the client's 60 s read bound cut it
+# (healthy calls reach ~5k output tokens in 58-60 s), so the member got nothing while 25-30 s of the 90 s turn were left
+# unused. Unstreamed, the read bound is the whole call's length; streamed, it is only the longest SILENCE, so the call
+# now writes until `STREAM_RESERVE_S` before the turn's ceiling (a timer closes the stream there) and a call that stops
+# sending bytes for the client's own bound is still cut as before. Outside a bounded turn, with `DOOR_STREAM=0`, or for
+# a client with no `messages.stream` (a test stub), the call is exactly the unstreamed one it was.
+#: kill switch: `DOOR_STREAM=0` puts every door call back on the unstreamed path
+DOOR_STREAM_ENV = "DOOR_STREAM"
+#: seconds of the turn a streamed call leaves for the door's own work after it (self-verify, gates, the reply)
+STREAM_RESERVE_S = 8.0
+#: a streamed call cut this close to its end was cut by the turn's bound (the timer and a rig's own cut can race)
+_STREAM_CUT_SLACK_S = 1.0
+
+
+def door_streaming() -> bool:
+    """Are door model calls streamed (`DOOR_STREAM`, on unless 0/false/off/no)? Never raises."""
+    try:
+        return (os.environ.get(DOOR_STREAM_ENV) or "1").strip().lower() not in ("0", "false", "off", "no")
+    except Exception:                               # noqa: BLE001
+        return True
+
+
+def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
+    import anthropic
+    import httpx
+    err = anthropic.APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+    err.__cause__ = cause
+    return err
+
+
+def door_create(shared: Any, **request: Any) -> Any:
+    """ONE door model call, in ANY lane: the answer message, or the SDK's error (an `APITimeoutError` when the turn's
+    bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
+    unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
+    left = turn_seconds_left()
+    stream = getattr(getattr(shared, "messages", None), "stream", None)
+    if left is None or not door_streaming() or not callable(stream):
+        return bounded_client(shared).messages.create(**request)
+    import httpx
+    wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    base = getattr(shared, "timeout", None)
+    read = base.read if isinstance(base, httpx.Timeout) else base
+    silence = float(read) if isinstance(read, (int, float)) and not isinstance(read, bool) and read > 0 else wall
+    silence = max(1.0, min(silence, wall))
+    client = shared.with_options(max_retries=dc.MAX_HTTP_RETRIES,
+                                 timeout=httpx.Timeout(silence, connect=min(CONNECT_TIMEOUT_S, silence)))
+    ends = time.monotonic() + wall
+    fired = threading.Event()
+    _TURN_BOUND_CALL.set(False)
+    with client.messages.stream(**request) as live:
+        def cut() -> None:
+            fired.set()
+            try:
+                live.close()
+            except Exception:                       # noqa: BLE001 -- the reader sees the closed stream
+                pass
+        timer = threading.Timer(wall, cut)
+        timer.daemon = True
+        timer.start()
+        cause: Optional[BaseException] = None
+        try:
+            for _event in live:
+                if time.monotonic() >= ends:
+                    fired.set()
+                    break
+            if not fired.is_set():
+                return live.get_final_message()
+        except Exception as exc:                    # noqa: BLE001 -- re-raised, classified
+            if not (fired.is_set() or time.monotonic() >= ends - _STREAM_CUT_SLACK_S):
+                if isinstance(exc, httpx.TimeoutException):     # a SILENCE past the client's bound: as unstreamed
+                    raise _turn_cut_error(exc) from exc
+                raise
+            cause = exc
+        finally:
+            timer.cancel()
+    _TURN_BOUND_CALL.set(True)                      # the TURN's bound ended it: the turn's timeout, as unstreamed
+    raise _turn_cut_error(cause)
+
+
 def _timed_out(exc: BaseException) -> bool:
     """A model call that ran out its time after the request was sent (never a connect-phase timeout)."""
     try:
@@ -14421,8 +14501,8 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
     """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants. ⭐⭐ (T199 / T165) inside a bounded turn its read
     bound is what is left of the turn, and its connect phase is short (`_call_timeout`)."""
     from api.services.engine import _get_anthropic_client
-    client = bounded_client(_get_anthropic_client())
-    msg = client.messages.create(
+    msg = door_create(
+        _get_anthropic_client(),
         model=dc.MODEL,
         max_tokens=dc.MAX_TOKENS,
         system=system_blocks(),

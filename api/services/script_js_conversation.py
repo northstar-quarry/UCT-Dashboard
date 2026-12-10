@@ -1205,11 +1205,11 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
-    from api.services.definition_conversation import bounded_client
-    client = bounded_client(_get_anthropic_client())   # (2026-12-09) inside the turn's bound, as the formula lane
-    msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
-                                 **dc.door_effort_kwargs())
+    from api.services.definition_conversation import door_create
+    # (2026-12-09) streamed, bounded by the turn, as the formula lane
+    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
+                      tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
+                      **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 
