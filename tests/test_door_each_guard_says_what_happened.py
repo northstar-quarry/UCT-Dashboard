@@ -50,18 +50,43 @@ THE_FALSE_SENTENCE = "the assistant's change named a part of the indicator that 
 #: (2026-12-04) `envelope:schema` is raised by `check_envelope` (the answer fails the schema) and by `check_not_cut`
 #: (the answer was cut off at the output limit, F022): the one sentence, "not in a form the chart can read ... asking
 #: again usually works", is true of both
-SAME_FINDING_IN_TWO_PLACES = {"model:no-tool", "schema:node", "unsupported:scalar", "envelope:schema"}
+#: (2026-12-10) and, once the scan followed a gate raised through its module constant (`NAMED_GATE`,
+#: `RUNNING_VALUE_GATE`): `named:formula` is raised by `check_named` and `check_named_lines_exact` (a line named for
+#: a checked indicator does not hold its checked formula, read the same way in both: "did not build that named
+#: indicator to UCT's checked formula" is true of each); `unsupported:running-value` by the three running-value checks
+#: (`_refuse_unsettled_running_values`, `_refuse_edits_inside_linked`, `_refuse_closed_running_values`): each refuses
+#: a running value the formula lane cannot hold, and "a kind of running value the assistant cannot write yet" is true
+#: of each
+SAME_FINDING_IN_TWO_PLACES = {"model:no-tool", "schema:node", "unsupported:scalar", "envelope:schema", "named:formula",
+                              "unsupported:running-value"}
+
+
+def module_gate_names(tree):
+    """{NAME: gate} for every module-level `NAME = "<literal>"`: a gate raised through its constant is still raised."""
+    return {node.targets[0].id: node.value.value for node in tree.body
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
 
 
 def raisers(source=SOURCE):
-    """{gate: the top-level functions that raise `_Refused` with that gate written as a literal}."""
+    """{gate: the top-level functions that raise `_Refused` with that gate written as a literal, OR through a
+    module-level constant holding the literal (2026-12-10: `BUILD_ANSWERED_GATE` / `LIVE_VALUE_GATE` were raised by
+    name, so the scan saw no owner for them and the rail went red on master). A name it cannot resolve to one literal
+    (a local `gate`, a gate derived with `next(...)` from the table) is not counted: those gates are raised as literals
+    too, where their owner is held."""
+    tree = ast.parse(source)
+    names = module_gate_names(tree)
     out = {}
-    for fn in ast.parse(source).body:
+    for fn in tree.body:
         if isinstance(fn, ast.FunctionDef):
             for node in ast.walk(fn):
-                if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_Refused" and node.args
-                        and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-                    out.setdefault(node.args[0].value, set()).add(fn.name)
+                if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_Refused" and node.args):
+                    continue
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    out.setdefault(first.value, set()).add(fn.name)
+                elif isinstance(first, ast.Name) and first.id in names:
+                    out.setdefault(names[first.id], set()).add(fn.name)
     return out
 
 
@@ -172,7 +197,10 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         "envelope:self-verify": "check_self_verify",
         # (2026-12-09 frontier run): a question asked again while the last turn's question is still open
         "envelope:asked-twice": "check_asked_twice",
-        "envelope:false-limit": "check_capability_claims"}
+        "envelope:false-limit": "check_capability_claims",
+        # (2026-12-08 maint1 / h2h H08): a build ask, and a question about a value now, answered in words only (raised
+        # through `BUILD_ANSWERED_GATE` / `LIVE_VALUE_GATE`)
+        "envelope:build-answered-in-words": "_converse_turn", "envelope:live-value-answered-in-words": "_converse_turn"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))
