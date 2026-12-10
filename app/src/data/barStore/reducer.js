@@ -2140,10 +2140,13 @@ function _keepNewerProved(before, out, action, kind, ctx) {
       before.deviceRows && finite(before.deviceThrough) ? before.deviceThrough : -Infinity)
     const unsure = p.tail_status === 'unverified'
     const killed = before.deviceRows === true && !finite(before.deviceThrough)
-    const proved = (b) => (unsure && !(killed && b.src === 'local')) || b.src === 'rest' || b.src === 'final' || b.src === 'push' || (b.src === 'local' && ends(b.t) <= stamp)
+    // (a bar kept above an earlier answer was proved then: kept, it is LOCAL, and an answer whose basis is not proved drops
+    // every local row again, each time it is applied)
+    const already = (t) => before.keptFrom != null && t >= before.keptFrom
+    const proved = (b) => (b.src === 'local' && already(b.t)) || (unsure && !(killed && b.src === 'local')) || b.src === 'rest' || b.src === 'final' || b.src === 'push' || (b.src === 'local' && ends(b.t) <= stamp)
     const dev = before.developing
     const devProved = !!dev && missing(dev.t) && !gone(dev.t) && (!developing || developing.t < dev.t)
-      && ((unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
+      && ((dev.src === DEV_SRC.LOCAL && already(dev.t)) || (unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
     const lost = []
     if (_tailNewer(before, top)) {
       const has = new Set()
@@ -2163,7 +2166,14 @@ function _keepNewerProved(before, out, action, kind, ctx) {
     }
   }
   if (bars === out.bars && developing === out.developing && from === out.keptFrom) return out
-  return finalize(out, { bars, developing, keptFrom: from }, ctx)
+  const kept = finalize(out, { bars, developing, keptFrom: from }, ctx)
+  return _sameEntry(before, kept) ? before : kept   // (the same answer again changes nothing: S10)
+}
+/** Does `b` hold exactly what `a` does (its rows, its forming bar and every mark), whatever objects hold it? */
+function _sameEntry(a, b) {
+  if (a.bars.length !== b.bars.length || a.status !== b.status || !(a.developing === b.developing || _sameFields(a.developing, b.developing))) return false
+  if (![...BASE_FIELDS, ...META_FIELDS].every((f) => a[f] === b[f] || (f === 'sealedSpans' && JSON.stringify(a[f]) === JSON.stringify(b[f])))) return false
+  return a.bars.every((x, i) => { const y = b.bars[i]; return x === y || (x.src === y.src && _sameBar(x, y)) })
 }
 const _tailNewer = (s, t) => s.bars.length > 0 && s.bars[s.bars.length - 1].t > t
 

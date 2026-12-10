@@ -122,6 +122,20 @@ describe('K4 the server wins on proof', () => {
     expect(todays(s)).toEqual([at(WED, hm(10, 40))])
     expect(s.keptFrom).toBe(at(WED, hm(10, 40)))
   })
+  it('the same answer again changes nothing, whichever branch deleted them', () => {
+    for (const [why, answer] of BRANCHES) {
+      const w = saved('5', NPFD)
+      const a = answer('5', w.yest)
+      const s1 = reduce(w.s, a, ctx)
+      expect(reduce(s1, a, ctx), why).toBe(s1)
+      // ...and for live bars the copy's own proof does not reach
+      const live = reduce(saved('5', NPFD, { vt: at(WED, hm(9, 45)) }).s, { type: ACTION.PUSH_FINAL, event: { sym: 'THIN', ...row(at(WED, hm(10, 40))), rev: 5000 } }, ctx)
+      const verified = { ...a, payload: { ...a.payload, tail_status: 'current' } }
+      const l1 = reduce(live, verified, ctx)
+      expect(todays(l1), why).toContain(at(WED, hm(10, 40)))
+      expect(reduce(l1, verified, ctx), why).toBe(l1)
+    }
+  })
   it('CONTROL the same answer again is no new proof', () => {
     const w = saved('5', NPFD)
     const a = full('5', w.yest, { tail_status: 'verified', verified_through: at(WED, hm(10, 46)) })
