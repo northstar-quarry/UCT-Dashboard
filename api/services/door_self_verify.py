@@ -81,6 +81,9 @@ class Finding:
     code: str
     key: str
     sentence: str
+    #: "wrong" (the build does not do what was asked) or "look" (it does, but it is hard to read: plan D4). A "look"
+    #: finding asks for one repair when the turn has room and is NEVER said to the member as a fault.
+    severity: str = "wrong"
 
 
 @dataclass
@@ -92,7 +95,11 @@ class Verdict:
 
     @property
     def ok(self) -> bool:
-        return self.ran and not self.findings
+        return self.ran and not self.wrong
+
+    @property
+    def wrong(self) -> List[Finding]:
+        return [f for f in self.findings if f.severity != "look"]
 
 
 # ---------------------------------------------------------------------------------------------------------- helpers
@@ -252,12 +259,106 @@ def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Ma
     return out
 
 
+# ⭐⭐ (2026-12-09, plan D4) A BUILD THAT IS RIGHT CAN STILL BE HARD TO READ. Read off the run's own meta and columns (no
+# pixels): too many visible lines in one pane, two lines in nearly the same colour, a line that vanishes against the
+# dark chart, markers so frequent they are clutter. Severity "look": one repair when the turn has room
+# (`look_repair_fits`), never a refusal, never a fault said to the member.
+#: visible line outputs in ONE pane past which it is crowded
+MAX_LINES_PER_PANE = 8
+#: a marker firing on more than this share of its defined bars (but under `EVERY_BAR_SHARE`) is clutter
+CLUTTER_SHARE = 0.35
+#: two line colours closer than this (RGB distance, 0-441) cannot be told apart
+COLOUR_CLASH_DISTANCE = 40.0
+#: the chart's dark background, and the least contrast ratio a line needs against it
+CHART_BG = (11, 11, 13)
+MIN_CONTRAST = 1.6
+
+
+def _rgb(colour: Any) -> Optional[tuple]:
+    """'#rrggbb', '#rgb' or '#rrggbbaa' as (r, g, b), or None (named colours, gradients, anything else)."""
+    if not isinstance(colour, str):
+        return None
+    c = colour.strip().lstrip("#")
+    if re.fullmatch(r"[0-9a-fA-F]{3}", c):
+        c = "".join(ch * 2 for ch in c)
+    if not re.fullmatch(r"[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", c):
+        return None
+    if len(c) == 8 and int(c[6:8], 16) < 0x40:
+        return None                                # mostly transparent: a fill, not a line to read
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _luminance(rgb: tuple) -> float:
+    def ch(v: int) -> float:
+        x = v / 255.0
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+    r, g, b = (ch(v) for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: tuple, b: tuple) -> float:
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def check_legibility(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """Hard-to-read builds (plan D4), as "look" findings. Never raises ([])."""
+    try:
+        outs = _outputs(meta)
+        lines = {k: s for k, s in outs.items() if s.get("type", "line") in LINE_TYPES and not s.get("hidden")}
+        out: List[Finding] = []
+        if len(lines) > MAX_LINES_PER_PANE:
+            out.append(Finding("look-crowded", "", f"{len(lines)} lines are drawn in one pane, too many to read; keep "
+                               f"the {MAX_LINES_PER_PANE} that matter most visible and hide the rest (still settings)",
+                               "look"))
+        coloured = [(k, s, _rgb(s.get("color"))) for k, s in lines.items()]
+        coloured = [(k, s, c) for k, s, c in coloured if c is not None]
+        for k, s, c in coloured:
+            if contrast(c, CHART_BG) < MIN_CONTRAST:
+                out.append(Finding("look-invisible", k, f"`{_label(k, s)}` is drawn in {s.get('color')}, which "
+                                   "almost disappears on the dark chart; give it a colour that stands out", "look"))
+        for i, (k1, s1, c1) in enumerate(coloured):
+            for k2, s2, c2 in coloured[i + 1:]:
+                if math.dist(c1, c2) < COLOUR_CLASH_DISTANCE:
+                    out.append(Finding("look-same-colour", k2, f"`{_label(k1, s1)}` and `{_label(k2, s2)}` are drawn "
+                                       "in nearly the same colour, so they cannot be told apart; give each its own "
+                                       "colour", "look"))
+                    break
+        for k, s in outs.items():
+            if s.get("type") != "marker" or s.get("hidden"):
+                continue
+            col = columns.get(k) or []
+            defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
+            fired = len(_fired(col))
+            if defined >= EVERY_BAR_MIN and CLUTTER_SHARE * defined < fired < EVERY_BAR_SHARE * defined:
+                out.append(Finding("look-cluttered", k, f"`{_label(k, s)}` marks {fired} of {defined} bars, so the "
+                                   "chart is covered in markers; mark only the first bar of each run (or the event "
+                                   "itself) instead", "look"))
+        return out
+    except Exception:                              # noqa: BLE001
+        return []
+
+
+def look_repair_fits() -> bool:
+    """Is there room in this turn for a repair that only makes the build easier to read? Outside a bounded turn (a
+    test, a tool): yes. Never raises (False)."""
+    try:
+        from api.services import definition_conversation as dconv
+        if dconv.turn_seconds_left() is None:
+            return True
+        return dconv.soft_repair_fits(dconv._TURN_LAST_CALL_S.get())
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
+    if os.environ.get("DOOR_LEGIBILITY", "1") != "0" and look_repair_fits():
+        found += check_legibility(meta, columns)
     return found
 
 
@@ -284,21 +385,31 @@ def verified_line(facts: Mapping[str, Any]) -> str:
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
-def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
-    """The one honest line when a finding stands: what looked off, on which bars."""
-    return f"UCT's check on {_where(facts)}: {findings[0].sentence}."
+def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> Optional[str]:
+    """The one honest line when a finding stands: what looked off, on which bars. None when only "look" findings stand
+    (a build that is right is never said to be off; plan D4)."""
+    wrong = [f for f in findings if f.severity != "look"]
+    if not wrong:
+        return None
+    return f"UCT's check on {_where(facts)}: {wrong[0].sentence}."
 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
-    said = "; ".join(f.sentence for f in findings[:3])
-    return (f"[{lane}:verify] UCT ran this on {_where(facts)} and it does not do what was asked: {said}. Fix exactly "
-            f"that and keep everything else.")
+    wrong = [f for f in findings if f.severity != "look"]
+    look = [f for f in findings if f.severity == "look"]
+    parts = []
+    if wrong:
+        parts.append("it does not do what was asked: " + "; ".join(f.sentence for f in wrong[:3]))
+    if look:
+        parts.append(("and " if wrong else "") + "it is hard to read: " + "; ".join(f.sentence for f in look[:3]))
+    return (f"[{lane}:verify] UCT ran this on {_where(facts)} and " + " ".join(parts) + ". Fix exactly that and keep "
+            "everything else.")
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran:
         return None
-    return off_line(verdict.facts, verdict.findings) if verdict.findings else verified_line(verdict.facts)
+    return off_line(verdict.facts, verdict.findings) or verified_line(verdict.facts)
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
