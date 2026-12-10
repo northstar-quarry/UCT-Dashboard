@@ -8,7 +8,13 @@
 // localStorage 'uct.minuteFeed', the device store's rule (deviceStore/switch.js):
 //   '1'                      on
 //   '0' / any other value    off
-//   no key at all            the default (MINUTE_FEED_DEFAULT_ON: OFF, so it can be measured before anyone gets it)
+//   no key at all            the default: THE DEVICE STORE'S OWN ANSWER for this page load (deviceStore/switch.js
+//                            deviceStoreEnabled: its desktop-and-unmetered default, its key, its kills). ON exactly where
+//                            the device store runs, and there CACHE-ONLY (below): no download of its own, it reads the
+//                            minute files the store's worker already downloads. With the device store off it is off.
+//                            (2026-12-09, #4424: it rolls held 5m-60m copies forward too, so a bucket roll no longer
+//                            costs the switch a tail ask; it was off for everyone until then.) Not restated here: a
+//                            change to where the device store runs moves this with it.
 // ONE DECISION PER PAGE LOAD: read when the app's bar store gets its first chart; a change of the key takes effect on
 // the next load.
 //
@@ -31,16 +37,14 @@ import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { deviceStoreEnabled } from '../deviceStore/switch'
 
 export const MINUTE_FEED_KEY = 'uct.minuteFeed'
-export const MINUTE_FEED_DEFAULT_ON = false
 
 /** This page load's answer from the key (null: not read yet). */
 let _decided = null
 
 function _read() {
   try {
-    if (typeof localStorage === 'undefined') return MINUTE_FEED_DEFAULT_ON
-    const v = localStorage.getItem(MINUTE_FEED_KEY)
-    if (v === null) return MINUTE_FEED_DEFAULT_ON   // no key at all: the default
+    const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(MINUTE_FEED_KEY)
+    if (v === null) return deviceStoreEnabled()     // no key at all: the default, the device store's own answer
     return v === '1'                                // '1' on; '0' and ANY other stored value off
   } catch {
     return false
