@@ -111,6 +111,15 @@ DECLARED: dict[str, tuple[tuple[str, ...], str]] = {
     # app/src file, so any app/src change runs it: the 152nd raw key listener fails that PR.
     "app/src/pages/command/keyListenerCensus.test.js": (("app/src",),
         "the raw key-listener ratchet (TERM-063): every app/src file is a listener site it counts, so any app/src change runs it"),
+    # 2026-12-02 (#3769): the scan reads this walk as `app/src/testing` (a name in its skip set), so it ran only on PRs
+    # touching app/src/testing/ and nine swallowed fetches merged with every PR check green. `undeclared_tree_walkers`
+    # (tests/test_ci_app_src_vitest_rails.py) now names any census / ratchet that walks app/src without reading it.
+    "app/src/lib/swallowedFetch.census.test.js": (("app/src",),
+        "the swallowed-fetch census (TERM-033): every app/src file is a `.catch(() => null)` site it counts, so any app/src change runs it"),
+    "app/src/lib/presentation/handRolledFormatters.census.test.js": (("app/src",),
+        "the hand-rolled formatter ratchet (TERM-066): `git ls-files app/src`, every file a formatter site, so any app/src change runs it"),
+    "app/src/components/provenance/panelAdoption.ratchet.test.js": (("app/src",),
+        "the provenance adoption ratchet: `git ls-files app/src` decides which panels adopt the primitives, so any app/src change runs it"),
 }
 
 #: A PR that changes one of these runs every listed reader: each can change how all of them run.
@@ -1098,6 +1107,57 @@ def judge(repo: pathlib.Path, census: dict, all_tests: list[str], exempt: dict |
         if len(why.strip()) < 40:
             bad.append(f"EXEMPT/KNOWN_RED without a reason a reviewer can argue with: {t}: {why!r}")
     return bad
+
+
+# ── a census that walks all of app/src must run on every app/src change ───────────────────────────────────────────────
+# ⚰️ WHY (2026-12-02): lib/swallowedFetch.census.test.js walks every app/src file, but the scan read its walk as
+# `app/src/testing` (a name in its skip set), so it ran only on PRs touching app/src/testing/: nine new swallowed fetches
+# merged with every PR check green and master went red (#3769). handRolledFormatters.census (`git ls-files app/src`) was
+# seen as reading one file. A census or ratchet that walks the whole tree counts a site in ANY app/src file, so it must
+# have app/src among its reads (scanned, or DECLARED with ("app/src",)); this names the ones that do not.
+
+#: a census / ratchet by name (the file, or a `__census__/` directory)
+_CENSUS_NAME = re.compile(r"(census|ratchet)", re.I)
+#: a directory read that descends (a walker recursing on isDirectory, or node's recursive readdir)
+_DIR_READ = re.compile(r"\b(readdirSync|readdir|opendirSync)\s*\(")
+_DESCENDS = re.compile(r"\bisDirectory\s*\(|\brecursive\s*:\s*true")
+_LS_FILES = re.compile(r"""['"`]ls-files['"`]""")
+#: the whole of app/src named as one path: 'app/src', or path.join(..., 'app', 'src') ending there
+_APP_SRC = re.compile(r"""['"`]app/src/?['"`]|['"`]app['"`]\s*,\s*['"`]src['"`]\s*\)""")
+
+
+def walks_app_src(code: str, rel: str) -> bool:
+    """Does this test's code (comments stripped) walk the whole of app/src? `git ls-files` over 'app/src', or a descending
+    directory read with app/src as a root (a literal, or a binding the evaluator places at app/src). A test that reads one
+    file, or walks only its own fixtures, is not a tree walk."""
+    if _LS_FILES.search(code) and _APP_SRC.search(code):
+        return True
+    if not (_DIR_READ.search(code) and _DESCENDS.search(code)):
+        return False
+    if _APP_SRC.search(code):
+        return True
+    for v in bindings(code, rel).values():
+        a = _anchor(v)
+        if a is not None and not a.partial and a.path == f"{APP}/src":
+            return True
+    return False
+
+
+def undeclared_tree_walkers(model: "Census", census: dict) -> list[str]:
+    """Every census / ratchet vitest file that walks all of app/src but runs on no PR that changes an arbitrary app/src
+    file: app/src is not among its reads (scanned or DECLARED), and no other pull_request job runs it on a trigger that
+    covers app/src (controlDoorCensus is run by the whole-app `rails` job, on app/**)."""
+    out, jobs = [], None
+    for t in model.test_files():
+        if not t.startswith(f"{APP}/src/") or not _CENSUS_NAME.search(t.rsplit("/", 1)[-1] + " " + posixpath.dirname(t)):
+            continue
+        code = strip_comments((model.repo / t).read_text(encoding="utf-8", errors="replace"))
+        if not walks_app_src(code, t) or f"{APP}/src" in census.get(t, {}):
+            continue
+        jobs = pr_jobs(model.repo, model.test_files()) if jobs is None else jobs
+        if not coverage({t: {f"{APP}/src/any.js": "walk"}}, jobs)[t]["runs"]:
+            out.append(t)
+    return out
 
 
 # ── the command line ────────────────────────────────────────────────────────────────────────────────────────────────
