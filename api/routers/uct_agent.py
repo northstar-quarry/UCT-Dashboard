@@ -290,7 +290,7 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
             # while off, so the browser's v2 step path is unchanged
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {}),
-            # V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS exactly "1", DARK): ADMINS only; ABSENT otherwise (the body is master's)
+            # V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED exactly "1", DARK): ADMINS only; ABSENT otherwise (the body is master's)
             **({"v2_layout_refs": True} if turn_v2.layout_refs_enabled() and user.get("role") == "admin" else {})}
 
 

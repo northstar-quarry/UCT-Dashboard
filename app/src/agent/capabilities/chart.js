@@ -635,7 +635,7 @@ export function describeChart(snap, shortRef) {
 
 const onCharts = (ctx) => ctx.surface === 'charts'
 
-// ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS, admin, DARK; C:/w/pl-notes/V2-CHART-REFS-1210.md). The board's geometry, from each
+// ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED, admin, DARK; C:/w/pl-notes/V2-CHART-REFS-1210.md). The board's geometry, from each
 // chart's own `cell` {x, y, w, h}: ROW bands are the sorted distinct cell tops, COLUMN bands the sorted distinct cell lefts. A
 // chart's row / col is its own band; rowSpan / colSpan count the bands that start inside it. NEIGHBORS come from the same cells:
 // below(c) = the charts whose top edge is c's bottom edge and whose x-range overlaps c's (positive length), in x order — a LIST

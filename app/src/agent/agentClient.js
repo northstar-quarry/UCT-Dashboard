@@ -131,7 +131,7 @@ export function loadAgentConfig() {
       // v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF): "apply" | "card"; absent (or anything else) = off
       serverStream.v2TargetCheck = c && (c.v2_target_check === 'apply' || c.v2_target_check === 'card') ? c.v2_target_check : null
       serverStream.v2Ask = !!(c && c.v2_ask === true)  // v2 structured ask (UCT_AGENT_V2_ASK_ENABLED, default OFF): absent = off
-      serverStream.v2LayoutRefs = !!(c && c.v2_layout_refs === true)  // V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS, admin, DARK): absent = off
+      serverStream.v2LayoutRefs = !!(c && c.v2_layout_refs === true)  // V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED, admin, DARK): absent = off
       serverStream.targetRoles = !!(c && c.target_roles === true)  // target vs reference (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })

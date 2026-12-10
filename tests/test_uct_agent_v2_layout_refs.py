@@ -1,4 +1,4 @@
-"""V2 LAYOUT REFS (C:/w/pl-notes/V2-CHART-REFS-1210.md; DARK): UCT_AGENT_V2_LAYOUT_REFS exactly "1" serves `v2_layout_refs: true`
+"""V2 LAYOUT REFS (C:/w/pl-notes/V2-CHART-REFS-1210.md; DARK): UCT_AGENT_V2_LAYOUT_REFS_ENABLED exactly "1" serves `v2_layout_refs: true`
 to ADMINS; the v2 request changes ONLY when the context carries the layout (one prompt line + an `anchor` field on chart-kind
 tools). Flag off, or a context without layout: every v2 request is byte for byte the merge-base's (8bf69b02) on the GOLDEN
 manifest, tool schemas included (AUDIT-1/AUDIT-2 12-10)."""
@@ -89,7 +89,7 @@ def test_on_for_admins_only(monkeypatch):
 
 
 def test_the_flag_name():
-    assert v2.LAYOUT_REFS_ENV == "UCT_AGENT_V2_LAYOUT_REFS"
+    assert v2.LAYOUT_REFS_ENV == "UCT_AGENT_V2_LAYOUT_REFS_ENABLED"
 
 
 # ── WIRE: flag off = the merge-base bytes (GOLDEN, tools included); flag on + plain context = the same ─────────────────────────

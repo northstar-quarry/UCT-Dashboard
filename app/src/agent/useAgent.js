@@ -2738,7 +2738,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       if (!written.size) return null
       const rails = targetRailsRef.current(text)
-      // ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS, admin, DARK — with this check on): the model's ids VERIFIED (below), never
+      // ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED, admin, DARK — with this check on): the model's ids VERIFIED (below), never
       // re-read by word readers; a reader miss is never an objection. Off: everything below this line is master's.
       if (serverV2LayoutRefs()) return layoutVerdictRef.current(ops, text, { written, rails, anchors })
       if (rails.onSubject(ops)) return null

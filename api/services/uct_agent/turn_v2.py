@@ -73,7 +73,7 @@ TARGET_CHECK_INSIST_ENV = "UCT_AGENT_V2_TARGET_CHECK_INSIST"
 #: `v2_layout_refs: true` to ADMINS; their browser then sends each chart's grid / neighbors and last_change_charts. Only when the
 #: context CARRIES that layout does the request change: one prompt line, and an `anchor` field on the chart-kind tools.
 #: Off (default), or a context without layout: every v2 request is byte for byte what it was.
-LAYOUT_REFS_ENV = "UCT_AGENT_V2_LAYOUT_REFS"
+LAYOUT_REFS_ENV = "UCT_AGENT_V2_LAYOUT_REFS_ENABLED"
 ANCHOR_SIDES = ("above", "below", "left", "right")
 ANCHOR_DESC = ("the chart the member located this target FROM and the side the target lies on (\"the one under QQQ\" -> "
                "{ref: QQQ's ref, side: below}), else null")
