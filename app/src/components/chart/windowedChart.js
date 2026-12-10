@@ -326,7 +326,11 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     }
     if (forcedWs != null) {
       st.ws = Math.max(0, Math.min(forcedWs, full.length - 1))
-      st.wsTime = st.ws > 0 ? full[st.ws].time : null
+      // ⛔ (2026-12-10, a popular-names sweep: 3M on 5m, nine presses ended 1,250 - 1,750 blank bars past the newest bar, and
+      // stayed) THE FIRST BAR IS AN ANCHOR TOO. An extension that reached it left no anchor (null reads as "no window yet"),
+      // so the same press's own re-set of the candles placed the window afresh, at its old start: the range the press had
+      // just set, which the library applies on its next frame, in ITS numbers, then landed that many bars to the right.
+      st.wsTime = full[st.ws].time
       return
     }
     const ws = anchorStart(full, st.wanted)

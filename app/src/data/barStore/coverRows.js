@@ -5,7 +5,9 @@
 // whole history would draw there; COVER_ROWS is that with a margin, and the chart's render window (newest >= 600 rows)
 // holds no more. ONE authority, two readers: the switch paints a held key with this many rows at once and lets the depth
 // join behind the view (hooks/useSymbolHandoff `covers`), and the typed warm asks the server before Enter for a local copy
-// with fewer (data/barStore/prefetch `_warmTypedIntraday`), so Enter finds a copy that covers. A leaf: imports nothing.
+// with fewer (data/barStore/prefetch `_warmTypedIntraday`), so Enter finds a copy that covers. Imports one number, from a module that imports nothing.
+import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
+
 export const COVER_ROWS = 600
 
 /**
@@ -13,8 +15,19 @@ export const COVER_ROWS = 600
  * is each member's own zoom, so the exact count made every member's URL a different one and the edge's copy was hardly ever
  * shared. One rule, three readers asking one URL: the chart's own read (useBarSnapshotBars), the switch's prepare
  * (prefetch) and the date box's read-ahead (ChartWidget). 0 for no rows named.
+ *
+ * ⛔ (2026-12-10, a popular-names sweep: zoomed-out dated charts drew 2,848 bars of 6,443, 2,874 of 6,446, 3,396 of 7,019,
+ * the rest of the view blank for good) `rows` ARE ROWS ON THE SCREEN; A READ COUNTS ROWS OF THE WHOLE DAY. A window answers
+ * its newest bars of 04:00-20:00, the lake's as the server's, and a regular-hours chart draws 390 minutes in 960 of them,
+ * so it asks that many more. ONLY for a view wider than the first page draws (WINDOW_PAGE_DRAWN): an ordinary jump reads
+ * what it always has. `extended`: the chart draws every row.
  */
 export const WINDOW_ROWS_STEP = 1000
-export function windowReadRows(rows) {
-  return Number.isFinite(rows) && rows > 0 ? Math.ceil(rows / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP : 0
+/** The bars a regular-hours chart draws of the first page (1,152 rows of the whole day). */
+export const WINDOW_PAGE_DRAWN = Math.floor(1152 * RTH_VISIBLE_FRACTION)
+const _steps = (rows) => Math.ceil(rows / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP
+export function windowReadRows(rows, extended = false) {
+  if (!(Number.isFinite(rows) && rows > 0)) return 0
+  const onScreen = rows - (COVER_ROWS - 200)   // (the view's own bars, without the averages' lookback: paintLog rowsLeftOfDate)
+  return _steps(extended || onScreen <= WINDOW_PAGE_DRAWN ? rows : rows / RTH_VISIBLE_FRACTION)
 }

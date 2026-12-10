@@ -176,7 +176,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out.ok
   }, [commit, say])
 
-  const send = useCallback(async (text) => {
+  // ⭐⭐ (2026-12-10) `picture`: a picture of a chart for THIS turn (`picturePick.readPicture`), read by the door in the
+  // same call as the words, so the dock reaches every lane a picture does (the formula lane and both script lanes)
+  const send = useCallback(async (text, { picture = null } = {}) => {
     const words = String(text || '').trim()
     if (!words || busy) return false
     const before = stateRef.current
@@ -187,9 +189,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const working = currentScriptOf(transcriptRef.current)
     const script = !before.working || (working && working.companion) ? working : null
     const prior = transcriptRef.current
-    say({ role: 'member', text: words })
+    say({ role: 'member', text: words, ...(picture ? { picture: picture.name || 'picture' } : {}) })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser
-    const local = localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
+    const local = picture ? null : localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
     if (local) return take(local)
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
@@ -199,6 +201,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
           ...(script ? { script } : {}),
+          ...(picture ? { image: picture } : {}),
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
           ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
     } finally {
