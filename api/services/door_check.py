@@ -840,16 +840,10 @@ def _visual_findings(spec: Mapping[str, Any], art: Artifact, record: Optional[Ma
 REPAIR_MIN_CONFIDENCE = 80
 CONFIDENT, UNSURE = 90, 30
 
-#: the words a member uses for a study the spec says is missing (default: the study's own name as a word)
-FUNC_WORDS = {
-    "ema": r"\bema\b|exponential", "sma": r"\bsma\b|simple moving", "wma": r"\bwma\b|weighted moving",
-    "hma": r"\bhma\b|hull", "rsi": r"\brsi\b|relative strength index", "adx": r"\badx\b|\bdmi\b|directional",
-    "atr": r"\batr\b|true range", "macd": r"\bmacd\b", "stdev": r"\bstd ?dev|standard deviation",
-    "highest": r"\bhighest\b|\bhighs?\b", "lowest": r"\blowest\b|\blows?\b", "vwap": r"\bvwap\b",
-    "obv": r"\bobv\b|on.balance", "cci": r"\bcci\b", "mfi": r"\bmfi\b|money flow", "roc": r"\broc\b|rate of change",
-    "bbupper": r"bollinger", "bblower": r"bollinger", "bbbasis": r"bollinger", "kcupper": r"keltner",
-    "kclower": r"keltner", "stoch": r"\bstoch", "supertrend": r"supertrend|super trend",
-}
+#: the words a member uses for a study the spec says is missing, where its own name is not one: every other study is
+#: named by its own name as a word (`ema`, `adx`, `rsi`), so this table never lists the catalogue (`enumerationSites`)
+FUNC_WORDS = {"highest": r"\bhighest\b|\bhighs?\b", "lowest": r"\blowest\b|\blows?\b",
+              "stdev": r"\bstd ?dev|standard deviation"}
 #: the words that name a kind of drawing
 VISUAL_KIND_WORDS = {
     "bar_colour": r"candle|colou?r (the )?bars|bars? colou?r|paint (the )?bars",
