@@ -573,7 +573,7 @@ def test_at_four_in_the_morning_the_rest_wait(sq):
     vc._looked[0] = 0.0
     assert vc.tick(lambda: next(hours)) == 2
     assert found("AAA") == {} and found("BBB") != {} and vc._planned()
-    assert tick(AT + timedelta(days=1)) == 2 and found("BBB") == {}
+    assert tick() == 2 and found("BBB") == {}, "till the next evening"
 
 
 def test_what_was_planned_and_not_written_is_planned_anew(sq):
