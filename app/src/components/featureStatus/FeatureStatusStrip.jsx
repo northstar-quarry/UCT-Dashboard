@@ -13,24 +13,37 @@
  * ⛔ "Not available" and "nothing here" are different sentences. When the server did not
  * measure feature status the strip says so, and says that it does not mean anything is off.
  */
-import { useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AuthContext } from '../../context/AuthContext'
-import UIcon from '../ui/UIcon'
 import { FEATURE_STATUS_ANCHOR, stripView } from './featureStatus'
 import styles from './FeatureStatus.module.css'
 
+// A long list shows its first few and a "Show all" (the strip sits in Support's side column, where 25 rows of
+// capabilities would push everything else off the page).
+const FOLD_AT = 8
+
 function FeatureList({ items, beta }) {
+  const [all, setAll] = useState(false)
+  const folded = !all && items.length > FOLD_AT + 2
+  const shown = folded ? items.slice(0, FOLD_AT) : items
   return (
-    <ul className={styles.list}>
-      {items.map((f) => (
-        <li key={f.id} className={styles.item}>
-          <span>{f.label}</span>
-          <span className={styles.where}>{f.where}</span>
-          {beta && <span className={styles.betaPill}>Beta</span>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className={styles.list}>
+        {shown.map((f) => (
+          <li key={f.id} className={styles.item}>
+            <span className={styles.label}>{f.label}</span>
+            <span className={styles.where}>{f.where}</span>
+            {beta && <span className={styles.betaPill}>Beta</span>}
+          </li>
+        ))}
+      </ul>
+      {items.length > FOLD_AT + 2 && (
+        <button type="button" className={styles.more} onClick={() => setAll((v) => !v)} aria-expanded={all}>
+          {all ? 'Show fewer' : `Show all ${items.length}`}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -53,10 +66,7 @@ export default function FeatureStatusStrip() {
       aria-labelledby="feature-status-title"
       data-testid="feature-status"
     >
-      <h2 id="feature-status-title" className={styles.title}>
-        <UIcon name="info" size={14} />
-        What is here
-      </h2>
+      <h2 id="feature-status-title" className={styles.title}>What is here</h2>
       {!view.measured ? (
         <p role="status" className={styles.status} data-testid="feature-status-unmeasured">
           Feature status is not available right now. That does not mean anything is switched off.
@@ -64,12 +74,6 @@ export default function FeatureStatusStrip() {
       ) : (
         <>
           <div className={styles.columns}>
-            <div className={styles.column} data-testid="feature-status-here">
-              <h3 className={styles.columnTitle}>Here today</h3>
-              {view.released.length > 0
-                ? <FeatureList items={view.released} />
-                : <p className={styles.empty}>Nothing is listed here yet.</p>}
-            </div>
             <div className={styles.column} data-testid="feature-status-working">
               <h3 className={styles.columnTitle}>Working on</h3>
               {view.preview.length > 0 ? (
@@ -82,6 +86,12 @@ export default function FeatureStatusStrip() {
               ) : (
                 <p className={styles.empty}>Nothing is in early access for your account right now.</p>
               )}
+            </div>
+            <div className={styles.column} data-testid="feature-status-here">
+              <h3 className={styles.columnTitle}>Here today</h3>
+              {view.released.length > 0
+                ? <FeatureList items={view.released} />
+                : <p className={styles.empty}>Nothing is listed here yet.</p>}
             </div>
           </div>
           {view.unknown.length > 0 && (

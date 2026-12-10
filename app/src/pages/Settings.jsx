@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { isMacPlatform } from './journal-2-0/lib/platform'
 import {
   feedbackMenuMounted, openFeedback, registerHelpHost, registerShortcutsHost,
@@ -62,6 +62,7 @@ import { readOverrides } from '../lib/shortcutOverrides'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
+import { parseServerTime } from '../lib/serverTime'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -100,12 +101,9 @@ const TF_OPTIONS = [
 // The server sends SQLite UTC stamps with no zone ("2026-12-09 23:09:28"). `new Date()` reads those as the BROWSER's
 // local time, so an evening sign-up showed tomorrow's date in ET. A bare date ("2026-12-09") has the opposite trap
 // (read as UTC midnight, shown as the day before in ET), so it is formatted as the calendar date it is.
-const NAIVE_STAMP = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/
+// The stamp reader is lib/serverTime.js (Support reads ticket times through it too); re-exported for this page's tests.
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/
-export function parseServerTime(v) {
-  if (typeof v === 'string' && NAIVE_STAMP.test(v.trim())) return new Date(v.trim().replace(' ', 'T') + 'Z')
-  return new Date(v)
-}
+export { parseServerTime }
 export function formatDate(dateStr) {
   if (!dateStr) return '—'
   if (typeof dateStr === 'string' && BARE_DATE.test(dateStr.trim())) {
@@ -1247,7 +1245,10 @@ function DangerZonePanel() {
       <div className={styles.section}>
         <div className={styles.totpStatusRow}>
           <span className={styles.badgeWarn}>Deletion requested</span>
-          <span className={styles.prefDesc}>We'll email you when it's done. To cancel, reply to the support ticket we opened.</span>
+          <span className={styles.prefDesc}>
+            We'll email you when it's done. To cancel, reply to{' '}
+            {pending.ticket_id ? <Link to={`/support?t=${pending.ticket_id}`}>the support ticket we opened</Link> : 'the support ticket we opened'}.
+          </span>
         </div>
       </div>
     )
@@ -2466,7 +2467,7 @@ export default function Settings() {
 
   return (
     <TileCardSkin.Provider value="signature">
-    <div className={styles.page}>
+    <div className={`uct-sig ${styles.page}`}>
       <div className={styles.header}>
         <h1 className={styles.heading}>Settings</h1>
         <div className={styles.headerRight}>
