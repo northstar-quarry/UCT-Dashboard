@@ -92,7 +92,7 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
       expect([s.developing, s.keptFrom ?? null]).toEqual([null, null])
     }
   })
-  it('an `unverified` answer: kept whatever the stamp; CONTROL a killed copy's is not', () => {
+  it('an `unverified` answer: kept whatever the stamp; CONTROL a killed copy loses it', () => {
     const s0 = device(at(WED, hm(10, 30)))
     expect(reduce(s0, ans({ tail_status: 'unverified' }), ctx).developing?.t).toBe(at(WED, hm(10, 30)))
     const killed = reduce(s0, { type: ACTION.DEVICE_KILLED }, ctx)
