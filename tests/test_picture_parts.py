@@ -1,0 +1,247 @@
+"""⭐⭐ (2026-12-10, picture round 2) A PICTURE BUILD IS CHECKED AGAINST THE PICTURE'S PARTS.
+
+Held here:
+  * MAIN PART FIRST: both script lanes read the core-first rule on a picture turn, and the parts a build leaves for later
+    are said in one line and offered as ONE planned follow-up (`next_step`) whose words name every part left;
+  * a picture turn's formula call is bounded short of the turn so a script call still fits (`_PICTURE_FORMULA`), and a
+    picture's JavaScript build that ran out its time gets one core-only call;
+  * COMPLETENESS: a part the build says it draws but whose kind the source never draws costs ONE repair call (an edit
+    of the script just written); with no room, the reply names it as not drawn;
+  * SHAPES: boxes that run to the right edge and never end, and a channel with one line, are caught (`shape_findings`)
+    and both script lanes read the shape rule in their system block;
+  * a turn with NO picture is untouched: no `parts`, no review, no repair.
+
+Synthetic picture (`tests/fixtures/g1_picture_turn/`); every model call is scripted.
+"""
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from api.services import definition_conversation as dc
+from api.services import door_build_rules
+from api.services import picture_parts as pp
+from api.services import script_conversation as sc
+from api.services import script_js_conversation as sjs
+from tests.test_g1_picture_turn import PICTURE, vision_on  # noqa: F401 -- fixture by name
+from tests.test_p2_truth_server import _B, conv, emits, empty_view, model  # noqa: F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, ask
+from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
+
+BOXES = ("indicator({ name: 'Gaps', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
+         "bar.box('g', bar.index - 2, bar.high, bar.index, bar.low, { border: '#26a69a', extend: 'right' }); "
+         "return { a: bar.close } } })")
+ENDED = BOXES.replace("{ border: '#26a69a', extend: 'right' }", "{ border: '#26a69a' }") + " // bar.remove('g') when filled"
+WITH_TABLE = ENDED + " bar.table('t', 'top_right', [['Trend', 'up']])"
+
+
+def js_writes(source, parts=None, reply="Gap boxes on price."):
+    answer = {"disposition": "script", "name": "Gaps", "source": source, "reply": reply,
+              **({"parts": parts} if parts is not None else {})}
+    return _B(content=[_B(type="tool_use", id="tu_js", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
+              usage=_B(input_tokens=900, output_tokens=400))
+
+
+GAP = {"part": "gap boxes", "kind": "box", "drawn": True}
+TABLE = {"part": "trend table", "kind": "table", "drawn": True}
+ZONE_LATER = {"part": "premium and discount zones", "kind": "box", "drawn": False}
+LABELS_LATER = {"part": "swing labels", "kind": "label", "drawn": False}
+
+
+# ── pure reads ──
+
+def test_parts_are_cleaned_and_bounded():
+    raw = [GAP, {"part": "x", "kind": "spiral", "drawn": True}, {"part": "", "kind": "box", "drawn": True},
+           {"part": "y", "kind": "line"}, "junk"] + [dict(GAP)] * 20
+    out = pp.parts_of({"parts": raw})
+    assert out[0] == GAP and len(out) == pp.PARTS_MAX and all(p["kind"] in pp.KINDS for p in out)
+    assert pp.parts_of({}) == [] and pp.parts_of(None) == []
+
+
+@pytest.mark.parametrize("kind, drawn_by, not_drawn_by", [
+    ("table", "table.new(position.top_right, 2, 2)", "plot(close)"),
+    ("table", "bar.table('t', 'top_right', [])", "bar.box('b', 1, 2, 3, 4, {})"),
+    ("box", "box.new(1, 2, 3, 4)", "plot(close)"),
+    ("label", "label.new(bar_index, high, 'HH')", "plot(close)"),
+    ("histogram", "plot(x, style=plot.style_histogram)", "plot(x)"),
+    ("histogram", "outputs: { h: { type: 'histogram' } }", "outputs: { h: { type: 'line' } }"),
+    ("segment", "line.new(1, 2, 3, 4)", "plot(close)"),
+    ("marker", "plotshape(cond)", "plot(close)"),
+])
+def test_a_part_said_drawn_is_missing_only_when_the_source_never_draws_its_kind(kind, drawn_by, not_drawn_by):
+    part = {"part": "p", "kind": kind, "drawn": True}
+    assert pp.missing_parts([part], drawn_by) == []
+    assert pp.missing_parts([part], not_drawn_by) == [part]
+    assert pp.missing_parts([{**part, "drawn": False}], not_drawn_by) == []
+
+
+def test_boxes_that_run_right_and_never_end_are_a_shape_miss_and_ended_boxes_are_not():
+    assert pp.shape_findings(BOXES, "fair value gaps")
+    assert pp.shape_findings(ENDED, "fair value gaps") == []
+    assert pp.shape_findings("box.new(1, 2, 3, 4, extend=extend.right)", "a session box") == []   # no gap or zone
+    assert pp.shape_findings("box.new(1, 2, 3, 4, extend=extend.right)", "order blocks")
+    assert pp.shape_findings("b = box.new(1, 2, 3, 4, extend=extend.right)\nbox.set_right(b, bar_index)", "order blocks") == []
+
+
+def test_a_channel_with_one_line_is_a_shape_miss_and_two_lines_are_not():
+    assert pp.shape_findings("line.new(1, 2, 3, 4, extend=extend.right)", "price channel")
+    assert pp.shape_findings("line.new(1, 2, 3, 4)\nline.new(1, 1, 3, 3)", "price channel") == []
+    assert pp.shape_findings("outputs: { u: { type: 'line' }, l: { type: 'line' } }", "price channel") == []
+    assert pp.shape_findings("line.new(1, 2, 3, 4)", "a trend line") == []
+
+
+def test_the_next_step_names_every_part_left():
+    step = pp.next_step([ZONE_LATER, LABELS_LATER])
+    assert step["label"] == pp.NEXT_STEP_LABEL
+    assert "premium and discount zones (box)" in step["message"] and "swing labels (label)" in step["message"]
+    assert pp.next_step([]) is None
+
+
+def test_both_script_lanes_read_the_shape_rule_and_the_formula_lane_does_not():
+    assert door_build_rules.SHAPE_RULE in door_build_rules.text("js")
+    assert door_build_rules.SHAPE_RULE in door_build_rules.text()
+    assert door_build_rules.SHAPE_RULE not in door_build_rules.text("formula")
+    assert door_build_rules.SHAPE_RULE in sjs.system_blocks()[0]["text"]
+
+
+def test_both_script_tools_take_parts_and_the_picture_note_says_core_first():
+    assert sc.TOOL["input_schema"]["properties"]["parts"] is pp.PARTS_FIELD
+    assert sjs.TOOL["input_schema"]["properties"]["parts"] is pp.PARTS_FIELD
+    assert pp.PICTURE_CORE_RULE in sc.script_picture_note()
+
+
+# ── through the door ──
+
+def test_a_picture_build_that_leaves_parts_for_later_says_so_and_offers_them_as_one_step(
+        conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP, ZONE_LATER, LABELS_LATER])])
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2, r.get("gate")
+    assert r["ok"] is True and r["turn"] == "js"
+    assert pp.not_drawn_line([ZONE_LATER, LABELS_LATER]) in r["reply"]
+    assert r["envelope"]["reply"] == r["reply"]
+    assert r["next_step"] == pp.next_step([ZONE_LATER, LABELS_LATER])
+
+
+def test_a_part_said_drawn_but_not_drawn_costs_one_repair_that_edits_the_script(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP, TABLE]), js_writes(WITH_TABLE, [GAP, TABLE])])
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME, sjs.TOOL_NAME]
+    repair = str(client.calls[2]["messages"])
+    assert "trend table" in repair and "draws no table" in repair
+    assert "current_script" in repair and "when filled" in repair   # the script just written is the one edited
+    assert r["script"]["source"] == WITH_TABLE and "next_step" not in r
+
+
+def test_a_shape_miss_costs_one_repair(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(BOXES, [GAP]), js_writes(ENDED, [GAP])])
+    r = ask(conv, "Recreate these fair value gaps", image=PICTURE)
+    assert len(client.calls) == 3, r.get("gate")
+    assert "extends to the right edge" in str(client.calls[2]["messages"])
+    assert r["script"]["source"] == ENDED
+
+
+def test_with_no_room_for_a_repair_the_missing_part_is_said_as_not_drawn(conv, clean_env, model, vision_on, lane,
+                                                                         monkeypatch):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP, TABLE])])
+    real_fits, real_call = dc.another_call_fits, sjs._call_model
+    wrote = []
+
+    def call(messages):
+        wrote.append(1)
+        return real_call(messages)
+    monkeypatch.setattr(sjs, "_call_model", call)
+    monkeypatch.setattr(dc, "another_call_fits", lambda: not wrote and real_fits())   # no room after the build
+    r = ask(conv, image=PICTURE)
+    assert len(client.calls) == 2
+    assert pp.not_drawn_line([TABLE]) in r["reply"] and r["next_step"] == pp.next_step([TABLE])
+
+
+def test_a_turn_with_NO_picture_gets_no_review_and_no_parts(conv, clean_env, model, lane):
+    client = model([emits(DECLINE), js_writes(BOXES, [GAP, TABLE])])
+    r = ask(conv)
+    assert len(client.calls) == 2
+    assert "parts" not in r and "next_step" not in r and pp.NOT_DRAWN_LINE.split("{")[0] not in r["reply"]
+
+
+# ── main part first: the turn budget ──
+
+def test_a_picture_turns_formula_call_leaves_a_script_calls_room(monkeypatch):
+    client = _B(timeout=60.0)
+    monkeypatch.setattr(dc, "turn_seconds_left", lambda: 100.0)
+    plain = dc._call_timeout(client).read
+    token = dc._PICTURE_FORMULA.set(True)
+    try:
+        bounded = dc._call_timeout(client).read
+    finally:
+        dc._PICTURE_FORMULA.reset(token)
+    assert plain == 60.0
+    assert bounded == 100.0 - dc.TURN_MARGIN_S - dc.PICTURE_SCRIPT_RESERVE_S
+    monkeypatch.setattr(dc, "turn_seconds_left", lambda: 30.0)
+    token = dc._PICTURE_FORMULA.set(True)
+    try:
+        assert dc._call_timeout(client).read == dc.PICTURE_FORMULA_MIN_S
+    finally:
+        dc._PICTURE_FORMULA.reset(token)
+    assert isinstance(dc._call_timeout(client), httpx.Timeout)
+
+
+def test_the_picture_formula_bound_is_set_only_around_the_formula_call(conv, clean_env, model, vision_on, lane,
+                                                                       monkeypatch):
+    seen = []
+    real = dc._call_timeout
+
+    def spy(client):
+        seen.append(dc._PICTURE_FORMULA.get())
+        return real(client)
+    monkeypatch.setattr(dc, "_call_timeout", spy)
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP])])
+    ask(conv, image=PICTURE)
+    assert len(client.calls) == 2 and seen[0] is True and seen[-1] is False, seen
+    seen.clear()
+    model([emits(DECLINE), js_writes(ENDED, [GAP])])
+    ask(conv)                                   # no picture: never bounded short
+    assert seen and not any(seen), seen
+
+
+def test_a_pictures_javascript_build_that_ran_out_its_time_gets_one_core_only_call(conv, clean_env, model, vision_on,
+                                                                                  lane, monkeypatch):
+    from api.services import output_budget
+    calls = []
+    real = sjs._call_model
+
+    def first_times_out(messages):
+        calls.append(messages[0]["content"][1]["text"] if isinstance(messages[0]["content"], list) else "")
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("read timed out")
+        return real(messages)
+    monkeypatch.setattr(sjs, "_call_model", first_times_out)
+    monkeypatch.setattr(output_budget, "core_retry_fits", lambda: True)
+    model([emits(DECLINE), js_writes(ENDED, [GAP])])
+    r = ask(conv, image=PICTURE)
+    assert len(calls) == 2, (r.get("gate"), r.get("reason"))
+    assert output_budget.CORE_ONLY_NOTE in calls[1] and output_budget.CORE_ONLY_NOTE not in calls[0]
+    assert r["ok"] is True and r["turn"] == "js"
+
+
+def test_a_pictures_pine_build_that_ran_out_its_time_gets_one_core_only_call_whatever_its_words(
+        conv, clean_env, model, vision_on, lane, monkeypatch):
+    # "Show a label in the corner like this picture" is not heavy by its words; the picture makes it so
+    from api.services import output_budget
+    from tests.test_script_conversation import writes
+    sent = []
+    real = sc._call_model
+
+    def first_times_out(messages):
+        sent.append(messages[0]["content"][1]["text"])
+        if len(sent) == 1:
+            raise httpx.ReadTimeout("read timed out")
+        return real(messages)
+    monkeypatch.setattr(sc, "_call_model", first_times_out)
+    monkeypatch.setattr(output_budget, "core_retry_fits", lambda: True)
+    assert not output_budget.is_heavy("Show a label in the corner like this picture")
+    model([writes()])
+    r = ask(conv, "Show a label in the corner like this picture", image=PICTURE, accepts=["note.by", "offer", "script"])
+    assert len(sent) == 2, (r.get("gate"), r.get("reason"))
+    assert output_budget.CORE_ONLY_NOTE in sent[1]
