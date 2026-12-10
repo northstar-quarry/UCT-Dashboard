@@ -53,7 +53,7 @@ import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../
 import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
 import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing } from './reducer'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
-import { deviceCopyFresh } from '../deviceStore/fresh'
+import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar } from '../../components/chart/barTime'
 import { deviceTfOf } from '../deviceStore/extHours'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -411,9 +411,12 @@ export function createPersist({
    * rows, proven that night and carried through the last minutes (deviceStore/resample.composeServed). So it is read
    * beside a saved copy NO CHART SHOWS, and joins or replaces it by the rules below. Reads of W / M off (tfs.js): the
    * device is never asked, and nothing here changes.
+   * ⛔ ...OR ONE A CHART IS ON AND REFUSES TO PAINT (deviceStore/fresh.savedWmBehind, the chart's own rule): on a timeframe
+   * press or a page load the chart has the key before any copy lands, and the refused copy kept the device's out.
    */
   const _savedWm = (s) => {
     if (!s || !(s.tf === 'W' || s.tf === 'M') || s.restSeen || s.source === 'device' || _empty(s)) return false
+    if (savedWmBehind(savedAt.get(s.key) ?? null, now())) return true
     try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
   }
   /**
@@ -972,14 +975,20 @@ export function createPersist({
     if (e?.bars?.length) {
       const held0 = registry.peek(key)
       const deviceHeld = !!held0 && held0.source === 'device' && !held0.restSeen
-      registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ...decodeEntry(key, e), saved_at: e.savedAt ?? null, repair_from: e.repairFromT ?? null } })
+      const copy = decodeEntry(key, e)
+      // ⛔ (2026-12-10) A CURRENT DEVICE W / M COPY IS NOT OVERWRITTEN BY A SAVED ONE. It is the whole series (_deviceHit); the
+      // saved rows replaced its own, bucket by bucket, and on a key a chart is on nothing put them back: the week as it was
+      // when it was saved, under the device copy's stamp. One of a newer history (a split since the build) still lands.
+      const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
+        && !(copy.history_rev > held0.historyRev)
+      if (!overWm) registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ...copy, saved_at: e.savedAt ?? null, repair_from: e.repairFromT ?? null } })
       // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
       // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
       // OWN stamp and envelope, never now (every age rule still judges it by its write
       // time), and only when mem held nothing for the key.
       if (!m?.bars?.length) {
         try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
-        _noteSaved(key, e.savedAt)
+        if (!overWm) _noteSaved(key, e.savedAt)
       }
       // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
       if (deviceHeld) _deviceAgain(key, p, gen, held0.developing, urgent)

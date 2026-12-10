@@ -74,7 +74,7 @@ import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
-import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
+import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
@@ -1285,19 +1285,18 @@ export function createPrefetch(o = {}) {
    * marketSession.dailyCachePaintVerdict, the same tail, saved time, clock and today seed): its newest session is missing.
    * The switch read such a copy as a whole held set, so it showed a chart with nothing to draw. D only, as there; false
    * for nothing held, an answered key, a breadth series (its own gap rule) and any doubt.
-   * ⭐ (2026-12-10) W AND M WHERE THE DEVICE SERVES THEM: a copy saved before the last session ended (during one, more than
-   * two minutes ago: deviceCopyFresh, the device copy's own rule) lacks days its newest candle must hold, so it is not
-   * shown and then changed. The device's copy takes its place (persist `_savedWm`); for a ticker the device does not hold
-   * the switch waits for the answer. Reads of W / M off: false, as before.
+   * ⭐ (2026-12-10) W AND M WHERE THE DEVICE SERVES THEM: a local copy that lacks trading its newest candle must hold (the
+   * chart's own rule too: deviceStore/fresh.savedWmBehind) is not shown and then changed. The device's current copy takes
+   * its place (persist `_savedWm`); for a ticker the device does not hold the switch waits for the answer. Reads of W / M
+   * off: false, as before.
    */
   function dailyCopyRefused(sym, tf) {
     if (String(tf) === 'W' || String(tf) === 'M') {
       if (deviceTfOf(String(tf)) == null || isBreadthSymbol(sym)) return false
       const key = keyFor(sym, tf)
       const s = key ? S().peek(key) : null
-      if (!s || s.restSeen || s.deviceRows || !(s.bars?.length || s.developing)) return false
-      const at = S().persist?.savedAtOf?.(key)
-      return Number.isFinite(at) && !deviceCopyFresh(at / 1000, String(tf), now())
+      if (!s || s.restSeen || !(s.bars?.length || s.developing)) return false
+      return savedWmBehind(S().persist?.savedAtOf?.(key) ?? null, now())
     }
     if (String(tf) !== 'D') return false
     const key = keyFor(sym, 'D')

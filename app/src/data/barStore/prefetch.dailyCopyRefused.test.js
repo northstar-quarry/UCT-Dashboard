@@ -89,7 +89,7 @@ describe('dailyCopyRefused', () => {
     const on = (tf, savedAt, o = {}) => {
       const w = boot()
       const key = keyOf({ sym: 'EFSC', tf })
-      w.saved('EFSC', rows(8), savedAt)
+      w.saved('EFSC', rows(8), savedAt)   // (its saved time is every key's)
       w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen: w.store.registry.getSnapshot(key).gen, payload: { sym: 'EFSC', bars: [{ t: day(4), o: 1, h: 1, l: 1, c: 1, v: 1 }], saved_at: savedAt } })
       if (o.seen) vi.spyOn(w.store, 'peek').mockReturnValue({ ...w.store.peek(key), restSeen: true })
       return w.pf.dailyCopyRefused('EFSC', tf)
@@ -104,6 +104,14 @@ describe('dailyCopyRefused', () => {
       }
       vi.setSystemTime(Date.UTC(2026, 11, 10, 16, 0))                                      // Thursday 11:00 ET
       expect([on('W', after), on('W', Date.now() - 60_000)], 'in the session: two minutes').toEqual([true, false])
+      // (2026-12-10) out of the session: the close, plus its five minutes to settle; never midnight UTC
+      vi.setSystemTime(Date.UTC(2026, 11, 10, 22, 30))                                     // Thursday 17:30 ET
+      expect([on('W', Date.UTC(2026, 11, 10, 21, 4)), on('W', Date.UTC(2026, 11, 10, 21, 6))], 'after the close').toEqual([true, false])
+      vi.setSystemTime(Date.UTC(2026, 11, 13, 18, 0))                                      // Sunday
+      expect([on('W', Date.UTC(2026, 11, 11, 20, 59)), on('W', Date.UTC(2026, 11, 11, 22, 0))], 'the weekend').toEqual([true, false])
+      vi.setSystemTime(Date.UTC(2026, 10, 27, 20, 0))                                      // Friday 11-27 15:00 ET, closed at 13:00
+      expect([on('W', Date.UTC(2026, 10, 27, 17, 59)), on('W', Date.UTC(2026, 10, 27, 18, 6))], 'an early close').toEqual([true, false])
+      expect([on('W', null), on('M', undefined)], 'no saved time').toEqual([true, true])
     } finally { setDeviceWmNamed(false) }
   })
 })

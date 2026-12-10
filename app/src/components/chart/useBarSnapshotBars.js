@@ -20,6 +20,7 @@
 //   D, local copy only (no server answer yet): painted only when the ONE daily paint authority
 //   (`marketSession.dailyCachePaintVerdict`, savedAt = the record persist hydrated) says 'ok' —
 //   the rule the legacy selector applied to its IDB / mem layers.
+//   W / M (and the customs drawn from them), the same, where the device serves them: deviceStore/fresh.savedWmBehind.
 //
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
@@ -38,6 +39,8 @@ import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
+import { savedWmBehind } from '../../data/deviceStore/fresh'
+import { deviceServesTf } from '../../data/deviceStore/tfs'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
@@ -392,6 +395,19 @@ export function useBarSnapshotBars({
     // younger than it was on a clock that far off, and the two rules disagreed)
     dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
     || lastDailyBarInsane(all))
+  // ── ...and for a LOCAL W / M copy (2026-12-10) ───────────────────────────────
+  // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
+  // symbol switch asks prefetch.dailyCopyRefused), and the answer then changed the candles. One that lacks trading its
+  // newest candle must hold (savedWmBehind, the one rule) is not chosen: a press keeps the timeframe on screen (the empty
+  // hold, below), a first load its loading state, until the device's copy or the server's answer lands. A custom weekly or
+  // monthly timeframe is drawn from that copy, so the same. Where the device does not serve W / M (tfs.js): as before.
+  // ⛔ Never a blank: a chart already SHOWING this key keeps what it shows (a copy that ages while its answer is out).
+  const _wmTf = _isCustomTf ? _customBaseTf : resolvedTf
+  const _wmBehind = (_wmTf === 'W' || _wmTf === 'M') && _localOnly && !!all?.length && !breadthSeries && !_replayCovered
+    && deviceServesTf(_wmTf) && savedWmBehind(savedAt, serverNow())
+  const _wmShownRef = useRef({ key: null, agg: false })   // what this chart has painted of the key (written after the commit)
+  const _wmShown = _wmBehind && _wmShownRef.current.key === key ? (_wmShownRef.current.agg ? 'agg' : 'key') : null
+  const _wmRefused = _wmBehind && !_wmShown
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
   const _staleSrc = (isIntraday && !_isCustomTf && status === STATUS.PROVISIONAL && all?.length) ? all : null
@@ -407,7 +423,7 @@ export function useBarSnapshotBars({
     [_isCustomTf, all, status, _customSpec],
   )
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
-  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && !all?.length)
+  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _wmShown === 'agg'))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
@@ -454,9 +470,9 @@ export function useBarSnapshotBars({
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
   else if (_deviceRefused) chosen = null
-  else if (_isCustomTf) chosen = _customBars
+  else if (_isCustomTf) chosen = _wmRefused ? null : _customBars
   else if (all?.length) {
-    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
+    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _wmRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
     // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
     else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
@@ -941,6 +957,8 @@ export function useBarSnapshotBars({
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
   useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
+  const _paintedAgg = !!_paintedKey && bars === _aggBars
+  useLayoutEffect(() => { if (_paintedKey) _wmShownRef.current = { key: _paintedKey, agg: _paintedAgg } }, [_paintedKey, _paintedAgg])
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
