@@ -3080,7 +3080,8 @@ export function createPrefetch(o = {}) {
       if (n >= LINKED_TYPED_MAX) break
       const k = keyFor(T, t)
       const p = k ? parseKey(k) : null
-      if (!p || p.window) continue
+      if (!p || p.window || seen.has(k)) continue
+      seen.add(k)                                  // (a 1h and a 4h chart read one key: asked once, at the larger frame)
       const held = S().peek(k)
       const date = !isIntradayTf(p.tf)
       if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)) { if (!date) joinDepth(k); continue }

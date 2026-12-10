@@ -189,7 +189,8 @@ describe('the first frame reads only the lake pieces it draws', () => {
     const w = await boot(lake())
     await typeIt(w, 'COLD')
     expect(w.store.peek(w.k('COLD')).restSeen, 'NON-VACUITY: the linked chart was answered').toBe(true)
-    expect(w.lake.pieceCalls('COLD').length, 'a typed ticker read lake pieces no frame draws').toBe(1)
+    // (asked twice, primed then read: the second from the browser's cache)
+    expect(w.lake.periods('COLD'), 'a typed ticker read lake pieces no frame draws').toEqual([w.lake.newest])
     expect(rthRows(w, 'COLD'), 'what it read does not cover the view').toBeGreaterThanOrEqual(600)
     expect(w.pf.lakePending('COLD', '5'), 'the frame\'s pieces marked the depth done').toBe(true)
     click()
@@ -215,7 +216,7 @@ describe('the first frame reads only the lake pieces it draws', () => {
     expect(state()).toBe('current')
     expect(rthRows(w, 'COLD')).toBeGreaterThanOrEqual(600)
     await vi.advanceTimersByTimeAsync(3000)
-    expect(w.lake.pieceCalls('COLD').length, 'the switch read more than its frame').toBe(1)
+    expect(w.lake.periods('COLD'), 'the switch read more than its frame').toEqual([w.lake.newest])
   })
 
   it('F1 a cold 5m regular-hours prepare asks 1 piece, not 5 (a thin name: 2, not 15), and its index once', async () => {
