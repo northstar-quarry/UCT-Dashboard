@@ -4231,9 +4231,43 @@ def prepare_agent_env(environ, a, catalog: dict, given) -> dict:
     return server_flags_set
 
 
+#: EVAL9 incident 12-10 (the live eval key's variable UCT_AGENT_EVAL_API_KEY starts with UCT_AGENT_ and was dumped): the
+#: parity dump is an ALLOW-LIST, never a prefix match. AGENT_ENV_PRODUCT_NAMES = exactly the UCT_AGENT_* names the product
+#: reads at S' (every string constant of api/ outside tests that is a whole UCT_AGENT_* name; a test re-derives it, so a new
+#: product name fails loudly). The dump = those plus every name this runner sets or pops. The eval key is never in it.
+AGENT_ENV_PRODUCT_NAMES = (
+    "UCT_AGENT_BUDGET_USD", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES", "UCT_AGENT_COACH", "UCT_AGENT_CONSTANT_SCHEMA",
+    "UCT_AGENT_COST_CAP_DAILY", "UCT_AGENT_DAILY_CAP", "UCT_AGENT_DATA", "UCT_AGENT_DATA_KINDS", "UCT_AGENT_DB_PATH",
+    "UCT_AGENT_EFFORT", "UCT_AGENT_EVIDENCE_TIMEOUT_S", "UCT_AGENT_INFLIGHT_GLOBAL", "UCT_AGENT_INFLIGHT_LEASE_S",
+    "UCT_AGENT_INFLIGHT_PER_MEMBER", "UCT_AGENT_ISOLATED", "UCT_AGENT_ISOLATED_KINDS", "UCT_AGENT_KNOWLEDGE",
+    "UCT_AGENT_KNOWLEDGE_CRITERIA", "UCT_AGENT_KNOWLEDGE_HEALTH", "UCT_AGENT_KNOWLEDGE_INDEX", "UCT_AGENT_KNOWLEDGE_POLICY",
+    "UCT_AGENT_KN_E1", "UCT_AGENT_LEDGER", "UCT_AGENT_LEDGER_USERS", "UCT_AGENT_MAX_CALLS_PER_REQUEST",
+    "UCT_AGENT_MEMBERS_ENABLED", "UCT_AGENT_MODEL", "UCT_AGENT_NEWS", "UCT_AGENT_NL1", "UCT_AGENT_NL1_CATALOG",
+    "UCT_AGENT_PLANNER", "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_PREFIX_SPLIT",
+    "UCT_AGENT_PROXY_NOTES", "UCT_AGENT_RAIL_REPAIR_ENABLED", "UCT_AGENT_RATE_GLOBAL_MINUTE", "UCT_AGENT_RATE_MEMBER_HOUR",
+    "UCT_AGENT_RATE_MEMBER_MINUTE", "UCT_AGENT_REVERT_EXCEPTION_ENABLED", "UCT_AGENT_ROUTING_V2", "UCT_AGENT_SCAN",
+    "UCT_AGENT_STREAM", "UCT_AGENT_STUDY", "UCT_AGENT_STUDY_DATASETS", "UCT_AGENT_STUDY_USERS",
+    "UCT_AGENT_TARGET_ROLES_ENABLED", "UCT_AGENT_TIMEOUT_S", "UCT_AGENT_TURN_DEADLINE_S", "UCT_AGENT_TURN_USD",
+    "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED",
+    "UCT_AGENT_V2_TARGET_CHECK_INSIST", "UCT_AGENT_V2_TOOLS")
+#: the names prepare_agent_env / arm_env set or pop (B:4219-4231) that are not product literals today (retired pop-only flags)
+AGENT_ENV_RUNNER_NAMES = tuple(sorted(set(SERVER_FLAG_ALLOW) | set(SERVER_FLAG_POP_ONLY) | set(PRODUCTION_AGENT_ENV)
+                                      | set(PRODUCTION_UNKNOWN_POPPED)
+                                      | {"UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
+                                         "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS",
+                                         "UCT_AGENT_MODEL", "UCT_AGENT_DATA_KINDS", "UCT_AGENT_EFFORT"}))
+AGENT_ENV_DUMP_ALLOW = tuple(sorted(set(AGENT_ENV_PRODUCT_NAMES) | set(AGENT_ENV_RUNNER_NAMES)))
+#: defence in depth: a dumped VALUE with an Anthropic key's shape is redacted whatever its name (split: no literal in source)
+KEY_SHAPE = "sk-" + "ant-"
+REDACTED_VALUE = "<redacted: key-shaped value>"
+
+
 def resolved_agent_env(environ) -> dict:
-    """Every UCT_AGENT_* name and value the product will read (recorded in the manifest as agent_env)."""
-    return {k: environ[k] for k in sorted(environ) if k.startswith("UCT_AGENT_")}
+    """The product's Agent env as resolved for this run, recorded in the manifest as agent_env: EXACTLY the allow-listed
+    names (AGENT_ENV_DUMP_ALLOW), each with its value or None when unset. A name outside the list never appears (by name or
+    value); a key-shaped value is redacted."""
+    return {k: ((REDACTED_VALUE if KEY_SHAPE in str(environ[k]) else environ[k]) if k in environ else None)
+            for k in AGENT_ENV_DUMP_ALLOW}
 
 
 def expected_server_config(a, server_flags_set: dict, kinds: list, data_store_on: bool) -> dict:

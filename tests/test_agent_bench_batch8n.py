@@ -847,12 +847,12 @@ def test_the_resolved_dumps_of_a_and_c_differ_only_by_cs_allowlisted_keys():
     assert {k for k in set(A) | set(C) if A.get(k) != C.get(k)} == C_KEYS
     assert {k: C[k] for k in C_KEYS} == {"UCT_AGENT_PLANNER": "v2", "UCT_AGENT_V2_ASK_ENABLED": "1",
                                          "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "1", "UCT_AGENT_V2_FASTPATH_YIELD_ENABLED": "1"}
-    shared = {k: v for k, v in A.items() if k not in C_KEYS}
+    shared = {k: v for k, v in A.items() if k not in C_KEYS and v is not None}
     assert shared == {**PROD_ENV_12_10, "UCT_AGENT_MODEL": "claude-haiku-4-5", "UCT_AGENT_DATA_KINDS": "k1,k2",
                       "UCT_AGENT_TURN_USD": "0.25"}
     # nothing inherited from the shell: prod's unknown-valued names unset (inert), routing selector unset in both
     for k in ab.PRODUCTION_UNKNOWN_POPPED + ("UCT_AGENT_ROUTING_V2", "UCT_AGENT_TARGET_ROLES_ENABLED"):
-        assert k not in A and k not in C
+        assert A[k] is None and C[k] is None
 
 
 def test_run_records_the_resolved_agent_env_in_the_manifest():
@@ -1211,3 +1211,64 @@ def test_pool_uses_each_plans_own_pair_with(tmp_path, monkeypatch, capsys):
     assert "- P2-X: excluded on both sides" in plan2 and "- SHARED: excluded" not in plan2
     with pytest.raises(ab.Refused):                     # a --pair-with run that matches no pooled plan is refused
         ab.pool_exclusions([_write_run(tmp_path / "w3", "s9", p1)], [json.load(open(f"{d}/manifest.json")) for d in (a1, a2)])
+
+
+# ── EVAL9 incident 12-10: the parity dump is an ALLOW-LIST; the eval key never reaches any output ────────────────────────
+SENTINEL = "sk-" + "ant-api03-FAKE-SENTINEL-0123456789-abcdefghij-NOT-A-REAL-KEY"
+
+
+def _product_agent_names(root):
+    import ast
+    import re
+    out = set()
+    for d, _ds, fs in os.walk(os.path.join(root, "api")):
+        if "tests" in d.replace("\\", "/").split("/"):
+            continue
+        for f in fs:
+            if f.endswith(".py") and not f.startswith("test_"):
+                with open(os.path.join(d, f), encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read())
+                out |= {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                        and re.fullmatch(r"UCT_AGENT_[A-Z0-9_]+", n.value)}
+    return out
+
+
+def test_the_allow_list_is_exactly_the_products_agent_names_plus_the_runners_and_never_the_eval_key():
+    from tools import agent_eval_ledger as ledger
+    assert set(ab.AGENT_ENV_PRODUCT_NAMES) == _product_agent_names(ab.REPO)       # a new product name fails HERE, loudly
+    assert set(ab.AGENT_ENV_DUMP_ALLOW) == set(ab.AGENT_ENV_PRODUCT_NAMES) | set(ab.AGENT_ENV_RUNNER_NAMES)
+    assert ledger.EVAL_KEY_ENV == "UCT_AGENT_EVAL_API_KEY" and ledger.EVAL_KEY_ENV not in ab.AGENT_ENV_DUMP_ALLOW
+    assert ledger.PROD_KEY_ENV not in ab.AGENT_ENV_DUMP_ALLOW
+
+
+def test_the_dump_never_carries_the_eval_key_or_an_unlisted_name_and_redacts_a_key_shaped_value():
+    env = {"UCT_AGENT_EVAL_API_KEY": SENTINEL, "UCT_AGENT_FUTURE_SECRET": "sentinel-future-value",
+           "UCT_AGENT_MODEL": SENTINEL, "UCT_AGENT_DATA": "1", "PATH": "p"}
+    d = ab.resolved_agent_env(env)
+    text = json.dumps(d)
+    assert set(d) == set(ab.AGENT_ENV_DUMP_ALLOW)                                  # exactly the list, unset = None
+    assert "UCT_AGENT_EVAL_API_KEY" not in text and "UCT_AGENT_FUTURE_SECRET" not in text and "sentinel-future-value" not in text
+    assert "FAKE-SENTINEL" not in text and ab.KEY_SHAPE not in text                 # value-shape check, innocuous allowed name
+    assert d["UCT_AGENT_MODEL"] == ab.REDACTED_VALUE and d["UCT_AGENT_DATA"] == "1" and d["UCT_AGENT_NEWS"] is None
+
+
+def test_the_parity_dumps_name_set_equals_the_allow_list_and_still_differs_only_by_cs_keys():
+    A, C = _eval9_arm("A"), _eval9_arm("C")
+    assert set(A) == set(C) == set(ab.AGENT_ENV_DUMP_ALLOW)
+    assert {k for k in A if A[k] != C[k]} == C_KEYS
+
+
+def test_the_key_rail_still_removes_a_file_holding_the_key_or_its_shape(tmp_path, monkeypatch):
+    from tools import agent_scan_eval as se
+    monkeypatch.setenv("UCT_AGENT_EVAL_API_KEY", "an-exact-live-value-for-this-test")
+    (tmp_path / "manifest.json").write_text(json.dumps({"x": "an-exact-live-value-for-this-test"}), encoding="utf-8")
+    (tmp_path / "results.json").write_text(json.dumps({"x": SENTINEL}), encoding="utf-8")
+    (tmp_path / "report.md").write_text("clean", encoding="utf-8")
+    se.no_key_in_outputs(str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ["report.md"]
+
+
+def test_run_dumps_through_the_allow_list_only():
+    src = open(ab.__file__, encoding="utf-8").read()
+    body = src[src.index("def resolved_agent_env"):src.index("def expected_server_config")]
+    assert "for k in AGENT_ENV_DUMP_ALLOW" in body and "startswith" not in body
