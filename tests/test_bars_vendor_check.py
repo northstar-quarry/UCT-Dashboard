@@ -160,6 +160,8 @@ def test_a_shorter_wick_alone_is_the_spike_repairs(sq):
     assert found("WYNN") == {"5": [TEN]}, "the same four prices: the volume is wrong"
     spoil(s, "WYNN", "5", TEN, h=r[1], l=min(r[0], r[3]), c=r[3] - 0.03)
     assert found("WYNN") == {"5": [TEN]}, "another close: it is another bar"
+    spoil(s, "WYNN", "5", TEN, o=r[0] + 0.03, h=r[1], l=min(r[0], r[3]), c=r[3])
+    assert found("WYNN") == {"5": [TEN]}, "another open too"
 
 
 @pytest.mark.parametrize("sym, ours, theirs", [
