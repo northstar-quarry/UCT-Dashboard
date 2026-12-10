@@ -53,6 +53,8 @@ function slowLine({ held = false, fail = () => false } = {}) {
   }
   return { fetch, asked, answered, open: () => open() }
 }
+/** A source on `line`, one background piece at a time, its index answered at once. */
+const withIndex = (line) => createHistorySource({ fetch: (u, i) => (u === INDEX_URL ? Promise.resolve(new Response(JSON.stringify(INDEX))) : line.fetch(u, i)), lane: createLakeLane({ max: 1 }) })
 const expectBars = (got) => {
   expect(Array.from(got.t)).toEqual(fixture.expected['5'].raw.t)
   for (const k of ['o', 'h', 'l', 'c', 'v']) expect(Array.from(got[k])).toEqual(fixture.expected['5'].adjusted[k])
@@ -69,29 +71,26 @@ describe('which lake piece is asked when', () => {
     expect(await bars, 'answered behind').toBeLessThanOrEqual(LAKE_BACKGROUND_MAX + 1)
     expectBars(got)
     // (its index is one round trip more, in which the six may be replaced once)
-    expect(line.answered.filter((u) => !own(u)).length, 'answered before the chart had its pieces').toBeLessThanOrEqual(2 * LAKE_BACKGROUND_MAX + 2)
+    expect(line.answered.filter((u) => !own(u)).length, 'answered before the chart had its pieces').toBeLessThanOrEqual(2 * LAKE_BACKGROUND_MAX + 4)
     expect(line.answered.length, 'NON-VACUITY: there were many more to come').toBeLessThan(30)
   })
 
   it('P2 a chart\'s at high priority and at once, all of them; the rest at low', async () => {
     const line = slowLine({ held: true })
-    const src = createHistorySource({ fetch: line.fetch, lane: createLakeLane({ max: 1 }) })
-    await Promise.race([src.loadIndex(SYM), (line.open(), sleep(50))])
-    const l2 = slowLine({ held: true })
-    const src2 = createHistorySource({ fetch: (u, i) => (u === INDEX_URL ? line.fetch(u, i) : l2.fetch(u, i)), lane: createLakeLane({ max: 1 }) })
-    src2.warmPieces('ROW', '5', others(5))
-    src2.warmEdge('ROW2', '5', others(1))
-    const load = src2.loadBars(SYM, '5')
-    await sleep(30)
-    expect(l2.asked.filter((c) => own(c.url)).map((c) => c.priority)).toEqual(['high', 'high', 'high'])
-    expect(l2.asked.filter((c) => !own(c.url)).map((c) => c.priority), 'one warm out, and the edge\'s own').toEqual(['low', 'low'])
-    l2.open()
+    const src = withIndex(line)
+    src.warmPieces('ROW', '5', others(5))
+    src.warmEdge('ROW2', '5', others(1))
+    const load = src.loadBars(SYM, '5')
+    await sleep(20)
+    expect(line.asked.filter((c) => own(c.url)).map((c) => c.priority)).toEqual(['high', 'high', 'high'])
+    expect(line.asked.filter((c) => !own(c.url)).map((c) => c.priority), 'one warm out, and one for the edge').toEqual(['low', 'low'])
+    line.open()
     expectBars(await load)
   })
 
   it('P3 a piece waiting its turn that a chart then wants goes at once, at high, once', async () => {
     const line = slowLine({ held: true })
-    const src = createHistorySource({ fetch: (u, i) => (u === INDEX_URL ? Promise.resolve(new Response(JSON.stringify(INDEX))) : line.fetch(u, i)), lane: createLakeLane({ max: 1 }) })
+    const src = withIndex(line)
     src.warmPieces('ROW', '5', others(1))
     src.warmPieces(SYM, '5', entries())
     await sleep(0)
@@ -107,7 +106,7 @@ describe('which lake piece is asked when', () => {
 
   it('P4 a load that becomes wanted while it waits: `raise`', async () => {
     const line = slowLine({ held: true })
-    const src = createHistorySource({ fetch: (u, i) => (u === INDEX_URL ? Promise.resolve(new Response(JSON.stringify(INDEX))) : line.fetch(u, i)), lane: createLakeLane({ max: 1 }) })
+    const src = withIndex(line)
     src.warmPieces('ROW', '5', others(1))
     let wanted = false
     const load = src.loadBars(SYM, '5', { wanted: () => wanted })

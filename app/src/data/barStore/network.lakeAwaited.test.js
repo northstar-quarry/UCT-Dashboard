@@ -12,6 +12,8 @@
  *   A6 (review of #2786) a chart subscribing to a key with nothing saved paints the lake's newest bars first: that load
  *      is awaited (index.js _start) (red before: it yielded)
  *   A7 a chart subscribing over a saved copy only deepens it: that load still yields
+ *   A9 (2026-12-10, historyLake/lane.js) which loads a CHART waits on: an awaited one, never a background one nor a row
+ *      ahead's (`ahead`, though its rows join at once); one that a chart starts to wait on is, from then on
  *   A8 (review of #2786 delta) an entry holding only a developing bar, no bars, is not a chart yet: its load is awaited
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -45,6 +47,29 @@ const makeStore = (history) => createBarStore({
 const waits = (load) => { const w = load.opts.yieldTask(); return w && typeof w.then === 'function' ? 'yields' : 'at once' }
 
 describe('a lake load a paint waits on never yields', () => {
+  it('A9 wanted: a chart waits on it, now; a row ahead is not wanted until a chart is on it', async () => {
+    const lake = { ...heldLake(), raise: vi.fn() }
+    const store = makeStore(lake)
+    const key = (sym) => keyOf({ sym, tf: '5' })
+    const wanted = (sym) => lake.loads.findLast((l) => l.key === key(sym)).opts.wanted()
+    store.lakeSeed(key('AAA'))
+    store.lakeSeed(key('BBB'), { awaited: true })
+    store.lakeSeed(key('CCC'), { awaited: true, ahead: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect([wanted('AAA'), wanted('BBB'), wanted('CCC')]).toEqual([false, true, false])
+    expect(waits(lake.loads.find((l) => l.key === key('CCC'))), 'CONTROL: its rows still join at once').toBe('at once')
+    const n = lake.raise.mock.calls.length
+    store.lakeSeed(key('AAA'), { awaited: true })
+    store.lakeSeed(key('CCC'), { awaited: true })
+    expect([wanted('AAA'), wanted('CCC')]).toEqual([true, true])
+    expect(lake.raise.mock.calls.length - n, 'and the lane is told').toBe(2)
+    for (const l of lake.loads) l.done()
+    await vi.advanceTimersByTimeAsync(3000)
+    store.lakeSeed(key('BBB'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wanted('BBB'), 'the wait is over with its load').toBe(false)
+  })
+
   it('A1 an unawaited load yields before each piece; A2 an awaited one never does', async () => {
     const lake = heldLake()
     const store = makeStore(lake)
