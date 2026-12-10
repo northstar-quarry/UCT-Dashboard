@@ -3225,8 +3225,8 @@ def _settle_loop() -> None:
             elif _halfday_backfill_due(now):
                 if halfday_backfill_step(now) is None:
                     spike_backfill_step(now)
-            # the settled night's repair of every ticker's stored rows, the ones the settle does not cover included
-            from api.services import bars_nightly_repair as _night
+            # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
+            from api.services import bars_night_fill as _night
             _ymd_due = _night.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _night.run_night(_ymd_due)
@@ -3607,8 +3607,8 @@ def status() -> dict:
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
         try:
-            from api.services import bars_nightly_repair as _night
-            s["night_repair"] = _night.status()
+            from api.services import bars_night_fill as _night
+            s["night_fill"] = _night.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))

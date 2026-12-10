@@ -370,17 +370,6 @@ def _store(sym: str, tf: str, rows: list, checked_at: float) -> int:
         return bars_sqlite.put_bars(sym, tf, rows)
 
 
-def _drop_foreign(sym: str, tfs: tuple, lo: int, hi: int, rows: list) -> Dict[str, int]:
-    """Rows of another vendor in [lo, hi) the provider's answer `rows` does not hold, deleted: {tf: how many}
-    (`bars_nightly_repair.drop_foreign`, the one rule). A fault drops nothing and never fails the symbol."""
-    try:
-        from api.services import bars_nightly_repair
-        return bars_nightly_repair.drop_foreign(sym, tfs, lo, hi, rows, reason="pack-volume-0")
-    except Exception as e:  # noqa: BLE001
-        log.info("[ffseed-intraday] %s foreign rows not dropped: %s", sym, type(e).__name__)
-        return {}
-
-
 def _seal_checked(sym: str, tf: str) -> Optional[float]:
     """The check instant of the provider answer that sealed the stored series (`sealed_checked_at`, as the
     store states it: void past a floor), or None. A seal is not a write: it does not change the revision."""
@@ -783,7 +772,6 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      day_volume: Callable[[str, str, date], float] = None,
                      count: Callable[[str, str], int] = None,
                      tail_source: Callable[[str, str, int], Optional[str]] = None,
-                     drop: Callable[[str, tuple, int, int, list], dict] = None,
                      depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
@@ -800,7 +788,6 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     day_volume = day_volume or _stored_day_volume
     count = count or _stored_count
     tail_source = tail_source or _tail_source
-    drop = drop or _drop_foreign
     asof_ymd = int(asof.strftime("%Y%m%d"))
     # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
     # (ffseed.main_first). A caller's own list keeps the sorted order it always had.
@@ -808,7 +795,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis", "deepened", "absent", "thin", "foreign")
+                "basis", "deepened", "absent", "thin")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -1191,11 +1178,6 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 if not n:
                     bump(tf, "failed")            # the provider answered and nothing reached the store
                     continue
-                # (2026-12-10) before the proof (a delete moves the revision): rows another vendor once left in these
-                # days, in this series and the ones derived from it (bars_nightly_repair: volume 0, no provider bar)
-                fed = (tf,) + (tuple(derived_tfs) if tf == derived_base else ())
-                for t_, k in drop(sym, fed, day_bounds(frm)[0], day_end, rows).items():
-                    bump(t_, "foreign", k)
                 mark(tf, sym, frm, checked)
                 bump(tf, "done")
                 bump(tf, "rows", n)
