@@ -2158,7 +2158,11 @@ function _keepNewerProved(before, out, action, kind, ctx) {
     }
     if ((lost.length || devProved) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {
       if (lost.length) bars = mergeRows({ ...out, bars }, lost)
-      if (devProved) developing = Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
+      if (devProved) {
+        // (the answer's own forming bar ended when the kept one began: it is a closed row now, never dropped for it)
+        if (developing) bars = closeDeveloping({ ...out, developing }, bars).bars
+        developing = Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
+      }
       ;({ bars, developing } = settleDeveloping({ ...out, bars, developing }, bars, developing))
     }
     // ...and the ones the merge itself left (no branch took them): marked whatever the closes say. (Asked of those too, the

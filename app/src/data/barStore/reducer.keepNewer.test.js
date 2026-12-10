@@ -86,6 +86,17 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
     expect(s.developing.src).toBe(DEV_SRC.LOCAL)
     expect([s.keptFrom, s.status]).toEqual([at(WED, hm(10, 30)), STATUS.UPDATING])
   })
+  it('the answer's own forming bar, older than the kept one, becomes a closed row; never dropped for it', () => {
+    const w = saved('5', NPFD)
+    const t40 = at(WED, hm(10, 40)), t45 = at(WED, hm(10, 45))
+    const s1 = reduce(w.s, full('5', [...w.yest, ...w.today], { developing: row(t45) }), ctx)
+    expect(s1.developing?.t, 'NON-VACUITY').toBe(t45)
+    const a = full('5', [...w.yest, ...w.today.slice(0, -1)], { history_rev: 6, series_rev: 1001, developing: row(t40) })
+    const s2 = reduce(s1, a, ctx)
+    expect([s2.developing?.t, s2.developing?.src]).toEqual([t45, DEV_SRC.LOCAL])
+    expect(todays(s2)).toContain(t40)
+    expect(reduce(s2, a, ctx)).toBe(s2)
+  })
   it('CONTROL the stamp holds no minute of it, or there is none: it goes, as today', () => {
     for (const through of [at(WED, hm(10, 30)), null]) {
       const s = reduce(device(through), ans(), ctx)
