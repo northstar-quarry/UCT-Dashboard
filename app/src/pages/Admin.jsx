@@ -26,7 +26,7 @@ import Textarea from '../components/ui/Textarea'
 const FILTERS = [
   { key: null, label: 'All' },
   { key: 'pro', label: 'Pro' },
-  { key: 'free', label: 'Free' },
+  { key: 'free', label: 'No plan' },
   { key: 'comped', label: 'Comped' },
 ]
 
@@ -146,7 +146,9 @@ function PlanBadge({ plan }) {
   const cls = plan === 'pro' ? styles.badgePro
     : plan === 'comped' ? styles.badgeComped
     : styles.badgeFree
-  return <span className={`${styles.badge} ${cls}`}>{plan}</span>
+  // There is no free tier: a member without Pro or a comp has no plan, so say that rather than "free".
+  const label = plan === 'pro' ? 'Pro' : plan === 'comped' ? 'Comped' : 'None'
+  return <span className={`${styles.badge} ${cls}`}>{label}</span>
 }
 
 function ActionBadge({ action }) {

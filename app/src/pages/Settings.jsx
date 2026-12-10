@@ -810,7 +810,7 @@ export function ReferralSection() {
               placeholder="Enter code"
               disabled={applyBusy}
               className={styles.inlineInput}
-              style={{ width: 150, textTransform: 'uppercase', letterSpacing: '.04em' }}
+              style={{ width: 150, letterSpacing: '.04em' }}
             />
             <button type="submit" className={styles.btn} disabled={applyBusy || !applyCode.trim()}>
               {applyBusy ? 'Applying…' : 'Apply'}
@@ -1638,7 +1638,7 @@ const SEARCH_INDEX = [
   { card: 'security',       section: 'account',     title: 'Password',                   keywords: 'password change security' },
   { card: 'twoFactor',      section: 'account',     title: 'Two-factor sign-in',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
   { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
-  { card: 'session',        section: 'account',     title: 'Log out',                    keywords: 'log out logout sign out session' },
+  { card: 'session',        section: 'account',     title: 'Sign out',                   keywords: 'log out logout sign out session' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
   { card: 'subscription',   section: 'billing',     title: 'Plan and billing',     keywords: 'plan pro upgrade cancel invoice payment card stripe renewal price free' },
   { card: 'aiMeters',       section: 'billing',     title: 'AI allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
@@ -2009,7 +2009,7 @@ export default function Settings() {
   )
 
   const subscriptionCard = (
-        <TileCard icon="dollar" title="Plan and billing">
+        <TileCard icon="dollar" title="Your plan">
           <div className={styles.section}>
             {plan === 'pro' || isComped ? (
               <>
@@ -2355,7 +2355,7 @@ export default function Settings() {
           <div className={styles.section}>
             <SetRow label="Sign out of this browser" hint={user?.email ? `Signed in as ${user.email}.` : undefined}>
               <button type="button" className={styles.btn} onClick={handleLogout}>
-                Log out
+                Sign out
               </button>
             </SetRow>
           </div>
