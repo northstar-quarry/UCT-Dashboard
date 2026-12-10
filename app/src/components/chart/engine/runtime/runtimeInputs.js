@@ -394,25 +394,38 @@ export function timeInputDefaultOf(node, lookup, opts = {}) {
  *    · `"D MMM YYYY hh:mm[:ss] +hhmm"` and the short `+hmm` (`+0000`, `+0530`, `+530`: T16, Q-D2, Q-D4; `-hhmm` unwitnessed);
  *    · `"D MMM YYYY hh:mm[:ss] GMT±h[h]"`, the NATURAL sign (`GMT+10` = UTC+10, `GMT-5` = UTC-5; Q-D2, Q-D4).
  *  A literal millisecond count is witnessed too (`vw-input-time-forms-ms-spy-1d-`), and served by `constTimeOf`.
- *  ⛔ Every other spelling (a named zone, `Z`, an ISO offset, a weekday, a space-separated ISO time) refuses by name. */
+ *  ⭐ (spellings capture, `docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`) WIDENED to: a WEST numeric
+ *  offset (`-0400`, `-400`, `-0530`, with or without seconds), ISO with a space or `T` and no zone (GMT+0, seconds
+ *  kept) and ISO `T` with a `±hh:mm` offset, each the natural reading TradingView showed.
+ *  ⛔ An ISO `Z` suffix is a TradingView COMPILE ERROR and refuses with that witness (`TIME_ISO_Z_SKIP`); every
+ *  other spelling (a named zone, a weekday, a space-separated ISO time with an offset) refuses by name. */
 const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   new RegExp(`^${RFC_DATE}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}$`),
-  // a numeric offset is witnessed EAST only (`+0000`, `+0530`, `+530`); `-hhmm` waits for a capture
-  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? \\+\\d{3,4}$`),
+  // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
+  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
   /^\d{4}-\d{2}-\d{2}$/,
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/,
+  // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
+  // ISO `T` with a `±hh:mm` offset, with or without seconds (the spellings capture); ⛔ never `Z` (a compile error)
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?[+-]\d{2}:\d{2}$/,
 ])
 /** Is `text` a date-string default written in a witnessed form? */
 export const witnessedTimeDefault = (text) => typeof text === 'string' && WITNESSED_TIME_DEFAULTS.some((re) => re.test(text))
 /** (kept for its readers) the T16 form, the first one captured */
 export const WITNESSED_TIME_DEFAULT = /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} \+0000$/
 const TIME_NEEDS_CAPTURE = ' — no capture holds this form yet (RULING-0927 r1, widened by r3: '
-  + '`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`); the captured forms are '
-  + '`"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"YYYY-MM-DD"`, `"YYYY-MM-DDThh:mm:ss"`, `"D MMM YYYY hh:mm[:ss] +hhmm"` '
-  + 'and `"D MMM YYYY hh:mm[:ss] GMT+h"`'
+  + '`docs/pine/evidence/2026-12-10-ruling-0927-c45-captures/EVIDENCE.md`, and by the spellings capture: '
+  + '`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`); the captured forms are '
+  + '`"D MMM YYYY"`, `"D MMM YYYY hh:mm"`, `"D MMM YYYY hh:mm[:ss] ±hhmm"`, `"D MMM YYYY hh:mm[:ss] GMT±h"`, '
+  + '`"YYYY-MM-DD"`, `"YYYY-MM-DD[T| ]hh:mm[:ss]"` and `"YYYY-MM-DDThh:mm[:ss]±hh:mm"`'
+/** Why an ISO default with a `Z` suffix is refused: TradingView does not compile it. */
+export const TIME_ISO_Z_SKIP = 'its default ends in `Z`, which TradingView does not compile ("timestamp(s): unrecognized '
+  + 'datetime format"; RULING-0927 r3 follow-up, the spellings capture: `docs/pine/evidence/2026-12-10-ruling-0927-spellings/batch-results/'
+  + 'vw-input-time-spell-isooff-o03-spy-d.json`, `-o06-`)'
+const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z$/i
 export const TIME_CONFIRM_SKIP = 'it asks the member to pick the time on the chart (`confirm = true`), so the '
   + "author's default is not what TradingView runs" + TIME_NEEDS_CAPTURE
 
@@ -455,6 +468,7 @@ function unwitnessedTimeDefault(v) {
   if (args.length >= 5 && literalNumber(args[0].value) !== null) return null
   if (args.length === 1 && args[0].value && args[0].value.type === 'string') {
     const text = args[0].value.value
+    if (ISO_Z.test(String(text).trim())) return TIME_ISO_Z_SKIP
     return witnessedTimeDefault(text)
       ? null
       : `its default \`timestamp("${text}")\` is not written in the captured form` + TIME_NEEDS_CAPTURE

@@ -446,6 +446,11 @@
  *  ⛔ `timestamp(timezone, y, m, d, …)` (engine 84's `"UTC"`/`"GMT"` carve-out included) is REFUSED now: TradingView does
  *  not compile it as a default (the tzarg witness). `confirm = true` stays refused. Rail:
  *  vendorHarness/vendorHarness.ruling0927r3TimeDefaults.test.js. */
+/** NUMBER PENDING = (RULING-0927 spellings; feat/ruling-0927-spellings) MORE `input.time` DEFAULT SPELLINGS SERVE, each
+ *  read as TradingView read it (`docs/pine/evidence/2026-12-10-ruling-0927-spellings/EVIDENCE.md`, 12 captures): a WEST
+ *  numeric offset (`"D MMM YYYY hh:mm[:ss] -0400"`, `-400`, `-0530`), ISO with a space or `T` and no zone (GMT+0, seconds
+ *  kept) and ISO `T` with a `±hh:mm` offset. An ISO `Z` suffix is a TradingView compile error and refuses with that
+ *  witness. Rail: vendorHarness/vendorHarness.ruling0927Spellings.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
