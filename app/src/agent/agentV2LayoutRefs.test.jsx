@@ -7,7 +7,7 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, FOUR } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import { boardLayout, withLayout } from './capabilities/chart'
-import { lastChangeChartsFresh, layoutPositives } from './useAgent'
+import { lastChangeChartsFresh, layoutPositives, asSubjectWords } from './useAgent'
 import * as agentClient from './agentClient'
 import * as indicatorAuthoring from './capabilities/indicatorAuthoring'
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -107,13 +107,14 @@ const lg = op('chart.setScale', { scale: 'log' })
 const rsi = (sym) => (c) => ({ action: 'indicator.add', target: `ixe:${refOf(c, sym)}`, args: { defId: 'rsi', inputs: null } })
 const h = (o) => createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16)
 
-async function turns(words, plans, { layout = true, check = 'card', select = null } = {}) {
+async function turns(words, plans, { layout = true, check = 'card', select = null, grid = null } = {}) {
   agentClient._resetAgentConfig()
   if (check) vi.spyOn(agentClient, 'serverV2TargetCheck').mockImplementation(() => check)
   if (layout) vi.spyOn(agentClient, 'serverV2LayoutRefs').mockImplementation(() => true)
   const p = setupPanel()
   const script = plans.flatMap(g => [{ group: g }, { reply: 'Done.' }])
   const srv = installStepServer(p, script)
+  if (grid) p.st.grid = grid                                            // a Multi Chart grid handle (lastChanged), before mount
   const { say, board } = p.mount(...FOUR())
   if (select) p.select(select)                                          // a click on that chart (its board id)
   for (const t of words) {
@@ -231,6 +232,19 @@ describe('verifier: relations always CARD (A1/A2), never run, never refused for 
     const r = await turns(['tune that chart for me'], [[tf('NVDA')]], { select: 'c2' })
     expect(r.status).toEqual(['proposed']); expect(r.cards).toBe(1); expect(r.tfs).toBe(UNCHANGED)
     expect(r.refusal).not.toMatch(/this \/ that/)                                          // the click is the referent: never the S objection
+  }, 40000)
+  // (ii′) the sw0 path: "the one I just changed" on a grid that knows no last change → asSubjectWords sets `changed` with no subject,
+  // and the verifier FORCES a deictic ask over every chart, click or not. Only the click guard (!sel) keeps the clicked turn off S
+  it('K14 (ii′): "tune the one I just changed for me" on a grid with no last change — the sw0 path — WITH a click → never S', async () => {
+    const grid = { lastChanged: () => null }
+    expect(asSubjectWords('tune the one I just changed for me', null, (who) => grid.lastChanged(who))).toEqual(
+      { text: 'tune the one I just changed for me', subject: null, changed: true })                 // the sw0 path is taken
+    const noClick = await turns(['tune the one I just changed for me'], [[tf('NVDA')]], { grid })
+    expect(noClick.refusal).toContain('Target check: the member said "this / that" with nothing selected')   // it IS S without a click
+    cleanup(); vi.restoreAllMocks()
+    const r = await turns(['tune the one I just changed for me'], [[tf('NVDA')]], { grid, select: 'c2' })
+    expect(r.refusal).not.toMatch(/this \/ that/)
+    expect(r.tfs).toBe(UNCHANGED)
   }, 40000)
   it('K14 (iii): deictic AND relational ("the one under that chart"), no click → the relation path (a card), never the S objection', async () => {
     const r = await turns(['make the one under that chart weekly'], [[tf('TSLA', ['QQQ', 'below'])]])
