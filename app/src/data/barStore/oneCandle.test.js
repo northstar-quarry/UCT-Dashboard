@@ -5,7 +5,7 @@
 //   P3 (red first) a saved copy with bars missing before the live feed's candle is not current, whichever landed first
 //   P4 (red first) the live feed's one candle, with no bar and no answer, is not current either: 1h, D, W, M
 //   P6 (red first) the same on a timeframe both sessions share (1m - 30m), in an extended view alone: before the open and after
-//      the close. A quiet name's empty buckets are not missing: the copy says when it was read
+//      the close. A quiet name's empty buckets are not missing: the server vouched for them
 //   P5 (red first) the switch waits for the server on such a copy, and shows a whole one at once (CONTROL)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -141,7 +141,7 @@ describe('before the open and after the close, on a timeframe both sessions shar
   const et = (h, m = 0, d = 10) => Date.UTC(2026, 11, d, h + 5, m) / 1000
   const fives = (d, from, to) => { const out = []; for (let t = et(from[0], from[1], d); t <= et(to[0], to[1], d); t += 300) out.push(bar(t)); return out }
   const K = keyOf({ sym: 'CSCO', tf: '5' })
-  const copy = (bars, readAt = null) => ({ type: ACTION.IDB_HIT, payload: { bars, ...(readAt ? { saved_at: readAt * 1000 } : {}) } })
+  const copy = (bars, proof = null) => ({ type: ACTION.IDB_HIT, payload: { bars, saved_at: et(17, 4) * 1000, ...(proof ? { verified_through: proof } : {}) } })
   const at1705 = (...acts) => acts.reduce((s, a) => reduce(s, a, { nowMs: (et(17, 5) + 60) * 1000 }), initialState(K, {}))
   const live = push(K, 'CSCO', et(17, 5))
   const regular = fives(10, [9, 30], [15, 55])
@@ -156,16 +156,16 @@ describe('before the open and after the close, on a timeframe both sessions shar
     // ...a copy the server SEALED through the close: without it the next ask began at the live candle, and the hour stayed missing
     const sealed = { type: ACTION.IDB_HIT, payload: { bars: regular, cache_key: 'k', history_rev: 1, series_rev: 1, sealed_spans: [[et(9, 30), et(16)]], complete_through: et(16) } }
     for (const s of [at1705(sealed, live), at1705(live, sealed)]) expect([s.sealedSpans.length, s.deltaFrom]).toEqual([1, et(16)])
-    // a copy of the regular session alone, read a moment ago, still says nothing of the hours after it
-    expect(at1705(copy(regular, et(17, 4)), live).extGapFrom).toBe(et(16))
+    // (the copy was SAVED at 17:04: that says nothing of what it reached; proved through the close, no more)
+    expect(at1705(copy(regular, et(16)), live).extGapFrom).toBe(et(16))
   })
 
-  it('P6b a quiet name: what the copy was read without is not missing', () => {
+  it('P6b a quiet name: what the server vouched for without a bar is not missing', () => {
     const quiet = [...regular, bar(et(16, 20)), bar(et(16, 45))]          // two trades after the close, the newest 20 minutes ago
-    expect(at1705(copy(quiet, et(17, 2)), live).extGapFrom, 'read at 17:02').toBe(null)
+    expect(at1705(copy(quiet, et(17, 2)), live).extGapFrom, 'vouched for to 17:02').toBe(null)
     expect(at1705(live, copy(quiet, et(17, 2))).extGapFrom).toBe(null)
-    expect(at1705(copy(quiet, et(16, 50)), live).extGapFrom, 'read at 16:50: 16:50 on is not known').toBe(et(16, 50))
-    expect(at1705(copy(quiet), live).extGapFrom, 'when it was read is not known').toBe(et(16, 50))
+    expect(at1705(copy(quiet, et(16, 50)), live).extGapFrom, 'to 16:50: 16:50 on is not known').toBe(et(16, 50))
+    expect(at1705(copy(quiet), live).extGapFrom, 'not vouched for').toBe(et(16, 50))
     expect(at1705(copy([...quiet, bar(et(17, 0))]), live).extGapFrom, 'nothing between').toBe(null)
   })
 
@@ -185,14 +185,14 @@ describe('before the open and after the close, on a timeframe both sessions shar
   })
 
   it('P6d the switch: an extended view waits for the server, a regular one does not; and the warm asks for it', async () => {
-    const run = async (sym, showExtended, rows, readAt = null) => {
+    const run = async (sym, showExtended, rows, proof = null) => {
       vi.setSystemTime((et(17, 5) + 60) * 1000)
       const server = installFakeBarsServer()
       const store = createBarStore({ history: null, device: null, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
         isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
       const pf = createPrefetch({ store, tickerMeta: () => {} })
       const key = keyOf({ sym, tf: '5' })
-      store.registry.dispatch(key, copy([...fives(9, [4, 0], [19, 55]), ...rows], readAt))
+      store.registry.dispatch(key, copy([...fives(9, [4, 0], [19, 55]), ...rows], proof))
       store.registry.dispatch(key, push(key, sym, et(17, 5)))
       const shows = pf.peekDisplayable(sym, '5', { showExtended })
       let out = null
@@ -212,7 +212,7 @@ describe('before the open and after the close, on a timeframe both sessions shar
     const whole = await run('WHOX', true, [...morning, ...fives(10, [16, 0], [17, 0])])
     expect(whole.shows, 'CONTROL').toBe(true)
     const quiet = await run('QUIX', true, [...morning, bar(et(16, 20))], et(17, 2))
-    expect(quiet.shows, 'a quiet name read at 17:02').toBe(true)
+    expect(quiet.shows, 'a quiet name, vouched for to 17:02').toBe(true)
   })
 })
 
@@ -220,7 +220,7 @@ describe('the walk to the first missing bucket', () => {
   it('steps over closed days and hours, to the same answer', () => {
     const et = (mo, d, h, m = 0) => Date.UTC(2026, mo, d, h + 5, m) / 1000   // (EST)
     const K = keyOf({ sym: 'CSCO', tf: '1' })
-    const gap = (from, to, session) => liveGapStart(initialState(K, {}), from, to, { session, proof: null })
+    const gap = (from, to, session) => liveGapStart(initialState(K, {}), from, to, session)
     expect(gap(et(11, 11, 15, 59), et(11, 14, 9, 35), 'rth'), 'Friday close to Monday').toBe(et(11, 14, 9, 30))
     expect(gap(et(11, 11, 15, 59), et(11, 14, 9, 30), 'rth')).toBe(null)
     expect(gap(et(11, 11, 19, 59), et(11, 14, 4, 5), 'eth')).toBe(et(11, 14, 4))

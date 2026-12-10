@@ -43,7 +43,6 @@ const IGNORED = Object.freeze({
   depthFloor: 'trim floor of the store',
   localHoleFrom: 'merge bookkeeping of the store (its effect is in status)',
   liveGapFrom: 'merge bookkeeping of the store (its effect is in status)',
-  extSeen: 'when a saved copy was read: behind extGapFrom (compared)',
   lakeOnly: 'merge bookkeeping of the store (its effect is in status)',
   keptFrom: 'merge bookkeeping of the store (its effect is in status: updating)',
   awaitingClosed: 'the switch hold of the store (its effect is in status)',
