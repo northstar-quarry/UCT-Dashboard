@@ -57,9 +57,8 @@ const PRIOR_SESSION_S = 8 * 3600
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
 // (2026-11-28) how the timeframe presses' right edges were settled, for the speed rig (`window.__uctTfEdge`): counted once
 // per press (per key a timeframe switch lands on): `current` (no hold: the copy was current), `closed` / `live` (released by
-// proof, prefetch edgeSettled), `device` (a device copy the device rule passes, prefetch deviceVerdict), `asked` (held for
-// the answer)
-const _tfEdge = { current: 0, closed: 0, live: 0, device: 0, asked: 0 }
+// proof, prefetch edgeSettled), `asked` (held for the answer)
+const _tfEdge = { current: 0, closed: 0, live: 0, asked: 0 }
 if (typeof window !== 'undefined') window.__uctTfEdge = _tfEdge
 function _noteTfEdge(seen, key, wait, proof) {
   if (!key) { seen.current = null; return }
@@ -68,7 +67,6 @@ function _noteTfEdge(seen, key, wait, proof) {
   if (!wait) _tfEdge.current += 1
   else if (proof === 'closed') _tfEdge.closed += 1
   else if (proof === 'live') _tfEdge.live += 1
-  else if (proof === 'device') _tfEdge.device += 1   // (2026-12-09) the device rule's own proof (`_devicePaints`)
   else _tfEdge.asked += 1
 }
 // (2026-12-02) the timeframe presses whose hold RAN TO ITS BOUND (TF_SWITCH_EMPTY_HOLD_MS), for the speed rig and a member's
@@ -516,9 +514,11 @@ export function useBarSnapshotBars({
   // question: its forming bar was judged by WHEN IT WAS WRITTEN (`devWrittenStale`: a server `rev` or proof), which a device
   // row never carries, so in session every press onto a device copy held the previous timeframe for the server's answer
   // (`_behindForming`, the empty hold). The copy's own stamp is the device's proof of currentness, the one the switch
-  // reads: a copy the device rule passes is a settled edge here too (`_behindUnanswered`, `_edgeProof` 'device'). The
-  // decision is that one function, asked as the entry stands (`peekOnly`: no re-read while rendering). Anything it refuses
-  // waits for the answer as before; the rows' rules (the view's need, the lake, the deep history) are unchanged.
+  // reads: a copy the device rule passes is not held for its forming bar's write time (`_behindUnanswered`). The decision
+  // is that one function, asked as the entry stands (`peekOnly`: no re-read while rendering). Anything it refuses waits for
+  // the answer as before. ⛔ (review of #4456) The session clock still comes first: rows short of the forming bucket in
+  // session are behind (`_behindUnanswered`'s first rule, and the edge's `_localTailComplete`), whatever the stamp says.
+  // The rows' rules (the view's need, the lake, the deep history) are unchanged.
   const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
     && (() => { try { return deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true } catch { return false } })()
   // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
@@ -620,8 +620,11 @@ export function useBarSnapshotBars({
       answeredAt: _answeredAt, unanswered: () => _behindUnanswered(snap, tail, f) })
   })()
   function _behindUnanswered(snap, tail, f) {
-    if (_devicePaints) return false   // (above: the device rule's own proof of the copy's currentness)
+    // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
+    // bucket in session are behind whatever the copy's stamp vouches (a 1m copy two minutes short paints, then the server's
+    // missing bars append: a staged paint). Out of session there is no forming bucket and the device's own rule decides.
     if (f != null && typeof tail === 'number' && tail < f) return true
+    if (_devicePaints) return false   // (above: the device rule's own proof of the copy's currentness)
     // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
     // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this
     // life's answer (the same bound), never stale-then-jump
@@ -782,7 +785,7 @@ export function useBarSnapshotBars({
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
   // bucket (prefetch `edgeSettled`). Without that proof the press holds for its answer, as before.
   const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional
-  const _edgeProof = _edgeWait && !!key ? (edgeSettled(key, { showExtended }) || (_devicePaints ? 'device' : null)) : null
+  const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null
   const _tfEdgeSeenRef = useRef(null)
   _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
   const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold || _sessHold

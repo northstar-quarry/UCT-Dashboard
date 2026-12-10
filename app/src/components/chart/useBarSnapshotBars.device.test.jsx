@@ -362,9 +362,12 @@ describe('P3-M2 the chart\'s first mount and timeframe change consult the device
 //        the device's rows to its forming bar, nothing answered; the edge counted as the device's proof
 //   TFD2 a press onto a device copy the rule refuses (its bucket rolled: through 10:04 at 10:05:05) still holds for the
 //        answer (FM1's rule at the press)
+//   TFD3 (review of #4456) THE SESSION CLOCK FIRST: a 1m copy whose stamp vouches 10:07 but whose rows stop at 10:05 (two
+//        bars short of the forming 10:07) does not paint before the answer; the answer paints whole
+//   TFD4 ...and a current 1m copy (rows to the forming 10:07) paints in the press's render
 describe('a timeframe press onto a device copy: the device rule decides, as on a symbol switch', () => {
   const prior = (tf, n) => { const out = []; for (let k = n; k >= 1; k--) out.push(...rows(tf, et(9, 30) - k * DAY, et(16, 0) - k * DAY)); return out }
-  async function pressTo5(w) {
+  async function pressTo5(w, to = '5') {
     let p = params({ resolvedTf: '15', _barsTf: '15', activeTfRef: { current: '15' } })
     const h = await mount(p)
     await answered(w, h, p)                                            // 15m on screen, answered
@@ -372,8 +375,8 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     expect(on15?.length).toBeGreaterThan(0)
     p._onScreenSrcRef.current = { sym: SYM, tf: '15', ext: false, bars: on15 }
     p._shownTfRef = { current: { sym: SYM, tf: '15' } }                // what StockChart last painted (the press's holds read it)
-    await joinDevice(w, 5)                                             // the dwell's / the prime's device read
-    p = { ...p, resolvedTf: '5', _barsTf: '5' }                         // the member presses 5m
+    await joinDevice(w, to)                                            // the dwell's / the prime's device read
+    p = { ...p, resolvedTf: to, _barsTf: to }                           // the member presses `to`
     h.rerender(p)
     return { h, p }
   }
@@ -407,5 +410,30 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     await answered(w, h, p)
     expect(h.result.current._tfSwitchHold).toBe(false)
     expect(h.result.current.bars?.length).toBeGreaterThan(0)
+  })
+
+  it('TFD3 a 1m device copy two bars short of the forming minute does not paint before the answer', async () => {
+    vi.setSystemTime(et(10, 7, 30) * 1000)
+    const w = world({ 1: { rows: [...prior(1, 2), ...rows(1, et(9, 30), et(10, 6))], through: et(10, 7) } })   // to 10:05
+    const { h, p } = await pressTo5(w, '1')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    h.rerender(p)
+    expect(w.store.peek(K(1)).source).toBe('device')
+    expect(w.store.peek(K(1)).bars.at(-1).t).toBe(et(10, 5))           // the rows stop two bars short
+    expect(h.result.current._tfSwitchHold).toBe(true)                  // the previous timeframe stays
+    expect(h.result.current.bars).toBeNull()
+    await answered(w, h, p)
+    expect(h.result.current._tfSwitchHold).toBe(false)
+    expect(h.result.current.bars.at(-1).t).toBe(et(10, 7))             // the answer: whole, to its forming minute
+  })
+
+  it('TFD4 a current 1m device copy (rows to the forming minute) paints in the press's render', async () => {
+    vi.setSystemTime(et(10, 7, 30) * 1000)
+    const FORMING = { t: et(10, 7), ...px(et(10, 7)) }
+    const w = world({ 1: { rows: [...prior(1, 2), ...rows(1, et(9, 30), et(10, 7)), FORMING], through: et(10, 7), formingT: et(10, 7) } })
+    const { h } = await pressTo5(w, '1')
+    expect(w.store.peek(K(1)).restSeen).toBe(false)
+    expect(h.result.current._tfSwitchHold).toBe(false)
+    expect(h.result.current.bars?.at(-1).t).toBe(et(10, 7))
   })
 })
