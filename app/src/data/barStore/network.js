@@ -392,6 +392,9 @@ export function createNetwork({
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
+  /** keys whose lake load a CHART waits on now (`awaited`, but a row ahead's, `ahead`): its pieces go first, at high priority
+   *  (historyLake/lane.js); every other load's wait their turn behind them, at low */
+  const lakeWanted = new Set()
   const lakeBounded = new Set()    // keys whose load in flight is a BOUNDED one (lakeSeed `bars`: a first frame's pieces)
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
@@ -413,6 +416,9 @@ export function createNetwork({
   /** (2026-12-10) intraday key -> the first row the server holds, as its last FULL answer stated it (`held_from`,
    *  api/routers/bars `_stamp_held_from`; bounded, oldest out): `nothingOlder` */
   const heldFrom = new Map()
+  /** (2026-12-10) intraday key -> { oldest, gen }: the oldest bar held, in that life of the entry, when a scroll-back asked the
+   *  lake and then the server and neither had one older (bounded, oldest out): `nothingOlder` */
+  const olderNone = new Map()
   /** keys whose last answer was a live pair's (pair-shaped, `live_poll_ms` present): `PAIR_MUTABLE_WINDOW_S` (bounded) */
   const livePairKeys = new Set()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
@@ -874,7 +880,7 @@ export function createNetwork({
     // answers this read, and the record keeps asking the lake (`windowLakeOff` stays off)
     let transient = false
     const askedGen = registry.getSnapshot(r.key).gen   // (F-H) the life this read's answer lands in
-    const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld })).then(
+    const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld, wanted: () => !warm || !!rec?.wantPlain || _onScreen(r.key), rank: () => _lakeRank(r.key) })).then(
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
         return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
@@ -1479,7 +1485,7 @@ export function createNetwork({
     if (!history || !_lakeCarries(r)) return _serverScrollJob(r, opts)
     return _lakeScrollJob(r, opts).then((res) => {
       if (res?.aborted || res?.ok || res?.dropped) return res   // (dropped: a window for a chart the member left, _landBackground)
-      if (res?.exhausted) r.lakeDone = true            // nothing older in the lake: stop asking it
+      if (res?.exhausted) { r.lakeDone = true; r.lakeDoneAt = res.oldest }   // nothing older in the lake: stop asking it
       return new Promise((resolve) => { r.queue.push({ run: () => _serverScrollJob(r, opts), resolve }); _drain(r) })
     })
   }
@@ -1492,9 +1498,9 @@ export function createNetwork({
     // A lake window is as big as a piece (historyPrepend LAKE_WINDOW_BARS), never smaller than asked.
     const want = Math.max(opts.bars ?? HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS)
     return _send(r, 'scroll', `lake:${r.key}<${oldest}`, opts.priority || 'urgent', async (got) => {
-      if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true }
+      if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true, oldest }
       return _landBackground(r, opts.priority || 'urgent', () => _joinLakeWindow(r, gen, got, oldest))
-    }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal }) })
+    }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal, wanted: () => r.scrollers > 0, rank: () => _lakeRank(r.key) }) })
   }
 
   /**
@@ -1763,6 +1769,15 @@ export function createNetwork({
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
       const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json, oldest))
+      // ⭐ (2026-12-10) BOTH SIDES SAID SO: the lake had nothing older than this bar (`lakeDoneAt`: or than a newer one), and the
+      // server's window holds no older row either and is all there is (`window_complete`: the contract's one word for it; a short
+      // or an empty window without it proves nothing). One refused for its price basis does hold older rows: no proof.
+      olderNone.delete(r.key)
+      if (r.lakeDoneAt >= oldest && json.window_complete === true && res?.ok && !(res.added > 0)
+          && !json.bars.some((b) => !(Number(b?.t ?? b?.time) >= oldest))) {
+        olderNone.set(r.key, { oldest, gen })
+        if (olderNone.size > 2000) olderNone.delete(olderNone.keys().next().value)
+      }
       if (res?.added > 0) olderDone.delete(noteKey)
       else if (res?.ok && (res.refused || res.filling)) {
         // a window still filling that added nothing is not asked again before its Retry-After, and after
@@ -2045,7 +2060,7 @@ export function createNetwork({
     if (inf?.kind === 'tail') {
       const best = _best(inf.priority, priority)
       // (review of #2986, F1) a window still reading the lake: a non-warm joiner makes its origin fallback non-warm
-      if (inf.viaLake && !inf.sent && !opts.warm) { inf.wantPlain = true; try { inf.onJoin?.() } catch { /* the read's */ } }
+      if (inf.viaLake && !inf.sent && !opts.warm) { inf.wantPlain = true; _lakeRaise(); try { inf.onJoin?.() } catch { /* the read's */ } }
       // ⛔ A NON-WARM CALLER NEVER RIDES A `&warm=1` REQUEST (#1118 finding 4): the server may
       // shed a warm, and the chart would get 'warming' for its own data.
       if (inf.warm && !opts.warm) {
@@ -2205,6 +2220,12 @@ export function createNetwork({
   }
   /** The signal of `r`'s subscribed life: aborted when its last subscriber leaves (`stop`). Null where the platform has
    *  no AbortController. */
+  /** Is `key` on a chart the member can see now? */
+  function _onScreen(key) { const r = keys.get(key); return !!r && r.refs > 0 && !_hiddenOnly(r) }
+  /** Whose the lake pieces of `key` are, when no chart waits on them: a shown chart's depth, or a row's around it. */
+  const _lakeRank = (key) => (_onScreen(key) ? 1 : 2)
+  /** A chart began to wait: the pieces it wants that wait their turn go now (historyLake/lane.js). */
+  const _lakeRaise = () => { try { history?.raise?.() } catch { /* the lane's own turn */ } }
   function _leaveSignal(r) {
     if (typeof AbortController !== 'function') return null
     if (!r.leaveCtl) r.leaveCtl = new AbortController()
@@ -2292,7 +2313,13 @@ export function createNetwork({
         if (history?.prime && _lakeCarries(r)) {
           if (_hiddenOnly(r)) _owe(r, 'prime')
           else if (registry.peek(key)?.bars?.length) _deferShown(r, 'prime')
-          else { try { history.prime(key) } catch { /* a warm only */ } }
+          else {
+            // (2026-12-10) ...ended when the last chart leaves the key (`_leaveSignal`), as the rest of its depth is
+            const signal = _leaveSignal(r)
+            // ...and wanted while the chart has nothing to show: its first paint may be the newest of these
+            const wanted = () => _onScreen(key) && !registry.peek(key)?.bars?.length
+            try { history.prime(key, { ...(signal ? { signal } : {}), wanted }) } catch { /* a warm only */ }
+          }
         }
       } else {
         if (!hid) _payOwed(r)
@@ -2435,7 +2462,8 @@ export function createNetwork({
     // nothing older (`complete`): the depth stays DUE (`lakePending`), so the shown chart's own load reads the rest once
     // the member stays (`_payShown`), and scroll-back, the neighbour hold and a subscribe load it as if never asked. A
     // caller that wants the whole depth while a bounded load is in flight gets its own load after that one.
-    lakeSeed(key, { awaited = false, signal = null, own = false, bars = 0 } = {}) {
+    // `ahead` (with `awaited`): a row the member has not reached: its rows join at once when they land, but no chart waits.
+    lakeSeed(key, { awaited = false, signal = null, own = false, bars = 0, ahead = false } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
       const depth = lakeTargetBars(parseKey(key)?.tf)
@@ -2454,10 +2482,11 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
+      if (awaited && !ahead) { lakeWanted.add(key); _lakeRaise() }
       if (running && !bounded && lakeBounded.has(key)) {
         // the load in flight is a first frame's: this caller's whole depth is asked once it has landed (still due then)
         try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ }
-        const opts = { awaited, signal, own }
+        const opts = { awaited, signal, own, ahead }
         return running.then(() => api.lakeSeed(key, opts), () => api.lakeSeed(key, opts))
       }
       if (running) {
@@ -2512,7 +2541,7 @@ export function createNetwork({
       let complete = false
       let joined = false
       const p = Promise.resolve()
-        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
+        .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, wanted: () => lakeWanted.has(key), rank: () => _lakeRank(key), ...(loadSignal ? { signal: loadSignal } : {}) }))
         // ⚡ (2026-12-08) a load nothing waits on builds its rows BEFORE the quiet gate, in short tasks (reducer
         // `preIngestLocal`): the join's one task then only merges them. An awaited load builds them in its dispatch, as
         // before (no extra turn before a paint that waits).
@@ -2555,7 +2584,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key); lakeBounded.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWanted.delete(key); lakeWake.delete(key); lakeBounded.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
@@ -2652,6 +2681,10 @@ export function createNetwork({
       if (!history?.olderBars) return false
       const from = heldFrom.get(key)
       const s = registry.peek(key)
+      // ⭐ (2026-12-10) ...or a scroll-back asked both and both said there is none (`olderNone`): a thin name whose lake LOAD failed was
+      // held 4 s for rows that do not exist. Only at that very bar, in that life of the entry, and no load of it out.
+      const none = olderNone.get(key)
+      if (none && s?.restSeen && s.bars.length > 0 && s.bars[0].t === none.oldest && s.gen === none.gen && !lakeSeeds.has(key)) return true
       return from != null && !!s?.restSeen && s.bars.length > 0 && s.bars[0].t <= from
         && !api.lakePending(key) && !api.lakeUnavailable(key) && lakeAllHeld.has(key)
     },
@@ -2925,8 +2958,12 @@ export function createNetwork({
       const r = _rec(key)
       const run = () => _scrollJob(r, { bars, priority })
       _flushIdle(r)   // a window waiting for idle lands first (its rows are what this scroll reads its oldest bar from)
+      // (2026-12-10) a member scrolling waits on it, and on the window before it in the queue (`scrollers`, `_lakeScrollJob`);
+      // nobody does on one asked ahead (a list's row, or a chart's own older bars while the member rests)
+      const waits = priority !== 'grid' && priority !== 'background'
+      if (waits) { r.scrollers = (r.scrollers || 0) + 1; _lakeRaise() }
       const out = r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
-      out.finally(() => _gc(r))
+      out.finally(() => { if (waits) r.scrollers--; _gc(r) })
       return out
     },
     /**
