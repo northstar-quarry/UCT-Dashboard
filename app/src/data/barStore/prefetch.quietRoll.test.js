@@ -192,6 +192,8 @@ describe('a bar that could pop in after the paint is never risked', () => {
       return Number(/[?&]bars=(\d+)/.exec(String(w.request.mock.calls[0][0]))[1])
     }
     expect(await barsAsked({ viewWindow: { to: CLOSE }, need: 6000 })).toBe(6000)
+    // (the edge's copy is shared: members zoomed a little apart ask one URL)
+    for (const need of [6001, 6400, 7000]) expect(await barsAsked({ viewWindow: { to: CLOSE }, need }), `${need} rows`).toBe(7000)
     expect(await barsAsked({ need: 6000 }), 'CONTROL').toBeLessThan(2000)
   })
 })

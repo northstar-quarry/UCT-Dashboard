@@ -59,7 +59,7 @@
 // the list from the app's import graph), plus `peekBars` (the memPeek readers' replacement).
 
 import { getBarStore } from './index'
-import { COVER_ROWS } from './coverRows'
+import { COVER_ROWS, windowReadRows } from './coverRows'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
@@ -1573,7 +1573,7 @@ export function createPrefetch(o = {}) {
       const stillShort = () => short() && !_wholeSeries(key)
       // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
       // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
-      const depth = viewWindow && !date ? need : 0
+      const depth = viewWindow && !date ? windowReadRows(need) : 0
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)

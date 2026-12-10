@@ -6,11 +6,13 @@
 //   P2 (red first) no slot free, and the device paints it whole: the same, and it takes no slot from a server read
 //   P3 CONTROL: no slot free and nothing on the device: it waits, as before; and so does one behind a waiting one
 //   P4 CONTROL: a ticker admitted in its press holds a slot until it is ready, as any other
+//   P5 (red first) the press is ONE render of the grid: the queue's follow-up finds the ticker it replaced already gone
+//   P6 (red first) a ticker typed over one still being read takes its slot over: admitted at once, and the count stays right
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { render, screen, act, cleanup } from '@testing-library/react'
 
-const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), slow: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0, next: null, drew: [] }))
+const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), slow: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0, next: null, drew: [], grids: 0 }))
 const deviceWarm = vi.hoisted(() => vi.fn(() => Promise.resolve(true)))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
@@ -41,7 +43,7 @@ vi.mock('../../../hooks/useFlagged', () => ({ useFlagged: () => ({ isFlagged: ()
 vi.mock('../../../hooks/useWatchlistAlerts', () => ({ default: () => ({ createAlert: () => {} }) }))
 vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false }) }))
-vi.mock('../../../hooks/useLivePrices', () => ({ default: () => ({ prices: {} }) }))
+vi.mock('../../../hooks/useLivePrices', () => ({ default: () => { H.grids += 1; return { prices: {} } } }))
 vi.mock('../../../utils/barsWarm', async (orig) => ({ ...(await orig()), prefetchGridWarm: () => {} }))
 vi.mock('../../../components/chart/ChartSettingsModal', () => ({ default: () => null }))
 vi.mock('../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: H.prefs, setPref: () => {}, loading: false }) }))
@@ -110,5 +112,36 @@ describe('a ticker typed into a cell', () => {
     expect(shown()[3]).toBe('A3')
     await act(async () => { await vi.advanceTimersByTimeAsync(5001) })
     expect(shown()[3], 'the safety timeout frees it').toBe('B3')
+  })
+
+  it('P5 the press is one render of the grid: with a slot, and holding none', async () => {
+    H.grids = 0
+    pick(3, 'B3')
+    expect(H.grids).toBe(1)
+    await settle()
+    H.device = new Set(['D4'])
+    H.hold = new Set(['X0', 'X1', 'X2'])
+    for (const i of [0, 1, 2]) { pick(i, `X${i}`); await settle() }
+    H.grids = 0
+    expect(pick(4, 'D4')[0]).toBe('D4')
+    expect(H.grids).toBe(1)
+    await settle()
+    expect(shown().slice(3, 5)).toEqual(['B3', 'D4'])
+  })
+
+  it('P6 a ticker typed over one still being read takes its slot over: the queue stays at three reads', async () => {
+    H.hold = new Set(['B0', 'B1', 'B2', 'S4'])
+    for (const i of [0, 1, 2]) { pick(i, `B${i}`); await settle() }
+    H.grids = 0
+    expect(pick(1, 'C1')[0], 'three slots, one of them held here').toBe('C1')
+    expect(H.grids).toBe(1)
+    await settle()
+    // C1 is shown, so its slot is free again (the replaced ticker left none behind): one more read is let in, no second one
+    expect(pick(3, 'R3')[0]).toBe('R3')
+    await settle()
+    pick(4, 'S4'); await settle()
+    expect(pick(5, 'E5')).not.toContain('E5')
+    await settle()
+    expect(shown()[5]).toBe('A5')
   })
 })
