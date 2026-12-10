@@ -292,6 +292,8 @@ def _audit(spec: Tuple[tuple, dict, bool], data: bytes, n: int, key: str = "",
         for mark in ("partial", "rth_whole"):
             if (s in (a.get(mark) or [])) != (s in (b.get(mark) or [])):
                 return f"{s}: {mark} differs"
+        if (a.get("series_from") or {}).get(s) != (b.get("series_from") or {}).get(s):
+            return f"{s}: series_from differs"
         if fmt.read_served(data, s, a) != fmt.read_served(mine, s, b):
             return f"{s}: served bars differ"
     return None

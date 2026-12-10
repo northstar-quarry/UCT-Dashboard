@@ -2,7 +2,9 @@
 
 `api/data/cookbook_blocks.json` holds one entry per block (divergence, session ranges, anchored VWAP, pivots, ATR bands
 and stops, relative strength, volume profile slices, multi-timeframe reads, N-stage state machines, "last N events"
-drawings, gap detection, confirmed crossovers). Each carries the words a member uses for it (`asks`), a short contract,
+drawings, gap detection, confirmed crossovers; and since 2026-12-09 the trend template, RS line new highs, contracting
+pullbacks (VCP), fair value gaps, the market state (rally attempt / follow-through day / distribution days), forward
+returns after a signal, pocket pivots and the opening range breakout). Each carries the words a member uses for it (`asks`), a short contract,
 a parameter schema, and the block in each lane's own terms:
 
   * formula: the call expansions (`call_expansions.py`, value-tested in `tests/test_call_expansions_parity.py`) and the

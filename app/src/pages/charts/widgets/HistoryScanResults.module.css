@@ -45,7 +45,7 @@
   cursor: pointer;
 }
 .dayStep:hover:not(:disabled) { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 9%, transparent); }
-.dayStep:disabled { opacity: 0.3; cursor: default; }
+.dayStep:disabled { color: var(--widget-text, var(--text-muted, #a9a59b)); cursor: default; }
 .count { color: var(--widget-text, #a9a59b); cursor: default; }
 .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .soft {
