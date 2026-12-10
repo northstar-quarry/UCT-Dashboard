@@ -55,7 +55,7 @@ describe('two hung background reads', () => {
   })
   it('HS3 the warm queue: a hung job frees its slot too', async () => {
     const syms = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'HHH']
-    const askedFor = () => new Set(urls().map((u) => u.match(/bars\/(\w+)/)[1]))
+    const askedFor = () => new Set(urls().map((u) => /^\/api\/bars\/(\w+)/.exec(u)?.[1]).filter(Boolean))   // (each name is looked up too)
     lane.prefetchBars(syms, '5')
     await vi.advanceTimersByTimeAsync(STALL_MS - 5000)
     const held = askedFor().size
