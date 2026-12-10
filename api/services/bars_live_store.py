@@ -3308,6 +3308,11 @@ def _settle_loop() -> None:
             _ymd_due = _night.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _night.run_night(_ymd_due)
+            # then the bars built from a 5m bar that came back after them (off: BARS_LIVE_DERIVE_CHECK=0)
+            from api.services import derived_check
+            _derive_due = derived_check.due(datetime.now(_ET))
+            if _derive_due is not None:
+                derived_check.run(_derive_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3687,6 +3692,8 @@ def status() -> dict:
         try:
             from api.services import bars_night_fill as _night
             s["night_fill"] = _night.status()
+            from api.services import derived_check
+            s["derived_check"] = derived_check.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
