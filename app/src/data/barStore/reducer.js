@@ -2164,7 +2164,9 @@ function _keepNewerProved(before, out, action, kind, ctx) {
       if (devProved) {
         // (the answer's own forming bar ended when the kept one began: it is a closed row now, never dropped for it)
         if (developing) bars = closeDeveloping({ ...out, developing }, bars).bars
-        developing = Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
+        // ⛔ A LIVE FEED'S FORMING BAR STAYS THE LIVE FEED'S, as under an answer that deletes nothing. Named a saved copy's, the
+        // next answer merged it as one, and the frame after that brought its high down (S4).
+        developing = dev.src === DEV_SRC.PUSH ? dev : Object.freeze({ ...dev, src: DEV_SRC.LOCAL })
       }
       ;({ bars, developing } = settleDeveloping({ ...out, bars, developing }, bars, developing))
     }
@@ -2175,7 +2177,8 @@ function _keepNewerProved(before, out, action, kind, ctx) {
     if (first != null) from = Math.min(first, from ?? Infinity)
   }
   if (bars === out.bars && developing === out.developing && from === out.keptFrom) return out
-  const kept = finalize(out, { bars, developing, keptFrom: from }, ctx)
+  // (`liveGapFrom` named: this is the answer's, which settles the live gap, not a live frame that opens one)
+  const kept = finalize(out, { bars, developing, keptFrom: from, liveGapFrom: out.liveGapFrom }, ctx)
   return _sameEntry(before, kept) ? before : kept   // (the same answer again changes nothing: S10)
 }
 /** Does `b` hold exactly what `a` does (its rows, its forming bar and every mark), whatever objects hold it? */

@@ -97,6 +97,22 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
     expect(todays(s2)).toContain(t40)
     expect(reduce(s2, a, ctx)).toBe(s2)
   })
+  it('a live forming bar stays live: the next answer for it never brings its high down', () => {
+    const w = saved('5', NPFD)
+    const t = at(WED, hm(10, 45))
+    const push = (over, rev) => ({ type: ACTION.PUSH_BAR, event: { sym: 'THIN', tf: '5', bar: { t: t * 1000, ...px(t), ...over }, rev } })
+    const hi = px(t).h + 5
+    let s = reduce(w.s, full('5', [...w.yest, ...w.today]), ctx)
+    s = reduce(s, push({ h: hi, v: 500 }, 3000), ctx)
+    expect([s.developing?.t, s.developing?.src, s.developing?.h], 'NON-VACUITY').toEqual([t, DEV_SRC.PUSH, hi])
+    const a = full('5', [...w.yest, ...w.today], { history_rev: 6, series_rev: 1001 })
+    s = reduce(s, a, ctx)
+    expect([s.developing?.t, s.developing?.src]).toEqual([t, DEV_SRC.PUSH])
+    expect(reduce(s, a, ctx)).toBe(s)
+    s = reduce(s, full('5', [...w.yest, ...w.today], { history_rev: 6, series_rev: 2000, developing: { ...row(t), v: 120 } }), ctx)
+    s = reduce(s, push({ v: 520 }, 2500), ctx)
+    expect(s.developing?.h).toBe(hi)
+  })
   it('CONTROL the stamp holds no minute of it, or there is none: it goes, as today', () => {
     for (const through of [at(WED, hm(10, 30)), null]) {
       const s = reduce(device(through), ans(), ctx)
