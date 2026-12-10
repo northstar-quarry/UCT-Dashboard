@@ -71,7 +71,7 @@ import { isRthBar } from '../../components/chart/barTime'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { cookieKillsChartSpeed } from '../../lib/chartSpeed'
 import { inRegularSession } from '../deviceStore/fresh'
-import { serverNow } from '../../lib/serverClock'
+import { serverNow, steadyNow } from '../../lib/serverClock'
 import { serverPrice } from '../deviceStore/price'
 import { ACTION, parseKey } from './types'
 
@@ -349,7 +349,7 @@ function _onVisible(cb) {
  * @param {object} [o.consumerOpts] / [o.feederOpts]   tests
  */
 export function createPageMinuteFeed({
-  store, fetchImpl = (...a) => fetch(...a), now = serverNow, visible = isAppVisible, killed = _killedNow,
+  store, fetchImpl = (...a) => fetch(...a), now = serverNow, steady = now === serverNow ? steadyNow : now, visible = isAppVisible, killed = _killedNow,
   inSession = inRegularSession, onVisible = _onVisible, cacheOnly = false, consumerOpts = {}, feederOpts = {},
   makeChannel = (name) => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null),
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
@@ -382,7 +382,7 @@ export function createPageMinuteFeed({
     if (!refused && back.fails < failLimit) return
     back.fails = 0
     back.pauses++
-    back.until = now() + Math.min(MAX_PAUSE_MS, (refused ? REFUSED_PAUSE_MS : FAIL_PAUSE_MS) * 2 ** (back.pauses - 1))
+    back.until = steady() + Math.min(MAX_PAUSE_MS, (refused ? REFUSED_PAUSE_MS : FAIL_PAUSE_MS) * 2 ** (back.pauses - 1))
   }
 
   async function watchedFetch(url, init) {
@@ -429,7 +429,7 @@ export function createPageMinuteFeed({
       if (st.stopped) return false
       if (killed()) { api.stop('killed'); return false }        // the server's kill, on a page left open: for good
       const t = now()
-      if (t < back.until) return false
+      if (steady() < back.until) return false   // (a pause is a length of time: lib/serverClock steadyNow)
       if (!visible()) return false
       // regular session only: the minute now due (it ended `pollDelayMs` ago), or the minute the caller names (the
       // one the device store's worker just told of), must be a regular-session minute

@@ -52,12 +52,12 @@ function mockApi({ intel = payload(), filings = { filings: [] } } = {}) {
 
 const rows = () => document.querySelectorAll('[class*="etRow"]')
 const headCells = () => document.querySelector('[class*="etHead"]')?.children ?? []
-// A header cell ships BOTH a full and a short form (CSS picks one by container
-// width; jsdom applies no CSS, so textContent would read "EPS YoYYoY").
-const headLabels = () => [...headCells()].map(c => {
-  const full = c.querySelector('[class*="etHeadFull"]')
-  return (full || c).textContent
-})
+const headLabels = () => [...headCells()].map(c => c.textContent)
+// The dropdowns are the house ChoiceMenu: open it, then pick.
+const choose = (menu, option) => {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${menu}:`) }))
+  fireEvent.click(within(screen.getByRole('listbox')).getByText(option))
+}
 
 afterEach(() => { delete global.fetch; vi.restoreAllMocks() })
 
@@ -69,7 +69,7 @@ describe('column parity — the property that makes this a table', () => {
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
     const expected = headCells().length
-    expect(expected).toBe(5)
+    expect(expected).toBe(8)
     expect(rows().length).toBeGreaterThan(0)
     for (const row of rows()) {
       expect(row.children).toHaveLength(expected)
@@ -88,17 +88,31 @@ describe('column parity — the property that makes this a table', () => {
     expect(est[0].children.length).toBe(rep[0].children.length)
   })
 
-  it('names the five columns', async () => {
+  it('names the columns', async () => {
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
-    expect(headLabels()).toEqual(['Period', 'EPS', 'EPS YoY', 'Sales', 'Sales YoY'])
+    expect(headLabels()).toEqual(['Quarter', 'EPS', 'YoY', 'Sales', 'YoY', 'EPS surp.', 'Sales surp.', 'Reaction'])
   })
 
-  it('ships a short header form for the narrow breakpoint', async () => {
+  it('every row and the header give a column the same width tier', async () => {
+    // A cell hidden in the header but not in a row shifts every column after it.
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
-    const short = [...headCells()].map(c => c.querySelector('[class*="etHeadShort"]')?.textContent)
-    expect(short).toEqual([undefined, undefined, 'YoY', undefined, 'YoY'])
+    const tiers = el => [...el.children].map(c => /etWide|etMid/.exec(c.className)?.[0])
+    const head = tiers(document.querySelector('[class*="etHead_"]'))
+    expect(head.slice(5)).toEqual(['etWide', 'etWide', 'etMid'])
+    for (const row of rows()) expect(tiers(row)).toEqual(head)
+  })
+
+  it('a year has five columns: surprise and reaction belong to a quarter', async () => {
+    mockApi({ intel: payload({ annual: { estimates: [], reported: [
+      { fiscal_year: 2025, label: 'FY2025', eps: 8.2, revenue: 3.7e10 }] } }) })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    choose('Periods', 'Annual')
+    await screen.findByText('FY2025')
+    expect(headCells()).toHaveLength(5)
+    expect(rows()[0].children).toHaveLength(5)
   })
 })
 
@@ -106,17 +120,16 @@ describe('column parity — the property that makes this a table', () => {
 describe('the timeline', () => {
   beforeEach(() => mockApi())
 
-  it('runs estimates then reported, newest first', async () => {
+  it('leads with the latest result, and what is expected follows, nearest first', async () => {
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
     const labels = [...rows()].map(r => r.querySelector('[class*="etPeriodFull"]').textContent)
-    expect(labels).toEqual(['FY2027 Q1', 'FY2026 Q4', 'FY2026 Q3', 'FY2026 Q2', 'FY2026 Q1'])
+    expect(labels).toEqual(['FY2026 Q3', 'FY2026 Q2', 'FY2026 Q1', 'FY2026 Q4', 'FY2027 Q1'])
   })
 
-  it('heads each group', async () => {
+  it('heads the estimates', async () => {
     render(<DockEarnings sym="MU" />)
-    await screen.findByText('Estimates')
-    expect(screen.getByText('Reported')).toBeInTheDocument()
+    expect(await screen.findByText('Estimates')).toBeInTheDocument()
   })
 
   it('marks estimates without dimming their values', async () => {
@@ -132,8 +145,8 @@ describe('the timeline', () => {
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
     const row = rows()[0]
-    expect(row.querySelector('[class*="etPeriodFull"]').textContent).toBe('FY2027 Q1')
-    expect(row.querySelector('[class*="etPeriodShort"]').textContent).toBe('FY27 Q1')
+    expect(row.querySelector('[class*="etPeriodFull"]').textContent).toBe('FY2026 Q3')
+    expect(row.querySelector('[class*="etPeriodShort"]').textContent).toBe('FY26 Q3')
   })
 })
 
@@ -170,29 +183,33 @@ describe('the value language', () => {
     }) })
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
-    expect(within(rows()[0]).getAllByText('—')).toHaveLength(2)
+    expect(within(rows()[0]).getAllByText('—')).toHaveLength(3)      // both growths, and no reaction
   })
 })
 
 
-describe('next report lives on the Estimates head, not a strip', () => {
-  it('annotates the Estimates section with the date', async () => {
-    mockApi({ intel: payload({ summary: { next_report_date: '2026-09-30' } }) })
-    render(<DockEarnings sym="MU" />)
-    await screen.findByText('Estimates')
-    // NB: `etSectionTitle` itself matches [class*="etSection"], so climb to the
-    // head via the parent element rather than closest().
-    const head = screen.getByText('Estimates').parentElement
-    expect(head.className).toMatch(/etSection_/)
-    expect(within(head).getByText('Next report')).toBeInTheDocument()
-    expect(within(head).getByText('Sep 30')).toBeInTheDocument()
-  })
-
-  it('no longer renders a strip above the table', async () => {
-    mockApi({ intel: payload({ summary: { next_report_date: '2026-09-30' } }) })
+describe('the line above the table', () => {
+  it('says when the next report is and how this company usually does', async () => {
+    mockApi({ intel: payload({
+      summary: { next_report_date: '2026-09-30', eps_beats: 4, eps_beats_of: 5 },
+      reaction: { avg_abs_move_pct: 3.84, events: [{ quarter: 'FY2026 Q3', reaction_pct: -2.94 }] },
+    }) })
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
-    expect(document.querySelector('[class*="etStrip"]')).toBeNull()
+    const line = document.querySelector('[class*="etFactsLine"]')
+    for (const fact of ['Sep 30', '4 of 5', '±3.8%']) expect(within(line).getByText(fact)).toBeInTheDocument()
+    expect(within(rows()[0]).getByText('−2.9%').className).toMatch(/neg/)
+  })
+
+  it('compares with the quarter before when asked to', async () => {
+    mockApi({ intel: payload({ estimates: [], quarters: [
+      quarter(2026, 3, { eps_actual: 3, revenue_actual: 9e9 }), quarter(2026, 2, { eps_actual: 2 })] }) })
+    render(<DockEarnings sym="MU" />)
+    await screen.findByText('FY2026 Q3')
+    choose('Growth', 'QoQ')
+    expect(within(rows()[0]).getByText('+50%')).toBeInTheDocument()
+    expect(within(rows()[0]).getByText('−10%')).toBeInTheDocument()
+    expect(headLabels().filter(l => l === 'QoQ')).toHaveLength(2)
   })
 
   it('does not repeat the EPS and Sales estimates above the table', async () => {
@@ -226,8 +243,8 @@ describe('Earnings Quality', () => {
     expect(await screen.findByText('Earnings quality')).toBeInTheDocument()
     expect(screen.getByText('EPS acceleration')).toBeInTheDocument()
     expect(screen.getByText('Sales acceleration')).toBeInTheDocument()
-    // EPS and Sales beat rates both read '4 of 5' here.
-    expect(screen.getAllByText('4 of 5')).toHaveLength(2)
+    // EPS and Sales beat rates both read '4 of 5' here, and so does the line above the table.
+    expect(screen.getAllByText('4 of 5')).toHaveLength(3)
     expect(screen.getByText('EPS beat rate')).toBeInTheDocument()
     expect(screen.getByText('Sales beat rate')).toBeInTheDocument()
     expect(screen.getByText('68.1%')).toBeInTheDocument()
@@ -245,7 +262,7 @@ describe('Earnings Quality', () => {
     mockApi({ intel: quality() })
     render(<DockEarnings sym="MU" />)
     await screen.findByText('Earnings quality')
-    fireEvent.click(screen.getByText('Annual'))
+    choose('Periods', 'Annual')
     await waitFor(() => expect(screen.queryByText('Earnings quality')).toBeNull())
   })
 
@@ -267,7 +284,7 @@ describe('deeper history is a toggle', () => {
   it('opens to twelve and closes back to eight', async () => {
     mockApi({ intel: twelve() })
     render(<DockEarnings sym="MU" />)
-    await screen.findByText('Reported')
+    await screen.findByText('FY2026 Q4')
     expect(rows()).toHaveLength(8)
     fireEvent.click(screen.getByText('Show 4 more'))
     await waitFor(() => expect(rows()).toHaveLength(12))
@@ -278,7 +295,7 @@ describe('deeper history is a toggle', () => {
   it('closes a quarter that was opened among the extra four', async () => {
     mockApi({ intel: twelve() })
     render(<DockEarnings sym="MU" />)
-    await screen.findByText('Reported')
+    await screen.findByText('FY2026 Q4')
     fireEvent.click(screen.getByText('Show 4 more'))
     await waitFor(() => expect(rows()).toHaveLength(12))
     fireEvent.click(rows()[10])                     // an extra-four row
@@ -291,7 +308,7 @@ describe('deeper history is a toggle', () => {
   it('leaves a quarter open when it survives the collapse', async () => {
     mockApi({ intel: twelve() })
     render(<DockEarnings sym="MU" />)
-    await screen.findByText('Reported')
+    await screen.findByText('FY2026 Q4')
     fireEvent.click(screen.getByText('Show 4 more'))
     await waitFor(() => expect(rows()).toHaveLength(12))
     fireEvent.click(rows()[1])                      // inside the first eight
@@ -312,11 +329,11 @@ describe('deeper history is a toggle', () => {
   it('resets to eight when the mode changes', async () => {
     mockApi({ intel: twelve() })
     render(<DockEarnings sym="MU" />)
-    await screen.findByText('Reported')
+    await screen.findByText('FY2026 Q4')
     fireEvent.click(screen.getByText('Show 4 more'))
     await waitFor(() => expect(rows()).toHaveLength(12))
-    fireEvent.click(screen.getByText('Annual'))
-    fireEvent.click(screen.getByText('Quarterly'))
+    choose('Periods', 'Annual')
+    choose('Periods', 'Quarterly')
     await waitFor(() => expect(rows()).toHaveLength(8))
   })
 })

@@ -397,6 +397,22 @@ describe('the first frame reads only the lake pieces it draws', () => {
     expect(w.lake.periods('COLD').length, 'CONTROL: no need named reads the whole depth').toBe(5)
   })
 
+  it('F10b (review of #4672) the same ask from a hidden chart (the next row\'s): no chart waits on its pieces', async () => {
+    const of = async (o) => {
+      const lk = lake()
+      const real = lk.fetch
+      const pr = []
+      lk.fetch = (url, init) => { if (/\.ubh\?/.test(url)) pr.push(init?.priority); return real(url, init) }
+      const w = await boot(lk)
+      await answered(w, 'COLD')
+      w.pf.lakeForView(w.k('COLD'), { showExtended: false, need: 600, ...o })
+      await vi.advanceTimersByTimeAsync(3000)
+      return pr
+    }
+    expect(await of({ ahead: true })).toEqual(['low'])
+    expect(await of({}), 'CONTROL: the chart in front').toEqual(['high'])
+  })
+
   it('F11 a view thinner than the bound assumed: lakeForView reads the whole depth after its pieces', async () => {
     const w = await boot(lake({ rthEvery: 4 }))
     await answered(w, 'COLD')
