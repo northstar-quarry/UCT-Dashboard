@@ -1,0 +1,16 @@
+//@version=6
+indicator("UCTPROBE_VW_INPUT_TIME_SPELL_ISOOFF_O01", overlay = false)
+
+// PROVENANCE: written 2026-12-10, split out of `vw-input-time-spell-isooff-sec.pine` /
+// `vw-input-time-spell-isooff-nosec.pine` after each failed to COMPILE on TradingView as a whole (2026-12-10,
+// AMEX:SPY 1D and 15: `timestamp(s): unrecognized datetime format`). ONE row per file, so the message is
+// pinned to the one spelling it holds. The default is plotted in raw MILLISECONDS.
+//   O01  "2022-05-18T09:30:15-04:00"   natural reading UTC-04:00 -> 1652880615000
+// CAPTURE: AMEX:SPY 1D and AMEX:SPY 15, inputs at defaults.
+
+f0 = input.time(timestamp("18 May 2022 00:00 +0000"), "F00")
+t1 = input.time(timestamp("2022-05-18T09:30:15-04:00"), "O01")
+
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(f0, "F00_T16_FORM_CONTROL_ms")
+plot(t1, "O01_ms")

@@ -25,10 +25,21 @@ describe('internal:error in member words', () => {
   })
 
   it('a turn that passed its ceiling is said by name (ruling 2026-11-18), whatever the server sent', () => {
-    expect(memberRefusal('internal:timeout', 'anything')).toBe('That took too long on our side and nothing was changed. Try again.')
+    // (2026-12-09, communication audit D10) first person, with the way forward: a smaller ask, never a bare retry
+    expect(memberRefusal('internal:timeout', 'anything')).toBe("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll build that, then add the rest.")
+    expect(TOOK_TOO_LONG).not.toMatch(/Try again\.$/)
     expect(memberRefusal('internal:timeout')).toBe(TOOK_TOO_LONG)
     expect(TOOK_TOO_LONG).not.toBe(INTERNAL)
     expect(TOOK_TOO_LONG).not.toMatch(/rephras/i)
+  })
+
+  it('a refused build whose server sentence is already first person is said as it is (audit D10)', () => {
+    const own = "I looked back one bar more than the number of bars you asked for, so I changed nothing. Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+    expect(memberRefusal('envelope:within-off-by-one', own)).toBe(own)
+    expect(memberRefusal('envelope:reference', 'My change named a part of the indicator that does not exist, so I changed nothing.')).toMatch(/^My change/)
+    // CONTROL: a third-person or plumbing reason on the same gates is never shown
+    expect(memberRefusal('envelope:within-off-by-one', 'the assistant looked back one bar more')).toMatch(/Try rephrasing it/)
+    expect(memberRefusal('model:no-tool', 'I x')).toMatch(/Try rephrasing it/)
   })
 
   it('CONTROL: a fault in the answer itself still gets the rephrase sentence, and an outage its own', () => {
