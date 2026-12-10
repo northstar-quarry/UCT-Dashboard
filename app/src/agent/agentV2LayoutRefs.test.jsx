@@ -211,6 +211,14 @@ describe('verifier: relations always CARD (A1/A2), never run, never refused for 
       expect(r.said).toContain(`Check before it runs: ${badNote}.`)
     }, 40000)
   }
+  // (#4549 AUDIT-2 (2)) a relation cue, the LANDMARK itself targeted, no anchor: never runs — a card naming it, nothing written
+  for (const [words, landmark] of [['make the one under QQQ weekly', 'QQQ'], ['make the chart left of TSLA weekly', 'TSLA'],
+    ['make the one above NVDA weekly', 'NVDA'], ['make the chart next to SPY weekly', 'SPY']]) {
+    it(`relation + the landmark targeted, no anchor: "${words}" → tf(${landmark}) never runs (a card)`, async () => {
+      const r = await turns([words], [[tf(landmark)]])
+      expect(r.tfs).toBe(UNCHANGED); expect(r.cards).toBe(1)
+    }, 40000)
+  }
   it('A1 evasion: "make QQQ weekly" planned as TSLA anchored on QQQ → HARD (the anchor stays in P without a relation cue)', async () => {
     const r = await turns(['make QQQ weekly'], [[tf('TSLA', ['QQQ', 'below'])]])
     expect(r.refusal).toMatch(/words name c2 \(Chart \(QQQ\)\), not c4/); expect(r.cards).toBe(0); expect(r.tfs).toBe(UNCHANGED)
