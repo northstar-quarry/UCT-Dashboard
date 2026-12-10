@@ -158,6 +158,22 @@ def test_at_midnight_yesterday_is_an_earlier_day(sq, monkeypatch):
     assert bar()["h"] == 723.0
 
 
+def test_the_identical_bars_of_a_re_read_cost_no_rounding(sq, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bs, "round", lambda *a: calls.append(a) or round(*a), raising=False)
+    row = ("SPY", "15", T, 721.47, 721.99, 720.31, 720.3299, 9)
+    assert bs._without_late_wicks(bs._conn(), "SPY", "15", [row]) == [row] and calls == []
+    assert bs._without_late_wicks(bs._conn(), "SPY", "15", [row[:4] + (724.02,) + row[5:]]) == [] and len(calls) == 8
+
+
+def test_how_many_were_kept_is_in_the_status(sq, monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setattr(bs, "_kept_wicks", {"rows": 0, "writes": 0})
+    read("SPY", "15", [BAD, {**BAD, "t": ts(15, 45)}])
+    put(h=725.0)
+    assert bls.status()["kept_wicks"] == {"rows": 2, "writes": 2}
+
+
 def test_off(sq, monkeypatch):
     monkeypatch.setenv("BARS_KEEP_WICKS", "0")
     put(h=724.02)
@@ -190,6 +206,28 @@ def test_a_repaired_bar_and_every_longer_one_over_it(sq, monkeypatch, src, tf, t
     spike_repair.record_keys("QQQ", src, [ts(11, 25) if src == "5" else T], 1.0)
     read("QQQ", tf, [{**b, "h": 730.0, "c": 720.4}])
     assert bar(t, tf, "QQQ") == (only(b) if kept else only({**b, "h": 730.0, "c": 720.4}))
+
+
+@pytest.mark.parametrize("close, kept", [(200.0, True), (200.99, True), (199.01, True), (201.01, False), (198.99, False),
+                                         (2000.0, False), (20.0, False)])
+def test_a_repaired_bar_on_another_scale_is_the_reads(sq, close, kept):
+    """A reverse split: the re-read moves every bar of the series, and a repaired one left behind would be a spike."""
+    b = {"t": T, "o": 199.5, "h": 200.5, "l": 199.0, "c": 200.0, "v": 10}
+    bs.put_bars("QQQ", "15", [b, {**b, "t": ts(15, 45)}])
+    spike_repair.record_keys("QQQ", "15", [T], 1.0)
+    new = {**b, "o": close, "h": close + 300, "l": close - 5, "c": close}
+    read("QQQ", "15", [new])
+    assert bar(T, "15", "QQQ") == only(b if kept else new)
+
+
+def test_a_reverse_split_moves_the_repaired_bar_with_its_neighbours(sq):
+    b = {"t": T, "o": 1.0, "h": 1.01, "l": 0.99, "c": 1.0, "v": 1000}
+    old = [{**b, "t": T + 900 * i} for i in range(4)]
+    bs.put_bars("QQQ", "15", old)
+    spike_repair.record_keys("QQQ", "15", [T + 900], 1.0)
+    new = [{**x, **{k: x[k] * 10 for k in "ohlc"}, "v": 100} for x in old]
+    read("QQQ", "15", new)
+    assert [bar(x["t"], "15", "QQQ") for x in new] == [only(x) for x in new]
 
 
 def test_the_repair_itself_is_written(sq, monkeypatch):

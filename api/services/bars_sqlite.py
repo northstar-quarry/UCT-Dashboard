@@ -4267,13 +4267,16 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
 # 15m of SPY (724.02), META (644.385), CRWD and some 20 more: a 30m / 60m heal stored the vendor's 15m of up to 14 days
 # (`bars_fetch._delta_intraday`), while our 5m and 60m stayed clean. Every write comes through `put_bars`, so it is
 # judged here, whichever read it is (that heal, the 8-hour refreshes, the full-depth fetches, the packs' pass):
-#   * a bar the spike repair changed (it, or a shorter bar inside it) never gets a longer wick again;
+#   * a bar the spike repair changed (it, or a shorter bar inside it) never gets a longer wick again: where the two
+#     closes are within 0.5%, the same price; further apart (a reverse split's re-read) the bar is the read's, or it
+#     would stay on the old scale among neighbours on the new one;
 #   * a bar of an EARLIER ET day never gets one on the very open and close it has, whatever the volume (the vendor
 #     check's rule, `bars_vendor_check.wrong`). Never the series' newest bar: that one may have been caught forming.
 # Held to it: what a READ stores (inside `provider_check`, as every fetch does). Not a repair that names its own check
 # (`checked_at=`: the settle, whose read of a day is the one that counts and whose pass ends with the spike repair; the
 # reseal reconcile) or names none. Off: BARS_KEEP_WICKS=0.
 _WICK_TFS = ("1", "5", "15", "30", "60")
+_SAME_PRICE = 0.005
 _kept_wicks = {"rows": 0, "writes": 0}
 
 
@@ -4286,13 +4289,15 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
         held = {int(r[0]): r[1:] for r in c.execute(
             "SELECT ts, o, h, l, c FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
             (ticker, tf, min(r[2] for r in rows), max(r[2] for r in rows))) if None not in r}
-        longer = {}
+        longer, near = {}, set()
         for r in rows:
             old = held.get(r[2])
-            if old is not None and None not in r[3:7]:
+            if old is not None and tuple(r[3:7]) != old and None not in r[3:7]:     # (most of a re-read is identical)
                 (o, h, l, cl), (o0, h0, l0, c0) = ([round(float(x), 4) for x in b] for b in (r[3:7], old))
                 if h > h0 or l < l0:
                     longer[r[2]] = (o, cl) == (o0, c0)
+                    if abs(cl - c0) <= _SAME_PRICE * abs(c0):
+                        near.add(r[2])
         if not longer:
             return rows
         from zoneinfo import ZoneInfo
@@ -4304,7 +4309,7 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
         repaired = [k for src in ("1", "5", "15") if int(src) <= int(tf)
                     for k in spike_repair.repaired_keys(ticker, src, min(longer), max(longer) + step)]
         drop = {t for t, same in longer.items()
-                if (same and t < today and t != newest) or any(t <= k < t + step for k in repaired)}
+                if (same and t < today and t != newest) or (t in near and any(t <= k < t + step for k in repaired))}
         if drop:
             _kept_wicks["rows"] += len(drop)
             _kept_wicks["writes"] += 1
