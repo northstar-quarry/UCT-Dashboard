@@ -337,8 +337,8 @@ describe('Origin on an intraday chart (real StockChart)', () => {
   it('O6 pressed at a past date: the first bar of the present chart, well inside the 6 s', async () => {
     T.dated = [2, 3].flatMap(session)
     await mount()
-    await T.setAnchor({ date: DATED, width: 100 })
     const today = realCandles()[0].time
+    await T.setAnchor({ date: DATED, width: 100 })
     expect(await until(() => realCandles().length > 0 && realCandles()[0].time < today, 5000), 'NON-VACUITY: the chart is at the date').not.toBeNull()
     const settle = owing()
     await origin()
