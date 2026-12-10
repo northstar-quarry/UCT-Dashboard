@@ -4013,6 +4013,24 @@ def resolved_agent_env(environ) -> dict:
     return {k: environ[k] for k in sorted(environ) if k.startswith("UCT_AGENT_")}
 
 
+def expected_server_config(a, server_flags_set: dict, kinds: list, data_store_on: bool) -> dict:
+    """What the in-process server must SERVE (GET /api/agent/config) for this arm. EVAL9 S' parity: production's shared
+    base (PRODUCTION_AGENT_ENV) is served as production serves it -- nl1 and stream true, members false. What the harness
+    does with them is recorded separately (manifest `harness_vs_served`): the browser NL-1 key is removed in both arms,
+    and the panel's config stand-in serves stream:false, so v1 turns are not streamed."""
+    on = lambda k: PRODUCTION_AGENT_ENV.get(k) == "1"                       # noqa: E731
+    return {"data": True, "scan": True, "news": True, "routing_v2": server_flags_set.get("UCT_AGENT_ROUTING_V2") != "0",
+            "nl1": on("UCT_AGENT_NL1"), "stream": on("UCT_AGENT_STREAM"), "members": on("UCT_AGENT_MEMBERS_ENABLED"),
+            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": kinds,
+            "study": True if data_store_on else None}                                # absent unless the bench lists its users
+
+
+#: EVAL9 S': what the harness does with the served base values (recorded in every manifest)
+HARNESS_VS_SERVED = {"browser_nl1_key": "removed before every item in both arms (not opted in); the server serves nl1 true",
+                     "panel_transport": "v1 turns: non-streamed POST /api/agent/turn (the config stand-in serves stream:false); "
+                                        "planner v2: /api/agent/turn/stream as in production; the server serves stream true"}
+
+
 #: batch 8m (M4): the highest per-turn cap a bench arm may set (the product default is $0.25, budget.py)
 TURN_USD_CEILING = 2.00
 
@@ -4460,8 +4478,7 @@ def cmd_run(a) -> int:
     cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
     server_flags = cfg_r.json() if cfg_r.status_code == 200 else {"error": cfg_r.status_code}
     kinds = sorted(set(catalog["production_kinds"]) | (set(abd.DATA_KINDS) if data_store is not None else set()))
-    want = {"data": True, "scan": True, "news": True, "routing_v2": server_flags_set.get("UCT_AGENT_ROUTING_V2") != "0", "nl1": False, "stream": False,
-            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": kinds, **({"study": True} if data_store is not None else {})}
+    want = expected_server_config(a, server_flags_set, kinds, data_store is not None)
     bad = {k: server_flags.get(k) for k, v in want.items() if server_flags.get(k) != v}
     if bad:
         raise Refused(f"the in-process server read different flags than the arm sets: {bad}")
@@ -4609,6 +4626,7 @@ def cmd_run(a) -> int:
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
                 "server_flags_set": server_flags_set,
                 "agent_env": agent_env,
+                "harness_vs_served": HARNESS_VS_SERVED,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "clock_frozen_at", "format", "build_network_attempts")}
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},

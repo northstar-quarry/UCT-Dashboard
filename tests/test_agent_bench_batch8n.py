@@ -858,3 +858,38 @@ def test_run_records_the_resolved_agent_env_in_the_manifest():
     src = open(ab.__file__, encoding="utf-8").read()
     assert "server_flags_set = prepare_agent_env(os.environ, a, catalog, _given)" in src
     assert "agent_env = resolved_agent_env(os.environ)" in src and '"agent_env": agent_env,' in src
+
+
+# EVAL9 S' (sealed-screen blocker 12-10): the config check expects the base's SERVED values, derived from the base
+def _want(arm="v1", base=None, monkeypatch=None, ds=False):
+    if base is not None:
+        monkeypatch.setattr(ab, "PRODUCTION_AGENT_ENV", base)
+    a = argparse.Namespace(arm=arm)
+    return ab.expected_server_config(a, {"UCT_AGENT_ROUTING_V2": "unset"}, ["k1"], ds)
+
+
+def test_the_config_check_expects_production_served_values_derived_from_the_base(monkeypatch):
+    w = _want()
+    assert (w["nl1"], w["stream"], w["members"], w["study"]) == (True, True, False, None)
+    assert (w["data"], w["scan"], w["news"], w["routing_v2"], w["planner"], w["data_kinds"]) == (True, True, True, True, "v1", ["k1"])
+    assert _want("v2")["planner"] == "v2" and _want(ds=True)["study"] is True
+    # derived, never hand-typed: a base edit moves the expectation with it
+    flipped = {**ab.PRODUCTION_AGENT_ENV, "UCT_AGENT_NL1": "0", "UCT_AGENT_STREAM": "0", "UCT_AGENT_MEMBERS_ENABLED": "1"}
+    w2 = _want(base=flipped, monkeypatch=monkeypatch)
+    assert (w2["nl1"], w2["stream"], w2["members"]) == (False, False, True)
+
+
+
+
+def test_the_check_passes_with_the_base_and_refuses_a_real_mismatch():
+    a = argparse.Namespace(model="claude-haiku-4-5", arm="v1", effort=None, product_turn_usd=0.25, server_flag=[])
+    env = {"PATH": os.environ.get("PATH", "")}
+    sfs = ab.prepare_agent_env(env, a, {"production_kinds": ["k1"]}, ab.arm_server_flags(a))
+    want = ab.expected_server_config(a, sfs, ["k1"], False)
+    served = {k: (env.get("UCT_AGENT_" + k.upper()) == "1") for k in ("nl1", "stream", "members", "data", "scan", "news")}
+    assert {k: want[k] for k in served} == served                               # the base env serves what the check expects
+    served["nl1"] = False                                                         # a real mismatch
+    assert {k: v for k, v in served.items() if want[k] != v} == {"nl1": False}
+    src = open(ab.__file__, encoding="utf-8").read()
+    assert "want = expected_server_config(a, server_flags_set, kinds, data_store is not None)" in src
+    assert '"harness_vs_served": HARNESS_VS_SERVED,' in src
