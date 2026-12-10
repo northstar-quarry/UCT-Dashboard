@@ -228,3 +228,40 @@
 
 .card[draggable='true'] { cursor: grab; }
 .card[draggable='true']:active { cursor: grabbing; }
+
+/* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
+   text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page
+   itself is unchanged. ── */
+:global([data-jboard-part]) .card {
+  border-color: transparent;
+  border-radius: 9px;
+  background: rgba(248, 247, 243, 0.035);
+}
+:global([data-jboard-part]) .cardTitle {
+  color: #c9c6be;
+}
+:global([data-jboard-part]) .kpiValue {
+  color: #f8f7f3;
+}
+:global([data-jboard-part]) .addSelect,
+:global([data-jboard-part]) .kpiInput,
+:global([data-jboard-part]) .periodSelect {
+  border-color: transparent;
+  border-radius: 7px;
+  background: #0f1012;
+}
+:global([data-jboard-part]) .addBtn {
+  border-color: transparent;
+  border-radius: 7px;
+  background: rgba(248, 247, 243, 0.06);
+}
+:global([data-jboard-part]) .addBtn:hover,
+:global([data-jboard-part]) .periodSelect:hover {
+  border-color: transparent;
+  color: #f8f7f3;
+  background: rgba(248, 247, 243, 0.11);
+}
+:global([data-jboard-part]) .iconBtn:hover {
+  color: #ededed;
+  background: rgba(248, 247, 243, 0.07);
+}

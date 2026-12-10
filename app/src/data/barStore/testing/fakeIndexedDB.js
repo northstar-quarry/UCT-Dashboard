@@ -75,7 +75,8 @@ export function createFakeIndexedDB() {
             if (aborted) return
             if (mode === 'readwrite' && !before) before = new Map(st.rows)
             try { req.result = fn() } catch (err) { abort(err); return }
-            try { req.onsuccess?.({ target: req }) } finally { pending--; settle() }
+            // (a throw inside the callback ABORTS the transaction, as the real engine does)
+            try { req.onsuccess?.({ target: req }) } catch (err) { abort(err); throw err } finally { pending--; settle() }
           }
           if (opening && !open) opening.then(() => later(run)); else later(run)
           return req

@@ -152,7 +152,9 @@ def test_rows_hold_no_pii():
     assert "Joe Trader" not in flat and CONV not in flat
     assert row["member_key"] != str(MEMBER["id"]) and row["conversation_key"] != CONV
     assert set(row) == {"id", "at", "day", "member_key", "conversation_key", "kind", "gate", "reason_codes", "lane",
-                        "request", "latency_ms", "calls", "output_tokens", "turns_since_build", "build", "prompt_sha"}
+                        "request", "latency_ms", "calls", "output_tokens", "turns_since_build", "build", "prompt_sha",
+                        # ⭐ P3: the chart the ask was made on and the (scrubbed) summary of what was built
+                        "chart_sym", "chart_tf", "built"}
 
 
 def test_the_salted_hash_dedupes_per_member():

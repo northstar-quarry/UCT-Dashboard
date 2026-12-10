@@ -69,3 +69,9 @@
   font-family: var(--font-sans);
   font-size: 13px;
 }
+/* ── Inside a Journal board widget (UCT Signature): a figure sits on a slightly lighter tile, never in an outlined box. ── */
+:global([data-jboard-part]) .card {
+  background: rgba(248, 247, 243, 0.035);
+  border-color: transparent;
+  border-radius: 7px;
+}
