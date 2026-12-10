@@ -4,10 +4,10 @@ WHY. A 30m / 60m heal used to store the vendor's 15m of up to 14 days over ours 
 it prints the vendor added days later: on 2026-12-07 the 11:15 ET 15m of SPY (724.02), META (644.385), CRWD and some 20
 more, while our own 5m, read that evening, never had them. The vendor check cannot see it: the vendor's 5m has them too.
 
-WHAT. In the last SESSIONS settled sessions, regular hours, a stored 15m / 30m / 60m bar whose OPEN and CLOSE are those
-of our 5m bars inside it and whose high or low is beyond theirs by over MIN_WICK becomes the bar those 5m make. Only where every 5m bar of
-it is stored: with one missing, the longer wick may be the missing bar's. Local reads only, no vendor call. (MIN_WICK:
-below it the eye sees nothing, and the device packs, which hold the same bars, would redraw for it.)
+WHAT. In the last bars_night_fill.SESSIONS settled sessions, regular hours, a stored 15m / 30m / 60m bar whose OPEN and CLOSE are those
+of our 5m bars inside it and whose high or low is beyond theirs by over MIN_WICK becomes the bar those 5m make. Only
+where every 5m bar of it is stored: with one missing, the longer wick may be the missing bar's. Local reads only, no
+vendor call. (Below MIN_WICK the eye sees nothing, and the device packs, which hold the same bars, would redraw for it.)
 
 WHEN. Once a night after the night fill, the leader only, 20:00 to 04:00 ET, after the split check. At most MAX_BARS.
 ONE SWITCH: BARS_OWN_WICKS = "dry" (default: logs each bar, as it is and as it would be) | "1" | "undo" (puts back, once,
