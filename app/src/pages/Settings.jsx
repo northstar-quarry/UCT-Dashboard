@@ -2455,10 +2455,10 @@ export default function Settings() {
 
   // Compass's internal tools (owner ruling 2026-12-06): out of the member view, kept for admins under Compass.
   const adminCompassCards = [
-    card('voiceSessions', <TileCard icon="clock" title="Voice sessions"><VoiceSessionsPanel /></TileCard>),
-    card('voiceTelemetry', <TileCard icon="chart" title="Voice telemetry"><VoiceTelemetryPanel /></TileCard>),
-    card('voiceHallucinations', <TileCard icon="warning" title="Hallucination audit"><VoiceHallucinationsPanel /></TileCard>),
-    card('voiceLearning', <TileCard icon="sparkle" title="Active learning"><VoiceLearningPanel /></TileCard>),
+    card('voiceSessions', <TileCard icon="clock" title="Your voice sessions"><VoiceSessionsPanel /></TileCard>),
+    card('voiceTelemetry', <TileCard icon="chart" title="Your voice usage and cost"><VoiceTelemetryPanel /></TileCard>),
+    card('voiceHallucinations', <TileCard icon="warning" title="Numbers Compass got wrong for you"><VoiceHallucinationsPanel /></TileCard>),
+    card('voiceLearning', <TileCard icon="sparkle" title="What Compass is learning about you"><VoiceLearningPanel /></TileCard>),
   ]
 
   const homeStat = homeStatus(homeInput)
@@ -2584,7 +2584,7 @@ export default function Settings() {
               {sectionCards[section]}
               {section === 'compass' && isAdmin && (
                 <>
-                  <div className={styles.adminCap}>Admin only</div>
+                  <div className={styles.adminCap}>Admin only. These read your own voice sessions, not members’.</div>
                   {adminCompassCards}
                 </>
               )}

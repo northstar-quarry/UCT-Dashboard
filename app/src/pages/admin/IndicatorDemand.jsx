@@ -47,7 +47,7 @@ export default function IndicatorDemand() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div>
-          <h1 className={styles.h1}>Create Indicator demand</h1>
+          <h1 className={styles.h1}>Indicator demand</h1>
           <p className={styles.sub}>
             Every refusal, clarifying question, stand-in, failed build and Report issue press, grouped by gate and by
             similar wording, ranked by distinct members x recency. A cluster the nightly $0 replay once reproduced and
