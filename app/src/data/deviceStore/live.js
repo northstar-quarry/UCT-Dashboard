@@ -55,9 +55,12 @@ import { bucketOf } from '../../lib/minuteFrames/rollup'
 import { serverPrice } from './price'
 import { DEVICE_FORMING_INTRADAY, DEVICE_FORMING_DAILY, DEVICE_DAILY_SERVER_ROW } from './forming'
 import { prevSessionISO } from './sessions'
-import { STORED_TFS } from './tfs'
+import { STORED_TFS, isEthSlot } from './tfs'
 
 const _TFS = new Set(STORED_TFS)
+/** The timeframes whose bars OUTSIDE the regular session are kept too, for the extended-hours copies (and the rollup's
+ *  '60e', every hour of it: the extended clock grid is its own series). */
+const _ETH_TFS = new Set(STORED_TFS.filter((tf) => tf !== 'D' && tf !== '60'))
 /** A series starts this small and doubles: a symbol that trades a few minutes costs a few bars. */
 export const LIVE_INITIAL_CAP = 8
 const COLS = ['t', 'o', 'h', 'l', 'c', 'v']
@@ -88,8 +91,9 @@ function grow(s) {
  * @param {boolean} [o.formingDaily]     hand out today's forming D bar (forming.js; default its constant)
  * @param {boolean} [o.dailyServerRow]   today's D bar from the server's own row (from the open: the developing bar) (forming.js
  *   DEVICE_DAILY_SERVER_ROW; the frames' DAILY section, consumer.js)
+ * @param {boolean} [o.eth]              keep today's extended-hours bars too (extHours.js; setEth)
  */
-export function createLiveOverlay({ nameOf = (sym) => sym, formingIntraday = DEVICE_FORMING_INTRADAY,
+export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, formingIntraday = DEVICE_FORMING_INTRADAY,
   formingDaily = DEVICE_FORMING_DAILY, dailyServerRow = DEVICE_DAILY_SERVER_ROW } = {}) {
   let day = null                 // 'YYYY-MM-DD' of the bars held
   let lastMinute = null          // unix minute of the newest frame applied (its minute is complete)
@@ -97,16 +101,19 @@ export function createLiveOverlay({ nameOf = (sym) => sym, formingIntraday = DEV
   let gapAny = false             // any gap since the day began
   let avAll = true               // every frame applied today carried the accumulated day volume (FLAG_AV)
   const series = new Map()       // `${tf}|${SYM}` → series
+  let ethOn = eth === true       // extended-hours bars are kept (`ethSeries`: those bars alone, and the '60e' series)
+  let ethWhole = ethOn           // ...since the day began: only then can one be handed out
+  const ethSeries = new Map()
   const dailyRows = new Map()    // SYM (the seed's name) → { o, h, l, c, v }: the server's day row (FLAG_DAILY)
   let dailyOk = false            // the consumer vouches: those rows are the server's current ones
   const stats = { upserts: 0, kept: 0, gaps: 0, stale: 0, resets: 0 }
 
   const keyOf = (sym, tf) => `${tf}|${sym}`
 
-  function _put(sym, tf, bar) {
+  function _put(sym, tf, bar, into = series) {
     const k = keyOf(sym, tf)
-    let s = series.get(k)
-    if (!s) { s = newSeries(); series.set(k, s) }
+    let s = into.get(k)
+    if (!s) { s = newSeries(); into.set(k, s) }
     const t = bar.t
     const T = s.cols.t
     // bars arrive in time order almost always: check the end first, then search
@@ -129,22 +136,31 @@ export function createLiveOverlay({ nameOf = (sym) => sym, formingIntraday = DEV
     stats.kept++
   }
 
+  function _ethClear() { ethSeries.clear(); ethWhole = ethOn }
+
   /** The rollup's sink (lib/minuteFrames/rollup.js header). */
   const sink = {
     upsert(sym, tf, bar) {
       stats.upserts++
+      if (ethOn && (tf === '60e' || (_ETH_TFS.has(tf) && !isRthBar(bar.t)))) {
+        const name = nameOf(sym)
+        if (name) _put(name, tf, bar, ethSeries)
+        return
+      }
       if (!_TFS.has(tf)) return
       if (tf !== 'D' && !isRthBar(bar.t)) return
       const name = nameOf(sym)
       if (name) _put(name, tf, bar)
     },
     stale(sym, tf) {
-      if (!_TFS.has(tf)) return
+      const hours = tf === '60e' && ethOn
+      if (!hours && !_TFS.has(tf)) return
       const name = nameOf(sym)
       if (!name) return
       stats.stale++
-      let s = series.get(keyOf(name, tf))
-      if (!s) { s = newSeries(); series.set(keyOf(name, tf), s) }
+      const into = hours ? ethSeries : series
+      let s = into.get(keyOf(name, tf))
+      if (!s) { s = newSeries(); into.set(keyOf(name, tf), s) }
       s.bad = true
     },
     gap(info) {
@@ -164,6 +180,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, formingIntraday = DEV
       gapAny = false
       avAll = true
       series.clear()
+      _ethClear()
       dailyRows.clear()
       dailyOk = false
     },
@@ -233,21 +250,63 @@ export function createLiveOverlay({ nameOf = (sym) => sym, formingIntraday = DEV
     return { res: forming ? { cols, through, forming } : { cols, through }, why: 'ok' }
   }
 
+  /** Today's bars of (sym, tf) with BOTH sessions, under the same rules at the extended clock (`tf`: the timeframe of an
+   *  extended-hours slot; its 60 is the clock grid). ⛔ Any gap since 04:00 refuses, and so does a day whose extended bars
+   *  were not kept from its start. */
+  function _readEth(sym, tf, seedAsof) {
+    if (!day || lastMinute == null) return { res: null, why: 'no-day' }
+    if (!ethOn || !ethWhole) return { res: null, why: 'eth-off' }
+    if (seedAsof !== prevSessionISO(day)) return { res: null, why: 'other-session' }
+    if (gapAny) return { res: null, why: 'gap' }
+    const through = (lastMinute + 1) * 60
+    const btf = tf === '60' ? '60e' : tf
+    const x = ethSeries.get(keyOf(sym, btf))
+    const r = tf === '60' ? null : series.get(keyOf(sym, tf))
+    if (x?.bad || r?.bad) return { res: null, why: 'bad-series' }
+    const nx = x ? x.n : 0
+    const nr = r ? r.n : 0
+    const N = nx + nr
+    if (!N) return { res: { cols: null, through }, why: 'ok' }
+    // the two series never hold one bucket twice (one is inside the regular session, one outside it): a plain merge
+    const cols = Object.fromEntries(COLS.map((k) => [k, new Float64Array(N)]))
+    for (let i = 0, a = 0, b = 0; i < N; i++) {
+      const fromX = b >= nr || (a < nx && x.cols.t[a] < r.cols.t[b])
+      for (const k of COLS) cols[k][i] = fromX ? x.cols[k][a] : r.cols[k][b]
+      if (fromX) a++; else b++
+    }
+    let n = N
+    while (n > 0 && bucketEndOf(cols.t[n - 1], btf) > through) n--
+    const forming = n === N - 1 && formingIntraday ? 'intraday' : null
+    const m = forming ? n + 1 : n
+    if (!m) return { res: { cols: null, through }, why: 'ok' }
+    const out = m === N ? cols : Object.fromEntries(COLS.map((k) => [k, cols[k].slice(0, m)]))
+    return { res: forming ? { cols: out, through, forming } : { cols: out, through }, why: 'ok' }
+  }
+  const _any = (sym, tf, seedAsof) => (isEthSlot(tf) ? _readEth(sym, tf.slice(1), seedAsof) : _read(sym, tf, seedAsof))
+
   return {
     sink,
+    /** Keep (or stop keeping) today's extended-hours bars. Turned on mid-day, they are handed out from the next replay of
+     *  the day on (`clear` / a day's reset): what has passed was not kept. */
+    setEth(on) {
+      if ((on === true) === ethOn) return
+      ethOn = on === true
+      ethSeries.clear()
+      ethWhole = ethOn && lastMinute == null && !series.size
+    },
     /**
      * Today's COMPLETE bars of (sym, tf), when the overlay can vouch for them AND they continue a seed
      * window that ends at `seedAsof` ('YYYY-MM-DD'): `{ cols | null, through }`, where `through` is the
      * unix second the copy is complete up to and `cols` null when the symbol has no complete bar yet
      * (pre-market, no trade). Null when the overlay cannot vouch. Columns are COPIES.
      */
-    read: (sym, tf, seedAsof) => _read(sym, tf, seedAsof).res,
+    read: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).res,
     /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series. */
-    why: (sym, tf, seedAsof) => _read(sym, tf, seedAsof).why,
+    why: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).why,
     /** The day held and the newest minute applied (unix minute), for diagnostics and freshness. */
     state: () => ({ day, lastMinute, gapRth, gapAny, series: series.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
     /** Drop everything (a re-sync replays the day into a clean overlay). */
-    clear() { day = null; lastMinute = null; gapRth = false; gapAny = false; avAll = true; series.clear(); dailyRows.clear(); dailyOk = false },
+    clear() { day = null; lastMinute = null; gapRth = false; gapAny = false; avAll = true; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
     get day() { return day },
   }
 }
