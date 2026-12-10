@@ -392,3 +392,14 @@ every other detected shape away at every level.
 - Round 2: slingshot_setup (live state, trigger = the 4-EMA of the highs), delayed_er (confirmed report dates only),
   rubber_band, capitulation, rs_new_high (the RS line from the held SPY closes). `MIN_LEVEL` demotes a concept that fires
   on too many charts: higher_low shows at level 4+ (lab control: recall 42% vs 35% on uncalled dates).
+
+## r20 B6b (v6.23): trend level 5 shows every pool line
+
+- `trend.sens_extras` keeps the level-4 pass (12 pool lines through the v11 proof) and adds `_level5_lines`: up to
+  `SENS5_MAX` 12 more of the first `SENS5_POOL_CAP` 40 pool lines, without the proof (a 3-8 bar flag line has neither
+  3 touches nor a 15-bar span). A line is dropped only when it IS a shown line (`_pool_dup`, or the same two anchors).
+  These carry `detail.l5` and `sens` 5. Switch: `SENS5_ALL`.
+- `compose.c14_hygiene` (C14a): an `l5` line ending at a drawn line's price is that line only when its start agrees too.
+- Ladders: trend level 5 8 -> 20, cycle level 5 14 -> 24 (cycle filled 14 on the average chart).
+- Lab (train, 104 charts, level 5): trend recall 47.8% -> 61.3% (55/88 trader lines), 3.0 -> 9.5 lines per chart.
+  A tangent-line generator (major high across the lower highs) was tried and dropped: 60.7%, more clutter.

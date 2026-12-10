@@ -409,4 +409,4 @@ def test_focus_always_draws_the_avwap_behind_a_reclaim_trigger():
 
 
 def test_version():
-    assert compose.VERSION == "v6.22"
+    assert compose.VERSION == "v6.23"
