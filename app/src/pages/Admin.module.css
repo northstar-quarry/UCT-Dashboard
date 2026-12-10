@@ -1774,3 +1774,37 @@ button.statCard:focus-visible { outline: 2px solid var(--set-ring); outline-offs
   .tableWrap .memberTags { flex-wrap: nowrap; }
 }
 .memberTags { display: flex; flex-wrap: wrap; gap: 3px; }
+
+/* the oldest ticket has waited over a day: the row says so in colour as well as words */
+.attentionMeta { color: var(--set-faint); font-weight: 500; }
+.attentionLate { border-color: color-mix(in srgb, var(--set-warn) 45%, transparent); }
+.attentionLate .attentionMeta { color: var(--set-warn); }
+
+/* Members on a phone: one card per member instead of a ten-column table to scroll sideways. Email and plan lead,
+   then name and status, the tags, and the actions; verified, last sign-in and sign-up date live in the account
+   drawer the email opens. The markup is the same table, so selection, actions and tests are unchanged. */
+@media (max-width: 640px) {
+  .tableWrap:has(.membersTable) { margin: 0; padding: 0; }
+  .tableWrap .membersTable { display: block; width: 100%; min-width: 0; }
+  .membersTable thead { display: none; }
+  .membersTable tbody { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .membersTable tr {
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px;
+    grid-template-areas: "check email plan" ". name status" ". tags tags" ". actions actions";
+    padding: 12px; border: 1px solid var(--set-line); border-radius: 12px; background: var(--set-card);
+    width: 100%; box-sizing: border-box; min-width: 0;
+  }
+  .membersTable tr:has(.emptyRow) { display: block; }
+  .tableWrap .membersTable td { display: block; padding: 0; border: 0; white-space: normal; }
+  .tableWrap .membersTable td.hideOnMobile, .tableWrap .membersTable td.mcSignup { display: none; }
+  .membersTable .mcCheck { grid-area: check; align-self: center; }
+  .tableWrap .membersTable .mcEmail { grid-area: email; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .membersTable .mcPlan { grid-area: plan; justify-self: end; align-self: center; }
+  .membersTable .mcName { grid-area: name; color: var(--set-dim); }
+  .membersTable .mcStatus { grid-area: status; justify-self: end; color: var(--set-faint); }
+  .membersTable .mcTags { grid-area: tags; }
+  .tableWrap .membersTable .mcTags .memberTags { flex-wrap: wrap; }
+  .membersTable .mcActions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+}
+
+.voiceStack { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; min-width: 0; }
