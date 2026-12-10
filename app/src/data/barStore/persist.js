@@ -434,6 +434,9 @@ export function createPersist({
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
     try { return !(onScreen && onScreen(s.key) !== false) } catch { return false }
   }
+  // (2026-12-10) the keys whose old saved W / M copy is shown after all, for a while: `releaseWm` (below)
+  const _wmReleased = new Map()
+  const WM_RELEASE_MS = 60_000
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /**
    * ⭐ (2026-11-21) THE JOIN: a device copy landing on a held copy that is not its own. Every universe symbol holds
@@ -1080,6 +1083,28 @@ export function createPersist({
      * ('stale'): the read asks for one newer than it (`_devRead` newerThan), so the client's recently-read cache does not
      * answer with the copy just refused (review of #2558, P4-L2). One read per key in flight, whatever asks (the client).
      */
+    /**
+     * ⭐ (2026-12-10) MAY AN OLD LOCAL W / M COPY OF `key` BE KEPT OFF THE SCREEN (deviceStore/fresh.savedWmBehind), for the chart
+     * (useBarSnapshotBars) and the switch (prefetch.dailyCopyRefused)? Only where the device's copy can take its place: this
+     * browser runs the device store and it serves W / M (a phone, a tablet, a killed store, packs not here: never, so
+     * those show their saved copy as they always did). ⛔ Never for a key RELEASED: its wait ran out (`releaseWm`).
+     */
+    wmRefuses(key) {
+      const p = parseKey(key)
+      if (!DEV || !p || !(p.tf === 'W' || p.tf === 'M') || !_devKey(p) || deviceStoreKillSeen()) return false
+      try { if (DEV.packsHere?.(p.tf) === false) return false } catch { return false }
+      const at = _wmReleased.get(key)
+      return !(at != null && now() - at < WM_RELEASE_MS)
+    },
+    /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
+     *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
+    releaseWm(key) {
+      const p = parseKey(key)
+      if (!p || !(p.tf === 'W' || p.tf === 'M')) return
+      _wmReleased.delete(key)
+      _wmReleased.set(key, now())
+      if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)
+    },
     refreshDevice(key, { urgent = false, newer = false, behind = false } = {}) {
       const p = parseKey(key)
       _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now

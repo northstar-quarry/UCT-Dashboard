@@ -12,6 +12,7 @@ let report = null
 const wakes = new Set()
 const dailyMock = vi.fn(() => new Promise((r) => { report = r }))
 let settleAsk = null
+const releaseMock = vi.fn()
 const askMock = vi.fn(() => new Promise((r) => { settleAsk = r }))
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true, peekBars: () => null, holdsBars: () => true, lakePending: () => false,
@@ -21,6 +22,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   devicePaints: () => st.device, deviceVerdict: () => ({ paints: false, reason: 'held:idb', held: 'idb' }), deviceHold: () => null,
   prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: (...a) => dailyMock(...a), prefetchBarsToIDB: () => {},
   askForDisplay: (...a) => askMock(...a),
+  releaseRefusedCopy: (...a) => releaseMock(...a),
   watch: (sym, tf, o, cb) => { wakes.add(cb); return () => wakes.delete(cb) },
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
@@ -103,7 +105,9 @@ describe('a saved daily copy the chart refuses', () => {
     const b = flip()
     await act(async () => { await vi.advanceTimersByTimeAsync(HANDOFF_HANG_MS - 50) })
     expect(b.result.current).toBe('AAA')
+    releaseMock.mockClear()
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(b.result.current).toBe('BBB')
+    expect(releaseMock.mock.calls, 'the chart is told to show the copy it was waiting past').toEqual([['BBB', 'D']])
   })
 })

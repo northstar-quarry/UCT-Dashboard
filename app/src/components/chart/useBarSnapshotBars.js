@@ -20,7 +20,7 @@
 //   D, local copy only (no server answer yet): painted only when the ONE daily paint authority
 //   (`marketSession.dailyCachePaintVerdict`, savedAt = the record persist hydrated) says 'ok' —
 //   the rule the legacy selector applied to its IDB / mem layers.
-//   W / M (and the customs drawn from them), the same, where the device serves them: deviceStore/fresh.savedWmBehind.
+//   W / M, the same, where the device serves them (a 2W / 3M on a timeframe press): deviceStore/fresh.savedWmBehind.
 //
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
@@ -40,7 +40,6 @@ import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
 import { savedWmBehind } from '../../data/deviceStore/fresh'
-import { deviceServesTf } from '../../data/deviceStore/tfs'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
@@ -399,15 +398,21 @@ export function useBarSnapshotBars({
   // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
   // symbol switch asks prefetch.dailyCopyRefused), and the answer then changed the candles. One that lacks trading its
   // newest candle must hold (savedWmBehind, the one rule) is not chosen: a press keeps the timeframe on screen (the empty
-  // hold, below), a first load its loading state, until the device's copy or the server's answer lands. A custom weekly or
-  // monthly timeframe is drawn from that copy, so the same. Where the device does not serve W / M (tfs.js): as before.
+  // hold, below), a first load its loading state, until the device's copy or the server's answer lands. Only in a browser
+  // whose device serves W / M (persist.wmRefuses): any other paints it as it always did.
+  // ⛔ A CUSTOM WEEKLY OR MONTHLY TIMEFRAME, drawn from that copy, ONLY ON A TIMEFRAME PRESS: a symbol switch on one is not
+  // held (useSymbolHandoff sameTaskRoute: 'now'), so a refusal there would blank the chart.
   // ⛔ Never a blank: a chart already SHOWING this key keeps what it shows (a copy that ages while its answer is out).
+  // ⛔ NO ANSWER NEVER MEANS NO CHART: once the request failed, or the wait ran out (the effect below), it paints.
+  const _shown = _shownTfRef?.current || null
+  const _fromOtherTf = !_hasOverride && !replayCutoff && !!key
+    && !!_shown && _shown.sym === sym && String(_shown.tf) !== String(resolvedTf)
   const _wmTf = _isCustomTf ? _customBaseTf : resolvedTf
   const _wmBehind = (_wmTf === 'W' || _wmTf === 'M') && _localOnly && !!all?.length && !breadthSeries && !_replayCovered
-    && deviceServesTf(_wmTf) && savedWmBehind(savedAt, serverNow())
+    && snap.error == null && store.persist?.wmRefuses?.(key) === true && savedWmBehind(savedAt, serverNow())
   const _wmShownRef = useRef({ key: null, agg: false })   // what this chart has painted of the key (written after the commit)
   const _wmShown = _wmBehind && _wmShownRef.current.key === key ? (_wmShownRef.current.agg ? 'agg' : 'key') : null
-  const _wmRefused = _wmBehind && !_wmShown
+  const _wmRefused = _wmBehind && !_wmShown && (!_isCustomTf || _fromOtherTf)
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
   const _staleSrc = (isIntraday && !_isCustomTf && status === STATUS.PROVISIONAL && all?.length) ? all : null
@@ -515,9 +520,6 @@ export function useBarSnapshotBars({
   // ⭐ (B3, 2026-11-28) EVERY timeframe press of one symbol, not only D / W / M -> intraday: intraday -> D on a cold D
   // key, intraday -> W / M, and a CUSTOM timeframe (`_customBars` is null until its native base key loads) handed the
   // chart nothing too, and the empty arm cleared it (StockChart.tfSwitchFromDaily C4-C7).
-  const _shown = _shownTfRef?.current || null
-  const _fromOtherTf = !_hasOverride && !replayCutoff && !!key
-    && !!_shown && _shown.sym === sym && String(_shown.tf) !== String(resolvedTf)
   const _answered = useSyncExternalStore(
     useCallback((cb) => (key && (_isTfSwitch || _fromOtherTf) ? store.network.subscribeAnswered(key, cb) : () => {}),
       [store, key, _isTfSwitch, _fromOtherTf]),
@@ -823,9 +825,18 @@ export function useBarSnapshotBars({
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current
     const left = Math.max(0, TF_SWITCH_EMPTY_HOLD_MS - (Date.now() - sw.t0))
-    const id = setTimeout(() => { sw.done = true; _noteTfHoldBound(key, _holdWhyRef.current, Date.now() - sw.t0); _setLakeTick((n) => n + 1) }, left + 1)
+    const id = setTimeout(() => { sw.done = true; _noteTfHoldBound(key, _holdWhyRef.current, Date.now() - sw.t0); store.persist?.releaseWm?.(key); _setLakeTick((n) => n + 1) }, left + 1)
     return () => clearTimeout(id)
   }, [_emptyHold, key])
+  // ⛔ (2026-12-10) A REFUSED W / M COPY WAITS NO LONGER THAN A PRESS DOES, on a page load too: then it is shown (above). The
+  // device's own copy, refused for its age, is asked for a newer one at once.
+  useEffect(() => {
+    if (!_wmRefused || !key) return undefined
+    if (snap?.deviceRows === true) { try { store.persist?.refreshDevice?.(key, { urgent: true, newer: true })?.catch?.(() => {}) } catch { /* the answer is out too */ } }
+    const id = setTimeout(() => { store.persist?.releaseWm?.(key); _setLakeTick((n) => n + 1) }, TF_SWITCH_EMPTY_HOLD_MS)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
+  }, [_wmRefused, key, store])
   // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
   // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing

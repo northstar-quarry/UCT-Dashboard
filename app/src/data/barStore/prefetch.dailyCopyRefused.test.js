@@ -33,10 +33,10 @@ beforeEach(() => { fakeDb._clear(); memClear(); vi.useFakeTimers(); vi.setSystem
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
 
 const seedable = { on: false }
-function boot() {
+function boot(device = null) {
   seedable.on = false
   installFakeBarsServer()
-  const store = createBarStore({ stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null, device: null })
+  const store = createBarStore({ stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null, device })
   const pf = createPrefetch({ store, tickerMeta: () => {}, now: () => Date.now(), seedable: () => seedable.on })
   /** The copy this browser saved, as the hydrate leaves it: local rows, no server answer. */
   const saved = (sym, list, savedAt) => {
@@ -87,10 +87,13 @@ describe('dailyCopyRefused', () => {
 
   it('P4 W / M where the device serves them: a copy saved before the last session ended; else never', () => {
     const on = (tf, savedAt, o = {}) => {
-      const w = boot()
+      const w = boot(o.device === null ? null : { peek: () => null, read: async () => null, packsHere: () => o.packs !== false })
       const key = keyOf({ sym: 'EFSC', tf })
       w.saved('EFSC', rows(8), savedAt)   // (its saved time is every key's)
       w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen: w.store.registry.getSnapshot(key).gen, payload: { sym: 'EFSC', bars: [{ t: day(4), o: 1, h: 1, l: 1, c: 1, v: 1 }], saved_at: savedAt } })
+      if (o.error) w.store.registry.dispatch(key, { type: ACTION.REST_ERROR, key, gen: w.store.registry.getSnapshot(key).gen, payload: { error: o.error } })
+      if (o.release) w.pf.releaseRefusedCopy('EFSC', tf)
+      if (o.later) vi.setSystemTime(Date.now() + o.later)
       if (o.seen) vi.spyOn(w.store, 'peek').mockReturnValue({ ...w.store.peek(key), restSeen: true })
       return w.pf.dailyCopyRefused('EFSC', tf)
     }
@@ -100,7 +103,7 @@ describe('dailyCopyRefused', () => {
     try {
       for (const tf of ['W', 'M']) {
         expect([on(tf, before), on(tf, after), on(tf, before, { seen: true })], tf).toEqual([true, false, false])
-        expect(boot().pf.dailyCopyRefused('NONE', tf)).toBe(false)
+        expect(boot({ peek: () => null, read: async () => null }).pf.dailyCopyRefused('NONE', tf)).toBe(false)
       }
       vi.setSystemTime(Date.UTC(2026, 11, 10, 16, 0))                                      // Thursday 11:00 ET
       expect([on('W', after), on('W', Date.now() - 60_000)], 'in the session: two minutes').toEqual([true, false])
@@ -112,6 +115,10 @@ describe('dailyCopyRefused', () => {
       vi.setSystemTime(Date.UTC(2026, 10, 27, 20, 0))                                      // Friday 11-27 15:00 ET, closed at 13:00
       expect([on('W', Date.UTC(2026, 10, 27, 17, 59)), on('W', Date.UTC(2026, 10, 27, 18, 6))], 'an early close').toEqual([true, false])
       expect([on('W', null), on('M', undefined)], 'no saved time').toEqual([true, true])
+      // (2026-12-10) never without the device's copy to take its place, nor once there is no answer to wait for
+      const was = Date.UTC(2026, 10, 27, 17, 59)
+      for (const [name, o] of [['no device store', { device: null }], ['its packs are not here', { packs: false }], ['the request failed', { error: 'network' }], ['the wait ran out', { release: true }]]) expect(on('W', was, o), name).toBe(false)
+      expect(on('W', was, { release: true, later: 61_000 }), 'a later visit waits again').toBe(true)
     } finally { setDeviceWmNamed(false) }
   })
 })

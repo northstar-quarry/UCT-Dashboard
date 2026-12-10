@@ -1290,16 +1290,16 @@ export function createPrefetch(o = {}) {
    * for nothing held, an answered key, a breadth series (its own gap rule) and any doubt.
    * ⭐ (2026-12-10) W AND M WHERE THE DEVICE SERVES THEM: a local copy that lacks trading its newest candle must hold (the
    * chart's own rule too: deviceStore/fresh.savedWmBehind) is not shown and then changed. The device's current copy takes
-   * its place (persist `_savedWm`); for a ticker the device does not hold the switch waits for the answer. Reads of W / M
-   * off: false, as before.
+   * its place (persist `_savedWm`); for a ticker the device does not hold the switch waits for the answer. Only in a browser
+   * whose device serves W / M, and never once the request has failed or the wait run out (persist.wmRefuses): false.
    */
   function dailyCopyRefused(sym, tf) {
     if (String(tf) === 'W' || String(tf) === 'M') {
-      if (deviceTfOf(String(tf)) == null || isBreadthSymbol(sym)) return false
+      if (isBreadthSymbol(sym)) return false
       const key = keyFor(sym, tf)
       const s = key ? S().peek(key) : null
-      if (!s || s.restSeen || !(s.bars?.length || s.developing)) return false
-      return savedWmBehind(S().persist?.savedAtOf?.(key) ?? null, now())
+      if (!s || s.restSeen || s.error != null || !(s.bars?.length || s.developing)) return false
+      return S().persist?.wmRefuses?.(key) === true && savedWmBehind(S().persist?.savedAtOf?.(key) ?? null, now())
     }
     if (String(tf) !== 'D') return false
     const key = keyFor(sym, 'D')
@@ -1309,6 +1309,12 @@ export function createPrefetch(o = {}) {
     if (!last || isBreadthSymbol(sym)) return false
     return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
+  }
+
+  /** (2026-12-10) The switch's wait for `sym` ran out: an old saved W / M copy is shown (persist.releaseWm). */
+  function releaseRefusedCopy(sym, tf) {
+    const key = keyFor(sym, tf)
+    if (key) S().persist?.releaseWm?.(key)
   }
 
   /** SYNCHRONOUS: how many rows (closed + the developing one) the store holds for the chart `sym` / `tf`
@@ -3462,7 +3468,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, releaseRefusedCopy, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3487,6 +3493,8 @@ export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opt
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
 /** Would the chart refuse to paint the daily copy held for `sym` (a saved copy behind today)? (createPrefetch `dailyCopyRefused`) */
 export function dailyCopyRefused(sym, tf) { return _f().dailyCopyRefused(sym, tf) }
+/** The switch's wait ran out: show the copy it was refusing (createPrefetch `releaseRefusedCopy`). */
+export function releaseRefusedCopy(sym, tf) { return _f().releaseRefusedCopy(sym, tf) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }
 export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDisplay(sym, tf, opts) }
 /** (diagnostics) why the last prepare of (sym, tf) reported 'error', or null (createPrefetch `prepareErrorWhy`). */

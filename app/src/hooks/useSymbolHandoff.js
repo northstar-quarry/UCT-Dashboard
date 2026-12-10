@@ -622,6 +622,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // (the chart learns it was shown on this switch's clock, and when that clock ends: hooks/forcedCommit)
       const forcedWhy = () => {
         noteForcedCommit(requestedSym, tf, ownAt + HANDOFF_HANG_MS)
+        // (2026-12-10) ...and an old saved W / M copy it was waiting past is what there is: shown, never an empty chart
+        if (BARSTORE) { try { storePrefetch.releaseRefusedCopy?.(requestedSym, fetchTf(tf)) } catch { /* the chart's own bound */ } }
         return Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
       }
       clearForcedCommit(requestedSym, tf)
