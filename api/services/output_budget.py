@@ -163,7 +163,12 @@ _REMEMBERED_UNTIL = re.compile(
     r"touch\w*|expires?|closes?\s+(?:below|above)|reclaim\w*)\b"
     r"|\b(?:never|not\s+yet|un)[- ]?filled\b|\bexpire[sd]?\b"
     r"|\bsince\s+the\s+(?:run|move|rally|breakout|signal|base|advance|trend)\s+(?:began|started|start)\b"
-    r"|\btrack\s+whether\b|\bafter\s+(?:a|the|each)\s+[^.;!?\n]{3,60}?,\s*(?:track|watch|mark|flag|count)\b",
+    r"|\btrack\s+whether\b|\bafter\s+(?:a|the|each)\s+[^.;!?\n]{3,60}?,\s*(?:track|watch|mark|flag|count)\b"
+    # the last N EVENTS kept as a set ("the last 5 breakout prices", "a running list of"), never the last N bars
+    r"|\brunning\s+list\b|\blist\s+of\s+the\s+last\b"
+    r"|\blast\s+(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:\w+\s+){0,1}(?:breakouts?|signals?|"
+    r"pivots?|events?|gaps?|crosses|crossovers?|swing\s+(?:highs?|lows?)|earnings|reports?|trades?|entries|"
+    r"touches|retests?|setups?)\b",
     re.I)
 
 

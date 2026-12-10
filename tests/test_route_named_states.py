@@ -21,6 +21,8 @@ ROUTED = [
     "count distribution days and expire each one after 25 sessions",
     "the largest daily gain since the run began",
     "after a 52 week high breakout, track whether it gains 20% within 3 weeks",
+    "keep a running list of the last 5 breakout prices and average them",
+    "the median of the last 3 gaps up",
 ]
 NEAR_MISSES = [
     "Mark options expiration Fridays and show the average OpEx week return",   # a calendar day, nothing kept
@@ -29,6 +31,8 @@ NEAR_MISSES = [
     "show the state of the market breadth as a line",                         # "state" as a plain noun
     "colour bars green when close is above the 21 EMA",
     "the 52 week high and how far price is from it",
+    "the average range of the last 5 bars",                                    # last N BARS is a window, not a set
+    "highest close of the last 20 days",
 ]
 
 
