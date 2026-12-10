@@ -407,6 +407,10 @@
  *  the counter's type word; `fill(plot1 = p, plot2 = q, …)` takes its sides by Pine's own parameter names. Census 9:
  *  29 servable scripts declined `runtime:statement` on these three shapes. Rail:
  *  runtime/__tests__/censusStatementWall.test.js (hand-unrolled, with controls). */
+/** NUMBER PENDING = (owner ruling 2026-12-10; feat/raise-instructions-per-bar) `INSTRUCTIONS_PER_BAR` 200,000 -> 25,000,000.
+ *  A script whose heaviest bar took more than 200,000 instructions and was refused `runtime:limit` now runs (k-clustering's
+ *  tables and poor-man's-volume-profile's 40 labels match TradingView). Every other budget is unchanged; a runaway is
+ *  still stopped by name (rail: runtime/__tests__/runawayStillStopped.test.js). */
 /** NUMBER PENDING = (census wave 3; fix/census-run-stops) A SYMBOL'S TEXT IS A STRING IN THE RUNTIME LANE: a bare
  *  `syminfo.ticker` / `root` / `timezone` / ... read by a runtime run (a table cell, a label, a concatenation) is the
  *  binding's own settled text (`bind.js::symbolConstantsWith`, the one authority the plot and object lanes read),

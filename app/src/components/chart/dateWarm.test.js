@@ -1,5 +1,7 @@
 // The date warmed digit by digit (zero-network plan PR 1.2, 2026-11-28): chart/dateWarm.js over a stub store facade.
 import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createDateWarm, DATE_WARM_NEIGHBORS } from './dateWarm'
 import { parseDate } from './dateText'
 import { viewKeyFor } from '../../data/barStore/prefetch'
@@ -53,6 +55,17 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
     const { dw, calls } = rig()                                           // the older stub store: primeLake only
     expect(() => dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })).not.toThrow()
     expect(calls.length).toBe(6)
+  })
+  it('(2026-12-10) the read carries the rows the view draws at the date: a wide view is not painted short, then filled', () => {
+    const { dw, ensured } = rig2()
+    dw.draft(ms('2006-03-14'), { ...ctx, tf: '5', depth: 7419 })
+    expect(ensured.length).toBe(3)
+    for (const e of ensured) expect(e.o.depth).toBe(7419)
+  })
+  it('(2026-12-10) wiring: the date box gives its draft the rows of the view Go would give', () => {
+    const src = readFileSync(join(process.cwd(), 'src/pages/charts/widgets/ChartWidget.jsx'), 'utf8')
+    expect(src).toContain('const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null')
+    expect(src).toContain('depth: width > 0 ? windowReadRows(rowsLeftOfDate(width)) : 0 })')
   })
   it('a read that rejects or throws breaks nothing', async () => {
     const store = { primeLake: vi.fn(), lakeCarriesWindow: () => true, ensure: vi.fn(() => Promise.reject(new Error('x'))) }

@@ -506,7 +506,7 @@ needed before bar 0 (window lengths, offsets, input defaults) must fold, which i
 | | Pine (TradingView) | lane |
 |---|---|---|
 | per-loop | runtime error when one loop runs too long (documented as a time limit) *(pin the exact rule)* | `WHILE_ITERATIONS` 10,000 per entry; `LOOP_ITERATIONS` 5 M per run |
-| per-bar / per-script | total calculation-time limits per script (plan-dependent) | `INSTRUCTIONS_PER_BAR` 200,000 (a **standing ruling: never raised**); 1,000 ms pane budget; 5,000 ms VM wall |
+| per-bar / per-script | total calculation-time limits per script (plan-dependent) | `INSTRUCTIONS_PER_BAR` 25,000,000 (was 200,000 under a standing ruling; **the owner overrode it 2026-12-10**); 1,000 ms pane budget; 5,000 ms VM wall |
 | `for` bound | **v6 re-evaluates the `to` bound on each iteration** (v6 migration guide) | evaluated once at entry (`lowerIr.js:598-658`) | **diverges for v6 loops whose bound changes in the body** *(pin; WS-A)* |
 
 **Verdict.**

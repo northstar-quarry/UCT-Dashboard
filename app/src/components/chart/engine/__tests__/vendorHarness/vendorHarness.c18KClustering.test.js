@@ -16,11 +16,12 @@
 // holds that against the capture, so the refusal on the product path is about the
 // ceiling and never about the arithmetic.
 //
-// ⛔ AND ON THE PRODUCT PATH IT IS REFUSED, BY NAME. The last bar needs 800,613 VM
-// instructions against the runtime's `INSTRUCTIONS_PER_BAR` ceiling of 200,000 (an
-// engine limit, `limits.js`). Raising a runtime budget is not this lane's call, so
-// the values are withheld (`runtime:INSTRUCTIONS_PER_BAR`) and nothing is drawn off
-// them: the chart keeps the five cells the columnar lane draws by itself.
+// ⭐⭐ AND ON THE PRODUCT PATH THE RUN IS SERVED (census wave 3, 2026-12-10). The last bar needs 800,777 VM
+// instructions. Against the old `INSTRUCTIONS_PER_BAR` ceiling of 200,000 it was withheld
+// (`runtime:INSTRUCTIONS_PER_BAR`); that ceiling is an engine safety budget, not a Pine one, and was raised to
+// 25,000,000 on measurement (`limits.js`). The product path now prints TradingView's three densities in the
+// table. The nine lines stay withheld BY NAME (`objects:not-computable`, the object program's own wall, not the
+// budget): the rail below holds both against the capture.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import path from 'node:path'
 
@@ -77,7 +78,9 @@ describe('⭐ C18 — k-clustering', () => {
     const a = runAt(RUNTIME_PROBES[0])
     const b = runAt(RUNTIME_PROBES[1])
     expect(a.budget.counts.WHILE_ITERATIONS).toBe(15)
-    expect(a.budget.counts.INSTRUCTIONS_PER_BAR).toBeGreaterThan(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR)
+    // the bar that was over the old 200,000 ceiling is inside the product's ceiling now
+    expect(a.budget.counts.INSTRUCTIONS_PER_BAR).toBeGreaterThan(200000)
+    expect(a.budget.counts.INSTRUCTIONS_PER_BAR).toBeLessThan(DEFAULT_LIMITS.INSTRUCTIONS_PER_BAR)
     // the empty clusters (k = 3 of 6) are averaged on every pass. ⭐ UIE PHASE 3 (M5) — that
     // average is MEASURED now (`na`, `vw-rt7-empty-reduce-fixnan` E04), so the unknown-value
     // probe is never asked; the values below are still TradingView's exactly
@@ -96,18 +99,35 @@ describe('⭐ C18 — k-clustering', () => {
     expect(pct.map((v) => defaultNumberText(v) + '%')).toEqual(['52%', '29.4%', '18.7%'])
   })
 
-  it('⛔ on the product path the last bar is over INSTRUCTIONS_PER_BAR — withheld by name, nothing drawn off it', () => {
+  it('⭐⭐ on the product path the run is served: TradingView\'s three densities print, the lines stay withheld by name', () => {
     const { cap, bars, d } = load()
     const reader = objectReaderFor(d.definition, bars, {
       tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' }, newestBarIsForming: cap.newestBarIsForming ?? null,
       historyFromListing: true,
     })
-    expect(reader.runtime).toEqual({ served: false, reason: 'runtime:INSTRUCTIONS_PER_BAR' })
+    expect(reader.runtime).toEqual({ served: true, reason: null })
     const run = evaluateObjects(reader.program, {
       barCount: bars.length, readNode: reader.readNode, readTime: reader.readTime, readUnknown: reader.readUnknown,
     })
     expect(run.live.filter((o) => o.family === 'line')).toEqual([])
+    expect(run.withheldBy['objects:not-computable']).toEqual(['line', 'linefill'])
     const texts = toRenderState(run.live, { bars, tf: 'D' }).tables.flatMap((t) => t.cells).map((c) => c.text)
-    expect(texts.sort()).toEqual(['1', '2', '3', 'Cluster', 'Density'])
+    expect(texts.sort()).toEqual(['1', '18.7%', '2', '29.4%', '3', '52%', 'Cluster', 'Density'])
+  })
+
+  it('CONTROL: the same run under the old 200,000 ceiling stops by name on the last bar', () => {
+    const { bars, d } = load()
+    const rt = d.definition.objects.runtime
+    const built = buildRuntimeIr(rt.source, {
+      bars, inputs: {}, objectTrees: [], objectTreesAt: rt.at, basePeriod: 'D', tf: 'D',
+      ...runtimeClockOpts(false, { tf: 'D' }),
+    })
+    const program = lowerIrProgram(built.ir)
+    const series = ['o', 'h', 'l', 'c', 'v'].map((f) => Float64Array.from(bars.map((b) => b[f])))
+    const budget = new Budget({ ...DEFAULT_LIMITS, INSTRUCTIONS_PER_BAR: 200000 })
+    budget.unmeasured = { ...RUNTIME_PROBES[0], hits: [] }
+    expect(() => execute(program, {
+      bars: bars.length, series, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t),
+    }, undefined, { budget })).toThrow(/INSTRUCTIONS_PER_BAR/)
   })
 })
