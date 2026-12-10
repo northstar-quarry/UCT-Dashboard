@@ -1748,6 +1748,9 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
     except Exception:  # noqa: BLE001 - no list: devices ask the server, as now
         log.exception("[ffseed] the W / M from daily list could not be read (published without it)")
         manifest.pop("wm_from_d", None)
+    fixes = ffseed_known_wrong.feed_at()
+    if fixes:
+        manifest["site_fixes"] = fixes                     # bars-api writes a bar only once a build says it holds it
     if refused:
         manifest["refused"] = refused
     if not manifest["tfs"]:
@@ -2416,6 +2419,7 @@ def _nightly(asof: date, *, forced: bool = False) -> dict:
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    ffseed_known_wrong.fetch()
     from api.services import ffseed_parallel
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)

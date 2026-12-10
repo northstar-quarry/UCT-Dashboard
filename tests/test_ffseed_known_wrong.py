@@ -1,5 +1,6 @@
 """The device packs' known-wrong list (api/services/ffseed_known_wrong.py): a listed bar is corrected, or its ticker left
 out, only while the store still holds the wrong bar."""
+import gzip
 import json
 from datetime import date
 
@@ -107,6 +108,126 @@ def test_the_manifest_says_how_many_were_left_out(listed):
     data, st = ffseed.build_tf("15", ["AAA", "BBB"], ASOF, "B", depth=300,
                                read=_fake_read({("AAA", "15"): WRONG, ("BBB", "15"): WRONG}), complete=_ALL)
     assert ffseed.manifest_entry("15", "B", data, st)["skipped"]["known_wrong"] == 1
+
+
+# ---- bars-api's list -----------------------------------------------------------------------------------------------
+
+def packed_feed(rows, at=123.5):
+    """The list as `bars_vendor_check.publish` writes it."""
+    lines = [json.dumps({"at": at})] + [f"{tf}\t{sym}\t{json.dumps(x)}" for (tf, sym), x in rows.items()]
+    return gzip.compress("\n".join(lines).encode())
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch, listed):
+    from api.services import data_sync
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    (tmp_path / "data").mkdir()
+    listed()
+    r2 = {}
+    monkeypatch.setattr(data_sync, "get_bytes", r2.get)
+
+    def put(rows, at=123.5):
+        r2[kw.FEED_KEY] = rows if isinstance(rows, bytes) else packed_feed(rows, at)
+        kw.fetch()
+    return put
+
+
+FIX = [BAD["t"], OHLC(BAD), [*OHLC(TRUE), 77]]
+
+
+def test_a_bar_of_bars_apis_list_is_corrected(site):
+    assert kw.feed_at() is None
+    site({("15", "AAA"): [FIX], ("60", "BBB"): [FIX]})
+    pack, st, _ = build()
+    assert high_at(pack, "AAA", BAD["t"]) == (TRUE["h"], TRUE["l"], 77.0)
+    assert high_at(pack, "BBB", BAD["t"])[0] == 140.0 and st["symbols"] == 2 and kw.feed_at() == 123.5
+
+
+def test_one_of_its_wrong_forms_is_enough_and_another_bar_is_left(site):
+    site({("15", "AAA"): [[BAD["t"], [1, 2, 1, 1], [9, 9, 9, 9, 9]], FIX]})
+    assert high_at(build()[0], "AAA", BAD["t"])[0] == TRUE["h"]
+    pack = build(rows=[dict(BAD, h=139.0) if b["t"] == BAD["t"] else b for b in ROWS])[0]
+    assert high_at(pack, "AAA", BAD["t"])[0] == 139.0
+
+
+def test_a_new_list_replaces_the_last_and_one_that_cannot_be_read_does_not(site):
+    site({("15", "AAA"): [FIX]})
+    for broken in (b"junk", gzip.compress(b"{}"), gzip.compress(b'{"at": 9}\nno tabs'), packed_feed({})[:20]):
+        site(broken)
+        assert kw.feed_at() == 123.5 and high_at(build()[0], "AAA", BAD["t"])[0] == TRUE["h"]
+    site({}, at=200.0)
+    assert kw.feed_at() == 200.0 and high_at(build()[0], "AAA", BAD["t"])[0] == 140.0
+
+
+def test_no_list_published_changes_nothing(site, monkeypatch):
+    site({("15", "AAA"): [FIX]})
+    from api.services import data_sync
+
+    def down(key):
+        raise RuntimeError("r2")
+    for get in (lambda key: None, down):
+        monkeypatch.setattr(data_sync, "get_bytes", get)
+        kw.fetch()
+        assert kw.feed_at() == 123.5
+
+
+@pytest.mark.parametrize("entry", ["7", '"x"', "[[1]]", "not json", "[[1, [1, 2, 3, 4], null]]"])
+def test_one_bad_entry_of_it_costs_that_ticker_only(site, entry):
+    lines = [json.dumps({"at": 5}), f"15\tAAA\t{entry}", f"15\tBBB\t{json.dumps([FIX])}"]
+    site(gzip.compress("\n".join(lines).encode()))
+    pack, st, _ = build()
+    assert st["symbols"] == 2 and high_at(pack, "BBB", BAD["t"])[0] == TRUE["h"]
+    assert high_at(pack, "AAA", BAD["t"])[0] == 140.0
+
+
+def test_the_off_switch_covers_it(site, monkeypatch):
+    site({("15", "AAA"): [FIX]})
+    monkeypatch.setenv("FFSEED_KNOWN_WRONG", "0")
+    assert kw.feed_at() is None and high_at(build()[0], "AAA", BAD["t"])[0] == 140.0
+    site({}, at=900.0)
+    monkeypatch.delenv("FFSEED_KNOWN_WRONG")
+    assert kw.feed_at() == 123.5, "nor is a new one taken"
+
+
+def manifest():
+    table = {(s, "15"): WRONG for s in ("AAA", "BBB")}
+    return ffseed.build(tfs=["15"], symbols=["AAA", "BBB"], asof=ASOF, read=_fake_read(table), min_symbols=2, complete=_ALL,
+                        absent=lambda a, syms: None)["manifest"]
+
+
+def test_the_manifest_names_the_list_it_was_built_with(site, monkeypatch):
+    assert "site_fixes" not in manifest()
+    site({("15", "AAA"): [FIX]})
+    assert manifest()["site_fixes"] == 123.5
+    monkeypatch.setenv("FFSEED_KNOWN_WRONG", "0")
+    assert "site_fixes" not in manifest(), "bars-api must not write what these packs do not hold"
+
+
+def test_the_night_takes_the_list_before_it_builds():
+    import inspect
+    body = inspect.getsource(ffseed._nightly)
+    assert body.index("ffseed_known_wrong.fetch()") < body.index("build_and_publish(asof=asof)")
+
+
+def test_from_bars_api_to_the_pack(site, tmp_path, monkeypatch):
+    """The list as bars-api really writes it."""
+    from api.services import bars_sqlite, bars_vendor_check as vc, data_sync
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite.bump_db_epoch()
+    bars_sqlite.init_db()
+    sent = {}
+    monkeypatch.setattr(data_sync, "put_bytes", lambda key, data, kind: sent.update({key: data}) is None)
+    monkeypatch.setattr(data_sync, "get_bytes", sent.get)
+    monkeypatch.setattr(vc, "SPAN_DAYS", 10 ** 4)
+    try:
+        assert vc.plan("AAA", 20261118, {"15": [(BAD["t"], (BAD["t"], *OHLC(BAD), BAD["v"]), (*OHLC(TRUE), 77))]}) == 1
+        assert vc.publish()
+    finally:
+        bars_sqlite.bump_db_epoch()
+    kw.fetch()
+    pack, _st, _ = build()
+    assert high_at(pack, "AAA", BAD["t"]) == (TRUE["h"], TRUE["l"], 77.0) and high_at(pack, "BBB", BAD["t"])[0] == 140.0
 
 
 def test_the_shipped_list_is_whole():

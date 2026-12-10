@@ -8,6 +8,11 @@ that lost the 10:20 bar on 12-09 stayed 307,705 shares where its own 5m bars hel
 WHAT. For each ticker, Massive's own 5m over the last SPAN_DAYS, PROVEN complete (`bars_night_fill.read_proven`), and the
 15m / 30m / 60m made from it, as the settle makes them. A stored bar is wrong when it differs MATERIALLY (the settle's
 measure: any price at 4 decimals, or the volume by 2% and 100 shares). It is then Massive's bar that is stored.
+
+THE DEVICE PACKS FIRST. A device paints its pack before our answer, and the packs are read from the worker's store. So a
+bar found here is PLANNED (`plan`) and published (`publish`, R2) when the night's check ends; the worker's next build puts
+it into the packs (`ffseed_known_wrong`), and the seed manifest then says which list it took (`site_fixes`); only a bar
+on that list is written here (`tick`, `write`). No list, or no build with it: nothing is written.
 ⛔ NEVER: no bar is added or removed (`bars_night_fill` fills); nothing of a ticker with a split or a published
 correction in the span; no bar the spike repair put right; no wick made longer on the same open and close (`wrong`);
 nothing of a series that does not agree with the answer (9 in 10 closes within 0.5%: another price basis); no bar of a
@@ -21,12 +26,14 @@ and after each ticker it rests REST times the processor time it took (that proce
 row stop it (asked again RETRY_S later, MAX_ATTEMPTS times). The tickers checked longest ago first, the charted universe before the rest.
 
 ONE SWITCH: BARS_VENDOR_CHECK = "dry" (default: logs each wrong bar, as it is and as it would be; writes nothing) | "1" |
-"0" (off).
-UNDO, on the leader: `python -m api.services.bars_vendor_check undo ALL` (or `undo LBRDK SSB`): every bar is put back
-only while it is still exactly as written, and those tickers are left alone from then on (`leave` / `resume` by hand).
+"0" (off). ⛔ Turned back from "1", `undo ALL` too, or the packs keep what was planned and not yet written here.
+UNDO, on the leader: `python -m api.services.bars_vendor_check undo ALL` (or `undo LBRDK SSB`): what was planned is
+dropped, every bar written is put back only while it is still exactly as written, the packs take neither from their next
+build on, and those tickers are left alone from then on (`leave` / `resume` by hand).
 """
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import os
@@ -46,12 +53,16 @@ ODD_SAMPLE, ODD_RECENT_DAYS = 40, 43             # tickers with odd-lot bars nam
 LOG_BARS = 20                                 # bars named per series in the log
 TFS = ("5", "15", "30", "60")
 _FILE = "bars_vendor_check.json"
-_DDL = ("CREATE TABLE IF NOT EXISTS vendor_check_log (night INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
+LOOK_S = 600.0                                # how often the packs are asked what they hold
+_DDL = ("CREATE TABLE IF NOT EXISTS vendor_check_bars (night INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
         "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL, v2 INTEGER, "
-        "undone REAL, PRIMARY KEY (night, ticker, tf, ts)) WITHOUT ROWID",
+        "planned REAL NOT NULL, wrote REAL, undone REAL, PRIMARY KEY (night, ticker, tf, ts)) WITHOUT ROWID",
         "CREATE TABLE IF NOT EXISTS vendor_check_leave (ticker TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID")
 _state: dict = {"running": False, "night": None, "ended": None, "tickers": 0, "wrong_tickers": 0, "wrong_bars": 0,
                 "skipped": {}, "odd": {"tickers": 0, "bars": 0, "recent": 0}}
+
+
+_looked = [0.0]
 
 
 def mode() -> str:
@@ -235,22 +246,113 @@ def _swap(sym: str, tf: str, rows: Sequence, log=None) -> int:
     return n
 
 
-def write(sym: str, night: int, found: dict) -> int:
-    """Write `found`. Raises Skip when an undo took the ticker meanwhile (seen inside the write's own transaction)."""
-    from api.services import bars_sqlite, intraday_split_heal as ish
-    n = 0
-    for tf, rows in found.items():
-        ok = {b["t"] for b in bars_sqlite._writable_bars(sym, tf, [dict(zip("tohlcv", (t, *new))) for t, _o, new in rows])[0]}
-        rows = [r for r in rows if r[0] in ok]
+def plan(sym: str, night: int, found: dict) -> int:
+    """Record `found`, to be written once the packs hold it; what was planned of the ticker before is dropped. How many."""
+    from api.services import bars_sqlite
+    sym, at, rows = sym.upper(), time.time(), []
+    for tf, bars in found.items():
+        ok = {b["t"] for b in bars_sqlite._writable_bars(sym, tf, [dict(zip("tohlcv", (t, *new))) for t, _o, new in bars])[0]}
+        rows += [(night, sym, tf, t, *old[1:6], *new, at) for t, old, new in bars if t in ok]
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        for ddl in _DDL:
+            c.execute(ddl)
+        c.execute("DELETE FROM vendor_check_bars WHERE ticker=? AND wrote IS NULL AND undone IS NULL", (sym,))
+        c.executemany("INSERT OR REPLACE INTO vendor_check_bars VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", rows)
+        c.commit()
+    return len(rows)
 
-        def log(c, done, tf=tf):
-            if c.execute("SELECT 1 FROM vendor_check_leave WHERE ticker=?", (sym.upper(),)).fetchone():
-                raise Skip("left alone")
-            c.executemany("INSERT OR REPLACE INTO vendor_check_log VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
-                          [(night, sym.upper(), tf, t, *frm, *to) for t, frm, to in done])
-        n += _swap(sym, tf, [(t, old[1:6], new) for t, old, new in rows], log)
-    ish._invalidate_served_caches(sym, sorted(found))
+
+def publish() -> bool:
+    """The bars planned or written and not undone, for the worker's next packs: regular session, as `ffseed_known_wrong`
+    reads them. A bar found twice is listed from each of its wrong forms to the last right one."""
+    from api.services import bars_sqlite, data_sync, ffseed
+    from api.services.ffseed_known_wrong import FEED_KEY
+    at, by = time.time(), {}
+    for tf, sym, t, *px in bars_sqlite._conn().execute(
+            "SELECT tf, ticker, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE undone IS NULL AND ts >= ? "
+            "ORDER BY tf, ticker, ts, night", (int(at) - SPAN_DAYS * 86400,)):
+        if ffseed.is_rth_bar(t):
+            by.setdefault((tf, sym), {}).setdefault(t, []).append(px)
+    lines = [json.dumps({"at": at})]
+    for (tf, sym), bars in by.items():
+        rows = [[t, px[:4], got[-1][5:]] for t, got in bars.items() for px in got if px[:5] != got[-1][5:]]
+        lines.append(f"{tf}\t{sym}\t{json.dumps(rows, separators=(',', ':'))}")
+    ok = data_sync.put_bytes(FEED_KEY, gzip.compress("\n".join(lines).encode("ascii")), "application/gzip")
+    _log.warning("[vendor-check] %d series %s for the device packs", len(by), "published" if ok else "NOT published")
+    return bool(ok)
+
+
+def _planned() -> Optional[float]:
+    """When the oldest bar still to be written was planned, or None."""
+    from api.services import bars_sqlite
+    try:
+        return bars_sqlite._conn().execute(
+            "SELECT MIN(planned) FROM vendor_check_bars WHERE wrote IS NULL AND undone IS NULL").fetchone()[0]
+    except Exception:  # noqa: BLE001 - no table yet: nothing is planned
+        return None
+
+
+def _packs_hold() -> float:
+    """The time of the list the published packs were built with; 0: none, or not known."""
+    from api.services import data_sync, ffseed
+    try:
+        return float(json.loads(data_sync.get_bytes(f"{ffseed.PREFIX}/latest.json") or b"{}").get("site_fixes") or 0)
+    except Exception:  # noqa: BLE001 - not known: nothing is written
+        return 0.0
+
+
+def tick(clock=None) -> int:
+    """Write the planned bars the packs now hold, if any. Called every minute, and between a run's tickers."""
+    clock = clock or (lambda: datetime.now(_ET))
+    if mode() != "on" or time.time() - _looked[0] < LOOK_S or _must_stop(clock()):
+        return 0
+    _looked[0] = time.time()
+    first = _planned()
+    held = _packs_hold() if first is not None else 0.0
+    if first is None or first > held:
+        return 0
+    n = write(held, lambda: _must_stop(clock()))
+    _log.warning("[vendor-check] %d bars written", n)
     return n
+
+
+def write(held: float, stop=lambda: False) -> int:
+    """Write the bars planned by `held`, each only while it is still exactly as it was found (else it is dropped)."""
+    from api.services import bars_sqlite, intraday_split_heal as ish
+    todo: dict = {}
+    for sym, tf, t, *px in bars_sqlite._conn().execute(
+            "SELECT ticker, tf, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE wrote IS NULL AND undone IS "
+            "NULL AND planned <= ? ORDER BY ticker, tf, ts", (held,)).fetchall():
+        todo.setdefault(sym, {}).setdefault(tf, []).append((t, tuple(px[:5]), tuple(px[5:])))
+    n = 0
+    for sym, by in todo.items():
+        if stop():
+            break
+
+        def log(c, done, sym=sym):
+            if c.execute("SELECT 1 FROM vendor_check_leave WHERE ticker=?", (sym,)).fetchone():
+                raise Skip("left alone")                 # an undo took the ticker meanwhile
+            c.executemany("UPDATE vendor_check_bars SET wrote=? WHERE ticker=? AND tf=? AND ts=? AND wrote IS NULL AND "
+                          "undone IS NULL", [(time.time(), sym, tf, t) for t, _f, _t in done])
+        try:
+            for tf, rows in by.items():
+                n += _swap(sym, tf, rows, log)
+        except Skip:
+            pass
+        _drop("ticker=? AND planned <= ?", (sym, held))
+        ish._invalidate_served_caches(sym, sorted(by))
+    return n
+
+
+def _drop(where: str, args: Sequence) -> None:
+    """Give up the planned bars `where` that were not written."""
+    from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(f"UPDATE vendor_check_bars SET undone=? WHERE wrote IS NULL AND undone IS NULL AND {where}",
+                  (time.time(), *args))
+        c.commit()
 
 
 def left_alone() -> set:
@@ -281,27 +383,35 @@ def resume(syms: Sequence[str]) -> None:
 
 def undo(syms: Sequence[str] = ()) -> dict:
     """Put back every bar the check wrote (to `syms`, or to every ticker), newest night first, each only while it is still
-    exactly as written; a bar written since is kept. LEAVES THOSE TICKERS ALONE from now on."""
+    exactly as written; a bar written since is kept. What was planned is dropped, and the packs are told. LEAVES THOSE
+    TICKERS ALONE from now on."""
     from api.services import bars_sqlite, intraday_split_heal as ish
     want = {s.upper() for s in syms}
     _mark("DELETE FROM vendor_check_leave WHERE ticker=?", ())          # (the tables exist)
-    by: dict = {}
-    for night, sym, tf, ts, *px in bars_sqlite._conn().execute(
-            "SELECT night, ticker, tf, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_log WHERE undone IS NULL "
-            "ORDER BY night DESC, ticker, tf, ts").fetchall():
-        if not want or sym in want:
+    by, planned = {}, set()
+    for wrote, night, sym, tf, ts, *px in bars_sqlite._conn().execute(
+            "SELECT wrote, night, ticker, tf, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE undone IS "
+            "NULL ORDER BY night DESC, ticker, tf, ts").fetchall():
+        if want and sym not in want:
+            continue
+        if wrote is None:
+            planned.add(sym)
+        else:
             by.setdefault((night, sym, tf), []).append((ts, tuple(px[5:]), tuple(px[:5])))
-    out: dict = {"tickers": sorted({k[1] for k in by}), "restored": 0, "kept": 0}
+    out: dict = {"tickers": sorted({k[1] for k in by} | planned), "restored": 0, "kept": 0}
     leave(sorted(want | set(out["tickers"])))                             # first: a check running now passes them by
     for (night, sym, tf), rows in by.items():
         def log(c, done, key=(night, sym, tf), rows=rows):
-            c.executemany("UPDATE vendor_check_log SET undone=? WHERE night=? AND ticker=? AND tf=? AND ts=?",
+            c.executemany("UPDATE vendor_check_bars SET undone=? WHERE night=? AND ticker=? AND tf=? AND ts=?",
                           [(time.time(), *key, t) for t, _f, _t in rows])
         n = _swap(sym, tf, rows, log)
         out["restored"] += n
         out["kept"] += len(rows) - n
+    for sym in planned:
+        _drop("ticker=?", (sym,))
     for sym in out["tickers"]:
         ish._invalidate_served_caches(sym, list(TFS))
+    publish()
     return out
 
 
@@ -435,7 +545,7 @@ def run(night: int, clock=None, splits=None) -> dict:
                 if n > left:
                     found, n, why = _first(found, left), left, "the rest another night"
                 _say(sym, found, dry)
-                n = n if dry else write(sym, night, found)
+                n = n if dry else plan(sym, night, found)
                 st["rows"] += n
                 _state["wrong_tickers"] += 1
                 _state["wrong_bars"] += n
@@ -454,6 +564,9 @@ def run(night: int, clock=None, splits=None) -> dict:
         if _state["tickers"] % 50 == 0:
             _save(st)
         time.sleep(REST * (time.thread_time() - busy))
+        tick(clock)
+    if not dry and st["rows"]:
+        publish()
     st["done"] = ended in ("done", "tonight's share is spent")
     if ended == "out of time":
         st["attempts"] -= 1                              # cut by the clock or the settle: not a failed attempt
@@ -474,6 +587,7 @@ def status() -> dict:
 def _fresh(running: bool = False, night: Optional[int] = None) -> None:
     _state.update(running=running, night=night, ended=None, tickers=0, wrong_tickers=0, wrong_bars=0, skipped={},
                   odd={"tickers": 0, "bars": 0, "recent": 0})
+    _looked[0] = 0.0
 
 
 _reset_for_tests = _fresh
