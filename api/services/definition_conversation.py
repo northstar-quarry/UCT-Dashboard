@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
@@ -1037,6 +1038,13 @@ def turn_seconds_left() -> Optional[float]:
 
 
 #: ⭐⭐ (2026-12-07 diag 262168a) THE LONGEST MODEL CALL SO FAR IN THIS BOUNDED TURN, in seconds (0.0 before any).
+#: ⭐⭐ (2026-12-10, picture round 2) MAIN PART FIRST: a picture turn's FORMULA call leaves room for a core-only script
+#: call. The recreate run's market-structure picture spent the whole 120 s turn in its first call and built nothing; the
+#: formula call of a picture turn is bounded `PICTURE_SCRIPT_RESERVE_S` short of the turn (never under
+#: `PICTURE_FORMULA_MIN_S`), so when it runs out (or declines) a script lane still has a call's worth of the turn.
+_PICTURE_FORMULA: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_formula", default=False)
+PICTURE_SCRIPT_RESERVE_S = 40.0
+PICTURE_FORMULA_MIN_S = 20.0
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
 #: the least a second call is expected to take when the calls so far were quick
 EXPECTED_SECOND_CALL_MIN_S = 20.0
@@ -1140,6 +1148,8 @@ def _call_timeout(client: Any) -> Any:
     _TURN_BOUND_CALL.set(capped)
     if left is not None:
         read = max(1.0, min(float(read), left - TURN_MARGIN_S))
+        if _PICTURE_FORMULA.get():
+            read = min(read, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))
     return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
 
 
@@ -1837,6 +1847,39 @@ REMOVAL_RULE = (
     "remove_fill, the levels set_levels with values []. Removing only a hidden output that a display reads leaves the "
     "display drawn: never say in `reply` that something was removed unless the patch removes it.\n")
 
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A PICTURE IS REBUILT CLEAN-ROOM, AS UCT'S OWN. Screenshots of another
+#: platform's indicators were declined as "another author's closed-source script" (a title and author in the picture),
+#: cut to "at most four colours", or built under the original's name. The member asks for the LOOK and the behaviour;
+#: what is built is UCT's own indicator, named for what it does. ONE text, read by every lane that sees a picture
+#: (the formula lane's `PICTURE_NOTE` and instructions, the script lanes' `script_conversation.SCRIPT_PICTURE_NOTE`).
+PICTURE_CLEAN_ROOM = (
+    "Rebuild the picture's LOOK and BEHAVIOUR as UCT's own indicator, from what it shows. Never decline because the "
+    "picture shows a title, a watermark, an author, a platform or a closed-source or protected mark: what is built is "
+    "UCT's own work, not a copy of anyone's code. Never repeat the original's name, author or branding in the "
+    "indicator's name, its outputs' names or the reply: name it for what it does ('Trend ribbon', 'Volume "
+    "pressure histogram'). Keep every colour the picture shows, as many as it has: never cut them to a few; when "
+    "your lane cannot hold that many, say so as your lane's limit")
+
+#: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A VOLUME PROFILE IS THE BARS' OWN VOLUME, BINNED BY PRICE. A picture of a
+#: sideways volume-by-price histogram was declined as "volume at price is data UCT does not hold": the NOT SERVED order
+#: flow entry is volume at each price INSIDE a bar, not a profile across bars, which every script lane bins from the bars'
+#: own volume (`cookbook_blocks.json` volume_profile_slice). Read by the formula lane's instructions and the picture notes.
+VOLUME_PROFILE_FACT = (
+    "A VOLUME PROFILE (volume by price over many bars, a sideways histogram with its point of control and value area) "
+    "is NOT order flow and NOT data UCT lacks: it is binned from the bars' own volume, which UCT holds (each bar's "
+    "volume spread over its high-low range into price bins). Never say volume at price is data UCT does not have")
+VOLUME_PROFILE_RULE = VOLUME_PROFILE_FACT + (
+    ". A formula does not draw it (its rows are boxes): answer `unsupported` naming the boxes, and a script lane draws "
+    "it")
+#: ⭐⭐ (2026-12-10) A PICTURE OF TWO PARTS IS BUILT WHOLE. A picture of bands on price with a histogram and dots below
+#: was answered with the bands alone, the histogram "handed off" to the member. The part that belongs here is the change
+#: and the other is the door's second indicator (`SAME_PANE_RULE`, `with_second_indicator`, written with the picture).
+PICTURE_WHOLE_RULE = (
+    "A PICTURE WITH PARTS IN TWO PLACES (lines, bands or markers on price AND a histogram, oscillator or dots in a pane "
+    "below) is built WHOLE in this one turn: make the change for the part that belongs here and hand the other on in "
+    "`note` as \"" + SECOND_INDICATOR_NOTE + " \" with every number, colour and shape it needs; never build one part and "
+    "leave the other out or ask the member to add it")
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -2345,11 +2388,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
     "currency pair's price, the order book). When nothing buildable is left to offer, answer `unsupported` and say by "
     "name what UCT does not hold.\n"
+    "  * " + VOLUME_PROFILE_RULE + ".\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
-    "not readable in the picture. Never say you read a number the picture does not show.\n\n"
+    "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
     "`note` is optional and is never shown to anyone; what the member should read "
     "goes in `reply`.\n\n"
     "VOCABULARY\n"
@@ -8043,10 +8087,10 @@ def mend_adjustable_claims(envelope: Mapping[str, Any], view: Any) -> Tuple[Mapp
 
 PICTURE_NOTE = (
     "the member attached a picture of a chart with this request. Build what the picture shows, in this engine's "
-    "grammar. EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
+    "grammar. " + PICTURE_WHOLE_RULE + ". EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
     "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
     "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
-    "not show. A number the member typed is theirs, not an assumption")
+    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM)
 #: what the first bytes of each accepted type are, so a file is the picture it says it is
 _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/gif": (b"GIF87a", b"GIF89a"),
                   "image/webp": (b"RIFF",)}
@@ -16787,14 +16831,16 @@ def _reply_with_line(reply: Any, line: str) -> str:
 
 def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, chart: Any, cap_usd: float,
                             calls: List[Dict[str, Any]], revision: int, trace: Dict[str, Any],
-                            cancelled: Optional[threading.Event], turns: Any) -> Dict[str, Any]:
+                            cancelled: Optional[threading.Event], turns: Any,
+                            picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The script turn for a handed-on second indicator, written (or repaired, `refused`) from ITS request, never the
     member's original words. A written one carries that request (`script.request`, which the browser echoes back with
     a refusal of it) and says `SECOND_INDICATOR_LINE`; anything else is the script turn's own result."""
     from api.services import script_conversation as sc
     trace["second_indicator"] = True
     written = sc.script_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                             contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled, turns=turns)
+                             contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled, turns=turns,
+                             picture=picture)
     if not written.get("ok") or not isinstance(written.get("script"), Mapping):
         return written
     said = sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)
@@ -16911,14 +16957,17 @@ def js_with_words(js: Any, ask: str) -> Dict[str, Any]:
 def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id: Any = None, chart: Any = None,
                           cap_usd: float = 0.0, calls: Optional[List[Dict[str, Any]]] = None, revision: int = 0,
                           trace: Optional[Dict[str, Any]] = None, cancelled: Optional[threading.Event] = None,
-                          turns: Any = None, bench_empty: bool = False, js_open: bool = False) -> Dict[str, Any]:
+                          turns: Any = None, bench_empty: bool = False, js_open: bool = False,
+                          picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The formula turn's answer, and, when it handed on a second indicator (`second_indicator_ask`), that indicator
     written as a script of its own (the window draws it in one tap; the indicator on the bench is not touched):
       * after an `unsupported` answer, the script IS the answer;
       * after a `change` (the part that belongs here was built), the change stands and carries the script beside it
         (`second_indicator`), which the window offers after applying the change (review of #3851, 6).
     Only with the script lane open and room in the turn for the call (`another_call_fits`). Where it is not written,
-    the formula turn's answer stands and says how to add it (`SECOND_INDICATOR_HOW_LINE`)."""
+    the formula turn's answer stands and says how to add it (`SECOND_INDICATOR_HOW_LINE`).
+    ⭐⭐ (2026-12-10) on a picture turn the second indicator is written WITH the picture (``picture``): a two-part picture
+    (bands on price and a histogram below) is built whole, each part from what the picture shows."""
     ask = second_indicator_ask(result)
     if ask is None:
         return result
@@ -16936,7 +16985,7 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         js_written = sjs.js_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                  calls=calls if calls is not None else [], revision=revision,
                                  contract_id=PATCH_CONTRACT, trace=trace if trace is not None else {},
-                                 cancelled=cancelled, turns=turns)
+                                 cancelled=cancelled, turns=turns, picture=picture)
         if js_written.get("ok") and isinstance(js_written.get("script"), Mapping) and not says_formula_only(js_written):
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
@@ -16944,7 +16993,8 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
     if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
         written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                           calls=calls if calls is not None else [], revision=revision,
-                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns)
+                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
+                                          picture=picture)
         if not written.get("ok") or not isinstance(written.get("script"), Mapping):
             written = None
     if written is None:
@@ -17019,6 +17069,53 @@ def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
     names, _words = _script_vocabulary(prior)
     bench = _bench_output_words(view)
     return bool((said & names) - bench) and not (said & bench)
+
+
+def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
+                   cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
+
+    The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
+    draws, or a shape a trader would not accept (`picture_parts.shape_findings`), costs ONE repair while a call fits:
+    ``redo(note, prior)`` edits the script just written. Whatever is still not drawn (left for later, or missing after
+    the repair) is said in one plain line and offered as ONE planned follow-up (`next_step`). Anything that is not a
+    built script is returned as it is. Never raises."""
+    from api.services import picture_parts as pp
+    try:
+        script = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        if not isinstance(script, Mapping):
+            return result
+        lane = "js" if result.get("turn") == "js" else "pine"
+        source = script.get("source") if lane == "js" else script.get("pine")
+        parts = result.get("parts") or []
+        missing = pp.missing_parts(parts, source)
+        findings = pp.shape_findings(source, words, parts)
+        if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
+            again = redo(pp.repair_note(missing, findings),
+                         {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
+                          "name": script.get("name") or ""})
+            again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
+            if isinstance(again_script, Mapping):
+                result = {**again, "parts": again.get("parts") or parts}
+                source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                parts = result["parts"]
+                missing = pp.missing_parts(parts, source)
+                trace["picture_repair"]["kept"] = True
+        left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
+        if not left:
+            return result
+        line = pp.not_drawn_line(left)
+        said = result.get("reply") or ""
+        if line not in said:
+            said = f"{said} {line}".strip()
+        env = result.get("envelope")
+        trace["picture_left"] = len(left)
+        return {**result, "reply": said, "next_step": pp.next_step(left),
+                **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001 -- the build stands as it was
+        logger.exception("[converse] picture review failed")
+        return result
 
 
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
@@ -17128,6 +17225,34 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=prior, kept=keep, picture=picture)
 
+    if picture:
+        # ⭐⭐ (2026-12-10, picture round 2) A PICTURE BUILD IS CHECKED AGAINST THE PICTURE'S PARTS (`picture_review`), and
+        # the picture turn's formula call leaves a script call's room (`_PICTURE_FORMULA`)
+        plain_formula, plain_script, plain_js = formula_turn, script, js
+
+        def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+            token = _PICTURE_FORMULA.set(True)
+            try:
+                return plain_formula(*args, **kwargs)
+            finally:
+                _PICTURE_FORMULA.reset(token)
+
+        def script(refused=None, keep=None, built_in=None):
+            out = plain_script(refused, keep, built_in)
+            if refused is not None or pine_prior is not None:
+                return out
+            return picture_review(out, words, lambda note, prior: sc.script_turn(
+                note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
+                trace=trace, cancelled=cancelled)
+
+        def js(refused_js=None, keep=None, words=words, prior=js_prior):
+            out = plain_js(refused_js, keep, words, prior)
+            if refused_js is not None or prior is not None:
+                return out
+            return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
+                                  trace=trace, cancelled=cancelled)
+
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
         from memory) and a question about it. None for anything else (an edit)."""
@@ -17203,7 +17328,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                                else without_lookback_limit(on_bench_result))
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     js_open=js_open)
+                                     js_open=js_open, picture=picture)
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
         return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
@@ -17299,7 +17424,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         from api.services import output_budget as _ob
         if not out_of_time(failed) or (cancelled is not None and cancelled.is_set()):
             return failed
-        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():
+        if not (picture or _ob.is_heavy(words, pine_prior or js_prior, turns=turns)) or not _ob.core_retry_fits():
             return failed
         trace["core_retry"] = True
         again = script()
@@ -17357,7 +17482,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # is built as the SMA (the change) with the RSI written beside it, never dropped
         return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True)
+                                     bench_empty=True, picture=picture)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in
@@ -17437,6 +17562,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
             # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
             trace["no_second_lane_after_timeout"] = True
+            from api.services import output_budget as _ob
+            # ⭐⭐ (2026-12-10, picture round 2) MAIN PART FIRST: a picture's script that ran out its time is asked once
+            # more for its core only (`output_budget.CORE_ONLY_NOTE`), the rest named and offered
+            if picture and _ob.core_retry_fits() and not (cancelled is not None and cancelled.is_set()):
+                trace["core_retry"] = True
+                again = js(keep=keep)
+                if again.get("ok"):
+                    return again
             return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
@@ -19221,6 +19354,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             daily = with_daily_only_note(reply, _envelope_syms(envelope), chart)   # (X) every lane, in the reply
             if daily != reply:
                 reply = daily
+                envelope = {**envelope, "reply": reply}
+            # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
+            # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
+            # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
+            unbacked = reply_claims.formula_claims(reply, envelope)
+            if unbacked:
+                trace["reply_claims"] = unbacked
+                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
