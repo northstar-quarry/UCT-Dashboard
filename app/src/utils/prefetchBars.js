@@ -18,6 +18,7 @@ import { seriesCacheTf, barsSessionQuery, barsGridQuery } from '../components/ch
 import { setViewShowExtended } from './viewSession'
 import { isBarsSymbol } from './barsSymbol'
 import { noteServerDate, monoNow, serverNow, serverStampNow } from '../lib/serverClock'
+import { guardedFetch, lineGuardOn, HEADERS_DEADLINE_MS } from './lineGuard'
 import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
@@ -532,14 +533,19 @@ export async function _chartLaneFetch(url, signal) {
   // adopted by its EXACT url, once, with the time it was SENT (its answer's server-clock sample and as-of are that
   // request's); a failed or non-ok early answer is no answer, and this request is sent as it always was
   const early = takeBootChartBars(url)
-  let r = early ? await early.p : null
+  // (the guard: an early answer that never comes is no answer)
+  let r = early ? await (lineGuardOn() ? Promise.race([early.p, new Promise((res) => { setTimeout(() => res(null), HEADERS_DEADLINE_MS) })]) : early.p) : null
   let sentAt = early ? early.sentAt : monoNow()
   let sentServer = null
   try { sentServer = serverNow() - (early ? monoNow() - early.sentAt : 0) } catch { sentServer = null }
   if (!r) {
     if (early) { sentAt = monoNow(); try { sentServer = serverNow() } catch { sentServer = null } }
-    r = await fetch(url, signal ? { signal } : undefined)
+    return guardedFetch((sig) => fetch(url, sig ? { signal: sig } : undefined), (res) => _chartAnswer(res, sentAt, sentServer), signal)
   }
+  return _chartAnswer(r, sentAt, sentServer)
+}
+/** One bars answer read: its rows (with the time they are as of), or the tagged error. */
+async function _chartAnswer(r, sentAt, sentServer) {
   // ⭐ (2026-11-25) a bars answer is a sample of the server's clock (lib/serverClock.js: the roll decisions' `now`), on the
   // monotonic clock, and never one a cache could have served (review of #2733: its Date is the cached answer's, not now)
   try {

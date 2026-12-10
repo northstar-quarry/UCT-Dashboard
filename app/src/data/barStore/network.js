@@ -49,6 +49,7 @@ import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
 import { barsSessionQuery, drawnInRth } from '../../components/chart/barTime'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
+import { lineGuardOn, STALE_ASK_MS } from '../../utils/lineGuard'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
@@ -2869,6 +2870,16 @@ export function createNetwork({
       if (!r || r.refs <= 0) return
       if (abort && r.inflight) { r.inflight.ac?.abort(); r.inflight = null }   // its answer is dropped
       if (abort && r.back) { r.back.ac?.abort(); r.back = null }
+      // (2026-12-10, utils/lineGuard) A REQUEST OUT THIS LONG WHEN SOMETHING SAYS ASK (the stream is back, the member's Retry) is
+      // not joined: it went out on a line that may be gone. Given up as a timed-out one (`_tick` asks again at once).
+      if (!abort && lineGuardOn() && r.inflight?.kind === 'tail' && now() - r.inflight.sentAt >= STALE_ASK_MS) {
+        const old = r.inflight
+        old.timedOut = true
+        r.inflight = null
+        try { old.ac?.abort() } catch { /* gone */ }
+        _schedule(r, 0)
+        return
+      }
       // (#3034 a1) a retry of a cut short needs no mark of its own: the tail it asks is deeper than EDGE_TAIL_BARS, and
       // ANY such answer ends the cut short (_tailJob). One guard, not two: a mark here was a second copy (mutant S13
       // survived it) that hid the one that matters (mutant S2 survived that).

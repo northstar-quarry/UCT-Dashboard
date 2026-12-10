@@ -11,6 +11,7 @@
 //
 // No dependency on React, the BarStore or the DOM: it runs on the page or in a Worker, and `fetch`
 // is a parameter so the tests drive it.
+import { guardedFetch } from '../../utils/lineGuard'
 import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
 import { adjustColumns, cleanSplitTable } from './adjust'
@@ -161,14 +162,17 @@ export function createHistorySource(o = {}) {
         // ⭐ (2026-11-29) the page boot's ask of this index (lakeIndex.js startBootLakeIndex), adopted once by exact URL;
         // a failed one is no answer, and this read asks as it always did
         const early = takeBootLakeIndex(url)
-        const res = (early && await early) || await get(url, signal)
-        if (res.status === 404) return null
-        if (!res.ok) throw new HistoryError(`index ${symbol}: HTTP ${res.status}`, { status: res.status })
-        const doc = await res.json()
-        if (!doc || doc.symbol !== symbol || typeof doc.series !== 'object' || doc.series === null) {
-          throw new HistoryError(`index ${symbol}: not this symbol's index`)
+        const read = async (res) => {
+          if (res.status === 404) return null
+          if (!res.ok) throw new HistoryError(`index ${symbol}: HTTP ${res.status}`, { status: res.status })
+          const doc = await res.json()
+          if (!doc || doc.symbol !== symbol || typeof doc.series !== 'object' || doc.series === null) {
+            throw new HistoryError(`index ${symbol}: not this symbol's index`)
+          }
+          return doc
         }
-        return doc
+        const had = early && await early
+        return had ? read(had) : guardedFetch((sig) => get(url, sig), read, signal)
       })()
       indexes.set(symbol, p)
       // bounded (review of #1880: list warms load indexes too); a forgotten index is only read again
@@ -193,10 +197,9 @@ export function createHistorySource(o = {}) {
   const abortReason = (signal) => signal.reason ?? new DOMException('The load was aborted', 'AbortError')
   function readPiece(url, signal) {
     const start = () => {
-      const p = (async () => {
-        const res = await get(url, signal)
-        return { status: res.status, ok: res.ok, headerJson: res.headers.get(HEADER_NAME), buf: res.ok ? await res.arrayBuffer() : null }
-      })()
+      const p = guardedFetch((sig) => get(url, sig), async (res) => (
+        { status: res.status, ok: res.ok, headerJson: res.headers.get(HEADER_NAME), buf: res.ok ? await res.arrayBuffer() : null }
+      ), signal)
       inflight.set(url, p)
       const settle = () => { if (inflight.get(url) === p) inflight.delete(url) }
       p.then(settle, settle)
