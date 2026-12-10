@@ -1374,6 +1374,9 @@ export function createPrefetch(o = {}) {
     // (2026-12-10: a dated window too. Its rows are the whole day's, and counted whole a view 40% drawn read as covered)
     const rthView = !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
     if (!rthView) return all
+    // ...unless it holds what a read for this many rows asks (coverRows windowReadRows): an ordinary jump's first page draws
+    // about 468 of the 600 the switch names, and going back to it would read it again for nothing
+    if (p.window && all >= windowReadRows(upTo)) return Math.max(upTo, 1)
     const n = rthRowCount(s.bars, s.developing, upTo)
     // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds
     // every regular-session bar the server can serve of it (the pack says so: persist.deviceRthWhole), so there is
