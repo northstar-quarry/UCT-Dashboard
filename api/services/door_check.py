@@ -37,7 +37,7 @@ SERIES = frozenset({"open", "high", "low", "close", "volume", "hl2", "hlc3", "oh
 
 #: identity functions: a part that names one is not built without it. Each maps to the names a build may use for it.
 IDENTITY: Dict[str, frozenset] = {
-    "sma": frozenset({"sma"}), "ema": frozenset({"ema"}), "wma": frozenset({"wma"}), "rma": frozenset({"rma"}),
+    "sma": frozenset({"sma", "sum", "average", "mean"}), "ema": frozenset({"ema"}), "wma": frozenset({"wma"}), "rma": frozenset({"rma"}),
     "hma": frozenset({"hma"}), "vwma": frozenset({"vwma"}), "vwap": frozenset({"vwap"}),
     "rsi": frozenset({"rsi"}), "atr": frozenset({"atr", "tr", "truerange"}), "adx": frozenset({"adx", "dmi"}),
     "macd": frozenset({"macd"}), "obv": frozenset({"obv"}), "cci": frozenset({"cci"}), "mfi": frozenset({"mfi"}),
@@ -55,7 +55,7 @@ CHANGE_FUNCS = frozenset({"roc", "change", "mom"})
 #: spec visual kind -> the build's visual kinds that honour it
 VISUAL_OK: Dict[str, frozenset] = {
     "line": frozenset({"line", "histogram", "area", "level"}),
-    "histogram": frozenset({"histogram"}),
+    "histogram": frozenset({"histogram", "line"}),          # columns vs a line is a style, not a missing part
     "marker": frozenset({"marker", "label"}),
     "label": frozenset({"label", "marker_text"}),
     "background": frozenset({"background"}),
@@ -77,6 +77,16 @@ VISUAL_WORDS = {"line": "a line", "histogram": "columns (a histogram)", "marker"
 
 #: numbers too common to say anything (a scale, a boolean, a percent base)
 TRIVIAL = frozenset({0.0, 1.0, -1.0, 100.0})
+#: the units of a member's number the build must hold (a count or a time of day has too many equivalent shapes)
+NUMBER_UNITS = frozenset({"bars", "days", "percent", "multiple", "price", "points"})
+#: the units of a chosen number that must be a setting (a length, a threshold in percent or multiples)
+INPUT_UNITS = frozenset({"bars", "days", "percent", "multiple"})
+#: the series whose absence is a missing part by itself (the classic: "on volume" built without volume). A build that
+#: reads the high through another shape (a highest of the close, a served 52-week high) is a reading, not a miss.
+REQUIRED_SERIES = frozenset({"volume"})
+#: visuals whose run count says something: a drawing that left nothing on the bars (a marker that never fired is
+#: `door_self_verify.check_events`'s, and may be a rare event)
+DRAWN_KINDS = frozenset({"label", "box", "line_drawing", "polyline", "table"})
 
 
 @dataclass
@@ -90,6 +100,8 @@ class Finding:
 class Artifact:
     """A build, reduced to what a spec can be traced against."""
     lane: str
+    #: a formula PATCH seen without the definition it changes: what it does not show cannot be judged
+    partial: bool = False
     funcs: Set[str] = field(default_factory=set)
     series: Set[str] = field(default_factory=set)
     lags: Set[Tuple[str, int]] = field(default_factory=set)
@@ -130,7 +142,9 @@ def needs_of(operand: Any) -> Needs:
     if not isinstance(operand, str):
         return out
     for m in re.finditer(r"\bsym\(\s*([A-Za-z0-9.:^!_-]{1,24})\s*\)", operand):
-        out.symbols.add(m.group(1).upper().split(":")[-1])
+        sym = m.group(1).upper().split(":")[-1]
+        if len(sym) >= 2:                          # a one-letter placeholder (`sym(X)`) names nothing
+            out.symbols.add(sym)
     toks = _TOKEN.findall(re.sub(r"\bsym\([^)]*\)", "", operand))
     for i, t in enumerate(toks):
         nxt = toks[i + 1] if i + 1 < len(toks) else ""
@@ -237,6 +251,8 @@ def from_formula(envelope: Any, working: Any = None) -> Artifact:
             art.visuals.add("alert")
     if isinstance(working, Mapping):
         _walk(working.get("plots") or [], art)
+    art.partial = not any(isinstance(o, Mapping) and o.get("op") == "create" for o in ops or []) \
+        and not isinstance(working, Mapping)
     try:
         art.text = json.dumps(list(ops or []) + ([working] if isinstance(working, Mapping) else []), default=str)
     except (TypeError, ValueError):
@@ -490,9 +506,32 @@ def check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]] = None) 
         return []
 
 
+def _self_lags(part: Mapping[str, Any]) -> Set[Tuple[str, int]]:
+    """The past values a part compares a series WITH ITSELF to (``volume > volume[1]``): the one lag shape whose
+    absence is a missing rule. A lag inside a larger expression (a return, a count of closes) has many builds."""
+    out: Set[Tuple[str, int]] = set()
+    for c in part.get("conditions") or []:
+        if not isinstance(c, Mapping):
+            continue
+        left, right = needs_of(c.get("left")), needs_of(c.get("right"))
+        for a, b in ((left, right), (right, left)):
+            if len(a.series) == 1 and not a.funcs and not a.lags and not b.funcs and len(b.lags) == 1 \
+                    and next(iter(b.lags))[0] in a.series:
+                out |= b.lags
+    return out
+
+
+def _has_func(name: str, funcs: Set[str]) -> bool:
+    """A build computes ``name`` (one of its names, or a variant of one: `atrPine`, `atrp`)."""
+    return any(f == alias or f.startswith(alias) for alias in IDENTITY[name] for f in funcs)
+
+
 def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> List[Finding]:
     if not isinstance(spec, Mapping) or spec.get("kind") not in ("new", "edit", "impossible"):
         return []
+    from api.services import door_spec
+    if door_spec.act_of(spec) != "build" or art.partial:
+        return []                                  # an open reading, or a patch seen without what it changes
     found: List[Finding] = []
     text_upper = art.text
     for part in _checked_parts(spec):
@@ -502,46 +541,53 @@ def _check(spec: Any, art: Artifact, record: Optional[Mapping[str, Any]]) -> Lis
         missing: List[str] = []
         for operand in _operands(part):
             need = needs_of(operand)
-            for s in sorted(need.series):
+            for s in sorted(need.series & REQUIRED_SERIES):
                 if s not in art.series and not any(s == ls for ls, _n in art.lags):
                     missing.append(f"it never reads {_SERIES_WORDS.get(s, s)}")
-            for s, n in sorted(need.lags):
-                if (s, n) not in art.lags and s in art.series | {ls for ls, _ in art.lags}:
-                    missing.append(f"it never compares with {_SERIES_WORDS.get(s, s)} {n} bar{'s' if n != 1 else ''} "
-                                   f"back (`{s}[{n}]`)")
             for f in sorted(need.funcs):
-                if f in IDENTITY and not (IDENTITY[f] & art.funcs):
+                if f in IDENTITY and not _has_func(f, art.funcs):
                     missing.append(f"it never computes `{f}`")
-                elif f in CHANGE_FUNCS:
-                    pass                            # a change is many shapes; its series is checked above
-            for sym in sorted(need.symbols):
+            for sym in sorted(need.symbols):  # noqa: B007
                 if not re.search(r"(?<![A-Z0-9])" + re.escape(sym) + r"(?![A-Z0-9])", text_upper):
                     missing.append(f"it never reads {sym}")
+        for s, n in sorted(_self_lags(part)):
+            if (s, n) not in art.lags and (s in art.series or any(s == ls for ls, _ in art.lags)):
+                missing.append(f"it never compares with {_SERIES_WORDS.get(s, s)} {n} bar{'s' if n != 1 else ''} "
+                               f"back (`{s}[{n}]`)")
         for said in dict.fromkeys(missing):
             found.append(Finding("operand-missing", pid, f"the ask's rule `{rule}` is not in the build: {said}"))
         for name, p in params.items():
             value, unit = p.get("value"), p.get("unit")
+            if (isinstance(value, str) and p.get("provenance") == "member" and unit != "colour"
+                    and re.fullmatch(r"[A-Z][A-Z0-9]{1,5}", value)
+                    and not re.search(r"(?<![A-Z0-9])" + re.escape(value) + r"(?![A-Z0-9])", art.text)):
+                found.append(Finding("operand-missing", pid, f"the member's {value} ({name}) is not in the build: it "
+                                                             f"never reads {value}"))
+                continue
             if unit == "colour" or isinstance(value, str):
-                if isinstance(value, str) and p.get("provenance") == "member":
-                    if not any(colour_matches(value, c) for c in art.colours) and art.lane != "formula" \
-                            and _hue(value) is not None:
-                        found.append(Finding("colour-missing", pid,
-                                             f"the member's colour {value} for {part.get('what') or pid} is not in the "
-                                             "build"))
-                    elif p.get("editable") is True and art.lane in ("pine", "js") and not any(
-                            colour_matches(value, c) for c in art.editable_colours):
-                        found.append(Finding("not-editable", pid,
-                                             f"the colour {value} ({name}) is fixed in the code; the member asked for it "
-                                             "to be a setting (an input)"))
+                if not isinstance(value, str) or _hue(value) is None:
+                    continue
+                if p.get("provenance") == "member" and art.lane != "formula" and not any(
+                        colour_matches(value, c) for c in art.colours):
+                    found.append(Finding("colour-missing", pid,
+                                         f"the member's colour {value} for {part.get('what') or pid} is not in the "
+                                         "build"))
+                elif p.get("editable") is True and art.lane in ("pine", "js") and not any(
+                        colour_matches(value, c) for c in art.editable_colours):
+                    found.append(Finding("not-editable", pid,
+                                         f"the colour {value} ({name}) is fixed in the code; the member asked for it "
+                                         "to be a setting (an input)"))
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or float(value) in TRIVIAL:
                 continue
             forms = _forms(float(value), unit)
-            if p.get("provenance") == "member" and not _has(art.numbers, forms):
+            forms += [abs(f) for f in forms]           # a unary minus is its own node in a tree
+            if p.get("provenance") == "member" and unit in NUMBER_UNITS and not _has(art.numbers, forms):
                 found.append(Finding("number-missing", pid,
                                      f"the member's {_num(value)}{' %' if unit == 'percent' else ''} ({name}) for "
                                      f"`{rule}` is not in the build"))
-            elif art.lane in ("pine", "js") and _has(art.numbers, forms) and not _has(art.editable, forms):
+            elif (art.lane in ("pine", "js") and (unit in INPUT_UNITS or p.get("editable") is True)
+                  and _has(art.numbers, forms) and not _has(art.editable, forms)):
                 found.append(Finding("not-editable", pid,
                                      f"the number {_num(value)} ({name}) in `{rule}` is fixed in the code; make it an "
                                      f"input with {_num(value)} as its default so it can be changed in settings"))
@@ -597,7 +643,7 @@ def _visual_findings(spec: Mapping[str, Any], art: Artifact, record: Optional[Ma
                                f"the ask wants {VISUAL_WORDS.get(kind, kind)}"
                                + (f" for `{part}`" if part else "") + ", and the build draws none"))
             continue
-        if isinstance(record, Mapping) and record.get("outputs") is not None:
+        if kind in DRAWN_KINDS and isinstance(record, Mapping) and record.get("outputs") is not None:
             n = _drawn_count(str(kind), record)
             if n == 0:
                 out.append(Finding("visual-not-drawn", part or str(kind),

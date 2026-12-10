@@ -122,6 +122,16 @@ def test_another_symbol_is_traced():
     assert door_check.check(spec, door_check.from_pine(pine.replace("SECTOR:ETF", "AMEX:XLK"))) == []
 
 
+def test_a_symbol_the_member_named_as_a_parameter():
+    spec = {**SPEC, "parts": [{"id": "bench", "role": "value", "what": "benchmark", "conditions": [],
+                               "expression": "close / sym($b).close",
+                               "parameters": [{"name": "b", "value": "XLK", "unit": "other", "provenance": "member"}]}],
+            "visuals": []}
+    pine = 'indicator("rs")\nb = request.security("SECTOR:ETF", "D", close)\nplot(close / b)\n'
+    assert [f.code for f in door_check.check(spec, door_check.from_pine(pine))] == ["operand-missing"]
+    assert door_check.check(spec, door_check.from_pine(pine.replace("SECTOR:ETF", "XLK"))) == []
+
+
 def test_a_pine_number_must_be_an_input():
     spec = {**SPEC, "parts": [{"id": "trend", "role": "line", "what": "50 SMA", "expression": "sma(close, $len)",
                                "conditions": [], "parameters": [{"name": "len", "value": 50, "unit": "days",
@@ -148,8 +158,11 @@ def test_a_colour_the_member_asked_to_be_editable():
     assert door_check.check(spec, door_check.from_pine(ok)) == []
 
 
+_BARE = [{"id": "x", "role": "value", "what": "x", "conditions": [], "parameters": []}]
+
+
 def test_a_missing_visual_is_found():
-    spec = {**SPEC, "parts": [], "visuals": [{"kind": "gradient", "part": None}]}
+    spec = {**SPEC, "parts": _BARE, "visuals": [{"kind": "gradient", "part": None}]}
     bands = _env(_s("close"), {"op": "set_color_states", "output": "sig", "states": [{"when": "x", "color": "#f00"}]})
     ramp = _env(_s("close"), {"op": "set_color_states", "output": "sig",
                               "ramp": {"from": "#F23645", "to": "#089981", "low": 30, "high": 70}})
@@ -160,7 +173,7 @@ def test_a_missing_visual_is_found():
 
 
 def test_a_visual_that_drew_nothing_is_found():
-    spec = {**SPEC, "parts": [], "visuals": [{"kind": "box"}]}
+    spec = {**SPEC, "parts": _BARE, "visuals": [{"kind": "box"}]}
     pine = 'indicator("b", overlay=true)\nif close > open\n    box.new(bar_index - 5, high, bar_index, low)\n'
     art = door_check.from_pine(pine)
     none = {"outputs": {}, "drawings": {"live": {"box": 0}, "ops": 40, "lost": None}}
@@ -183,6 +196,23 @@ def test_an_edit_checks_only_what_it_changes():
 def test_a_question_or_no_spec_says_nothing():
     art = door_check.from_formula(WITHOUT_RISING)
     assert door_check.check(None, art) == [] and door_check.check({**SPEC, "kind": "question"}, art) == []
+    open_reading = {**SPEC, "ambiguities": [{"question": "which?", "material": True, "standard_default": None}]}
+    assert door_check.check(open_reading, art) == []          # a reading the member has not chosen is not judged
+
+
+def test_a_patch_seen_without_its_definition_is_not_judged():
+    patch = {"disposition": "change", "ops": [{"op": "set_style", "output": "sig", "color": "#ff9800"}]}
+    assert door_check.check(SPEC, door_check.from_formula(patch)) == []
+    working = {"plots": [{"key": "sig", "tree": WITHOUT_RISING["ops"][0]["outputs"][0]["tree"]}]}
+    assert door_check.from_formula(patch, working).partial is False
+
+
+def test_a_lag_inside_a_larger_expression_is_not_required():
+    spec = {**SPEC, "parts": [{"id": "ret", "role": "line", "what": "daily return",
+                               "expression": "close / close[1] - 1", "conditions": [], "parameters": []}],
+            "visuals": []}
+    served = _env(_call("roc", _s("close"), _num(1)))
+    assert door_check.check(spec, door_check.from_formula(served)) == []
 
 
 def test_repair_note_names_the_rule():
