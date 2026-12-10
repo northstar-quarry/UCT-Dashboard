@@ -3,7 +3,7 @@
 // waiter, and the next ask for the same URL is sent again.
 //   HS1 the lane: two hung reads, a third waits; a minute on it goes, and the hung URL asked again is a new request
 //   HS2 CONTROL not before the minute; a chart's own request (visible) goes at once all along, and is never given up by this
-//   HS3 the warm queue (prefetchBars): two hung jobs, the third runs after the minute
+//   HS3 the warm queue (prefetchBars): hung jobs give way, and every symbol is asked for in the end
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { STALL_MS } from './stalledFetch'
 
@@ -54,10 +54,13 @@ describe('two hung background reads', () => {
     expect((await p).bars).toEqual([2])
   })
   it('HS3 the warm queue: a hung job frees its slot too', async () => {
-    lane.prefetchBars(['AAA', 'BBB', 'CCC'], '5')
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(pending.length, 'NON-VACUITY: two jobs out, the third waits').toBe(2)
-    await vi.advanceTimersByTimeAsync(STALL_MS + 5000)
-    expect(new Set(urls().map((u) => u.match(/bars\/(\w+)/)[1]))).toEqual(new Set(['AAA', 'BBB', 'CCC']))
+    const syms = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'HHH']
+    const askedFor = () => new Set(urls().map((u) => /^\/api\/bars\/(\w+)/.exec(u)?.[1]).filter(Boolean))   // (each name is looked up too)
+    lane.prefetchBars(syms, '5')
+    await vi.advanceTimersByTimeAsync(STALL_MS - 5000)
+    const held = askedFor().size
+    expect(held, 'NON-VACUITY: the two slots are held').toBe(2)
+    await vi.advanceTimersByTimeAsync(STALL_MS * 8)
+    expect(askedFor()).toEqual(new Set(syms))
   })
 })
