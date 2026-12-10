@@ -122,8 +122,36 @@ SEQUENCE_RULE = (
     "JavaScript), move to a stage only from the stage before it, and go back to the start when the sequence fails or "
     "completes. A stage's own condition is never the signal on its own: a bounce counts only after the oversold stage "
     "it follows. For successive swings, keep each finished swing stored (its high, low and depth) and compare the new "
-    "one with the one before it, not with a fixed window. In the reply, name the stages and what sends the sequence "
-    "back to the start.")
+    "one with the one before it, not with a fixed window. Every stage transition the member names gets its own marker "
+    "on the bar it happens (a shape or a label), an exit or fail stage is reachable only from the stages the member "
+    "said lead to it, one bar never passes two stages, and a stage is entered only when ALL of its named conditions "
+    "hold (a flag needs its pullback, not drying volume alone). In the reply, name the stages, their markers and what "
+    "sends the sequence back to the start.")
+
+#: ⭐⭐ (2026-12-10, blind grade class-d57c5d-h) four drawing rules, each a class: the zigzag (drawing_set-002) and the
+#: VCP pullbacks kept the FIRST pivot and missed a later, more extreme one; the round-number ladder (drawing_set-020) was
+#: a per-bar staircase; supply/demand zones (drawing_set-016) spanned the impulse wick; "above the bar" labels
+#: (drawing_set-019) were centred on the high.
+SWING_EXTREME_RULE = (
+    "A SWING'S HIGH (or low) IS ITS MOST EXTREME BAR until the opposite swing confirms. When a later pivot in the same "
+    "direction goes beyond the current swing's extreme before the opposite pivot confirms, MOVE the swing to it (the "
+    "stored price and bar, the last leg's endpoint and its label); never keep the first pivot and skip the later, "
+    "more extreme one. A pullback is measured from the swing high to the LOWEST low before the next swing high, not "
+    "to the first pivot low after it.")
+LEVEL_GRID_RULE = (
+    "LEVELS AROUND THE CURRENT PRICE (N round-number levels, a price ladder, levels near price) are FIXED horizontal "
+    "lines anchored at the LAST bar's price and drawn across the chart (Pine: lines made on barstate.islast; "
+    "JavaScript: bar.line on bar.isLast), never a per-bar floor(close / step) that moves with every close. A lane that "
+    "cannot read the last bar's price says so and offers the script. One setting holds the step and every level "
+    "reads it; each level's name is in plain words (\"+$10\", \"Base\"), never the formula.")
+ZONE_BASE_RULE = (
+    "A SUPPLY OR DEMAND ZONE spans the BASE the move left from: the candle or candles just before the impulse (their "
+    "full range, or their bodies when the member says so), not the impulse candle's own wick. A zone mitigated and "
+    "kept (turned grey) does not count against the cap of live zones.")
+LABEL_ABOVE_RULE = (
+    "A LABEL \"ABOVE THE BAR\" (or below it) sits clear of the bar: Pine label.new with yloc=yloc.abovebar (yloc.belowbar), "
+    "or at the high with style label_down; JavaScript bar.label at bar.high with style 'down' (bar.low with 'up'); "
+    "never centred on the high.")
 
 #: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
 UNCOLOURED_STATE_RULE = (
@@ -325,6 +353,7 @@ RULES = tuple(r for r in (
     ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
     SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
 RULES += (SEQUENCE_RULE,)   # (2026-12-10) an ordered sequence is a state machine, every lane
+RULES += (SWING_EXTREME_RULE, LEVEL_GRID_RULE, ZONE_BASE_RULE, LABEL_ABOVE_RULE)   # (2026-12-10) class-d57c5d-h
 
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
