@@ -1,0 +1,199 @@
+"""The weekly / monthly EXCEPTIONS packs: the server's W / M bars a device cannot build from its daily (2026-12-10).
+
+A device holds each ticker's WHOLE daily (the D pack). Its weeks and months are that daily resampled (app/src/data/deviceStore/
+resample.js), except where the server serves something else: an old vendor value, a correction, a row older than the daily.
+Measured 2026-12-10 on 155 tickers: three in four differ in 5 bars or fewer, 95% in 400 or fewer. So the W and M packs of
+the nightly seed carry only those bars, main and ext tickers together, and NO NUMBER CHANGES FOR ANYBODY: daily + exceptions
+IS what the server answers, for every completed period, by construction:
+
+  * the daily is the very D pack of this build (its bytes), so what is compared is what the device will build from;
+  * the server's rows are BARS-API's own (`wm_served`: the newest 600 served rows) and, older than those, this worker's sealed
+    history, which is what /api/bars-history answers a member from, joined by the client's seam rule;
+  * a ticker it cannot prove is not in the packs, and a device asks the server for it, as before. A ticker the vendor lists
+    a split for in the last 130 days is proven only where the two stores AGREE (every bar of bars-api's is in this
+    worker's daily, within SPLIT_TOL): a split mended as a chart is served moves no history_rev, so rows on the wrong
+    scale would stay on the device. No split list tonight: no packs.
+
+A ticker with no exception carries its newest completed bar (so it is named). The packs are not `whole` (an older client
+refuses them), and their `series_from` is the `history_rev` bars-api stated for those rows: the device's copy carries it,
+so the first answer of another history replaces the copy (barStore reducer `histRose`). A device uses them only with a D
+copy of the SAME build (resample.composeServed).
+
+AFTER THE BUILD IS PUBLISHED AND MARKED DONE (ffseed `wm_step`): no pack, no manifest and no marker ever waits for these, and a
+restart meanwhile costs only these. The manifest is then published again with W and M added. Off: FFSEED_WM=0; the whole
+served W / M packs instead: FFSEED_WM=full.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from datetime import date
+from typing import Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from api.services import ffseed, ffseed_format as fmt
+
+log = logging.getLogger(__name__)
+MAX_ROWS = 400                    # a ticker with more exceptions than this is left to the server
+SPLIT_TOL = 0.02                  # a split ticker's two stores agree: every price within this of the other's
+DAY = 86400
+
+
+def derive(cols: dict, tf: str) -> Dict[int, tuple]:
+    """{label (unix s): (o, h, l, c, v)}: the device's own resample of a D pack's columns (resample.js `bucketColumns`)."""
+    days = cols["t"] // DAY
+    if tf == "W":
+        label = days - (days + 3) % 7 + 4                  # its ISO week's Friday (day 0 was a Thursday)
+    else:
+        label = days.astype("datetime64[D]").astype("datetime64[M]").astype("datetime64[D]").astype(np.int64)
+    at = np.flatnonzero(np.r_[True, label[1:] != label[:-1]])
+    end = np.r_[at[1:], label.size] - 1
+    ps = float(cols["pscale"])
+    o, h, l, c = (cols[k] / ps for k in "ohlc")
+    h, l, v = np.maximum.reduceat(h, at), np.minimum.reduceat(l, at), np.add.reduceat(cols["v"], at)
+    return dict(zip((label[at] * DAY).tolist(),
+                    zip(o[at].tolist(), h.tolist(), l.tolist(), c[end].tolist(), v.tolist())))
+
+
+def _rows(cols: dict) -> Dict[int, tuple]:
+    ps = float(cols["pscale"])
+    return dict(zip(cols["t"].tolist(), zip(*((cols[k] / ps).tolist() for k in "ohlc"), cols["v"].tolist())))
+
+
+def _label(tf: str, asof: str) -> int:
+    """The label of the period holding the session `asof`."""
+    from api.services import bars_fetch as bf
+    return fmt._day_seconds(_iso(bf._wm_key_of(tf, int(asof.replace("-", "")))))
+
+
+def _iso(ymd: int) -> str:
+    s = str(int(ymd))
+    return f"{s[:4]}-{s[4:6]}-{s[6:]}"
+
+
+def older_rows(sym: str, tf: str, first: int) -> Optional[List[dict]]:
+    """This worker's served rows older than `first` (unix s) and the one AT it (last, when there is one): the sealed history
+    behind bars-api's newest rows. [] when none is stored."""
+    from api.services import bars_sqlite
+    iso = fmt.iso_of_day_seconds(first)
+    ts = bars_sqlite.get_first_ts(sym, tf)
+    if ts is None or int(ts) >= int(iso.replace("-", "")):
+        return []
+    rows, _n = ffseed.store_read(sym, tf, 60000)
+    return [b for b in rows if b["t"] <= iso]
+
+
+def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=older_rows,
+               split: bool = False) -> Tuple[Optional[list], str]:
+    """(the bars to ship, "ok") or (None, why the ticker is not proven). `daily`, `tail`: D pack and bars-api columns;
+    `bound`: the first label that is not compared (the period in progress at bars-api's session); `split`: the vendor
+    lists one, so the two stores must agree."""
+    if daily["vscale"] != 1 or tail["vscale"] != 1:
+        return None, "volume"
+    served = _rows(tail)
+    first = int(tail["t"][0])
+    back = older(sym, tf, first)
+    seam = back.pop() if back and fmt._day_seconds(back[-1]["t"]) == first else None
+    if ffseed._seam_refuses(seam, {"c": served[first][3]}):
+        return None, "seam"
+    for b in back:
+        if b["t"] < "1970":
+            return None, "before-1970"
+        served[fmt._day_seconds(b["t"])] = (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"] or 0))
+    served = {t: r for t, r in served.items() if t < bound}
+    if not served:
+        return None, "no-rows"
+    built = {t: r for t, r in derive(daily, tf).items() if t < bound}
+    if any(t not in served for t in built):
+        return None, "server-lacks"                       # a device would draw a bar the server does not
+    if split and any(t not in built or any(abs(a / b - 1.0) > SPLIT_TOL for a, b in zip(served[t][:4], built[t][:4]))
+                     for t in served):
+        return None, "split"
+    out = [t for t in sorted(served) if built.get(t) != served[t]]
+    if len(out) > MAX_ROWS:
+        return None, "too-many"
+    return [{"t": fmt.iso_of_day_seconds(t), **dict(zip("ohlcv", served[t]))} for t in out or [max(served)]], "ok"
+
+
+def _tails(get, asof: str) -> Optional[dict]:
+    """{tf: (pack, trailer)} of bars-api's rows of this build's own session; else None (asked again at the next tick)."""
+    out = {}
+    for tf in ffseed.WM_TFS:
+        data = get(tf)
+        tr = fmt.read_trailer(data) if data else None
+        if tr is None or tr["tf"] != tf or tr["asof"] != asof:
+            log.warning("[ffseed-wm] no W / M tonight: bars-api's %s rows are %s", tf, "absent" if tr is None else tr["asof"])
+            return None
+        out[tf] = (data, tr)
+    return out
+
+
+def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows) -> dict:
+    """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
+    `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits)."""
+    from api.services.massive import to_polygon_symbol
+    pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
+    bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
+    stats = {tf: {"tickers": 0, "bars": 0, "why": {}} for tf in pbs}
+    for data in dailies():
+        tr = fmt.read_trailer(data)
+        for sym in sorted(fmt.whole_symbols(tr)):
+            daily = None
+            for tf, pb in pbs.items():
+                st = stats[tf]
+                st["tickers"] += 1
+                blob, ttr = tails[tf]
+                why = "not-served"
+                if sym in ttr["symbols"] and sym in (ttr.get("series_from") or {}):
+                    try:
+                        daily = daily or fmt.decode_symbol_fast(data, tr, sym)
+                        rows, why = exceptions(sym, tf, daily, fmt.decode_symbol_fast(blob, ttr, sym), bound[tf], older=older,
+                                               split=to_polygon_symbol(sym).upper() in splits)
+                        if rows:
+                            st["bars"] += pb.add_served(sym, rows)["bars"]
+                            pb.mark_series_from(sym, ttr["series_from"][sym])
+                    except Exception as e:  # noqa: BLE001 - one ticker never ends the packs; it is left out
+                        why = f"error-{type(e).__name__}"
+                st["why"][why] = st["why"].get(why, 0) + 1
+    return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb)}) for tf, pb in pbs.items()}
+
+
+def after_publish(m: dict, dailies: Callable[[], List[bytes]]) -> dict:
+    """The step itself (ffseed.wm_step, its manifest `m` already published). Returns the manifest devices now read. NEVER
+    RAISES: on any failure the build stands as it was published."""
+    from api.services import data_sync, wm_served
+    t0 = time.monotonic()
+    try:
+        tails = _tails(lambda tf: data_sync.get_bytes(wm_served.KEY.format(tf=tf)), m["asof"])
+        if tails is None:
+            return m
+        splits = ffseed.wm_recent_splits(date.fromisoformat(m["asof"]))
+        if splits is None:
+            return m                                       # (it has said why)
+        entries = {}
+        for tf, (data, st) in build(m, dailies, tails, splits).items():
+            log.warning("[ffseed-wm] tf=%s %d of %d tickers, %d bars, %d bytes %s", tf, st["symbols"], st["tickers"],
+                        st["bars"], len(data), json.dumps(st["why"], sort_keys=True))
+            if not st["symbols"]:
+                return m
+            key = f"{ffseed.PREFIX}/{m['build']}/{tf}.ffs"
+            entries[tf] = {"key": key, "url": f"{ffseed.EDGE_PATH}/{m['build']}/{tf}.ffs", "bytes": len(data),
+                           "sha256": hashlib.sha256(data).hexdigest(), "symbols": st["symbols"], "bars": st["bars"],
+                           "depth": ffseed.depth_for(tf), "tunit": fmt.T_UNIT[tf], "exceptions": True}
+            ffseed._upload_pack(entries[tf], data)
+        with ffseed._MANIFEST_LOCK:
+            now = ffseed._read_published_manifest()
+            if not now or now.get("build") != m["build"]:
+                return m                                   # another build is out
+            now["tfs"].update(entries)
+            body = json.dumps(now, sort_keys=True, separators=(",", ":")).encode("ascii")
+            if not data_sync.put_bytes(f"{ffseed.PREFIX}/latest.json", body, "application/json"):
+                return m
+        log.warning("[ffseed-wm] published beside %s in %.0f s", m["build"], time.monotonic() - t0)
+        return now
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-wm] failed (the build stands without W / M)")
+        return m

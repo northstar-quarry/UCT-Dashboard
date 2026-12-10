@@ -106,9 +106,21 @@ WM_TFS = ("W", "M")
 SEED_TFS = tuple(tf for tf in fmt.TFS if tf not in WM_TFS)   # 1 5 15 30 60 D: what `build` builds by default
 
 
+def _wm_form() -> str:
+    """FFSEED_WM, read per build: "1" (the default) the exceptions packs, "full" every served row, "0" none."""
+    return os.environ.get("FFSEED_WM", "1")
+
+
 def wm_enabled() -> bool:
-    """Does the nightly path build the W and M packs too? `FFSEED_WM=0` on the worker turns them off (read per build)."""
-    return os.environ.get("FFSEED_WM", "1") != "0"
+    """Does the nightly path build the W and M packs of every served row (`FFSEED_WM=full`, read per build)? Off since
+    2026-12-10: no device read them (a worker's W / M rows are not bars-api's), and the exceptions packs replace them."""
+    return _wm_form() == "full"
+
+
+def wm_exceptions_enabled() -> bool:
+    """The W / M EXCEPTIONS packs (ffseed_wm_exceptions, after the build is published; wm_served on bars-api): on unless
+    FFSEED_WM is 0 or full."""
+    return _wm_form() not in ("0", "full")
 
 
 def publish_tfs() -> Tuple[str, ...]:
@@ -2002,7 +2014,12 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf == "D" and wm_exceptions_enabled():
+            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()
@@ -2486,18 +2503,53 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+def wm_step(now: Optional[datetime] = None) -> bool:
+    """(2026-12-10) THE W / M EXCEPTIONS (ffseed_wm_exceptions), when the published build of the last session has none yet:
+    a tick's LAST work, so every build's publish, marker and force token are down first and a restart in here repeats
+    nothing but this. Tried again each tick (bars-api's rows may come later; a gated retry is a new build), never in the
+    regular session. Returns whether the manifest now names them."""
+    now = now or datetime.now(ET)
+    if not wm_exceptions_enabled() or (is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN):
+        return False
+    m = _read_published_manifest()
+    if (m is None or m.get("asof") != last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat()
+            or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
+        return False
+
+    def dailies():
+        for entry, name in ((m["tfs"]["D"], "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+            data = _base_pack(entry, m["build"], name) if entry else None
+            if data is not None:
+                yield data
+    from api.services import ffseed_wm_exceptions
+    _building.set()                    # (the history pre-warm waits for this too)
+    try:
+        return "W" in ffseed_wm_exceptions.after_publish(m, dailies)["tfs"]
+    finally:
+        _building.clear()
+
+
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
-        try:
-            tick()
-        except SeedBuildError as e:
-            log.warning("[ffseed] not published: %s", e)
-        except Exception:  # noqa: BLE001
-            log.exception("[ffseed] build failed (non-fatal)")
+        _loop_once()
         from api.services import ffseed_eth
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         time.sleep(_SLEEP_SECONDS)
+
+
+def _loop_once() -> None:
+    """One pass: the builds (`tick`), then the W / M exceptions."""
+    try:
+        tick()
+    except SeedBuildError as e:
+        log.warning("[ffseed] not published: %s", e)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] build failed (non-fatal)")
+    try:
+        wm_step()
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] W / M exceptions failed (non-fatal)")
 
 
 def start_ffseed_builder() -> bool:

@@ -1429,9 +1429,11 @@ def colour_words_text() -> str:
 #: Checked by `tests/test_door_sweep_dec2.py` (every gate accepts it; on 5-minute bars it fires once a session).
 OPENING_RANGE_ONCE_RULE = (
     "THE FIRST BREAK OF THE OPENING RANGE EACH SESSION (\"one arrow per day\", \"only the first breakout\"): "
-    "close > openingRangeHigh(N) && (sessionfirst || offset 1 of accum(close, sessionfirst ? close : max(self, close), "
-    "300) <= openingRangeHigh(N)), and for the low side close < openingRangeLow(N) && (sessionfirst || offset 1 of "
-    "accum(close, sessionfirst ? close : min(self, close), 300) >= openingRangeLow(N)). An opening range reaches back "
+    "regularhours && close > openingRangeHigh(N) && (regularfirst || offset 1 of accum(close, regularfirst ? close : "
+    "max(self, close), 300) <= openingRangeHigh(N)), and for the low side regularhours && close < openingRangeLow(N) && "
+    "(regularfirst || offset 1 of accum(close, regularfirst ? close : min(self, close), 300) >= openingRangeLow(N)) "
+    "(regularfirst is the 09:30 bar and regularhours the regular session, so on a chart with premarket bars nothing "
+    "fires before the open and a premarket close never hides the session's first break). An opening range reaches back "
     "one whole session, the entire lookback budget, so NOTHING may be wrapped around it: no offset, average, crossOver, "
     "barssince, valuewhen or accum of openingRangeHigh / openingRangeLow; compare and combine it only.")
 _OPENING_RANGE_CALLS = frozenset({"openingRangeHigh", "openingRangeLow"})
@@ -6410,7 +6412,6 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line.
     A new build and (2026-12-08) an edit that carried the browser's whole working formula (``working``) alike."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
-    verdict = door_check.with_spec(verdict, "formula", envelope, working)   # (2026-12-10) DOOR_SPEC=check only
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
@@ -15552,7 +15553,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             def formula_turn():
                 # (F010; review of #3851) the timeframes the member's words name, for `asked_timeframes`
                 with timeframes_in_words(message):
-                    return _converse_turn(message, user_id=user_id, view=view, authoring=authoring,
+                    return _converse_kept(message, user_id=user_id, view=view, authoring=authoring,
                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls,
                                           trace=trace, admin=admin, examples=examples is True,
                                           refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
@@ -18385,6 +18386,32 @@ def with_strategy_sentence(result: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: ⭐⭐ (2026-12-10, paired grading of DOOR_SPEC=check) the build a SPEC REPAIR started from, kept for the turn: it ships
+#: whenever the repair does not end in a build that passes the check AND runs (`door_check.keeps_repair`), whatever
+#: ended the repair attempt (a gate, the clock, a cap; `_converse_kept`). Never set outside ``DOOR_SPEC=check``.
+_SPEC_KEPT: "contextvars.ContextVar[Optional[List[Dict[str, Any]]]]" = contextvars.ContextVar("door_spec_kept",
+                                                                                              default=None)
+
+
+def _converse_kept(message: Any, **kwargs: Any) -> Dict[str, Any]:
+    """`_converse_turn`, with the original build of a spec repair shipped when the repair attempt ends in no
+    build (`_SPEC_KEPT`)."""
+    kept: List[Dict[str, Any]] = []
+    token = _SPEC_KEPT.set(kept)
+    try:
+        result = _converse_turn(message, **kwargs)
+    finally:
+        _SPEC_KEPT.reset(token)
+    if kept and not (isinstance(result, Mapping) and result.get("ok")):
+        trace = kwargs.get("trace")
+        if isinstance(trace, dict):
+            trace["spec_repair"] = "original"
+        spent = {k: result[k] for k in ("tokens", "cost_usd", "attempts")
+                 if isinstance(result, Mapping) and k in result}
+        return {**kept[0], **spent}
+    return result
+
+
 def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    snippets: Any, chart: Any, cap_usd: float,
                    calls: List[Dict[str, Any]],
@@ -18966,6 +18993,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["repair_unfit"] = True
                 logger.info("[converse] no repair after attempt=%d gate=%s: %.0f s of the turn left", attempts,
                             refused.gate, turn_seconds_left() or 0.0)
+            if _SPEC_KEPT.get():
+                break                              # a spec repair refused: the kept build ships (`_converse_kept`)
             if not final:
                 # ⭐ P3 COST DIAGNOSIS: WHY a turn paid for a repair -- the gate CODE
                 # and the attempt number only (no prompt, member text or model output).
@@ -19040,7 +19069,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   registry=clarify_registry(), readings=readings,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
-        return {
+        own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+        result = {
             **({"flips": flips} if flips else {}),
             **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
             **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
@@ -19056,9 +19086,30 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "attempts": attempts,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
-            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
-                door_self_verify.verify_formula(envelope, message, chart, view, working=working))) else {}),
+            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(own_run)) else {}),
         }
+        # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
+        # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
+        # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
+        spec_kept = _SPEC_KEPT.get()
+        if spec_kept:
+            if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
+                                       spec_kept[1], working):
+                trace["spec_repair"] = "kept"
+                return result
+            trace["spec_repair"] = "original"
+            return {**spec_kept[0], "tokens": tokens, "cost_usd": round(cost_usd, 6), "attempts": attempts}
+        if (spec_kept is not None and turn == "patch" and not own_run.findings and not final
+                and attempts < MAX_MODEL_CALLS and another_call_fits()):
+            found = door_check.spec_findings("formula", envelope, working, door_check.record_of(own_run))
+            if found:
+                spec_kept.extend([result, own_run])
+                trace["spec_repair"] = "tried"
+                logger.info("[converse] repair after attempt=%d gate=%s", attempts, door_check.GATE)
+                messages = _repair_turns(messages, msg, tool_input,
+                                         _Refused(door_check.GATE, door_check.repair_note(found)))
+                continue
+        return result
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")
     # what each attempt was refused for: the outer door decides who may read it

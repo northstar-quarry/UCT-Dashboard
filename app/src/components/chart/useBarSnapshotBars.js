@@ -311,7 +311,7 @@ function _boardOffNow(vis) {
 }
 
 export function useBarSnapshotBars({
-  sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight = false, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (2026-12-05) a currency pair (ChartPane): warmed on every timeframe a member flips to, like a stock
   roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
@@ -427,7 +427,7 @@ export function useBarSnapshotBars({
   const _deviceRefused = snap?.deviceRows === true && _intradayLike && !_hasOverride && !replayCutoff
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
-    && !!deviceRefusalOf(snap, { extended: !!showExtended, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
   // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short
@@ -520,7 +520,7 @@ export function useBarSnapshotBars({
   // the answer as before. ⛔ (review of #4456) The session clock still comes first: rows short of the forming bucket in
   // session are behind (`_behindUnanswered`'s first rule, and the edge's `_localTailComplete`), whatever the stamp says.
   // The rows' rules (the view's need, the lake, the deep history) are unchanged.
-  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
+  const _devicePaints = (_isTfSwitch || _fromOtherTf) && isIntraday && !showOvernight && !_isCustomTf && !!snap && snap.deviceRows === true && !snap.restSeen
     && (() => { try { return deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true } catch { return false } })()
   // ⛔ (review of #3156, F1) ...and out of session a SERVER answer of an earlier life is no proof either: a 1m key read in
   // session at 15:30 and kept in memory still reads 'current' from then, and would paint its 15:30 tail at 17:00. Out of

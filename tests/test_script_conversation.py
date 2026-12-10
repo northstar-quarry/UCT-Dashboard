@@ -144,6 +144,17 @@ def test_a_request_only_a_script_can_hold_is_written_as_a_script_with_no_formula
     assert "runs" not in json.dumps({k: v for k, v in r.items() if k not in ("script", "envelope", "reply")}).lower()
 
 
+def test_a_loop_over_an_arrays_indexes_is_guarded_before_the_member_gets_it(conv, clean_env, model, lane):
+    """(2026-12-10, local rig) `for i = 0 to array.size(a) - 1` on an empty array runs i = 0 and -1 and stops the
+    script: the door puts it under `if array.size(a) > 0` (`pine_authoring.guard_empty_array_loops`)."""
+    loop = (GOOD + "var a = array.new_float()\ns = 0.0\nfor i = 0 to array.size(a) - 1\n    s += array.get(a, i)\n"
+            "plot(s, \"Sum\")\n")
+    model([writes(loop)])
+    r = ask(conv)
+    assert r["script"]["pine"] == pine_authoring.guard_empty_array_loops(loop) != loop
+    assert "if array.size(a) > 0\n    for i = 0 to array.size(a) - 1\n        s += array.get(a, i)" in r["script"]["pine"]
+
+
 def test_any_other_request_takes_the_formula_turn_and_is_not_a_script(conv, clean_env, model, lane):
     client = model([emits(A_PATCH)])
     r = ask(conv, FORMULA_REQUEST)

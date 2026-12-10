@@ -1359,12 +1359,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             trace["js"]["edit"] = True
         verdicts: Dict[str, Any] = {}
         verify_repaired = False
+        spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
 
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
             if source not in verdicts:
-                from api.services import door_check  # (2026-12-10) the intent spec's findings, DOOR_SPEC=check only
-                verdicts[source] = door_check.with_spec(door_self_verify.verify_js(source, message, chart), "js", source)
+                verdicts[source] = door_self_verify.verify_js(source, message, chart)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
             return verdicts[source]
 
@@ -1562,6 +1562,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 problem, scale = program_check(source)
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
+            # ⭐⭐ (2026-12-10, DOOR_SPEC=check) A SPEC REPAIR IS KEPT ONLY WHEN IT PASSES THE CHECK AND RUNS
+            # (`door_check.keeps_repair`); the original program ships otherwise, with no word about the check
+            if spec_tried is not None and fallback is not None:
+                from api.services import door_check
+                if (declined or answered or problem is not None
+                        or not door_check.keeps_repair("js", source, verified(source), spec_tried)):
+                    trace["js"]["spec_repair"] = "original"
+                    return ship(*fallback)
+                trace["js"]["spec_repair"] = "kept"
+                spec_tried = None
             if fallback is not None and (declined or answered or problem is not None
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
@@ -1647,6 +1657,19 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, verdict.findings))
                     continue
+                # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its
+                # CONFIDENT findings (`door_check.spec_findings`), told to the model only; this program is the fallback
+                if (not verdict.findings and not verify_repaired and fallback is None
+                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                    from api.services import door_check
+                    found = door_check.spec_findings("js", source, None, door_check.record_of(verdict))
+                    if found:
+                        verify_repaired = True
+                        fallback = (answer, reply, source)
+                        spec_tried = verdict
+                        trace["js"]["spec_repair"] = "tried"
+                        messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
+                        continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             if not dconv.another_call_fits():

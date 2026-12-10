@@ -2,7 +2,7 @@
 
 WHY. The device packs hold regular-session rows, so a 1 / 5 / 15 / 30 / 60 minute chart showing extended hours (the
 account's setting) always waited for the server. These packs hold the newest rows of those charts, pre- and post-market
-included: `FFSEED_ETH_DEPTH` (600, what a first paint needs) a symbol, for the main universe only (`ffseed.universe`).
+included: `FFSEED_ETH_DEPTH` (1000) a symbol, for the `FFSEED_ETH_SYMBOLS` (1500) most traded of the main universe.
 
 ⛔ THEY NEVER TOUCH TODAY'S PACKS. `run_due` is called from the builder loop after its tick, does nothing until the main
 build of the session is published, and writes only under its own prefix with its own manifest (`ffseed/eth/latest.json`):
@@ -30,7 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed
@@ -60,7 +60,21 @@ def enabled() -> bool:
 
 
 def depth() -> int:
-    return ffseed._int_env("FFSEED_ETH_DEPTH", 600)
+    """Rows a symbol. A view needs its width plus 400 (the client's paintLog.viewNeedOfSpan: never under 600, ~800 for a
+    1m chart's default 390 bars), so 600 covered no view wider than 200 bars; 1000 is the main packs' own depth."""
+    return ffseed._int_env("FFSEED_ETH_DEPTH", 1000)
+
+
+def universe(asof: date) -> List[str]:
+    """The `FFSEED_ETH_SYMBOLS` (1500; 0 = all, about 3,500) most traded symbols of the main universe, by average dollar
+    volume over 20 sessions: ~53 MB for a device (~125 for all; read per build, so no code change moves it)."""
+    main, n = ffseed.universe(), ffseed._int_env("FFSEED_ETH_SYMBOLS", 1500)
+    if n <= 0 or n >= len(main):
+        return main
+    from api.services import bars_sqlite
+    dv = bars_sqlite.avg_dollar_volume_bulk(20, int((asof + timedelta(days=1)).strftime("%Y%m%d")),
+                                            int((asof - timedelta(days=45)).strftime("%Y%m%d")))
+    return sorted((s for s in main if s in dv), key=lambda s: (-dv[s], s))[:n]
 
 
 def deadline_s() -> int:
@@ -207,11 +221,13 @@ def workers() -> int:
 
 
 def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[datetime] = None,
-          floor: Callable[[str], int] = ffseed.floor_for, children: Optional[int] = None, **kw) -> Tuple[dict, dict]:
+          floor: Optional[Callable[[str], int]] = None, children: Optional[int] = None, **kw) -> Tuple[dict, dict]:
     """(manifest without its keys uploaded yet, {timeframe: pack bytes}). One pass over the symbols, in `children` clean
     processes when that is more than 1 (None: `workers`). `kw`: `read_part`'s, in this process."""
     n, t0 = depth(), time.monotonic()
-    syms = list(symbols if symbols is not None else ffseed.universe())
+    syms = list(symbols if symbols is not None else universe(asof))
+    # (four fifths of what was asked, never more than the main pack's own floor)
+    floor = floor or (lambda tf: min(ffseed.floor_for(tf), max(1, len(syms) * 4 // 5)))
     k = min(len(syms), workers() if children is None and not kw else children or 1)
     parts = (_children(asof, syms, n, deadline_s(), k) if k > 1 else [read_part(asof, syms, n, deadline_s(), **kw)])
     bid = ffseed.build_id(now)

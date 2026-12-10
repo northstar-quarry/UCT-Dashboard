@@ -900,13 +900,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
     limit_repaired = False          # ⭐⭐ (2026-12-10, capability registry) the one repair a false limit may cost
+    spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
 
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
         if pine not in verdicts:
-            from api.services import door_check     # (2026-12-10) the intent spec's findings, DOOR_SPEC=check only
-            verdicts[pine] = door_check.with_spec(door_self_verify.verify_pine(pine, message, chart), "pine", pine)
+            verdicts[pine] = door_self_verify.verify_pine(pine, message, chart)
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
         return verdicts[pine]
     if prior:
@@ -1100,6 +1100,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # was (deterministically: whatever script the answer carries is dropped)
         answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
         pine = answer.get("pine") if isinstance(answer, dict) and answer.get("disposition") == "script" else None
+        # ⭐⭐ (2026-12-10, local rig) a loop to `array.size(a) - 1` runs i = 0 and -1 on an empty array and stops the
+        # script: put under `if array.size(a) > 0` here, with no call (rule 16 tells the model; this is for a miss)
+        guarded = pine_authoring.guard_empty_array_loops(pine)
+        if guarded != pine:
+            trace["script"]["empty_array_loops"] = guarded.count("\n") - pine.count("\n")
+            pine = guarded
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
@@ -1132,6 +1138,16 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # ⭐⭐ (review of #3762, H2) FAIL-SOFT: the edit sent back for keeping too little was a VALID changed script. A
         # repair that declines, breaks, or comes back as the member's script unchanged never loses it: it is shipped,
         # with UCT's honest count of what it kept
+        # ⭐⭐ (2026-12-10, DOOR_SPEC=check) A SPEC REPAIR IS KEPT ONLY WHEN IT PASSES THE CHECK AND RUNS
+        # (`door_check.keeps_repair`); the original script ships otherwise, with no word about the check
+        if spec_tried is not None and fallback is not None:
+            from api.services import door_check
+            if (declined or answered or problem is not None
+                    or not door_check.keeps_repair("pine", pine, verified(pine), spec_tried)):
+                trace["script"]["spec_repair"] = "original"
+                return ship(*fallback)
+            trace["script"]["spec_repair"] = "kept"
+            spec_tried = None
         if fallback is not None and (declined or answered or problem is not None
                                      or (prior and unchanged(prior.get("source"), pine))):
             trace["script"]["rewrite_fallback"] = True
@@ -1244,6 +1260,22 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
                                                   "content": door_self_verify.repair_note(verdict.facts, verdict.findings,
                                                                                           lane="script")}]},
+                ]
+                continue
+            # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its CONFIDENT
+            # findings (`door_check.spec_findings`), told to the model only; this script is the fallback
+            from api.services import door_check
+            found = door_check.spec_findings("pine", pine, None, door_check.record_of(verdict))
+            if found:
+                verify_repaired = True
+                fallback = (answer, reply, pine)
+                spec_tried = verdict
+                trace["script"]["spec_repair"] = "tried"
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_check.repair_note(found)}]},
                 ]
                 continue
         if problem is None:
