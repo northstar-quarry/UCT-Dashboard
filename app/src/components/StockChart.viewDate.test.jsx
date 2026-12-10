@@ -190,8 +190,8 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     const view = render(<Chart sym="GAP" bars={GAP} />)
     await framedAt(GAP, '2005-06-30', 120)
     expect(note()?.textContent).toBe('No 1D bars at 1/3/2006: showing the last before it, 6/30/2005')
-    view.rerender(<Chart sym="GAP" bars={GAP} date="2007-01-01" />)          // a holiday: no note
-    await framedAt(GAP, '2006-12-29', 120)
+    view.rerender(<Chart sym="GAP" bars={GAP} date="2007-01-07" />)          // a Sunday: no note
+    await framedAt(GAP, '2007-01-05', 120)
     expect(note()).toBe(null)
     view.rerender(<Chart sym="GAP" bars={GAP} date="2006-01-03" />)
     await waitFor(() => expect(note()).toBeTruthy())
