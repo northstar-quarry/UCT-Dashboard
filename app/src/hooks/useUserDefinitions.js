@@ -1001,6 +1001,8 @@ export async function fetchDefinitionLibrary({ limit = 24, after = null } = {}) 
       ok: true,
       entries: Array.isArray(body?.entries) ? body.entries : [],
       next: body && body.next !== undefined ? body.next : null,
+      // ⭐ E5 — UCT's starter gallery: only entries the owner approved, first page only
+      house: Array.isArray(body?.house) ? body.house : [],
     }
   }
   const detail = typeof body?.detail === 'string' ? body.detail.trim() : ''

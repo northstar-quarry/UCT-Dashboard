@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import re
 import time
 from typing import Optional
 
@@ -811,6 +812,41 @@ def c17_line_on_pattern_rail(areas: dict, S, log: list) -> None:
     areas["trend"] = keep
 
 
+# r20 C19 (audit 12/10: "Pullback 21 EMA" and "21 EMA pullback", "Oops reversal" and "Oops trigger" stacked on one bar):
+# a Setups & signals marker whose idea another area already names on the same bar is not drawn again (the other
+# area's mark carries the read and the scorer's word).
+CONCEPT_SAID = {"ma_pullback": re.compile(r"pullback", re.I), "oops_trigger": re.compile(r"\boops\b", re.I),
+                "slingshot_setup": re.compile(r"slingshot", re.I), "capitulation": re.compile(r"capitulation", re.I)}
+
+
+def c19_concept_said_once(areas: dict, log: list) -> None:
+    said = {}
+    for a in C.AREAS:
+        if a == "concepts":
+            continue
+        for m in areas.get(a) or []:
+            if m.get("type") in ("marker", "pivot") and m.get("d0"):
+                said.setdefault(m["d0"], []).append(str(m.get("label") or ""))
+    keep = []
+    for m in areas.get("concepts") or []:
+        rx = CONCEPT_SAID.get((m.get("detail") or {}).get("kind"))
+        if rx is not None and any(rx.search(lab) for lab in said.get(m.get("d0"), [])):
+            log.append("C19 %s already said on %s" % (m["label"], m.get("d0")))
+            continue
+        keep.append(m)
+    if "concepts" in areas:
+        areas["concepts"] = keep
+    # the same word drawn twice on one bar by pattern and candle ("Inside day" both): the pattern's mark stays
+    pat = {(m.get("d0"), m.get("label")) for m in areas.get("pattern") or [] if m.get("type") in ("marker", "pivot")}
+    kept = []
+    for m in areas.get("candle") or []:
+        if (m.get("d0"), m.get("label")) in pat:
+            log.append("C19 candle %s already said by pattern on %s" % (m["label"], m.get("d0")))
+            continue
+        kept.append(m)
+    areas["candle"] = kept
+
+
 def cross_area(areas: dict, S, ctx, log: list) -> None:
     """C1-C5 in order, then yields_to pointing at a mark that is not in the payload is dropped."""
     for a in C.AREAS:
@@ -824,6 +860,7 @@ def cross_area(areas: dict, S, ctx, log: list) -> None:
     c3_gap_owns_gap_day(areas, log)
     c4_gap_under_sr(areas, log)
     c13_key_gap_under_setup(areas, ctx, log)
+    c19_concept_said_once(areas, log)
     c5_labels(areas, S, log)
     _prune_yields(areas)
     _gap_label_owner(areas, log)
