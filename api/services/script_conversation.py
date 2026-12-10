@@ -1100,6 +1100,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # was (deterministically: whatever script the answer carries is dropped)
         answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
         pine = answer.get("pine") if isinstance(answer, dict) and answer.get("disposition") == "script" else None
+        # ⭐⭐ (2026-12-10, local rig) a loop to `array.size(a) - 1` runs i = 0 and -1 on an empty array and stops the
+        # script: put under `if array.size(a) > 0` here, with no call (rule 16 tells the model; this is for a miss)
+        guarded = pine_authoring.guard_empty_array_loops(pine)
+        if guarded != pine:
+            trace["script"]["empty_array_loops"] = guarded.count("\n") - pine.count("\n")
+            pine = guarded
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
