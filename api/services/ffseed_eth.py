@@ -2,7 +2,7 @@
 
 WHY. The device packs hold regular-session rows, so a 1 / 5 / 15 / 30 / 60 minute chart showing extended hours (the
 account's setting) always waited for the server. These packs hold the newest rows of those charts, pre- and post-market
-included: `FFSEED_ETH_DEPTH` (1000) a symbol, for the `FFSEED_ETH_SYMBOLS` (600) most traded of the main universe.
+included: `FFSEED_ETH_DEPTH` (1000) a symbol, for the `FFSEED_ETH_SYMBOLS` (1500) most traded of the main universe.
 
 ⛔ THEY NEVER TOUCH TODAY'S PACKS. `run_due` is called from the builder loop after its tick, does nothing until the main
 build of the session is published, and writes only under its own prefix with its own manifest (`ffseed/eth/latest.json`):
@@ -66,9 +66,9 @@ def depth() -> int:
 
 
 def universe(asof: date) -> List[str]:
-    """The `FFSEED_ETH_SYMBOLS` (600; 0 = all) most traded symbols of the main universe, by average dollar volume over 20
-    sessions: ~21 MB for a device instead of ~125."""
-    main, n = ffseed.universe(), ffseed._int_env("FFSEED_ETH_SYMBOLS", 600)
+    """The `FFSEED_ETH_SYMBOLS` (1500; 0 = all, about 3,500) most traded symbols of the main universe, by average dollar
+    volume over 20 sessions: ~53 MB for a device (~125 for all; read per build, so no code change moves it)."""
+    main, n = ffseed.universe(), ffseed._int_env("FFSEED_ETH_SYMBOLS", 1500)
     if n <= 0 or n >= len(main):
         return main
     from api.services import bars_sqlite
