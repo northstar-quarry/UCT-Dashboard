@@ -50,6 +50,9 @@ import { TF_ORDER, shortcutClaimsKey } from '../../../components/chart/keyboardS
 import { chordById, matchesChord } from '../../command/chords.js'
 import TF_LABELS from '../../../components/chart/engine/ast/timeframeLabels.json'
 import { resolveShowExtended } from '../../../utils/viewSession'
+import useSoloSwitch from '../../../components/chart/useSoloSwitch'
+import { PaintMemberContext } from '../../../components/chart/paintLog'
+import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -95,7 +98,12 @@ function GridChartCell({
   groupsActive,       // () => boolean — Groups mode: a new ticker here refills the whole grid
   deepWarm,           // bool — this cell is MAXIMIZED; pre-load full history for instant scroll-back (StockChart deepWarm). Gated on maxId (not hover) so the React.memo "hover sweep re-renders zero charts" contract holds.
 }) {
-  const sym = cell.sym
+  // ⭐ (2026-12-09) THE BOARD'S OWN SWITCH (chart/useSoloSwitch): `sym` is what this cell DRAWS, held on the old symbol
+  // until the new one can paint whole (hooks/useSymbolHandoff), and every identity reader below reads it (ChartWidget's
+  // rule: never a new name over old candles). `cell.sym` stays the request and the only symbol anything writes.
+  const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
+  const { sym, member, search, primeTf } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
+  const pendingCueSym = usePendingCue(cell.sym || null, sym)
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -206,6 +214,7 @@ function GridChartCell({
     sym, cs: headerCs, enabled: !!sym, isEcon, isFundLike, companyName: headerLabel || null,
   })
   const extHoursOn = resolveShowExtended(effectiveCs)
+  extRef.current = extHoursOn
   const setExtHours = useCallback((on) => {
     persistMainChart({ ...effectiveCs, extendedHoursShading: on, preset: 'custom' })
   }, [effectiveCs, persistMainChart])
@@ -346,6 +355,9 @@ function GridChartCell({
             logoSym={sym || null}
             displayLabel={headerLabel}
             boundsRef={focusableRef}
+            onTypedIntent={search.onTypedIntent}
+            onTypedCandidates={search.onTypedCandidates}
+            onTypedLocal={search.onTypedLocal}
           />
         </span>
         {sym && <ChartDayGain sym={sym} />}
@@ -382,6 +394,7 @@ function GridChartCell({
             key={code}
             type="button"
             className={`${wsStyles.tfBtn} ${styles.cellTf} ${cell.tf === code ? wsStyles.tfBtnActive : ''}`}
+            onPointerEnter={() => primeTf(code)}
             onClick={() => handleTfChange(code)}
           >{label}</button>
         ))}
@@ -452,6 +465,7 @@ function GridChartCell({
       >
         {sym ? (
           <ErrorBoundary key={cell.id} resetKey={`${sym}|${cell.tf}`} onError={() => noteChartFault(cell.id)} fallback={<div className={styles.cellError} role="alert">This chart hit an error. Change its ticker or timeframe to try again.</div>}>
+          <PaintMemberContext.Provider value={member}>
           <StockChart
             sym={sym}
             tf={cell.tf}
@@ -512,6 +526,8 @@ function GridChartCell({
             sessionView={sessionView}
             hideExtHoursToolbarToggle
           />
+          </PaintMemberContext.Provider>
+          {pendingCueSym ? <PendingSwitchCue sym={pendingCueSym} /> : null}
           </ErrorBoundary>
         ) : (
           <button
