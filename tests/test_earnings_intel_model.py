@@ -348,8 +348,12 @@ class TestBeatStreak:
 class TestForwardQuarters:
     def test_forward_rows_are_labelled_and_grow_against_the_year_ago_actual(self, stub):
         stub.statements = _statements(values={
-            "2025-08-28": _q("2025-08-28", revenue=5.0e9, eps=1.00),   # FY25 Q4
+            "2025-08-28": _q("2025-08-28", revenue=5.0e9, eps=0.80),   # FY25 Q4, GAAP
         })
+        # ...and the consensus-comparable figure, which is what an estimate is measured in.
+        stub.year_earnings = {2025: [
+            {"date": "2025-09-23", "eps_actual": 1.00, "eps_estimate": 0.9,
+             "revenue_actual": 5.0e9, "revenue_estimate": 4.9e9}]}
         stub.forward = [
             {"period_end": "2026-08-27", "eps_estimate": 2.00, "rev_estimate": 1.0e10,
              "report_date": "2026-09-24"},
@@ -362,6 +366,18 @@ class TestForwardQuarters:
         assert e["eps_yoy_pct"] == pytest.approx(100.0)     # 2.00 vs 1.00 actual
         assert e["rev_yoy_pct"] == pytest.approx(100.0)
         assert e["yoy_basis"] == "vs_actual"
+
+    def test_an_adjusted_estimate_is_not_grown_against_a_gaap_actual(self, stub):
+        """Adjusted consensus over a GAAP actual is two bases, not a growth rate."""
+        stub.statements = _statements(values={
+            "2025-08-28": _q("2025-08-28", revenue=5.0e9, eps=0.10),
+        })
+        stub.forward = [
+            {"period_end": "2026-08-27", "eps_estimate": 2.00, "rev_estimate": 1.0e10},
+        ]
+        e = ei._build("MU")["estimates"][0]
+        assert e["eps_yoy_pct"] is None and e["eps_yoy_note"] == "basis_differs"
+        assert e["rev_yoy_pct"] == pytest.approx(100.0)      # revenue has one basis
 
     def test_a_forward_row_for_an_already_reported_quarter_is_dropped(self, stub):
         stub.statements = _statements(values={
