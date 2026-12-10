@@ -858,8 +858,12 @@ def public_library(limit: int = 24, after: Optional[int] = None,
     a definition whose id is the literal string "library" — a 404 on a path that
     exists. The same trap the breadth live-drill route documents one directory
     over, and the reason `test_the_library_route_is_not_shadowed` exists.
+
+    ⭐ E5: the first page also carries `house`, UCT's starter gallery, ONLY the entries
+    the owner approved one by one (`house_gallery.approved_entries`).
     """
-    return svc.public_library(limit=limit, after=after)
+    from api.services import house_gallery
+    return house_gallery.with_house(svc.public_library(limit=limit, after=after), after)
 
 
 class _ColumnsBody(BaseModel):
