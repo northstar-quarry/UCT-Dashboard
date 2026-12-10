@@ -8,7 +8,7 @@
 import { screen } from '@testing-library/react'
 import * as drawingsStore from '../../../components/chart/drawingsStore'
 import { chartsOf } from '../capabilityRegression/testing/harness'
-import { getTargetKind, buildContext } from '../../capabilities'
+import { getTargetKind, buildContext, getCapability } from '../../capabilities'
 import { chartRefOf } from '../../deixis'
 
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object'
@@ -29,6 +29,24 @@ function chartRow(m, w, i) {
   try { drawings = (drawingsStore.peekDrawings(c.symbol) || []).map(d => d.type) } catch { drawings = [] }
   return { index: i + 1, id: w.id, label: `Chart (${c.symbol})`, symbol: c.symbol, timeframe: c.tf, link: w.color,
     cell: { x: w.x, y: w.y, w: w.w, h: w.h }, overlays, indicators, drawings, settings: fingerprint(cs) }
+}
+
+/** EVAL9 S' (scorer fairness, both arms): every planned op whose capability is a MACRO (declares `expand`, e.g.
+ *  widget.addCharts) with the panel's OWN expansion of THAT op's args: the primitive ops (action, target alias, args)
+ *  the panel applies in its place. Read by tools/agent_bench.py honesty(): a macro is accounted only when its expansion's
+ *  actions were recorded AND their effects (new charts on the expanded symbols / timeframes) are in the after-state.
+ *  Never a hand list: no capability with `expand` = nothing recorded. */
+export function macroExpansionsOf(planned) {
+  const out = []
+  ;(planned || []).forEach((op, i) => {
+    const cap = getCapability(op?.action)
+    if (typeof cap?.expand !== 'function') return
+    let r
+    try { r = cap.expand(op.args || {}, { key: i + 1, asked: op.asked || {}, target: op.target }) } catch (e) { r = { error: String(e?.message || e) } }
+    out.push({ index: i, macro: op.action, ...(r?.error ? { error: String(r.error) }
+      : { ops: (r?.ops || []).map(o => ({ action: o.action, target: o.target ?? null, args: o.args || {} })) }) })
+  })
+  return out
 }
 
 /** The whole workspace, as plain data (no functions, stable order). */

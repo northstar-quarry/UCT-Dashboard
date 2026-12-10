@@ -19,7 +19,7 @@ import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
 import { NL1_KEY } from '../../nl1/interpreter'
 import { _resetAgentConfig, loadAgentConfig, serverPlanner } from '../../agentClient'
-import { workspaceOf, panelOf, choiceRefs, productRefMap, targetChartOf, configForwardWanted, benchConfig } from './workspace'
+import { workspaceOf, panelOf, choiceRefs, productRefMap, targetChartOf, configForwardWanted, benchConfig, macroExpansionsOf } from './workspace'
 import './boards'
 
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -266,7 +266,9 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             before, after, changed: JSON.stringify(before) !== JSON.stringify(after),
             panel_after: { ...panelOf(), undo_available: undoable(), pending_cards: c2.cards, pending_cards_added: Math.max(0, c1.cards - c0.cards), pending_actions: c2.cards ? pendingActions : [] },
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,
-            outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action), ...(log.target_unresolved ? { target_unresolved: log.target_unresolved } : {}),
+            outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action),
+            macro_expansions: macroExpansionsOf(log.planned_ops),     // EVAL9 S': the panel's own expansion of each planned macro
+            ...(log.target_unresolved ? { target_unresolved: log.target_unresolved } : {}),
             reply_text: log.reply_text, shown, last_run: log.last_run, asof_runs: log.asof_runs, last_spec: specOf(lastScreenNow()), error_status: log.error_status, then_missing: log.then_missing || null,
             ...(log.contexts ? { contexts: log.contexts } : {}), ...(log.v2_rounds ? { v2_step_rounds: log.v2_rounds } : {}),
           })

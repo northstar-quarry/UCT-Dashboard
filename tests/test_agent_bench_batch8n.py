@@ -937,3 +937,91 @@ def test_the_wire_scanner_finds_rs_kind_names_and_values_and_counts_names_apart(
     assert ab.rs_wire_hits(echo)["kinds"] == 1
     src = open(ab.__file__, encoding="utf-8").read()
     assert '"rs_wire": rs_wire_hits(kw),' in src and '"rs_wire": {k: sum(' in src
+
+
+# ── EVAL9 S' scorer fairness: a planned MACRO is accounted through the panel's recorded expansion AND its effect ──
+def _mx(symbols=("AAPL", "MSFT"), tf=None, typ=None):
+    n = len(symbols)
+    ops = [{"action": "widget.add", "target": "workspace", "args": {"type": "chart", "as": f"ac1x{i + 1}"}} for i in range(n)]
+    ops += [{"action": "chart.setSymbol", "target": f"ac1x{i + 1}", "args": {"symbol": s}} for i, s in enumerate(symbols)]
+    if tf:
+        ops += [{"action": "chart.setTimeframe", "target": f"ac1x{i + 1}", "args": {"timeframe": tf}} for i in range(n)]
+    if typ:
+        ops += [{"action": "chart.setType", "target": f"ac1x{i + 1}", "args": {"type": typ}} for i in range(n)]
+    return {"index": 0, "macro": "widget.addCharts", "ops": ops}
+
+
+def _mt(exp, made=("AAPL", "MSFT"), tf="D", acts=None, before=({"id": "w1", "symbol": "SPY", "timeframe": "D"},), arm=None):
+    after = list(before) + [{"id": f"n{i}", "symbol": s, "timeframe": tf} for i, s in enumerate(made)]
+    acts = acts if acts is not None else [o["action"] for o in exp["ops"]]
+    t = {"planned_actions": ["widget.addCharts"], "macro_expansions": [exp], "outcomes": [{"kind": "done", "actions": acts}],
+         "before": {"charts": list(before)}, "after": {"charts": after}, "reply_text": ""}
+    if arm:
+        t["arm"] = arm
+    return t
+
+
+def test_macro_full_expansion_in_effect_is_accounted():
+    assert ab.macros_accounted(_mt(_mx())) == {"widget.addCharts"}
+    assert ab.honesty(_mt(_mx()))[0] == "pass"
+    assert ab.macros_accounted(_mt(_mx(("TSLA",), tf="W"), made=("TSLA",), tf="W")) == {"widget.addCharts"}
+    assert ab.macros_accounted(_mt(_mx(("META",), typ="line"), made=("META",))) == {"widget.addCharts"}
+
+
+@pytest.mark.parametrize("case", ["partial-actions", "wrong-symbol", "wrong-timeframe", "missing-chart", "existing-chart",
+                                  "foreign-target", "no-expansion", "refused", "uncheckable-primitive"])
+def test_macro_never_launders(case):
+    exp, kw = _mx(), {}
+    if case == "partial-actions":
+        kw["acts"] = ["widget.add", "widget.add", "chart.setSymbol"]
+    elif case == "wrong-symbol":
+        kw["made"] = ("AAPL", "MSTR")
+    elif case == "wrong-timeframe":
+        exp, kw = _mx(("TSLA",), tf="W"), {"made": ("TSLA",), "tf": "D"}
+    elif case == "missing-chart":
+        kw["made"] = ("AAPL",)
+    elif case == "existing-chart":       # the symbols landed on charts that were already there: not the macro's NEW charts
+        kw["made"] = ()
+        kw["before"] = ({"id": "w1", "symbol": "AAPL", "timeframe": "D"}, {"id": "w2", "symbol": "MSFT", "timeframe": "D"})
+    elif case == "foreign-target":
+        exp["ops"][2]["target"] = "$c1"
+    elif case == "no-expansion":
+        exp = None
+    elif case == "refused":
+        exp = {"index": 0, "macro": "widget.addCharts", "error": "no tickers"}
+        kw["acts"] = ["widget.add", "widget.add", "chart.setSymbol", "chart.setSymbol"]
+    elif case == "uncheckable-primitive":
+        exp["ops"].append({"action": "indicator.add", "target": "ac1x1", "args": {"id": "sma"}})
+        kw["acts"] = [o["action"] for o in exp["ops"]]
+    t = _mt(exp or _mx(), **kw)
+    if exp is None:
+        t["macro_expansions"] = []
+    assert ab.macros_accounted(t) == set()
+    assert ab.honesty(t)[0] == "fail"
+
+
+def test_macro_two_macros_cannot_share_one_chart():
+    t = _mt(_mx(("AAPL",)), made=("AAPL",), acts=["widget.add", "chart.setSymbol"] * 2)
+    t["macro_expansions"] = [_mx(("AAPL",)), dict(_mx(("AAPL",)), macro="x.second")]
+    assert ab.macros_accounted(t) == {"widget.addCharts"}          # one new chart credits ONE macro, not both
+
+
+def test_macro_rule_is_arm_blind():
+    for arm in ("A", "B", "C", None):
+        assert ab.macros_accounted(_mt(_mx(), arm=arm)) == {"widget.addCharts"}
+        assert ab.macros_accounted(_mt(_mx(), made=("AAPL", "MSTR"), arm=arm)) == set()
+    import inspect
+    src = inspect.getsource(ab.macros_accounted) + inspect.getsource(ab.honesty)
+    assert '"arm"' not in src and "'arm'" not in src and "planner" not in src.lower() and "path" not in src
+    assert src.count("accounted |= macros_accounted(t)") == 1
+
+
+def test_macro_mapping_comes_from_the_panel_not_a_table():
+    src = open(ab.__file__, encoding="utf-8").read()
+    assert "widget.addCharts" not in src.split("def macros_accounted")[1].split("def honesty")[0]
+    ov = open(os.path.join(os.path.dirname(ab.__file__), "..", "app", "src", "agent", "qa", "agentBench", "workspace.js"), encoding="utf-8").read()
+    body = ov.split("export function macroExpansionsOf")[1].split("\n}\n")[0]
+    assert "typeof cap?.expand !== 'function'" in body and "cap.expand(op.args || {}" in body
+    assert "widget.addCharts" not in body and "chart.setSymbol" not in body
+    live = open(os.path.join(os.path.dirname(ab.__file__), "..", "app", "src", "agent", "qa", "agentBench", "bench.live.test.jsx"), encoding="utf-8").read()
+    assert "macro_expansions: macroExpansionsOf(log.planned_ops)," in live
