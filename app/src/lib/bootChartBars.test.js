@@ -12,6 +12,7 @@ import { _chartLaneFetch } from '../utils/prefetchBars'
 import { createRegistry } from '../data/barStore/registry'
 import { createNetwork, barsUrl, barsCountFor } from '../data/barStore/network'
 import { keyOf } from '../data/barStore/types'
+import { COVER_ROWS } from '../data/barStore/coverRows'
 import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
 
 const T0 = Date.UTC(2026, 10, 10, 15, 0)   // Tue 2026-11-10 10:00 ET
@@ -24,7 +25,12 @@ const chart = (id, color, tf, extra = {}) => ({ id, type: 'chart', color, x: 0, 
 const urlOf = (sym, tf, ext) => {
   const session = ext ? 'eth' : 'rth'
   const key = keyOf({ sym, tf, session })
-  return barsUrl(key, { bars: barsCountFor(key, { session }), session })
+  return barsUrl(key, { bars: barsCountFor(key, { session }), session, rthRows: COVER_ROWS })
+}
+// (review of #4460, b) the URL a chart whose view needs `need` rows asks first
+const urlAt = (sym, tf, need) => {
+  const key = keyOf({ sym, tf, session: 'rth' })
+  return barsUrl(key, { bars: barsCountFor(key, { session: 'rth' }), session: 'rth', rthRows: need })
 }
 function answerFor(sym) {
   const now = Math.floor(Date.now() / 1000)
@@ -110,6 +116,33 @@ describe('the chart adopts the early ask: one request, the same answer', () => {
     expect(sent).toEqual([urlOf('NVDA', '1', false)])   // ONE request in all: the early one
     expect(page).not.toHaveBeenCalled()
     stop()
+  })
+
+  it('B1 (review of #4460, b) a view that needs another rung ADOPTS the in-flight early answer: one request, no second full read', async () => {
+    const sent = []
+    const early = vi.fn(async (u) => { sent.push(u); return okResponse(answerFor('NVDA')) })
+    const [u] = await startBootChartBars(board([chart('c1', 'A', '1')]), { path: '/charts', prime, fetchImpl: early })
+    expect(u).toBe(urlAt('NVDA', '1', COVER_ROWS))
+    const page = vi.fn(async (x) => { sent.push(x); return okResponse(answerFor('NVDA')) })
+    vi.stubGlobal('fetch', page)
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    const asked = []
+    const net = createNetwork({ registry, request: (x, o) => { asked.push(String(x)); return _chartLaneFetch(x, o?.signal ?? null) }, isHidden: () => false, onVisible: () => () => {} })
+    const key = keyOf({ sym: 'NVDA', tf: '1', session: 'rth' })
+    const done = net.fetchOnce(key, { session: 'rth', need: 1100 })
+    for (let i = 0; i < 20 && !(registry.has(key) && registry.getSnapshot(key).restSeen); i++) await vi.advanceTimersByTimeAsync(10)
+    await done
+    expect(asked).toEqual([urlAt('NVDA', '1', 1100)])   // the chart's own URL (rung 1200)...
+    expect(asked[0]).not.toBe(u)
+    expect(registry.getSnapshot(key).restSeen).toBe(true)
+    expect(sent).toEqual([u])                           // ...answered by the early read: ONE request in all
+    expect(page).not.toHaveBeenCalled()
+  })
+  it('B2 (review of #4460, b) a view that asked another rung FIRST: the early read is never sent beside it', async () => {
+    expect(takeBootChartBars(urlAt('NVDA', '5', 1100))).toBe(null)
+    const f = vi.fn(async () => okResponse(answerFor('NVDA')))
+    expect(await startBootChartBars(board([chart('c1', 'A', '5')]), { path: '/charts', prime, fetchImpl: f })).toEqual([])
+    expect(f).not.toHaveBeenCalled()
   })
 
   it('a chart that asks another URL never gets it (another symbol, another session, a deeper read)', async () => {

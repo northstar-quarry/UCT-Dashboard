@@ -37,7 +37,7 @@ export function barsUrlOf({ sym, tf, intraday, eth = false, bars, since = null, 
  * regular-hours first answer was short of the view and the switch waited for the lake. `rth_rows=N` asks the server for
  * the stored rows back to the Nth regular-session row when its store holds them (api/services/bars_rth_window.py: never
  * the deep fetch), and for exactly `bars` when it does not; a server without the param answers `bars`, as before.
- * N: the view's need (the prepare's `need`, viewNeed), at least COVER_ROWS. Only a native regular-hours intraday FIRST
+ * N: the view's need (the prepare's `need`, viewNeed), at least COVER_ROWS; no need named (a warm, a list): no param. Only a native regular-hours intraday FIRST
  * read (`&session=rth`): no delta, no replay (`to`), no ETH (it draws every row), never a deep ask (past FIRST_PAINT_MAX).
  * One rule for every builder of the URL (the store's tail and the boot's ask: lib/bootChartBars, which must spell it
  * the same). Returns N or 0.
@@ -45,7 +45,10 @@ export function barsUrlOf({ sym, tf, intraday, eth = false, bars, since = null, 
 export function rthRowsOf({ sess, bars, since = null, toDate = null, need = 0 }) {
   if (sess !== barsSessionQuery('5', false) || since != null || toDate) return 0
   if (!(Number.isFinite(bars) && bars > 0 && bars <= FIRST_PAINT_MAX)) return 0
-  const want = Math.max(COVER_ROWS, Number.isFinite(need) ? Math.floor(need) : 0)
+  // ⛔ (review of #4460, a) NO VIEW NAMED, NO PARAM: a warm, a list, a poll (need 0 or unknown) paints no view, so it asks
+  // the plain read exactly as before (a bigger answer there is bytes and server work for nobody)
+  if (!(Number.isFinite(need) && need > 0)) return 0
+  const want = Math.max(COVER_ROWS, Math.floor(need))
   // ⛔ (review of #4438) ROUNDED UP ONTO THE LADDER, never a value per pane width: the edge keeps one copy per URL, so a
   // width-exact N would split one symbol's answer into a copy per pane width. Past the top rung: the top rung.
   return RTH_ROWS_LADDER.find((v) => want <= v) ?? RTH_ROWS_LADDER[RTH_ROWS_LADDER.length - 1]
@@ -53,3 +56,9 @@ export function rthRowsOf({ sess, bars, since = null, toDate = null, need = 0 })
 /** ⛔ THE ONE LADDER of `rth_rows` values (the server rounds up onto the same: api/services/bars_rth_window.py
  *  RTH_ROWS_LADDER; tests/test_bars_rth_rows_ladder_parity.py pins the two equal). Its first rung is COVER_ROWS. */
 export const RTH_ROWS_LADDER = Object.freeze([600, 800, 1000, 1200, 1600, 2000])
+/** (review of #4460, b) THE READ A URL IS, whatever view it asked for: the URL without its `rth_rows`. The boot's early
+ *  answer is adopted by this (lib/bootChartBars `takeBootChartBars`): a chart whose view needs another rung takes the
+ *  in-flight answer, and the store's short-of-the-view ask tops it up after it, never a second full read beside it. */
+export function readOf(url) {
+  return String(url).replace(/&rth_rows=\d+/, '')
+}

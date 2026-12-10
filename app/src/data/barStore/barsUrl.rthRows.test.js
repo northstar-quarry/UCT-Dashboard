@@ -2,10 +2,11 @@
 // regular-hours chart draws only the regular-session rows of an answer, and `bars=` counts stored rows: the first ask drew
 // 390-468 rows, under COVER_ROWS, so every regular-hours first answer was short of the view and the switch waited on the
 // lake's depth join. A regular-hours intraday first read now also asks `rth_rows=<the view's need>`.
-//   U1 a native regular-hours intraday first read carries rth_rows = max(COVER_ROWS, need), rounded up onto the ladder
+//   U1 a native regular-hours intraday first read WITH A VIEW'S NEED carries rth_rows = max(COVER_ROWS, need), rounded up
+//      onto the ladder; with no need named (a warm, a list, a poll) it is spelled exactly as before (review of #4460, a)
 //   U2 a delta, a replay, ETH, D, a custom timeframe and a deep ask carry nothing: their URL is spelled as before
-//   U3 the boot's first chart URL and the store's tail spell it the same (the boot's request is adopted by URL)
-//   U4 through the store: the prepare's `need` reaches the request; a warm asks COVER_ROWS
+//   U3 the boot's first chart URL is the store tail's at the default view's need (the boot's request is adopted by URL)
+//   U4 through the store: the prepare's `need` reaches the request; a plain ensure (a warm, a list) asks no rth_rows
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { barsUrlOf, barsCountOf, rthRowsOf, RTH_ROWS_LADDER } from './barsUrl'
 import { barsUrl, barsCountFor } from './network'
@@ -27,7 +28,10 @@ describe('U1 a regular-hours intraday first read asks its rows in drawn rows', (
   it('rth_rows is the view\'s need, at least COVER_ROWS', () => {
     for (const tf of ['1', '5', '15', '30', '60']) {
       const bars = barsCountOf({ tf, intraday: true, eth: false })
-      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars }))).toBe(COVER_ROWS)
+      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars }))).toBe(null)
+      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 0 }))).toBe(null)
+      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: Number.NaN }))).toBe(null)
+      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 1 }))).toBe(COVER_ROWS)
       expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 900 }))).toBe(1000)
       expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 120 }))).toBe(COVER_ROWS)
     }
@@ -39,7 +43,8 @@ describe('U1 a regular-hours intraday first read asks its rows in drawn rows', (
     for (const n of [600, 650, 812, 1234, 1999]) expect(RTH_ROWS_LADDER).toContain(at(n))
     // the param is appended: the old URL is its prefix (a server without it answers `bars`, as before)
     const old = '/api/bars/AAPL?tf=5&bars=1152&session=rth'
-    expect(barsUrlOf({ sym: 'AAPL', tf: '5', intraday: true, bars: 1152 })).toBe(`${old}&rth_rows=${COVER_ROWS}`)
+    expect(barsUrlOf({ sym: 'AAPL', tf: '5', intraday: true, bars: 1152 })).toBe(old)
+    expect(barsUrlOf({ sym: 'AAPL', tf: '5', intraday: true, bars: 1152, need: COVER_ROWS })).toBe(`${old}&rth_rows=${COVER_ROWS}`)
   })
 })
 
@@ -69,7 +74,8 @@ describe('U3 the boot\'s first chart URL is the store tail\'s, byte for byte', (
       for (const ext of [false, true]) {
         const session = ext ? 'eth' : 'rth'
         const key = keyOf({ sym: 'NVDA', tf, session })
-        expect(firstChartBarsUrl({ sym: 'NVDA', tf, ext })).toBe(barsUrl(key, { bars: barsCountFor(key, { session }), session }))
+        expect(firstChartBarsUrl({ sym: 'NVDA', tf, ext })).toBe(barsUrl(key, { bars: barsCountFor(key, { session }), session, rthRows: COVER_ROWS }))
+        expect(rthOf(firstChartBarsUrl({ sym: 'NVDA', tf, ext }))).toBe(ext ? null : COVER_ROWS)
       }
     }
   })
@@ -94,7 +100,7 @@ function boot() {
 }
 
 describe('U4 through the store', () => {
-  it('the prepare\'s need reaches the request; a plain ask asks COVER_ROWS', async () => {
+  it('the prepare\'s need reaches the request; a plain ensure asks no rth_rows', async () => {
     const w = boot()
     w.pf.prepareForDisplay('WIDE', '5', { need: 1100 })
     await vi.advanceTimersByTimeAsync(50)
@@ -103,6 +109,10 @@ describe('U4 through the store', () => {
     w.store.ensure(keyOf({ sym: 'PLAIN', tf: '5' }))
     await vi.advanceTimersByTimeAsync(50)
     expect(w.urls('PLAIN').length).toBeGreaterThan(0)
-    expect(w.urls('PLAIN').map(rthOf)).toEqual(w.urls('PLAIN').map(() => COVER_ROWS))
+    expect(w.urls('PLAIN').map(rthOf)).toEqual(w.urls('PLAIN').map(() => null))
+    w.pf.ensure(keyOf({ sym: 'WARM', tf: '5' }), { warm: true, priority: 'idle' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(w.urls('WARM').length).toBeGreaterThan(0)
+    expect(w.urls('WARM').map(rthOf)).toEqual(w.urls('WARM').map(() => null))
   })
 })
