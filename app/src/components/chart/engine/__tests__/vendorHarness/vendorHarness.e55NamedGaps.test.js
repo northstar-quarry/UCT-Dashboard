@@ -21,7 +21,7 @@ import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefi
 import { objectReaderFor } from '../../objectColumns'
 import { evaluateObjects } from '../../objectRuntime'
 import { hostObjectRun, hostObjectReaderOpts } from '../../runHalfObjectRail'
-import { runtimeUnknownSentence, partlyNotComputableSentence, RUNTIME_UNKNOWN_KEY } from '../../ast/objectLoss'
+import { runtimeUnknownSentence, RUNTIME_UNKNOWN_KEY } from '../../ast/objectLoss'
 import { TF_MERGE_NEWEST_CODE } from '../../ast/interpret'
 
 const H = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
@@ -68,56 +68,44 @@ describe('2 — McClellan: the bare breadth reads are refused by name, never an 
   }
 })
 
-describe('3 — K-clustering: the partly drawn table is NAMED, with the run half\'s reason', () => {
+describe('3 — K-clustering: the run half is served, the table agrees with TradingView, the lines are NAMED', () => {
+  // ⭐ census wave 3 (2026-12-10): the last bar's 800,777 instructions are inside `INSTRUCTIONS_PER_BAR` now
+  // (`limits.js`), so the run half is served and the table is drawn whole; until then it was partly drawn and the
+  // run half's reason was said ("too heavy"). That sentence's own rails are the synthetic ones below.
   for (const f of ['k-clustering-rddt-1d-2026-09-28.json', 'k-clustering-spy-1d-2026-10-03.json']) {
-    it(`${f}: graded INCONCLUSIVE (withheld by name), never DIVERGE`, () => {
+    it(`${f}: graded INCONCLUSIVE on the lines alone (withheld by name), every other family agrees, never DIVERGE`, () => {
       const { verdict } = grade(f)
       expect(verdict.verdict, verdict.reason).toBe('INCONCLUSIVE')
       expect(verdict.objects.verdict).toBe('INCONCLUSIVE')
-      expect(verdict.objects.reason).toMatch(/tables, tableCells are withheld by name \(objects:not-computable/)
+      expect(verdict.objects.reason).toMatch(/^our lines are withheld by name \(objects:not-computable[\s\S]*every other object family's counts and texts agree$/)
     }, 120000)
   }
 
-  it('the run names the table under objects:not-computable with the COUNT, and says why the run half is unknown', () => {
+  it('the run half is served: the table is drawn whole, only the lines and fills are named, and no run-half reason is said', () => {
     const cap = loadCapture(path.join(H, 'k-clustering-rddt-1d-2026-09-28.json')).capture
     const bars = toProductBars(cap)
     const d = memberPaneDefinition({ source: cap.source.text, id: 'u_e55kc', name: 'kc' })
     expect(d.ok).toBe(true)
     const reader = objectReaderFor(d.definition, bars, { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' },
       newestBarIsForming: false, historyFromListing: true })
-    expect(reader.runtime).toEqual({ served: false, reason: 'runtime:INSTRUCTIONS_PER_BAR' })
+    expect(reader.runtime).toEqual({ served: true, reason: null })
     const run = evaluateObjects(reader.program, { barCount: bars.length, readNode: reader.readNode, readTime: reader.readTime,
       readUnknown: reader.readUnknown, readUnknownOther: reader.readUnknownOther, offListing: false,
       unknownBecause: runtimeUnknownSentence(reader.runtime) })
-    expect(run.withheldBy['objects:not-computable']).toEqual(expect.arrayContaining(['line', 'linefill', 'table']))
-    const n = run.stats.withheldUnknownPartial && run.stats.withheldUnknownPartial.table
-    expect(Number.isInteger(n) && n > 0).toBe(true)
-    expect(run.withheldWhy.table).toBe(partlyNotComputableSentence('table', n))
-    expect(run.withheldWhy[RUNTIME_UNKNOWN_KEY]).toBe('This script’s last-bar calculation is too heavy to run yet.')
-    // the table is still DRAWN (the header) — partly, and said so
+    expect(run.withheldBy['objects:not-computable']).toEqual(['line', 'linefill'])
+    expect(run.withheldWhy[RUNTIME_UNKNOWN_KEY]).toBeUndefined()
     expect((run.live || []).some((o) => o.family === 'table')).toBe(true)
   }, 120000)
 
-  it('the BINDER evaluation path (`hostObjectRun`) says the run-half reason too', () => {
+  it('the BINDER evaluation path (`hostObjectRun`) agrees: served, no run-half reason', () => {
     const cap = loadCapture(path.join(H, 'k-clustering-rddt-1d-2026-09-28.json')).capture
     const bars = toProductBars(cap)
     const d = memberPaneDefinition({ source: cap.source.text, id: 'u_e55kc', name: 'kc' })
     const host = hostObjectRun(d.definition, bars, hostObjectReaderOpts({ tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' },
       newestBarIsForming: false, historyFromListing: true }, undefined))
-    expect(host.run.withheldWhy[RUNTIME_UNKNOWN_KEY]).toBe(runtimeUnknownSentence(host.reader.runtime))
-    expect(host.run.withheldBy['objects:not-computable']).toContain('table')
-  }, 120000)
-
-  it('without a run-half reason nothing extra is said (the key is absent)', () => {
-    const cap = loadCapture(path.join(H, 'k-clustering-rddt-1d-2026-09-28.json')).capture
-    const bars = toProductBars(cap)
-    const d = memberPaneDefinition({ source: cap.source.text, id: 'u_e55kc', name: 'kc' })
-    const reader = objectReaderFor(d.definition, bars, { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' },
-      newestBarIsForming: false, historyFromListing: true })
-    const run = evaluateObjects(reader.program, { barCount: bars.length, readNode: reader.readNode, readTime: reader.readTime,
-      readUnknown: reader.readUnknown, readUnknownOther: reader.readUnknownOther, offListing: false })
-    expect(run.withheldWhy[RUNTIME_UNKNOWN_KEY]).toBeUndefined()
-    expect(run.withheldBy['objects:not-computable']).toContain('table')
+    expect(host.reader.runtime).toEqual({ served: true, reason: null })
+    expect(host.run.withheldWhy[RUNTIME_UNKNOWN_KEY]).toBeUndefined()
+    expect(host.run.withheldBy['objects:not-computable']).not.toContain('table')
   }, 120000)
 
   it('runtimeUnknownSentence: plain words, null when served or absent', () => {
