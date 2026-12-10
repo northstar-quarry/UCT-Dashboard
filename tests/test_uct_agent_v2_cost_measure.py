@@ -56,10 +56,10 @@ def _one(case_id: str, layout: str, model: str, manifest: list[dict] | None = No
 #: legitimately grows the system prompt or Screener section turns this test red ON PURPOSE (not a flake). A PR that moves
 #: both this constant and the $ figures below is AUDIT T2, not T1. The $ assertion stays the gate.
 #: 12-09 (agent/pl/v2-model-facing): the owner's short v2 conversation_memory rule (turn_v2.V2_MEMORY_RULE) is sent only under
-#: UCT_AGENT_V2_TARGETING_RULE=1 (with V2_TARGETS_RULE), so flag OFF is master's 19_666 B again (measured). Flag ON is pinned
+#: UCT_AGENT_V2_TARGETING_RULE_ENABLED=1 (with V2_TARGETS_RULE), so flag OFF is master's 19_666 B again (measured). Flag ON is pinned
 #: separately below (NON_INDEX_BUDGET_BYTES_TARGETING).
 NON_INDEX_BUDGET_BYTES = 19_666 + 128
-#: UCT_AGENT_V2_TARGETING_RULE=1 (MODEL-FACING-1209 (a); NEEDS AUDIT REVIEW, T2): 20_578 B measured = 19_666 + 912 (the
+#: UCT_AGENT_V2_TARGETING_RULE_ENABLED=1 (MODEL-FACING-1209 (a); NEEDS AUDIT REVIEW, T2): 20_578 B measured = 19_666 + 912 (the
 #: MEMORY 519 B + TARGETS 365 B paragraphs and their separators, in the system text, + JSON escaping). The flagship $ stays the
 #: gate: measured $0.3730 against FLAGSHIP_BASELINE_USD + FLAGSHIP_GROWTH_USD = $0.3754 (flag off: $0.3662).
 NON_INDEX_BUDGET_BYTES_TARGETING = 20_578 + 128

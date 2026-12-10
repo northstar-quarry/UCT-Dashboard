@@ -1,6 +1,6 @@
 """Planner v2: what the MODEL sees (C:/w/pl-notes/MODEL-FACING-1209.md; coordinator-approved build 12-09). Every model reply is
 SCRIPTED; no network, no paid call. Pins:
-  (a) UCT_AGENT_V2_TARGETING_RULE: off (default) = the system prompt is master's byte for byte (hash pins); exactly "1" =
+  (a) UCT_AGENT_V2_TARGETING_RULE_ENABLED: off (default) = the system prompt is master's byte for byte (hash pins); exactly "1" =
       the MEMORY (V2_MEMORY_RULE) and TARGETS (V2_TARGETS_RULE) paragraphs, once each, before HOW TO WORK, both layouts.
   (b) colliding action-index stubs are told apart, never wider (the group's bytes never grow), the rest unchanged.
   (c) error-path feedback: a query result cut at MAX_RESULT_CHARS says so inside the same bound; an off-schema call names

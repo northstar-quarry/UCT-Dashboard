@@ -396,7 +396,7 @@ def test_S1_a_bad_ref_retried_in_the_NEXT_round_is_decided_by_the_retry():
                     R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 2)), R(tx("Weekly."))),
               waiter({"status": "refused", "refusal": "that chart is locked"}))
     assert out["envelope"]["not_done"] == ["Not done: Change the timeframe — that chart is locked."]
-# ── OWNER 12-09: the short v2 conversation_memory rule (since agent/pl/v2-model-facing: under UCT_AGENT_V2_TARGETING_RULE=1) ──
+# ── OWNER 12-09: the short v2 conversation_memory rule (since agent/pl/v2-model-facing: under UCT_AGENT_V2_TARGETING_RULE_ENABLED=1) ──
 def test_the_SHORT_memory_rule_is_in_every_v2_system_prompt_both_layouts_exactly_once(monkeypatch):
     monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
     rule = v2.V2_MEMORY_RULE

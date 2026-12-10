@@ -148,14 +148,14 @@ NOT_DONE_TIMEOUT = "it did not report back in time"
 MAX_NOT_DONE = 6
 #: OWNER 12-09 (V2-FUNDAMENTALS-1208 gap 2): what <workspace_context>.conversation_memory means, in v2's own SHORT wording
 #: (519 B; v1's shared paragraph, turn.CONVERSATION_MEMORY_RULE, would put the flagship worst case over the owner's growth
-#: room). Since 12-09 (agent/pl/v2-model-facing) it is sent ONLY under UCT_AGENT_V2_TARGETING_RULE=1 (with V2_TARGETS_RULE):
+#: room). Since 12-09 (agent/pl/v2-model-facing) it is sent ONLY under UCT_AGENT_V2_TARGETING_RULE_ENABLED=1 (with V2_TARGETS_RULE):
 #: off, the v2 system prompt is master's, byte for byte. On, it is a fixed part of the prompt (the same on every turn).
 V2_MEMORY_RULE = 'MEMORY. <workspace_context>.conversation_memory is UCT\'s record of this chat: recent_results.symbols_in_order are the tickers shown, in order ("the third one", "the others"); subject_chart is "it" when no chart is selected; last_change is the last change ("do the same on the right one"); recent_indicators in order ("those" = all); follow recent_corrections. "No, I meant 15" corrects your last change: undo it, then make the corrected one. question_set_aside: true = a new request. A reference that fits nothing: ask.'
 #: V2 TARGETING RULE (12-09, C:/w/pl-notes/MODEL-FACING-1209.md; coordinator-approved build, DARK): exactly "1" puts TWO
 #: paragraphs into every v2 system prompt, both layouts, right before HOW TO WORK: V2_MEMORY_RULE (above, merged from
 #: agent/pl/v2-memory-rule) and V2_TARGETS_RULE (which chart a step is for). Off (default): the system prompt is master's,
 #: byte for byte. v2 had no targeting rule at all (v1: turn.py TARGETING).
-TARGETING_RULE_ENV = "UCT_AGENT_V2_TARGETING_RULE"
+TARGETING_RULE_ENV = "UCT_AGENT_V2_TARGETING_RULE_ENABLED"
 V2_TARGETS_RULE = ('TARGETS. A chart the member names by ticker, label or position is that chart. "This chart" is the selected '
                    'one; "it" is the selected chart, else subject_chart; if both exist and differ, ask. A chart named only as '
                    'the model to copy ("like the NVDA chart", "match the left one") is read, never changed. When several charts '
