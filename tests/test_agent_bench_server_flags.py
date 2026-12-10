@@ -81,6 +81,9 @@ def test_a_given_flag_is_seen_by_the_child_and_the_other_stays_off():
 
 # ── batch 8n (AUDIT-2 re-pin): the four pop-only flags and the NEW allowlist, one pin per name ─────────────────────
 POP_ONLY = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
+# batch 8n freeze trim (12-10): the four names removed from the allowlist are popped always too
+POP_ONLY += ("UCT_AGENT_ROUTING_59_ENABLED", "UCT_AGENT_ROUTING_57_ENABLED", "UCT_AGENT_SHORTCUT_TARGETS",
+             "UCT_AGENT_V2_TARGET_CHECK_INSIST")
 
 
 def _child_env(env, names):
