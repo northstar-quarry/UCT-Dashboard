@@ -553,11 +553,12 @@
   color: var(--text-bright);
 }
 :global([data-jboard]) .metricValue {
-  /* the figure never breaks; its "small sample" badge drops under it when the column is too narrow for both */
+  /* the figure never breaks; in a column too narrow for both, its "small sample" badge is the one cut short
+     (never laid over the next figure, and never pushed onto a second line the card has no room for) */
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px var(--jb-s-6);
+  gap: var(--jb-s-6);
+  min-width: 0;
   overflow-wrap: normal;
   white-space: nowrap;
   font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px)));
@@ -586,6 +587,12 @@
   background: rgba(248, 247, 243, 0.06);
   color: var(--text-muted);
   letter-spacing: 0;
+}
+:global([data-jboard]) .metricValue .badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 :global([data-jboard]) .drillable {
   margin: calc(var(--jb-s-3) * -1) calc(var(--jb-s-6) * -1);
