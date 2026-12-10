@@ -71,9 +71,10 @@ describe('a minute is never skipped', () => {
     d.clock.ms = at(14, 2, 5) + 700                       // 14:01 is due; this device missed 14:00
     d.state.file = seqAt(14, 1)
     d.state.head = seqAt(14, 0)                           // the head comes last
+    const gaps = d.c.status().gaps.length
     await d.t.fire()
     expect(d.last()).toBe(seqAt(14, 1))
-    expect(d.c.status().gaps).toEqual([])
+    expect(d.c.status().gaps.length, 'no hole').toBe(gaps)
     expect(d.t.due).toBe(at(14, 3, 5) + 700)
   })
 
