@@ -24,7 +24,7 @@ export default function NumberView({ params, onDrill, title = null, board = fals
   const notes = figureNotesOf(p)
   return (
     <div className={styles.numbers} data-testid="built-number-view" data-fig={look?.fig && look.fig !== 'auto' ? look.fig : undefined}
-      data-align={look?.align === 'center' ? 'center' : undefined} {...group.groupProps}>
+      data-align={look?.align === 'center' ? 'center' : undefined} data-lone={board && measures.length === 1 ? '' : undefined} {...group.groupProps}>
       {measures.map((m, k) => {
         const i = k + 1
         const c = cellOf(value, i, m)
@@ -36,7 +36,7 @@ export default function NumberView({ params, onDrill, title = null, board = fals
             <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
               {/* A lone figure whose label only repeats its frame's title keeps the label for a screen reader. */}
               <span className={measures.length === 1 && title && label === title ? styles.altCaption : styles.metricLabel}>{label}</span>
-              <span className={`${styles.metricValue} ${c.hidden ? styles.metricHidden : toneOf(board ? signedValue(c) : c.value)}`}>
+              <span className={`${styles.metricValue} ${c.hidden || (board && typeof c.value !== 'number') ? styles.metricHidden : toneOf(board ? signedValue(c) : c.value)}`}>
                 {c.text}
                 {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>

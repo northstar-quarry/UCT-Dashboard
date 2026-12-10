@@ -86,8 +86,7 @@ export default function ThemeEngineHealthPanel() {
   return (
     <div className={styles.healthSection}>
       <div className={styles.sectionTitle}>
-        <UIcon name="compass" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-        Theme Engine
+        Theme engine
       </div>
 
       <div className={styles.statsGrid}>

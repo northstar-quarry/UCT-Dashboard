@@ -90,9 +90,9 @@ PATH_DEPENDENT = frozenset({"max_drawdown", "max_win_streak", "max_loss_streak",
 #: How the client formats each builder measure's value. Every builder measure has a row (railed).
 MEASURE_FMT: dict[str, str] = {
     # money
-    "net_pnl": "money", "gross_pnl": "money", "fees": "money", "avg_win": "money", "avg_loss": "money_plain",
+    "net_pnl": "money", "gross_pnl": "money", "fees": "money_plain", "avg_win": "money", "avg_loss": "money_plain",
     "expectancy": "money", "best_trade": "money", "worst_trade": "money", "max_drawdown": "money",
-    "avg_day_pnl": "money", "unrealised_pnl": "money", "open_risk": "money",
+    "avg_day_pnl": "money", "unrealised_pnl": "money", "open_risk": "money_plain",
     # a share, stored as a fraction (0.6 = 60%)
     "win_rate": "pct", "profitable_days_pct": "pct", "green_day_pct": "pct",
     # a ratio
@@ -112,12 +112,12 @@ MEASURE_FMT: dict[str, str] = {
     # days
     "avg_hold_days": "days", "avg_days_open": "days",
     # the Journal workspace (2026-12-08)
-    "avg_mfe_r": "r", "avg_mae_r": "r", "r_spread": "r", "avg_risk": "money",
+    "avg_mfe_r": "r", "avg_mae_r": "r", "r_spread": "r", "avg_risk": "money_plain",
     "avg_exit_efficiency": "pct", "breakeven_win_rate": "pct", "kelly": "pct", "top_win_share": "pct",
     "avg_adherence": "number", "avg_return_pct": "number", "sqn": "ratio", "recovery_factor": "ratio",
     "expectancy_low": "money", "expectancy_high": "money",
     "sim_loss_chance": "pct", "sim_drawdown": "money", "sim_drawdown_bad": "money",
-    "day_spread": "money", "day_sharpe": "ratio", "day_sortino": "ratio", "risk_variation": "pct",
+    "day_spread": "money_plain", "day_sharpe": "ratio", "day_sortino": "ratio", "risk_variation": "pct",
     # wave 9: routines (a rate is a fraction) and trackers (the tracker's own number)
     "routine_consistency": "pct", "routine_completion_pct": "pct",
     "routine_days_done": "count", "routine_best_run": "count",
