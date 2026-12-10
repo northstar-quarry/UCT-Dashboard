@@ -470,6 +470,38 @@ def test_build_refuses_instead_of_guessing(workroot, syn_raw):
     assert summary["anomalies"]["foreign_rows"] == 1 and summary["rows"] == 49
     assert sum(P.read_header(p.read_bytes())["bars"] for k, p in _pieces_on_disk(out).items() if k[1] == "1") == 49
 
+    # the night session (2026-12-10): from 12-07 the vendor's file carries 20:00-24:00 of the evening before and
+    # 00:00-04:00 of the day. Both are left out and counted; 04:00 and 19:59 stay; a row of any other date still stops.
+    def moved(day, n, stamps):
+        out_rows = [list(r) for r in _syn_rows(day, random.Random(1))[:n]]
+        for r, at in zip(out_rows, stamps):
+            r[6] = _ts(*at) * 1_000_000_000
+        return out_rows
+    night = [("2026-12-07", 20, 0), ("2026-12-07", 23, 59), ("2026-12-08", 0, 0), ("2026-12-08", 3, 59)]
+    kept = [("2026-12-08", 4, 0), ("2026-12-08", 19, 59)]
+    raw = _newdir(workroot, "night_raw")
+    _write_day(raw, "2026-12-08", moved("2026-12-08", 6, night + kept))
+    out = _newdir(workroot, "night_out")
+    summary = _build(raw, out, "2026-12-08")
+    assert summary["anomalies"]["night_rows"] == 4 and summary["anomalies"]["foreign_rows"] == 0
+    assert summary["rows"] == 2
+    ones = [p for k, p in _pieces_on_disk(out).items() if k[1] == "1"]
+    assert sorted(int(t) for p in ones for t in P.decode_piece(p.read_bytes())["t"]) == [_ts(*k) for k in kept]
+    for i, stray in enumerate([("2026-12-07", 19, 59), ("2026-12-09", 0, 0)]):
+        raw = _newdir(workroot, f"night_stray_raw{i}")
+        _write_day(raw, "2026-12-08", moved("2026-12-08", 6, night[:1] + [stray] + kept))
+        with pytest.raises(BLD.BuildError, match="not on ET date 2026-12-08"):
+            _build(raw, _newdir(workroot, f"night_stray_out{i}"), "2026-12-08")
+    # a day before the night session began is read as it was built: its 00:30 row stays, an evening-before row stops
+    raw = _newdir(workroot, "before_raw")
+    _write_day(raw, "2026-11-10", moved("2026-11-10", 3, [("2026-11-10", 0, 30)]))
+    summary = _build(raw, _newdir(workroot, "before_out"), "2026-11-10")
+    assert summary["rows"] == 3 and summary["anomalies"]["night_rows"] == 0
+    raw = _newdir(workroot, "before_raw2")
+    _write_day(raw, "2026-11-10", moved("2026-11-10", 3, [("2026-11-09", 21, 0)]))
+    with pytest.raises(BLD.BuildError, match="not on ET date 2026-11-10"):
+        _build(raw, _newdir(workroot, "before_out2"), "2026-11-10")
+
     # rows with NO ticker (the vendor's 2006-08-31 file has nine): left out and counted, and the
     # named rows build exactly as they would without them
     raw = _newdir(workroot, "unnamed_raw")
