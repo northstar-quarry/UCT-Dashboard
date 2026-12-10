@@ -34,7 +34,7 @@ async function boot(errorMs, startMs, modeFor) {
   const P = await import('./prefetch')
   const stream = fakeStream()
   const store = createBarStore({
-    stream, candle: fakeCandle(), prices: fakePrices(),
+    stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true,
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
   const pf = P.createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible: () => true, random: () => 0, deepNeighbors: () => false })
