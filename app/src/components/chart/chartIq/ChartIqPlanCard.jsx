@@ -8,6 +8,8 @@
 // The engine owns the numbers (payload.plan, v6/plan.py); chartIqPlan.planRows turns them into rows at the member's
 // risk %, which lives on the member's device (uct.chartIq.riskPct, 1% default, 2% max). Nothing here is sent anywhere.
 import { useEffect, useId, useState } from 'react'
+import ChoiceMenu from '../ChoiceMenu'
+import css from './ChartIqSwitches.module.css'
 import { STYLE, planRows, loadRisk, saveRisk, clampRisk, RISK_MAX, saveView, viewOf } from './chartIqPlan'
 import { markFieldsSaved } from '../../../lib/reloadHolds'
 
@@ -109,6 +111,12 @@ export function ChartIqNowChip({ text, style = null }) {
 
 /** Focus | Full: one control for the panel. Writes `view` through the host's onLayer (StockChart keeps it with the
  * switches) and remembers it on this device. Full is the default (owner ruling D2). */
+/** Full (every switch) or Focus (the few marks that matter now), as one row of the switches card (UCT Signature: a
+ * dropdown, not a segmented control). */
+export const VIEW_OPTIONS = Object.freeze([
+  { value: 'full', label: 'Full', hint: 'Every switch that is on' },
+  { value: 'focus', label: 'Focus', hint: 'Only the few marks that matter now' },
+])
 export function ChartIqViewToggle({ layers, onLayer, sheet = false }) {
   const view = viewOf(layers)
   const pick = (v) => {
@@ -116,16 +124,14 @@ export function ChartIqViewToggle({ layers, onLayer, sheet = false }) {
     onLayer?.('view', v)
     saveView(v)
   }
-  const btn = (v, label) => (
-    <button key={v} type="button" aria-pressed={view === v} data-view={v} onClick={() => pick(v)}
-      style={{ flex: 1, minHeight: sheet ? 44 : 26, fontSize: 12, cursor: 'pointer', borderRadius: 4, color: view === v ? gold : 'inherit',
-        fontWeight: view === v ? 700 : 400, background: view === v ? 'rgba(227,179,65,0.10)' : 'none',
-        border: `1px solid ${view === v ? gold : 'var(--border, #2a2f36)'}` }}>{label}</button>
-  )
   return (
-    <div role="group" aria-label="Chart IQ view" data-testid="chart-iq-view" style={{ display: 'flex', gap: 4, padding: '2px 4px 6px' }}>
-      {btn('focus', 'Focus')}
-      {btn('full', 'Full')}
+    <div role="group" aria-label="Chart IQ view" data-testid="chart-iq-view" data-view={view}
+      className={`${css.row}${sheet ? ' ' + css.tall : ''}`}>
+      <div className={css.rowText}>
+        <span>View</span>
+        <span className={css.hint}>{view === 'focus' ? 'Only the few marks that matter now' : 'Every switch that is on'}</span>
+      </div>
+      <ChoiceMenu value={view} options={VIEW_OPTIONS} ariaLabel="View" onChange={pick} />
     </div>
   )
 }

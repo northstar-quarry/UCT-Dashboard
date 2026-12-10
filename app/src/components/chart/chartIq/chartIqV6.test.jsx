@@ -235,13 +235,19 @@ describe('bowl curve', () => {
   })
 })
 
-describe('chartIqStyle.json is the v7 table', () => {
-  it('names the v7 colours (VISUAL.md; equal to common.STYLE, tests/test_chart_iq_v6_style.py)', () => {
-    expect(STYLE.sr.support).toBe('#3fb950'); expect(STYLE.sr.resistance).toBe('#f85149')
-    expect(STYLE.trend.color).toBe('#e6edf3'); expect(STYLE.pattern.color).toBe('#c792ea')
-    expect(STYLE.pattern.pivot).toBe('#ffcc4d'); expect(STYLE.gap.untagged.edge).toBe('#9aa0a6')
-    expect(STYLE.gap.tagged_up.edge).toBe('#00ff00'); expect(STYLE.gap.tagged_down.edge).toBe('#ff0000')
-    expect(STYLE.gap.today_up.edge).toBe('#00e5ff'); expect(STYLE.gap.today_down.edge).toBe('#b26bff')
+describe('chartIqStyle.json is the v8 table (UCT Signature, owner 12/10)', () => {
+  it('up / down are the Signature pair, reference lines grey, the event AVWAP steel-blue', () => {
+    expect(STYLE.sr.support).toBe('#3fbf9a'); expect(STYLE.sr.resistance).toBe('#e8665a')
+    expect(STYLE.gap.tagged_up.edge).toBe('#3fbf9a'); expect(STYLE.gap.tagged_down.edge).toBe('#e8665a')
+    expect(STYLE.trend.color).toBe('#a9a59b'); expect(STYLE.gap.untagged.edge).toBe('#93939a')
+    expect(STYLE.ref.avwap_event).toBe('#6ba3be'); expect(STYLE.theme.font).toBe('Instrument Sans')
+  })
+  it('gold (var(--ut-gold)) only on the key call: the pivot, its buy zone and the setup triangle; never on the rest', () => {
+    const gold = '#dcbb5e'
+    expect(STYLE.pattern.pivot).toBe(gold); expect(STYLE.pattern.setup).toBe(gold)
+    const all = JSON.stringify(STYLE).toLowerCase()
+    expect(all.split(gold).length - 1).toBe(2)
+    expect(all).not.toMatch(/#00ff00|#ff0000|#00e5ff|#b26bff|#f778ba|#c792ea/)   // the neon of v7 is gone
   })
 })
 
@@ -356,8 +362,9 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
   it('the panel control writes the view through onLayer and remembers it', () => {
     const seen = []
     render(<ChartIqViewToggle layers={defaultAreas()} onLayer={(id, v) => seen.push([id, v])} />)
-    expect(screen.getByRole('button', { name: 'Full' }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Focus' }))
+    expect(screen.getByTestId('chart-iq-view').getAttribute('data-view')).toBe('full')
+    fireEvent.click(screen.getByRole('button', { name: 'View: Full' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Focus' }))
     expect(seen).toEqual([['view', 'focus']])
     expect(window.localStorage.getItem(VIEW_KEY)).toBe('focus')
     window.localStorage.removeItem(VIEW_KEY)
