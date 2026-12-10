@@ -1,0 +1,129 @@
+[
+ {
+  "name": "chart.setFund",
+  "summary": "Switch one chart between a stock and its leveraged / inverse single-stock ETFs (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the most liquid long fund, the most liquid short fund, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
+  "hints": "Use when the member asks for the leveraged / inverse / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such a fund; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its underlying stock); fund = long | short | stock; factor only when a leverage was said (2, 3, 1.5…), else null. The fund is read from UCT, never guessed.",
+  "args": {
+   "type": "object",
+   "properties": {
+    "fund": {
+     "type": "string",
+     "enum": [
+      "long",
+      "short",
+      "stock"
+     ]
+    },
+    "of": {
+     "type": "string"
+    },
+    "factor": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "fund",
+    "of",
+    "factor"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "chart.setHeaderStatLook",
+  "summary": "Style ONE stat in a chart's info row (the header stats beside the ticker), as its own click menu does: label color, value color (a signed stat: up / down colors), a shaded box and its color, text size S/M/L/XL, thickness light/regular/bold/heavy. Unset fields stay as they are; reset puts the stat's look back to default.",
+  "hints": "Use when the member styles a stat that is already in the info row (\"make market cap bold\", \"box the RVOL\", \"label color of ADR yellow\"); not to add, remove or rename a stat (that is chart.setSetting header.fields / header.statLabels). stat = the stat as the info row names it (or its key). Colors: hex or a plain name; \"default\" clears one. Every field you do not change is null.",
+  "args": {
+   "type": "object",
+   "properties": {
+    "stat": {
+     "type": "string"
+    },
+    "labelColor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "valueColor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "valueUpColor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "valueDownColor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "box": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "boxColor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "size": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "s",
+      "m",
+      "l",
+      "xl",
+      null
+     ]
+    },
+    "weight": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "light",
+      "regular",
+      "bold",
+      "heavy",
+      null
+     ]
+    },
+    "reset": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "stat",
+    "labelColor",
+    "valueColor",
+    "valueUpColor",
+    "valueDownColor",
+    "box",
+    "boxColor",
+    "size",
+    "weight",
+    "reset"
+   ],
+   "additionalProperties": false
+  }
+ }
+]
