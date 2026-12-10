@@ -228,7 +228,7 @@ def split(t, d, frm, to):
 def test_the_list(lists):
     lists["days"]["2026-12-04"] = {**lists["many"], "BRK.B": 480.0}
     lists["splits"] = [split("UP", "2026-06-10", 1, 4), split("DN.A", "2026-03-02", 10, 1), split("DN.A", "2026-11-02", 5, 1),
-                       split("DN.A", "2025-12-01", 2, 1), split("SOON", "2026-12-11", 20, 1)]
+                       split("DN.A", "2026-10-20", 3, 1), split("DN.A", "2025-12-01", 2, 1), split("SOON", "2026-12-11", 20, 1)]
     assert ol.refresh(date(2026, 12, 10)) == {"listed": ol.LISTED_MIN + 1, "reversed": 2}
     assert lists["asked"] == [(d, False) for d in ("2026-12-09", "2026-12-08", "2026-12-07", "2026-12-04", "2026-12-03")]
     assert (lists["windows"][0][0], lists["windows"][-1][1]) == ("2025-10-01", "2026-12-11")
