@@ -29,7 +29,7 @@
  },
  "TWO|null||make AMD weekly like NVDA": {
   "turns": 1,
-  "sha256": "075be6ff04160db391539c112dc03f612feeb10d9b5289160a20ffe38cab1061"
+  "sha256": "72d38c29d92d10ee7d5adec65aa6e78ce56c986c17b543571807b04e34e4e5eb"
  },
  "FOUR|null||make all charts weekly": {
   "turns": 0,
@@ -53,7 +53,7 @@
  },
  "FOUR|null||put rsi on the chart next to SPY": {
   "turns": 1,
-  "sha256": "93b2b980f00e74d134126e015b1b8df4fbe3994dedc60e31179106c6d97f30cf"
+  "sha256": "7abaf488689398371e4fa21a054240f24d96756761e7bd3711b1c38ebadd0e1f"
  },
  "TWO|null||make the left chart weekly then put the right chart on log scale": {
   "turns": 0,

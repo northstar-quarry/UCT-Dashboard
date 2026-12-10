@@ -475,7 +475,7 @@ describe('E. the flag', () => {
   }, 60000)
 })
 
-// ── F. flag OFF = master, byte for byte (the fixture was captured on master 7ca35fd5 with the same runner) ─────────────
+// ── F. flag OFF = master, byte for byte (the fixture was captured on master 7ca35fd5, re-captured on master 327c2e4a21 at the merge, same runner) ─────────────
 // boards: TWO = NVDA | AMD (cl, cr); FOUR = SPY QQQ / NVDA TSLA (c0..c3); ALL = ALL NOW / ARM V; L = tall SPY | QQQ over NVDA
 const GOLDEN_CASES = [
   ['TWO', null, [], 'make the left chart weekly'], ['TWO', 'cl', [], 'add rsi to the AMD chart'], ['TWO', null, [], 'add rsi to nvda'],
