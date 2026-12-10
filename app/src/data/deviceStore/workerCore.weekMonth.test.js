@@ -79,7 +79,7 @@ describe('P2-L2 the leader worker never serves W or M', () => {
     expect(w.asof).toBe('2026-11-18')
     expect(w.whole).toBe(true)
     expect((await ask({ op: 'why', sym: 'AAA', tf: 'W' })).res).toBe('seed-only:pack')
-    expect((await ask({ op: 'why', sym: 'ZZZ', tf: 'W' })).res).toBe('missing')
+    expect((await ask({ op: 'why', sym: 'ZZZ', tf: 'W' })).res).toBe('no-ext-file')   // (2026-12-10) not in the main W pack, and no W ext pack is held (tfs.EXT_TFS)
     expect((await ask({ op: 'read', sym: 'BBB', tf: 'W' })).res).toBeNull()          // not in the W pack: never derived
     expect((await ask({ op: 'read', sym: 'AAA', tf: 'M' })).res).toBeNull()
     expect((await ask({ op: 'read', sym: 'AAA', tf: 'D' })).res.t.length).toBe(350)  // D untouched
