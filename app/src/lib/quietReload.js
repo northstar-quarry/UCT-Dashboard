@@ -52,6 +52,7 @@ import { isAppVisible, onDeskHiddenChange } from './deskVisibility'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from './serverClock'
 import { captureViewDates, seedRestoredViewDates } from './restoredView'
+import { onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
 
 /** No input for this long and the visible page is quiet (outside the regular session, or past the cap). */
 export const QUIET_IDLE_MS = 10 * 60_000
@@ -81,7 +82,11 @@ export const WARMERS_GLOBAL = '__uctStoreWarmers'
 /** Held copies written down for the re-warm, at most. */
 export const MAX_WARM = 300
 
-const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'input']
+// a member's input: a key, a press, the wheel or a typed character through the page's ONE press clock (lib/pressClock.js:
+// a key listener of our own would be a raw one outside the shortcut registry, pages/command/keyListenerCensus.test.js),
+// plus the pointer moves and touches it does not watch
+const PRESSES = [...new Set([...PRESS, ...PRESS_OR_TYPE])]
+const INPUT_EVENTS = ['pointermove', 'touchstart']
 const DIALOG_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]'
 /** Symbols re-read per idle callback after a quiet reload (`rewarm`). */
 export const WARM_CHUNK = 8
@@ -308,6 +313,7 @@ export function armQuietReload(target, {
   views = () => captureViewDates(),
   setTimer = (fn, ms) => setInterval(fn, ms),
   clearTimer = (h) => clearInterval(h),
+  presses = (cb) => onPress(cb, PRESSES),
 } = {}) {
   let lastInputAt = -Infinity
   let allowed = null
@@ -317,6 +323,8 @@ export function armQuietReload(target, {
   let last = { go: false, why: 'not looked yet' }
   const onInput = () => { lastInputAt = now() }
   for (const ev of INPUT_EVENTS) win?.addEventListener(ev, onInput, { capture: true, passive: true })
+  let offPress = null
+  try { offPress = presses(onInput) } catch { /* none */ }
   const onVis = () => { if (!visible()) void check() }
   doc?.addEventListener('visibilitychange', onVis)
   let offDesk = null
@@ -366,6 +374,7 @@ export function armQuietReload(target, {
   function disarm() {
     try { clearTimer(timer) } catch { /* none */ }
     for (const ev of INPUT_EVENTS) win?.removeEventListener(ev, onInput, { capture: true })
+    try { offPress?.() } catch { /* none */ }
     doc?.removeEventListener('visibilitychange', onVis)
     try { offDesk?.() } catch { /* none */ }
   }
