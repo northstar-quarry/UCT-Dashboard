@@ -113,7 +113,7 @@ describe('nothing older is coming for a thin name', () => {
   })
   // ⛔ (review of #4491) the lake LOADED, and did not fail: its older rows were refused, not absent
   const YESTERDAY = et('2026-12-07', 15, 55)
-  it.each([['after the answer', 300], ['before the answer', 0]])('N8 today's rows only, a lake ending yesterday, landing %s: never', async (_w, ms) => {
+  it.each([['after the answer', 300], ['before the answer', 0]])('N8 only the rows of today held, a lake ending yesterday, landing %s: never', async (_w, ms) => {
     const rows = rthRows(4)
     const older = rthRows(900, YESTERDAY)
     const lake = vi.fn(async () => { if (ms) await new Promise((resolve) => setTimeout(resolve, ms)); return { bars: older, exhausted: false, complete: true } })
