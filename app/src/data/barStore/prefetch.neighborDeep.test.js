@@ -145,7 +145,8 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     const hold = t.pf.createNeighborHold()
     hold.set(['AAA'], '5', { deep: ['AAA'] })
     await t.fire()
-    expect(t.store.lakeSeed).toHaveBeenCalledWith(t.k('AAA'))
+    // (2026-12-10: the load ends when the member moves on: `signal` + `own`)
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { signal: expect.any(AbortSignal), own: true }]])
     expect(t.scrolls).toEqual([])
     // a lake that adds nothing (it ends before the row's answer) hands over to the windows
     t.store.lakeSeed = vi.fn(async () => false)
@@ -165,6 +166,8 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     expect(t.scrolls.filter(([key]) => key === t.k('BBB')).length).toBe(PREFETCH_WINDOWS)
   })
 
+  // (2026-12-10: `ahead`: no chart waits on it, so its pieces are asked behind one that does)
+  const AHEAD = { signal: expect.any(AbortSignal), own: true, awaited: true, ahead: true }
   // (review of #3710, F2) a background lake join waits for input-quiet, and the rows deepen one at a time
   it('the rows a hidden layer prepares (`deepAwaited`) ask the lake AWAITED; a row farther off stays a background join', async () => {
     const t = await boot()
@@ -174,7 +177,7 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     const hold = t.pf.createNeighborHold()
     hold.set(['AAA', 'BBB', 'CCC'], '5', { deep: ['AAA', 'BBB', 'CCC'], deepAwaited: ['AAA', 'BBB'] })
     await t.fire()
-    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { awaited: true }], [t.k('BBB'), { awaited: true }], [t.k('CCC')]])
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), AHEAD], [t.k('BBB'), AHEAD], [t.k('CCC'), { signal: expect.any(AbortSignal), own: true }]])
   })
   it('(review of #3710, F2) a local copy the hidden layer prepares gets the lake depth AWAITED too', async () => {
     const t = await boot()
@@ -186,7 +189,29 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     const hold = t.pf.createNeighborHold()
     hold.set(['AAA'], '5', { deep: ['AAA'], deepAwaited: ['AAA'] })
     await t.fire()
-    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { awaited: true }]])
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), AHEAD]])
+  })
+
+  it('(2026-12-10) a row the member has left: its lake load ends; one still around goes on, and all end with the list', async () => {
+    const t = await boot()
+    t.store.lakeCarries = () => true
+    t.store.lakeSeed = vi.fn(() => new Promise(() => {}))
+    t.seed('AAA')
+    const hold = t.pf.createNeighborHold()
+    hold.set(['AAA'], '5', { deep: ['AAA'] })
+    await t.fire()
+    const { signal } = t.store.lakeSeed.mock.calls[0][1]
+    hold.set(['AAA', 'BBB'], '5', { deep: [] })
+    expect(signal.aborted, 'still around').toBe(false)
+    hold.set(['BBB'], '5', { deep: [] })
+    expect(signal.aborted, 'left').toBe(true)
+    t.seed('BBB')
+    hold.set(['BBB'], '5', { deep: ['BBB'] })
+    await t.fire()
+    const b = t.store.lakeSeed.mock.calls.at(-1)
+    expect([b[0], b[1].signal.aborted]).toEqual([t.k('BBB'), false])
+    hold.clear()
+    expect(b[1].signal.aborted).toBe(true)
   })
 
   it('one request at a time', async () => {
@@ -258,7 +283,7 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     const hold = t.pf.createNeighborHold()
     hold.set(['AAA'], '5', { deep: ['AAA'] })
     await t.fire()
-    expect(t.store.lakeSeed).toHaveBeenCalledWith(t.k('AAA'))
+    expect(t.store.lakeSeed.mock.calls.map(([k]) => k)).toEqual([t.k('AAA')])
     expect(t.scrolls).toEqual([])                                    // a server window never prepends to a local copy
   })
 

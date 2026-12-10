@@ -155,8 +155,7 @@ def test_build_encodes_every_ticker_and_decodes_identically(monkeypatch):
     # (the delta file is tracked under manifest["delta"], the hot shard under
     # manifest["hot"] — both separate from the numbered set).
     numbered = {k for k in shards if not (k.endswith("/delta.json.gz")
-                                          or k.endswith("/hot.json.gz")
-                                          or k.endswith("/spark.json.gz"))}
+                                          or k.endswith("/hot.json.gz"))}
     assert {s["name"] for s in manifest["shards"]} == numbered
     assert manifest["delta"]["name"] in shards
 
@@ -204,9 +203,11 @@ def test_build_emits_one_sparkline_file(monkeypatch):
     monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
     monkeypatch.setattr(barspack, "MIN_BARS", 1)
     built = barspack.build(num_shards=2, tickers=["T000", "T001", "T002"], date="2026-08-05")
-    spark = built["manifest"]["spark"]
+    assert "spark" not in built["manifest"]               # (publish names it, once it is uploaded)
+    assert not [k for k in built["shards"] if "spark" in k]
+    spark = built["spark"]["meta"]
     assert spark["name"] == "barspack/2026-08-05/spark.json.gz"
-    raw = built["shards"][spark["name"]]
+    raw = built["spark"]["body"]
     assert spark["bytes"] == len(raw) and spark["tickers"] == 2
     body = json.loads(gzip.decompress(raw))
     assert body["asof"] == "2026-08-05"
@@ -222,8 +223,46 @@ def test_a_sparkline_that_fails_never_costs_the_pack_its_ticker(monkeypatch):
     monkeypatch.setattr(barspack, "MIN_BARS", 1)
     built = barspack.build(num_shards=2, tickers=["T000", "T001"], date="2026-08-14")
     assert built["manifest"]["ticker_count"] == 2
-    assert "spark" not in built["manifest"]
-    assert not [k for k in built["shards"] if k.endswith("/spark.json.gz")]
+    assert built["spark"] is None
+
+
+def test_a_sparkline_file_that_fails_never_costs_the_pack(monkeypatch):
+    monkeypatch.setattr(barspack, "_sanitized_bars", lambda sym, tf, depth: _closes([1, 2, 3, 4, 5]))
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    real = json.dumps
+
+    def dumps(obj, *a, **k):
+        if isinstance(obj, dict) and "asof" in obj:
+            raise ValueError("no")
+        return real(obj, *a, **k)
+    monkeypatch.setattr(barspack.json, "dumps", dumps)
+    built = barspack.build(num_shards=2, tickers=["T000"], date="2026-08-05")
+    assert built["spark"] is None and built["manifest"]["ticker_count"] == 1
+
+
+@pytest.mark.parametrize("fails", ["false", "raises", None])
+def test_publish_uploads_the_sparklines_apart_and_names_them_only_once_they_are_there(monkeypatch, fails):
+    from api.services import data_sync
+    put = {}
+
+    def put_bytes(key, body, _type):
+        if key.endswith("/spark.json.gz") and fails:
+            if fails == "raises":
+                raise OSError("no")
+            return False
+        put[key] = body
+        return True
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", put_bytes)
+    monkeypatch.setattr(barspack, "_prune", lambda *a: None)
+    meta = {"name": "barspack/2026-08-05/spark.json.gz", "bytes": 1, "tickers": 1}
+    barspack.publish({"manifest": {"version": "2026-08-05"}, "shards": {"barspack/2026-08-05/000.json.gz": b"x"},
+                      "spark": {"meta": meta, "body": b"s"}})
+    latest = json.loads(put["barspack/latest.json"])
+    assert latest["version"] == "2026-08-05"
+    assert latest.get("spark") == (None if fails else meta)
+    assert (meta["name"] in put) is (not fails)
 
 
 def test_build_emits_delta_tail(monkeypatch):
@@ -287,9 +326,8 @@ def test_build_skips_tickers_with_no_bars(monkeypatch):
     built = barspack.build(depth=300, num_shards=4, tickers=["AAPL", "EMPTY1", "EMPTY2"], date="2026-08-14")
     assert built["manifest"]["ticker_count"] == 1
     decoded = {}
-    for key, gz in built["shards"].items():
-        if not key.endswith("/spark.json.gz"):      # (not bars: its own test)
-            decoded.update(_decode_shard(gz))
+    for gz in built["shards"].values():
+        decoded.update(_decode_shard(gz))
     assert set(decoded) == {"AAPL"}
 
 

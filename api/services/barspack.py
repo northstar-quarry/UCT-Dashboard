@@ -548,16 +548,20 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
         log.exception("[barspack] hot-shard build failed (non-fatal)")
         hot_meta = None
 
-    # The sparklines: one file, best-effort like the hot shard.
-    spark_meta = None
-    if sparks:
-        ymd = f"{newest_daily_ymd:08d}"
-        spark_gz = gzip.compress(json.dumps(
-            {"format": PACK_FORMAT, "asof": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}", "tickers": sparks},
-            separators=(",", ":")).encode("utf-8"), compresslevel=_GZIP_LEVEL)
-        spark_key = f"{_PREFIX}/{date}/spark.json.gz"
-        shards[spark_key] = spark_gz
-        spark_meta = {"name": spark_key, "bytes": len(spark_gz), "tickers": len(sparks)}
+    # The sparklines: one file, best-effort. NOT one of `shards`: a shard that will not upload stops the publish, and a
+    # sparkline never may (`publish` uploads it on its own and names it in the manifest only once it is there).
+    spark = None
+    try:
+        if sparks:
+            ymd = f"{newest_daily_ymd:08d}"
+            spark_gz = gzip.compress(json.dumps(
+                {"format": PACK_FORMAT, "asof": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}", "tickers": sparks},
+                separators=(",", ":")).encode("utf-8"), compresslevel=_GZIP_LEVEL)
+            spark_key = f"{_PREFIX}/{date}/spark.json.gz"
+            spark = {"body": spark_gz,
+                     "meta": {"name": spark_key, "bytes": len(spark_gz), "tickers": len(sparks)}}
+    except Exception:
+        log.exception("[barspack] sparkline file failed (non-fatal)")
 
     # Seed = a stable fingerprint of the exact ticker SET. When it changes (the
     # universe gained/lost names), the client forces a FULL re-ingest instead of
@@ -581,9 +585,7 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     }
     if hot_meta:
         manifest["hot"] = hot_meta
-    if spark_meta:
-        manifest["spark"] = spark_meta
-    return {"manifest": manifest, "shards": shards}
+    return {"manifest": manifest, "shards": shards, "spark": spark}
 
 
 def publish(built: dict) -> dict:
@@ -602,6 +604,14 @@ def publish(built: dict) -> dict:
     for key, gz in shards.items():
         if not data_sync.put_bytes(key, gz, "application/gzip"):
             raise BarsPackError(f"shard upload failed: {key}")
+
+    spark = built.get("spark")
+    if spark:
+        try:
+            if data_sync.put_bytes(spark["meta"]["name"], spark["body"], "application/gzip"):
+                manifest["spark"] = spark["meta"]
+        except Exception:
+            log.exception("[barspack] sparkline upload failed (non-fatal)")
 
     body = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
     if not data_sync.put_bytes(f"{_PREFIX}/latest.json", body, "application/json"):

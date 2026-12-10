@@ -2162,11 +2162,13 @@ function _keepNewerProved(before, out, action, kind, ctx) {
       && ((dev.src === DEV_SRC.LOCAL && already(dev.t)) || (unsure && !(killed && dev.src === DEV_SRC.LOCAL)) || dev.src === DEV_SRC.SERVER || dev.src === DEV_SRC.PUSH || (dev.src === DEV_SRC.LOCAL && stamp >= dev.t + 60))
     const lost = []
     if (_tailNewer(before, top)) {
+      // (a live feed's closed bar stays the live feed's, ordered by its own rev, as under an answer that deletes nothing:
+      // named a saved copy's, any answer for it replaced it, one behind the feed included)
       const has = new Set()
       for (let i = bars.length - 1; i >= 0 && bars[i].t > top; i--) has.add(bars[i].t)
       for (let i = before.bars.length - 1; i >= 0 && before.bars[i].t > top; i--) {
         const b = before.bars[i]
-        if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift({ ...b, src: 'local' })
+        if (!has.has(b.t) && missing(b.t) && proved(b) && !gone(b.t)) lost.unshift(b.src === 'push' || b.src === 'final' ? b : { ...b, src: 'local' })
       }
     }
     if ((lost.length || devProved) && !_identityChange(before, p).ckChanged && _sharesAClose(before.bars, p, out.tf)) {

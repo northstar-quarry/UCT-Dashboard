@@ -1263,8 +1263,9 @@ const _yieldTurn = () => new Promise((r) => setTimeout(r, 0))
 
 // `onBatch(done)`: called after each batch has COMMITTED, with how many entries are now done (the
 // caller keeps it so a page left mid-delta resumes there: barsPackClient `_ingestDelta`).
-// `joinOnly`: an entry that ends before the delta's first bar is left alone (the sessions between are in neither, and the
-// merged series would hold a gap). For a caller whose entries are not all of one known age (lib/lightPacks.js).
+// ⛔ `joinOnly` (the bar packs): a D / W / M entry that ENDS BEFORE the delta's first bar is left alone. The sessions between
+// are in neither, so the merged series would hold a gap, re-stamped as fresh. (A delta holds 7 bars; a member away longer
+// is sent the whole pack, which keeps every copy already held, `_keepLocalOverPack`, and the next night's delta came here.)
 export async function idbApplyDelta(entries, { batchSize = DELTA_BATCH_SIZE, onBatch = null, joinOnly = false } = {}) {
   if (!entries?.length) return { updated: 0, skipped: 0, aborted: false }
   let db
@@ -1302,7 +1303,7 @@ function _deltaBatch(db, batch, joinOnly) {
       const getReq = store.get(key)
       getReq.onsuccess = () => {
         const cur = getReq.result
-        if (joinOnly && bars[0].t > cur?.lastT) { skipped++; return }
+        if (joinOnly && typeof bars[0].t === 'string' && bars[0].t > cur?.lastT) { skipped++; return }
         // (2026-11-30) a CHUNKED intraday tail (layout 2) is left to its chart's own writes: an intraday tail is judged
         // by its last bar, not its age
         // ⚡ (2026-12-02) A CHUNKED D / W / M RECORD RECEIVES THE DELTA, in this same transaction: the manifest, and only

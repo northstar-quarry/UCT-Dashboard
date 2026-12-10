@@ -1524,6 +1524,11 @@ export function createPrefetch(o = {}) {
     try { answered = !!S().network?.answered?.(key) } catch { answered = null }
     return { on: w.on, ms: Math.round(_monoMs() - w.at), answered }
   }
+  /** (diagnostics) What became of the device copies just offered to the chart's key (persist.deviceTrailOf), or null. */
+  function deviceTrailOf(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    return key ? S().persist?.deviceTrailOf?.(key) ?? null : null
+  }
   /** key → why its last prepare reported 'error' (diagnostics: prepareErrorWhy; bounded, oldest out). */
   const errWhy = new Map()
   function _noteErrWhy(key, why) {
@@ -1776,11 +1781,12 @@ export function createPrefetch(o = {}) {
    *  while the depth is due; the double buffer's shadow on a row just pressed): the pieces that view draws, the whole
    *  depth only if they leave it short (`_seedFrame`). It asked the whole depth, awaited and never cancelled, for every
    *  pressed row whose page landed before the switch's own lake rows. `need` 0 (a timeframe press, a custom timeframe
-   *  whose rows are a resample): the whole depth, as before. `awaited`: a paint waits on it (network.lakeSeed). */
-  function lakeForView(key, { showExtended, need = 0, awaited = true } = {}) {
+   *  whose rows are a resample): the whole depth, as before. `awaited`: a paint waits on it (network.lakeSeed);
+   *  `ahead`: one the member has not come to yet (a hidden layer's). */
+  function lakeForView(key, { showExtended, need = 0, awaited = true, ahead = false } = {}) {
     if (!key) return Promise.resolve(false)
     const frame = need > 0 ? { bars: _frameBars(key, showExtended, need), short: () => _viewRows(S().peek(key), key, extOf(showExtended), need) < need } : null
-    return _seedFrame(key, frame, awaited ? { awaited: true } : {})
+    return _seedFrame(key, frame, awaited ? { awaited: true, ...(ahead ? { ahead: true } : {}) } : {})
   }
 
   /** The store bars the newest lake pieces must hold for a first frame of `need` view rows of `key` (network.lakeSeed
@@ -2578,17 +2584,25 @@ export function createPrefetch(o = {}) {
   // of that timeframe drops them unasked; the same rows named again (a list refresh) keep the wait already running.
   // A row's device read, its D/W/M edge history and the next rows' urgent tail are unchanged.
   const _restPrimes = new Map()   // timeframe -> { id, timer }: the primes waiting for the list to rest
+  const _restAsked = new Map()    // timeframe -> Map(key -> AbortController): the primes asked, for the rows around the selection
   function _primeRested(fam, rowKeys) {
     const id = rowKeys.join(' ')
     const prev = _restPrimes.get(fam)
     if (prev && prev.id === id) return
     if (prev) clearTimer(prev.timer)
     _restPrimes.delete(fam)
+    // (2026-12-10) ...and what the last rest asked for the rows the member has left stops (historyFeed `prime`)
+    const out = _restAsked.get(fam) ?? new Map()
+    _restAsked.set(fam, out)
+    for (const [k, c] of [...out]) if (!rowKeys.includes(k)) { out.delete(k); c.abort() }
     if (!rowKeys.length) return
     const rec = { id, timer: null }
     rec.timer = setTimer(() => {
       if (_restPrimes.get(fam) === rec) _restPrimes.delete(fam)
-      for (const k of rowKeys) { try { S().primeLake?.(k) } catch { /* a warm only */ } }
+      for (const k of rowKeys) {
+        if (!out.has(k)) out.set(k, new AbortController())
+        try { S().primeLake?.(k, { signal: out.get(k).signal }) } catch { /* a warm only */ }
+      }
     }, NEIGHBOR_DEEP_MS)
     _restPrimes.set(fam, rec)
   }
@@ -2729,6 +2743,7 @@ export function createPrefetch(o = {}) {
     let deepTimer = null
     let dateTimer = null
     let deepGen = 0
+    const deepCtl = new Map()   // key -> AbortController: the rows' lake loads, ended when the hold lets the row go (dropDeep)
     let tailTimer = null
     let tail = []          // the keys kept current across a boundary (see above)
     let tailExt = undefined
@@ -2771,6 +2786,7 @@ export function createPrefetch(o = {}) {
       for (const [k, again] of [...liveRefused]) { if (again || !watchRow(k)) { if (again) liveRefused.delete(k); else liveRefused.set(k, true) } }
       armLive()
     }
+    const dropDeep = () => { for (const [k, c] of [...deepCtl]) if (!held.has(k)) { deepCtl.delete(k); c.abort() } }
     const stopDeep = () => {
       deepGen++
       if (deepTimer != null) { clearTimer(deepTimer); deepTimer = null }
@@ -2904,7 +2920,10 @@ export function createPrefetch(o = {}) {
     // loop is one row at a time, so under arrowing each row's depth came that much later, in turn. Farther rows wait.
     async function deepen(keys, gen, waited = null) {
       for (const k of keys) {
-        const lakeOpts = waited?.has(k) ? { awaited: true } : undefined
+        if (!deepCtl.has(k)) deepCtl.set(k, new AbortController())
+        // (2026-12-10) ...and the member moving on ends it (`own`: network.lakeSeed), unless a chart has joined it. `ahead`:
+        // no chart waits on a row ahead, so its pieces keep their turn behind one that does (historyLake/lane.js)
+        const lakeOpts = { signal: deepCtl.get(k).signal, own: true, ...(waited?.has(k) ? { awaited: true, ahead: true } : {}) }
         // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
         // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
         // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
@@ -2929,7 +2948,7 @@ export function createPrefetch(o = {}) {
           // IDXX, HONA, every piece from the network). The lake joins a local copy only where its rows
           // prove the held basis (reducer applyLocal), exactly as on the typed and hovered paths.
           if (!s?.restSeen && lakeCarries && s?.bars?.length) {
-            await Promise.resolve().then(() => (lakeOpts ? S().lakeSeed?.(k, lakeOpts) : S().lakeSeed?.(k))).catch(() => false)
+            await Promise.resolve().then(() => S().lakeSeed?.(k, lakeOpts)).catch(() => false)
             break
           }
           if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= Math.max(prefetchTargetBars(lakeCarries, parseKey(k)?.tf), need)) break
@@ -2937,8 +2956,8 @@ export function createPrefetch(o = {}) {
           // the row as deep as the chart will ever hold it (2026-11-17: two windows left it at ~13,000 of
           // 20,000, and the chart's own deepening then showed in view). Server windows otherwise.
           if (lakeCarries) {
-            const joined = await Promise.resolve().then(() => (lakeOpts ? S().lakeSeed?.(k, lakeOpts) : S().lakeSeed?.(k))).catch(() => false)
-            if (joined) break
+            const joined = await Promise.resolve().then(() => S().lakeSeed?.(k, lakeOpts)).catch(() => false)
+            if (joined || gen !== deepGen || !held.has(k)) break
           }
           const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid' })).catch(deepWindowFailed)
           // Nothing older, refused at the seam, still filling or failed: this row is done for now
@@ -2977,6 +2996,7 @@ export function createPrefetch(o = {}) {
         for (const k of kept.keys()) if (!keepWant.has(k)) st.registry.release(k)
         kept = keepWant
         stopDeep()
+        dropDeep()
         // the selection window (TAIL_ACTIVE_MS): opened by the member's first selection and by every CHANGE of it, never by
         // any other `set` (a live re-sort keeps the same selection)
         let sweeping = false
@@ -3046,6 +3066,7 @@ export function createPrefetch(o = {}) {
         const st = S()
         for (const k of held.keys()) st.registry.release(k)
         held = new Map()
+        dropDeep()
         for (const k of kept.keys()) st.registry.release(k)
         kept = new Map()
         keepers.delete(keeper)
@@ -3241,7 +3262,7 @@ export function createPrefetch(o = {}) {
   const _linkedFrame = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
     .map((t) => _frameBars(k, showExtended, baseBarsFor(String(t), pageViewNeed(t)))))
   /** The lake's pieces for that frame, into the browser (the index, then the newest pieces). */
-  const _primeFrame = (k, frame) => { try { if (frame > 0) S().primeLake?.(k, { bars: frame, pieces: 1 }); else S().primeLake?.(k) } catch { /* a warm only */ } }
+  const _primeFrame = (k, frame, signal) => { try { if (frame > 0) S().primeLake?.(k, { bars: frame, pieces: 1, signal }); else S().primeLake?.(k, { signal }) } catch { /* a warm only */ } }
   function _joinLinked(T, tf, alsoTfs) {
     const own = String(tf)
     const seen = new Set([own, String(fetchTf(own))])
@@ -3313,7 +3334,7 @@ export function createPrefetch(o = {}) {
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
-        _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]))
+        _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]), signal)
         const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
@@ -3370,7 +3391,7 @@ export function createPrefetch(o = {}) {
       // While the pack ingests it cannot vouch either way, so its read is skipped.
       // The lake's index and newest pieces are fetched NOW, before anything is decided (a prefix's
       // index is a cheap 404): by Enter the pieces are in the browser for the lake paint.
-      _primeFrame(key, ownFrame)
+      _primeFrame(key, ownFrame, ctl.signal)
       // ⭐ (2026-11-28, cold-arch 3.3 item 2) A TICKER THE UNIVERSE HOLDS IS ASKED AT ONCE: neither the pack's daily read
       // (up to INTENT_HYDRATE_RACE_MS) nor the lake's index (up to INTENT_LAKE_INDEX_WAIT_MS, ~130 ms cold) is asked to
       // vouch for it. They stay the authorities for text the universe does not hold (an ETF or a name outside it).
@@ -3592,7 +3613,7 @@ export function createPrefetch(o = {}) {
         }
         if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'visible', signal }); return }   // the edge's history
         // the edge's lake pieces its view draws (2026-12-10; as the typed warm's that follows: one prime per key)
-        _primeFrame(k, _linkedFrame(String(p.sym), k, [tf], showExtended))
+        _primeFrame(k, _linkedFrame(String(p.sym), k, [tf], showExtended), signal)
       }).catch(() => {})
     }
     return n
@@ -3600,7 +3621,7 @@ export function createPrefetch(o = {}) {
 
   return {
     keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, deviceVerdict, deviceWarm, watch,
-    deviceHold, savedHold, askForDisplay, noDataNow,
+    deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
@@ -3631,6 +3652,8 @@ export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDi
 export function prepareErrorWhy(sym, tf, opts = {}) { return _f().prepareErrorWhy(sym, tf, opts) }
 /** (diagnostics) which await the intraday prepare of (sym, tf) sits on now, or null (createPrefetch `prepareWaitOf`). */
 export function prepareWaitOf(sym, tf, opts = {}) { return _f().prepareWaitOf(sym, tf, opts) }
+/** (diagnostics) what became of the device copies just offered to the chart's key (createPrefetch `deviceTrailOf`) */
+export function deviceTrailOf(sym, tf, opts = {}) { return _f().deviceTrailOf(sym, tf, opts) }
 export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, tf, opts) }
 export function lakeForView(key, opts = {}) { return _f().lakeForView(key, opts) }
 export function lakeUnavailable(sym, tf, opts = {}) { return _f().lakeUnavailable(sym, tf, opts) }

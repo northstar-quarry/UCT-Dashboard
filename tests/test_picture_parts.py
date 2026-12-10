@@ -24,9 +24,9 @@ from api.services import picture_parts as pp
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
 from tests.test_g1_picture_turn import PICTURE, vision_on  # noqa: F401 -- fixture by name
-from tests.test_p2_truth_server import _B, conv, emits, empty_view, model  # noqa: F401 -- fixtures by name
+from tests.test_p2_truth_server import _B, conv, emits, empty_view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
-from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, ask
+from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, LINE_ONLY, ask, model  # noqa: F401
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 BOXES = ("indicator({ name: 'Gaps', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
@@ -81,7 +81,7 @@ def test_boxes_that_run_right_and_never_end_are_a_shape_miss_and_ended_boxes_are
     assert pp.shape_findings(ENDED, "fair value gaps") == []
     assert pp.shape_findings("box.new(1, 2, 3, 4, extend=extend.right)", "a session box") == []   # no gap or zone
     assert pp.shape_findings("box.new(1, 2, 3, 4, extend=extend.right)", "order blocks")
-    assert pp.shape_findings("b = box.new(1, 2, 3, 4, extend=extend.right)\nbox.set_right(b, bar_index)", "order blocks") == []
+    assert pp.shape_findings("b = box.new(1, 2, 3, 4, extend=extend.right)\nbox.set_right(b, filledAt)", "order blocks") == []
 
 
 def test_a_channel_with_one_line_is_a_shape_miss_and_two_lines_are_not():
@@ -138,7 +138,7 @@ def test_a_shape_miss_costs_one_repair(conv, clean_env, model, vision_on, lane):
     client = model([emits(DECLINE), js_writes(BOXES, [GAP]), js_writes(ENDED, [GAP])])
     r = ask(conv, "Recreate these fair value gaps", image=PICTURE)
     assert len(client.calls) == 3, r.get("gate")
-    assert "extends to the right edge" in str(client.calls[2]["messages"])
+    assert "carried to the newest bar" in str(client.calls[2]["messages"])
     assert r["script"]["source"] == ENDED
 
 
@@ -245,3 +245,94 @@ def test_a_pictures_pine_build_that_ran_out_its_time_gets_one_core_only_call_wha
     r = ask(conv, "Show a label in the corner like this picture", image=PICTURE, accepts=["note.by", "offer", "script"])
     assert len(sent) == 2, (r.get("gate"), r.get("reason"))
     assert output_budget.CORE_ONLY_NOTE in sent[1]
+
+
+# ── round 3: the lane chosen from the picture's parts; never-ended boxes; data honesty ──
+
+ZONES = {"parts": [{"part": "supply and demand zones", "kind": "zone"}, {"part": "a trend line", "kind": "line"}],
+         "not_held": []}
+
+
+def test_a_picture_showing_a_part_no_formula_draws_goes_straight_to_a_script_lane(conv, clean_env, model, vision_on,
+                                                                                  lane):
+    client = model([js_writes(ENDED, [GAP])], plan=ZONES)
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert len(client.plan_calls) == 1 and r["ok"] is True and r["turn"] == "js"
+    text = client.calls[0]["messages"][0]["content"][1]["text"]
+    assert pp.plan_text(ZONES) in text and "supply and demand zones (zone)" in text
+    plan_call = client.plan_calls[0]
+    assert plan_call["messages"][0]["content"][0]["type"] == "image"          # the picture, read once, first
+    assert plan_call["tool_choice"] == {"type": "tool", "name": pp.PLAN_TOOL_NAME}
+
+
+def test_a_picture_of_plots_only_takes_the_ordinary_routes(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP])], plan=LINE_ONLY)
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME]
+    assert r["ok"] is True
+
+
+def test_with_the_javascript_lane_closed_the_script_part_goes_to_the_pine_lane(conv, clean_env, model, vision_on, lane):
+    from tests.test_script_conversation import writes
+    client = model([writes()], plan=ZONES)
+    r = ask(conv, image=PICTURE, accepts=["note.by", "offer", "script"])
+    assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME], (r.get("gate"), r.get("reason"))
+
+
+def test_no_plan_no_change_and_a_turn_without_a_picture_makes_no_parts_call(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP])], plan={"nonsense": True})
+    r = ask(conv, image=PICTURE)
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME] and r["ok"] is True
+    client = model([emits(DECLINE), js_writes(ENDED)])
+    ask(conv)
+    assert client.plan_calls == []
+
+
+def test_data_the_picture_shows_that_uct_does_not_hold_is_said_in_one_line(conv, clean_env, model, vision_on, lane):
+    plan = {**ZONES, "not_held": ["float"]}
+    model([js_writes(ENDED, [GAP])], plan=plan)
+    r = ask(conv, image=PICTURE)
+    line = pp.NOT_HELD_LINE.format(what="float")
+    assert r["ok"] is True and r["reply"].count(line) == 1 and r["envelope"]["reply"] == r["reply"]
+    model([js_writes(ENDED, [GAP])], plan=ZONES)
+    assert pp.NOT_HELD_LINE.split("{")[0] not in ask(conv, image=PICTURE)["reply"]
+
+
+def test_the_parts_call_is_told_what_uct_holds():
+    ask_text = pp.plan_ask()
+    assert "float" in ask_text and "Market cap" in ask_text and "ARE held" in ask_text
+
+
+@pytest.mark.parametrize("source", [
+    "bar.box('g' + i, left, top, bar.index, bottom, { bg: '#26a69a33' })",
+    "b = box.new(bar_index[2], high, bar_index, low)\nbox.set_right(b, bar_index)",
+    "box.new(left=bar_index[2], top=high, right=bar_index, bottom=low)",
+])
+def test_a_box_carried_to_the_newest_bar_and_never_ended_is_a_shape_miss(source):
+    assert pp.shape_findings(source, "fair value gaps")
+
+
+@pytest.mark.parametrize("source", [
+    "bar.box('g' + i, left, top, bar.index, bottom, {})\nif (bar.low < bottom) bar.remove('g' + i)",
+    "b = box.new(bar_index[2], high, bar_index, low)\nbox.set_right(b, bar_index)\nif low < box.get_bottom(b)\n    box.delete(b)",
+    "b = box.new(bar_index[2], high, bar_index, low)\nif mitigated\n    box.set_right(b, mitigatedAt)",
+    "bar.box('g', left, top, end, bottom, {})",
+])
+def test_a_box_that_ends_is_not(source):
+    assert pp.shape_findings(source, "fair value gaps") == []
+
+
+def test_a_turn_without_a_picture_never_asks_for_its_parts(conv, clean_env, model, lane, monkeypatch):
+    asked = []
+    monkeypatch.setattr(pp, "read_parts", lambda *a, **k: asked.append(1))
+    model([emits(DECLINE), js_writes(ENDED)])
+    ask(conv)
+    assert asked == []
+
+
+def test_the_parts_call_is_told_what_is_not_a_part():
+    # (round 3 live run) axis tags and guide levels were read as labels and segments, so a plain oscillator went to a
+    # script lane and lost its formula build
+    assert "value tags on the price scale" in pp.PLAN_SYSTEM and "guide level" in pp.PLAN_SYSTEM
+    assert "never a tag on the axis" in pp.PLAN_SYSTEM

@@ -15,6 +15,8 @@ import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
+import { prefetchBarOnIntent } from '../utils/barsWarm'
+import { packsSkipped } from '../lib/lightPacks'
 import JournalBacklinks from './JournalBacklinks'
 import useAppFocus from '../hooks/useAppFocus'
 import useFocusTrap, { focusableWithin, inertBeneath } from './mobile/useFocusTrap'
@@ -509,6 +511,9 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           // reliable signal that a popup is coming.
           import('./chart/pane/ChartPane')
         }}
+        // (2026-12-10, lib/lightPacks.js) the finger goes DOWN on a ticker of a browser without the bar packs: its sheet's chart
+        // and its daily bars are asked now, not when the tap ends. (The pointer handlers are the long press's, below.)
+        onTouchStart={() => { if (packsSkipped()) { prefetchBarOnIntent(sym, 'D', { delay: 0 }); import('./chart/pane/ChartPane') } }}
         {...tickerActions.longPressProps(sym)}
         {...(focusable ? { tabIndex: 0 } : null)}
         role="button"

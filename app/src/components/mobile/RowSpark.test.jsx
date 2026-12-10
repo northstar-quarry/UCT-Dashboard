@@ -96,7 +96,7 @@ describe('the component — phone-only, local-only', () => {
 })
 
 describe('on a browser the bar packs do not reach (lib/lightPacks.js)', () => {
-  const FILE = { asof: '2026-12-09', tickers: { FILED: '+AQgv_', OLDER: '-_vgQA', NEWER: '-_vgQA', DRAWN: '+AQgv_' } }
+  const FILE = { asof: '2026-12-09', tickers: { FILED: '+AQgv_', OLDER: '-_vgQA', NEWER: '-_vgQA' } }
   // the y of each point, top of the box first
   const ys = (svg) => svg.querySelector('polyline').getAttribute('points').split(' ').map((p) => Number(p.split(',')[1]))
   const rising = (svg) => { const y = ys(svg); return y[0] > y[y.length - 1] }
@@ -124,14 +124,25 @@ describe('on a browser the bar packs do not reach (lib/lightPacks.js)', () => {
     expect(rising(screen.getByTestId('row-spark'))).toBe(true)
   })
 
-  test('the store copy is drawn while the file is still on its way, and stays if it never comes', async () => {
+  test('drawn ONCE: the store copy is not drawn ahead of a file on its way', async () => {
     let answer
     idbGet.mockResolvedValue({ bars: bars([10, 11, 12, 13, 14]), lastT: '2026-12-04' })
     sparkPack.mockReturnValue(new Promise((r) => { answer = r }))
-    render(<RowSpark sym="DRAWN" />)
-    await screen.findByTestId('row-spark')
-    await act(async () => { answer(null) })
-    expect(screen.getByTestId('row-spark')).toBeInTheDocument()
+    render(<RowSpark sym="ONCE" />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)) })
+    expect(screen.queryByTestId('row-spark')).toBeNull()
+    await act(async () => { answer({ asof: '2026-12-09', tickers: { ONCE: '-_vgQA' } }) })
+  })
+
+  test('a file that is slow: the store copy is drawn after the wait, and kept when the file does come', async () => {
+    let answer
+    idbGet.mockResolvedValue({ bars: bars([10, 11, 12, 13, 14]), lastT: '2026-12-04' })
+    sparkPack.mockReturnValue(new Promise((r) => { answer = r }))
+    render(<RowSpark sym="SLOWFILE" />)
+    const svg = await screen.findByTestId('row-spark', {}, { timeout: 3000 })
+    expect(rising(svg)).toBe(true)
+    await act(async () => { answer({ asof: '2026-12-09', tickers: { SLOWFILE: '-_vgQA' } }) })
+    expect(rising(screen.getByTestId('row-spark'))).toBe(true)
   })
 
   test('a file that did not come is not remembered as "no sparkline": a later row asks again', async () => {

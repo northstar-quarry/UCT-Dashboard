@@ -355,6 +355,13 @@ describe('an older tab stamped the version after a delta that skipped chunked re
   })
   afterEach(() => { localStorage.removeItem(LAYOUT_STAMP_KEY); localStorage.removeItem(S_CFG.versionKey) })
 
+  it('a delta is applied joined only: never onto a copy across days neither holds', async () => {
+    version = '2026-12-02'
+    localStorage.setItem(S_CFG.versionKey, '2026-12-01')
+    await _run(S_CFG)
+    expect(idbApplyDelta.mock.calls[0][1]).toMatchObject({ joinOnly: true })
+  })
+
   it('this code stamps its own marker when it finishes a delta', async () => {
     version = '2026-12-02'
     localStorage.setItem(S_CFG.versionKey, '2026-12-01')
@@ -418,11 +425,10 @@ describe('an older tab stamped the version after a delta that skipped chunked re
 })
 
 describe('a light browser (lib/lightPacks.js): the nightly delta, never the shards', () => {
-  const L_CFG = { ...FULL_CFG, versionKey: 'barspack.light.version', seedKey: 'barspack.light.seed', presenceSuffix: '_D', lightDelta: true }
+  const L_CFG = { ...FULL_CFG, versionKey: 'barspack.light.version', seedKey: 'barspack.light.seed', light: true }
   const manifest = { version: '2026-12-09', seed: 'abc', ticker_count: 13000, shards: [{ idx: 0 }, { idx: 1 }], delta: { name: 'd' } }
   const asked = () => globalThis.fetch.mock.calls.map((c) => String(c[0]))
   beforeEach(() => {
-    light = true
     for (const k of [L_CFG.versionKey, L_CFG.seedKey, LAYOUT_STAMP_KEY, DELTA_PROGRESS_KEY]) localStorage.removeItem(k)
     idbApplyDelta.mockReset(); idbApplyDelta.mockResolvedValue({ updated: 1, skipped: 0, aborted: false })
     idbImportPack.mockReset(); idbImportPack.mockResolvedValue({ written: 1, skipped: 0, aborted: false })
@@ -431,7 +437,7 @@ describe('a light browser (lib/lightPacks.js): the nightly delta, never the shar
       ? { ok: true, json: async () => manifest }
       : { ok: true, json: async () => okShard }))
   })
-  afterEach(() => { light = false; for (const p of ['barspack', 'breadthpack', 'intradaypack']) { localStorage.removeItem(`${p}.version`); localStorage.removeItem(`${p}.seed`) } })
+  afterEach(() => { light = false; localStorage.removeItem('barspack.lightVersion'); localStorage.removeItem('barspack.lightSeed'); for (const p of ['barspack', 'breadthpack', 'intradaypack']) { localStorage.removeItem(`${p}.version`); localStorage.removeItem(`${p}.seed`) } })
 
   it('a first visit takes the delta, joined only, and stamps; the next load takes nothing', async () => {
     await _run(L_CFG)
@@ -452,29 +458,39 @@ describe('a light browser (lib/lightPacks.js): the nightly delta, never the shar
     expect(idbImportPack).not.toHaveBeenCalled()
   })
 
-  it('CONTROL: another pack (breadth), and any pack on a browser that is not light, is downloaded whole', async () => {
-    await _run({ ...L_CFG, lightDelta: undefined })
-    expect(asked().filter((u) => /\/[01]$/.test(u))).toHaveLength(2)
-    light = false
-    localStorage.removeItem(L_CFG.versionKey)
-    globalThis.fetch.mockClear()
-    await _run(L_CFG)
+  it('CONTROL: any other pack is downloaded whole', async () => {
+    await _run({ ...L_CFG, light: undefined, presenceSuffix: '_D' })
     expect(asked().filter((u) => /\/[01]$/.test(u))).toHaveLength(2)
     expect(idbApplyDelta).not.toHaveBeenCalled()
   })
 
-  it('and the delta on a browser that is not light says nothing of joining', async () => {
-    light = false
-    localStorage.setItem(L_CFG.versionKey, '2026-12-08')
-    localStorage.setItem(L_CFG.seedKey, 'abc')
-    idbCountKeys.mockResolvedValue(13000)
-    await _run(L_CFG)
-    expect(idbApplyDelta).toHaveBeenCalledTimes(1)
-    expect(idbApplyDelta.mock.calls[0][1]).not.toHaveProperty('joinOnly')
+  // the rule reads the connection on every load: a browser may be light once and not the next time
+  it('a light load leaves the full pack\'s stamp alone: weeks behind, the next full load still downloads it', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    try {
+      localStorage.setItem('barspack.version', '2026-11-10')
+      localStorage.setItem('barspack.seed', 'abc')
+      idbCountKeys.mockResolvedValue(13000)                           // (its weeks-old copies are all still there)
+      for (const on of [true, false]) {
+        light = on
+        vi.resetModules()
+        globalThis.fetch.mockClear()
+        const m = await import('./barsPackClient')
+        m.initBarsPack()
+        m.markFirstChartPaint()
+        await vi.advanceTimersByTimeAsync(20_000)
+        if (on) {
+          expect(localStorage.getItem('barspack.lightVersion')).toBe('2026-12-09')
+          expect(localStorage.getItem('barspack.version')).toBe('2026-11-10')
+        }
+        expect(asked().some((u) => /\/api\/barspack\/2026-12-09\/\d+$/.test(u)), on ? 'light' : 'full').toBe(!on)
+      }
+    } finally { vi.useRealTimers() }
   })
 
   // initBarsPack runs once per page, so each case is a page of its own
-  it.each([[true, false], [false, true]])('initBarsPack, light %s: the intraday pack asked for is %s; the D/W/M and breadth packs always are', async (on, intraday) => {
+  it.each([[true, false], [false, true]])('initBarsPack, light %s: the intraday pack asked for is %s; the D/W/M manifest and the breadth pack always are', async (on, intraday) => {
     vi.resetModules()
     light = on
     vi.useFakeTimers()

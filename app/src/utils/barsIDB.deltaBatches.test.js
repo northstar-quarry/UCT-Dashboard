@@ -67,18 +67,23 @@ const seed = (n) => {
 const delta = (n) => Array.from({ length: n }, (_, i) => ({ sym: `S${i}`, tf: 'D', bars: [{ t: '2026-11-14', c: 3 }] }))
 
 describe('idbApplyDelta', () => {
+  // ⛔ (2026-12-10) a member away more than a week: the whole pack keeps the copy it finds, and the next night's delta was
+  // joined onto it across the missing days and stamped fresh, so the chart drew a gap
   it('joinOnly: a copy that ends before the delta starts is left as it is; one that overlaps it is merged', async () => {
     seed(2)                                                                  // both end 2026-11-13
+    fake.data.set('S2_5', { key: 'S2_5', v: V(), bars: [{ t: 1000, c: 1 }], lastT: 1000, savedAt: 1 })
     const entries = [
       { sym: 'S0', tf: 'D', bars: [{ t: '2026-11-13', c: 2 }, { t: '2026-11-16', c: 4 }] },
       { sym: 'S1', tf: 'D', bars: [{ t: '2026-11-17', c: 9 }, { t: '2026-11-18', c: 9 }] },
       { sym: 'NOT', tf: 'D', bars: [{ t: '2026-11-17', c: 9 }] },
+      { sym: 'S2', tf: '5', bars: [{ t: 9000, c: 9 }] },                     // (an intraday tail: as before)
     ]
-    expect(await mod.idbApplyDelta(entries, { joinOnly: true })).toEqual({ updated: 1, skipped: 2, aborted: false })
+    expect(await mod.idbApplyDelta(entries, { joinOnly: true })).toEqual({ updated: 2, skipped: 2, aborted: false })
     expect(fake.data.get('S0_D').lastT).toBe('2026-11-16')
     expect(fake.data.get('S1_D')).toMatchObject({ lastT: '2026-11-13', savedAt: 1 })
-    // CONTROL: without it every copy takes the tail, as before
-    expect((await mod.idbApplyDelta(entries)).updated).toBe(2)
+    expect(fake.data.get('S2_5').lastT).toBe(9000)
+    // CONTROL: without it every copy takes the tail
+    expect((await mod.idbApplyDelta(entries)).updated).toBe(3)
     expect(fake.data.get('S1_D').lastT).toBe('2026-11-18')
   })
 

@@ -39,6 +39,7 @@ _ET = ZoneInfo("America/New_York")
 PREFIX = "earningspack"
 FORMAT = 1
 NUM_SHARDS = 16
+PACK_QUARTERS = 12
 
 _GOOD = "earnings_pack_good"         # the last record of a company that passed `defects`
 _NONE = "earnings_pack_none"         # asked, and the vendors hold nothing: not asked again for a while
@@ -196,7 +197,14 @@ def build(records) -> dict:
         count += 1
         p = parts[shard_of(sym)]
         body = dict(payload)
+        # Three years travel; a page that is looked at reads the rest behind it (about 6 KB a company
+        # against 20, times every company there is).
+        body["quarters"] = (body.get("quarters") or [])[:PACK_QUARTERS]
         body["meta"] = {k: v for k, v in (body.get("meta") or {}).items() if k not in _PER_ANSWER}
+        # Whole seconds: `_num` would round a float clock to the nearest quarter hour, and the
+        # device uses this to tell which of two copies is newer.
+        if body["meta"].get("retrieved_at"):
+            body["meta"]["retrieved_at"] = int(body["meta"]["retrieved_at"])
         # A string per company: the device keeps the text and parses only the one it shows.
         p["t"][sym] = json.dumps(encode(body, p["strings"], p["index"]), separators=(",", ":"))
     raws = [json.dumps({"f": FORMAT, "strings": p["strings"], "t": p["t"]},
