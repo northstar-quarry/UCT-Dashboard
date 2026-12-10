@@ -20,6 +20,8 @@ vi.mock('../../components/mobile', () => ({ FiltersSheet: () => null }))
 vi.mock('./panels', async (importOriginal) => {
   const real = await importOriginal()
   const { useInTerminalPanel, usePanelShownSym } = await import('../../components/terminal/terminalPanel')
+  // a price chart that still draws another security says so (chartShows), as the real one does; no other panel does
+  const Shows = ({ sym }) => { usePanelShownSym(sym); return null }
   const stubs = new Map()
   const never = lazy(() => new Promise(() => {}))
   return {
@@ -31,11 +33,11 @@ vi.mock('./panels', async (importOriginal) => {
           const frame = useInTerminalPanel()
           const plain = Object.fromEntries(Object.entries(props).filter(([, v]) => typeof v !== 'function'))
           const [born] = useState(() => { seen.mounts += 1; return seen.mounts })
-          // a price chart that still draws another security says so (chartShows), as the real one does
-          usePanelShownSym(name === 'Chart' ? seen.chartShows ?? props.sym : null)
           if (props.sym === seen.boom) throw new Error('stub blew up')
           return (
-            <div data-testid={`stub-${name}`} data-born={born} data-frame={JSON.stringify(frame)} data-props={JSON.stringify(plain)} />
+            <div data-testid={`stub-${name}`} data-born={born} data-frame={JSON.stringify(frame)} data-props={JSON.stringify(plain)}>
+              {name === 'Chart' ? <Shows sym={seen.chartShows ?? props.sym} /> : null}
+            </div>
           )
         })
       }
