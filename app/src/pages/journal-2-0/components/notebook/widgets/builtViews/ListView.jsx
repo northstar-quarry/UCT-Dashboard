@@ -1,4 +1,4 @@
-import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, signedValue } from './builtModel'
+import { tableModelOf, measuresOf, cellSpeech, SMALL_SAMPLE, signedValue, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -13,7 +13,8 @@ const BAR_H = 8
 
 export default function ListView({ params, onDrill, board = false, look = null }) {
   const p = params || {}
-  const model = tableModelOf(p)
+  const raw = tableModelOf(p)
+  const model = board ? boardModel(raw) : raw
   const measures = measuresOf(p)
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>

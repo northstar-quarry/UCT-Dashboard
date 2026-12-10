@@ -36,7 +36,7 @@ export default function NumberView({ params, onDrill, title = null, board = fals
             <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
               {/* A lone figure whose label only repeats its frame's title keeps the label for a screen reader. */}
               <span className={measures.length === 1 && title && label === title ? styles.altCaption : styles.metricLabel}>{label}</span>
-              <span className={`${styles.metricValue} ${c.hidden ? styles.metricHidden : toneOf(board ? signedValue(c) : c.value)}`}>
+              <span className={`${styles.metricValue} ${c.hidden || (board && typeof c.value !== 'number') ? styles.metricHidden : toneOf(board ? signedValue(c) : c.value)}`}>
                 {c.text}
                 {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>

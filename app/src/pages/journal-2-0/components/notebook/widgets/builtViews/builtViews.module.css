@@ -721,6 +721,8 @@
 /* A widget that is one figure alone gives it the room: larger than a figure that shares the card. */
 :global([data-jboard]) .numbers[data-lone] .metricValue { font-size: clamp(var(--jb-fs-18, 17px), 17cqi, var(--jb-fs-34, 36px)); }
 
+:global([data-jboard]) .numbers[data-lone] .metricHidden { font-size: var(--text-md, 13px); }
+
 /* ── A board widget's own look (board/widgetLook.js): the fine settings in its settings window. ── */
 .barPlain {
   fill: #c9c6be;
