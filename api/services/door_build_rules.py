@@ -271,6 +271,35 @@ def regular_session_rule(lane: str = "script") -> str:
     return REGULAR_SESSION_RULE.format(start=start, inside=inside, never=never)
 
 
+#: ⭐⭐ (2026-12-10, house gallery round 2) THE GALLERY'S READINGS IN THE FORMULA LANE'S OWN TERMS (the Pine lane has them as
+#: `pine_authoring.LATEST_EVENT_RULE` and siblings, #4592; the JavaScript contract as its rules 17-21). On the 1531d7 rig
+#: high-52w-proximity was built here with `highest(high, 252)[1]` and its guides were legend rows named "0 times Close".
+FORMULA_LATEST_EVENT_RULE = (
+    "\"ANCHOR AT THE LATEST EVENT\" (the last earnings report, the last pivot, the last gap) is the MOST RECENT bar where "
+    "the event fires, moved forward each time it fires again (a sum that restarts on each firing, valuewhen(event, x, "
+    "0), barssince(event)), never the first firing the chart holds. When the symbol can have no such event (a fund or "
+    "an index has no earnings) or none is on the chart, build nothing for it and say so in the reply: never fall back "
+    "silently to another anchor.")
+FORMULA_FROM_HIGH_RULE = (
+    "DISTANCE FROM THE N-BAR HIGH (or low) INCLUDES THIS BAR unless the member says \"before today\" or \"prior\": "
+    "highest(high, 252), never highest(high, 252)[1], so a bar that makes the high reads 0. A BREAK of the high is "
+    "another thing (it needs the bars before); a distance is not a break.")
+FORMULA_GUIDE_LINE_RULE = (
+    "A FIXED GUIDE LINE (zero, 70 and 30, a threshold) is set_levels, or a constant-tree output when it needs a style "
+    "of its own: never a tree that multiplies a price by 0 (0 * close, close - close + 15). That is a plotted series "
+    "whose legend reads \"0 times Close\" on every bar.")
+FORMULA_DIVERGENCE_RULE = (
+    "A DIVERGENCE COMPARES PRICE SWINGS with the oscillator at the same bars: the swings are pivothigh(high, l, r) and "
+    "pivotlow(low, l, r) on PRICE, and the oscillator is read on those pivot bars (valuewhen on the pivot, the "
+    "oscillator r bars back). Swings found on the oscillator are another indicator: if you build that, say so.")
+#: the formula lane's (the JavaScript contract states it in its own terms as rule 21, the Pine lane as rule 3's last sentence)
+EVERY_CONDITION_RULE = (
+    "THE REPLY NAMES EVERY CONDITION THE BUILD APPLIES, including any added that the member did not ask for (a gap that "
+    "must also clear the prior high, a minimum price, a trend filter). A condition built and not named is a hidden "
+    "change to the member's rule; better still, leave it out.")
+
+
+# --------------------------------------------------------------------------- #
 # --------------------------------------------------------------------------- #
 # The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
 # --------------------------------------------------------------------------- #
@@ -284,6 +313,10 @@ RULES = tuple(r for r in (
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: (2026-12-10, house gallery round 2) the gallery's readings, in the formula lane's terms; the reply-names-every-condition
+#: rule is here for the formula lane only (the JavaScript contract states it as rule 21, the Pine lane in rule 3)
+ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMULA_GUIDE_LINE_RULE,
+                       FORMULA_DIVERGENCE_RULE, EVERY_CONDITION_RULE)
 #: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
 #: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,
 #: zones stop at a break. `picture_parts.shape_findings` catches the commonest miss in a picture build.

@@ -4261,6 +4261,60 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
     return [dict(zip(("ts_min", "ts_max", "rows", "written_at_ms", "source"), r)) for r in rows]
 
 
+# ── A LONGER WICK THAT COMES LATER (2026-12-10) ─────────────────────────────────
+# ⛔ The vendor adds late and bad prints to its bars AFTER our evening read, so any re-read of a finished session may
+# bring one in, over a bar that never had it or that the spike repair had cleaned. 2026-12-07 11:25 ET came back on the
+# 15m of SPY (724.02), META (644.385), CRWD and some 20 more: a 30m / 60m heal stored the vendor's 15m of up to 14 days
+# (`bars_fetch._delta_intraday`), while our 5m and 60m stayed clean. Every write comes through `put_bars`, so it is
+# judged here, whichever read it is (that heal, the 8-hour refreshes, the full-depth fetches, the packs' pass):
+#   * a bar the spike repair changed (it, or a shorter bar inside it) never gets a longer wick again;
+#   * a bar of an EARLIER ET day never gets one on the very open and close it has, whatever the volume (the vendor
+#     check's rule, `bars_vendor_check.wrong`). Never the series' newest bar: that one may have been caught forming.
+# Held to it: what a READ stores (inside `provider_check`, as every fetch does). Not a repair that names its own check
+# (`checked_at=`: the settle, whose read of a day is the one that counts and whose pass ends with the spike repair; the
+# reseal reconcile) or names none. Off: BARS_KEEP_WICKS=0.
+_WICK_TFS = ("1", "5", "15", "30", "60")
+_kept_wicks = {"rows": 0, "writes": 0}
+
+
+def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
+    """`rows` (a replacing intraday write of one series) without those that may not be written (see the block above).
+    Never raises: what cannot be read leaves the write as it is."""
+    if not rows or os.environ.get("BARS_KEEP_WICKS", "1") == "0":
+        return rows
+    try:
+        held = {int(r[0]): r[1:] for r in c.execute(
+            "SELECT ts, o, h, l, c FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+            (ticker, tf, min(r[2] for r in rows), max(r[2] for r in rows))) if None not in r}
+        longer = {}
+        for r in rows:
+            old = held.get(r[2])
+            if old is not None and None not in r[3:7]:
+                (o, h, l, cl), (o0, h0, l0, c0) = ([round(float(x), 4) for x in b] for b in (r[3:7], old))
+                if h > h0 or l < l0:
+                    longer[r[2]] = (o, cl) == (o0, c0)
+        if not longer:
+            return rows
+        from zoneinfo import ZoneInfo
+        from api.services import spike_repair
+        et, step = ZoneInfo("America/New_York"), int(tf) * 60
+        now = datetime.now(et)
+        today = int(datetime(now.year, now.month, now.day, tzinfo=et).timestamp())
+        newest = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (ticker, tf)).fetchone()[0]
+        repaired = [k for src in ("1", "5", "15") if int(src) <= int(tf)
+                    for k in spike_repair.repaired_keys(ticker, src, min(longer), max(longer) + step)]
+        drop = {t for t, same in longer.items()
+                if (same and t < today and t != newest) or any(t <= k < t + step for k in repaired)}
+        if drop:
+            _kept_wicks["rows"] += len(drop)
+            _kept_wicks["writes"] += 1
+            _logger.info(f"[sqlite] {ticker} tf={tf}: {len(drop)} bar(s) kept as they are: the write only lengthened a wick")
+        return [r for r in rows if r[2] not in drop]
+    except Exception as e:                               # noqa: BLE001
+        _logger.warning(f"[sqlite] late wicks of {ticker} tf={tf} not judged: {type(e).__name__}")
+        return rows
+
+
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
              on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
@@ -4331,6 +4385,15 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                             c.rollback()                 # nothing to write: release the write lock
                             _rolled_back(c)
                         return 0
+                _kept = len(rows)
+                if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
+                    rows = _without_late_wicks(c, ticker, tf, rows)
+                _kept -= len(rows)
+                if not rows and not snapped_rows:
+                    if began:
+                        c.rollback()                     # every bar stays as it is: release the write lock
+                        _rolled_back(c)
+                    return _kept
                 _kinds = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore"), kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4355,7 +4418,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))
-            return len(rows) + len(snapped_rows)
+            return len(rows) + len(snapped_rows) + _kept
         except sqlite3.OperationalError as e:
             if began:
                 _rollback_quietly(c)
