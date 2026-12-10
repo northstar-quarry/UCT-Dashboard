@@ -110,6 +110,14 @@ def wm_enabled() -> bool:
     return os.environ.get("FFSEED_WM", "1") != "0"
 
 
+def wm_ext_enabled() -> bool:
+    """Does the nightly path also build the W and M EXT packs (2026-12-10: every symbol outside the cap universe)? DARK:
+    `FFSEED_WM_EXT=1` on the worker turns them on (read per build; needs FFSEED_EXT=1 too, which names the ext symbols).
+    Devices download every ext pack the manifest names, so it goes on only once the W / M device reads do
+    (app/src/data/deviceStore/tfs.js DEVICE_WM_READS_DEFAULT, after tools/ffseed_wm_parity.py --packs is read)."""
+    return wm_enabled() and os.environ.get("FFSEED_WM_EXT", "0") == "1"
+
+
 def publish_tfs() -> Tuple[str, ...]:
     """The timeframes the nightly path builds and publishes: the six first-frame packs, then W and M."""
     return SEED_TFS + (WM_TFS if wm_enabled() else ())
@@ -1322,6 +1330,10 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         if tf in WM_TFS:
             specs[tf] = ((tf, symbols, asof, bid), {"comp": comp, "read": read, "complete": complete,
                                                     "wm_recent": par.Const(wm_list)}, False)
+            if ext_syms and wm_ext_enabled():
+                specs[f"{EXT_DIR}/{tf}"] = ((tf, ext_syms, asof, bid),
+                                            {"comp": comp, "read": read, "complete": complete,
+                                             "wm_recent": par.Const(wm_list)}, False)
             continue
         kw_tf = {"comp": comp, "read": read, "complete": complete,
                  "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None}
@@ -1334,7 +1346,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm)
+                    on_ext, refuse_wm, wm_ext=frozenset(f"{EXT_DIR}/{t}" for t in WM_TFS) & set(specs))
     finally:
         pool.finish()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
@@ -1343,7 +1355,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm) -> None:
+                refuse_wm, wm_ext=frozenset()) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`)."""
     for tf in tfs:
         t0 = time.time()
@@ -1368,6 +1380,9 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s (left out as underived: %d %s)", tf,
                          wst["symbols"], wst["bars"], len(data), time.time() - t0, wst.get("secs"), wst["underived"],
                          wst["underived_why"])
+                # (2026-12-10) the W / M ext pack: only beside its own main pack, its failure is its own too
+                if ext_syms and f"{EXT_DIR}/{tf}" in wm_ext:
+                    _wm_ext(tf, pool, manifest, packs, bid, on_ext)
             except Exception as e:  # noqa: BLE001
                 log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
                 refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
@@ -1421,6 +1436,24 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                     on_ext(tf, xdata, xe)
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
+
+
+def _wm_ext(tf, pool, manifest, packs, bid, on_ext) -> None:
+    """One W / M ext pack: built, handed over, then named. Never raises (nothing about W / M may stop the build)."""
+    try:
+        xdata, xst, _ = pool.get(f"{EXT_DIR}/{tf}")
+        if not xst["symbols"]:
+            return
+        xe = ext_entry(tf, bid, xdata, xst)
+        if on_ext:
+            on_ext(tf, xdata, xe)
+        else:
+            packs[f"{EXT_DIR}/{tf}"] = xdata
+        manifest.setdefault("ext", {})[tf] = xe            # named only once it is built AND handed over
+        log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes %s (left out as underived: %d %s)", tf, xst["symbols"],
+                 xst["bars"], len(xdata), xst.get("secs"), xst["underived"], xst["underived_why"])
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] tf=%s ext failed (published without it)", tf)
 
 
 def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
@@ -1659,12 +1692,12 @@ def build_and_publish(**kw) -> dict:
         log.warning("[ffseed] rebuilding as-of %s: no record of the build its first build diffed against; deltas "
                     "are from %s (the same session's build)", asof, published.get("build"))
 
-    def bases_for(tf: str) -> List[dict]:
+    def bases_for(tf: str, of: str = "tfs") -> List[dict]:
         """The manifests to diff `tf` against, in order: the recorded base, then the published build (when
         the recorded one lacks `tf`, or its pack cannot be read or proven: never no delta for that alone)."""
         out: List[dict] = []
         for m in (first_base, published):
-            if m and tf in m["tfs"] and all(m["build"] != o["build"] for o in out):
+            if m and tf in (m.get(of) or {}) and all(m["build"] != o["build"] for o in out):
                 out.append(m)
         return out
 
@@ -1703,7 +1736,17 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
+    def on_ext(tf, data, entry):
+        _upload_pack(entry, data)
+        if tf in WM_TFS:
+            # (2026-12-10) a W / M ext pack carries a delta, from the ext pack devices hold (the base's `ext` read as
+            # its `tfs`; the base pack's bytes come from R2, this worker caches main packs only): never ~30 MB a night
+            for base_m in bases_for(tf, "ext"):
+                if attach_delta(tf, data, entry, {**base_m, "tfs": base_m["ext"]}, asof.isoformat(),
+                                lambda key, blob: data_sync.put_bytes(key, blob, CONTENT_TYPE)) is not None:
+                    break
+
+    built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     return m
