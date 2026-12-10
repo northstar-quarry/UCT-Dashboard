@@ -169,6 +169,15 @@ jobs:
           grep -h -E "^(attempt [0-9]+ rc=|census rows:|LANE (MEASURED|production|runtime-on)|LIBRARY STORE:|WATCHDOG:|  recorded killer:)" "$W/prod.log" "$W/rt.log" || true
           echo "production exit $r1, runtime-on exit $r2"
           test "$r1" = 0 && test "$r2" = 0
+      # ⭐ 2026-12-10: the production rows AS PRODUCTION SERVES THEM, credited here where the sources are
+      # (`census_full.py serve` -> member_served_rows). census9 was reported raw because only the operator's
+      # `assemble` credited, and it needs a local source cache. Counts only in the log. The admission registry
+      # imports FastAPI lazily, the one package this step needs.
+      - name: Credit the production rows (member-served)
+        run: |
+          W="$RUNNER_TEMP/census"
+          python3 -m pip install -q fastapi
+          python3 tools/pine_coverage/census_full.py serve --items "$W/items.json" --prod "$W/prod" --rt "$W/rt"
       - name: Seal the rows to the operator's public key
         if: always()
         env:

@@ -386,6 +386,37 @@ class PackBuilder:
         return b"".join(parts)
 
 
+def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
+    """`pack` with each of `symbols` exactly as `donor` holds it (its blob, entry and marks; absent there = absent
+    here), every other symbol untouched: byte for byte what one `PackBuilder` given those series writes."""
+    a, b = read_trailer(pack), read_trailer(donor)
+    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "blob_bytes")
+    head = {k: v for k, v in a.items() if k not in per_symbol}
+    if head != {k: v for k, v in b.items() if k not in per_symbol}:
+        raise SeedError("the packs are not of one build and timeframe")
+    take = set(symbols)
+    src = {s: (pack, a) for s in a["symbols"] if s not in take}
+    src.update({s: (donor, b) for s in b["symbols"] if s in take})
+    parts, entries, off = [], {}, 0
+    for sym in sorted(src):
+        data, tr = src[sym]
+        e = tr["symbols"][sym]
+        parts.append(bytes(data[e[0]:e[0] + e[1]]))
+        entries[sym] = [off] + e[1:]
+        off += e[1]
+    head["symbols"] = entries
+    for mark in ("partial", "rth_whole"):
+        named = {id(tr): frozenset(tr.get(mark) or ()) for tr in (a, b)}
+        got = sorted(s for s, (_d, tr) in src.items() if s in named[id(tr)])
+        if got or (mark == "partial" and "partial" in a):      # a whole pack always names its partial list
+            head[mark] = got
+    sf = {s: tr["series_from"][s] for s, (_d, tr) in src.items() if s in (tr.get("series_from") or {})}
+    if sf:
+        head["series_from"] = sf
+    trailer = _json(head)
+    return b"".join(parts + [trailer, _TAIL.pack(len(trailer)), MAGIC])
+
+
 # --------------------------------------------------------------------------------------------
 # reference reader (the procedure of the spec, written the obvious way: the JS port's shape)
 # --------------------------------------------------------------------------------------------

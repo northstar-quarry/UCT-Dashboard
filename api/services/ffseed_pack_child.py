@@ -4,8 +4,8 @@
 
 Started fresh by the nightly build's pool, never forked: it inherits no thread, lock, connection or signal handler.
 Before its first read it takes the parent's read-only state (`state.pkl`: the store path, the metadata snapshot, the
-import path), then builds its one pack with `ffseed.build_tf` and writes (pack, stats, the `absent` claim's symbols,
-its pid, its seconds, its peak RSS) to the out file, atomically. Any failure: no out file, exit 1 (the parent builds the
+import path), then builds its one pack with `ffseed.build_tf` and writes (pack, stats, what each symbol added to them and was read with,
+the `absent` claim's symbols, its pid, its seconds, its peak RSS) to the out file, atomically. Any failure: no out file, exit 1 (the parent builds the
 pack itself). It never writes the store.
 """
 from __future__ import annotations
@@ -45,7 +45,9 @@ def _peak_rss_mb() -> float:
 
 
 def load_state(workdir: str) -> None:
-    """The parent's state, before any read: the import path, the store path, the metadata cache snapshot."""
+    """The parent's state, before any read: the import path, the store path, the published ledgers it holds
+    (bars_corrections, bars_rebuild), and the metadata and provider proofs this process reads with from here on
+    (`bars_sanitize.frozen`)."""
     with open(os.path.join(workdir, "state.pkl"), "rb") as fh:
         state = pickle.load(fh)
     for p in reversed(state.get("sys_path") or []):
@@ -59,6 +61,14 @@ def load_state(workdir: str) -> None:
     for key, value, expires_at in items:
         if expires_at > now:
             bars_sanitize._META_CACHE.set(key, value, ttl=expires_at - now)
+    import importlib
+    for name, ledger in state["ledgers"].items():
+        mod = importlib.import_module(f"api.services.{name}")
+        with mod._lock:
+            mod._state.update(ledger)
+    from api.services import bars_rebuild
+    bars_rebuild._MTIME_CHECK_S = float("inf")        # this build's version, whatever lands on the volume meanwhile
+    bars_sanitize.frozen.set({"meta": {k: v for k, v, _e in items}, "proofs": state["proofs"], "at": state["at"]})
 
 
 def main(argv) -> int:
@@ -73,11 +83,13 @@ def main(argv) -> int:
     with open(os.path.join(workdir, task_name), "rb") as fh:
         _key, spec = pickle.load(fh)
     from api.services import ffseed_parallel
-    data, stats, packed = ffseed_parallel._run_spec(spec)
+    counts: dict = {}
+    data, stats, packed = ffseed_parallel._run_spec(spec, counts)
+    inputs = ffseed_parallel.inputs_of(spec[0][0], spec[0][1])
     out = os.path.join(workdir, out_name)
     tmp = out + ".part"
     with open(tmp, "wb") as fh:
-        pickle.dump({"data": data, "stats": stats, "packed": packed, "pid": os.getpid(),
+        pickle.dump({"data": data, "stats": stats, "packed": packed, "counts": counts, "inputs": inputs, "pid": os.getpid(),
                      "secs": round(time.time() - t0, 1), "rss_mb": round(_peak_rss_mb(), 1)}, fh,
                     protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(tmp, out)

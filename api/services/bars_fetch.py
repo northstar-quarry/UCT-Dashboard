@@ -1558,13 +1558,13 @@ def _wm_stored_daily_current(ticker_up: str, d_last=_D_UNREAD) -> bool:
 
 def _wm_daily_poll_settled(now) -> bool:
     """The live daily poll succeeded AFTER the close of the latest session (`_wm_required_daily_ymd`), on the wall
-    clock: the stored daily then holds that session's settled bar. Unknown (no success in this process, e.g. after a
-    restart) = not settled.
+    clock: the stored daily then holds that session's settled bar. Unknown (no success in this process, none of the
+    leader's, none saved in this bars.db: `bars_live_store.daily_last_ok_wall`) = not settled.
     ⛔⛔ (review of #3001, residual) a poll that died mid-session while the pod stayed up left TODAY's 11:00 partial
     row as the stored daily's tail; from 20:00 and all weekend the stored path derived W/M from it with no
     revalidation (`_fresh_needed = False`)."""
     from api.services import bars_live_store as _bls
-    wall = _bls._state.get("daily_last_ok_wall")
+    wall = _bls.daily_last_ok_wall()
     if wall is None:
         return False
     ymd = str(_wm_required_daily_ymd(now))
@@ -1667,8 +1667,13 @@ def _wm_ahead_of_daily(held, p) -> bool:
                                  or float(held[3]) < float(p["l"]))
 
 
+def _wm_same_prices(held, p) -> bool:
+    """The stored W/M row `held` has exactly the open, high, low and close the daily derives (`p`)."""
+    return tuple(float(v) for v in held[1:5]) == (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]))
+
+
 def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
-                daily_current: bool = False, write: bool = True, note=None):
+                daily_current: bool = False, write: bool = True, note=None, keep_volume: bool = False):
     """READ PATH (review of #2742): (rows, last_ts) with the periods the stored LIVE daily derives laid over the stored
     W/M rows, from the period holding the stored tail onward, when that reaches the daily tail's period; None otherwise.
     The answer carries them whatever happens to their write: the differing periods are written on a deduped background
@@ -1680,7 +1685,11 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     `daily_current` / `write` (the seed builder, api/services/ffseed.py `wm_full_window`): the caller itself vouches
     that the stored daily runs through the session it builds for (so this process's live-daily state is not asked:
     the worker runs no daily poll), and asks for the answer ONLY: no background write is started. `note` (the seed
-    builder's counter): told the ONE reason this answers None (`_wm_note`); it changes no answer."""
+    builder's counter): told the ONE reason this answers None (`_wm_note`); it changes no answer.
+    `keep_volume` (2026-12-10, the seed builder only; every read leaves it off): a stored row of the period in progress
+    with EXACTLY the daily's open, high, low and close and only more volume is the same trading, counted later (the
+    after-hours prints); it is derived, keeping the stored row's volume, instead of refused. (The daily is already
+    proved contiguous here, so no session is missing from it.)"""
     try:
         if d_last is _D_UNREAD:
             d_last = _sqlite.get_last_ts(ticker_up, "D")
@@ -1699,7 +1708,9 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         # (review of #3023) on BOTH sources: a stored row holding trading the daily lacks is never served over or
         # written over with the daily's partial bar
         _held1 = by.get(int(periods[-1]["t"].replace("-", "")))
-        if _wm_ahead_of_daily(_held1, periods[-1]):
+        if _wm_ahead_of_daily(_held1, periods[-1]) and keep_volume and _wm_same_prices(_held1, periods[-1]):
+            periods[-1] = {**periods[-1], "v": int(_held1[5] or 0)}
+        elif _wm_ahead_of_daily(_held1, periods[-1]):
             # which half of the rule: a range the daily does not reach, or only more volume inside the daily's range
             _wm_note(note, "ahead-range" if (float(_held1[2]) > float(periods[-1]["h"])
                                              or float(_held1[3]) < float(periods[-1]["l"])) else "ahead-volume")
@@ -2535,9 +2546,23 @@ def series_from(ticker: str, src: str, asked: int) -> int | None:
     return None
 
 
+def _frozen_state():
+    """The state a nightly seed build reads with (`bars_sanitize.frozen`), or None: every other caller."""
+    from api.services import bars_sanitize
+    return bars_sanitize.frozen.get()
+
+
 def _history_complete(ticker: str, tf: str, bars: int | None = None) -> bool:
     """True when a full fetch at least `bars` deep is recorded (any depth when `bars`
     is None — the daily seasonality caller)."""
+    held = _frozen_state()
+    if held is not None:                   # (a seed build) the persisted marker alone, as it stood when the build began
+        try:
+            from api.services import histfull_marker as _hfm
+            h = _hfm.held(ticker, tf, now=held["at"])
+            return h is not None and (bars is None or int(h[0]) >= int(bars))
+        except Exception:                  # noqa: BLE001 - no claim
+            return False
     try:
         v = cache.get(f"histfull_{ticker}_{tf}")
     except Exception:
@@ -2980,7 +3005,8 @@ def _wm_listing_start(ticker_up: str, tf: str = None):
         return None
     first_d = int(first_d)
     key = f"wmlisting_{ticker_up}_{first_d}"
-    hit = cache.get(key)
+    held = _frozen_state()
+    hit = cache.get(key) if held is None else held["proofs"].get(key)
     if hit is not None:
         return first_d if hit else None
     try:
@@ -5248,7 +5274,8 @@ def _proven_key(ticker_up: str, tf: str) -> str:
 
 def proven_spans(ticker: str, tf: str) -> list:
     """[(lo, hi), ...] unix-second stretches the provider has answered for (merged, sorted)."""
-    got = _proven_cache.get(_proven_key(str(ticker).upper(), tf))
+    key, held = _proven_key(str(ticker).upper(), tf), _frozen_state()
+    got = _proven_cache.get(key) if held is None else held["proofs"].get(key)
     return list(got) if got else []
 
 

@@ -1788,8 +1788,9 @@ def test_a_series_short_of_a_packs_depth_is_asked_from_further_back_and_its_deri
     assert first["30"] < lo15 + 5 * 86400 and first["60"] < lo15 + 5 * 86400
     assert st.count("THIN", "60") >= 50
     # what was asked is recorded, and a second pass asks nothing: the series is proven and deep
+    at15 = {"THIN": (FRI - timedelta(days=40)).isoformat()}
     assert intraday.load_depth() == {"5": {"THIN": (FRI - timedelta(days=20)).isoformat()},
-                                     "15": {"THIN": (FRI - timedelta(days=40)).isoformat()}}
+                                     "15": at15, "30": at15, "60": at15}      # (the derived series, re-derived over it)
     calls.clear()
     again = intraday.complete_session(FRI, ["THIN"], **st.kw(provider(calls), depth=DEEP))
     assert calls == [] and again["tfs"]["5"]["current"] == 1 and again["tfs"]["5"]["deepened"] == 0
@@ -1809,6 +1810,68 @@ def test_a_symbol_that_simply_trades_little_is_asked_that_far_back_only_once(mon
     calls.clear()
     intraday.complete_session(FRI, ["SLOW"], **st.kw(provider(calls), depth=DEEP))
     assert sorted(calls) == [("SLOW", "15", FRI, FRI), ("SLOW", "5", FRI, FRI)]
+
+
+def _deep_claim(sym):
+    """Does the depth record say this store was given the symbol's series from DEEP's start (what `whole_series` reads)?"""
+    led = intraday.load_depth()
+    return [tf for tf in ffseed.GATED_TFS if sym in led.get(tf, {})]
+
+
+@pytest.mark.parametrize("why", ["short", "no-proof", "basis", "unwritten"])
+def test_a_depth_answer_the_pass_throws_away_is_not_recorded_and_is_asked_again(monkeypatch, why):
+    """QSE, 2026-12-10: the depth answer was discarded, "asked" was recorded, and a store of one 15m bar was packed as the
+    symbol's whole series (2 bars drawn, then 18, then 38)."""
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("THRW", tf, rows)
+    before = {k: dict(v) for k, v in st.rows.items()}
+    more, fetch = {}, provider(calls)
+    if why == "short":                                          # both answers stop before the held 10:15
+        fetch = provider(calls, cut={("THRW", tf): 9 * 60 + 50 for tf in ("5", "15")})
+    elif why == "no-proof":                                     # no bar of Friday, and the store holds one
+        fetch = provider(calls, quiet={"THRW"})
+    elif why == "basis":                                        # every stored tail bucket opens elsewhere
+        for tf in ("5", "15"):
+            for b in st.rows[("THRW", tf)].values():
+                b["o"] = 5.0
+        before = {k: dict(v) for k, v in st.rows.items()}
+    kw = st.kw(fetch, depth=DEEP, **more)
+    if why == "unwritten":
+        kw["store"] = lambda *a: 0
+    stats = intraday.complete_session(FRI, ["THRW"], **kw)
+    assert stats["tfs"]["15"]["deepened"] == 1 and stats["tfs"]["15"]["done"] == 0
+    assert st.rows == before                                    # nothing reached the store...
+    assert _deep_claim("THRW") == []                            # ...so nothing is claimed
+    calls.clear()
+    intraday.complete_session(FRI, ["THRW"], **st.kw(fetch, depth=DEEP))
+    assert ("THRW", "15", FRI - timedelta(days=40), FRI) in calls, "the thrown-away answer was never asked for again"
+
+
+def test_a_derived_series_that_was_not_rebuilt_is_not_recorded_with_its_base(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("NO60", tf, rows)
+    kw = st.kw(provider(calls), depth=DEEP)
+    put = kw["store"]
+    kw["store"] = lambda sym, tf, rows, at=0.0: 0 if tf == "60" else put(sym, tf, rows, at)
+    intraday.complete_session(FRI, ["NO60"], **kw)
+    assert _deep_claim("NO60") == ["5", "15", "30"]
+    calls.clear()
+    intraday.complete_session(FRI, ["NO60"], **st.kw(provider(calls), depth=DEEP))
+    assert ("NO60", "15", FRI - timedelta(days=40), FRI) in calls
+    assert _deep_claim("NO60") == ["5", "15", "30", "60"]
+
+
+def test_the_record_written_at_the_ask_is_not_read():
+    import json
+    with open(intraday._depth_path(), "w", encoding="ascii") as f:
+        json.dump({"v": 1, "tfs": {"15": {"OLD": "2025-11-01"}}}, f)
+    assert intraday.load_depth() == {}
 
 
 def test_a_series_already_proven_for_the_session_and_still_short_is_asked_again_from_further_back(monkeypatch):
@@ -2049,7 +2112,7 @@ def test_proved_absent_needs_both_timeframes_reaching_the_session_from_a_full_wi
 def test_the_absent_record_is_off_with_its_switch(monkeypatch):
     monkeypatch.setenv("FFSEED_ABSENT", "0")
     st, calls = FakeStore(), []
-    intraday.save_depth({tf: {"NONE": _span(tf, THU).isoformat()} for tf in DEEP})
+    intraday.save_depth({tf: {"NONE": _span("5" if tf == "5" else "15", THU).isoformat()} for tf in ffseed.GATED_TFS})
     _night(st, FRI, provider(calls, empty={"NONE"}), depth=DEEP)
     assert sorted(calls) == [("NONE", "15", FRI, FRI), ("NONE", "5", FRI, FRI)]     # the requests as they were
     assert intraday.load_absent() is None

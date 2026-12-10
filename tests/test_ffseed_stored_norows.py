@@ -100,6 +100,43 @@ def test_build_tf_counts_the_tallied_symbols_share():
     assert "tally" not in none and _d3 == data                     # counting only: the same pack bytes
 
 
+def test_a_store_only_symbol_is_named_whole_only_by_both_proofs(monkeypatch):
+    """A store-only symbol's short copy is named whole as any other's: its rows were stored back to the reach (#4503's
+    depth record) AND this copy holds all of them (#4514's cut). The build's own defaults, nothing passed for it."""
+    from datetime import timedelta
+    from api.services import bars_fetch, bars_sqlite, ffseed_format as fmt, ffseed_intraday, ffseed_onemin
+    from tests.test_ffseed_rth_whole import _gapped
+    rows, start = _gapped()
+    run = [r for r in rows if r[0] >= start]
+    table = {"AAA": run, "CUTCO": rows, "UNASKED": run, "PROVED": run}
+    _universe(monkeypatch, listing=[], stored=["CUTCO", "UNASKED", "PROVED"], main=["AAA"])
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda s, tf, n: table[s][-n:])
+    reached = (ASOF - timedelta(days=ffseed_intraday.serve_reach_days("5"))).isoformat()
+    monkeypatch.setattr(ffseed_intraday, "load_depth", lambda: {"5": {"CUTCO": reached, "PROVED": reached}})
+    monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof, **k: lambda s, tf: True)
+    monkeypatch.setattr(ffseed_intraday, "quiet_day", lambda asof, **k: lambda s: None)
+    monkeypatch.setattr(ffseed_intraday, "thin_day", lambda asof, **k: lambda s: False)
+    monkeypatch.setattr(ffseed_onemin, "known_complete", lambda asof, **k: lambda s: True)
+    bars_fetch._proven_cache.clear()
+    built = ffseed.build(tfs=["5"], asof=ASOF, min_symbols=1, workers=1, splits=lambda asof, syms: None,
+                         absent=lambda asof, syms: None, served_delisted=lambda syms: None)
+    tr = fmt.read_trailer(built["packs"]["ext/5"])
+    assert set(tr["symbols"]) == {"CUTCO", "PROVED", "UNASKED"}           # all three are packed
+    assert tr["rth_whole"] == ["PROVED"]
+    assert "CUTCO" not in (tr.get("series_from") or {})
+
+
+def test_a_spliced_symbols_tally_share_is_recounted():
+    """#4506 splices one symbol of a child's pack and moves its counts: the store-only share moves with it."""
+    read, counts = _fake_read(_daily(["AAA", "MTEKW"])), {}
+    _d, st = ffseed.build_tf("D", ["AAA", "MTEKW"], ASOF, "b1", read=read, tally=frozenset({"MTEKW"}), per_symbol=counts)
+    bars = st["tally"]["bars"]
+    ffseed.move_counts(st, counts["MTEKW"], -1)
+    assert not st["tally"].get("symbols") and not st["tally"].get("bars")
+    ffseed.move_counts(st, counts["MTEKW"], 1)
+    assert st["tally"]["symbols"] == 1 and st["tally"]["bars"] == bars > 0
+
+
 # ---- (b) the known no-rows list -------------------------------------------------------------------------------------
 
 REF = {"indices": [], "active": {"AAPL", "SYKE2"}, "inactive": {"SGK", "SYKE", "GKK", "AAPL", "HELD", "ALIAS",
