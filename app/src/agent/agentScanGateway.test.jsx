@@ -157,7 +157,10 @@ describe('SC-1 gateway path for the screener capability', () => {
     await loadSaved()
     const [own] = await inTurn(() => getCapability('screener.runSaved').answer(null, { screen: '7', show: null }, null, {}))
     const [, b1] = dataCalls()[0]
-    expect(b1.params).toEqual({ saved_id: 7, limit: 10 })
+    // S-A (expectation change): by id, plus the screen's own condition columns to answer in — never its conditions
+    expect(Object.keys(b1.params).sort()).toEqual(['columns', 'limit', 'saved_id'])
+    expect(b1.params).toMatchObject({ saved_id: 7, limit: 10 })
+    expect(b1.params.spec).toBeUndefined()
     expect(own.text).toMatch(/^Leaders: 42 stocks match/)
     await inTurn(() => getCapability('screener.runSaved').answer(null, { screen: 'starter_uct_50', show: null }, null, {}))
     const [, b2] = dataCalls()[1]

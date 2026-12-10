@@ -44,7 +44,8 @@ describe('build a screen from words and save it: one plan, a card that shows the
       afterApprove: { receipt: true, screens: { include: ['Swing'] }, reads: ['^POST /api/screener/saved-screens'] },
     }] }, say)
     const row = m.st.screens.find(s => s.name === 'Swing')
-    expect(canonicalSpec(row.spec)).toBe(canonicalSpec(SWING_SPEC))                    // exactly the conditions, no paging
+    // S-A (expectation change): the stored screen also carries its CONDITION columns, so the Screener opens on them
+    expect(canonicalSpec(row.spec)).toBe(canonicalSpec({ ...SWING_SPEC, columns: ['pct_vs_sma50', 'adr_pct', 'price', 'chg_pct_1d'] }))   // the conditions and their columns, no paging
   }, 40000)
 
   it('with an order: the card says it, and the saved definition carries it', async () => {
