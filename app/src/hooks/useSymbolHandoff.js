@@ -47,7 +47,7 @@ import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
-import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE } from '../lib/switchSpeed'
+import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
@@ -175,9 +175,19 @@ function lakeDue(sym, tf, sess) {
  *  bars instantly and then the rest shortly after, definitely in 2 phases"): a shallow held set (the pack's ~300
  *  rows) whose deep history has not joined goes through the same bounded prepare, which waits for the join. */
 function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
-  if (!(isNativeTf(tf) && !INTRADAY.has(String(tf)) && DAILY_SYM.test(String(sym)))) return false
-  if (!holdsDailySet(sym, tf)) return true
-  if (!BARSTORE) return false
+  return dailyHoldWhy(sym, tf, need) !== null
+}
+/** (2026-12-09, members' field data: `daily-hold` 2/24 within 60 ms) WHICH RULE HELD IT, one of SWITCH_HOLD_WHY
+ *  (lib/switchSpeed), or null when the D/W/M switch need not hold: the switch route record (noteSwitchRoute) and a
+ *  tester's DIAG gate (`route:daily-hold:<why>`) both name it. The one rule; dailyHoldNeeded is this being non-null.
+ *    'promote'        (a) the set is not held in memory yet: promoted or fetched first
+ *    'deep-uncounted' (b) a source that cannot count rows, the deep history due and the device's copy not painting
+ *    'deep-device'    (b) the deep history due, no answered rows covering the view, and the device's copy not painting
+ *    'deep-short'     (b) the same, the device's copy painting but holding fewer rows than the view draws */
+function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
+  if (!(isNativeTf(tf) && !INTRADAY.has(String(tf)) && DAILY_SYM.test(String(sym)))) return null
+  if (!holdsDailySet(sym, tf)) return 'promote'
+  if (!BARSTORE) return null
   // ⭐⭐ (2026-11-27, the owner's repro: a daily chart zoomed out to ~1,000 bars, a cold ticker typed) A HELD SET PAINTS
   // AT ONCE ONLY WHEN IT COVERS THE VIEW (`need`, viewNeed). The device's daily copy (350 rows) painted at once whatever
   // the view (`devicePaints`), and the deep history then filled the screen in. Short of the view, the switch holds while
@@ -185,14 +195,15 @@ function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
   const rows = storePrefetch.heldRows?.(sym, tf, {}) ?? 0
   const deep = !!storePrefetch.deepPending(sym, tf)
   // (a count of zero: a source that cannot count rows, so the rule before this one decides, unchanged)
-  if (!rows) return deep && !devicePaints(sym, tf)
+  if (!rows) return deep && !devicePaints(sym, tf) ? 'deep-uncounted' : null
   // nothing more is coming (the deep history joined or settled): what is held is the set
-  if (!deep) return false
+  if (!deep) return null
   // the deep history still due: shown now only on rows that cover the view and that the chart paints: this life's
   // answer (a saved copy alone may be behind, and the chart refuses it), or the device's current copy
-  if (covers(sym, tf, { answered: true }, need)) return false
-  if (devicePaints(sym, tf) && rows >= need) return false
-  return true
+  if (covers(sym, tf, { answered: true }, need)) return null
+  if (!devicePaints(sym, tf)) return 'deep-device'
+  if (rows >= need) return null
+  return 'deep-short'
 }
 
 /** ⭐ ONE PAINT, THE WHOLE CHART (2026-11-17, owner: "a good chunk, then the rest a quick blink later"). A held
@@ -306,7 +317,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     let queue = null
     try { queue = deviceSource()?.inFlight?.() ?? null } catch { queue = null }
     // `gate` (2026-11-23): the key handler's decision for this chart: null = it could show it in the key task;
-    // 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
+    // 'settle' | 'route:daily-hold:<why>' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
     // earlier chart of the group failed first, so this one was not asked
     // (2026-12-08) an 'error' names the prepare's reason, 'error:<reason>' (prefetch.prepareErrorWhy): the record said only
     // 'error' for 22 production switches whose every bars read answered 200 (the request was aborted under the prepare)
@@ -367,7 +378,7 @@ function deviceRuleBeforeAnswer(sym, tf, sess) {
  *  rules the effect below applies, in the same order: the settle rule says apply, and the switch would commit at
  *  once (an economic series; or displayable and whole with its panes' columns landed). Pure.
  *  ⭐ (2026-11-23, review of #2624 2d) ONE ANSWER THAT NAMES THE RULE THAT SAID NO: null when the chart can show `sym`
- *  in this task; else 'no-symbol' | 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns'. The member's canShowNow
+ *  in this task; else 'no-symbol' | 'settle' | 'route:daily-hold:<why>' | 'route:prepare' | 'columns'. The member's canShowNow
  *  is this answer being null (the same checks in the same order as before); a tester's device diagnostics record it
  *  per switch (`gate`), so a measurement can say which member and which gate sent a group down the round. */
 function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = null) {
@@ -375,6 +386,8 @@ function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = 
   if (st && st.debounceMs > 0 && settleAction({ now: settle.now, lastRequestAt: settle.lastRequestAt, lastAppliedAt: settle.lastAppliedAt, warm: !!st.isWarm?.(sym) }) !== 'apply') return 'settle'
   const route = sameTaskRoute(sym, tf, sess, need, member)
   if (route === 'econ') return null
+  // (2026-12-09) a daily hold names its rule: 'route:daily-hold:<why>' (dailyHoldWhy)
+  if (route === 'daily-hold') { const rv = routeView(tf, need); return `route:daily-hold:${dailyHoldWhy(sym, rv.tf, rv.need) ?? 'unknown'}` }
   if (route !== 'now') return `route:${route}`
   // (2026-12-06) a no-data chart draws no pane: its columns are not waited for (noDataFor)
   return columnsReadyFor(sym, tf) || noDataFor(sym, routeView(tf, need).tf, sess) ? null : 'columns'
@@ -652,7 +665,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const route = sameTaskRoute(requestedSym, tf, sess, need, member)
       const rv = routeView(tf, need)   // the key and rows the intraday prepare below waits on (a custom code: its base)
       routeNow = route
-      if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW)
+      // (2026-12-09) a daily hold's rule rides with its route (SWITCH_HOLD_WHY): the members' report counts each
+      if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW,
+        route === 'daily-hold' ? SWITCH_HOLD_WHY.indexOf(dailyHoldWhy(requestedSym, rv.tf, rv.need)) : -1)
       if (route === 'econ') { commitNow(); return leaveHold }
 
       // The panes' server columns leave NOW, beside the bars (the prepare below, or the daily one), so

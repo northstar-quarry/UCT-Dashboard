@@ -163,6 +163,10 @@ function splitAny(widgets, d, family) {
 
 export function planPlacement(widgets, type, cols = 24, rows = 20) {
   const d = defOf(type)
+  // ⛔ EVERY step's plan must land clear (owner QA 12-09). The gap and dock steps once returned unchecked: a gap
+  // under a 2-column rail is narrower than a Notebook's minimum (3), clampPlace widened it and slid it left over
+  // the neighbouring column. A plan that doesn't land clear falls through to the next step.
+  const clear = plan => (landsClear(plan, widgets, cols, rows) ? plan : null)
   const family = familyOf(type)
   const minGapH = d.minH || 3
   const regions = inferRegions(widgets, cols, rows)
@@ -179,10 +183,12 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
         // Sit directly under the chart at the strip's NATURAL height — don't stretch to
         // fill a tall gap (that's the "fundamentals has a lot of empty space" case).
         const gh = Math.min(gap.h, d.h)
-        return { place: clampPlace({ x: cr.x, y: gap.y, w: cr.w, h: gh }, d, cols, rows), mutations: [] }
+        const plan = clear({ place: clampPlace({ x: cr.x, y: gap.y, w: cr.w, h: gh }, d, cols, rows), mutations: [] })
+        if (plan) return plan
       }
       const split = splitVertical(d, bottomChart(cr), d.h)
-      if (split) return { place: clampPlace(split.place, d, cols, rows), mutations: split.mutations }
+      const plan = split && clear({ place: clampPlace(split.place, d, cols, rows), mutations: split.mutations })
+      if (plan) return plan
     }
   }
 
@@ -192,13 +198,14 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
   if (affinity) {
     const gap = tallestGap(affinity.gaps)
     if (gap && gap.h >= minGapH) {
-      return { place: clampPlace({ x: affinity.x, y: gap.y, w: affinity.w, h: gap.h }, d, cols, rows), mutations: [] }
+      const plan = clear({ place: clampPlace({ x: affinity.x, y: gap.y, w: affinity.w, h: gap.h }, d, cols, rows), mutations: [] })
+      if (plan) return plan
     }
   }
 
   // 3. Fill empty space anywhere (best-fit first-fit, shrink toward min).
   const fit = findPlacement(widgets, d, cols, rows)
-  if (Number.isFinite(fit.y) && fit.y + fit.h <= rows) {
+  if (Number.isFinite(fit.y) && fit.y + fit.h <= rows && clear({ place: fit, mutations: [] })) {
     return { place: fit, mutations: [] }
   }
 
@@ -228,7 +235,8 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
   // 5. Last resort — reserve a bottom strip, shrinking crossers so the newcomer stays
   // on-screen (a bare overlapping placement would let RGL shove it off the bottom).
   const strip = bottomStripWithMutations(widgets, d, cols, rows)
-  if (strip) return { place: clampPlace(strip.place, d, cols, rows), mutations: strip.mutations }
+  const stripPlan = strip && clear({ place: clampPlace(strip.place, d, cols, rows), mutations: strip.mutations })
+  if (stripPlan) return stripPlan
   const any = splitAny(widgets, d, family)
   const plan = any && { place: clampPlace(any.place, d, cols, rows), mutations: any.mutations }
   if (landsClear(plan, widgets, cols, rows)) return plan

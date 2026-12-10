@@ -18,7 +18,8 @@ const heldRows = vi.fn(() => 0)
 const poolWarm = vi.fn()
 const deepJoined = vi.fn(() => Promise.resolve(true))
 const deepPending = vi.fn(() => false)
-vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a) }))
+const prepAhead = vi.fn(() => null)
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), prepareTypedDaily: (...a) => prepAhead(...a) }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
 vi.mock('../barStoreSwitch', () => ({ BARSTORE: true }))
 const published = vi.hoisted(() => [])
@@ -39,7 +40,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 
 const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTypedCandidates === 'function')
-beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); poolWarm.mockReset(); legacyWarm.mockReset() })
+beforeEach(() => { search.props.length = 0; storeWarm.mockReset(); poolWarm.mockReset(); legacyWarm.mockReset(); prepAhead.mockReset() })
 afterEach(() => { cleanup() })
 
 test('every candidate list is warmed as a pool, the pool before the typed slot, and the top one takes the typed slot', async () => {
@@ -204,4 +205,21 @@ test('...a deep join that timed out still short of the date tells nothing; CONTR
   expect(await run(true), 'told on a page short of the date after a timed-out join').toBe(false)
   expect(await run(false), 'CONTROL: no date, the page covers the view').toBe(true)
   heldRows.mockImplementation(() => 0); deepJoined.mockImplementation(() => Promise.resolve(true)); deepPending.mockImplementation(() => false)
+})
+
+// ⭐ (2026-12-09) a D/W/M chart runs Enter's own daily prepare for the typed text's top name while the member types
+// (prefetch prepareTypedDaily, one per symbol), at the view's cover and on Enter's key (no session); an intraday chart does not
+test('a D/W/M chart starts the daily prepare ahead of Enter for the top name; an intraday chart does not', async () => {
+  const { COVER_ROWS } = await import('../../../data/barStore/coverRows')
+  const v = render(<ChartPane sym="NVDA" tf="W" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'])
+  expect(prepAhead).toHaveBeenCalledTimes(1)
+  expect(prepAhead).toHaveBeenCalledWith('AMZN', 'W', { cover: COVER_ROWS })
+  chartSearch().onTypedCandidates(['AMD', 'AMZN'])                       // the top name moved
+  expect(prepAhead).toHaveBeenLastCalledWith('AMD', 'W', expect.objectContaining({ cover: COVER_ROWS }))
+  v.rerender(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
+  prepAhead.mockClear()
+  chartSearch().onTypedCandidates(['CRM'])
+  expect(storeWarm, 'NON-VACUITY: the intraday chart warmed the top name').toHaveBeenLastCalledWith('CRM', '5', expect.anything())
+  expect(prepAhead).not.toHaveBeenCalled()
 })

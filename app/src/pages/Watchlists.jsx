@@ -630,7 +630,7 @@ const WatchRow = React.memo(function WatchRow({
       return (
         <span key="sym" className={styles.symCell} style={isMember ? { paddingLeft: 20 } : undefined} {...(wlId ? rowMenuBind : {})}>
           {flagBadge}
-          {showLogos && <span className={styles.rowLogo}><CompanyLogo sym={sym} name={name} size={logoSize} round brandMark={brandMark} deferSrc={deferLogo} /></span>}
+          {showLogos && <span className={styles.rowLogo} data-logo-slot=""><CompanyLogo sym={sym} name={name} size={logoSize} round brandMark={brandMark} deferSrc={deferLogo} /></span>}
           <span className={styles.rowSym} title={displayName ? sym : undefined}>{displayName || sym}</span>
           {entityNote && (
             <span className={`${styles.entityMark}${entityTone === 'danger' ? ' ' + styles.entityMarkDanger : ''}`}

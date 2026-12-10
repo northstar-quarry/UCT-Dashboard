@@ -339,9 +339,24 @@ def _v6_context(ticker, last, latest, bars, cal, spy=None, rs_rating=None, rs_co
         cal = earnings_calendar(ticker, last)
     if spy is None and ticker != "SPY":
         spy = _daily("SPY", last, 300)
+    group = CX.read_group(ticker, last, latest)
+    # r19 B4: the market chip (Breadth Monitor rows, point in time; the held regime label when latest) and the group's
+    # leaders at a trigger (latest only), each a cached held read
     return CX.build(bars, ticker, last, spy_bars=spy, rs_cols=rs_cols,
                     rs_rating=rs_rating if rs_rating is not None else CX.read_rs_rating(ticker, last),
-                    group=CX.read_group(ticker, last, latest), earnings_next=cal.get("next"))
+                    group=group, earnings_next=cal.get("next"), market=CX.read_market(last, latest),
+                    leaders=CX.read_leaders(ticker, group, latest))
+
+
+def v6_rehold(payload, ticker, latest=True):
+    """r19 B4: a packed v6 read (built on the build PC, which holds no Breadth Monitor, GRPS answer or pack state) with
+    its context's market / group / leaders read again on this server. A shallow copy; the original stays cached."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("context"), dict):
+        return payload
+    from .v6 import context as CX
+    out = dict(payload)
+    out["context"] = CX.rehold(payload["context"], ticker, latest)
+    return out
 
 
 def _earnings_path():

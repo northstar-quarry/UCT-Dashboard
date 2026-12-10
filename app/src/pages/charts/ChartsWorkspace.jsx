@@ -104,7 +104,7 @@ import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab 
 import { createEmptyNamedLayout } from './dockCreate'
 import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, BODY_PAD as _BODY_PAD } from './rowHeight'
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, labelMap, menuGroups, catalogMeta } from '../../widgets/registry'
-import { GRID_COLS, repackAroundMoved } from './repackAroundMoved'
+import { GRID_COLS, repackAroundMoved, healOverlaps } from './repackAroundMoved'
 import useTracingsSync from '../../components/chart/useTracingsSync'
 import styles from './ChartsWorkspace.module.css'
 import { boardWidgetCount, boardCanGrow, boardMayBecome, boardRefusalSentence, boardLayoutRefusalSentence, boardOverBoundSentence } from './boardBound'
@@ -120,9 +120,9 @@ import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
-import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
+import { resolveDensity, mergeDensity, densityAttrs, gapFor, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
-import WidgetSettingsWindow, { resetLabelFor } from './density/WidgetSettingsWindow'
+import WidgetSettingsWindow from './density/WidgetSettingsWindow'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
@@ -508,7 +508,8 @@ export function parseLayout(raw) {
         // coordinates on a guess; keep them and let clampWidgetsToRows bound them.
         cols = GRID_COLS
       }
-      return { ...parsed, widgets: clampWidgetsToRows(widgets), cols, version: LAYOUT_SCHEMA_VERSION }
+      // healOverlaps: a saved board with widgets on top of each other (the 12-09 placement bug) is re-tiled once.
+      return { ...parsed, widgets: healOverlaps(clampWidgetsToRows(widgets)), cols, version: LAYOUT_SCHEMA_VERSION }
     }
   } catch {}
   return null
@@ -1180,21 +1181,29 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // A merge, never a whole write: a preset sends every setting, a single pick sends only its own.
   const setDensity = useCallback((change) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', mergeDensity(change)) }, [setPrefMerged])
   const gridGap = gapFor(density, merged)
-  const widgetLook = useMemo(() => ({ density, setDensity }), [density, setDensity])
+  // Your looks: the member's own named mixes, kept in the same preference (boardDensity savedLooksOf).
+  const savedLooks = useMemo(() => savedLooksOf(prefs?.charts_density), [prefs?.charts_density])
+  const looksWriter = useCallback((updater) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', updater) }, [setPrefMerged])
+  // The UCT theme last put on every widget (Board → Colors), so the dropdown can name it.
+  const boardTheme = useMemo(() => boardThemeOf(prefs?.charts_density), [prefs?.charts_density])
+  const widgetLook = useMemo(() => ({
+    density, setDensity, savedLooks, boardTheme,
+    setBoardTheme: (t) => looksWriter(setBoardTheme(t)),
+    saveLook: (name) => looksWriter(saveLook(name, density)),
+    deleteLook: (id) => looksWriter(deleteLook(id)),
+  }), [density, setDensity, savedLooks, boardTheme, looksWriter])
   // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
   const [wsPage, setWsPage] = useState(null)
   const [wsSlotEl, setWsSlotEl] = useState(null)
-  const wsLayoutRef = useRef(null)   // the board's widgets, for the docked panel's reset label (layout is declared below)
+  // The docked panel's own reset, handed over (useDockedPanel) so the window's ONE Reset row can run it.
+  const wsPanelResetRef = useRef(null)
+  const setWsPanelReset = useCallback((fn) => { wsPanelResetRef.current = fn }, [])
   const widgetDock = useMemo(() => ({
     open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
     dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2).split('~')[0] : null,   // a tab's page docks its slot
     slotEl: wsSlotEl,
-    resetLabelOf: (id) => {
-      const slot = wsLayoutRef.current?.widgets?.find(w => w.id === id)
-      const t = slot ? resolveActiveTab(slot).type : null
-      return t ? resetLabelFor(t, WIDGET_LABELS[t] || t) : 'Reset this widget'
-    },
-  }), [wsPage, wsSlotEl])
+    setPanelReset: setWsPanelReset,
+  }), [wsPage, wsSlotEl, setWsPanelReset])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
@@ -1258,7 +1267,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
 
   // Layout state — seed from prefs or default.
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
-  wsLayoutRef.current = layout
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)
@@ -5733,7 +5741,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           {/* WIDGET SETTINGS — its own window, always here (a board with no chart still finds it). */}
           {!gridMode && (
           <div className={styles.toolbarBtnGroup}>
-            <button type="button" className={styles.tbSoft} data-testid="open-widget-settings"
+            <button type="button" className={styles.tbSoft} data-testid="open-widget-settings" data-guide="workspace.widgetSettings"
               aria-haspopup="dialog" aria-expanded={!!wsPage}
               onClick={() => { closeToolbarMenus(); setWsPage(p => p ? null : 'looks') }}
             ><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
@@ -6090,6 +6098,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           setSlotEl={setWsSlotEl}
           onOptsFor={wsOptsFor}
           onShowTab={wsShowTab}
+          onPanelReset={() => wsPanelResetRef.current?.()}
           renderPreview={(w) => (
             <WidgetHost widget={w} merged={false} uctFrame preview
               onRemove={() => {}} onColorChange={() => {}} onReplaceWidget={() => {}}

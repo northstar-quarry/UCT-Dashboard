@@ -135,6 +135,7 @@ def test_largest_down_day_is_since_the_breakout_and_dated():
     closes = _path((120, 300), start=60)
     closes += [closes[-1] * 0.95] + _path((125, 10), start=closes[-1] * 0.95)[1:]
     b = _bars(closes, wiggle=0.0)
+    b[301]["v"] *= 2.0                                         # r19 B4: the damage day needs 1.5x+ the 50-day volume
     S = _S(b)
     bk = 280
     e = H.largest_down(S, [], bk)
