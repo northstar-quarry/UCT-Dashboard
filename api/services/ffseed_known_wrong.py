@@ -7,8 +7,8 @@ build 20261210T0144Z was compared with Massive's minute files. Two kinds were wr
     from its trades; the repair does not run on the worker.
 
 THE LIST (`api/data/ffseed_known_wrong.json`), by timeframe and ticker:
-  "fix": {tf: {ticker: [[t, [o, h, l, c], [o, h, l, c]], ...]}}    the wrong bar, and what it must read
-  "out": {tf: {ticker: [[t, [o, h, l, c]], ...]}}                  wrong bars with the ticker's pack left out
+  "fix": {tf: {ticker: [[t, [o, h, l, c], [o, h, l, c, v]], ...]}}   the wrong bar, and what it must read (v: optional)
+  "out": {tf: {ticker: [[t, [o, h, l, c]], ...]}}                    wrong bars with the ticker's pack left out
 BOTH COMPARE FIRST, to 4 decimals, so nothing here outlives its reason: a bar the store no longer holds in its wrong form
 is not touched, and a ticker whose listed bars are all gone is packed again. A ticker left out is one the device does not
 hold, so the server answers it (missing is better than wrong).
@@ -25,7 +25,7 @@ from typing import List, Optional
 
 log = logging.getLogger(__name__)
 PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "ffseed_known_wrong.json")
-_OHLC = ("o", "h", "l", "c")
+_FIELDS = ("o", "h", "l", "c", "v")
 
 
 @lru_cache(maxsize=4)
@@ -40,7 +40,7 @@ def _load(path: str) -> dict:
 
 
 def _same(bar: dict, ohlc) -> bool:
-    return all(round(float(bar[k]), 4) == round(float(x), 4) for k, x in zip(_OHLC, ohlc))
+    return all(round(float(bar[k]), 4) == round(float(x), 4) for k, x in zip(_FIELDS, ohlc))
 
 
 def checked(sym: str, tf: str, bars: List[dict]) -> Optional[List[dict]]:
@@ -59,5 +59,5 @@ def checked(sym: str, tf: str, bars: List[dict]) -> Optional[List[dict]]:
         if t in out and _same(b, out[t]):
             return None
         if t in fix and _same(b, fix[t][0]):
-            got[i] = {**b, **dict(zip(_OHLC, fix[t][1]))}
+            got[i] = {**b, **dict(zip(_FIELDS, fix[t][1]))}
     return got

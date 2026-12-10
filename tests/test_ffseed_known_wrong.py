@@ -48,6 +48,12 @@ def test_a_listed_bar_is_corrected_and_only_that_ticker(listed):
     assert st["symbols"] == 2 and st["known_wrong"] == 0
 
 
+def test_a_correction_may_carry_the_volume(listed):
+    listed(fix={"15": {"AAA": [[BAD["t"], OHLC(BAD), [*OHLC(TRUE), 77]]]}})
+    pack, _, _ = build()
+    assert high_at(pack, "AAA", BAD["t"]) == (TRUE["h"], TRUE["l"], 77.0)
+
+
 def test_a_bar_the_store_no_longer_holds_wrong_is_not_touched(listed):
     other = dict(BAD, h=139.0)
     listed(fix={"15": {"AAA": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}})
@@ -100,8 +106,8 @@ def test_the_shipped_list_is_whole():
         assert tf in step and not set(by) & set(got["out"].get(tf, {}))
         for sym, rows in by.items():
             for t, old, new in rows:
-                o, h, l, c = new
-                assert ffseed.is_rth_bar(t) and len(old) == 4 and old != new, sym
+                o, h, l, c = new[:4]
+                assert ffseed.is_rth_bar(t) and len(old) == 4 and old != new[:4] and len(new) in (4, 5), sym
                 assert 0 < l <= min(o, c) <= max(o, c) <= h, sym
     for tf, by in got["out"].items():
         assert tf in step and len(by) < 1500
