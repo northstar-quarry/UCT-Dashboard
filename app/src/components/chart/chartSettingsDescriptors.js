@@ -153,6 +153,11 @@ const ELIGIBLE = [
   E('watermark.weight', 'watermark', 'Watermark weight', 'enum', { options: vals(WM_WEIGHTS), ui: 'Chart Settings → Canvas → Watermark', requires: WHEN_WATERMARK }),
   // ── Charts operator P1: the watermark's colour (the dialog's picker writes it with the opacity beside it, unchanged) ──
   E('watermark.color', 'watermark', 'Watermark color', 'color', { ui: 'Chart Settings → Canvas → Watermark', requires: WHEN_WATERMARK }),
+  // C1-067 (12-07): the header's three built-in colours (Chart Settings → Header & legend; pane/headerDefaultColors.js headerColors —
+  // a saved colour always wins, on every canvas). The other header.colors keys (each info-row stat's value colour) stay known below.
+  E('header.colors.title', 'header', 'Header title color', 'color', { ui: 'Chart Settings → Header & legend → Title color' }),
+  E('header.colors.dayChangeUp', 'header', 'Header up-day color', 'color', { ui: 'Chart Settings → Header & legend → Up-day color' }),
+  E('header.colors.dayChangeDown', 'header', 'Header down-day color', 'color', { ui: 'Chart Settings → Header & legend → Down-day color' }),
   ...WM_LINES.map(([k, label, defOff]) => E(`watermark.lines.${k}`, 'watermark', `Watermark ${label.toLowerCase()} line`, 'bool',
     { ui: 'Chart Settings → Canvas → Watermark', requires: WHEN_WATERMARK, default: !defOff })),
   ...PDL_LINES.flatMap(([k, label]) => [
