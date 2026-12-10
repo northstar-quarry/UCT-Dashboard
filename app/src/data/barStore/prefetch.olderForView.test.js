@@ -40,11 +40,13 @@ afterEach(() => { vi.useRealTimers() })
 function boot({ held = 12000, tail = 1152 } = {}) {
   const ALL = rowsOf(held)
   const windows = []
-  const request = vi.fn((url) => new Promise((resolve) => {
+  const signals = []
+  const olderBars = vi.fn(async () => { throw new Error('the lake failed') })
+  const request = vi.fn((url, opts) => new Promise((resolve) => {
     const u = String(url)
     const bars = Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 0)
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
-    if (to) windows.push(u)
+    if (to) { windows.push(u); signals.push(opts?.signal ?? null) }
     const end = to ? Date.parse(`${decodeURIComponent(to).slice(0, 10)}T00:00:00Z`) / 1000 + 86400 + 5 * 3600 : Infinity
     const src = ALL.filter((b) => b.t < end)
     setTimeout(() => resolve({
@@ -53,13 +55,13 @@ function boot({ held = 12000, tail = 1152 } = {}) {
     }), 40)
   }))
   const store = createBarStore({
-    request, device: null, history: { olderBars: vi.fn(async () => { throw new Error('the lake failed') }), prime: vi.fn(), hasSymbol: vi.fn(async () => true) },
+    request, device: null, history: { olderBars, prime: vi.fn(), hasSymbol: vi.fn(async () => true) },
     io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
   const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => false })
   const key = keyOf({ sym: 'WIDE', tf: '15' })
-  return { store, pf, key, windows, rows: () => store.peek(key)?.bars?.length ?? 0 }
+  return { store, pf, key, windows, signals, olderBars, rows: () => store.peek(key)?.bars?.length ?? 0 }
 }
 const settled = (p) => { let v = 'PENDING'; p.then((x) => { v = x }, () => { v = 'REJECTED' }); return () => v }
 
@@ -73,6 +75,8 @@ describe('a prepare whose view is wider than its first page', () => {
     expect(w.rows(), `rows as they landed ${[...new Set(at)].join(' ')}`).toBeGreaterThanOrEqual(6851)
     expect(w.windows.length).toBeLessThanOrEqual(OLDER_READS_MAX)
     expect(w.windows.length, 'NON-VACUITY').toBeGreaterThan(1)
+    // (the prepare's own load of it, at most twice, then once more here: a failed lake is not asked before every window)
+    expect(w.olderBars.mock.calls.length, 'the failed lake').toBeLessThanOrEqual(3)
     expect(at.length * 20, 'far inside the hang guard').toBeLessThan(1500)
   })
   it('O2 a window given up by the layer that left the key is asked again', async () => {
@@ -98,7 +102,10 @@ describe('a prepare whose view is wider than its first page', () => {
     const ctl = new AbortController()
     w.pf.prepareForDisplay('WIDE', '15', { need: 6851, signal: ctl.signal }).catch(() => {})
     for (let ms = 0; ms < 1000 && !w.windows.length; ms += 10) await vi.advanceTimersByTimeAsync(10)
+    expect(w.signals[0].aborted, 'CONTROL').toBe(false)
     ctl.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.signals[0].aborted, 'the request out is given up: its slot is free').toBe(true)
     await vi.advanceTimersByTimeAsync(3000)
     expect(w.windows.length).toBe(1)
   })

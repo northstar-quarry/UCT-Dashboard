@@ -1531,12 +1531,14 @@ export function createPrefetch(o = {}) {
     const p = parseKey(key)
     if (!(need > 0) || !p || p.window || !isIntradayTf(p.tf)) return
     const st = S()
+    let useLake = true
     for (let i = 0; i < OLDER_READS_MAX && !signal?.aborted; i++) {
       if (_viewRows(st.peek(key), key, extOf(showExtended), need) >= need || _wholeSeries(key) || st.nothingOlder?.(key)) return
       // (a lake load still out, whoever began it: waited for, and no longer a quiet one's)
       if (st.lakeLoading?.(key)) { try { await st.lakeSeed?.(key, { awaited: true }) } catch { /* it failed: asked below */ } continue }
       let res = null
-      try { res = await st.scrollBack?.(key, { priority: 'visible' }) } catch { res = null }
+      try { res = await st.scrollBack?.(key, { priority: 'visible', signal, lake: useLake }) } catch { res = null }
+      if (res?.lakeFailed) useLake = false   // (a lake that did not answer is not waited for again before each window)
       if (res?.filling) await new Promise((resolve) => setTimer(resolve, Math.min(res.retryAfterMs || 1000, 1000)))   // (the server still reads it)
       else if (!res?.aborted && !(res?.added > 0)) return   // (aborted: the layer that had the key left it; asked again)
     }

@@ -1447,11 +1447,14 @@ export function createNetwork({
           .then((res) => (res?.ok && res.added > 0 ? res : _scrollJob(r, opts)))
       }
     }
-    if (!history || !_lakeCarries(r)) return _serverScrollJob(r, opts)
+    if (opts.signal?.aborted) return Promise.resolve({ aborted: true })
+    if (opts.lake === false || !history || !_lakeCarries(r)) return _serverScrollJob(r, opts)
     return _lakeScrollJob(r, opts).then((res) => {
       if (res?.aborted || res?.ok || res?.dropped) return res   // (dropped: a window for a chart the member left, _landBackground)
       if (res?.exhausted) r.lakeDone = true            // nothing older in the lake: stop asking it
+      const failed = res?.error === true               // (it did not answer, as against a window it lacks or that did not join)
       return new Promise((resolve) => { r.queue.push({ run: () => _serverScrollJob(r, opts), resolve }); _drain(r) })
+        .then((out) => (failed && out ? { ...out, lakeFailed: true } : out))
     })
   }
 
@@ -1465,7 +1468,7 @@ export function createNetwork({
     return _send(r, 'scroll', `lake:${r.key}<${oldest}`, opts.priority || 'urgent', async (got) => {
       if (!got || !Array.isArray(got.bars) || !got.bars.length) return { fallback: true, exhausted: got?.exhausted === true }
       return _landBackground(r, opts.priority || 'urgent', () => _joinLakeWindow(r, gen, got, oldest))
-    }, { fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal }) })
+    }, { owner: opts.signal, fetch: (signal) => history.olderBars(r.key, oldest, { bars: want, signal }) })
   }
 
   /**
@@ -1745,7 +1748,7 @@ export function createNetwork({
         if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
       }
       return res
-    })
+    }, { owner: opts.signal })
   }
 
   /** A server window's join (the store's SCROLL_BACK), read against the entry as it is when it lands. */
@@ -1772,8 +1775,11 @@ export function createNetwork({
     }
   }
 
-  function _send(r, kind, url, priority, onJson, { front = false, fetch: fetchFn = null, side = false, fullRead = false, viaLake = false } = {}) {
+  function _send(r, kind, url, priority, onJson, { front = false, fetch: fetchFn = null, side = false, fullRead = false, viaLake = false, owner = null } = {}) {
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+    // (`owner`: the signal of the caller that alone asked this, a scroll-back's: left, its slot is free at once)
+    const giveUp = owner ? () => { try { ac?.abort() } catch { /* gone */ } } : null
+    if (giveUp) { if (owner.aborted) giveUp(); else owner.addEventListener?.('abort', giveUp, { once: true }) }
     r.lastStart = now()
     requests++
     // Read at failure time: the lane may have rewritten a queued warm into a non-warm request.
@@ -1882,6 +1888,7 @@ export function createNetwork({
       }, SHOWN_HEDGE_MS)
     }
     promise.finally(() => {
+      if (giveUp) owner.removeEventListener?.('abort', giveUp)
       if (rec.hedgeT != null) { clearTimer(rec.hedgeT); rec.hedgeT = null }
       if (r.inflight?.promise === promise) r.inflight = null
       if (r.side?.promise === promise) r.side = null
@@ -2889,9 +2896,12 @@ export function createNetwork({
       return out
     },
     /** Prepend one older window. Serialized behind the key's tail request. */
-    scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent' } = {}) {
+    // (2026-12-10) `signal`: the caller left (a switch to another symbol): what it alone asked is given up, its slot free.
+    // `lake` false: not asked again by a caller whose last window found it failing (`lakeFailed`)
+    scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent', signal = null, lake = true } = {}) {
+      if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
-      const run = () => _scrollJob(r, { bars, priority })
+      const run = () => _scrollJob(r, { bars, priority, signal, lake })
       _flushIdle(r)   // a window waiting for idle lands first (its rows are what this scroll reads its oldest bar from)
       const out = r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
       out.finally(() => _gc(r))
