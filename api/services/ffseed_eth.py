@@ -1,4 +1,4 @@
-"""The extended-hours device packs (2026-12-10). DARK: built only with `FFSEED_ETH=1` (read per tick).
+"""The extended-hours device packs (2026-12-10). DARK: built only with `FFSEED_ETH_ENABLED=1` (read per tick).
 
 WHY. The device packs hold regular-session rows, so a 1 / 5 / 15 / 30 / 60 minute chart showing extended hours (the
 account's setting) always waited for the server. These packs hold the newest rows of those charts, pre- and post-market
@@ -45,7 +45,7 @@ _tries: Dict[str, int] = {}
 
 
 def enabled() -> bool:
-    return os.environ.get("FFSEED_ETH", "0") == "1"
+    return os.environ.get("FFSEED_ETH_ENABLED", "0") == "1"
 
 
 def depth() -> int:

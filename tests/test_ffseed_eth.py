@@ -205,7 +205,7 @@ def _main(store, asof=ASOF):
 
 def test_dark_by_default(monkeypatch):
     from api.services import data_sync
-    monkeypatch.delenv("FFSEED_ETH", raising=False)
+    monkeypatch.delenv("FFSEED_ETH_ENABLED", raising=False)
     asked = []
     monkeypatch.setattr(data_sync, "get_bytes", lambda key: asked.append(key))
     assert eth.run_due(NOW) is None and asked == []
@@ -213,13 +213,13 @@ def test_dark_by_default(monkeypatch):
 
 def test_nothing_is_built_before_the_days_own_packs_are_out(monkeypatch, r2):
     store, puts = r2
-    monkeypatch.setenv("FFSEED_ETH", "1")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     assert eth.run_due(NOW) is None and puts == []
 
 
 def test_it_publishes_once_after_them_manifest_last_and_never_writes_theirs(monkeypatch, r2):
     store, puts = r2
-    monkeypatch.setenv("FFSEED_ETH", "1")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     _main(store)
     was = store["ffseed/latest.json"]
     m = eth.run_due(NOW)
@@ -236,14 +236,14 @@ def test_it_publishes_once_after_them_manifest_last_and_never_writes_theirs(monk
 
 def test_not_once_the_next_session_has_begun(monkeypatch, r2):
     store, puts = r2
-    monkeypatch.setenv("FFSEED_ETH", "1")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     _main(store)
     assert eth.run_due(datetime(2026, 11, 19, 9, 1, tzinfo=ZoneInfo("UTC"))) is None and puts == []   # 04:01 ET
 
 
 def test_a_failure_is_tried_twice_a_session_and_never_raises(monkeypatch, r2):
     store, puts = r2
-    monkeypatch.setenv("FFSEED_ETH", "1")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     _main(store)
     ran = []
 
@@ -258,7 +258,7 @@ def test_a_failure_is_tried_twice_a_session_and_never_raises(monkeypatch, r2):
 
 def test_the_next_days_packs_come_with_the_delta_from_the_held_ones(monkeypatch, r2):
     store, puts = r2
-    monkeypatch.setenv("FFSEED_ETH", "1")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     _main(store)
     assert eth.run_due(NOW)
     held = json.loads(store["ffseed/eth/latest.json"])
