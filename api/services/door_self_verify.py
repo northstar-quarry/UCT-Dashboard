@@ -93,6 +93,8 @@ class Verdict:
     findings: List[Finding] = field(default_factory=list)
     facts: Dict[str, Any] = field(default_factory=dict)
     seconds: float = 0.0
+    #: (2026-12-10, plan step 4) what the run DREW, for `door_check` / `door_describe` (`run_record`); empty when not run
+    record: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -317,6 +319,30 @@ def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
     return []
 
 
+def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
+    """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
+    values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
+    (Pine: ``{live, ops, lost}``; JavaScript: ``{count, kinds}``). Never raises."""
+    outs: Dict[str, Any] = {}
+    try:
+        for key, spec in _outputs(meta).items():
+            col = columns.get(key) or []
+            vals = _finite(col)
+            row = {"type": str(spec.get("type", "line")), "label": _label(key, spec),
+                   "color": spec.get("color") if isinstance(spec.get("color"), str) else None,
+                   "hidden": bool(spec.get("hidden")), "finite": len(vals),
+                   "distinct": len({round(v, 9) for v in vals[:2000]})}
+            if row["type"] in EVENT_TYPES + ("barcolor",):
+                row["fired"] = len(_fired(col))
+            outs[key] = row
+        draw = dict(drawings) if isinstance(drawings, Mapping) else None
+        if draw is not None:
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds")}
+        return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
+    except Exception:                                  # noqa: BLE001
+        return {"outputs": outs, "drawings": None}
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
@@ -329,6 +355,8 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
 # ------------------------------------------------------------------------------------------------------- the words
 
 def _where(facts: Mapping[str, Any]) -> str:
+    if not all(k in facts for k in ("bars", "sym", "tf")):
+        return "this chart's bars"                 # (2026-12-10) a spec finding with no run behind it
     return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
 
 
@@ -364,7 +392,9 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
-    return (f"[{lane}:verify] UCT ran this on {_where(facts)} and it does not do what was asked: {said}. Fix exactly "
+    lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
+            else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
+    return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
             f"that and keep everything else.{hint}")
 
 
@@ -456,6 +486,7 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.record = run_record(meta, cols, full.get("drawings"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -503,6 +534,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.record = run_record(meta, cols, answer.get("drawings"))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

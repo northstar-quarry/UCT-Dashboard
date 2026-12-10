@@ -905,7 +905,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
         if pine not in verdicts:
-            verdicts[pine] = door_self_verify.verify_pine(pine, message, chart)
+            from api.services import door_check     # (2026-12-10) the intent spec's findings, DOOR_SPEC=check only
+            verdicts[pine] = door_check.with_spec(door_self_verify.verify_pine(pine, message, chart), "pine", pine)
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
         return verdicts[pine]
     if prior:

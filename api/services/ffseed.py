@@ -2387,6 +2387,8 @@ def _nightly(asof: date, *, forced: bool = False) -> dict:
     left out of its timeframe by the build, and a timeframe left too thin is refused alone. A refused
     gated timeframe is then retried on later ticks (`note_refused`, `gated_retry_due`); a `forced`
     rebuild's refusals get fresh retries."""
+    from api.services import split_auto
+    split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
