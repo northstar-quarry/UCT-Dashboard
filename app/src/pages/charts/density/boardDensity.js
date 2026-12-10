@@ -68,45 +68,69 @@ const BY_ID = Object.fromEntries(SETTINGS.map(s => [s.id, s]))
 /** The product's standard look: every setting at its first option. */
 export const DEFAULT_DENSITY = Object.freeze(Object.fromEntries(SETTINGS.map(s => [s.id, s.options[0][0]])))
 
-/** Ready-made looks, roomiest to densest. Each names only what it changes; the rest stay standard. */
+/** The board look (Widget settings): every setting but the chart ones. Those four live in Chart settings →
+ *  Header & legend (owner 12-09: "the chart stuff should be in the chart settings menu"), so a look, a saved
+ *  look or a look reset never moves them, and changing them never turns a look into "Your own mix". */
+export const LOOK_SETTINGS = SETTINGS.filter(s => s.group !== 'charts')
+export const CHART_SETTINGS = SETTINGS.filter(s => s.group === 'charts')
+/** Only the look's settings of a density (what a look card, a saved look or a look reset sends). */
+export function lookOnly(d) {
+  return Object.fromEntries(LOOK_SETTINGS.map(s => [s.id, d?.[s.id] ?? DEFAULT_DENSITY[s.id]]))
+}
+
+/** Ready-made looks, roomiest to densest. Each names only what it changes; the rest stay standard.
+ *  ⚰️ 14 → 8 (owner audit 12-08): Big screen (Comfortable + large text), Balanced (barely apart from Standard),
+ *  Snug (Compact + small text), Focus (Clean on screen), Max rows (Dense again) and Minimal (hid the column
+ *  headers, so numbers had no labels) are gone. A board still on one of their mixes keeps every value; it just
+ *  reads "Your own mix" now, and can be saved under a name (Your looks, below). No look hides column headers. */
+// No ready-made look hides a control for good (owner 12-09: "no buttons missing"), and only Clean folds anything ABOVE the
+// rows (its header and search, owner 12-09); the other looks keep their search row, as one folding at the top moves
+// every row ~40px under the pointer. Footers fold
+// (at the bottom no row moves). Hidden / Show on hover for search stay Customize choices.
 export const PRESETS = [
   { id: 'standard', label: 'Standard', blurb: 'The UCT look as it ships.', values: {} },
-  { id: 'presentation', label: 'Presentation', blurb: 'Large and calm. Search and footers out of the way.',
-    values: { header: 'roomy', rows: 'relaxed', text: 'large', search: 'hidden', footer: 'hidden', gap: 'roomy', borders: 'subtle', chartTools: 'hover', rangeBar: 'hover' } },
-  { id: 'bigscreen', label: 'Big screen', blurb: 'Larger text and roomy rows for big monitors.',
-    values: { header: 'roomy', rows: 'relaxed', text: 'large', gap: 'roomy' } },
   { id: 'comfortable', label: 'Comfortable', blurb: 'More air between rows and widgets.',
     values: { header: 'roomy', rows: 'relaxed', gap: 'roomy' } },
-  { id: 'balanced', label: 'Balanced', blurb: 'Slimmer headers and footers, rows untouched.',
-    values: { header: 'compact', search: 'slim', footer: 'slim' } },
+  { id: 'presentation', label: 'Presentation', blurb: 'Large and calm. Footers out of the way.',
+    values: { header: 'roomy', rows: 'relaxed', text: 'large', search: 'slim', footer: 'hover', gap: 'roomy', borders: 'subtle' } },
   { id: 'compact', label: 'Compact', blurb: 'Every row a little shorter, nothing hidden.',
-    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', gap: 'tight', chartHead: 'compact' } },
-  { id: 'snug', label: 'Snug', blurb: 'Compact, with smaller text and logos.',
-    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', text: 'small', logos: 'small', gap: 'tight', chartHead: 'compact' } },
-  { id: 'focus', label: 'Focus', blurb: 'Controls appear when you point at a widget.',
-    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', gap: 'tight', chartTools: 'hover', rangeBar: 'hover' } },
-  { id: 'clean', label: 'Clean', blurb: 'Focus, without row lines, shadows or heavy borders.',
-    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', dividers: 'none', borders: 'subtle', shadows: 'none', gap: 'tight', chartTools: 'hover', legend: 'price', rangeBar: 'hover' } },
-  { id: 'minimal', label: 'Minimal', blurb: 'Just the data. The rest shows on hover.',
-    values: { header: 'hover', headerIcon: 'hidden', subrow: 'hover', search: 'hidden', colhead: 'hidden', footer: 'hidden', logos: 'hidden', dividers: 'none', borders: 'none', shadows: 'none', corners: 'soft', gap: 'tight', chartHead: 'compact', chartTools: 'hover', legend: 'price', rangeBar: 'hidden' } },
-  { id: 'maxrows', label: 'Max rows', blurb: 'The most rows in small widgets, controls on hover.',
-    values: { header: 'tight', subrow: 'tight', search: 'hover', colhead: 'hidden', footer: 'hover', rows: 'compact', logos: 'small', gap: 'tight', chartHead: 'compact', chartTools: 'hover', rangeBar: 'hover' } },
+    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', gap: 'tight' } },
+  { id: 'clean', label: 'Clean', blurb: 'Controls show on hover. No row lines or shadows.',
+    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', dividers: 'none', borders: 'subtle', shadows: 'none', gap: 'tight' } },
   { id: 'dense', label: 'Dense', blurb: 'Tight rows and small text, nothing hidden.',
-    values: { header: 'tight', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'dense', text: 'small', logos: 'small', gap: 'tight', chartHead: 'compact' } },
+    values: { header: 'tight', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'dense', text: 'small', logos: 'small', gap: 'tight' } },
   { id: 'terminal', label: 'Terminal', blurb: 'Dense, square, edge to edge, even-width numbers.',
-    values: { header: 'tight', subrow: 'tight', search: 'hidden', colhead: 'hidden', footer: 'hidden', rows: 'dense', text: 'small', numbers: 'mono', logos: 'hidden', dividers: 'none', gap: 'hairline', corners: 'square', borders: 'subtle', shadows: 'none', chartHead: 'compact', chartTools: 'hover', legend: 'price', rangeBar: 'hidden' } },
+    values: { header: 'tight', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'hover', rows: 'dense', text: 'small', numbers: 'mono', logos: 'hidden', dividers: 'none', gap: 'hairline', corners: 'square', borders: 'subtle', shadows: 'none' } },
   { id: 'datawall', label: 'Data wall', blurb: 'Striped dense rows that tile into one surface.',
-    values: { header: 'tight', headerIcon: 'hidden', subrow: 'tight', search: 'hidden', colhead: 'slim', footer: 'hidden', rows: 'dense', numbers: 'mono', dividers: 'none', stripes: 'on', gap: 'hairline', corners: 'square', shadows: 'none', chartHead: 'compact', chartTools: 'hover', rangeBar: 'hover' } },
+    values: { header: 'tight', headerIcon: 'hidden', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'hover', rows: 'dense', numbers: 'mono', dividers: 'none', stripes: 'on', gap: 'hairline', corners: 'square', shadows: 'none' } },
 ]
 
 export function presetValues(id) {
   const p = PRESETS.find(x => x.id === id)
-  return p ? { ...DEFAULT_DENSITY, ...p.values } : { ...DEFAULT_DENSITY }
+  return lookOnly(p ? { ...DEFAULT_DENSITY, ...p.values } : DEFAULT_DENSITY)   // the chart settings are never part of a look
 }
 
-/** Which preset a set of values is exactly (null = the member's own mix). */
+/** The ready-made look a mix is closest to, and how many settings differ from it (ties go to the earlier look, so
+ *  Standard wins a tie). Owner QA 12-09: Clean plus one change read "8 changes from Standard"; it now reads
+ *  "Clean + 1 change". */
+export function nearestLook(d) {
+  let best = null
+  for (const p of PRESETS) {
+    const v = presetValues(p.id)
+    const changes = LOOK_SETTINGS.filter(st => v[st.id] !== (d?.[st.id] ?? DEFAULT_DENSITY[st.id])).length
+    if (!best || changes < best.changes) best = { id: p.id, label: p.label, changes }
+  }
+  return best
+}
+/** The Custom row's line: "Clean + 1 change". */
+export function customBlurb(d) {
+  const n = nearestLook(d)
+  return `${n.label} + ${n.changes} change${n.changes === 1 ? '' : 's'}`
+}
+
+/** Which preset a set of values is exactly (null = the member's own mix). The chart settings are not compared. */
 export function matchPreset(d) {
-  const hit = PRESETS.find(p => SETTINGS.every(s => presetValues(p.id)[s.id] === d[s.id]))
+  const hit = PRESETS.find(p => LOOK_SETTINGS.every(s => presetValues(p.id)[s.id] === d[s.id]))
   return hit ? hit.id : null
 }
 
@@ -135,16 +159,79 @@ export function densityDiff(d) {
 }
 
 /** The merge updater for `setPrefMerged('charts_density', …)`: `change` (some or all settings)
- *  laid over what the server holds, so two tabs changing different settings both keep theirs. */
+ *  laid over what the server holds, so two tabs changing different settings both keep theirs.
+ *  The member's saved looks ride along untouched (they live in the same preference, `looks`). */
 export function mergeDensity(change) {
-  return (stored) => densityDiff({ ...resolveDensity(stored), ...validOnly(change) })
+  return (stored) => withLooks(densityDiff({ ...resolveDensity(stored), ...validOnly(change) }), savedLooksOf(stored), stored)
+}
+
+// ── Your looks (owner audit 12-08: "Save my mix as a look") ─────────────────────────────────────────
+// A member's own named mixes, kept in the SAME `charts_density` preference under `looks`, so they need no
+// new preference key (the server's allow-list) and sync like the board look itself. `resolveDensity` reads
+// settings only, so the extra key never reaches the board.
+export const MAX_SAVED_LOOKS = 8
+export const SAVED_LOOK_NAME_MAX = 28
+
+function rawOf(stored) {
+  if (typeof stored === 'string') { try { return JSON.parse(stored) } catch { return null } }
+  return stored && typeof stored === 'object' ? stored : null
+}
+
+/** The saved looks in a stored preference: `[{ id, name, values }]`, cleaned, at most MAX_SAVED_LOOKS. Never throws. */
+export function savedLooksOf(stored) {
+  const list = rawOf(stored)?.looks
+  if (!Array.isArray(list)) return []
+  const out = []
+  for (const l of list) {
+    if (!l || typeof l.id !== 'string' || typeof l.name !== 'string') continue
+    const name = l.name.trim().slice(0, SAVED_LOOK_NAME_MAX)
+    if (!name || out.some(o => o.id === l.id)) continue
+    out.push({ id: l.id.slice(0, 40), name, values: densityDiff(lookOnly({ ...DEFAULT_DENSITY, ...validOnly(l.values) })) })
+    if (out.length >= MAX_SAVED_LOOKS) break
+  }
+  return out
+}
+
+// The extras that ride in the same preference: the saved looks, and the UCT theme last picked for every widget.
+function withLooks(diff, looks, stored) {
+  const out = looks.length ? { ...diff, looks } : diff
+  const theme = boardThemeOf(stored)
+  return theme ? { ...out, theme } : out
+}
+
+/** Updater: save the current mix under `name` (a name already used is replaced, so saving again updates it). */
+export function saveLook(name, density, id = `look_${Date.now().toString(36)}`) {
+  return (stored) => {
+    const clean = String(name || '').trim().slice(0, SAVED_LOOK_NAME_MAX)
+    const looks = savedLooksOf(stored)
+    if (!clean) return withLooks(densityDiff(resolveDensity(stored)), looks, stored)
+    const same = looks.find(l => l.name.toLowerCase() === clean.toLowerCase())
+    const entry = { id: same?.id || id, name: clean, values: densityDiff(lookOnly(density)) }
+    const next = same ? looks.map(l => (l.id === same.id ? entry : l)) : [...looks, entry].slice(-MAX_SAVED_LOOKS)
+    return withLooks(densityDiff(resolveDensity(stored)), next, stored)
+  }
+}
+
+/** Updater: delete one saved look (the board's current look is not changed). */
+export function deleteLook(id) {
+  return (stored) => withLooks(densityDiff(resolveDensity(stored)), savedLooksOf(stored).filter(l => l.id !== id), stored)
+}
+
+/** A saved look's complete values (what applying it sends). */
+export function savedLookValues(look) {
+  return lookOnly({ ...DEFAULT_DENSITY, ...validOnly(look?.values) })
+}
+
+/** The saved look a density is exactly (null = none), checked only when no ready-made look matches. */
+export function matchSavedLook(d, looks) {
+  return looks.find(l => LOOK_SETTINGS.every(s => savedLookValues(l)[s.id] === d[s.id]))?.id ?? null
 }
 
 /** data-dn-* attributes for the board root. Standard settings stamp nothing (the CSS's default). */
 export function densityAttrs(d) {
   const attrs = {}
   for (const s of SETTINGS) {
-    if (d[s.id] !== DEFAULT_DENSITY[s.id]) attrs[`data-dn-${s.id}`] = d[s.id]
+    if (d[s.id] !== DEFAULT_DENSITY[s.id]) attrs[`data-dn-${s.id.toLowerCase()}`] = d[s.id]
   }
   return attrs
 }
@@ -180,6 +267,23 @@ export function resolveWidgetDensity(own) {
  *  it is how a widget says "standard here" on a board that is not. */
 export function widgetDensityAttrs(own) {
   const attrs = {}
-  for (const [k, v] of Object.entries(resolveWidgetDensity(own))) attrs[`data-dn-${k}`] = v
+  for (const [k, v] of Object.entries(resolveWidgetDensity(own))) attrs[`data-dn-${k.toLowerCase()}`] = v
   return attrs
+}
+
+// ── Board → Colors: the UCT theme last put on every widget ──────────────────────────────────────────
+/** The UCT theme last put on every widget from Board → Colors: `{ id, name }` or null. Never throws. */
+export function boardThemeOf(stored) {
+  const t = rawOf(stored)?.theme
+  if (!t || typeof t.id !== 'string' || typeof t.name !== 'string') return null
+  return { id: t.id.slice(0, 60), name: t.name.trim().slice(0, 60) }
+}
+
+/** Updater: remember (or, with null, forget) the board's UCT theme; the look and the saved looks stay. */
+export function setBoardTheme(theme) {
+  return (stored) => {
+    const base = withLooks(densityDiff(resolveDensity(stored)), savedLooksOf(stored), null)
+    const t = theme && typeof theme.id === 'string' ? { id: theme.id.slice(0, 60), name: String(theme.name || theme.id).slice(0, 60) } : null
+    return t ? { ...base, theme: t } : base
+  }
 }

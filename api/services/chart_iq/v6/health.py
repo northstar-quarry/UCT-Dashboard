@@ -53,7 +53,9 @@ CLIMAX_PRIOR = 0.15        # ... with the run already underway: 15%+ in the sess
 CLIMAX_GAP = 0.02          # an opening gap this big is said in the hover
 DOWN_MIN = 0.03            # Largest down day: at least -3% ...
 DOWN_AFTER = 5             # ... and DOWN_AFTER+ sessions after the breakout ...
-DOWN_VOL = 1.0             # ... on at least the 50-day average volume (a quiet drift lower is no damage day)
+DOWN_VOL = 1.5             # ... on at least 1.5x the 50-day average volume (r19 B4, owner 12/09; was 1.0)
+DOWN_VS_MKT = 2.0          # ... and (r19 B4) at least 2x the market's drop that day (SPY's held closes, ctx.opts["market"]):
+                           #     a market-wide selloff day is no damage day of the stock's own
 FAR_200 = 0.70             # Far over 200-day: 70%+ over the 200-day ...
 FAR_RESET = 0.40           # ... a close under 40% over ends the run
 FAR_LIVE = 0.50            # ... still live while the close is 50%+ over
@@ -193,7 +195,7 @@ def latest_breakout(areas: dict, idx: dict) -> Optional[int]:
     return max(ks) if ks else None
 
 
-def largest_down(S, arts: list, bk: Optional[int]) -> Optional[dict]:
+def largest_down(S, arts: list, bk: Optional[int], mkt: Optional[dict] = None) -> Optional[dict]:
     k = S.n - 1
     if bk is None or k - bk < DOWN_AFTER or bk < k - LOOK + 1:
         return None
@@ -213,6 +215,12 @@ def largest_down(S, arts: list, bk: Optional[int]) -> Optional[dict]:
     vm = C.vol_mult(S, j)
     if vm is None or vm < DOWN_VOL:
         return None
+    if mkt:                                                 # r19 B4: not on a market-wide selloff day
+        m1, m0 = mkt.get(S.t(j)), mkt.get(S.t(j - 1))
+        if m1 and m0:
+            mchg = m1 / m0 - 1
+            if mchg < 0 and chg > DOWN_VS_MKT * mchg:
+                return None
     return {"fam": "down", "k": j, "chg_pct": round(100 * chg, 1), "vol_x": round(vm, 1) if vm else None,
             "breakout_d": S.t(bk)}
 
@@ -317,7 +325,7 @@ def words(e: dict, S, ref: Optional[str]) -> tuple:
 
 # ---- the block -----------------------------------------------------------------------------------------------------------
 
-def events(S, areas: dict) -> list:
+def events(S, areas: dict, mkt: Optional[dict] = None) -> list:
     """Every family's latest event, strongest first: [{fam, k, live, ...}]. Pure."""
     if S.n < 60:
         return []
@@ -326,7 +334,7 @@ def events(S, areas: dict) -> list:
     arts = artefacts(S)
     out = []
     for e in (fifty_break(S, arts), ten_week_break(S, arts), climax_run(S, arts, catalyst_days(areas)),
-              largest_down(S, arts, latest_breakout(areas, idx)), late_stage(S, areas, idx), far_over_200(S, arts)):
+              largest_down(S, arts, latest_breakout(areas, idx), mkt), late_stage(S, areas, idx), far_over_200(S, arts)):
         if e is None:
             continue
         if e["fam"] == "far":
@@ -394,7 +402,8 @@ def build(S, ctx, areas: dict) -> dict:
     """{"marks": [cycle marker], "events": [...], "item": fact-row text or None, "moved": {cycle mark id: new sens or
     None}}. Pure; compose appends the marks to the cycle area (applying `moved` to the level 4-5 history) and the item
     to the fact row."""
-    evs = events(S, areas)
+    mkt = ((getattr(ctx, "opts", None) or {}).get("market") or {}).get("closes")    # r19 B4: SPY's held closes
+    evs = events(S, areas, mkt if isinstance(mkt, dict) else None)
     levels, moved = place(evs, (areas or {}).get("cycle") or [], C.BUDGET["sens"]["cycle"])
     marks, kept, item = [], [], None
     for e, lv in zip(evs, levels):
