@@ -172,6 +172,8 @@ class LakeState:
             out += [o["Key"][len(head):] for o in r.get("Contents", []) if o["Key"].endswith(".pack")]
             token = r.get("NextContinuationToken")
             if not token:
+                if r.get("IsTruncated"):
+                    raise RuntimeError("the bucket's list was cut short")
                 return out
 
     # ── references: one source, hash-checked ───────────────────────────────────────────────────

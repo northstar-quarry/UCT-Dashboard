@@ -246,20 +246,23 @@ def test_publish_checks_merges_stamps_and_uploads_in_order(raw, tmp_path):
 def test_a_publish_that_did_not_read_the_whole_lake_sends_nothing(raw, tmp_path, monkeypatch):
     a = tmp_path / "a"
     BLD.Builder(raw, a, quality=5, packs=True, **QUIET).run(ALL)
-    monkeypatch.setattr(PUB, "WITNESSES", ("AAA", "NOPE"))
+    monkeypatch.setattr(PUB, "WITNESSES", ("AAA",))
     whole = PUB.build_indexes(PUB.collect_packs([a]), log=lambda *_: None)
-    keys = [f"hist/{PUB.pack.pack_relpath(s, p)}" for s, p in PUB.collect_packs([a])]
+    keys = {f"hist/{PUB.pack.pack_relpath(s, p)}": path.stat().st_size for (s, p), path in PUB.collect_packs([a]).items()}
+    lacking = "hist/packs/1/2019-04.pack"
 
     class Gone(Exception):
         response = {"Error": {"Code": "NoSuchKey"}}
 
     class Bucket:
-        def __init__(self, packs, live=None, down=False):
-            self.packs, self.live, self.down, self.sent = packs, live, down, []
+        def __init__(self, packs, live=None, down=False, cut=False):
+            self.packs, self.live, self.down, self.cut, self.sent = list(packs.items()), live, down, cut, []
 
         def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
             i = int(ContinuationToken or 0)                       # one key a page: every page is read
-            r = {"Contents": [{"Key": k, "Size": 1} for k in self.packs[i:i + 1]]}
+            r = {"Contents": [{"Key": k, "Size": n} for k, n in self.packs[i:i + 1]]}
+            if self.cut:
+                return {**r, "IsTruncated": True}                  # more to read, and no word of how
             return {**r, "NextContinuationToken": str(i + 1)} if i + 1 < len(self.packs) else r
 
         def get_object(self, Bucket, Key):
@@ -281,15 +284,69 @@ def test_a_publish_that_did_not_read_the_whole_lake_sends_nothing(raw, tmp_path,
 
     more = json.loads(json.dumps(whole["AAA"]))
     more["series"]["1"]["2019-04"] = {"bars": 1}
-    cases = [("a new lake", Bucket([]), True), ("the same packs and index", Bucket(keys, whole["AAA"]), True),
-             ("a pack this machine lacks", Bucket(["hist/packs/1/2019-04.pack", *keys]), False),
-             ("...listed last", Bucket([*keys, "hist/packs/zz/2019.pack"]), False),
-             ("a witness would lose a period", Bucket(keys, more), False), ("the index cannot be read", Bucket(keys, down=True), False)]
+    live = whole["AAA"]
+    cases = [("a new lake", Bucket({}), True), ("the same packs and index", Bucket(keys, live), True),
+             ("a pack this machine lacks", Bucket({lacking: 1, **keys}, live), False),
+             ("...listed last", Bucket({**keys, "hist/packs/zz/2019.pack": 1}, live), False),
+             ("a pack here that is not the bucket's", Bucket({**keys, next(iter(keys)): 1}, live), False),
+             ("a witness would lose a period", Bucket(keys, more), False), ("the index cannot be read", Bucket(keys, down=True), False),
+             ("the index is missing, the packs are not", Bucket(keys), False), ("the list is cut short", Bucket(keys, live, cut=True), False)]
     for why, s3, ok in cases:
         monkeypatch.setattr(PUB, "s3_client_from_env", lambda s3=s3: s3)
         code = PUB.main(["--from", str(a), "--upload", "--bucket", "x", "--prefix", "hist/"])
         assert (code == 0) == ok, why
         assert bool(s3.sent) == ok, why
+
+
+def _doc(sym, splits=(), **series):
+    return {"v": 1, "symbol": sym, "series": {s.strip("_"): dict(v) for s, v in series.items()}, "splits": [list(x) for x in splits]}
+
+
+def test_a_settled_split_keeps_the_ratio_its_chart_was_drawn_with():
+    live = {"COEP": _doc("COEP", [["2020-08-06", 200.0]]), "SITM": _doc("SITM", [["2021-03-01", 2.0]]), "GONE": _doc("GONE", [["2022-12-19", 0.05]])}
+    new = lambda: {"COEP": _doc("COEP", [["2020-08-06", 2.5e-05]]),                       # rewritten      # noqa: E731
+                   "SITM": _doc("SITM", [["2021-03-01", 2.0], ["2026-12-07", 3.0]]),      # a new one
+                   "GONE": _doc("GONE", []), "ADD": _doc("ADD", [["2019-01-02", 9.0]])}   # dropped; a symbol not live yet
+    idx, said = new(), []
+    assert PUB.freeze_splits(idx, live, "2026-12-04", log=said.append) == ["COEP", "GONE"]
+    assert {s: d["splits"] for s, d in idx.items()} == {"COEP": [["2020-08-06", 200.0]], "SITM": [["2021-03-01", 2.0], ["2026-12-07", 3.0]],
+                                                        "GONE": [["2022-12-19", 0.05]], "ADD": [["2019-01-02", 9.0]]}
+    assert "COEP, GONE" in said[0]
+    idx = new()
+    assert PUB.freeze_splits(idx, live, "2026-12-04", allow=["COEP"], log=said.append) == ["GONE"] and idx["COEP"]["splits"][0][1] == 2.5e-05
+    # settled means more than ten days before the last publish: a later date is the vendor's to correct
+    for day, kept in (("2026-11-23", ["X"]), ("2026-11-24", [])):
+        idx = {"X": _doc("X", [[day, 3.0]])}
+        assert PUB.freeze_splits(idx, {"X": _doc("X", [[day, 2.0]])}, "2026-12-04", log=said.append) == kept
+    many = lambda n, r: {f"T{i}": _doc(f"T{i}", [["2020-01-02", r]]) for i in range(n)}                         # noqa: E731
+    assert len(PUB.freeze_splits(many(25, 2.0), many(25, 3.0), "2026-12-04", log=said.append)) == 25
+    with pytest.raises(PUB.LostHistory, match="26 tickers"):
+        PUB.freeze_splits(many(26, 2.0), many(26, 3.0), "2026-12-04", log=said.append)
+
+
+def test_nothing_published_changes_but_what_was_rebuilt_and_that_only_grows():
+    e = lambda bars, first, last, **kw: {"bars": bars, "first": first, "last": last, "crc": bars, "off": 0, "bytes": 9, **kw}   # noqa: E731
+    live = {"AAA": _doc("AAA", _1={"2019-04": e(5, 1, 9), "2026-12": e(5, 10, 19)}), "META": _doc("META", _15={"2019": e(7, 1, 9, sym="FB", period="2019")})}
+    ok = lambda: json.loads(json.dumps(live))                                                                   # noqa: E731
+    rebuilt = [("1", "2026-12")]
+    idx = ok()
+    idx["AAA"]["series"]["1"]["2026-12"] = e(8, 10, 29, off=77)
+    idx["NEW"] = _doc("NEW", _1={"2026-12": e(1, 20, 21)})
+    n = PUB.refuse_changed_history(idx, live, rebuilt)
+    assert (n["grew"], n["kept"], n["new_symbols"]) == (1, 2, 1)
+
+    def broken(change):
+        d = ok()
+        change(d)
+        with pytest.raises(PUB.LostHistory) as exc:
+            PUB.refuse_changed_history(d, live, rebuilt)
+        return str(exc.value)
+
+    assert "symbols gone (META" in broken(lambda d: d.pop("META"))
+    assert "periods gone (AAA 1/2019-04" in broken(lambda d: d["AAA"]["series"]["1"].pop("2019-04"))
+    assert "without being rebuilt (AAA 1/2019-04" in broken(lambda d: d["AAA"]["series"]["1"]["2019-04"].update(off=5))
+    for less in ({"bars": 4}, {"first": 11}, {"last": 18}):
+        assert "rebuilt with less (AAA 1/2026-12" in broken(lambda d: d["AAA"]["series"]["1"]["2026-12"].update(less))
 
 
 def test_upload_is_resumable_and_reports_progress(raw, tmp_path):

@@ -76,6 +76,8 @@ VENDOR_PREFIX = "us_stocks_sip/minute_aggs_v1/"
 VENDOR_ENDPOINT = "https://files.massive.com"
 SPLITS_URL = "https://api.massive.com/v3/reference/splits"
 STATE = "state/"
+#: Tickers whose settled splits may change (publish.freeze_splits): ones somebody has looked at.
+SPLITS_ALLOWED = ()
 EXIT_OK, EXIT_FAILED, EXIT_BEHIND = daily.EXIT_OK, daily.EXIT_FAILED, daily.EXIT_BEHIND
 _TAIL = struct.Struct("<Q")
 
@@ -216,6 +218,8 @@ def list_keys(client, bucket: str, prefix: str) -> List[Tuple[str, int]]:
         out += [(o["Key"], int(o["Size"])) for o in r.get("Contents", [])]
         tok = r.get("NextContinuationToken")
         if not tok:
+            if r.get("IsTruncated"):
+                raise publish.BuildError("a listing was cut short")
             return out
 
 
@@ -283,8 +287,10 @@ LEASE_TTL_S = 4 * 3600
 def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_only: bool = False,
         jobs: int = 4, today: Optional[_dt.date] = None, r2=None, vend=None,
         builder: Callable[[Path, Path, List[str], int], int] = _build,
-        splits_fn: Optional[Callable[[], list]] = None, holder: Optional[str] = None) -> int:
-    """One refresh. `r2` / `vend` (S3 clients), `builder` and `splits_fn` are parameters so the rails
+        splits_fn: Optional[Callable[[], list]] = None, holder: Optional[str] = None,
+        rehearse: bool = False) -> int:
+    """One refresh. `rehearse`: everything up to the upload, and not one write to the bucket (no lease, no reference, no
+    pack, no index, no state): the indexes it would publish go to <work>/v1/index and the packs stay in <work>/tree. `r2` / `vend` (S3 clients), `builder` and `splits_fn` are parameters so the rails
     can drive a whole run against stand-ins; production passes none of them."""
     work = Path(work)
     today = today or _dt.datetime.now(_dt.timezone.utc).date()
@@ -322,6 +328,9 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
         code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
         log(f"[lake-cloud] nothing to fold; {msg}")
         return code
+    if rehearse:
+        return _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today,
+                                 jobs=jobs, builder=builder, splits_fn=splits_fn, rehearse=True)
     if dry_run:
         log(f"[lake-cloud] dry run: would fold {days} and rebuild {daily.touched_packs(days)}")
         return EXIT_OK
@@ -346,7 +355,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
 
 
 def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, *,
-                      jobs, builder, splits_fn) -> int:
+                      jobs, builder, splits_fn, rehearse: bool = False) -> int:
     tree = work / "tree"
     raw = work / "raw"
     (tree / "packs").mkdir(parents=True, exist_ok=True)
@@ -386,16 +395,18 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     through = max(max(new_ledger["days"]), days[-1])
 
     # 5. the references: ONE source in R2 (lake_state), read back hash-checked by every publish
+    # (the fresh split table goes to R2 only once the guards below have passed: a refused run leaves R2 as it was)
+    fresh = None
     try:
         fresh = splits_fn()
         if not fresh:
             raise publish.BuildError("the vendor returned no splits")
-        state.put_ref("splits.json", json.dumps({"rows": fresh}).encode(), holder)
     except Exception as e:  # noqa: BLE001 - the last copy in R2 is used, as daily.py does
+        fresh = None
         log(f"[lake-cloud] split reference not refreshed ({type(e).__name__}); publishing with the last one")
     events = work / "ref" / identity.EVENTS_FILE
     try:
-        rows = json.loads(state.get_ref("splits.json")).get("rows") or []
+        rows = fresh or json.loads(state.get_ref("splits.json")).get("rows") or []
         events.parent.mkdir(parents=True, exist_ok=True)
         events.write_bytes(state.get_ref(identity.EVENTS_FILE))
     except lake_state.RefMismatch as e:
@@ -424,6 +435,16 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
         r2.put_object(Bucket=bucket, Key=key, Body=data, ContentType=ctype)
 
     publish.refuse_lost_history(r2, bucket, prefix, [(s, p) for s, p, _entries in per_pack], indexes)
+    live = publish.live_indexes(r2, bucket, prefix)
+    publish.freeze_splits(indexes, live, max(ledger["days"]), allow=SPLITS_ALLOWED, log=log)
+    n = publish.refuse_changed_history(indexes, live, local)
+    log(f"against the {len(live):,} live indexes: {n['grew']:,} entries grew, {n['same']:,} rebuilt the same, "
+        f"{n['kept']:,} untouched, {n['new_symbols']} new symbols; nothing lost")
+    if rehearse:
+        log(f"[lake-cloud] REHEARSED through {through}: {publish.write_indexes(indexes, work)} indexes written here; nothing was published")
+        return EXIT_OK
+    if fresh:
+        state.put_ref("splits.json", json.dumps({"rows": fresh}).encode(), holder)
     state.renew(LEASE_TTL_S)          # fail closed: never publish on a lease that expired or changed hands
     # ⛔ ONLY the packs this run rebuilt are in `local`: a pack read by its trailer is never sent.
     force = {f"{prefix}{pack.pack_relpath(s, p)}" for (s, p) in local}
@@ -492,16 +513,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--check-only", action="store_true")
+    ap.add_argument("--rehearse", action="store_true",
+                    help="fold, build and compare with every live index, writing only under --work (no bucket writes)")
     ap.add_argument("--compare", type=int, metavar="N", help="prove equivalence with the live indexes (no writes)")
     a = ap.parse_args(argv)
     try:
         if a.compare is not None:
             return compare_live(a.work, a.bucket, a.prefix, sample=a.compare)
-        return run(a.work, a.bucket, a.prefix, dry_run=a.dry_run, check_only=a.check_only, jobs=a.jobs)
+        return run(a.work, a.bucket, a.prefix, dry_run=a.dry_run, check_only=a.check_only, jobs=a.jobs,
+                   rehearse=a.rehearse)
+    except publish.LostHistory as e:                 # (packs, periods and tickers: nothing of a price or a key)
+        log(f"[lake-cloud] REFUSED to publish: {e}")
+        return EXIT_FAILED
     except Exception as e:  # noqa: BLE001
         # ⛔ THE LOG IS PUBLIC. An exception's text can carry a vendor row (a symbol and its prices); only its
         # type and where it was raised are printed, never its message or a traceback.
-        log(f"[lake-cloud] FAILED: {failure_line(e)}")
+        try:
+            line = failure_line(e)
+        except Exception:  # noqa: BLE001 - naming a failure never hides it
+            line = type(e).__name__
+        log(f"[lake-cloud] FAILED: {line}")
         return EXIT_FAILED
 
 

@@ -273,42 +273,146 @@ def s3_client_from_env():
 WITNESSES = ("SPY", "QQQ", "AAPL", "MSFT", "META")
 
 
-def refuse_lost_history(client, bucket: str, prefix: str, packs_read: Iterable[tuple], indexes: Dict[str, dict]) -> None:
+class LostHistory(BuildError):
+    """A publish that would take history out of the charts, or change it. Its text names packs, periods and tickers
+    only, so it may be printed in a public log."""
+
+
+def bucket_keys(client, bucket: str, prefix: str) -> Dict[str, int]:
+    """key -> size of everything under `prefix`, every page. A listing that says there is more and does not say how to
+    read it raises: read as the end, it would hide what it left out."""
+    out, token = {}, None
+    while True:
+        kw = {"Bucket": bucket, "Prefix": prefix}
+        if token:
+            kw["ContinuationToken"] = token
+        r = client.list_objects_v2(**kw)
+        out.update((o["Key"], int(o["Size"])) for o in r.get("Contents", []))
+        token = r.get("NextContinuationToken")
+        if not token:
+            if r.get("IsTruncated"):
+                raise BuildError("the bucket's list was cut short")
+            return out
+
+
+def live_indexes(client, bucket: str, prefix: str, *, jobs: int = 32) -> Dict[str, dict]:
+    """symbol -> its live index, every one the bucket lists. One that cannot be read raises."""
+    head = f"{prefix}v{piece.FORMAT_VERSION}/index/"
+    keys = [k for k in bucket_keys(client, bucket, head) if k.endswith(".json")]
+
+    def one(key):
+        for attempt in range(INDEX_RETRIES):
+            try:
+                return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
+            except Exception as exc:       # noqa: BLE001 - tried again, then named
+                if attempt + 1 == INDEX_RETRIES:
+                    raise BuildError(f"{key} could not be read ({type(exc).__name__})") from None
+                time.sleep(INDEX_RETRY_BASE_S * (2 ** attempt))
+
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        return {doc["symbol"]: doc for doc in ex.map(one, keys)}
+
+
+#: A split executed more than this many days before the last publish is settled: its ratio has been on the charts.
+SPLIT_FREEZE_DAYS = 10
+#: More tickers than this with a settled split changed is not the vendor tidying up: nothing is published.
+SPLIT_FREEZE_MAX = 25
+
+
+def freeze_splits(indexes: Dict[str, dict], live: Dict[str, dict], published: str, *, allow: Iterable[str] = (),
+                  log=print) -> List[str]:
+    """⛔ A SETTLED SPLIT KEEPS THE RATIO ITS CHART HAS BEEN DRAWN WITH (2026-12-10). The vendor rewrites old rows of its own
+    list (COEP 2020-08-06 from 200 to 0.000025), and an index carries the whole table, so one such row rescales every
+    bar of a ticker's history before it. Splits more than SPLIT_FREEZE_DAYS before `published` (the last day the lake
+    held) are the LIVE index's, unless the ticker is in `allow`; newer ones are the vendor's. Compared with the live
+    indexes, never with the saved split list, which a failed run may have replaced. A symbol with no live index is
+    taken as it is. Returns the tickers kept; more than SPLIT_FREEZE_MAX raises. Call after identity.apply."""
+    import datetime as dt
+    cutoff = (dt.date.fromisoformat(published) - dt.timedelta(days=SPLIT_FREEZE_DAYS)).isoformat()
+    allow, kept = set(allow), []
+    for sym, doc in indexes.items():
+        if sym not in live or sym in allow:
+            continue
+        was = [x for x in live[sym].get("splits") or [] if x[0] < cutoff]
+        now = doc.get("splits") or []
+        if was != [x for x in now if x[0] < cutoff]:
+            doc["splits"] = was + [x for x in now if x[0] >= cutoff]
+            kept.append(sym)
+    if kept:
+        log(f"settled splits kept as published for {len(kept)} tickers the vendor now lists differently: {', '.join(kept[:40])}")
+    if len(kept) > SPLIT_FREEZE_MAX:
+        raise LostHistory(f"the vendor's list changes settled splits of {len(kept)} tickers ({', '.join(kept[:5])}...): look at it first")
+    return kept
+
+
+def refuse_changed_history(indexes: Dict[str, dict], live: Dict[str, dict], rebuilt: Iterable[tuple]) -> dict:
+    """⛔ NOTHING ALREADY PUBLISHED CHANGES BUT THE PACKS THIS RUN REBUILT, and those only grow. Compares every live index
+    with the one about to replace it. Raises LostHistory when a symbol or a period is gone, an entry of a pack that
+    was not rebuilt differs, or a rebuilt one holds fewer bars, starts later or ends earlier. Returns what it counted."""
+    rebuilt = set(rebuilt)
+    bad: Dict[str, List[str]] = {}
+    n = {"symbols": len(indexes), "new_symbols": 0, "kept": 0, "grew": 0, "same": 0}
+
+    def note(why, what):
+        bad.setdefault(why, []).append(what)
+
+    for sym, doc in live.items():
+        new = indexes.get(sym)
+        if new is None:
+            note("symbols gone", sym)
+            continue
+        for series, periods in (doc.get("series") or {}).items():
+            for period, was in periods.items():
+                now = (new["series"].get(series) or {}).get(period)
+                what = f"{sym} {series}/{period}"
+                if now is None:
+                    note("periods gone", what)
+                elif (series, was.get("period", period)) not in rebuilt:
+                    n["kept"] += 1
+                    if now != was:
+                        note("changed without being rebuilt", what)
+                elif now["bars"] < was["bars"] or now["first"] > was["first"] or now["last"] < was["last"]:
+                    note("rebuilt with less", what)
+                else:
+                    n["grew" if now["bars"] > was["bars"] else "same"] += 1
+    n["new_symbols"] = len(set(indexes) - set(live))
+    if bad:
+        raise LostHistory("; ".join(f"{len(v):,} {why} ({', '.join(v[:3])}...)" for why, v in sorted(bad.items())))
+    return n
+
+
+def refuse_lost_history(client, bucket: str, prefix: str, packs_read: Iterable[tuple], indexes: Dict[str, dict],
+                        sizes: Optional[Dict[str, int]] = None) -> None:
     """⛔ A PUBLISH NEVER FORGETS HISTORY (2026-12-10). It replaces EVERY symbol's index with one made from the packs it
     read, so a pack in the bucket that it did not read is gone from every chart, though its bytes are still there. A
     PC holding only the packs of 2025 on would have dropped all the years before, and its check, SPY's newest bar,
     would have passed. Raises before anything is sent when the bucket holds a pack outside `packs_read`
     ((series, period) pairs), or a witness's live index names a period the new one does not. FAILS CLOSED: a listing
-    or an index that cannot be read raises too."""
+    or an index that cannot be read, or an index that is missing where there are packs, raises too. `sizes`: the
+    bucket key -> size of the packs read here and not rebuilt, which must be the bucket's own."""
     read = {f"{prefix}{pack.pack_relpath(s, p)}" for s, p in packs_read}
-    held, token = [], None
-    while True:
-        kw = {"Bucket": bucket, "Prefix": f"{prefix}packs/"}
-        if token:
-            kw["ContinuationToken"] = token
-        r = client.list_objects_v2(**kw)
-        held += [o["Key"] for o in r.get("Contents", [])]
-        token = r.get("NextContinuationToken")
-        if not token:
-            break
-    lost = sorted(k for k in held if k.endswith(".pack") and k not in read)
+    held = {k: n for k, n in bucket_keys(client, bucket, f"{prefix}packs/").items() if k.endswith(".pack")}
+    lost = sorted(k for k in held if k not in read)
     if lost:
-        raise BuildError(f"the bucket holds {len(lost)} packs this publish did not read ({', '.join(lost[:3])}...): every "
+        raise LostHistory(f"the bucket holds {len(lost)} packs this publish did not read ({', '.join(lost[:3])}...): every "
                          f"index would forget them. Publish from a machine that holds the whole lake")
+    odd = sorted(k for k, n in (sizes or {}).items() if k in held and held[k] != n)
+    if odd:
+        raise LostHistory(f"{len(odd)} packs here are not the bucket's ({', '.join(odd[:3])}...), and this run did not rebuild them")
     for sym in WITNESSES:
         key = f"{prefix}{piece.index_relpath(sym)}"
         try:
             live = json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
         except Exception as exc:          # noqa: BLE001 - absent is fine (a new lake), unreadable is not
             code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
-            if code in ("NoSuchKey", "404", "NotFound") or type(exc).__name__ == "NoSuchKey":
+            if not held and (code in ("NoSuchKey", "404", "NotFound") or type(exc).__name__ == "NoSuchKey"):
                 continue
-            raise BuildError(f"{key} could not be read ({type(exc).__name__})") from None
+            raise LostHistory(f"{key} could not be read ({type(exc).__name__})") from None
         new = (indexes.get(sym) or {}).get("series") or {}
         gone = sorted(f"{s}/{p}" for s, periods in (live.get("series") or {}).items() for p in periods
                       if p not in (new.get(s) or {}))
         if gone:
-            raise BuildError(f"{sym}'s live index names {len(gone)} pieces the new one does not ({', '.join(gone[:3])}...)")
+            raise LostHistory(f"{sym}'s live index names {len(gone)} pieces the new one does not ({', '.join(gone[:3])}...)")
 
 
 def forced_keys(packs: Dict[tuple, Path], since: float, *, prefix: str = "") -> set:
@@ -368,7 +472,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not args.bucket:
                 raise BuildError("--upload needs --bucket")
             client = s3_client_from_env()
-            refuse_lost_history(client, args.bucket, args.prefix, packs, indexes)
+            since = args.force_since
+            own = {f"{args.prefix}{pack.pack_relpath(s, p)}": path.stat().st_size for (s, p), path in packs.items()
+                   if since is None or path.stat().st_mtime < since}
+            refuse_lost_history(client, args.bucket, args.prefix, packs, indexes, own)
 
             def put_file(key, path, ctype):
                 client.upload_file(str(path), args.bucket, key, ExtraArgs={"ContentType": ctype})

@@ -149,6 +149,7 @@ def _build(raw, tree, days, jobs):
 @pytest.fixture()
 def world(tmp_path, monkeypatch):
     monkeypatch.setattr(CD.daily, "REFERENCE_SYMBOL", "AAA")
+    monkeypatch.setattr(CD.publish, "WITNESSES", ("AAA",))
     raw = _raw(tmp_path)
     r2 = FakeS3(_published_bucket(tmp_path, raw, DAYS_A))
     vend = _vendor(raw, DAYS_A + DAYS_B)
@@ -179,6 +180,61 @@ def test_folding_new_days_on_the_bucket_equals_building_everything_on_the_pc(wor
     runner = json.loads(r2.objects[f"{PREFIX}state/runner.json"])
     assert runner["published_through"] == max(DAYS_B) and runner["days"] == DAYS_B
     assert before != r2.objects
+
+
+def test_a_rehearsal_writes_nothing_and_makes_exactly_what_the_run_publishes(world):
+    tmp_path, raw, r2, vend = world
+    before = dict(r2.objects)
+    assert _run(tmp_path / "rehearsal", r2, vend, rehearse=True) == CD.EXIT_OK
+    assert r2.puts == [] and r2.objects == before, "a rehearsal wrote to the bucket"
+    made = {p.name: p.read_bytes() for p in (tmp_path / "rehearsal" / "work" / "v1" / "index").iterdir()}
+    assert _run(tmp_path, r2, vend) == CD.EXIT_OK
+    head = f"{PREFIX}v1/index/"
+    assert made and made == {k[len(head):]: v for k, v in r2.objects.items() if k.startswith(head)}
+
+
+def test_a_run_that_would_change_published_history_sends_nothing(world):
+    tmp_path, raw, r2, vend = world
+    key = f"{PREFIX}v1/index/s-AAA.json"
+    doc = json.loads(r2.objects[key])
+    doc["series"]["1"]["2019-04"] = {"bars": 1, "first": 1, "last": 1}
+    r2.objects[key] = json.dumps(doc).encode()
+    before = dict(r2.objects)
+    with pytest.raises(CD.publish.LostHistory):
+        _run(tmp_path, r2, vend)
+    assert [k for k in r2.puts if not k.endswith("lease.json")] == [] and r2.objects == before, "the split list included"
+
+
+def test_a_settled_split_the_vendor_rewrites_is_published_as_it_was(world):
+    tmp_path, raw, r2, vend = world
+    key = f"{PREFIX}v1/index/s-AAA.json"
+    doc = json.loads(r2.objects[key])
+    doc["splits"] = [["2026-11-02", 2.0]]
+    r2.objects[key] = json.dumps(doc).encode()
+    vendor = [{"ticker": "AAA", "execution_date": "2026-11-02", "split_from": 1, "split_to": 5}] + SPLITS
+    assert _run(tmp_path, r2, vend, splits_fn=lambda: vendor) == CD.EXIT_OK
+    assert json.loads(r2.objects[key])["splits"] == [["2026-11-02", 2.0], ["2026-12-15", 2.0]]
+
+
+def test_a_refusal_says_why_and_a_failure_that_cannot_be_named_is_still_said(capsys, monkeypatch):
+    def lost(*a, **k):
+        raise CD.publish.LostHistory("the bucket holds 430 packs this publish did not read")
+
+    monkeypatch.setattr(CD, "run", lost)
+    assert CD.main(["--work", "w"]) == CD.EXIT_FAILED
+    assert "REFUSED to publish: the bucket holds 430 packs" in capsys.readouterr().out
+
+    class Odd(Exception):
+        @property
+        def response(self):
+            raise RuntimeError("x")
+
+    def odd(*a, **k):
+        raise Odd()
+
+    monkeypatch.setattr(CD, "run", odd)
+    assert CD.main(["--work", "w"]) == CD.EXIT_FAILED
+    assert "FAILED: Odd" in capsys.readouterr().out
 
 
 def test_a_pack_the_run_did_not_rebuild_is_never_uploaded(world):
