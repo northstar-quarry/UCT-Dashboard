@@ -185,7 +185,7 @@ def test_a_shorter_wick_of_a_day_repaired_before_the_record_is_left(sq, monkeypa
         r = stored(s, "WYNN", "5")[ts(10, 20, d)]
         spoil(s, "WYNN", "5", ts(10, 20, d), h=max(r[0], r[3]), v=r[4] + 9000)
         spoil(s, "WYNN", "5", ts(11, 0, d), v=9)
-    monkeypatch.setattr(spike_repair, "unrecorded_repair_days", lambda: {int(D0.strftime("%Y%m%d"))})
+    monkeypatch.setattr(spike_repair, "unrecorded_repair_days", lambda: {20261209})
     assert found("WYNN") == {"5": [ts(11, 0, D0), ts(10, 20), ts(11, 0)]}
 
 
@@ -194,13 +194,13 @@ def test_a_half_days_afternoon_is_left(sq, monkeypatch):
     from api.services import halfday_gap
     s, _v = sq
     put(sq, "XYZ", DAY)
-    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (ts(13, 1), ts(16, 0)) if d == D1 else None)
-    for hm in ((12, 55), (13, 0), (13, 5), (15, 55), (16, 0)):
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (ts(13, 1), ts(15, 50)) if d == date(*D1) else None)
+    for hm in ((12, 55), (13, 0), (13, 5), (15, 45), (15, 50)):
         spoil(s, "XYZ", "5", ts(*hm), v=9)
     for hm in ((11, 30), (12, 30), (15, 30)):
         spoil(s, "XYZ", "60", ts(*hm), v=9)
     spoil(s, "XYZ", "60", ts(12, 30, D0), v=9)
-    assert found() == {"5": [ts(12, 55), ts(16, 0)], "60": [ts(12, 30, D0), ts(11, 30)]}
+    assert found() == {"5": [ts(12, 55), ts(15, 50)], "60": [ts(12, 30, D0), ts(11, 30)]}
 
 
 def test_an_impossible_bar_is_not_written(sq):
