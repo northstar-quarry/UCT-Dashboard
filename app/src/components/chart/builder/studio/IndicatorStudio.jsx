@@ -33,7 +33,7 @@ import { createPortal } from 'react-dom'
 import * as engineRegistry from '../../engine/nativeRegistry'
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
 import { offerableBuiltIns, applyOffer } from '../authoring/builtInOffer'
-import { converseTurn } from '../authoring/converseClient'
+import { converseTurnStreamed } from '../authoring/converseClient'
 import { isDefinitionOffered, subscribeServerDefinitions, serverDefinitionsVersion } from '../../engine/serverCompute'
 import { conversationEditability, CARRIED_NOTE } from '../authoring/memberWords'
 import { ackCheckboxText } from '../authoring/repaintWarning'
@@ -72,6 +72,7 @@ async function rememberReading(memory) {
   } catch { return false }
 }
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
+import { stepOfStage, stageNote } from './stageWords'
 import MicButton from './MicButton'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
@@ -120,12 +121,15 @@ function useFloatRect(anchorRef, active) {
 }
 
 /** ⭐ THE WAIT (audit: "a seconds counter and nothing else"): the steps it is doing, one after another. */
-export function ThinkingSteps({ onStop }) {
-  const [at, setAt] = useState(0)
+export function ThinkingSteps({ onStop, stage = null }) {
+  const [timed, setTimed] = useState(0)
   useEffect(() => {
-    const timers = THINKING_AT_MS.slice(1).map((ms, i) => setTimeout(() => setAt(i + 1), ms))
+    const timers = THINKING_AT_MS.slice(1).map((ms, i) => setTimeout(() => setTimed(i + 1), ms))
     return () => timers.forEach(clearTimeout)
   }, [])
+  // ⭐⭐ (2026-12-09, plan D1) once the door reports what it is doing, the steps follow it, never the timers
+  const at = stage ? stepOfStage(stage) : timed
+  const note = stage ? stageNote(stage) : ''
   return (
     <div className={styles.thinking} data-testid="create-indicator-working" role="status" aria-live="polite">
       <ol className={styles.steps}>
@@ -136,6 +140,7 @@ export function ThinkingSteps({ onStop }) {
           </li>
         ))}
       </ol>
+      {note ? <p className={styles.stepNote} data-testid="create-indicator-step-note">{note}</p> : null}
       <button type="button" className={styles.linkBtn} data-testid="create-indicator-stop" onClick={() => onStop && onStop()}>Stop</button>
     </div>
   )
@@ -320,7 +325,7 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
 
 export default function IndicatorStudio({
   onClose, settings = null, onChange = null, sym = null, tf = null, anchorRef = null, onOpenScript = null,
-  onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurn,
+  onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurnStreamed,
   dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
   seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
   onOpenDraftInEditor = null,
@@ -1264,7 +1269,7 @@ export default function IndicatorStudio({
             )))}
           </div>
         )}
-        {busy && <ThinkingSteps onStop={conv.stop} />}
+        {busy && <ThinkingSteps onStop={conv.stop} stage={conv.stage} />}
         {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
           <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
         )}

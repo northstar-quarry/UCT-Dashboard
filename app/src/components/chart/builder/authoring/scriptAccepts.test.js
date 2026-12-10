@@ -45,7 +45,7 @@ const rel = (full) => path.relative(BUILDER, full).split(path.sep).join('/')
 const SENDERS = Object.freeze({
   'studio/useIndicatorConversation.js': true,      // the dock: `modelTurn` checks it, the panel shows it
   'ConverseBox.jsx': true,                         // the builder's own box: `settleScript` checks it, the box shows it
-  'studio/IndicatorStudio.jsx': false,             // the dock's panel: hands `converseTurn` to the hook as its default; sends nothing itself
+  'studio/IndicatorStudio.jsx': false,             // the dock's panel: hands `converseTurnStreamed` to the hook as its default; sends nothing itself
   'agentAuthoring.js': false,                      // the UCT Agent door: no script entry
 })
 const FLAG = ['shows', 'Scripts'].join('')          // (built here so this file is not a match for its own search)
@@ -54,7 +54,8 @@ describe('only a window that can show a script asks for one', () => {
   const all = sourceFiles(SRC)
 
   it('every file that sends a turn is named here', () => {
-    const senders = all.filter((f) => /\bconverseTurn\b/.test(code(fs.readFileSync(f, 'utf8'))))
+    // (2026-12-09, plan D1) the streamed sender (`converseTurnStreamed`) sends a turn too
+    const senders = all.filter((f) => /\bconverseTurn(?:Streamed)?\b/.test(code(fs.readFileSync(f, 'utf8'))))
       .map(rel).filter((r) => r !== 'authoring/converseClient.js' && r !== 'authoring/authoringSession.js')
     expect(senders.sort()).toEqual(Object.keys(SENDERS).sort())
     // CONTROL: the search can see a sender (the client's own definition is one, and was filtered out)

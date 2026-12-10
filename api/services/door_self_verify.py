@@ -348,9 +348,19 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             "lookahead_checked": lookahead_checked}
 
 
+def _said_checking() -> None:
+    """(D1) the turn's progress: its build is being run on bars. Never raises."""
+    try:
+        from api.services.definition_conversation import progress
+        progress("checking")
+    except Exception:                               # noqa: BLE001
+        pass
+
+
 def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """Run a JavaScript build on the chart's own bars and check it. ``Verdict(ran=False)`` when it cannot run here.
     NEVER raises."""
+    _said_checking()
     started = time.monotonic()
     v = Verdict()
     try:
@@ -462,6 +472,7 @@ def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
     view is empty) is applied to an empty working copy; an EDIT (2026-12-08) is applied to the working definition the
     browser sent with it (``working``, `working_of`), at the view's revision. An edit that came without one, or with one
     over the cap, is not checked and nothing is said. NEVER raises."""
+    _said_checking()
     if not isinstance(envelope, Mapping) or envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
         return Verdict()
     base = None
@@ -500,6 +511,7 @@ _FORMULA_RUNS_MAX = 16
 def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """A Pine script, turned into the chart door's document as the chart turns it, run on the chart's own bars and
     checked. A script the chart hands to the runtime lane is not checked and nothing is said. NEVER raises."""
+    _said_checking()
     if not isinstance(source, str) or not source.strip():
         return Verdict()
     return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars)
