@@ -192,17 +192,20 @@ def test_the_off_switch_covers_it(site, monkeypatch):
 
 
 def manifest():
-    table = {(s, "15"): WRONG for s in ("AAA", "BBB")}
-    return ffseed.build(tfs=["15"], symbols=["AAA", "BBB"], asof=ASOF, read=_fake_read(table), min_symbols=2, complete=_ALL,
-                        absent=lambda a, syms: None)["manifest"]
+    table = {(s, tf): x for s in ("AAA", "BBB") for tf, x in (("15", WRONG), ("5", []), ("1", WRONG))}
+    return ffseed.build(tfs=["15", "5", "1"], symbols=["AAA", "BBB"], asof=ASOF, read=_fake_read(table), min_symbols=2,
+                        complete=_ALL, absent=lambda a, syms: None)["manifest"]
 
 
-def test_the_manifest_names_the_list_it_was_built_with(site, monkeypatch):
-    assert "site_fixes" not in manifest()
+def test_each_packs_entry_names_the_list_it_was_built_with(site, monkeypatch):
+    assert "site_fixes" not in json.dumps(manifest())
     site({("15", "AAA"): [FIX]})
-    assert manifest()["site_fixes"] == 123.5
+    m = manifest()
+    assert m["tfs"]["15"]["site_fixes"] == 123.5 and "site_fixes" not in m
+    assert "5" not in m["tfs"] and "site_fixes" not in json.dumps(m.get("refused")), "a pack that is not published names none"
+    assert "site_fixes" not in m["tfs"].get("1", {}), "nor one the list is not read for"
     monkeypatch.setenv("FFSEED_KNOWN_WRONG", "0")
-    assert "site_fixes" not in manifest(), "bars-api must not write what these packs do not hold"
+    assert "site_fixes" not in json.dumps(manifest()), "bars-api must not write what these packs do not hold"
 
 
 def test_the_night_takes_the_list_before_it_builds():

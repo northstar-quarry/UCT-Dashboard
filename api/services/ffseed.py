@@ -1231,6 +1231,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         "skipped": {k: stats.get(k, 0) for k in ("no_bars", "stale", "old_grid", "inexact", "error", "incomplete")},
         "short": stats["short"],
     }
+    fixes = ffseed_known_wrong.feed_at() if tf in GATED_TFS else None
+    if fixes:
+        entry["site_fixes"] = fixes                        # bars-api writes a bar only once its pack says it holds it
     if stats.get("known_wrong"):
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
     if stats.get("quiet"):
@@ -1748,9 +1751,6 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
     except Exception:  # noqa: BLE001 - no list: devices ask the server, as now
         log.exception("[ffseed] the W / M from daily list could not be read (published without it)")
         manifest.pop("wm_from_d", None)
-    fixes = ffseed_known_wrong.feed_at()
-    if fixes:
-        manifest["site_fixes"] = fixes                     # bars-api writes a bar only once a build says it holds it
     if refused:
         manifest["refused"] = refused
     if not manifest["tfs"]:

@@ -14,8 +14,8 @@ is not touched, and a ticker whose listed bars are all gone is packed again. A t
 hold, so the server answers it (missing is better than wrong).
 
 THE SECOND LIST, every night: the bars bars-api's own check of its store found wrong (`bars_vendor_check.publish`), as "fix"
-entries. `fetch` reads it before the packs are built, the manifest then names it (`feed_at`, field `site_fixes`), and only
-then does bars-api write those bars: the device and the server change together.
+entries. `fetch` reads it before the packs are built, each pack's manifest entry then names it (`feed_at`, `site_fixes`),
+and only then does bars-api write those bars: the device and the server change together.
 
 Off: `FFSEED_KNOWN_WRONG=0`. An unreadable list is an empty one, and a ticker whose entry cannot be read has none (both
 logged): the packs are then what they were before it.

@@ -11,8 +11,9 @@ measure: any price at 4 decimals, or the volume by 2% and 100 shares). It is the
 
 THE DEVICE PACKS FIRST. A device paints its pack before our answer, and the packs are read from the worker's store. So a
 bar found here is PLANNED (`plan`) and published (`publish`, R2) when the night's check ends; the worker's next build puts
-it into the packs (`ffseed_known_wrong`), and the seed manifest then says which list it took (`site_fixes`); only a bar
-on that list is written here (`tick`, `write`). No list, or no build with it: nothing is written.
+it into the packs (`ffseed_known_wrong`), and each pack's entry in the seed manifest then names the list it was built
+with (`site_fixes`); only a bar on that list is written here, one timeframe at a time (`tick`, `write`). No list, or no
+build with it: nothing is written.
 ⛔ NEVER: no bar is added or removed (`bars_night_fill` fills); nothing of a ticker with a split or a published
 correction in the span; no bar the spike repair put right; no wick made longer on the same open and close (`wrong`);
 nothing of a series that does not agree with the answer (9 in 10 closes within 0.5%: another price basis); no bar of a
@@ -26,7 +27,9 @@ and after each ticker it rests REST times the processor time it took (that proce
 row stop it (asked again RETRY_S later, MAX_ATTEMPTS times). The tickers checked longest ago first, the charted universe before the rest.
 
 ONE SWITCH: BARS_VENDOR_CHECK = "dry" (default: logs each wrong bar, as it is and as it would be; writes nothing) | "1" |
-"0" (off). ⛔ Turned back from "1", `undo ALL` too, or the packs keep what was planned and not yet written here.
+"0" (off). ⛔ Turned back from "1": `drop ALL` too, or the packs keep what was planned and not yet written here.
+DROP, on the leader: `python -m api.services.bars_vendor_check drop ALL` (or `drop SYM ...`): what is planned and not
+written is dropped and the packs are told; nothing written is touched.
 UNDO, on the leader: `python -m api.services.bars_vendor_check undo ALL` (or `undo LBRDK SSB`): what was planned is
 dropped, every bar written is put back only while it is still exactly as written, the packs take neither from their next
 build on, and those tickers are left alone from then on (`leave` / `resume` by hand).
@@ -207,6 +210,28 @@ def _say(sym: str, found: dict, dry: bool) -> None:
 
 # ---- writing, and taking it back ---------------------------------------------------------------------------------
 
+def _txn(work):
+    """`work(connection)` in one transaction of this store: all of it, or (when it raises) none of it."""
+    from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        if c.in_transaction:
+            c.commit()
+            bars_sqlite._committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            for ddl in _DDL:
+                c.execute(ddl)
+            out = work(c)
+            c.commit()
+            bars_sqlite._committed(c)
+            return out
+        except BaseException:
+            c.rollback()
+            bars_sqlite._rolled_back(c)
+            raise
+
+
 def _swap(sym: str, tf: str, rows: Sequence, log=None) -> int:
     """Store `to` where the row is still exactly `frm`: rows = [(ts, frm, to)], each (o, h, l, c, v). One transaction per
     BATCH; `log(connection, ts list)` runs inside it, before the rows change. How many were."""
@@ -214,72 +239,76 @@ def _swap(sym: str, tf: str, rows: Sequence, log=None) -> int:
     sym, n = sym.upper(), 0
     for i in range(0, len(rows), BATCH):
         part = rows[i:i + BATCH]
-        with bars_sqlite._WRITE_LOCK:
-            c = bars_sqlite._conn()
-            if c.in_transaction:
-                c.commit()
-                bars_sqlite._committed(c)
-            c.execute("BEGIN IMMEDIATE")
-            try:
-                for ddl in _DDL:
-                    c.execute(ddl)
-                done = [(t, frm, to) for t, frm, to in part if c.execute(
-                    "SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? AND l IS ? AND c IS ? "
-                    "AND v IS ?", (sym, tf, t, *frm)).fetchone()]
-                if log is not None:
-                    log(c, done)
-                c.executemany("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=?",
-                              [(*to, sym, tf, t) for t, _frm, to in done])
-                if done:
-                    bars_sqlite.bump_series_revs(c, [(sym, tf)], history=True, changed_from=min(t for t, _f, _t in done))
-                    bars_sqlite._stamp_txn(c, [(sym, tf)])
-                c.commit()
-                bars_sqlite._committed(c)
-                if done:
-                    bars_sqlite._track(((sym, tf),))
-            except BaseException:
-                c.rollback()
-                bars_sqlite._rolled_back(c)
-                raise
-        n += len(done)
+
+        def work(c, part=part):
+            done = [(t, frm, to) for t, frm, to in part if c.execute(
+                "SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? AND l IS ? AND c IS ? "
+                "AND v IS ?", (sym, tf, t, *frm)).fetchone()]
+            if log is not None:
+                log(c, done)
+            c.executemany("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=?",
+                          [(*to, sym, tf, t) for t, _frm, to in done])
+            if done:
+                bars_sqlite.bump_series_revs(c, [(sym, tf)], history=True, changed_from=min(t for t, _f, _t in done))
+                bars_sqlite._stamp_txn(c, [(sym, tf)])
+            return len(done)
+        got = _txn(work)
+        if got:
+            bars_sqlite._track(((sym, tf),))
+        n += got
         time.sleep(PAUSE_S)
     return n
 
 
+def _not_left_alone(c, sym: str) -> None:
+    """Raises Skip when the ticker is left alone, as seen inside the caller's own transaction."""
+    if c.execute("SELECT 1 FROM vendor_check_leave WHERE ticker=?", (sym,)).fetchone():
+        raise Skip("left alone")
+
+
 def plan(sym: str, night: int, found: dict) -> int:
-    """Record `found`, to be written once the packs hold it; what was planned of the ticker before is dropped. How many."""
+    """Record `found`, to be written once the packs hold it; what was planned of the ticker before is dropped. How many.
+    Raises Skip when the ticker is left alone."""
     from api.services import bars_sqlite
     sym, at, rows = sym.upper(), time.time(), []
     for tf, bars in found.items():
         ok = {b["t"] for b in bars_sqlite._writable_bars(sym, tf, [dict(zip("tohlcv", (t, *new))) for t, _o, new in bars])[0]}
         rows += [(night, sym, tf, t, *old[1:6], *new, at) for t, old, new in bars if t in ok]
-    with bars_sqlite._WRITE_LOCK:
-        c = bars_sqlite._conn()
-        for ddl in _DDL:
-            c.execute(ddl)
+
+    def work(c):
+        _not_left_alone(c, sym)
         c.execute("DELETE FROM vendor_check_bars WHERE ticker=? AND wrote IS NULL AND undone IS NULL", (sym,))
         c.executemany("INSERT OR REPLACE INTO vendor_check_bars VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", rows)
-        c.commit()
+    _txn(work)
     return len(rows)
 
 
 def publish() -> bool:
     """The bars planned or written and not undone, for the worker's next packs: regular session, as `ffseed_known_wrong`
-    reads them. A bar found twice is listed from each of its wrong forms to the last right one."""
-    from api.services import bars_sqlite, data_sync, ffseed
+    reads them. Only a bar this store STILL HOLDS as listed: the wrong one while it is planned, the right one once written
+    (one that something else has changed since says nothing any more); and nothing planned of a ticker left alone. A bar
+    found twice is listed from each of its wrong forms to the last right one."""
+    from api.services import bars_live_store as bls, bars_sqlite, data_sync, ffseed
     from api.services.ffseed_known_wrong import FEED_KEY
-    at, by = time.time(), {}
-    for tf, sym, t, *px in bars_sqlite._conn().execute(
-            "SELECT tf, ticker, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE undone IS NULL AND ts >= ? "
-            "ORDER BY tf, ticker, ts, night", (int(at) - SPAN_DAYS * 86400,)):
+    at, by, alone = time.time(), {}, left_alone()
+    for tf, sym, t, wrote, *px in bars_sqlite._conn().execute(
+            "SELECT tf, ticker, ts, wrote, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE undone IS NULL AND "
+            "ts >= ? ORDER BY tf, ticker, ts, night", (int(at) - SPAN_DAYS * 86400,)).fetchall():
         if ffseed.is_rth_bar(t):
-            by.setdefault((tf, sym), {}).setdefault(t, []).append(px)
+            by.setdefault((tf, sym), {}).setdefault(t, []).append((wrote, px[:5], px[5:]))
     lines = [json.dumps({"at": at})]
     for (tf, sym), bars in by.items():
-        rows = [[t, px[:4], got[-1][5:]] for t, got in bars.items() for px in got if px[:5] != got[-1][5:]]
-        lines.append(f"{tf}\t{sym}\t{json.dumps(rows, separators=(',', ':'))}")
+        held = bls._stored_rows(sym, tf, min(bars), max(bars) + 1)
+        rows = []
+        for t, got in bars.items():
+            wrote, old, new = got[-1]
+            if t not in held or list(held[t][1:6]) not in ([new] if wrote else [old, new]) or (wrote is None and sym in alone):
+                continue
+            rows += [[t, o[:4], new] for _w, o, _n in got if o != new]
+        if rows:
+            lines.append(f"{tf}\t{sym}\t{json.dumps(rows, separators=(',', ':'))}")
     ok = data_sync.put_bytes(FEED_KEY, gzip.compress("\n".join(lines).encode("ascii")), "application/gzip")
-    _log.warning("[vendor-check] %d series %s for the device packs", len(by), "published" if ok else "NOT published")
+    _log.warning("[vendor-check] %d series %s for the device packs", len(lines) - 1, "published" if ok else "NOT published")
     return bool(ok)
 
 
@@ -293,13 +322,14 @@ def _planned() -> Optional[float]:
         return None
 
 
-def _packs_hold() -> float:
-    """The time of the list the published packs were built with; 0: none, or not known."""
+def _packs_hold() -> dict:
+    """{timeframe: the time of the list its published pack was built with}; a timeframe not named: none, or not known."""
     from api.services import data_sync, ffseed
     try:
-        return float(json.loads(data_sync.get_bytes(f"{ffseed.PREFIX}/latest.json") or b"{}").get("site_fixes") or 0)
+        m = json.loads(data_sync.get_bytes(f"{ffseed.PREFIX}/latest.json") or b"{}")
+        return {tf: float(e["site_fixes"]) for tf, e in m["tfs"].items() if tf in TFS and e.get("site_fixes")}
     except Exception:  # noqa: BLE001 - not known: nothing is written
-        return 0.0
+        return {}
 
 
 def tick(clock=None) -> int:
@@ -314,22 +344,23 @@ def tick(clock=None) -> int:
     return n
 
 
-def write(held: float, stop=lambda: False) -> int:
-    """Write the bars planned by `held`, each only while it is still exactly as it was found (else it is dropped)."""
+def write(held: dict, stop=lambda: False) -> int:
+    """Write the bars the packs hold (planned by `held[timeframe]`), each only while it is still exactly as it was found
+    (else it is dropped)."""
     from api.services import bars_sqlite, intraday_split_heal as ish
     todo: dict = {}
-    for sym, tf, t, *px in bars_sqlite._conn().execute(
-            "SELECT ticker, tf, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE wrote IS NULL AND undone IS "
-            "NULL AND planned <= ? ORDER BY ticker, tf, ts", (held,)).fetchall():
-        todo.setdefault(sym, {}).setdefault(tf, []).append((t, tuple(px[:5]), tuple(px[5:])))
+    for tf, at in sorted(held.items()):
+        for sym, t, *px in bars_sqlite._conn().execute(
+                "SELECT ticker, ts, o, h, l, c, v, o2, h2, l2, c2, v2 FROM vendor_check_bars WHERE wrote IS NULL AND undone IS "
+                "NULL AND tf=? AND planned <= ? ORDER BY ticker, ts", (tf, at)).fetchall():
+            todo.setdefault(sym, {}).setdefault(tf, []).append((t, tuple(px[:5]), tuple(px[5:])))
     n = 0
-    for sym, by in todo.items():
+    for sym, by in sorted(todo.items()):
         if stop():
             break
 
         def log(c, done, sym=sym):
-            if c.execute("SELECT 1 FROM vendor_check_leave WHERE ticker=?", (sym,)).fetchone():
-                raise Skip("left alone")                 # an undo took the ticker meanwhile
+            _not_left_alone(c, sym)                      # (an undo may have taken the ticker meanwhile)
             c.executemany("UPDATE vendor_check_bars SET wrote=? WHERE ticker=? AND tf=? AND ts=? AND wrote IS NULL AND "
                           "undone IS NULL", [(time.time(), sym, tf, t) for t, _f, _t in done])
         try:
@@ -337,19 +368,23 @@ def write(held: float, stop=lambda: False) -> int:
                 n += _swap(sym, tf, rows, log)
         except Skip:
             pass
-        _drop("ticker=? AND planned <= ?", (sym, held))
+        for tf in by:
+            _drop("ticker=? AND tf=? AND planned <= ?", (sym, tf, held[tf]))
         ish._invalidate_served_caches(sym, sorted(by))
     return n
 
 
-def _drop(where: str, args: Sequence) -> None:
-    """Give up the planned bars `where` that were not written."""
-    from api.services import bars_sqlite
-    with bars_sqlite._WRITE_LOCK:
-        c = bars_sqlite._conn()
-        c.execute(f"UPDATE vendor_check_bars SET undone=? WHERE wrote IS NULL AND undone IS NULL AND {where}",
-                  (time.time(), *args))
-        c.commit()
+def _drop(where: str, args: Sequence) -> int:
+    """Give up the planned bars `where` that were not written. How many."""
+    return _txn(lambda c: c.execute(f"UPDATE vendor_check_bars SET undone=? WHERE wrote IS NULL AND undone IS NULL AND {where}",
+                                    (time.time(), *args)).rowcount)
+
+
+def drop(syms: Sequence[str] = ()) -> dict:
+    """Drop what is planned (of `syms`, or of every ticker) and not yet written, and publish the list again. Nothing
+    written is put back, and no ticker is left alone: the check may find the same bars again."""
+    n = sum(_drop("ticker=?", (s.upper(),)) for s in syms) if syms else _drop("1", ())
+    return {"dropped": n, "published": publish()}
 
 
 def left_alone() -> set:
@@ -361,13 +396,7 @@ def left_alone() -> set:
 
 
 def _mark(sql: str, syms: Sequence[str]) -> None:
-    from api.services import bars_sqlite
-    with bars_sqlite._WRITE_LOCK:
-        c = bars_sqlite._conn()
-        for ddl in _DDL:
-            c.execute(ddl)
-        c.executemany(sql, [(s.upper(),) for s in syms])
-        c.commit()
+    _txn(lambda c: c.executemany(sql, [(s.upper(),) for s in syms]))
 
 
 def leave(syms: Sequence[str]) -> None:
@@ -594,11 +623,13 @@ def _cli(argv: Sequence[str]) -> int:
     cmd, syms = (argv[0], list(argv[1:])) if argv else ("", [])
     if cmd == "undo" and syms:
         print(json.dumps(undo(() if syms == ["ALL"] else syms), indent=1))
+    elif cmd == "drop" and syms:
+        print(json.dumps(drop(() if syms == ["ALL"] else syms)))
     elif cmd in ("leave", "resume") and syms:
         (leave if cmd == "leave" else resume)(syms)
         print(json.dumps({"left_alone": sorted(left_alone())}))
     else:
-        print("undo ALL | undo SYM ... | leave SYM ... | resume SYM ...")
+        print("drop ALL | drop SYM ... | undo ALL | undo SYM ... | leave SYM ... | resume SYM ...")
         return 2
     return 0
 

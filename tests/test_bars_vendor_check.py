@@ -64,10 +64,13 @@ def found(sym="XYZ"):
     return {tf: [r[0] for r in rows] for tf, rows in vc.check(sym, END, [0]).items()}
 
 
-def built():
-    """The worker's build of the packs took the list that is published."""
+def built(*tfs, at=None):
+    """The worker's build of the packs (of `tfs`, or of all) took the list that is published."""
     if FEED_KEY in R2:
-        R2["ffseed/latest.json"] = json.dumps({"build": "B", "site_fixes": kw._parse(R2[FEED_KEY])[0]}).encode()
+        at = kw._parse(R2[FEED_KEY])[0] if at is None else at
+        R2["ffseed/latest.json"] = json.dumps({"build": "B", "site_fixes": 9e9, "tfs": {
+            "D": {"key": "x"}, **{tf: {"key": "x", "site_fixes": at} if not tfs or tf in tfs else {"key": "old"}
+                                  for tf in vc.TFS}}}).encode()
 
 
 def run(now=AT, splits=frozenset(), night=NIGHT):
@@ -485,14 +488,98 @@ def test_nothing_is_written_until_the_packs_hold_it(sq):
     was = everything(s)
     check_only()
     assert tick() == 0 and everything(s) == was, "no build yet"
-    R2["ffseed/latest.json"] = b'{"build": "old"}'
-    assert tick() == 0
-    R2["ffseed/latest.json"] = json.dumps({"site_fixes": vc._planned() - 1}).encode()
+    for other in (b'{"build": "old"}', b'{"tfs": {"5": {}, "60": {}}}', b'{"tfs": []}', b'{"tfs": {"5": {"site_fixes": "x"}}}'):
+        R2["ffseed/latest.json"] = other
+        assert tick() == 0
+    built(at=vc._planned() - 1)
     assert tick() == 0, "a build with an older list"
     R2["ffseed/latest.json"] = b"not json"
     assert tick() == 0 and everything(s) == was
     built()
     assert tick() == 2 and found("AAA") == {} and tick() == 0
+
+
+def test_one_timeframe_whose_pack_was_not_published_waits(sq):
+    s, _v = sq
+    damaged(sq, "AAA")
+    check_only()
+    built("60", "15")
+    assert tick() == 1 and found("AAA") == {"5": [TEN]}
+    assert tick() == 0 and vc._planned()
+    built()
+    assert tick() == 1 and found("AAA") == {}
+
+
+def test_a_bar_that_has_changed_since_is_listed_no_more(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB", "CCC")
+    want = stored(s, "AAA", "5")
+    put(sq, "ZZZ", DAY)
+    right = stored(s, "ZZZ", "5")[TEN]
+    vc.run(NIGHT, clock=lambda: AT, splits=lambda first: set())
+    assert len(feed()) == 6
+    spoil(s, "AAA", "5", TEN, c=1.7)                                     # planned, and now a third thing
+    spoil(s, "BBB", "5", TEN, **dict(zip("ohlcv", right)))               # planned, and already right
+    vc.publish()
+    assert {k for k in feed() if k[0] == "5"} == {("5", "BBB"), ("5", "CCC")}
+    assert feed()[("5", "BBB")] == [[TEN, list(want[TEN][:4]), list(right)]]
+    built()
+    assert tick() == 4
+    vc.publish()
+    assert {k for k in feed() if k[0] == "5"} == {("5", "CCC")}, "AAA and BBB were given up"
+    spoil(s, "CCC", "5", TEN, v=1)                                       # written, and changed since
+    s.delete_rows("CCC", "60", [ts(9, 30)])                              # written, and gone
+    vc.publish()
+    assert not [k for k in feed() if k[1] == "CCC"]
+
+
+def test_a_ticker_left_alone_is_neither_planned_nor_listed(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB")
+    run()                                                                # (both written)
+    for sym in ("AAA", "BBB"):
+        spoil(s, sym, "60", ts(10, 30), v=5)
+    check_only(NIGHT + 1)
+    vc.leave(["AAA"])
+    vc.publish()
+    assert len(feed()[("60", "BBB")]) == 2 and len(feed()[("60", "AAA")]) == 1, "what is written stands"
+    with pytest.raises(vc.Skip):
+        vc.plan("AAA", NIGHT + 2, {"60": [(ts(9, 30), (ts(9, 30), 1, 1, 1, 1, 1), (2, 2, 2, 2, 2))]})
+    n = s._conn().execute("SELECT COUNT(*) FROM vendor_check_bars WHERE ticker='AAA' AND night>?", (NIGHT + 1,)).fetchone()[0]
+    assert n == 0
+
+
+def test_dropping_what_is_planned(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB", "CCC")
+    run(splits={"BBB", "CCC"})                                           # AAA is written
+    fixed = [r for r in everything(s) if r[0] == "AAA"]
+    check_only(NIGHT + 1)
+    assert {k[1] for k in feed()} == {"AAA", "BBB", "CCC"}
+    assert vc.drop(["bbb"]) == {"dropped": 2, "published": True} and {k[1] for k in feed()} == {"AAA", "CCC"}
+    assert vc._cli(["drop"]) == 2 and vc._cli(["drop", "ALL"]) == 0 and {k[1] for k in feed()} == {"AAA"}
+    built()
+    was = everything(s)
+    assert tick() == 0 and everything(s) == was and [r for r in was if r[0] == "AAA"] == fixed
+    assert vc.left_alone() == set() and vc.drop() == {"dropped": 0, "published": True}
+    check_only(NIGHT + 4)
+    assert {k[1] for k in feed()} == {"AAA", "BBB", "CCC"}, "it may find them again"
+
+
+def test_a_plan_or_a_drop_that_fails_changes_nothing(sq):
+    s, _v = sq
+    damaged(sq, "AAA")
+    check_only()
+    rows = s._conn().execute("SELECT * FROM vendor_check_bars").fetchall()
+    assert len(rows) == 2
+    with pytest.raises(Exception):
+        vc.plan("AAA", object(), vc.check("AAA", END, [0]))
+    with pytest.raises(Exception):
+        vc._drop("no such column = ?", (1,))
+    assert not s._conn().in_transaction
+    assert s._conn().execute("SELECT * FROM vendor_check_bars").fetchall() == rows
+    built()
+    assert tick() == 2
 
 
 def test_when_they_are_written(sq, monkeypatch):
