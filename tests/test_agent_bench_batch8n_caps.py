@@ -76,7 +76,7 @@ def test_the_basis_is_measured_with_a_source_and_c_multi_round_is_declared_unmea
 
 
 def _gate_file(tmp_path, **over):
-    g = {"ok": True, "problems": [], "set_sha256": "0" * 64, "guard_usd": 1.5, "configs": {"A": {"product_turn_usd": 0.25}}, **over}
+    g = {"ok": True, "problems": [], "set_sha256": "0" * 64, "guard_usd": 1.5, "margin": 2.0, "configs": {"A": {"product_turn_usd": 0.25}}, **over}
     p = tmp_path / "gate.json"
     p.write_text(json.dumps(g), encoding="utf-8")
     return str(p), ab.sha256_file(str(p))
@@ -245,7 +245,7 @@ def test_merge_uses_only_the_balanced_samples_and_marks_partial():
 
 
 def test_a_plan_may_not_carry_the_drivers_or_retired_arguments(tmp_path):
-    base = {"k": 2, "margin": 2, "remaining_usd": 9, "arms": {"A": {"argv": ["--mode", "stub"]}, "C": {"argv": ["--mode", "stub"]}}}
+    base = {"k": 2, "order_seed": 7, "remaining_usd": 9, "arms": {"A": {"argv": ["--mode", "stub"]}, "C": {"argv": ["--mode", "stub"]}}}
     for bad in (["--turn-usd", "1.0"], ["--k", "3"], ["--ids", "x"], ["--out", "o"], ["--product-turn-usd", "1"], ["--sealed-dir", "s"]):
         plan = json.loads(json.dumps(base))
         plan["arms"]["C"]["argv"] += bad
@@ -290,18 +290,18 @@ def test_cmd_launch_gate_exits_1_when_it_refuses(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": f"i{n}", "turns": [{}, {}]} for n in range(30)]}, "0" * 64))
     common = ["--set", "s.json", "--set-sha256", "0" * 64, "--mode", "live", "--max-usd", "1.5"]
-    plan = {"k": 2, "margin": 2, "remaining_usd": 9.0,
+    plan = {"k": 2, "order_seed": 7, "remaining_usd": 9.0,
             "arms": {"A": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "III-S"}},
                      "C": {"argv": common + ["--arm", "v2"], "product_turn_usd": 0.25, "observed": {"usd": 0.03, "source": "III-S"}}}}
     p = tmp_path / "plan.json"
     p.write_text(json.dumps(plan), encoding="utf-8")
     out = tmp_path / "gate.json"
-    assert ab.main(["launch-gate", str(p), "--write", str(out)]) == 0
+    assert ab.main(["launch-gate", str(p), "--write", str(out), "--gate-margin", "2"]) == 0
     g = json.loads(out.read_text(encoding="utf-8"))
     assert g["ok"] and g["set_sha256"] == "0" * 64 and g["n_samples"] == 60 and g["n_turns"] == 120
     plan["arms"]["C"]["observed"]["usd"] = 0.06                               # 60 x (0.02 + 0.06) x 2 = 9.6 > 9
     p.write_text(json.dumps(plan), encoding="utf-8")
-    assert ab.main(["launch-gate", str(p)]) == 1
+    assert ab.main(["launch-gate", str(p), "--gate-margin", "2"]) == 1
     assert "REFUSED (exit 1)" in capsys.readouterr().out
 
 
@@ -312,12 +312,12 @@ def test_interleave_refuses_a_live_plan_whose_gate_fails_before_any_sub_run(tmp_
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
     common = ["--set", "s.json", "--set-sha256", "0" * 64, "--mode", "live", "--max-usd", "1.5"]
-    plan = {"k": 2, "margin": 1, "remaining_usd": 9.0,
+    plan = {"k": 2, "order_seed": 7, "remaining_usd": 9.0,
             "arms": {"A": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "s"}},
                      "C": {"argv": common, "product_turn_usd": 0.25, "observed": {"usd": 0.02, "source": "s"}}}}
     p = tmp_path / "plan.json"
     p.write_text(json.dumps(plan), encoding="utf-8")
-    assert ab.main(["interleave", str(p), "--out", str(tmp_path / "o")]) == 2       # REFUSED: margin 1 < 2
+    assert ab.main(["interleave", str(p), "--out", str(tmp_path / "o"), "--gate-margin", "1"]) == 2   # REFUSED: margin 1 < 2, no AUTH
     assert ran == []
 
 

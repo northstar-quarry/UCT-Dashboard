@@ -2648,7 +2648,40 @@ def observed_sample_max_usd(results: list) -> float:
 #: batch 8n follow-up (joint cap policy (1), (5); AUDIT-2 amendment (C)): the launch gate's constants
 GUARD_FLOOR_USD = 1.50            # the runner's per-sample guard: at least $1.50 ...
 GUARD_OBSERVED_MULTIPLE = 20      # ... or 20 x the max observed sample cost of the config, whichever is higher
-MIN_MARGIN = 2.0                  # the gate's margin on the max observed cost: >= 2, recorded
+MIN_MARGIN = 2.0                  # the gate's margin on the max observed cost: >= 2 (the POLICY default), recorded
+#: batch 8n margin override (owner 12-10, option (a)): a margin below MIN_MARGIN is accepted only when the AUTH states it
+#: (a `gate-margin: X` line in the AUTH file pinned by sha256); never below MARGIN_FLOOR. The margin is ALWAYS passed
+#: explicitly (--gate-margin): there is no CLI default, so it is never silently defaulted.
+MARGIN_FLOOR = 1.0
+AUTH_MARGIN_LINE_RX = re.compile(r"^\s*(?:[-*]\s*)?`?gate-margin\s*:\s*([0-9]+(?:\.[0-9]+)?)`?\s*$", re.M)
+
+
+def resolve_gate_margin(value, auth_path=None, auth_sha256=None) -> dict:
+    """batch 8n margin override: the launch gate's margin as an explicit AUTH input. → {"value", "policy_min",
+    "override"}: override = None (value >= MIN_MARGIN) or {"auth_sha256", "auth_line"} (MARGIN_FLOOR <= value < MIN_MARGIN,
+    stated by a `gate-margin: X` line, the only one, of the AUTH file pinned by its sha256). Refused: no value; a value
+    below MARGIN_FLOOR; a value below MIN_MARGIN without the AUTH; an AUTH given for a value that needs none."""
+    if value is None:
+        raise Refused(f"--gate-margin is required (the AUTH's margin; the policy default is {MIN_MARGIN:g} and is never assumed)")
+    m = float(value)
+    if m < MARGIN_FLOOR:
+        raise Refused(f"--gate-margin {m:g} < the floor {MARGIN_FLOOR:g}: refused")
+    if m >= MIN_MARGIN:
+        if auth_path or auth_sha256:
+            raise Refused(f"--margin-override-auth is only for a margin below {MIN_MARGIN:g}")
+        return {"value": m, "policy_min": MIN_MARGIN, "override": None}
+    if not auth_path or not auth_sha256:
+        raise Refused(f"--gate-margin {m:g} < {MIN_MARGIN:g} needs --margin-override-auth AUTH.md and --margin-override-auth-sha256 "
+                      "(the AUTH must state it)")
+    if sha256_file(auth_path) != str(auth_sha256).strip().lower():
+        raise Refused("the margin-override AUTH file's sha256 is not the pinned one")
+    with open(auth_path, encoding="utf-8") as fh:
+        stated = AUTH_MARGIN_LINE_RX.findall(fh.read())
+    if len(stated) != 1:
+        raise Refused(f"the margin-override AUTH must state exactly one `gate-margin: X` line (found {len(stated)})")
+    if abs(float(stated[0]) - m) > 1e-9:
+        raise Refused(f"the AUTH states gate-margin {stated[0]}, not --gate-margin {m:g}")
+    return {"value": m, "policy_min": MIN_MARGIN, "override": {"auth_sha256": str(auth_sha256).strip().lower(), "auth_line": f"gate-margin: {stated[0]}"}}
 
 
 def observed_basis(spec: dict) -> dict:
@@ -2672,11 +2705,11 @@ def observed_basis(spec: dict) -> dict:
     return {"usd": round(usd, 6), "source": source, "multi_round_measured": bool(spec.get("multi_round_measured"))}
 
 
-def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd, guard_usd) -> dict:
+def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd, guard_usd, margin_override=None) -> dict:
     """batch 8n follow-up (joint cap policy (5), amendments (A)-(D)): the LAUNCH GATE. `arms` = {config: {"planner",
     "product_turn_usd", "observed": observed_basis spec}}; n_samples = items x k and n_turns = the items' turns x k (per
     config). It REFUSES (ok False; never shrinks k or drops items) when:
-      - margin < MIN_MARGIN;
+      - margin < MARGIN_FLOOR, or margin < MIN_MARGIN without `margin_override` (resolve_gate_margin's AUTH record);
       - Σ over configs of n_samples x max observed x margin > remaining_usd;
       - the per-sample guard < max(GUARD_FLOOR_USD, GUARD_OBSERVED_MULTIPLE x max observed) for a config;
       - a config has no stated production per-turn cap, or the guard is <= it.
@@ -2684,8 +2717,13 @@ def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd,
     v2 config whose basis has no multi-round turn, that C's multi-round turns are UNMEASURED (a risk for the owner)."""
     problems, lines, cfgs = [], [], {}
     margin = float(margin) if margin is not None else 0.0
+    if margin < MARGIN_FLOOR:
+        problems.append(f"margin {margin:g} < the floor {MARGIN_FLOOR:g}")
+    elif margin < MIN_MARGIN and not (margin_override or {}).get("auth_sha256"):
+        problems.append(f"margin {margin:g} < {MIN_MARGIN:g} without the AUTH override")
     if margin < MIN_MARGIN:
-        problems.append(f"margin {margin:g} < {MIN_MARGIN:g}")
+        lines.append(f"MARGIN BELOW POLICY: margin {margin:g} < {MIN_MARGIN:g}"
+                     + (f", stated by the AUTH sha256 {margin_override['auth_sha256']}" if (margin_override or {}).get("auth_sha256") else ""))
     need_total, exp_total = 0.0, 0.0
     for name, arm in arms.items():
         ob = observed_basis(arm.get("observed"))
@@ -2716,6 +2754,7 @@ def launch_gate(arms: dict, n_samples: int, n_turns: int, margin, remaining_usd,
                  + ("; EXCEEDS it: the ledger stop and the item-interleaved order bound the run (stops early and balanced, never overspends)"
                     if exp_total > float(remaining_usd) + 1e-9 else ""))
     return {"ok": not problems, "problems": problems, "lines": lines, "configs": cfgs, "margin": margin,
+            "margin_policy_min": MIN_MARGIN, "margin_override": margin_override,
             "remaining_usd": float(remaining_usd), "guard_usd": float(guard_usd), "need_usd": round(need_total, 6),
             "exposure_usd": round(exp_total, 6), "n_samples": n_samples, "n_turns": n_turns}
 
@@ -2731,6 +2770,9 @@ def check_launch_gate_file(path, sha, set_sha: str, guard_usd: float, product_tu
         g = json.load(fh)
     if not g.get("ok"):
         raise Refused("the launch gate REFUSED this plan: " + "; ".join(g.get("problems") or []))
+    gm = g.get("margin")
+    if gm is None or float(gm) < MARGIN_FLOOR or (float(gm) < MIN_MARGIN and not (g.get("margin_override") or {}).get("auth_sha256")):
+        raise Refused(f"the launch gate's margin {gm} is not a recorded AUTH margin (>= {MIN_MARGIN:g}, or >= {MARGIN_FLOOR:g} with the AUTH override)")
     if g.get("set_sha256") != set_sha:
         raise Refused("the launch gate was for another set")
     if abs(float(g.get("guard_usd") or 0) - float(guard_usd)) > 1e-9:
@@ -2782,11 +2824,16 @@ INTERLEAVE_SHARED = ("set", "set_sha256", "catalog", "catalog_sha256", "mode", "
 
 
 def load_plan(path: str) -> tuple[dict, str]:
-    """batch 8n follow-up: the interleave PLAN (JSON): {"k", "margin", "remaining_usd", "ids"?: [...], "arms": {NAME:
+    """batch 8n follow-up: the interleave PLAN (JSON): {"k", "order_seed", "remaining_usd", "ids"?: [...], "arms": {NAME:
     {"argv": [run args], "product_turn_usd": X, "observed": observed_basis spec}}, "sealed_dir"?: a sealed set's raw
-    root} (arms in run order). → (plan, sha256)."""
+    root} (arms in run order). → (plan, sha256). batch 8n margin override: the margin is NOT a plan key (it is the AUTH's
+    --gate-margin); "order_seed" (an int, in the plan the AUTH pins) fixes the item order before launch (item_order)."""
     with open(path, encoding="utf-8") as fh:
         plan = json.load(fh)
+    if "margin" in plan:
+        raise Refused("plan: \"margin\" is retired: the margin is the AUTH's --gate-margin (launch-gate / interleave)")
+    if not isinstance(plan.get("order_seed"), int) or isinstance(plan.get("order_seed"), bool) or plan["order_seed"] < 0:
+        raise Refused("plan: \"order_seed\" (a non-negative int, recorded in the AUTH before launch) is required: it fixes the item order")
     if not isinstance(plan.get("arms"), dict) or len(plan["arms"]) < 2:
         raise Refused("plan: \"arms\" needs two or more configs")
     if int(plan.get("k") or 0) not in (1, 2, 3):
@@ -2816,7 +2863,31 @@ def plan_items(ns0) -> tuple[list, dict]:
     return doc, set_sha
 
 
-def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str) -> dict:
+def item_order(items: list, seed: int) -> list:
+    """batch 8n margin override (joint condition 4): the interleave's item order, a SEEDED shuffle of the plan's items.
+    Deterministic for a seed; never by set position, turn count, cost or any other property of an item."""
+    import random
+    ids = [it["id"] for it in items]
+    random.Random(int(seed)).shuffle(ids)
+    return ids
+
+
+def item_sets(results: list, items: list, sealed: bool) -> dict:
+    """batch 8n margin override (joint condition 5): which items ran (scored PASS / FAIL or any status but NOT_RUN) and
+    which did not, with counts per family. A sealed set: set positions (#n), never ids."""
+    pos = {it["id"]: n for n, it in enumerate(items)}
+    fam = {it["id"]: it.get("family") or "-" for it in items}
+    out = {}
+    for key, rows in (("ran", [r for r in results if r.get("status") != "NOT_RUN"]), ("not_run", [r for r in results if r.get("status") == "NOT_RUN"])):
+        fams: dict = {}
+        for r in rows:
+            fams[fam.get(r["id"], "-")] = fams.get(fam.get(r["id"], "-"), 0) + 1
+        out[key] = {"count": len(rows), "families": dict(sorted(fams.items())),
+                    "items": [f"#{pos[r['id']]}" for r in rows if r["id"] in pos] if sealed else [r["id"] for r in rows]}
+    return out
+
+
+def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str, margin_rec: dict) -> dict:
     ids = plan.get("ids")
     items = [it for it in doc["items"] if ids is None or it["id"] in set(ids)]
     if ids is not None:
@@ -2825,18 +2896,20 @@ def plan_gate(plan: dict, ns: dict, doc: dict, set_sha: str) -> dict:
     first = next(iter(ns.values()))
     arms = {name: {"planner": ns[name].arm, "product_turn_usd": arm.get("product_turn_usd"), "observed": arm.get("observed")}
             for name, arm in plan["arms"].items()}
-    g = launch_gate(arms, len(items) * k, sum(len(it["turns"]) for it in items) * k, plan.get("margin"),
-                    plan.get("remaining_usd", 0), first.max_usd)
-    g["set_sha256"] = set_sha
+    g = launch_gate(arms, len(items) * k, sum(len(it["turns"]) for it in items) * k, margin_rec["value"],
+                    plan.get("remaining_usd", 0), first.max_usd, margin_override=margin_rec["override"])
+    g["set_sha256"], g["order_seed"], g["margin_record"] = set_sha, plan["order_seed"], margin_rec
     return g
 
 
 def cmd_launch_gate(a) -> int:
     """`launch-gate PLAN.json [--write GATE.json]`: prints the gate (counts and dollars only); exit 1 when it REFUSES."""
     plan, plan_sha = load_plan(a.plan)
+    margin_rec = resolve_gate_margin(getattr(a, "gate_margin", None), getattr(a, "margin_override_auth", None),
+                                     getattr(a, "margin_override_auth_sha256", None))
     ns = plan_runs(plan)
     doc, set_sha = plan_items(next(iter(ns.values())))
-    g = plan_gate(plan, ns, doc, set_sha)
+    g = plan_gate(plan, ns, doc, set_sha, margin_rec)
     g["plan_sha256"] = plan_sha
     for ln in g["lines"]:
         print(ln)
@@ -2869,7 +2942,7 @@ def _not_run_row(it: dict, why: str) -> dict:
                          "call_planner": [], "server_turns": [], "server_signals": [], "rail_signals": []}}
 
 
-def merge_arm(sub: list, items: list, m_of: dict, k: int, partial: bool) -> tuple[dict, list]:
+def merge_arm(sub: list, items: list, m_of: dict, k: int, partial: bool, sealed: bool = False) -> tuple[dict, list]:
     """One arm's sub-runs [(sample, item id, manifest, results)] → ONE run (manifest, results) over the plan's items,
     each item aggregated over its BALANCED samples 1..m (aggregate_samples); m = 0 → NOT_RUN (the schedule stopped)."""
     rows_of: dict = {}
@@ -2895,7 +2968,8 @@ def merge_arm(sub: list, items: list, m_of: dict, k: int, partial: bool) -> tupl
                 stopped=next((m_.get("stopped") for m_ in mans if m_.get("partial")), None),
                 partial=partial, ids_run=[it["id"] for it in items if m_of.get(it["id"], 0) >= 1],
                 start_fingerprints={r["id"]: r.get("start_sha256") for r in results}, cap_hits=cap_hit_summary(results),
-                interleaved={"subruns": len(sub), "balanced_samples": {it["id"]: m_of.get(it["id"], 0) for it in items}})
+                interleaved={"subruns": len(sub), "balanced_samples": {it["id"]: m_of.get(it["id"], 0) for it in items}},
+                item_sets=item_sets(results, items, sealed))
     base["arm"] = {**(base.get("arm") or {}), "k": k}
     ex = dict(base.get("exposure") or {})
     if ex:
@@ -2926,8 +3000,11 @@ def cmd_interleave(a) -> int:
     os.makedirs(out, exist_ok=True)
     arm_names = list(plan["arms"])
     gate = None
+    order = item_order(items, plan["order_seed"])
     if ns0.mode == "live" or any((arm.get("observed") or {}) for arm in plan["arms"].values()):
-        gate = plan_gate(plan, ns, doc, set_sha)
+        margin_rec = resolve_gate_margin(getattr(a, "gate_margin", None), getattr(a, "margin_override_auth", None),
+                                         getattr(a, "margin_override_auth_sha256", None))
+        gate = plan_gate(plan, ns, doc, set_sha, margin_rec)
         gate["plan_sha256"] = plan_sha
         gpath = os.path.join(out, "launch_gate.json")
         with open(gpath, "w", encoding="utf-8") as fh:
@@ -2939,7 +3016,7 @@ def cmd_interleave(a) -> int:
                 print(f"LAUNCH GATE REFUSED: {p}")
             raise Refused("the launch gate refused the plan: nothing was run")
     log, done, stop = [], {}, None
-    for s, iid, arm in interleave_schedule(arm_names, [it["id"] for it in items], k):
+    for s, iid, arm in interleave_schedule(arm_names, order, k):
         idx = next(i for i, it in enumerate(items) if it["id"] == iid)
         d = os.path.join(out, arm, f"s{s}", f"{idx:03d}")
         argv = [sys.executable, SELF, "run", *[str(x) for x in plan["arms"][arm]["argv"]], "--k", "1", "--ids", iid, "--out", d]
@@ -2965,8 +3042,10 @@ def cmd_interleave(a) -> int:
         done[(arm, iid)] = done.get((arm, iid), 0) + 1
     m_of = balanced_samples(done, arm_names, [it["id"] for it in items])
     partial = stop is not None or any(m < k for m in m_of.values())
+    pos_of = {it["id"]: n for n, it in enumerate(items)}
     summary = {"plan_sha256": plan_sha, "set_sha256": set_sha, "order": "item-interleaved (each pass: every item, every arm in "
-               + ", ".join(arm_names) + ")", "k": k, "partial": partial, "stop": stop, "schedule": log,
+               + ", ".join(arm_names) + ")", "order_seed": plan["order_seed"], "item_order": [pos_of[i] for i in order],
+               "k": k, "partial": partial, "stop": stop, "schedule": log,
                "balanced_samples": {str(i): m_of[it["id"]] for i, it in enumerate(items)}, "gate": gate, "arms": {}}
     lines = [f"# interleaved run: {len(items)} items x k {k} x {len(arm_names)} configs, item-interleaved", ""]
     if partial:
@@ -2985,10 +3064,12 @@ def cmd_interleave(a) -> int:
         if not sub:
             summary["arms"][arm] = {"subruns": 0}
             continue
-        man, res = merge_arm(sub, items, m_of, k, partial)
+        sealed = doc["visibility"] == "sealed"
+        man, res = merge_arm(sub, items, m_of, k, partial, sealed)
         if stop is not None:
             man["partial"] = True
-        sealed = doc["visibility"] == "sealed"
+        man["order_seed"] = plan["order_seed"]
+        man["launch_gate_margin"] = (gate or {}).get("margin_record")
         with open(os.path.join(out, arm, "manifest.json"), "w", encoding="utf-8") as fh:
             json.dump(man, fh, indent=1, ensure_ascii=False)
         with open(os.path.join(out, arm, "results.json"), "w", encoding="utf-8") as fh:
@@ -3000,7 +3081,9 @@ def cmd_interleave(a) -> int:
         lines.append(f"{arm}: {len(sub)} sub-runs, spent ${man['spent_usd']}; product turn-cap items {ch['product_cap_items']} "
                      f"(codes {ch['codes'] or 'none'}); runner-guard FAILED {len(ch['guard_findings'])}"
                      + (f" (product findings: {', '.join(ch['guard_findings'])})" if ch["guard_findings"] else "")
-                     + (f"; exposure ${man['exposure']['usd']}" if man.get("exposure") else ""))
+                     + (f"; exposure ${man['exposure']['usd']}" if man.get("exposure") else "")
+                     + f"; items ran {man['item_sets']['ran']['count']}, not run {man['item_sets']['not_run']['count']}"
+                     + (f" (families {man['item_sets']['not_run']['families']})" if man['item_sets']['not_run']['count'] else ""))
     if gate:
         lines += [""] + gate["lines"]
     with open(os.path.join(out, "interleave.json"), "w", encoding="utf-8") as fh:
@@ -3428,6 +3511,19 @@ def cap_policy_lines(manifest: dict) -> list:
     out = []
     if manifest.get("partial"):
         out += [f"**PARTIAL: the run stopped on the ledger / total cap ({manifest.get('stopped')}); the items after the stop are NOT_RUN.**", ""]
+        sets_ = manifest.get("item_sets")
+        if sets_:
+            for key, label in (("ran", "ran"), ("not_run", "NOT run")):
+                x = sets_[key]
+                out.append(f"items {label} in this config: {x['count']} ({', '.join(x['items']) or 'none'}); per family "
+                           + (", ".join(f"{f_} {n_}" for f_, n_ in x["families"].items()) or "none"))
+            out += ["a comparison pairs only the items every config completed (a NOT_RUN item is unscored and excluded on both sides)", ""]
+    lg_ = manifest.get("launch_gate_margin") or {}
+    gm_ = manifest.get("launch_gate") or {}
+    margin_ = lg_.get("value", gm_.get("margin"))
+    if margin_ is not None:
+        ov_ = (lg_.get("override") or {}).get("auth_sha256") or gm_.get("margin_override_auth_sha256")
+        out.append(f"launch-gate margin {float(margin_):g} (policy {MIN_MARGIN:g})" + (f"; BELOW POLICY, stated by the AUTH sha256 {ov_}" if float(margin_) < MIN_MARGIN else ""))
     ptu = manifest.get("product_turn_usd")
     if ptu:
         out.append(f"per-turn cap (UCT_AGENT_TURN_USD): stated ${ptu.get('stated')} (AUTH, owner-stated production value), read ${ptu.get('read')}, "
@@ -3801,9 +3897,12 @@ def cmd_run(a) -> int:
     ids = select_ids(getattr(a, "ids", None), doc)
     # batch 8n follow-up (joint cap policy (5)): a live run launches only under a PASSED launch gate (`launch-gate` /
     # `interleave` write it): N x max observed per config x margin <= the remaining budget. Refused, never shrunk.
+    gate_rec = None
     if a.mode == "live":
-        check_launch_gate_file(getattr(a, "launch_gate", None), getattr(a, "launch_gate_sha256", None), set_sha,
-                               a.max_usd_per_sample, getattr(a, "product_turn_usd", None))
+        g_ = check_launch_gate_file(getattr(a, "launch_gate", None), getattr(a, "launch_gate_sha256", None), set_sha,
+                                    a.max_usd_per_sample, getattr(a, "product_turn_usd", None))
+        gate_rec = {"sha256": str(a.launch_gate_sha256).strip().lower(), "margin": g_.get("margin"),
+                    "margin_override_auth_sha256": (g_.get("margin_override") or {}).get("auth_sha256"), "order_seed": g_.get("order_seed")}
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
     catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
     console_bound = None
@@ -4108,6 +4207,8 @@ def cmd_run(a) -> int:
                 "cap_hits": cap_hit_summary(results),
                 "partial": bool(model.stopped) and not str(model.stopped).startswith(RUNNER_GUARD_PREFIX),
                 "exposure": run_exposure(items, a.k, caps_read.get("turn_usd"), getattr(a, "budget_usd", None)),
+                # batch 8n margin override: the pinned gate's margin record (live), and which items ran / did not
+                "launch_gate": gate_rec, "item_sets": item_sets(results, items, sealed),
                 # batch 8l: the item selection (None = every item) and the k-sample budget (run cap = k x per-sample cap)
                 "ids_selected": ids, "max_usd_per_sample": getattr(a, "max_usd_per_sample", a.max_usd), "run_cap_usd": a.max_usd,
                 # the ids the panel actually ran (a record in every sample), in set order
@@ -5242,9 +5343,16 @@ def main(argv=None) -> int:
     lg = sub.add_parser("launch-gate", help="batch 8n follow-up: the launch gate of an interleave plan (N x max observed per config x margin <= remaining)")
     lg.add_argument("plan")
     lg.add_argument("--write", help="write the gate record here (a live sub-run pins it)")
+    for p_ in (lg,):
+        p_.add_argument("--gate-margin", type=float, default=None, help="REQUIRED: the AUTH's gate margin (policy >= 2; below 2 only with the AUTH override; floor 1)")
+        p_.add_argument("--margin-override-auth", default=None, help="the AUTH file stating `gate-margin: X` (a margin below 2)")
+        p_.add_argument("--margin-override-auth-sha256", default=None)
     il = sub.add_parser("interleave", help="batch 8n follow-up: run a plan ITEM-INTERLEAVED (every arm per item, then pass k=2), merged per arm")
     il.add_argument("plan")
     il.add_argument("--out", required=True)
+    il.add_argument("--gate-margin", type=float, default=None, help="REQUIRED when the plan is gated: the AUTH's gate margin")
+    il.add_argument("--margin-override-auth", default=None)
+    il.add_argument("--margin-override-auth-sha256", default=None)
     rc_ = sub.add_parser("reach", help="batch 8n: the planner-reach screens of several configurations' runs side by side")
     rc_.add_argument("run_dirs", nargs="+")
     rs = sub.add_parser("rescore", help="FREE: re-score an existing run's raw.jsonl with this scorer (no model, no panel); sealed = counts only")

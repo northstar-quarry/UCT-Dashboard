@@ -323,7 +323,8 @@ def test_the_console_bound_checks_all_k_samples(tmp_path, monkeypatch):
     # batch 8n follow-up re-pin: the AUTH's per-turn cap and a PASSED launch gate (joint cap policy), so the Console bound
     # stays the check under test
     gate = tmp_path / "gate.json"
-    gate.write_text(json.dumps({"ok": True, "set_sha256": "0" * 64, "guard_usd": 5.0, "configs": {"A": {"product_turn_usd": 0.25}}}), encoding="utf-8")
+    gate.write_text(json.dumps({"ok": True, "set_sha256": "0" * 64, "guard_usd": 5.0, "margin": 2.0,     # 8n margin re-pin
+                                "configs": {"A": {"product_turn_usd": 0.25}}}), encoding="utf-8")
     a.product_turn_usd, a.launch_gate, a.launch_gate_sha256 = 0.25, str(gate), ab.sha256_file(str(gate))
     with pytest.raises(ab.Refused, match=r"Console bound: .* \+ this run's cap \$15.00"):
         ab.cmd_run(a)                 # 30.01 + 3 x 5 = 45.01 > 45

@@ -495,7 +495,7 @@ def test_console_bound_is_a_code_constant_no_env_flag_or_file_raises_it(monkeypa
 
 def _passed_gate(tmp_path, guard):
     p = tmp_path / "gate.json"
-    p.write_text(json.dumps({"ok": True, "problems": [], "set_sha256": "0" * 64, "guard_usd": guard,
+    p.write_text(json.dumps({"ok": True, "problems": [], "set_sha256": "0" * 64, "guard_usd": guard, "margin": 2.0,   # 8n margin re-pin
                              "configs": {"A": {"product_turn_usd": 0.25}}}), encoding="utf-8")
     return {"launch_gate": str(p), "launch_gate_sha256": ab.sha256_file(str(p))}
 
