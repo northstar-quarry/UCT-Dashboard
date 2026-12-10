@@ -22,7 +22,10 @@
 // Never flushed: the bytes a crash loses are a torn end, and that is cut.
 // A split clears nothing: these are the bytes today.bin would give, and the split guard is the seed's (engine.serves).
 // ⭐ ONE TAB. The device store's leader alone opens it, and the handle is exclusive (io.js): a worker that finds it open
-// elsewhere keeps nothing and reads today.bin, as before.
+// elsewhere looks once more BUSY_RETRY_MS later (a reload: the page before may not have let it go yet), then keeps nothing
+// and reads today.bin, as before.
+// ⭐ THE FIRST TO GO. A bar pack short of room takes this file's before any other pack's (engine.js `spare`): a load then
+// only downloads the day, as before.
 //
 // THE FILE: 'UMK1', version (1 byte), 3 zero bytes, u32 day (yyyymmdd), u32 0, f64 repaired_at_ms (0: none); then u32
 // length + frame, repeated.
@@ -33,6 +36,8 @@ export const KEEP_FILE = 'today.frames'
 export const KEEP_HEAD = 24
 /** Never more than this on the disk (a full day is ~25-45 MB). */
 export const MAX_BYTES = 128 * 1024 * 1024
+/** The file open elsewhere is looked at once more after this long (ms). */
+export const BUSY_RETRY_MS = 250
 /** One read or copy at a time is this long (bytes), so the worker's reads run in between. */
 const READ_SLICE = 2 * 1024 * 1024
 const MAGIC = [0x55, 0x4d, 0x4b, 0x31]   // 'UMK1'
@@ -83,7 +88,8 @@ export function* keptFrames(body, day) {
  * @param {() => Promise<boolean>} [o.room]  may a day's file be begun here? (asked when there is none of the day yet)
  * @param {() => Promise<void>} [o.yieldTo]  gives the thread back between two slices of a read
  */
-export function createDayKeep({ io, room = async () => true, yieldTo = () => new Promise((r) => setTimeout(r, 0)) }) {
+export function createDayKeep({ io, room = async () => true, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
+  wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let h = null            // the open handle
   let day = null          // 'YYYY-MM-DD' the file is of, once it takes frames
   let repaired = 0        // the publisher's repair it was kept under (0: none)
@@ -112,9 +118,18 @@ export function createDayKeep({ io, room = async () => true, yieldTo = () => new
 
   async function _open(d, rep) {
     if (off) return null
+    const isBusy = (e) => e?.name === 'NoModificationAllowedError'
     try {
-      if (!h) h = await io.open(KEEP_FILE, { create: true })
-    } catch (e) { off = e?.name === 'NoModificationAllowedError' ? 'busy' : 'failed:open'; return null }
+      if (!h) {
+        h = await io.open(KEEP_FILE, { create: true }).catch(async (e) => {
+          if (!isBusy(e)) throw e
+          await wait(BUSY_RETRY_MS)
+          if (off) throw e
+          return io.open(KEEP_FILE, { create: true })
+        })
+      }
+    } catch (e) { off ??= isBusy(e) ? 'busy' : 'failed:open'; return null }
+    if (off) { _close(); return null }        // (given up while it was being opened: `spare`)
     try {
       const size = h.size()
       const head = new Uint8Array(KEEP_HEAD)
@@ -186,6 +201,20 @@ export function createDayKeep({ io, room = async () => true, yieldTo = () => new
       taking = false
       if (!h) { dropNext = true; return }
       try { h.truncate(0) } catch { _fail('failed:write') }
+    },
+    /** A bar pack needs its room: gone, for the rest of this worker. Resolves to the bytes given back. */
+    spare() {
+      off = 'no-room'
+      taking = false
+      const run = chain.then(async () => {
+        let bytes = 0
+        try { if (!h) h = await io.open(KEEP_FILE); bytes = h.size() } catch { /* none, or open elsewhere */ }
+        _close()
+        try { await io.remove(KEEP_FILE) } catch { return 0 }
+        return bytes
+      })
+      chain = run
+      return run
     },
     /** Let the file go (another worker may take it). */
     close() { taking = false; _close() },

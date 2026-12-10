@@ -339,6 +339,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
    *  flight (so the overlay knows the seed's symbols); the app's visibility recorded on every ask. */
   /** Today's frames, kept across a page reload (lib/minuteFrames/dayKeep.js; off: what an earlier page kept goes). */
+  let dayKeep = null
+  /** ...given up: a bar pack is short of room (engine.js `spare`). */
+  const _spareDay = () => (dayKeep ?? createDayKeep({ io: disk })).spare()
   function _dayKeep(on) {
     if (!disk) return null
     if (on !== true) { Promise.resolve(disk.remove(KEEP_FILE)).catch(() => {}); return null }
@@ -350,7 +353,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         return !(e.quota - e.usage < KEEP_ROOM_BYTES)
       } catch { return true }
     }
-    return createDayKeep({ io: disk, room, yieldTo: _yieldBehindUrgent })
+    return (dayKeep = createDayKeep({ io: disk, room, yieldTo: _yieldBehindUrgent }))
   }
 
   function _live(visible, { atOpen = false, openedAt = null, sentAt = null, keepToday = false } = {}) {
@@ -565,11 +568,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     let st = null
     try { st = overlay ? overlay.state() : null } catch { st = null }
     const through = st && st.lastMinute != null ? (st.lastMinute + 1) * 60 : null
-    let consumer = null
-    try { consumer = feed?.status()?.consumer ?? null } catch { consumer = null }
+    let consumer = null, keep = null
+    try { const f = feed?.status(); consumer = f?.consumer ?? null; keep = f?.keep ?? null } catch { consumer = null }
     return {
       now: now(), through, day: st?.day ?? null, running: !!feed?.running(), gate: { ...gate },
-      catchUps: consumer?.catchUps ?? [], urgentAtYield,
+      catchUps: consumer?.catchUps ?? [], urgentAtYield, ...(keep ? { keep } : {}),
     }
   }
 
@@ -601,7 +604,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         disk = io
         if (!io) { post({ type: 'status', role: 'leader', supported: false }); return }
         engine = createDeviceEngine({
-          io, fetchFn, now: clock,
+          io, fetchFn, now: clock, spare: _spareDay,
           // a pack download pauses while a chart read was asked within downloadQuietMs (engine.js; 0: never)
           busy: downloadQuietMs > 0 ? () => quietClock() - lastUrgentAt < downloadQuietMs : null,
           ...engineOpts,

@@ -233,10 +233,15 @@ describe('today kept across a reload', () => {
     }
     const shared = memoryIO()
     const other = await shared.open(KEEP_FILE, { create: true })
-    const busy = await load(REGULAR, 599, { disk: shared })
+    const waits = []
+    const busy = await load(REGULAR, 599, { disk: shared, keepOpts: { wait: async (ms) => { waits.push(ms) } } })
     expect(busy.state).toEqual(fresh)
     expect(busy.keep.status().off).toBe('busy')
-    other.close()
+    expect(waits, 'looked at once more').toEqual([250])
+    // ...and let go meanwhile (the page before this one): kept as ever
+    const late = await load(REGULAR, 599, { disk: shared, keepOpts: { wait: async () => { other.close() } } })
+    expect(late.keep.status()).toMatchObject({ off: null, taking: true, seq: 599 })
+    late.close()
     const full = memoryIO()
     const none = await load(REGULAR, 599, { disk: full, keepOpts: { room: async () => false } })
     expect(none.state).toEqual(fresh)
@@ -249,6 +254,35 @@ describe('today kept across a reload', () => {
     const { disk } = await keptThrough(REGULAR, 591)
     const has = await load(REGULAR, 599, { disk, keepOpts: { room: async () => { throw new Error('asked') } } })
     expect(has.st.catchUps.at(-1).kept.frames).toBe(592)
+  })
+
+  it('K7b given up for a pack: its bytes back, and nothing kept again', async () => {
+    const { disk } = await keptThrough(REGULAR, 591)
+    const size = fileOf(disk).length
+    const idle = createDayKeep({ io: disk })
+    expect(await idle.spare()).toBe(size)
+    expect(disk.files.has(KEEP_FILE)).toBe(false)
+    expect(await idle.spare(), 'none left').toBe(0)
+    expect(await idle.open(REGULAR.iso)).toBe(null)
+    expect(disk.files.has(KEEP_FILE)).toBe(false)
+    // ...while it is taking frames, and while it is being read
+    const r = await load(REGULAR, 591, { disk })
+    const n = fileOf(disk).length
+    expect(await r.keep.spare()).toBe(n)
+    r.keep.add(REGULAR.iso, decodeFrame(REGULAR.frames.get(592)), REGULAR.frames.get(592))
+    expect(r.keep.status()).toMatchObject({ taking: false, off: 'no-room' })
+    expect(disk.files.has(KEEP_FILE)).toBe(false)
+    const { disk: d2 } = await keptThrough(REGULAR, 591)
+    const k = createDayKeep({ io: d2, yieldTo: () => Promise.resolve() })
+    const [, freed] = await Promise.all([k.open(REGULAR.iso).then((b) => { k.cut(REGULAR.iso, 10, 3); return b }), k.spare()])
+    expect(freed).toBeGreaterThan(0)
+    expect(k.status().taking).toBe(false)
+    expect(d2.files.has(KEEP_FILE)).toBe(false)
+    // another worker holds it: nothing given back, and nothing thrown
+    const held = memoryIO()
+    const other = await held.open(KEEP_FILE, { create: true })
+    expect(await createDayKeep({ io: held }).spare()).toBe(0)
+    other.close()
   })
 
   it('K8 the read gives the thread back, and a replayed frame is never called its own minute file', async () => {

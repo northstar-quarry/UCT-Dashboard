@@ -4,6 +4,7 @@
 //   F2 (red first) a re-sync empties it, except one for a new seed (the frames are right, the tickers changed)
 //   F3 stopping the feed lets the file go
 //   F4 the worker: kept only when the page says so, by whichever tab asks; otherwise what an earlier page kept is removed
+//   F6 a bar pack short of room takes it first, whether this page keeps it or an earlier one did
 //   F5 the page says so only when its switch is '1'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
@@ -125,6 +126,25 @@ describe('the worker', () => {
     expect(r.core.feed().status().keep.off).toBe('no-room')
     r.core.close()
   })
+
+  for (const keepToday of [true, false]) {
+    it(`F6 a pack short of room takes the file's (the switch ${keepToday ? 'on' : 'off, left by an earlier page'})`.slice(0, 80), async () => {
+      const r = rig()
+      await r.seeded()
+      if (keepToday) {
+        await r.ask({ op: 'live', visible: true, atOpen: true, keepToday })
+        await settle()
+        await r.made[0].opts.keep.open('2026-11-27', 0)
+        expect((await r.ask({ op: 'liveTiming' })).keep, 'the sweep reads it').toMatchObject({ off: null, taking: true })
+      }
+      expect(r.disk.files.has(KEEP_FILE)).toBe(true)
+      r.core.engine().setDisk({ free: 1, total: 128e9 })
+      await r.core.engine().ingestAll(manifest)
+      expect(r.disk.files.has(KEEP_FILE)).toBe(false)
+      if (keepToday) expect((await r.ask({ op: 'liveTiming' })).keep).toMatchObject({ off: 'no-room', taking: false })
+      r.core.close()
+    })
+  }
 })
 
 describe('the page', () => {
