@@ -308,12 +308,9 @@ def tick(clock=None) -> int:
     if mode() != "on" or time.time() - _looked[0] < LOOK_S or _must_stop(clock()):
         return 0
     _looked[0] = time.time()
-    first = _planned()
-    held = _packs_hold() if first is not None else 0.0
-    if first is None or first > held:
-        return 0
-    n = write(held, lambda: _must_stop(clock()))
-    _log.warning("[vendor-check] %d bars written", n)
+    n = write(_packs_hold(), lambda: _must_stop(clock())) if _planned() else 0
+    if n:
+        _log.warning("[vendor-check] %d bars written", n)
     return n
 
 

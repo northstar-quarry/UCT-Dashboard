@@ -550,6 +550,32 @@ def test_a_bar_found_twice_is_listed_from_both(sq):
     assert feed() == {("5", "AAA"): [[TEN, list(one[:4]), list(right)], [TEN, list(two[:4]), list(right)]]}
 
 
+def test_a_bar_massive_changed_since_is_listed_as_it_now_is(sq):
+    s, v = sq
+    put(sq, "AAA", DAY)
+    right = stored(s, "AAA", "5")[TEN]
+    spoil(s, "AAA", "5", TEN, c=77.5, l=77.0)
+    one = stored(s, "AAA", "5")[TEN]
+    run()
+    v["by"]["AAA"][5] = [{**b, "c": b["c"] - 0.05} if b["t"] == TEN else b for b in v["by"]["AAA"][5]]
+    run(night=NIGHT + 1)
+    now = stored(s, "AAA", "5")[TEN]
+    assert now != right and [x for x in feed()[("5", "AAA")] if x[0] == TEN] == [
+        [TEN, list(one[:4]), list(now)], [TEN, list(right[:4]), list(now)]]
+
+
+def test_at_four_in_the_morning_the_rest_wait(sq):
+    s, _v = sq
+    damaged(sq, "AAA", "BBB")
+    check_only()
+    built()
+    hours = iter([AT, AT, AT + timedelta(hours=6, minutes=1)])
+    vc._looked[0] = 0.0
+    assert vc.tick(lambda: next(hours)) == 2
+    assert found("AAA") == {} and found("BBB") != {} and vc._planned()
+    assert tick(AT + timedelta(days=1)) == 2 and found("BBB") == {}
+
+
 def test_what_was_planned_and_not_written_is_planned_anew(sq):
     s, v = sq
     damaged(sq, "AAA")
