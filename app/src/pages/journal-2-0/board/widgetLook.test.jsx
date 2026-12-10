@@ -152,6 +152,7 @@ describe('a setting changes what is drawn', () => {
     const a = render(<EngineWidget card={{ payload: NUM }} />)
     const view = () => screen.getByTestId('built-number-view')
     expect(view().getAttribute('data-fig')).toBeNull()
+    expect(view().hasAttribute('data-lone')).toBe(true)             // one figure alone takes the room
     expect(view().getAttribute('data-align')).toBeNull()
     const full = view().textContent
     a.unmount()
