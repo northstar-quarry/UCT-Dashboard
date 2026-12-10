@@ -2048,18 +2048,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐ A COMPILE CHECK (no bars: the member door's probe) computes no value, so the author's
   // default stands in there — a time default this lane cannot read exactly stands in as 0 —
   // and the door can mint the document the member then picks for.
+  const awaitingPickRefusal = (call, name, at) => {
+    const named = (call.args || []).find((a) => a && a.name === 'title')
+    const positional = (call.args || []).filter((a) => a && !a.name)[1]
+    const t = named ? named.value : positional ? positional.value : null
+    const label = t && t.type === 'string' && t.value ? t.value : name
+    return new RuntimeRefusal('runtime:awaiting-pick', awaitingPickSentence(label), at)
+  }
   const bindPickInput = (call, name, at) => {
     const pick = pickOf(call)
     if (!pick) return call
     if (inputs && typeof inputs === 'object' && Object.prototype.hasOwnProperty.call(inputs, name)
       && inputs[name] !== undefined) return call
-    if (bars.length > 0) {
-      const named = (call.args || []).find((a) => a && a.name === 'title')
-      const positional = (call.args || []).filter((a) => a && !a.name)[1]
-      const t = named ? named.value : positional ? positional.value : null
-      const label = t && t.type === 'string' && t.value ? t.value : name
-      throw new RuntimeRefusal('runtime:awaiting-pick', awaitingPickSentence(label), at)
-    }
+    // "are there bars at all" (the count's class `none`, `buildBarCountClass`): a run waits, a compile check does not
+    if (bars.length > 0) throw awaitingPickRefusal(call, name, at)
     if (pick !== 'time' || atObjectDoor) return call
     const args = (call.args || []).filter((a, i) => !(a && a.name === 'confirm')
       && !(a && !a.name && (call.args || []).filter((x) => x && !x.name).indexOf(a) === 5))
