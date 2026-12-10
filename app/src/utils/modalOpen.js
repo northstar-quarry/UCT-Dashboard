@@ -24,8 +24,15 @@
  * accessibility bug anyway.
  */
 
-/** Every selector that means "a modal is on screen". */
-const MODAL_SELECTOR = '[role="dialog"],[aria-modal="true"],dialog[open]'
+/**
+ * Every selector that means "a modal is on screen".
+ *
+ * ⛔ (2026-12-09) `data-chart-keys-through` is the one opt-out: a read-only card a CLICK ON THE CHART opens (the
+ * earnings card), with nothing in it to type into. A click on the chart is how a member arms type-to-search, so a card
+ * that came up under that click held every key off: a ticker typed next, and its Enter, did nothing at all. Never put it
+ * on a dialog that has an input, a form or a question in it.
+ */
+const MODAL_SELECTOR = '[role="dialog"]:not([data-chart-keys-through]),[aria-modal="true"],dialog[open]'
 
 /**
  * True when a modal dialog is open.

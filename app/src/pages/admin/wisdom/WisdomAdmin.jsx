@@ -530,7 +530,7 @@ function ArchivePanel() {
   return (
     <div>
       <p className={styles.muted}>
-        TSDR trader archive: {stats.records} records · {stats.calls} calls. Paid members read it at /trader-archive.
+        TSDR trader archive: {stats.records} records · {stats.calls} calls. Paid members read it in The Desk, on its Archive tab (/desk?section=archive).
       </p>
       <form className={styles.filterRow} onSubmit={(e) => { e.preventDefault(); setSym(tickerInput.trim().toUpperCase()) }}>
         <label className={styles.noteLabel} htmlFor="archive-ticker">Ticker</label>
