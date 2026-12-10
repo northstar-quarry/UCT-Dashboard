@@ -32,6 +32,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
+import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   buildRows, hiddenCount, qualityFacts, expansionModel, shortLabel,
 } from './earningsRows'
@@ -243,9 +244,9 @@ export default function DockEarnings({ sym }) {
   const bodyRef = useRef(null)
   const moreRef = useRef(null)
 
-  const { data: intel, isLoading, error: intelError, mutate: retryIntel } = useSWR(
-    sym ? `/api/earnings-intel/${encodeURIComponent(sym)}` : null,
-    jsonFetcher, { revalidateOnFocus: false, dedupingInterval: 300000 })
+  // Held on this device (lib/earningsPack.js): the table is in the same render as the symbol.
+  const { data: intel, isLoading, error: intelError, mutate: retryIntel } = useEarningsIntel(
+    sym, { fetcher: jsonFetcher })
 
   // A symbol change arrives from OUTSIDE this component (the chart), so it has
   // no handler to hang the reset on — the legitimate effect case.
