@@ -711,6 +711,14 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const refused = () => copyRefused(requestedSym, tf)
         const landWhole = (outcome) => { if (outcome === 'error' || outcome === 'nodata' || (whole() && !refused())) land(outcome) }
         P.prepareDailyForDisplay(requestedSym, tf, { signal: ctl.signal, cover: need }).then(landWhole, () => land('error'))
+        // (a refused copy still reads as prepared, so that prepare asks nothing: the answer is asked for here, at a shown
+        // chart's rank. One that settled with no answer leaves the copy refused: shown, as any failure is)
+        if (refused()) {
+          try {
+            Promise.resolve(storePrefetch.askForDisplay(requestedSym, tf, { signal: ctl.signal }))
+              .then(() => landWhole(refused() ? 'error' : 'current'), () => land('error'))
+          } catch { land('error') }
+        }
         const bound = setTimeout(() => landWhole('hold-timeout'), DAILY_HOLD_MAX_MS)
         // ⛔ (2026-11-28, #3034) NEVER A 30-ROW CUT AS THE CHART: at the guard, a cut tail still short of its cover asks it
         // (or finds it still out) and the hold waits for it (the watcher lands it), bounded by HANG_COVER_GRACE_MS; past

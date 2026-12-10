@@ -1,10 +1,9 @@
 // prefetch.dailyCopyRefused: would the chart refuse to paint the daily copy held for a symbol (2026-12-09)? The chart's own
 // verdict (marketSession.dailyCachePaintVerdict: useBarSnapshotBars `_dailyLocalRefused`) on the same tail, saved time,
-// clock and seed. And the switch's daily prepare asks the server for such a copy instead of reporting on it.
+// clock and seed. Read by the switch (useSymbolHandoff.refusedCopy.test.jsx).
 //   P1 Wednesday 22:00 ET, a copy ending Tuesday: refused; one ending Wednesday: painted
 //   P2 the chart could state today itself (its seed): not refused, as the chart paints it
 //   P3 an answered key, nothing held, W / M, a breadth series: never
-//   P4 the prepare: a refused copy does not satisfy it (the server is asked); one that paints does (nothing asked)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -32,7 +31,7 @@ afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'
 const seedable = { on: false }
 function boot() {
   seedable.on = false
-  const server = installFakeBarsServer()
+  installFakeBarsServer()
   const store = createBarStore({ stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null, device: null })
   const pf = createPrefetch({ store, tickerMeta: () => {}, now: () => Date.now(), seedable: () => seedable.on })
   /** The copy this browser saved, as the hydrate leaves it: local rows, no server answer. */
@@ -44,7 +43,7 @@ function boot() {
     vi.spyOn(store.persist, 'savedAtOf').mockReturnValue(savedAt)
     return key
   }
-  return { server, store, pf, saved }
+  return { store, pf, saved }
 }
 
 describe('dailyCopyRefused', () => {
@@ -77,29 +76,8 @@ describe('dailyCopyRefused', () => {
     installSymbolIds({ isBreadth: (s) => s === 'EFSC' })
     try { expect(w.pf.dailyCopyRefused('EFSC', 'D')).toBe(false) } finally { installSymbolIds({}) }
     expect(w.pf.dailyCopyRefused('EFSC', 'D'), 'CONTROL').toBe(true)
-    w.store.registry.dispatch(key, { type: ACTION.REST_FULL, key, gen: w.store.registry.getSnapshot(key).gen, payload: { sym: 'EFSC', tf: 'D', bars: rows(8) } })
-    if (w.store.peek(key).restSeen) expect(w.pf.dailyCopyRefused('EFSC', 'D')).toBe(false)
-  })
-})
-
-describe('P4 the switch\'s daily prepare', () => {
-  const prepare = async (end) => {
-    const w = boot()
-    w.saved('EFSC', rows(end), end === 9 ? NOW - 60_000 : Date.UTC(2026, 11, 9, 2))
-    vi.spyOn(w.store, 'deepPending').mockReturnValue(false)        // its deep history joined on an earlier visit
-    let out
-    w.pf.prepareDailyForDisplay('EFSC', 'D', {}).then((v) => { out = v })
-    await vi.advanceTimersByTimeAsync(300)
-    return { w, out: () => out }
-  }
-  it('a refused copy: the server is asked, and nothing is reported before it answers', async () => {
-    const { w, out } = await prepare(8)
-    expect(w.server.calls.filter((c) => c.q.sym === 'EFSC' && c.q.tf === 'D' && !c.q.history).length).toBeGreaterThan(0)
-    expect(out()).toBeUndefined()
-  })
-  it('CONTROL: a copy the chart paints is reported, and nothing is asked', async () => {
-    const { w, out } = await prepare(9)
-    expect(out()).toBe('current')
-    expect(w.server.calls.filter((c) => c.q.sym === 'EFSC')).toEqual([])
+    const held = w.store.peek(key)
+    vi.spyOn(w.store, 'peek').mockReturnValue({ ...held, restSeen: true })
+    expect(w.pf.dailyCopyRefused('EFSC', 'D'), 'the server has answered').toBe(false)
   })
 })

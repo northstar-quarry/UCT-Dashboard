@@ -2033,9 +2033,7 @@ export function createPrefetch(o = {}) {
       if (!typedAhead && !viaHydrate) _deviceNow(key)
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
       if (!S().deepPending?.(key)) {
-        // (2026-12-09) ...and a copy the chart would refuse never satisfies it: only the server's answer does, asked now
-        const refused = dailyCopyRefused(sym, tf)
-        const s = await ensure(key, { until: DAILY_PREPARED, priority: refused ? rank : 'urgent', signal, _s0: s0 ?? null, cover, ...(refused ? { local: false } : null) })
+        const s = await ensure(key, { until: DAILY_PREPARED, priority: 'urgent', signal, _s0: s0 ?? null, cover })
         return _outcome(s, { aborted: !!signal?.aborted, date: true })
       }
       S().deepPrime?.(key, { priority: rank, want: true, wantSignal: signal })   // (joins the one above, if it left)

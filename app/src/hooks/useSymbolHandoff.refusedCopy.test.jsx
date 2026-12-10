@@ -11,6 +11,8 @@ const st = { refused: true, answered: false, device: false }
 let report = null
 const wakes = new Set()
 const dailyMock = vi.fn(() => new Promise((r) => { report = r }))
+let settleAsk = null
+const askMock = vi.fn(() => new Promise((r) => { settleAsk = r }))
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true, peekBars: () => null, holdsBars: () => true, lakePending: () => false,
   deepPending: () => false,                                                  // the deep history joined on an earlier visit
@@ -18,6 +20,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   dailyCopyRefused: (sym, tf) => st.refused && !st.answered && sym === 'BBB' && tf === 'D',
   devicePaints: () => st.device, deviceVerdict: () => ({ paints: false, reason: 'held:idb', held: 'idb' }), deviceHold: () => null,
   prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: (...a) => dailyMock(...a), prefetchBarsToIDB: () => {},
+  askForDisplay: (...a) => askMock(...a),
   watch: (sym, tf, o, cb) => { wakes.add(cb); return () => wakes.delete(cb) },
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
@@ -32,7 +35,7 @@ const flip = (tf = 'D') => {
   act(() => { h.rerender({ s: 'BBB' }) })
   return h
 }
-beforeEach(() => { vi.useFakeTimers(); Object.assign(st, { refused: true, answered: false, device: false }); report = null; wakes.clear(); dailyMock.mockClear() })
+beforeEach(() => { vi.useFakeTimers(); Object.assign(st, { refused: true, answered: false, device: false }); report = null; wakes.clear(); dailyMock.mockClear(); askMock.mockClear(); settleAsk = null })
 afterEach(() => { vi.useRealTimers() })
 
 describe('a saved daily copy the chart refuses', () => {
@@ -40,6 +43,7 @@ describe('a saved daily copy the chart refuses', () => {
     const { result } = flip()
     expect(result.current).toBe('AAA')
     expect(dailyMock).toHaveBeenCalledTimes(1)
+    expect(askMock.mock.calls.map((c) => [c[0], c[1]]), 'the prepare asks nothing for a held copy: the switch asks').toEqual([['BBB', 'D']])
     await act(async () => { report('current'); await Promise.resolve() })     // reported on the refused copy itself
     expect(result.current).toBe('AAA')
     await act(async () => { await vi.advanceTimersByTimeAsync(DAILY_HOLD_MAX_MS + 50) })
@@ -63,10 +67,32 @@ describe('a saved daily copy the chart refuses', () => {
     st.refused = false
     expect(flip().result.current).toBe('BBB')
     expect(dailyMock).not.toHaveBeenCalled()
+    expect(askMock).not.toHaveBeenCalled()
   })
 
   it('W and M are not asked this rule', () => {
     expect(flip('W').result.current).toBe('BBB')
+  })
+
+  it('the answer itself shows it, and one that settled with no answer shows it as a failure would', async () => {
+    const a = flip()
+    st.answered = true
+    await act(async () => { settleAsk({}); await Promise.resolve() })
+    expect(a.result.current).toBe('BBB')
+    a.unmount()
+    st.answered = false
+    const b = flip()
+    expect(b.result.current).toBe('AAA')
+    await act(async () => { settleAsk(null); await Promise.resolve() })
+    expect(b.result.current).toBe('BBB')
+  })
+
+  it('a newer pick gives the request up', () => {
+    const { rerender } = flip()
+    const signal = askMock.mock.calls[0][2].signal
+    expect(signal.aborted).toBe(false)
+    act(() => { rerender({ s: 'CCC' }) })
+    expect(signal.aborted).toBe(true)
   })
 
   it('a failed prepare still shows the new symbol, and so does the hang guard', async () => {
