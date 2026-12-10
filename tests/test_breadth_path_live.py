@@ -190,19 +190,22 @@ def _stores(tmp_path):
     pc.execute("CREATE TABLE v2_session (date TEXT)")
     pc.executemany("INSERT INTO v2_session VALUES(?)", [("2026-09-24",), (D,), ("2026-10-05",)])
     st = sqlite3.connect(str(tmp_path / "store.db"))
-    st.execute("CREATE TABLE live_session (date TEXT, seq INTEGER, compute_vintage TEXT)")
-    st.executemany("INSERT INTO live_session VALUES(?,?,?)", [(D, 1, "v1"), ("2026-10-05", 2, "v2x")])
+    st.execute("CREATE TABLE live_session (date TEXT, seq INTEGER, compute_vintage TEXT, vintage_exception TEXT)")
+    st.executemany("INSERT INTO live_session VALUES(?,?,?,?)", [(D, 1, "v1", ""), ("2026-10-05", 2, "v2x", "")])
     return ps, pc, st
 
 
-def test_the_plan_is_every_published_live_era_session_still_lacking_a_kept_path(tmp_path):
+def test_the_plan_is_every_published_live_era_session_still_lacking_a_kept_path(monkeypatch, tmp_path):
     ps, pc, st = _stores(tmp_path)
+    for v in ("v1", "v2"):
+        os.makedirs(tmp_path / "archive" / v)
+    monkeypatch.setattr(bpl, "ARCHIVE", str(tmp_path / "archive"))
     c = bpl.open_paths(str(tmp_path / "p.db"))
     got = bpl.plan(c, ps, pc, st)
     assert got == {"producer": [(D, "v1"), ("2026-10-05", "v2")], "exch": [(D, "v1"), ("2026-10-05", "v2x")]}
     for u in ("uct", "us", "nyse", "nasdaq"):
         bpl.keep(c, u, D, _blob(), 1, 0, 0, "x", "v1")
-    bpl.refuse(c, "us", "2026-10-05", "x")
+    bpl.refuse(c, "us", "2026-10-05", "x", "v2")
     got = bpl.plan(c, ps, pc, st)
     assert got["producer"] == [("2026-10-05", "v2")]          # uct still lacks it; only us is waiting
     assert got["exch"] == [("2026-10-05", "v2x")]
@@ -313,3 +316,35 @@ def test_the_exchange_leg_refuses_when_the_rerun_membership_differs_from_the_sto
     member["B"] = ["s", "k", "UNRESOLVED"]
     res = bpl.exch_session(D, "v1", st, hist, run=run)
     assert res["nyse"] == ("refuse", "membership differs for 1 ticker(s)")
+
+
+def test_a_refusal_waits_only_on_the_vintage_it_was_refused_on(tmp_path):
+    c = bpl.open_paths(str(tmp_path / "p.db"))
+    bpl.refuse(c, "us", D, "FileNotFoundError", "owner")
+    bpl.refuse(c, "us", D, "FileNotFoundError", "owner")
+    assert c.execute("SELECT attempts FROM path_live_refusal").fetchone()[0] == 2
+    wait = bpl.due(c)
+    assert bpl.waiting(wait, "us", D, "owner") and not bpl.waiting(wait, "us", D, "substitute")
+    bpl.refuse(c, "us", D, "rows differ", "substitute")                  # a new vintage starts counting again
+    assert c.execute("SELECT attempts FROM path_live_refusal").fetchone()[0] == 1
+    c.execute("UPDATE path_live_refusal SET reason='legacy'")             # pre-vintage records never block
+    assert not bpl.waiting(bpl.due(c), "us", D, "owner")
+
+
+def test_a_missing_owner_vintage_uses_only_the_owner_approved_declared_substitute(tmp_path):
+    os.makedirs(tmp_path / "own")
+    a = str(tmp_path)
+    assert bpl.producer_vintage(D, "own", {D: "sub"}, a) == "own"          # the owner, when archived, always wins
+    assert bpl.producer_vintage(D, "gone", {D: "sub"}, a) == "sub"         # declared substitution for this session
+    assert bpl.producer_vintage(D, "gone", {}, a) == "gone"                # undeclared: fail closed on the owner
+
+
+def test_the_plan_takes_the_substitute_only_from_a_session_with_a_declared_exception(monkeypatch, tmp_path):
+    ps, pc, st = _stores(tmp_path)
+    st.execute("UPDATE live_session SET vintage_exception='{\"declared\": 1}' WHERE date=?", (D,))
+    monkeypatch.setattr(bpl, "ARCHIVE", str(tmp_path / "archive-empty"))
+    got = bpl.plan(bpl.open_paths(str(tmp_path / "p.db")), ps, pc, st)
+    assert got["producer"] == [(D, "v1"), ("2026-10-05", "v2")]            # D: substitute v1 (the store's); else owner
+    st.execute("UPDATE live_session SET compute_vintage='v1sub' WHERE date=?", (D,))
+    got = bpl.plan(bpl.open_paths(str(tmp_path / "p.db")), ps, pc, st)
+    assert got["producer"][0] == (D, "v1sub")

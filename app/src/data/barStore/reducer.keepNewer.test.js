@@ -113,6 +113,33 @@ describe('K3 SXC 60m: the device\'s forming bar', () => {
     s = reduce(s, push({ v: 520 }, 2500), ctx)
     expect(s.developing?.h).toBe(hi)
   })
+  it('a forming bar an earlier answer brought: the next answer for it, and the frame after, never bring its high down', () => {
+    const w = saved('5', NPFD)
+    const t = at(WED, hm(10, 45))
+    const hi = px(t).h + 5
+    let s = reduce(w.s, full('5', [...w.yest, ...w.today], { developing: row(t, 1, { h: hi, v: 500 }) }), ctx)
+    s = reduce(s, full('5', [...w.yest, ...w.today], { history_rev: 6, series_rev: 1001 }), ctx)
+    expect([s.developing?.t, s.developing?.src, s.developing?.h], 'NON-VACUITY: kept').toEqual([t, DEV_SRC.LOCAL, hi])
+    s = reduce(s, full('5', [...w.yest, ...w.today], { history_rev: 6, series_rev: 2000, developing: row(t, 1, { v: 120 }) }), ctx)
+    expect(s.developing?.h).toBe(hi)
+    s = reduce(s, { type: ACTION.PUSH_BAR, event: { sym: 'THIN', tf: '5', bar: { ...row(t, 1, { v: 520 }), t: t * 1000 }, rev: 2500 } }, ctx)
+    expect(s.developing?.h).toBe(hi)
+  })
+  for (const [tf, t] of [['D', '2026-11-18'], ['W', '2026-11-20'], ['M', '2026-11-30']]) {
+    it(`CONTROL ${tf}: a saved bad wick, corrected since, goes at the server's next answer; it is not kept to the end of the ${tf}`, () => {
+      const K = keyOf({ sym: 'THIN', tf })
+      const b = (h, over = {}) => ({ t, o: 100, h, l: 99, c: 101, v: 500, ...over })
+      const ans = (rev) => ({ type: ACTION.REST_FULL, payload: { ticker: 'THIN', tf, contract: 1, cache_key: `b1:THIN:${tf}:plain`, history_rev: 5, series_rev: rev, tail_status: 'current',
+        bars: [{ t: '2026-10-30', o: 90, h: 95, l: 89, c: 94, v: 900 }], developing: b(102, { v: 510 }) } })
+      let s = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { sym: 'THIN', bars: [{ t: '2026-10-30', o: 90, h: 95, l: 89, c: 94, v: 900 }, b(150)],
+        cache_key: `b1:THIN:${tf}:plain`, history_rev: 5, saved_at: NOW - 60000 } }, ctx)
+      expect([s.developing?.src, s.developing?.h], 'NON-VACUITY: the saved wick').toEqual([DEV_SRC.LOCAL, 150])
+      s = reduce(s, ans(1000), ctx)
+      expect(s.developing?.h, 'NON-VACUITY: the first answer, not proved past the save, still shows it').toBe(150)
+      s = reduce(s, ans(2000), ctx)
+      expect(s.developing?.h).toBe(102)
+    })
+  }
   it('CONTROL the stamp holds no minute of it, or there is none: it goes, as today', () => {
     for (const through of [at(WED, hm(10, 30)), null]) {
       const s = reduce(device(through), ans(), ctx)
@@ -171,6 +198,14 @@ describe('K4 the server wins on proof', () => {
     expect(s1.status).toBe(STATUS.UPDATING)
     expect(reduce(s1, a, ctx)).toBe(s1)
   })
+  it('a bar kept above an earlier answer stays proved, though nothing else vouches for it', () => {
+    const w = saved('5', NPFD, { vt: null })   // (no stamp: kept only because the first answer says it is not sure)
+    const s1 = reduce(w.s, full('5', uneven(w.yest), { adj_basis: 'a2' }), ctx)
+    expect(todays(s1), 'NON-VACUITY').toEqual(w.today.map((b) => b.t))
+    // a sure answer, its proof short of them, that drops every row of the copy again (its basis is not proved)
+    const s2 = reduce(s1, full('5', uneven(w.yest), { adj_basis: 'a2', series_rev: 1100, tail_status: 'current', complete_through: w.yest.at(-1).t + 300 }), ctx)
+    expect(todays(s2)).toEqual(w.today.map((b) => b.t))
+  })
   it('CONTROL the same answer again is no new proof', () => {
     // (on the branch that deletes them each time it is applied: the plain one is a no-op before the rule is read)
     const u = saved('5', NPFD)
@@ -204,6 +239,21 @@ describe('K5 the server sends them', () => {
   })
 })
 
+describe('K5b a closed live bar', () => {
+  it('stays live: an answer for it from before its last frame does not replace it', () => {
+    const w = saved('5', NPFD)
+    const t = at(WED, hm(10, 40))
+    const hi = px(t).h + 5
+    let s = reduce(w.s, full('5', [...w.yest, ...w.today.slice(0, -1)]), ctx)
+    s = reduce(s, { type: 'push-final', event: { sym: 'THIN', tf: '5', bar: { ...row(t, 1, { h: hi, v: 500 }), t: t * 1000, final: true }, rev: 3000 } }, ctx)
+    const held = () => { const b = s.bars.find((x) => x.t === t); return b && [b.src, b.h] }
+    expect(held(), 'NON-VACUITY').toEqual(['final', hi])
+    s = reduce(s, full('5', [...w.yest, ...w.today.slice(0, -1)], { history_rev: 6, series_rev: 1001 }), ctx)
+    expect(held()).toEqual(['final', hi])
+    s = reduce(s, full('5', [...w.yest, ...w.today.slice(0, -1), row(t)], { history_rev: 6, series_rev: 2000 }), ctx)
+    expect(held()).toEqual(['final', hi])
+  })
+})
 describe('K6 CONTROL replaced as today', () => {
   const gone = (s0, a) => { const s = reduce(s0, a, ctx); expect(todays(s)).toEqual([]); expect(s.keptFrom ?? null).toBe(null) }
   it('a split: no shared close agrees', () => { const w = saved('5', NPFD); gone(w.s, full('5', w.yest.map((b) => row(b.t, 0.5, { v: b.v * 2 })), { history_rev: 6 })) })

@@ -1061,6 +1061,31 @@ def runtime_wall_steps(row, src=None):
     return out
 
 
+# ⭐ (2026-12-10) NO-OUTPUT RE-ATTRIBUTION. A runtime-on row's counterfactual summary (`row["runtime"]`,
+# `coverageMapDoorCensus.measure.test.js`) carries the DOOR's guard. When that guard is the host lane's
+# `pine:no-output` ("offers no plot and no alert condition"), the runtime lane was offered the script and DECLINED
+# it for its own reason (step 0's `runtimeDeclined.code`): that decline is the wall the script hits, and ranking the
+# row under `pine:no-output` hid it. Measured on census 9 (5,379 rows): 403 unserved rows carried `pine:no-output`,
+# of which 350 had a runtime decline of another code (pine:builtin 53, runtime:statement 34, pine:function 27, ...);
+# only 53 were a true `runtime:no-output`. The raw host guard is kept beside the wall, so nothing is lost.
+REATTRIBUTED_HOST_GUARDS = frozenset({"pine:no-output"})
+
+
+def runtime_on_wall(row):
+    """{"wall", "hostGuard", "declined", "reattributed"} for a runtime-on census row's counterfactual summary:
+    `wall` is the runtime decline's own code when the door's guard is a re-attributed host guard and the runtime
+    lane declined; otherwise the door's guard unchanged. None when the row has no runtime summary or no guard."""
+    rt = row.get("runtime") or {}
+    host = rt.get("hostGuard", rt.get("guard"))
+    if not host:
+        return None
+    st0 = (row.get("steps") or [{}])[0] or {}
+    declined = rt.get("declined") or (st0.get("runtimeDeclined") or {}).get("code")
+    reattr = host in REATTRIBUTED_HOST_GUARDS and bool(declined)
+    return {"wall": declined if reattr else host, "hostGuard": host, "declined": declined or None,
+            "reattributed": reattr}
+
+
 def runtime_walls_of(row):
     """The runtime lane's walls over every peel step of a runtime-on census row (see
     `runtime_wall_steps`)."""
