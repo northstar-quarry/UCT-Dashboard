@@ -24,12 +24,8 @@ import { averageSlotView, writeAverageSlot } from '../components/chart/maAdoptio
 import { MA_TYPES } from '../components/chart/movingAverages'
 import useTagColors from '../hooks/useTagColors'
 import VoiceMemoryPanel from '../components/voice/VoiceMemoryPanel'
-import VoiceTelemetryPanel from '../components/voice/VoiceTelemetryPanel'
-import VoiceSessionsPanel from '../components/voice/VoiceSessionsPanel'
 import VoiceDocumentsPanel from '../components/voice/VoiceDocumentsPanel'
 import VoiceInsightsPanel from '../components/voice/VoiceInsightsPanel'
-import VoiceHallucinationsPanel from '../components/voice/VoiceHallucinationsPanel'
-import VoiceLearningPanel from '../components/voice/VoiceLearningPanel'
 import BrokerConnectionsCard from './journal-2-0/components/BrokerConnectionsCard'
 import BrowserCaptureCard from './journal-2-0/components/BrowserCaptureCard'
 import PersonalApiCard from './journal-2-0/components/PersonalApiCard'
@@ -1657,10 +1653,6 @@ const SEARCH_INDEX = [
   { card: 'voiceMemory',    section: 'compass',     title: 'What Compass remembers',     keywords: 'memory facts compass remembers forget' },
   { card: 'voiceDocs',      section: 'compass',     title: 'Compass documents',          keywords: 'upload pdf files knowledge documents' },
   { card: 'voiceInsights',  section: 'compass',     title: 'Compass insights inbox',     keywords: 'proactive insights inbox compass noticed' },
-  { card: 'voiceSessions',  section: 'compass',     title: 'Voice session history',      keywords: 'transcripts past conversations session history', admin: true },
-  { card: 'voiceTelemetry', section: 'compass',     title: 'Voice telemetry',            keywords: 'usage minutes latency telemetry stats', admin: true },
-  { card: 'voiceHallucinations', section: 'compass', title: 'Hallucination audit',       keywords: 'flags mismatch numbers wrong audit re-audit', admin: true },
-  { card: 'voiceLearning',  section: 'compass',     title: 'Active learning',            keywords: 'gaps obsessions memory consolidate learning knowledge', admin: true },
   { card: 'study',          section: 'study',       title: 'Study',                      keywords: 'study daily goal xp reminder streak leaderboard hide me sound haptics journal autopsy drills courses' },
   { card: 'indicatorMemory', section: 'study',      title: 'What Create Indicator remembers', keywords: 'create indicator remembers memory remembered forget moving average kind length cross ask ai choices preferences learn' },
   { card: 'broker',         section: 'connections', title: 'Brokerage connections',      keywords: 'broker brokerage connect snaptrade robinhood schwab import trades positions sync auto-import' },
@@ -2454,13 +2446,6 @@ export default function Settings() {
   }
 
   // Compass's internal tools (owner ruling 2026-12-06): out of the member view, kept for admins under Compass.
-  const adminCompassCards = [
-    card('voiceSessions', <TileCard icon="clock" title="Your voice sessions"><VoiceSessionsPanel /></TileCard>),
-    card('voiceTelemetry', <TileCard icon="chart" title="Your voice usage and cost"><VoiceTelemetryPanel /></TileCard>),
-    card('voiceHallucinations', <TileCard icon="warning" title="Numbers Compass got wrong for you"><VoiceHallucinationsPanel /></TileCard>),
-    card('voiceLearning', <TileCard icon="sparkle" title="What Compass is learning about you"><VoiceLearningPanel /></TileCard>),
-  ]
-
   const homeStat = homeStatus(homeInput)
   const needs = needsYou(homeInput)
   const needsBySection = new Set(needs.map(n => n.section))
@@ -2582,12 +2567,6 @@ export default function Settings() {
                 </div>
               </div>
               {sectionCards[section]}
-              {section === 'compass' && isAdmin && (
-                <>
-                  <div className={styles.adminCap}>Admin only. These read your own voice sessions, not members’.</div>
-                  {adminCompassCards}
-                </>
-              )}
             </>
           )}
         </div>
